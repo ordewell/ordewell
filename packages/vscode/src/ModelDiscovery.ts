@@ -93,12 +93,18 @@ export class ModelDiscovery {
     if (reprobe) d.modelResolver.refreshRunnerModels();
     // A Refresh, or the first read, shows the pickers loading; a settled list drawn again does not.
     const showLoading = reprobe || !this.drawn;
-    // The runner list is being refreshed, so the host is asked again: a user
-    // who fixed it while the window was open sees the modes come back.
-    await d.codexSandbox?.refresh();
-    // Same refresh, same reason: a CLI installed since the last look is
-    // otherwise left out by the cached "not installed" verdict.
-    d.runnerInstallation.refresh();
+    // Only a Refresh asks the host and every CLI again; drawing the lists after
+    // a pick, a dropdown opening or a key change reads the verdicts held, so no
+    // agent's --version or sign-in probe is spawned for it. A runner never probed
+    // is still asked below, and an in-process runner's check is never held.
+    if (reprobe) {
+      // The runner list is being refreshed, so the host is asked again: a user
+      // who fixed it while the window was open sees the modes come back.
+      await d.codexSandbox?.refresh();
+      // Same refresh, same reason: a CLI installed since the last look is
+      // otherwise left out by the cached "not installed" verdict.
+      d.runnerInstallation.refresh();
+    }
     // With no saved choice the enabled runners and the planner are the installed
     // agents, so the host is asked again here and not only at activation: an
     // agent installed while the window was open otherwise never becomes the

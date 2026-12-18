@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { getProviderMeta, ModelResolver, resetInstalledPlanner, RunnerRegistry, type DiscoveredModel } from '@ordewell/core';
+import { getProviderMeta, ModelResolver, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, type DiscoveredModel } from '@ordewell/core';
 import { ModelDiscovery, type ModelDiscoveryDeps } from '../ModelDiscovery';
 import type { ApiKeyValidation } from '../adapters/ApiKeyValidator';
 
@@ -394,7 +394,7 @@ describe('the discovery reasons of a slow runner', () => {
 
 describe('drawing the lists again after a pick, a key or a Refresh', () => {
   /** A resolver that holds each runner's list once asked, as the real one does, and counts the asks. */
-  function holding(picker: { cached?: () => unknown[]; load?: () => Promise<unknown[]> } = {}) {
+  function holding(picker: { cached?: () => unknown[]; load?: () => Promise<unknown[]> } = {}, installation?: RunnerInstallation, registry = new RunnerRegistry()) {
     const held = new Map<string, DiscoveredModel[]>();
     const asked: string[] = [];
     const wiped = vi.fn(() => held.clear());
@@ -423,8 +423,8 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
       codexSandbox: undefined,
       enabledRunners: () => [],
       config: anything({ configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'codex', reloadSavedCredentials: () => false }),
-      runnerRegistry: new RunnerRegistry(),
-      runnerInstallation: anything({ plannerUsability: async () => ({ usable: false }), runnerUsability: async () => ({ usable: true }), filterInstalled: async () => ['claude-code', 'codex'] }),
+      runnerRegistry: registry,
+      runnerInstallation: installation ?? anything({ plannerUsability: async () => ({ usable: false }), runnerUsability: async () => ({ usable: true }), filterInstalled: async () => ['claude-code', 'codex'] }),
       modelResolver: resolver,
       chatProvider: anything({ setModelDiscovery: (state: unknown) => states.push(state), setModelsByRunner: (byRunner: Record<string, unknown>) => lists.push(byRunner), setModelOptions: (options: unknown[]) => optionSets.push(options) }),
       modelAllowlist: () => ({}),
@@ -447,6 +447,34 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
     expect(h.wiped).not.toHaveBeenCalled();
     expect(h.states).toEqual(['ready']);
     expect(h.lists.every((list) => Object.keys(list).length > 0)).toBe(true);
+  });
+
+  // A dropdown opening, a runner pill and a key change all draw through show(): none may spawn an agent's --version or sign-in probe again.
+  it('spawns no agent CLI for a show() once the install verdicts are held, and spawns them all again for a Refresh', async () => {
+    const spawned: string[] = [];
+    const registry = new RunnerRegistry();
+    const installation = new RunnerInstallation(registry, async (command) => { spawned.push(command); return { stdout: '1.0.0' }; });
+    const h = holding({}, installation, registry);
+    await h.discovery.show();
+    expect(spawned.length).toBeGreaterThan(0);
+    spawned.length = 0;
+
+    await h.discovery.show();
+    expect(spawned).toEqual([]);
+
+    await h.discovery.refresh();
+    expect(spawned.length).toBeGreaterThan(0);
+  });
+
+  it('asks the host\'s Codex sandbox modes again for a Refresh only, never for show()', async () => {
+    const refresh = vi.fn(async () => {});
+    const h = holding();
+    (h.discovery as unknown as { deps: { codexSandbox: unknown } }).deps.codexSandbox = { refresh };
+    await h.discovery.show();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await h.discovery.refresh();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('asks every agent afresh for a Refresh, with the spinner, drawing the held lists until each answers', async () => {
