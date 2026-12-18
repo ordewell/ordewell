@@ -560,6 +560,36 @@ describe('handleStatus on a loop (ADR-0045)', () => {
     expect(out).toContain('      ↻ Runs if #1 fails');
   });
 
+  const nestedPlan = () => loopSession([{
+    id: 'p', order: 2, title: 'Group', type: 'ai', status: 'pending', dependencies: [],
+    subtasks: [
+      check({ order: 3, subtasks: [
+        { id: 'g', order: 4, title: 'Grandchild', type: 'ai', status: 'pending', dependencies: [] },
+      ] }),
+      fix({ order: 5, type: 'script', commands: [['printf', 'fixture']], timeoutMs: 90_000 }),
+    ],
+  }]);
+
+  it('lists all counted tasks in tree order with full dotted labels', async () => {
+    const out = await status(nestedPlan());
+    expect(out).toContain('Tasks:    4 total');
+    const rows = out.split('\n').flatMap((line) => line.match(/^ +([0-9.]+)\. /)?.[1] ?? []);
+    expect(rows).toEqual(['2', '2.3', '2.3.4', '2.5']);
+    expect(out).toMatch(/^ {6}2\.3\.4\. .*Grandchild$/m);
+  });
+
+  it('shows the script tag, command and time limit for a subtask', async () => {
+    const out = await status(nestedPlan());
+    expect(out).toMatch(/^ {4}2\.5\. .*\[SCR\] Fix$/m);
+    expect(out).toContain('        printf fixture');
+    expect(out).toContain('        Time limit: 90 seconds.');
+  });
+
+  it('shows stored subtask loop details with a dotted reference', async () => {
+    const out = await status(nestedPlan());
+    expect(out).toContain('        ↻ Loop of up to 3 rounds · Runs #2.5 if it fails');
+  });
+
   it('counts a check nothing will run as the failure it is, told by the run', async () => {
     const between = check({ status: 'failed', loopRound: 1, verdict: found });
     const session = loopSession([between, fix()]) as Record<string, unknown>;

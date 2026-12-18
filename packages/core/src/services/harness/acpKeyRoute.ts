@@ -108,7 +108,7 @@ export async function routeStart(route: AcpKeyRoute, context: AcpKeyContext): Pr
  * line, which the hook cannot add to, is not handed.
  */
 export function routeCredentials(route: AcpKeyRoute): RunnerCredentials {
-  return async ({ env, kind, model, files }) => {
+  const hook: RunnerCredentials = async ({ env, kind, model, files }) => {
     const start = await routeStart(route, { env, kind: kind ?? 'task', ...(model !== undefined ? { model } : {}) });
     if (!start) return null;
     if ('own' in start) return start.own;
@@ -132,6 +132,20 @@ export function routeCredentials(route: AcpKeyRoute): RunnerCredentials {
     if (!keyPinned(grant, written)) throw new Error('The key Ordewell holds would go to the agent without the endpoint it is for, so it was not handed.');
     return handed;
   };
+  hook.reachesVendor = routeReachesVendor(route);
+  return hook;
+}
+
+/**
+ * Whether a start on the route can be handed Ordewell's `vendor` key, so a
+ * change to that vendor's key or endpoint is one the agent's catalog must be
+ * asked again for: a vendor of the API the agent speaks, as `ordewellProvider`
+ * picks one, that the route reaches. The vendor's own endpoint is the one a
+ * route is pinned to, so its default stands in for "a start would hand this
+ * vendor's key".
+ */
+function routeReachesVendor(route: AcpKeyRoute): (vendor: AiProvider) => boolean {
+  return (vendor) => (vendor === 'google') === (route.api === 'gemini') && route.reaches(vendor, VENDORS[vendor].defaultBaseUrl);
 }
 
 /**
@@ -266,6 +280,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
   if (route.standsIn) list.standsIn = true;
+  list.reachesVendor = routeReachesVendor(route);
   return list;
 }
 

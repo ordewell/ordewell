@@ -1,11 +1,12 @@
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason, type WorkspaceLayer } from './ModelDiscovery';
 import { ModelCatalog } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
-import type { RunnerEnv, RunnerKeyCatalogFailure } from '../plugins/types';
-import type { IConfig, PlannerBackendId } from '../interfaces/IConfig';
+import { inProcessProvider, type RunnerEnv, type RunnerKeyCatalogFailure, type RunnerManifest } from '../plugins/types';
+import type { AiProvider, IConfig, PlannerBackendId } from '../interfaces/IConfig';
 import type { DiscoveredModel, RunnerId } from '../models/Task';
 import type { PlannerModelCandidate } from './PlannerModelMemory';
-import { fetchAllProviderModels, collectProviderCredentials, toOrchestratorOptions, type OrchestratorOption, type ProviderModelLists } from './ProviderRouting';
+import { fetchAllProviderModels, collectProviderCredentials, toOrchestratorOptions, type AllProviderModels, type OrchestratorOption, type ProviderModelLists } from './ProviderRouting';
+import { VENDORS, keyVariablesOf } from './apiProviders';
 import { ORCHESTRATOR_SHORTCUTS } from './ModelShortcuts';
 import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, stripModelPrefix } from './ProviderRegistry';
 import { plannerCatalogOf } from './plannerModels';
@@ -27,7 +28,12 @@ export interface ModelResolverDeps {
 
 /** The vendor catalogs, which no runner environment changes. */
 interface VendorCatalog {
+  /** Each vendor's list as it last answered, kept apart so one vendor's change asks for that vendor alone. */
+  lists: AllProviderModels;
+  /** What `lists` offer; held while a vendor's own list is being asked again, so a picker never blanks. */
   options: OrchestratorOption[] | null;
+  /** Whether every configured vendor has answered since the last invalidate: false owes a load. */
+  settled: boolean;
   /** A catalog load under way: a second ask, or a warm-up, shares it rather than fetching again. */
   load: Promise<OrchestratorOption[]> | null;
   errors: Record<string, string>;
@@ -65,7 +71,7 @@ export class ModelResolver {
     this.fetchImpl = deps.fetchImpl;
     this.execImpl = deps.execImpl;
     this.acpClient = deps.acpClient;
-    this.shared = { vendor: { options: null, load: null, errors: {}, generation: 0 }, root: this, views: new Map(), holds: new Map(), disposed: false };
+    this.shared = { vendor: { lists: {}, options: null, settled: false, load: null, errors: {}, generation: 0 }, root: this, views: new Map(), holds: new Map(), disposed: false };
   }
 
   dispose(): void {
@@ -151,7 +157,7 @@ export class ModelResolver {
   }
 
   async pickerOptions(): Promise<OrchestratorOption[]> {
-    if (this.vendor.options) return this.vendor.options;
+    if (this.vendor.settled && this.vendor.options) return this.vendor.options;
     if (!this.vendor.load) {
       const load = this.loadPickerOptions();
       this.vendor.load = load;
@@ -166,7 +172,7 @@ export class ModelResolver {
    * known yet reads it from them on a later call, never waiting on the fetch.
    */
   warmPickerOptions(): void {
-    if (this.vendor.options || this.vendor.load) return;
+    if (this.vendor.settled || this.vendor.load) return;
     this.pickerOptions().catch(() => {});
   }
 
@@ -178,17 +184,23 @@ export class ModelResolver {
     // explicitly-pointed openai_compatible endpoint).
     const { apiKeys, baseUrls } = collectProviderCredentials(this.config);
 
+    // A vendor that answered and was not invalidated since is not asked again.
+    const held = vendor.lists;
+    const owed = <T>(byVendor: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(byVendor).filter(([provider]) => !(provider in held)));
     const { models, errors } = await fetchAllProviderModels({
-      apiKeys,
-      baseUrls,
+      apiKeys: owed(apiKeys),
+      baseUrls: owed(baseUrls),
       fetchImpl: this.fetchImpl,
     });
-    const options = toOrchestratorOptions(models, ORCHESTRATOR_SHORTCUTS);
+    const lists = { ...held, ...models };
+    const options = toOrchestratorOptions(lists, ORCHESTRATOR_SHORTCUTS);
     // Begun before an invalidate, so asked with what may be old credentials:
     // its askers get it, and the cache waits for the load asked after.
     if (vendor.generation === generation) {
-      vendor.errors = errors;
+      vendor.lists = lists;
+      vendor.errors = { ...vendor.errors, ...errors };
       vendor.options = options;
+      vendor.settled = true;
     }
     return options;
   }
@@ -343,13 +355,46 @@ export class ModelResolver {
     return cap && cap > 0 ? cap : undefined;
   }
 
-  /** Forget every catalog: the vendor ones, and each runner environment's. */
-  invalidate(): void {
-    this.refreshRunnerModels();
-    this.vendor.generation++;
-    this.vendor.options = null;
-    this.vendor.load = null;
-    this.vendor.errors = {};
-    if (!this.fetchImpl) ModelCatalog.clearCache();
+  /**
+   * Forget what a change has made untrue: every catalog, the vendor ones and
+   * each runner environment's, or with `vendors` only those vendors' lists,
+   * their built-in runners, and the agents whose key route can be handed one of
+   * their keys. A planner, model or runner choice changes no catalog, so it
+   * never calls this; a key or endpoint change names its vendor.
+   */
+  invalidate(changed?: { vendors: readonly AiProvider[] }): void {
+    // Nothing changed, so nothing is owed and a load under way stays good.
+    if (changed?.vendors.length === 0) return;
+    const vendor = this.vendor;
+    vendor.generation++;
+    vendor.load = null;
+    vendor.settled = false;
+    if (!changed) {
+      this.refreshRunnerModels();
+      vendor.lists = {};
+      vendor.options = null;
+      vendor.errors = {};
+      if (!this.fetchImpl) ModelCatalog.clearCache();
+      return;
+    }
+    const { vendors } = changed;
+    for (const provider of vendors) {
+      delete vendor.lists[provider];
+      delete vendor.errors[provider];
+      if (!this.fetchImpl) ModelCatalog.clearCache(provider);
+    }
+    vendor.options = Object.keys(vendor.lists).length > 0 ? toOrchestratorOptions(vendor.lists, ORCHESTRATOR_SHORTCUTS) : null;
+    const reached = this.registry.list().map((entry) => entry.manifest).filter((manifest) => vendors.some((provider) => listsFromVendor(manifest, provider)));
+    for (const discovery of this.runnerCatalogs()) for (const manifest of reached) discovery.forget(manifest.name);
   }
+}
+
+/** Whether a change to `provider`'s key or endpoint can change what `manifest`'s runner lists: its own built-in runner, an agent whose key route or credential hook is handed the key, or one that lists with the key itself. */
+function listsFromVendor(manifest: RunnerManifest, provider: AiProvider): boolean {
+  if (inProcessProvider(manifest) === provider) return true;
+  const discovery = manifest.modelDiscovery;
+  if (discovery.acp?.keyRoute?.reachesVendor?.(provider)) return true;
+  if (discovery.acp?.credentials?.reachesVendor?.(provider)) return true;
+  const keyVariables = keyVariablesOf(VENDORS[provider]);
+  return discovery.apiDiscovery?.auth.some((method) => method.type === 'env' && keyVariables.includes(method.varName)) ?? false;
 }

@@ -12,7 +12,8 @@ import {
 /** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
 export interface ExtensionHandlers {
   ready(): void;
-  refreshModels(): void;
+  /** A task's model dropdown opened (`false`: draw what is held) or a Retry, Refresh or Detect again (`true`: ask every agent afresh). */
+  refreshModels(rediscover: boolean): void;
   runSlashCommand(text: string): Promise<void>;
   /** Switch who plans; the host answers `requestId` once the planner it holds has been sent, whether or not the switch lands. */
   setPlanner(provider: string, requestId: string): Promise<void>;
@@ -100,7 +101,7 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
   const { extension } = deps;
   return {
     ready: () => extension.ready(),
-    refreshModels: () => extension.refreshModels(),
+    refreshModels: (rediscover) => extension.refreshModels(rediscover),
     slashCommand: (text) => extension.runSlashCommand(text),
     stopPlanning: () => handleStopPlanning(deps),
     removeAttachments: () => handleRemoveAttachments(deps),

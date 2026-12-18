@@ -107,3 +107,4 @@ at once.**
 - 2026-10-29 — the web daemon's settings routes wait for a catalog only where
   it decides the answer, and land planner writes in order.
 - 2026-12-02 — the extension's planner changes go through the daemon's rule, in one applier in core: an explicit model no longer waits there on the target's discovery.
+- 2026-12-18 — a planner, model or runner pick re-probes nothing on any surface: `ModelResolver.invalidate({ vendors })` clears only the changed vendors' catalogs, their built-in runners and the agents whose key routes use them, and a pick writes no credential, so it invalidates nothing. VS Code asks again only for a key or endpoint setting's vendor, and the TUI draws held lists first and fills in as runners answer, as Desktop does (`followPendingModels`, in core).

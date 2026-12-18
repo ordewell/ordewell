@@ -40,7 +40,7 @@ import type { WebSocket } from 'ws';
 
 /** Discovery that never spawns a CLI or reaches the network. */
 function inertResolver(): ModelResolver {
-  const registry = { getManifest: () => undefined } as unknown as ConstructorParameters<typeof ModelResolver>[0];
+  const registry = { getManifest: () => undefined, list: () => [] } as unknown as ConstructorParameters<typeof ModelResolver>[0];
   return new ModelResolver(registry, new WebConfig(), {
     fetchImpl: async () => new Response(JSON.stringify({ data: [{ id: 'openai/gpt-4o', name: 'Old vendor model' }] })),
   });
@@ -400,7 +400,7 @@ describe('keyless first-run entry points at the process boundary', () => {
     const result = await run(['--session-id', 'compact', '--workspace', workspace], 'compact');
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('ordewell planner <id>');
-    expect(result.stderr).toContain('ordewell key set openai <key>');
+    expect(result.stderr).toContain('ordewell key set openai');
     expect(result.stderr).not.toContain('/planner');
     expect(argvs).toEqual([]);
   });

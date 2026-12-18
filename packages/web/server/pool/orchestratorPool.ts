@@ -101,6 +101,7 @@ import {
   PlannerChangeApplier,
   admitSettingsEnv,
   PROVIDER_CREDENTIAL_ENV,
+  vendorsOfEnvKeys,
   removesCredential,
   forgetSignedOutRunnerAuth,
   recheckRunnerSignIn,
@@ -1501,7 +1502,7 @@ export class OrchestratorPool {
 
     let unsavedEnvKeys: string[] = [];
     if (envChanges) {
-      let touched = false;
+      const credentialKeys: string[] = [];
       let saved = false;
       for (const [key, value] of Object.entries(envChanges)) {
         if (selection && isPlannerChoiceEnv(key)) continue;
@@ -1511,7 +1512,7 @@ export class OrchestratorPool {
         // contains. A planner, model or effort pick does not, and invalidating
         // on one would wipe the very cache `plannerCatalogFor` reads
         // synchronously, right before the next call's switch needs it.
-        if (PROVIDER_CREDENTIAL_ENV.has(key)) touched = true;
+        if (PROVIDER_CREDENTIAL_ENV.has(key)) credentialKeys.push(key);
         if (isSavedCredential(key)) saved = true;
       }
       // A key a surface set outlives this daemon. An inherited write is the
@@ -1536,8 +1537,9 @@ export class OrchestratorPool {
       // A new/changed provider key or base URL must re-probe the catalog, every
       // workspace's included; without this the picker keeps serving the
       // pre-key cache until restart.
-      if (touched) {
-        this.modelResolver.invalidate();
+      if (credentialKeys.length > 0) {
+        // Only the vendors these keys belong to: the others' catalogs, and the agents none of whose keys changed, keep theirs.
+        this.modelResolver.invalidate({ vendors: vendorsOfEnvKeys(credentialKeys) });
         this.dropUnkeyedProviderLists();
         // A saved key can sign an agent in with no login of its own (ADR-0060,
         // R9): a signed-out verdict taken before it, recorded or cached, is no

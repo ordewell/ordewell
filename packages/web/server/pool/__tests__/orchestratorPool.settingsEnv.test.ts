@@ -141,9 +141,9 @@ describe('OrchestratorPool.writeSettings — environment allowlist', () => {
     expect(process.env.ORDEWELL_AUTONOMOUS_MODE).toBeUndefined();
   });
 
-  it('invalidates the model catalog on a credential or endpoint change', async () => {
+  it('invalidates the model catalog of the vendor whose credential or endpoint changed', async () => {
     const resolver = new ModelResolver(
-      { getManifest: () => undefined } as never,
+      { getManifest: () => undefined, list: () => [] } as never,
       { getProviderBaseUrl: () => '', getProviderApiKey: () => '', setProviderModelLists: () => {} } as never,
     );
     const invalidate = vi.spyOn(resolver, 'invalidate');
@@ -152,9 +152,11 @@ describe('OrchestratorPool.writeSettings — environment allowlist', () => {
 
     await p.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-1' } });
     expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenLastCalledWith({ vendors: ['openrouter'] });
 
     await p.writeSettings({ env: { OPENROUTER_BASE_URL: 'https://proxy/v1' } });
     expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenLastCalledWith({ vendors: ['openrouter'] });
     p.destroyAll();
   });
 

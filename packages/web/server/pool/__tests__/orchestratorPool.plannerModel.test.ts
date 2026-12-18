@@ -38,7 +38,7 @@ function harnessManifest(name: string, variants: { id: string; label: string }[]
 }
 
 function fakeRegistry(manifests: Record<string, RunnerManifest>): RunnerRegistry {
-  return { getManifest: (id: string) => manifests[id] } as unknown as RunnerRegistry;
+  return { getManifest: (id: string) => manifests[id], list: () => Object.values(manifests).map((manifest) => ({ manifest })) } as unknown as RunnerRegistry;
 }
 
 function fakeConfig(over: Partial<IConfig> = {}): IConfig {
@@ -288,10 +288,11 @@ describe('OrchestratorPool.writeSettings — planner model memory', () => {
     expect(resolver.getCachedRunnerModels('opencode').map((m) => m.modelId)).toEqual(['opencode/model-x', 'opencode/model-y']);
   });
 
-  it('still invalidates the model catalog cache when a real provider credential changes', async () => {
+  it('invalidates that vendor\'s catalog, and no agent\'s, when a provider credential changes', async () => {
     await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-new-key' } });
 
-    expect(resolver.getCachedRunnerModels('opencode')).toEqual([]);
+    // opencode lists from its own CLI, which no vendor's key reaches.
+    expect(resolver.getCachedRunnerModels('opencode').map((m) => m.modelId)).toEqual(['opencode/model-x', 'opencode/model-y']);
     expect(resolver.getCachedPickerOptions()).toEqual([]);
   });
 });

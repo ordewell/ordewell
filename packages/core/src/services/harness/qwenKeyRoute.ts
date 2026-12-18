@@ -152,6 +152,8 @@ export const qwenKeyModels: RunnerKeyRouteModels = async (context) => {
   return Array.isArray(models) ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : models;
 };
 qwenKeyModels.standsIn = true;
+// The key's catalog is the one a start is handed, so the vendors are the route's.
+if (keyCatalog.reachesVendor) qwenKeyModels.reachesVendor = keyCatalog.reachesVendor;
 // Started on a model its own settings list, Qwen keeps that entry, listed as
 // `<id>(<auth>)`, and makes no runtime one, so it refuses the runtime id: the
 // settings' entry is listed alone.

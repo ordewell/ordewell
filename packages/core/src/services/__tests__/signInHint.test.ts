@@ -28,9 +28,9 @@ const HEADLESS: Record<string, string> = {
   'copilot-cli': 'GitHub Copilot CLI is not signed in. Run copilot login to sign in.',
   'cursor-agent': 'Cursor is not signed in. Run cursor-agent login to sign in.',
   cline: 'Cline is not signed in. Run cline auth to sign in.',
-  'qwen-code': 'Qwen Code is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
-  goose: 'goose has no provider set up. Run goose configure to set it up, or run ordewell key set openrouter <key> to hand it a key.',
-  'gemini-cli': 'Gemini CLI is not signed in. Run ordewell key set google <key> to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).',
+  'qwen-code': 'Qwen Code is not signed in. Run ordewell key set openrouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
+  goose: 'goose has no provider set up. Run goose configure to set it up, or run ordewell key set openrouter to hand it a key.',
+  'gemini-cli': 'Gemini CLI is not signed in. Run ordewell key set google to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).',
 };
 
 describe('the sign-in hint', () => {

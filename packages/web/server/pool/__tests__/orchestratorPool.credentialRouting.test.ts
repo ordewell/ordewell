@@ -52,7 +52,7 @@ describe('OrchestratorPool routing after a credential change', () => {
   });
 
   function pool(): OrchestratorPool {
-    const registry = { getManifest: () => undefined } as unknown as RunnerRegistry;
+    const registry = { getManifest: () => undefined, list: () => [] } as unknown as RunnerRegistry;
     return new OrchestratorPool({
       modelResolver: new ModelResolver(registry, new WebConfig(), { fetchImpl: catalogs }),
       codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } as unknown as OrchestratorPoolDeps['codexSandbox'],

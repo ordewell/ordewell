@@ -197,7 +197,14 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  * once the ask that reads them ends. A hook whose key needs one and is given
  * none hands no key.
  */
-export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string; files?: () => RunnerFilesDir }) => Promise<Readonly<Record<string, string>> | null>;
+export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string; files?: () => RunnerFilesDir }) => Promise<Readonly<Record<string, string>> | null>) & {
+  /**
+   * Whether the hook can hand an agent Ordewell's `vendor` key, so a change to
+   * that vendor's key or endpoint is one the agent's catalog must be asked
+   * again for; undefined for a hook no vendor's key reaches.
+   */
+  reachesVendor?(vendor: AiProvider): boolean;
+};
 
 /** A private directory a credential hook writes the files a key goes with into. */
 export interface RunnerFilesDir {
@@ -243,6 +250,12 @@ export interface RunnerKeyRouteModels {
   signInPlannerRefusal?(env: RunnerEnv): string | undefined;
   /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
   standsIn?: boolean;
+  /**
+   * Whether a start on Ordewell's `vendor` key can list models through this
+   * route, so a change to that vendor's key or endpoint is one its catalog
+   * must be asked again for; undefined for a route no vendor's key changes.
+   */
+  reachesVendor?(vendor: AiProvider): boolean;
   /**
    * The id the agent's own listing names one of the route's models by, where
    * the agent refuses the route's form of a model it already lists under that
