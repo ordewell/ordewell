@@ -666,14 +666,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'setPlanner': {
       const meta = getProviderMeta(effect.provider);
       if (!meta) throw new Error(`Unknown planner: ${effect.provider}`);
-      // Asked afresh rather than read from state: a list not loaded yet would
-      // claim every agent is missing. Never `cached`: the daemon refuses only a
-      // blocked sign-in, not an agent that is gone, so a held "installed" would
-      // let a pick of an uninstalled agent through. The cost is a probe per
-      // CLI pick, taken over a planner that cannot run.
+      // Asked rather than read from state: a list not loaded yet would claim
+      // every agent is missing. The daemon's held list answers first, so a pick
+      // of an agent it lists costs no probe; one it does not list is asked
+      // again afresh before it is refused, since an agent installed since that
+      // list was held is missing from it until it expires. The daemon refuses
+      // only a blocked sign-in, so a held list is never what turns a pick away.
       if (isCliProvider(effect.provider)) {
-        const installed = ((await api.getRunners(undefined, { cached: true })).runners ?? []).map((r) => r.id);
-        const refusal = uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
+        const installedIn = async (options?: { cached: true }): Promise<string[]> => ((await api.getRunners(undefined, options)).runners ?? []).map((r) => r.id);
+        const refuse = (installed: string[]): string | null => uninstalledPlannerRefusal(effect.provider, installed, TERMINAL_UI_COMMANDS.pickPlanner);
+        const refusal = refuse(await installedIn({ cached: true })) && refuse(await installedIn());
         if (refusal) {
           dropPick(deps, effect);
           throw new Error(refusal);

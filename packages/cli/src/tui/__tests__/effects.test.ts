@@ -1045,6 +1045,22 @@ describe('planner switch', () => {
     expect(h.actions).not.toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
   });
 
+  // A list the daemon held from before the agent was installed omits it for a while.
+  it('asks again, uncached, before refusing an agent the cached list lacks, and goes on when it is there now', async () => {
+    const installedNow = { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }, { id: 'codex', name: 'Codex', enabled: true }], orchestratorModel: '' };
+    const h = harness({
+      getRunners: vi.fn(async (_workspace?: string, options?: { cached?: boolean }) => (options?.cached
+        ? { runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }], orchestratorModel: '' }
+        : installedNow)),
+    });
+
+    await runEffect({ type: 'setPlanner', provider: 'codex' }, h.deps);
+
+    expect(h.api.getRunners.mock.calls).toEqual([[undefined, { cached: true }], [undefined, undefined]]);
+    expect(h.api.updateSettings).toHaveBeenCalled();
+    expect(h.actions).not.toContainEqual(expect.objectContaining({ type: 'failed', message: expect.stringContaining('Codex is not installed') }));
+  });
+
   it('shows the restored model in state without a further refresh', async () => {
     const h = harness({
       updateSettings: vi.fn().mockResolvedValue({
