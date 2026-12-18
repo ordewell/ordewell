@@ -5,9 +5,9 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse } from '@ordewell/core';
-import { AGENT_SIGN_IN_NOTE, agentInstallRoutes } from '@ordewell/core';
+import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
-import type { PlanBody, WsEvent } from '../apiClient';
+import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint } from './shared';
 
 // The one-shot endpoint answers with the stored plan state (`pendingTasks`),
@@ -199,9 +199,11 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
  * was set on a client process that only speaks HTTP. Forwarding them is what
  * makes the documented form mean what it says.
  *
- * AI_PROVIDER names a planner, so it goes as a switch, for this daemon's
- * life only (`persist: false`): a one-off in the shell must not replace the
- * pick saved in `~/.ordewell/.env`. The model and effort
+ * AI_PROVIDER names a planner, so it goes with the session this command
+ * starts ({@link inheritedPlanner}), never as a settings write: one with no
+ * session moves the default every new session starts from, which only a pick
+ * or a message in a session moves (ADR-0085), and a one-off in the shell must
+ * not replace the pick saved in `~/.ordewell/.env`. The model and effort
  * are only what this process inherited — the shell, or `.env` — so they go
  * marked as that: sent as a pick, a model left from an old OpenRouter setup
  * was saved as the detected agent's own and then spawned with it.
@@ -209,17 +211,19 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
 const INHERITED_PLANNER_ENV = ['ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] as const;
 
 async function forwardPlannerEnv(api: ApiClient): Promise<void> {
-  const provider = process.env.AI_PROVIDER;
-  if (provider) await api.updateSettings({ env: { AI_PROVIDER: provider }, persist: false });
   const env: Record<string, string> = {};
   for (const key of INHERITED_PLANNER_ENV) {
     const value = process.env[key];
     if (value) env[key] = value;
   }
-  // After the switch, as one write did before: the command line's model
-  // still outranks the one the switch recalled. A vendor's slug left for a
-  // coding agent does not; the daemon reads past it to the agent's own pick.
+  // A vendor's slug left for a coding agent is read past by the daemon, to the agent's own pick.
   if (Object.keys(env).length > 0) await api.updateSettings({ env, inherited: true });
+}
+
+/** The planner this shell's AI_PROVIDER names, for the new session alone; an id that names none is left out, as the daemon would refuse it. */
+function inheritedPlanner(): StartingPlanner | undefined {
+  const provider = process.env.AI_PROVIDER;
+  return provider && isPlannerBackend(provider) ? { inherited: provider } : undefined;
 }
 
 /**
@@ -279,6 +283,7 @@ export async function handlePlan(
   const api = injectedApi || new ApiClient(port, workspace);
   await forwardPlannerEnv(api);
 
+  const planner = inheritedPlanner();
   const state = await api.getRunners(workspace);
 
   const choice = chooseRunners(state, runnerFlags);
@@ -350,14 +355,14 @@ export async function handlePlan(
 
     if (oneShot) {
       const result = await withSpinner('Researching codebase and building task plan', () =>
-        api.generatePlan(goal, runners, workspace, sessionId),
+        api.generatePlan(goal, runners, workspace, sessionId, planner),
       );
       plan = result.plan;
       models = result.models ?? [];
       notes = result.notes ?? [];
     } else {
       plan = await withSpinner('Researching codebase and building task plan', () =>
-        api.startConversation(sessionId, goal, runners, workspace),
+        api.startConversation(sessionId, goal, runners, workspace, undefined, planner),
       );
 
       // A clarifying turn lands here: the planner asked something

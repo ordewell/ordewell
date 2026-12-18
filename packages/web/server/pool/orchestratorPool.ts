@@ -250,6 +250,8 @@ const LEFTOVER_SWEEP_MS = 5_000;
 /** What the request that starts a session's first turn may carry for the new session (ADR-0085, ADR-0086). */
 export interface SessionStart {
   planner?: SessionPlannerChoice;
+  /** The planner the client's environment names, no pick: the session plans with it, and the default does not follow it. */
+  inheritedPlanner?: PlannerBackendId;
   /** Its runner list, as toggled before its first message. */
   enabledRunners?: RunnerId[];
 }
@@ -333,6 +335,8 @@ export class OrchestratorPool {
   private pickedModel: (PlannerPick & { workspace: string }) | undefined;
   /** Each open session's stand-in while its own planner choice cannot plan (ADR-0085). */
   private readonly plannerFallbacks = new WeakMap<Session, PlannerFallback>();
+  /** Sessions planning with the planner their client's environment named, no pick, until one is made in them: the default does not follow them. */
+  private readonly inheritedPlanners = new WeakSet<Session>();
   /**
    * The default's move to the session the user last acted in, while it
    * waits for the installed-planner probe (ADR-0085); null when none waits.
@@ -1344,7 +1348,10 @@ export class OrchestratorPool {
     const workspace = this.settingsWorkspace(sessionId, requestWorkspace);
     const persist = changes.persist !== false;
     const selection = await this.plannerChanges.apply(change, live ? this.sessionPlannerHost(live, workspace) : this.plannerChangeHost(workspace, persist));
-    if (live) this.followSession(live, workspace, { picked: true, persist });
+    if (live) {
+      this.inheritedPlanners.delete(live);
+      this.followSession(live, workspace, { picked: true, persist });
+    }
     return this.saveSettings(changes, sessionId, requestWorkspace, selection);
   }
 
@@ -1381,6 +1388,7 @@ export class OrchestratorPool {
    * for names it.
    */
   private followSession(session: Session, workspace: string | undefined, { picked, persist = true }: { picked: boolean; persist?: boolean }): void {
+    if (!picked && this.inheritedPlanners.has(session)) return;
     const move = () => {
       const { provider, model, effort } = this.sessionConfig(session, workspace).planner;
       if (!picked && samePlannerChoice(this.defaultPlannerChoice(workspace), { provider, model, effort })) return;
@@ -2093,7 +2101,7 @@ export class OrchestratorPool {
    * gate would ask it (ADR-0052), since the judgment below comes before that
    * gate; with nothing to ask the session is registered in this tick.
    */
-  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, { planner, enabledRunners }: SessionStart = {}): Session | Promise<Session> {
+  private openPlanningSession(sessionId: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, { planner, inheritedPlanner, enabledRunners }: SessionStart = {}): Session | Promise<Session> {
     // The one it replaces must be this workspace's: another's is not this conversation to end.
     this.live(sessionId, workspace);
     const session = this.createSessionFor(sessionId, workspace, modelOverride);
@@ -2106,22 +2114,27 @@ export class OrchestratorPool {
       return seated instanceof Promise ? seated.then((held) => { this.followRunners(held); return held; }) : (this.followRunners(seated), seated);
     };
     if (planner) return this.startWithPlanner(session, workspace, planner).then(seat);
+    if (inheritedPlanner) return this.startWithPlanner(session, workspace, { provider: inheritedPlanner }, { picked: false }).then(seat);
     return seat();
   }
 
   /**
    * A planner the request starting the session named (ADR-0085): applied to
    * the new session as a pick made in it is, so the default follows it too.
-   * Refused whole, as a pick is, before the session takes anyone's place.
+   * Refused whole, as a pick is, before the session takes anyone's place. One
+   * the client's environment named (`picked: false`) is applied the same way
+   * but is no pick: the default follows neither it nor a message sent in the
+   * session, until a pick is made there.
    */
-  private async startWithPlanner(session: Session, workspace: string, planner: SessionPlannerChoice): Promise<void> {
+  private async startWithPlanner(session: Session, workspace: string, planner: SessionPlannerChoice, { picked = true }: { picked?: boolean } = {}): Promise<void> {
     try {
       await this.plannerChanges.apply(planner, this.sessionPlannerHost(session, workspace));
     } catch (err) {
       session.destroy();
       throw err;
     }
-    this.followSession(session, workspace, { picked: true });
+    if (picked) this.followSession(session, workspace, { picked: true });
+    else this.inheritedPlanners.add(session);
   }
 
   private askThenSeat(sessionId: string, runners: RunnerId[] | undefined, workspace: string, session: Session): Session | Promise<Session> {
@@ -2164,8 +2177,8 @@ export class OrchestratorPool {
   async startPlanning(sessionId: string, goal: string, runners: RunnerId[] | undefined, workspace: string, modelOverride?: string, options?: Pick<GeneratePlanOptions, 'surface' | 'unattended' | 'admitted' | 'from' | 'attachments'> & SessionStart): Promise<LegacyPlanState> {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
-    const { planner, enabledRunners, ...planning } = options ?? {};
-    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
+    const { planner, inheritedPlanner, enabledRunners, ...planning } = options ?? {};
+    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
     const session = opening instanceof Promise ? await opening : opening;
     return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
   }

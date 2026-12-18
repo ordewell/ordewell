@@ -385,17 +385,21 @@ describe('handlePlan', () => {
     srv.close();
   });
 
-  it('forwards the planner environment to a daemon that was already running', async () => {
+  it('forwards the planner environment to a daemon that was already running, the planner to this session alone', async () => {
     // The daemon inherits its environment once, at spawn. Without this the
     // documented `AI_PROVIDER=codex ordewell plan …` planned with whatever the
-    // daemon happened to be started with, and said nothing about it.
+    // daemon happened to be started with, and said nothing about it. Sent as a
+    // settings write with no session, it moved the default every new session
+    // starts from, which only a pick or a message in a session moves (ADR-0085).
     const hits: string[] = [];
     const bodies: string[] = [];
+    const starts: Record<string, unknown>[] = [];
     const srv = await startServer((req, res) => {
       hits.push(`${req.method} ${req.url}`);
       let body = '';
       req.on('data', (chunk) => { body += chunk; });
       req.on('end', () => {
+        if (body && (req.url || '').includes('/converse/start')) starts.push(JSON.parse(body) as Record<string, unknown>);
         if (body) bodies.push(body);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         if ((req.url || '').includes('/api/runners')) return res.end(JSON.stringify(RUNNERS));
@@ -413,10 +417,40 @@ describe('handlePlan', () => {
       delete process.env.ORDEWELL_PLANNER_EFFORT;
     }
 
-    expect(hits.slice(0, 2)).toEqual(['PATCH /api/settings', 'PATCH /api/settings']);
-    // The provider is a switch; the effort is only what this process inherited, never a pick to remember.
-    expect(JSON.parse(bodies[0])).toEqual({ env: { AI_PROVIDER: 'codex' }, persist: false, workspace: process.cwd() });
-    expect(JSON.parse(bodies[1])).toEqual({ env: { ORDEWELL_PLANNER_EFFORT: 'low' }, inherited: true, workspace: process.cwd() });
+    // The effort is only what this process inherited, never a pick to remember.
+    expect(hits.filter((h) => h.startsWith('PATCH /api/settings'))).toHaveLength(1);
+    expect(JSON.parse(bodies[0])).toEqual({ env: { ORDEWELL_PLANNER_EFFORT: 'low' }, inherited: true, workspace: process.cwd() });
+    // The planner goes with the session this command starts, as the environment's, no pick.
+    expect(starts).toEqual([expect.objectContaining({ goal: 'ship it', inheritedPlanner: 'codex' })]);
+    expect(starts[0]).not.toHaveProperty('planner');
+    srv.close();
+  });
+
+  it('forwards no planner the shell names that Ordewell does not know', async () => {
+    const starts: Record<string, unknown>[] = [];
+    const hits: string[] = [];
+    const srv = await startServer((req, res) => {
+      hits.push(`${req.method} ${req.url}`);
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        if (body && (req.url || '').includes('/converse/start')) starts.push(JSON.parse(body) as Record<string, unknown>);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if ((req.url || '').includes('/api/runners')) return res.end(JSON.stringify(RUNNERS));
+        res.end(JSON.stringify({ plan: COMMITTED }));
+      });
+    });
+
+    process.env.AI_PROVIDER = 'no-such-planner';
+    try {
+      const { handlePlan } = await import('../plan');
+      await capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }));
+    } finally {
+      delete process.env.AI_PROVIDER;
+    }
+
+    expect(hits.some((h) => h.includes('/api/settings'))).toBe(false);
+    expect(starts[0]).not.toHaveProperty('inheritedPlanner');
     srv.close();
   });
 

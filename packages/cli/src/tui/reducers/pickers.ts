@@ -66,9 +66,9 @@ export function reseedRunnerChoice(before: TuiState, after: TuiState): TuiState 
   return { ...after, overlay: { kind: 'picker', picker: untouched ? { ...picker, chosen: enabledIds(after) } : picker } };
 }
 
-/** Provider name + price, so the picker states which provider serves a model. */
+/** Provider name, the lab that made it where another serves it, and price, so the picker states who serves a model. */
 function modelDetail(m: ModelView): string | undefined {
-  return [m.provider, m.pricing].filter(Boolean).join(' · ') || undefined;
+  return [m.provider, m.lab, m.pricing].filter(Boolean).join(' · ') || undefined;
 }
 
 /**
@@ -91,10 +91,9 @@ export function refusedSavedModel(state: TuiState, provider: string): string | u
 
 /**
  * The planner-model catalog for `provider` (ADR-0009), with `selectedId`
- * marked. A harness planner runs a coding agent, so the only models it can
- * serve are that agent's own — offering it the cross-provider vendor catalog
- * would list models it cannot run. This is the third of the three places
- * `isCliProvider` guards.
+ * marked: its own models alone. A harness planner runs a coding agent, so the
+ * only models it can serve are that agent's own; a vendor is sent the id
+ * picked, so it is offered only its own, never another configured vendor's.
  */
 export function plannerModelItems(state: TuiState, provider: string, selectedId: string): PickerItem[] {
   const runner = runnerForProvider(provider);
@@ -110,11 +109,11 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
       }];
     return [
       ...unavailable,
-      ...state.orchestratorModels.map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId })),
+      ...plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId })),
     ];
   }
 
-  const items = plannerModelsFor(state.models, runner)
+  const items = plannerModelsFor(state, provider)
     .map((m) => ({
       id: m.id,
       label: m.label,

@@ -225,6 +225,24 @@ describe('POST /:sessionId/converse/message/now', () => {
   });
 });
 
+/** `AI_PROVIDER=codex ordewell plan …`: the shell's planner goes to the new session, as no pick (ADR-0085). */
+describe('the planner a client\'s environment names', () => {
+  it('reaches the new session as its environment\'s, and one naming no planner is refused', async () => {
+    const startPlanning = vi.fn().mockResolvedValue({ tasks: [] });
+    const generatePlan = vi.fn().mockResolvedValue({ tasks: [] });
+    const app = appFor(poolWith({}, { startPlanning, generatePlan }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' })).status).toBe(200);
+    expect(startPlanning).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { surface: undefined, inheritedPlanner: 'codex' });
+    await post(app, 'generate', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' });
+    expect(generatePlan).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { inheritedPlanner: 'codex' });
+
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'nobody' })).status).toBe(400);
+    expect(startPlanning).toHaveBeenCalledTimes(1);
+  });
+});
+
 /** The client says which surface its user is on, so the planner names that surface's controls (ADR-0030). */
 describe('the surface a planner message states', () => {
   it('reaches the session with the goal, a reply and a forced send', async () => {

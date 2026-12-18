@@ -1,4 +1,4 @@
-import type { AiProvider, ModelsResponse } from '@ordewell/core';
+import { getProviderMeta, type AiProvider, type ModelsResponse } from '@ordewell/core';
 import type { ModeView, ModelView } from './tui/state';
 
 /** The raw `/api/models` body, before any surface has looked at it: the daemon's contract with every field optional, as a surface must tolerate an older or partial daemon. */
@@ -7,7 +7,7 @@ export type RawCatalog = Partial<ModelsResponse>;
 export interface Catalog {
   /** Every executor model, each tagged with the runners that offered it. */
   models: ModelView[];
-  /** The planner catalog: one entry per vendor model, no runner scoping. */
+  /** The planner catalog: one entry per vendor model, each tagged with the vendor serving it. */
   orchestratorModels: ModelView[];
   /** Providers with a working API key — the `key` command's checkmarks. */
   providers: AiProvider[];
@@ -54,14 +54,21 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
     };
   });
 
-  // The orchestrator/planner catalog spans every configured provider, each
-  // option already carrying its human provider label (e.g. "OpenRouter").
-  const orchestratorModels: ModelView[] = (result.orchestratorModels ?? []).map((m) => ({
-    id: String(m.id),
-    label: String(m.label ?? m.id),
-    provider: String(m.provider ?? ''),
-    pricing: m.pricing ? `$${m.pricing}/MTok` : undefined,
-  }));
+  // The planner catalog spans every configured vendor. A row is named by the
+  // vendor that serves it, which is the one its planner sends it to; an
+  // option's own `provider` is the lab that made the model.
+  const orchestratorModels: ModelView[] = (result.orchestratorModels ?? []).map((m) => {
+    const lab = String(m.provider ?? '');
+    const vendor = m.apiProvider ? getProviderMeta(m.apiProvider)?.label ?? m.apiProvider : lab;
+    return {
+      id: String(m.id),
+      label: String(m.label ?? m.id),
+      provider: vendor,
+      ...(m.apiProvider ? { apiProvider: m.apiProvider } : {}),
+      ...(lab && lab.toLowerCase() !== vendor.toLowerCase() ? { lab } : {}),
+      pricing: m.pricing ? `$${m.pricing}/MTok` : undefined,
+    };
+  });
 
   return {
     models,

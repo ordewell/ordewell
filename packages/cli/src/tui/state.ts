@@ -202,6 +202,10 @@ export interface ModelView {
   id: string;
   label: string;
   provider: string;
+  /** The vendor serving a planner catalog row, which only that vendor's planner is offered (ADR-0009). */
+  apiProvider?: AiProvider;
+  /** The lab that made a vendor's model, where the vendor serving it is another (OpenRouter's Anthropic). */
+  lab?: string;
   pricing?: string;
   variants?: { id: string; label: string }[];
   /** Executor runners that exposed this model during discovery. */

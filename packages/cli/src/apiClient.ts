@@ -6,6 +6,7 @@ import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotoco
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   Attachment,
+  PlannerBackendId,
   SessionPlannerChoice,
   AttachmentUploadRequest,
   AccountChangeResponse,
@@ -115,6 +116,18 @@ const daemonAgent = new http.Agent({ keepAlive: true, timeout: 0 });
 
 /** A message's files as its body names them: none named when it has none, as an older daemon expects. */
 const withFiles = (attachments?: readonly Attachment[]): { attachments?: Attachment[] } => (attachments?.length ? { attachments: [...attachments] } : {});
+
+/**
+ * The planner a new session starts with (ADR-0085): a pick made in it, or the
+ * one this client's environment names (`AI_PROVIDER` in its shell), which is
+ * no pick and moves no default.
+ */
+export type StartingPlanner = SessionPlannerChoice | { inherited: PlannerBackendId };
+
+const startingPlannerBody = (planner?: StartingPlanner): { planner?: SessionPlannerChoice; inheritedPlanner?: PlannerBackendId } => {
+  if (!planner) return {};
+  return 'inherited' in planner ? { inheritedPlanner: planner.inherited } : { planner };
+};
 
 export interface PlanResult {
   sessionId: string;
@@ -409,11 +422,12 @@ export class ApiClient {
     runners?: string[],
     workspace?: string,
     sessionId: string = mintSessionId(),
+    planner?: StartingPlanner,
   ): Promise<PlanResult> {
     const route = DAEMON_ROUTES['plans.generate'].path;
     const { plan, models, modelsByRunner, notes } = planOf<GeneratePlanResponse>(await this.call('plans.generate', 'Plan generation failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace },
+      body: { goal, runners: runners || undefined, workspace, ...startingPlannerBody(planner) },
     }), route);
     return { sessionId, plan, models, modelsByRunner, ...(notes ? { notes } : {}) };
   }
@@ -444,12 +458,12 @@ export class ApiClient {
     runners?: string[],
     workspace?: string,
     attachments?: readonly Attachment[],
-    planner?: SessionPlannerChoice,
+    planner?: StartingPlanner,
     enabledRunners?: readonly string[],
   ): Promise<PlanResponse['plan']> {
     return this.planOf('plans.converseStart', 'Planning failed', {
       params: { sessionId },
-      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments), ...(planner ? { planner } : {}), ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}) },
+      body: { goal, runners: runners || undefined, workspace, surface: this.surface, ...withFiles(attachments), ...startingPlannerBody(planner), ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}) },
     });
   }
 
