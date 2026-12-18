@@ -1,4 +1,5 @@
 import { withoutLink } from './Replaces';
+import { blockingFailures } from './blocking';
 import {
   Task, TaskSnapshot, TaskStatus, RunnerId, RetryNote, AwaitingReason, OpsReverted, DEFAULT_RUNNERS, flattenTasks,
   addTaskToPlan, removeTaskFromPlan, updateTaskInPlan,
@@ -249,6 +250,8 @@ export class PlanStore {
   resetForRun(opts: { preserveCompleted?: boolean; edited?: boolean; keepFailed?: ReadonlySet<string> } = {}): void {
     const preserveCompleted = opts.preserveCompleted ?? true;
     this.releaseMadeManual();
+    // What a failure blocks, read before the run readies the failure itself: a blocked task readied here is the user's word that it runs.
+    const blocked = blockingFailures(this._planTasks);
     for (const t of this._allTasks) {
       // No run readies a manual task.
       if (t.type === 'user') continue;
@@ -259,7 +262,8 @@ export class PlanStore {
       if (preserveCompleted && betweenRounds(t)) continue;
       // A failed check runs again as a retry would run it: its rounds start over (ADR-0045 L7).
       if (!preserveCompleted || t.status === 'failed') delete t.loopRound;
-      this.ready(t);
+      // Only a run that readies the task to run is the user's word that it does: an adopted edit, or a revert's hold the load puts back, leaves the planner's link.
+      this.ready(t, blocked.has(t.id) && !opts.edited && !t.reverted);
     }
     this.notifyMutate();
   }
@@ -295,12 +299,16 @@ export class PlanStore {
    * (ADR-0074), and a retry's note, which is that attempt's
    * (ADR-0029) while it has not run: a task that failed with it has had it.
    */
-  private ready(t: Task): void {
+  private ready(t: Task, wasBlocked = false): void {
     this._revision++;
     const fields = t as unknown as Record<string, unknown>;
     const ran = t.status !== 'pending' && t.status !== 'approved';
+    // A failed or waiting task readied runs again, which is the word a retry gives: nothing redoes it any longer (ADR-0053).
+    const rearmed = t.status === 'failed' || t.status === 'awaiting_user';
     for (const field of ATTEMPT_FIELDS) if (!READY_KEEPS.includes(field) || (field === 'retryNote' && ran)) delete fields[field];
     t.status = 'approved';
+    // A task a failure blocked is replaceable too (ADR-0034): readied, it runs once the failure passes, beside its replacement.
+    if (rearmed || wasBlocked) this.unlinkReplaced(t.id);
   }
 
   /** A delegated task's checks; its scheduler, which knows what makes a task read-only, says which those are. */
@@ -323,8 +331,10 @@ export class PlanStore {
     if (reason) task.skipReason = reason;
   }
 
+  /** A wait mid-attempt (input, checkpoint) ends and the task runs on: a replacement that was added during the wait no longer redoes it (ADR-0053). */
   markInProgress(id: string): void {
     this.setStatus(id, 'in_progress');
+    this.unlinkReplaced(id);
   }
 
   /** Its first attempt is starting: from now on its chat exists, whatever becomes of the attempt. */
@@ -336,6 +346,8 @@ export class PlanStore {
   /** Its attempt starts: the number now tells its waits from the last attempt's, so they count from nothing (ADR-0053). */
   markAttemptStarted(id: string): void {
     this.setStatus(id, 'in_progress');
+    // A task a replacement redoes that starts anyway (force-started, retried by its blocker passing, resumed) runs again beside it, so nothing redoes it any longer (ADR-0053, ADR-0054).
+    this.unlinkReplaced(id);
     const task = this.edit(id);
     if (task) delete task.waitsEnded;
   }

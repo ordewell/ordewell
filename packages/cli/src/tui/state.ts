@@ -77,6 +77,8 @@ export interface TaskView {
   skipOrigin?: SkipOrigin;
   /** The tasks it redoes, by id (ADR-0053): their rows say so while it is still to pass. */
   replaces?: string[];
+  /** Held after a revert (ADR-0054): its row says who redoes it. */
+  reverted?: true;
   /** The whole question of the checkpoint the task waits at, while it does. */
   checkpoint?: string;
   /** A finished structured task the daemon can continue in its saved session (ADR-0018, K1). */

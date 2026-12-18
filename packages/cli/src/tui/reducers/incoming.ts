@@ -108,6 +108,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     ...(t.status === 'skipped' && typeof t.skipReason === 'string' ? { skipReason: sanitize(t.skipReason) } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(Array.isArray(t.replaces) && t.replaces.length > 0 ? { replaces: t.replaces.map((id) => planLabel(id)) } : {}),
+    ...(t.reverted === true ? { reverted: true as const } : {}),
     checkpoint: typeof t.checkpoint === 'string' ? sanitize(t.checkpoint) : undefined,
     continuable: t.continuable === true,
     awaitingApproval: t.awaitingApproval,

@@ -133,4 +133,12 @@ describe('a run snapshot carries the replaces link into the plan pane', () => {
     expect(state.tasks.find((t) => t.id === 't2')?.replaces).toEqual(['t1']);
     expect(state.tasks.find((t) => t.id === 't1')).not.toHaveProperty('replaces');
   });
+
+  // Bug: the pane's task view dropped `reverted`, so a held task's row never said who is redoing it.
+  it('keeps a task\'s hold after a revert', () => {
+    const tasks = [runTask('t1', 1, { status: 'pending', reverted: true } as Partial<RunTask>), runTask('t2', 2, { status: 'pending', replaces: ['t1'] } as Partial<RunTask>)];
+    const state = snapshot(start(), tasks);
+    expect(state.tasks.find((t) => t.id === 't1')?.reverted).toBe(true);
+    expect(state.tasks.find((t) => t.id === 't2')).not.toHaveProperty('reverted');
+  });
 });

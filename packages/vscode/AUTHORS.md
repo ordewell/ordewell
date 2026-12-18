@@ -70,6 +70,9 @@ record of who built what, rather than `git log`.
   only to the address they show (#493), opened a notification's own session
   when clicked (#494), opened `http://` links in the desktop chats and previews
   (#495) and offered **Open patch** in the task tab's Details view (#496).
+- [@calvinl345](https://github.com/calvinl345) — reported that removing a
+  worktree on Windows could follow a junction into the user's own folders and
+  empty their `node_modules` (discussion #115).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
