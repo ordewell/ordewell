@@ -7,7 +7,7 @@ import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog,
   createTask, defaultEnabledRunners, saveSession, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
-  type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
+  ModelResolver as RealModelResolver, type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
   type RunView, type RunnerId, type Session, type SessionDeps, SettingsService, createSession, sessionRuntimeSettings,
   type ConversationRequest, type ConversationTurn,
   PendingApprovals, approvalScopes, type ApprovalRequestMessage,
@@ -27,7 +27,7 @@ import { ChatViewProvider as RealChatViewProvider } from '../providers/ChatViewP
 import { createExtension, type ExtensionServices } from '../ExtensionHost';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import type { SecretStore, ApiProvider } from '../adapters/SecretStore';
-import type { VsCodeConfig } from '../adapters/VsCodeConfig';
+import type { ConfigChange, VsCodeConfig } from '../adapters/VsCodeConfig';
 import type { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import type { VsCodeNotification } from '../adapters/VsCodeNotification';
 import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
@@ -137,8 +137,13 @@ function fakeVscodeApi() {
   };
 }
 
+/** A configuration change that touched exactly these `ordewell.*` settings, as VS Code's event says it. */
+function settingsChanged(...settings: string[]): ConfigChange {
+  return { affects: (setting) => settings.includes(setting) };
+}
+
 function fakeConfig() {
-  const listeners: Array<() => void> = [];
+  const listeners: Array<(change: ConfigChange) => void> = [];
   const values: Record<string, unknown> = {
     aiProvider: 'openrouter',
     rawAiProvider: '',
@@ -173,9 +178,11 @@ function fakeConfig() {
     unusedPlanningKey: () => null,
     reloadSavedCredentials: () => false,
     update: vi.fn(async (key: string, value: unknown) => { values[key] = value; }),
-    onDidChange: vi.fn((listener: () => void) => { listeners.push(listener); return { dispose: vi.fn() }; }),
+    onDidChange: vi.fn((listener: (change: ConfigChange) => void) => { listeners.push(listener); return { dispose: vi.fn() }; }),
   };
-  return { config: config as unknown as VsCodeConfig, listeners, values };
+  /** The settings named changed; none named is a change to a setting nothing here reads. */
+  const fire = (...settings: string[]) => { for (const listener of listeners) listener(settingsChanged(...settings)); };
+  return { config: config as unknown as VsCodeConfig, listeners, values, fire };
 }
 
 function fakeSession() {
@@ -731,24 +738,36 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     await vi.waitFor(() => expect(h.chat.provider.setPlanDockHeight).toHaveBeenCalledWith(340));
   });
 
-  it('tells the session its planner settings changed, invalidates the resolver and reschedules on a config change', async () => {
+  it('tells the session its planner settings changed and reschedules on a config change, and clears no catalog', async () => {
     await h.host.start();
     h.resolver.invalidate.mockClear();
     h.resolver.refreshRunnerModels.mockClear();
 
-    for (const listener of h.config.listeners) listener();
+    h.config.fire('aiProvider', 'orchestratorModel', 'plannerThinkingEffort');
 
     expect(h.session.spies.reschedule).toHaveBeenCalled();
     expect(h.session.spies.plannerSettingsChanged).toHaveBeenCalled();
-    expect(h.resolver.invalidate).toHaveBeenCalled();
-    await vi.waitFor(() => expect(h.resolver.refreshRunnerModels).toHaveBeenCalled());
+    expect(h.resolver.invalidate).not.toHaveBeenCalled();
+    expect(h.resolver.refreshRunnerModels).not.toHaveBeenCalled();
+  });
+
+  it('invalidates only the vendor whose key or endpoint setting changed', async () => {
+    await h.host.start();
+    h.resolver.invalidate.mockClear();
+
+    h.config.fire('apiKey');
+    expect(h.resolver.invalidate).toHaveBeenLastCalledWith({ vendors: ['google'] });
+
+    h.config.fire('openAiBaseUrl', 'anthropicApiKey');
+    expect(h.resolver.invalidate).toHaveBeenLastCalledWith({ vendors: ['openrouter', 'anthropic'] });
+    expect(h.resolver.invalidate).toHaveBeenCalledTimes(2);
   });
 
   it('logs a failed reschedule on a config change instead of leaving the rejection unhandled', async () => {
     await h.host.start();
     h.session.spies.reschedule.mockRejectedValueOnce(new Error('tick exploded'));
 
-    for (const listener of h.config.listeners) listener();
+    h.config.fire();
 
     const appendLine = h.services.outputChannel.appendLine as unknown as ReturnType<typeof vi.fn>;
     await vi.waitFor(() => expect(appendLine).toHaveBeenCalledWith(expect.stringContaining('Reschedule failed: tick exploded')));
@@ -765,11 +784,11 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       expect(message).toContain('ordewell.aiProvider');
       for (const id of ['claude-code', 'codex', 'opencode', 'openrouter']) expect(message).toContain(id);
 
-      for (const listener of h.config.listeners) listener();
+      h.config.fire();
       expect(h.vscodeApi.showWarningMessage).toHaveBeenCalledTimes(1);
 
       await h.config.config.update('rawAiProvider', 'other');
-      for (const listener of h.config.listeners) listener();
+      h.config.fire();
       expect(h.vscodeApi.showWarningMessage).toHaveBeenCalledTimes(2);
       expect(h.vscodeApi.showWarningMessage.mock.calls[1][0]).toContain('"other"');
     });
@@ -1099,7 +1118,7 @@ describe("the Settings panel's Run block", () => {
 
   it('pushes the parallel limit whenever the configuration changes (the Settings panel, settings.json)', async () => {
     await h.config.config.update('maxParallelSessions', 9);
-    for (const listener of h.config.listeners) listener();
+    h.config.fire();
 
     expect(lastPush()).toEqual([true, RUN_SETTINGS_DEFAULTS, 9]);
   });
@@ -1375,7 +1394,7 @@ describe('the host\'s one account-limit monitor', () => {
     h.chat.messages.fire({ type: 'ready' });
     expect(connected).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
-    for (const listener of h.config.listeners) listener();
+    h.config.fire();
     expect(refresh).toHaveBeenCalledTimes(1);
     h.sessionDeps.current?.broadcast({ type: 'planner_usage', turnId: 't', totals: { inputTokens: 1 } });
     expect(invalidate).toHaveBeenLastCalledWith();
@@ -1968,7 +1987,7 @@ describe('the repositories and branches the startup view shows', () => {
   });
 
   it.each([
-    ['the configuration changes', (hh: typeof h) => { for (const listener of hh.config.listeners) listener(); }],
+    ['the configuration changes', (hh: typeof h) => { hh.config.fire(); }],
     ['the window regains focus', (hh: typeof h) => { hh.vscodeApi.focus(false); hh.vscodeApi.focus(true); }],
   ])('is read again when %s, replacing the branch shown without blanking it first', async (_when, trigger) => {
     await h.host.start();
@@ -2271,5 +2290,71 @@ describe('Ordewell: Manage accounts… in a running window (ADR-0082)', () => {
     expect(h.chat.provider.postMessage).toHaveBeenCalledWith(expect.objectContaining({
       type: 'plannerLoginEnded', runner: 'claude-code:work', ok: false,
     }));
+  });
+});
+
+describe('choosing a planner, model or runner re-probes nothing, and a key change lists only its own vendor', () => {
+  let h: ReturnType<typeof harness>;
+  let exec: ReturnType<typeof vi.fn>;
+  let listed: string[];
+  let resolver: ModelResolver;
+
+  beforeEach(async () => {
+    exec = vi.fn(async () => ({ stdout: "  --model <model>   Model for the session (e.g. 'sonnet' or 'opus').\n  --verbose   More output\n" }));
+    listed = [];
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url.includes('generativelanguage')) {
+        listed.push('google');
+        return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-pro', displayName: 'Gemini', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+      }
+      if (url.includes('openrouter.ai')) {
+        listed.push('openrouter');
+        return new Response(JSON.stringify({ data: [{ id: 'vendor/model', name: 'Model' }] }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+    const keys: Record<string, string> = { openrouter: 'sk-or', google: 'gem-key' };
+    const config = { getProviderApiKey: (provider: string) => keys[provider] ?? '', getProviderBaseUrl: () => '', openaiCompatibleBaseUrl: '', setProviderModelLists: () => {} };
+    resolver = new RealModelResolver(new RunnerRegistry(), config as never, { execImpl: exec as never, fetchImpl });
+    h = harness({ modelResolver: resolver as never });
+    await h.host.start();
+    await vi.waitFor(() => expect(resolver.getCachedPickerOptions().map((o) => o.apiProvider).sort()).toEqual(['google', 'openrouter']));
+    exec.mockClear();
+    listed.length = 0;
+  });
+  afterEach(() => {
+    h.host.dispose();
+    fs.rmSync(h.workspace, { recursive: true, force: true });
+  });
+
+  /** Long enough for a refresh the change started to have spawned what it would. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  it('spawns no agent and lists no vendor again for a planner, model or effort pick, and keeps every catalog', async () => {
+    const held = resolver.getCachedRunnerModels('claude-code');
+    const options = resolver.getCachedPickerOptions();
+    expect(held.length).toBeGreaterThan(0);
+
+    h.config.fire('aiProvider', 'orchestratorModel', 'plannerThinkingEffort');
+    await settle();
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(listed).toEqual([]);
+    expect(resolver.getCachedRunnerModels('claude-code')).toEqual(held);
+    expect(resolver.getCachedPickerOptions()).toEqual(options);
+  });
+
+  it('lists only the vendor whose key changed, leaving the other vendor and every agent as they were', async () => {
+    const held = resolver.getCachedRunnerModels('claude-code');
+
+    h.config.fire('apiKey');
+    expect(resolver.getCachedPickerOptions().map((o) => o.apiProvider)).toEqual(['openrouter']);
+    await settle();
+
+    expect(listed).toEqual(['google']);
+    expect(exec).not.toHaveBeenCalled();
+    expect(resolver.getCachedRunnerModels('claude-code')).toEqual(held);
+    expect(resolver.getCachedPickerOptions().map((o) => o.apiProvider).sort()).toEqual(['google', 'openrouter']);
   });
 });

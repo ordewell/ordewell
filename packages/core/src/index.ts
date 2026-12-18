@@ -170,7 +170,8 @@ export { resolveProvider, fetchAllProviderModels, collectProviderCredentials, to
 export type { ProviderModelLists, FetchAllProviderModelsOptions, AllProviderModels, OrchestratorOption, ProviderModelsResult, ProviderCredentialSource } from './services/ProviderRouting';
 export { ALL_PROVIDERS, getProviderMeta, isApiProvider, isPlannerBackend, prefixModelId, stripModelPrefix, resolveProviderFromPrefix, isOpenAiProvider, isCliProvider, runnerForProvider, providerForRunner, plannerBackendEntries, configuredProviders, PROVIDER_LABEL, PROVIDER_SHORT_LABEL, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, plannerKeyNeeded, PROVIDER_PRIORITY, PROVIDER_DETECT_PRIORITY, CLI_PROVIDERS, type ByPlannerBackend } from './services/ProviderRegistry';
 export type { ProviderRegistration, PlannerUsability, PlannerBackendEntry } from './services/ProviderRegistry';
-export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable } from './services/apiProviders';
+export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
+export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable, vendorsOfEnvKeys } from './services/apiProviders';
 export {
   admitSettingsEnv,
   SETTINGS_ENV_ALLOWLIST,

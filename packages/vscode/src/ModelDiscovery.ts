@@ -24,8 +24,8 @@ export interface ModelDiscoveryDeps {
   log: (msg: string) => void;
   /** Re-push who-plans state after discovery, so the planner pills match the fresh catalog. */
   refreshPlannerState: () => Promise<void>;
-  /** Reset the AI service and every resolver cache once a key is saved, before re-discovery. */
-  onApiKeySaved: () => Promise<void>;
+  /** Reset the AI service and the resolver's catalogs once a key is saved, before re-discovery: `vendors`' alone, or every one where the vendor is not known. */
+  onApiKeySaved: (vendors?: AiProvider[]) => Promise<void>;
 }
 
 export type PickerOption = { id: string; label: string; provider: string; apiProvider?: AiProvider; description?: string; pricing?: string };
@@ -40,7 +40,10 @@ const DEGRADED_WARN_COOLDOWN_MS = 2 * 60 * 1000;
  * options the pickers read, and the API-key wizard that feeds discovery.
  */
 export class ModelDiscovery {
-  private refreshInFlight: Promise<void> | null = null;
+  /** The discovery under way, and whether it asks every agent afresh: one that does not cannot answer a Refresh. */
+  private inFlight: { reprobe: boolean; done: Promise<void> } | null = null;
+  /** Set once a discovery has drawn the lists: only the first, or a Refresh, shows them loading. */
+  private drawn = false;
   private lastDegradedWarnAt = 0;
   // Keyed separately from the runner-discovery warning so neither throttles
   // the other.
@@ -48,26 +51,48 @@ export class ModelDiscovery {
 
   constructor(private readonly deps: ModelDiscoveryDeps) {}
 
-  /** Re-discover runner models and push them to the webview. Concurrent calls share one discovery run. */
+  /** The user's Refresh, a retry or an account change: every agent is asked afresh. Concurrent calls share one discovery run. */
   refresh(): Promise<void> {
-    if (!this.refreshInFlight) {
-      this.refreshInFlight = this.push().finally(() => { this.refreshInFlight = null; });
-    }
-    return this.refreshInFlight;
+    return this.discover(true);
+  }
+
+  /**
+   * Draw the lists as they stand, asking only what is not held: after a pick
+   * or a key change, which leave every other agent's catalog true, so no
+   * agent is spawned again for them.
+   */
+  show(): Promise<void> {
+    return this.discover(false);
+  }
+
+  private discover(reprobe: boolean): Promise<void> {
+    const running = this.inFlight;
+    // A run that asks only for what is missing is no answer to a Refresh: that waits it out, then asks every agent.
+    if (running && (!reprobe || running.reprobe)) return running.done;
+    const flight: { reprobe: boolean; done: Promise<void> } = {
+      reprobe,
+      done: (running ? running.done.catch(() => undefined) : Promise.resolve()).then(() => this.push(reprobe)).finally(() => { if (this.inFlight === flight) this.inFlight = null; }),
+    };
+    this.inFlight = flight;
+    return flight.done;
   }
 
   /** A refresh that sees a change made just now: one already running may have listed the runners before it. */
   async refreshAnew(): Promise<void> {
-    await this.refreshInFlight?.catch(() => undefined);
+    await this.inFlight?.done.catch(() => undefined);
     await this.refresh();
   }
 
-  private async push(): Promise<void> {
+  private async push(reprobe: boolean): Promise<void> {
     const d = this.deps;
     // A key saved, replaced or removed from Desktop or the TUI since the last
     // look is read here, and handled as a key saved in this window would be.
     if (d.config.reloadSavedCredentials()) await d.onApiKeySaved();
-    d.modelResolver.refreshRunnerModels();
+    // What the lists held before they are asked again: they stay drawn until each answers, never blank.
+    const held: Record<RunnerId, DiscoveredModel[]> = Object.fromEntries(d.runnerRegistry.list().map((p) => [p.manifest.name, d.modelResolver.getCachedRunnerModels(p.manifest.name)]));
+    if (reprobe) d.modelResolver.refreshRunnerModels();
+    // A Refresh, or the first read, shows the pickers loading; a settled list drawn again does not.
+    const showLoading = reprobe || !this.drawn;
     // The runner list is being refreshed, so the host is asked again: a user
     // who fixed it while the window was open sees the modes come back.
     await d.codexSandbox?.refresh();
@@ -105,7 +130,7 @@ export class ModelDiscovery {
     // lands: a cold CLI can take tens of seconds, and the runners that have
     // answered must not wait for it. The picker says the catalog is still
     // loading until the last one has.
-    const byRunner: Partial<Record<RunnerId, DiscoveredModel[]>> = {};
+    const byRunner: Partial<Record<RunnerId, DiscoveredModel[]>> = Object.fromEntries(Object.entries(held).filter(([, models]) => models.length > 0));
     const showCatalog = (): void => {
       const allModels: DiscoveredModel[] = [];
       for (const r of discoverable) {
@@ -124,7 +149,7 @@ export class ModelDiscovery {
       d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors());
       return errors;
     };
-    d.chatProvider.setModelDiscovery('loading');
+    if (showLoading) d.chatProvider.setModelDiscovery('loading');
     const listing = Promise.all(discoverable.map(async (r) => {
       const found = await d.modelResolver.modelsForRunners([r]);
       byRunner[r] = found[r] ?? [];
@@ -178,6 +203,7 @@ export class ModelDiscovery {
     } finally {
       // Said even when a listing threw: the picker must not stay loading for good.
       d.chatProvider.setModelDiscovery('ready');
+      this.drawn = true;
       sendDiscoveryErrors();
     }
     // Read once discovery answered, so a list that came back empty is told from one still asked.
@@ -329,8 +355,8 @@ export class ModelDiscovery {
       if (key) await this.deps.secretStore.set(secretKey, key);
       // No key for an endpoint: the one saved before must not be sent to it.
       else if (endpoint !== undefined) await this.deps.secretStore.delete(secretKey);
-      await this.deps.onApiKeySaved();
-      await this.refresh();
+      await this.deps.onApiKeySaved([provider]);
+      await this.show();
       vscodeApi.window.showInformationMessage(endpoint === undefined
         ? `API key configured for ${providerLabel}.`
         : `${key ? 'Endpoint and API key' : 'Endpoint'} configured for ${providerLabel}.`);

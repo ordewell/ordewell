@@ -507,12 +507,14 @@ export class ApiClient {
   }
 
   /** The full provider catalog the daemon has discovered (used by the TUI model picker). */
-  getModels({ cached = false, refresh = false }: { cached?: boolean; refresh?: boolean } = {}): Promise<ModelsResponse> {
+  getModels({ cached = false, refresh = false, partial = false }: { cached?: boolean; refresh?: boolean; partial?: boolean } = {}): Promise<ModelsResponse> {
     // Discovered under this workspace's environment, as its tasks are launched:
     // its CLAUDE_CONFIG_DIR picks the Claude account whose models are offered.
     // `cached` takes only what the daemon has discovered so far, spawning no runner;
-    // `refresh`, the user's own, has it ask every runner again.
-    return this.call('models.list', 'Failed to fetch models', { query: { workspace: this.workspace, cached: cached ? '1' : undefined, refresh: refresh ? '1' : undefined } });
+    // `refresh`, the user's own, has it ask every runner again. `partial` has it
+    // answer within its own bound, naming the runners still being asked
+    // (`pendingRunners`) for the caller to read again, as Desktop does.
+    return this.call('models.list', 'Failed to fetch models', { query: { workspace: this.workspace, cached: cached ? '1' : undefined, refresh: refresh ? '1' : undefined, partial: partial ? '1' : undefined } });
   }
 
   /** The user's runner accounts (ADR-0082), with each one's sign-in as this workspace reads it. */

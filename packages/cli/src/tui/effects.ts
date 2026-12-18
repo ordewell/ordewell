@@ -2,12 +2,12 @@ import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
-  type Attachment, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
+  type Attachment, type ModelsResponse, type RunnersResponse, type ExecutionSummary, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
 import { describeConnectionRefused, isConnectionRefused } from '../daemon';
 import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClient } from '../apiClient';
-import { beforeOpenTurn, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
-import { normalizeCatalog } from '../catalog';
+import { beforeOpenTurn, followPendingModels, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
+import { normalizeCatalog, type Catalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
@@ -702,7 +702,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatchSettings(deps, { aiProvider: effect.provider, orchestratorModel: recall.model, plannerThinkingEffort: recall.effort }, effect.sessionId);
       // A switch that landed on no model where the planner has none to choose says why, not that all is ready.
       const runner = runnerForProvider(effect.provider);
-      const noPlannerModel = recall.source === 'none' && runner ? normalizeCatalog(await api.getModels()).plannerErrors[runner] : undefined;
+      // From what the daemon holds: a pick never waits for an agent to list its models.
+      const held = await loadHeldModels(deps);
+      const noPlannerModel = recall.source === 'none' && runner ? held.plannerErrors[runner] : undefined;
       const ready = noPlannerModel || !isCliProvider(effect.provider)
         ? `Planner set to ${meta.label}.`
         : `Planning with ${meta.label}: ${plannerKeyNeeded(effect.provider) ? `it plans on ${plannerKeyNeeded(effect.provider)} saved in Ordewell` : 'no API key needed'}.`;
@@ -712,7 +714,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         message: `${ready} ${noPlannerModel ?? plannerModelNotice(recall)}${effect.overrideNotice ? ` ${effect.overrideNotice}` : ''}`,
         sessionId: effect.sessionId ?? null,
       });
-      await loadModels(deps);
+      fillModelsInBackground(deps);
       return;
     }
 
@@ -767,13 +769,19 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const saved = Object.keys(env).filter((name) => env[name] !== '');
       const cleared = endpoint && !effect.key ? `, with no key: the ${meta.apiKeyEnvVar} Ordewell saved is cleared (one set in your shell or the workspace's env still applies)` : '';
       dispatch({ type: 'notice', message: `${meta.label} ${what} saved to ${saved.join(' and ')}${cleared}.` });
-      await loadModels(deps);
+      // What the daemon holds is drawn at once: the key changed one vendor's catalog, and no agent's.
+      const held = await loadHeldModels(deps);
       // The key lists that provider's built-in runner (ADR-0070), so the runner list is asked for again.
       await loadRunners(deps, effect.sessionId);
       // A vendor that now plans has no default model, so the next goal would
       // be refused for want of one: go on to that pick, its catalog now in. A
       // coding agent that still plans needs none (ADR-0076).
-      if (answer.aiProvider === effect.provider && !answer.orchestratorModel) dispatch({ type: 'pickPlannerModel', provider: effect.provider });
+      if (answer.aiProvider === effect.provider && !answer.orchestratorModel) {
+        // Its own list is the one thing the pick needs: asked for within the daemon's bound, never for every agent's.
+        if (!held.orchestratorModels.some((option) => option.apiProvider === effect.provider)) await readModels(deps);
+        dispatch({ type: 'pickPlannerModel', provider: effect.provider });
+      }
+      fillModelsInBackground(deps);
       return;
     }
 
@@ -1516,8 +1524,46 @@ async function accountsChanged(deps: EffectDeps, sessionId: string | undefined, 
   await loadModels(deps);
 }
 
-async function loadModels(deps: EffectDeps, rediscover = false): Promise<void> {
-  deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(await deps.api.getModels(rediscover ? { refresh: true } : undefined)) });
+/** What the daemon holds of the catalog, drawn at once; no agent is asked. Answers what it drew. */
+async function loadHeldModels(deps: EffectDeps): Promise<Catalog> {
+  const catalog = normalizeCatalog(await deps.api.getModels({ cached: true }));
+  deps.dispatch({ type: 'modelsLoaded', ...catalog });
+  return catalog;
+}
+
+/** One read of the catalog within the daemon's bound, drawn; the answer names the runners still being asked. `refresh` is the user's own. */
+async function readModels(deps: EffectDeps, refresh = false): Promise<ModelsResponse> {
+  const answer = await deps.api.getModels({ partial: true, ...(refresh ? { refresh: true } : {}) });
+  deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(answer) });
+  return answer;
+}
+
+/**
+ * The catalog as it fills in, as Desktop reads it: what the daemon holds,
+ * drawn at once, so a list never blanks; then what answers within its bound;
+ * then each runner still being asked, as it answers. `held` is false where
+ * the held lists are drawn already.
+ */
+async function loadModels(deps: EffectDeps, rediscover = false, held = true): Promise<void> {
+  if (held) await loadHeldModels(deps);
+  const first = await readModels(deps, rediscover);
+  // Never a refresh: that would start the slow runner over.
+  await followPendingModels(first, {
+    read: () => deps.api.getModels({ partial: true }),
+    current: () => true,
+    apply: (answer) => deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(answer) }),
+  });
+}
+
+/**
+ * The rest of the catalog after a pick, behind it: the pick was made from the
+ * held lists, and the agents' own fill in as they answer. A read that fails
+ * leaves what is drawn and says so.
+ */
+function fillModelsInBackground(deps: EffectDeps): void {
+  loadModels(deps, false, false).catch((err: unknown) => {
+    if (!isConnectionRefused(err)) deps.dispatch(failedFrom(err));
+  });
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {

@@ -40,7 +40,7 @@ import type { WebSocket } from 'ws';
 
 /** Discovery that never spawns a CLI or reaches the network. */
 function inertResolver(): ModelResolver {
-  const registry = { getManifest: () => undefined } as unknown as ConstructorParameters<typeof ModelResolver>[0];
+  const registry = { getManifest: () => undefined, list: () => [] } as unknown as ConstructorParameters<typeof ModelResolver>[0];
   return new ModelResolver(registry, new WebConfig(), {
     fetchImpl: async () => new Response(JSON.stringify({ data: [{ id: 'openai/gpt-4o', name: 'Old vendor model' }] })),
   });
