@@ -155,6 +155,11 @@ export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason
   }
 }
 
+/** What a surface says where a provider's API has no model list and models.dev suggests none: a plain fact, never a failed load. */
+export function noModelListMessage(label: string): string {
+  return `${label} has no model list.`;
+}
+
 /**
  * What a surface says where `label`'s models on the key Ordewell holds are
  * unlisted because `vendor`'s catalog could not be read: the agent answered,

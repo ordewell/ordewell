@@ -623,8 +623,8 @@ The built-in runner is a coding-agent loop that runs inside Ordewell itself and
 calls a provider's API with the key Ordewell holds for it
 ([ADR-0070](adr/runners/0070-the-built-in-ordewell-runner-runs-in-process.md)). It
 needs no CLI installed and no sign-in. Every provider with a key is a runner of its
-own, under the provider's id and name, but for Perplexity, whose models cannot be
-listed, so its key plans and runs no task: an OpenRouter key adds the runner
+own, under the provider's id and name, but for Perplexity, none of whose models takes
+tools, so its key plans and runs no task: an OpenRouter key adds the runner
 `openrouter` ("OpenRouter"), an Anthropic key the runner `anthropic`
 ("Anthropic"), and a custom OpenAI-compatible endpoint the runner
 `openai_compatible` once `OPENAI_COMPATIBLE_BASE_URL` names it, which `/key-set`
@@ -657,6 +657,16 @@ cannot be fetched. `ORDEWELL_NO_MODELS_DEV=1` turns the fetch off, and
 `ORDEWELL_MODELS_DEV_URL` points it at another address; set either in
 `~/.ordewell/.env` or where the daemon starts. The desktop app's daemon reads
 that file too.
+
+**Providers with no model list.** Zhipu, Qwen, Hunyuan, Doubao, Baichuan, Yi and
+Perplexity have no endpoint that lists models, so Ordewell never asks one and a key
+for them never ends in "Couldn't load models". For Zhipu, Qwen and Doubao the pickers
+and the provider's runner offer *suggestions* from the models.dev data above (the
+cache, else the snapshot): one entry per model, only those that take tools and read
+and write text, each marked as a suggestion. Hunyuan, Baichuan, Yi and Perplexity have
+none, and their picker says the provider has no model list. Their runners exist all
+the same, except Perplexity's, whose models take no tools. A provider that does list
+its models is never answered from models.dev when its listing fails.
 
 **Modes.**
 

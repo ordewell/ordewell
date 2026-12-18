@@ -22,9 +22,10 @@ export interface ProviderRegistration {
   secretStoreKey?: string;
   vscodeBaseUrlKey?: string;
   vscodeApiKeyKey?: string;
-  discoversModels: boolean;
+  /** Whether Ordewell ships a built-in runner for it (ADR-0070). Independent of whether its API lists models. */
+  builtInRunner?: boolean;
   modelPrefix?: string;
-  /** How the vendor lists its models, read by its catalog, its key check and its built-in runner alike; absent where it has no list. */
+  /** How the vendor lists its models, read by its catalog, its key check and its built-in runner alike; absent where its API has no list endpoint (#481), which is never asked for one. */
   listing?: ProviderListing;
   /** The models.dev entry its models are described by; absent where models.dev lists none. */
   modelsDev?: ModelsDevEntry;
@@ -38,6 +39,11 @@ export interface ProviderRegistration {
 export interface ModelsDevEntry {
   id: string;
   china?: { id: string; hosts: readonly string[] };
+}
+
+/** Whether a provider's API has a list-models endpoint to ask: the one fact the catalog, the key check and the built-in runner's listing all branch on. */
+export function hasModelList(provider: string): boolean {
+  return Object.hasOwn(VENDORS, provider) && VENDORS[provider as AiProvider].listing !== undefined;
 }
 
 /** Every API vendor's registration. */
@@ -55,7 +61,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     baseUrlEnvVar: 'OPENROUTER_BASE_URL',
     secretStoreKey: 'openrouterKey',
     vscodeBaseUrlKey: 'openAiBaseUrl', vscodeApiKeyKey: 'openAiApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     listing: OPENROUTER_LISTING,
     modelsDev: { id: 'openrouter' },
   },
@@ -67,7 +73,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     baseUrlEnvVar: 'GEMINI_BASE_URL',
     secretStoreKey: 'geminiKey',
     vscodeApiKeyKey: 'apiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'gemini:',
     listing: GEMINI_LISTING,
     modelsDev: { id: 'google' },
@@ -80,7 +86,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     baseUrlEnvVar: 'OPENAI_COMPATIBLE_BASE_URL',
     secretStoreKey: 'openaiCompatibleKey',
     vscodeBaseUrlKey: 'openaiCompatibleBaseUrl', vscodeApiKeyKey: 'openaiCompatibleApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'openai_compat:',
     listing: OPENAI_STYLE_LISTING,
   },
@@ -91,7 +97,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['OPENAI_API_KEY'],
     secretStoreKey: 'openaiKey',
     vscodeBaseUrlKey: 'openaiBaseUrl', vscodeApiKeyKey: 'openaiApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'openai:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'openai' },
@@ -103,7 +109,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['XAI_API_KEY'],
     secretStoreKey: 'xaiKey',
     vscodeBaseUrlKey: 'xaiBaseUrl', vscodeApiKeyKey: 'xaiApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'xai:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'xai' },
@@ -115,7 +121,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['GROQ_API_KEY'],
     secretStoreKey: 'groqKey',
     vscodeBaseUrlKey: 'groqBaseUrl', vscodeApiKeyKey: 'groqApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'groq:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'groq' },
@@ -127,7 +133,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['DEEPSEEK_API_KEY'],
     secretStoreKey: 'deepseekKey',
     vscodeBaseUrlKey: 'deepseekBaseUrl', vscodeApiKeyKey: 'deepseekApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'deepseek:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'deepseek' },
@@ -139,7 +145,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['TOGETHER_API_KEY'],
     secretStoreKey: 'togetherKey',
     vscodeBaseUrlKey: 'togetherBaseUrl', vscodeApiKeyKey: 'togetherApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'together:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'togetherai' },
@@ -151,7 +157,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['MISTRAL_API_KEY'],
     secretStoreKey: 'mistralKey',
     vscodeBaseUrlKey: 'mistralBaseUrl', vscodeApiKeyKey: 'mistralApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'mistral:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'mistral' },
@@ -163,7 +169,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['ANTHROPIC_API_KEY'],
     secretStoreKey: 'anthropicKey',
     vscodeBaseUrlKey: 'anthropicBaseUrl', vscodeApiKeyKey: 'anthropicApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'anthropic:',
     listing: ANTHROPIC_LISTING,
     modelsDev: { id: 'anthropic' },
@@ -175,7 +181,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['FIREWORKS_API_KEY'],
     secretStoreKey: 'fireworksKey',
     vscodeBaseUrlKey: 'fireworksBaseUrl', vscodeApiKeyKey: 'fireworksApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'fireworks:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'fireworks-ai' },
@@ -187,10 +193,9 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['PERPLEXITY_API_KEY'],
     secretStoreKey: 'perplexityKey',
     vscodeBaseUrlKey: 'perplexityBaseUrl', vscodeApiKeyKey: 'perplexityApiKey',
-    // Perplexity exposes no OpenAI-style GET /models list endpoint, so catalog
-    // discovery always fails. Users set a perplexity model id explicitly
-    // (AI_PROVIDER=perplexity + orchestratorModel=sonar-…) instead.
-    discoversModels: false,
+    // No OpenAI-style GET /models: it has no `listing`, and models.dev's entries take no tools, so no suggestions
+    // either. Its key plans (AI_PROVIDER=perplexity + orchestratorModel=sonar-…) but no runner could start a task.
+    builtInRunner: false,
     modelPrefix: 'perplexity:',
     modelsDev: { id: 'perplexity' },
   },
@@ -201,9 +206,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['ZHIPU_API_KEY'],
     secretStoreKey: 'zhipuKey',
     vscodeBaseUrlKey: 'zhipuBaseUrl', vscodeApiKeyKey: 'zhipuApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'zhipu:',
-    listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'zhipuai' },
   },
   kimi: {
@@ -213,7 +217,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['MOONSHOT_API_KEY'],
     secretStoreKey: 'kimiKey',
     vscodeBaseUrlKey: 'kimiBaseUrl', vscodeApiKeyKey: 'kimiApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'kimi:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'moonshotai', china: { id: 'moonshotai-cn', hosts: [] } },
@@ -225,7 +229,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['CEREBRAS_API_KEY'],
     secretStoreKey: 'cerebrasKey',
     vscodeBaseUrlKey: 'cerebrasBaseUrl', vscodeApiKeyKey: 'cerebrasApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'cerebras:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'cerebras' },
@@ -237,7 +241,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['DEEPINFRA_API_KEY'],
     secretStoreKey: 'deepinfraKey',
     vscodeBaseUrlKey: 'deepinfraBaseUrl', vscodeApiKeyKey: 'deepinfraApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'deepinfra:',
     listing: DEEPINFRA_LISTING,
     modelsDev: { id: 'deepinfra' },
@@ -249,9 +253,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['ARK_API_KEY'],
     secretStoreKey: 'doubaoKey',
     vscodeBaseUrlKey: 'doubaoBaseUrl', vscodeApiKeyKey: 'doubaoApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'doubao:',
-    listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'volcengine' },
   },
   qwen: {
@@ -261,9 +264,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['DASHSCOPE_API_KEY'],
     secretStoreKey: 'qwenKey',
     vscodeBaseUrlKey: 'qwenBaseUrl', vscodeApiKeyKey: 'qwenApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'qwen:',
-    listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'alibaba-cn' },
   },
   hunyuan: {
@@ -273,9 +275,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['HUNYUAN_API_KEY'],
     secretStoreKey: 'hunyuanKey',
     vscodeBaseUrlKey: 'hunyuanBaseUrl', vscodeApiKeyKey: 'hunyuanApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'hunyuan:',
-    listing: OPENAI_STYLE_LISTING,
   },
   baichuan: {
     id: 'baichuan', label: 'Baichuan', shortLabel: 'Baichuan',
@@ -284,9 +285,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['BAICHUAN_API_KEY'],
     secretStoreKey: 'baichuanKey',
     vscodeBaseUrlKey: 'baichuanBaseUrl', vscodeApiKeyKey: 'baichuanApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'baichuan:',
-    listing: OPENAI_STYLE_LISTING,
   },
   minimax: {
     id: 'minimax', label: 'MiniMax', shortLabel: 'MiniMax',
@@ -295,7 +295,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['MINIMAX_API_KEY'],
     secretStoreKey: 'minimaxKey',
     vscodeBaseUrlKey: 'minimaxBaseUrl', vscodeApiKeyKey: 'minimaxApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'minimax:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'minimax', china: { id: 'minimax-cn', hosts: ['minimaxi.com', 'minimax.chat'] } },
@@ -307,9 +307,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['YI_API_KEY'],
     secretStoreKey: 'yiKey',
     vscodeBaseUrlKey: 'yiBaseUrl', vscodeApiKeyKey: 'yiApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'yi:',
-    listing: OPENAI_STYLE_LISTING,
   },
   stepfun: {
     id: 'stepfun', label: 'StepFun', shortLabel: 'StepFun',
@@ -318,7 +317,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['STEPFUN_API_KEY'],
     secretStoreKey: 'stepfunKey',
     vscodeBaseUrlKey: 'stepfunBaseUrl', vscodeApiKeyKey: 'stepfunApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'stepfun:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'stepfun' },
@@ -330,7 +329,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['SILICONFLOW_API_KEY'],
     secretStoreKey: 'siliconflowKey',
     vscodeBaseUrlKey: 'siliconflowBaseUrl', vscodeApiKeyKey: 'siliconflowApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'siliconflow:',
     listing: SILICONFLOW_LISTING,
     modelsDev: { id: 'siliconflow-cn' },
@@ -342,7 +341,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['COHERE_API_KEY'],
     secretStoreKey: 'cohereKey',
     vscodeBaseUrlKey: 'cohereBaseUrl', vscodeApiKeyKey: 'cohereApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'cohere:',
     listing: COHERE_LISTING,
     modelsDev: { id: 'cohere' },
@@ -354,7 +353,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     detectEnvVars: ['NOVITA_API_KEY'],
     secretStoreKey: 'novitaKey',
     vscodeBaseUrlKey: 'novitaBaseUrl', vscodeApiKeyKey: 'novitaApiKey',
-    discoversModels: true,
+    builtInRunner: true,
     modelPrefix: 'novita:',
     listing: OPENAI_STYLE_LISTING,
     modelsDev: { id: 'novita-ai' },

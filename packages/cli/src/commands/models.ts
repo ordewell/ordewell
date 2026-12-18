@@ -6,6 +6,8 @@ import {
   toOrchestratorOptions,
   ORCHESTRATOR_SHORTCUTS,
   getProviderMeta,
+  hasModelList,
+  noModelListMessage,
   type AiProvider,
   type OrchestratorOption,
 } from '@ordewell/core';
@@ -63,7 +65,8 @@ export async function handleModels(subArgs: string[]): Promise<void> {
   for (const provider of providers) {
     const forProvider = models.filter((m) => m.apiProvider === provider);
     if (forProvider.length === 0) continue;
-    console.log(`\n${providerLabel(provider)}`);
+    // Read from models.dev, not asked of the provider: said once, at the head of its models.
+    console.log(`\n${providerLabel(provider)}${forProvider.some((m) => m.suggested) ? ' (suggestions from models.dev; no model list)' : ''}`);
     for (const m of forProvider.slice(0, PER_PROVIDER_LIMIT)) {
       const price = m.pricing ? ` · $${m.pricing}/MTok` : '';
       console.log(`  ${m.id}`);
@@ -75,18 +78,23 @@ export async function handleModels(subArgs: string[]): Promise<void> {
   }
 
   // Flag anything that didn't work: a configured provider whose catalog fetch
-  // failed, or one that returned nothing.
+  // failed, or one that returned nothing. A provider with no list to ask is no
+  // failure: it is said to have none.
   const producing = new Set(models.map((m) => m.apiProvider));
   const failed = providers.filter((p) => errors[p]);
-  const empty = providers.filter((p) => !errors[p] && !producing.has(p));
+  const unlisted = providers.filter((p) => !errors[p] && !producing.has(p) && !hasModelList(p));
+  const empty = providers.filter((p) => !errors[p] && !producing.has(p) && hasModelList(p));
 
-  if (failed.length > 0 || empty.length > 0) {
+  if (failed.length > 0 || empty.length > 0 || unlisted.length > 0) {
     console.error('');
     for (const p of failed) {
       console.error(`⚠ ${providerLabel(p)}: ${errors[p]}`);
     }
     for (const p of empty) {
       console.error(`⚠ ${providerLabel(p)}: no models returned (check the API key or base URL).`);
+    }
+    for (const p of unlisted) {
+      console.error(noModelListMessage(providerLabel(p)));
     }
   }
 

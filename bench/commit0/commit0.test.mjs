@@ -650,14 +650,14 @@ test('startDecision stops a run with no model call past the bound, and only then
 });
 
 test('the runner is the built-in runner\'s on the protocol\'s provider, as core names it, not the legacy id', () => {
-  // ADR-0070: one built-in runner per provider, under the provider's id, for a provider whose models can be listed.
+  // ADR-0070: one built-in runner per provider, under the provider's id, for a provider with a built-in runner.
   const runners = fs.readFileSync(path.join(repo, 'packages', 'core', 'src', 'services', 'providerRunners.ts'), 'utf8');
   const providers = fs.readFileSync(path.join(repo, 'packages', 'core', 'src', 'services', 'apiProviders.ts'), 'utf8');
-  assert.match(runners, /PROVIDER_RUNNER_IDS: readonly AiProvider\[\] = PROVIDER_PRIORITY\.filter\(\(provider\) => VENDORS\[provider\]\.discoversModels\)/);
+  assert.match(runners, /PROVIDER_RUNNER_IDS: readonly AiProvider\[\] = PROVIDER_PRIORITY\.filter\(\(provider\) => VENDORS\[provider\]\.builtInRunner === true\)/);
   const registration = providers.match(new RegExp(`\\n  ${L.PROVIDER}: \\{\\n[\\s\\S]*?\\n  \\},`))?.[0];
   assert.ok(registration, `apiProviders.ts registers ${L.PROVIDER}`);
   assert.match(registration, new RegExp(`id: '${L.PROVIDER}'`));
-  assert.match(registration, /discoversModels: true/);
+  assert.match(registration, /builtInRunner: true/);
   const legacy = runners.match(/export const LEGACY_BUILTIN_RUNNER = '([^']+)'/)?.[1];
   assert.equal(legacy, 'ordewell');
   assert.equal(L.RUNNER, 'openrouter');

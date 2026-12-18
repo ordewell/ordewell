@@ -139,7 +139,7 @@ describe('fetchAllProviderModels', () => {
     expect(asked).toEqual(['https://custom.gemini.example/v1/v1beta/models']);
   });
 
-  it('never fetches a provider whose registry marks discoversModels: false (e.g. perplexity)', async () => {
+  it('never fetches a provider whose API has no list (e.g. perplexity)', async () => {
     const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { perplexity: 'pplx-key', openrouter: 'sk-or' },

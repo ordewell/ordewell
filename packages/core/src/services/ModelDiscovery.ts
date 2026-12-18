@@ -10,7 +10,7 @@ import { sharedProviderCredentials, withHostCredentials } from './hostCredential
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
-import { vendorConfiguredIn } from './apiProviders';
+import { hasModelList, vendorConfiguredIn } from './apiProviders';
 import { providerRunnerUnconfigured } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
@@ -615,7 +615,8 @@ export class ModelDiscovery {
       if (!provider) return { models: [], cacheable: false };
       try {
         const models = await discoverProviderModels(keyed, provider, this.fetchImpl);
-        return { models, cacheable: models.length > 0 };
+        // A provider whose API has no list answered nothing wrong: its empty list is its complete one.
+        return { models, cacheable: models.length > 0 || !hasModelList(provider) };
       } catch (err) {
         // The provider's listing, not the runner, failed: named with its cause, so a surface shows the HTTP status rather than an empty list.
         return { models: [], cacheable: false, catalogFailed: keyCatalogFailed(provider, err) };

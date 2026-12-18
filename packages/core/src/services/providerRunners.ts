@@ -1,5 +1,5 @@
 import type { AiProvider } from '../interfaces/IConfig';
-import { PROVIDER_PRIORITY, VENDORS, vendorConfiguredIn, type VendorEnv } from './apiProviders';
+import { PROVIDER_PRIORITY, VENDORS, hasModelList, vendorConfiguredIn, type VendorEnv } from './apiProviders';
 
 /**
  * The built-in runner's identity (ADR-0070): one runner per API provider, under
@@ -12,15 +12,22 @@ import { PROVIDER_PRIORITY, VENDORS, vendorConfiguredIn, type VendorEnv } from '
 
 /**
  * Every provider runner's id, in provider priority order, which is their picker
- * order after the coding agents. A provider whose models cannot be listed
- * (Perplexity) has none: a runner with no model to offer could take a task and
- * never start it. Its key still serves the API planner.
+ * order after the coding agents. Whether a provider has one is its own
+ * registration's `builtInRunner`, not whether its API lists models: Zhipu has
+ * a runner and no list. Perplexity has none, since every model it names takes
+ * no tools and a runner with no model to start would take a task and never
+ * begin it. Its key still serves the API planner.
  */
-export const PROVIDER_RUNNER_IDS: readonly AiProvider[] = PROVIDER_PRIORITY.filter((provider) => VENDORS[provider].discoversModels);
+export const PROVIDER_RUNNER_IDS: readonly AiProvider[] = PROVIDER_PRIORITY.filter((provider) => VENDORS[provider].builtInRunner === true);
 
 /** Whether a runner id is one of the built-in runner's, one per provider. */
 export function isProviderRunner(runner: string): runner is AiProvider {
   return (PROVIDER_RUNNER_IDS as readonly string[]).includes(runner);
+}
+
+/** Whether a runner is a provider's whose API has no model list: it lists nothing, and that is no failure. */
+export function runnerHasNoModelList(runner: string): boolean {
+  return isProviderRunner(runner) && !hasModelList(runner);
 }
 
 /** The name a provider runner is shown under, its provider's; undefined for any other runner. */

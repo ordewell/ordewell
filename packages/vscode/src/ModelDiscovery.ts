@@ -258,7 +258,7 @@ export class ModelDiscovery {
     const { validateApiKey } = await import('./adapters/ApiKeyValidator');
     let provider = preselected;
     if (!provider) {
-      // Marked where a key adds no built-in runner: that provider lists no models to run tasks on.
+      // Marked where a key adds no built-in runner: that provider has no model that takes tools to run tasks on.
       const items = PROVIDER_PRIORITY.map((p) => {
         const meta = getProviderMeta(p);
         return { label: meta?.shortLabel ?? p, value: p as ApiProvider, detail: meta?.label ?? p, ...(isProviderRunner(p) ? {} : { description: 'planner only' }) };
