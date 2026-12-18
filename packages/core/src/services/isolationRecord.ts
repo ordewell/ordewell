@@ -19,6 +19,19 @@ import { marksRevertible, mergedIn, recordlessRevertible } from './LandingLedger
 
 export { SELF_REPO };
 
+/*
+ * A run id is one plain path segment and one branch-name segment: the run
+ * folder and every branch are named by it, and a saved record is a file in
+ * the workspace anyone can edit. Minted ids are 8 hex digits; the wider set
+ * keeps names tests and older records use.
+ */
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Whether `id` is a run id Ordewell could have minted: a plain name, never a path. */
+export function isRunId(id: unknown): id is string {
+  return typeof id === 'string' && RUN_ID.test(id);
+}
+
 export function integrationBranchFor(runId: string): string {
   return `ordewell/${runId}/integration`;
 }

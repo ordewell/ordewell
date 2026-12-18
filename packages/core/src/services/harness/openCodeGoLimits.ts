@@ -70,7 +70,7 @@ export function openCodeGoAccountLimitCollector(options: OpenCodeGoAccountLimitO
     acquire: async (signal) => {
       if (!(await options.isInstalled())) return { kind: 'not_installed' };
       const root = options.workspaceRoot?.();
-      const workspace = root ? await (deps.workspaceEnv ?? workspaceEnvOf)(root) : {};
+      const workspace = root ? await (deps.workspaceEnv ? deps.workspaceEnv(root) : workspaceEnvOf(root, { root })) : {};
       if (signal.aborted) return { kind: 'failed' };
       const found = await reader.read({ ...env(), ...workspace }, signal);
       switch (found.kind) {

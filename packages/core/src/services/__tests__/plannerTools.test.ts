@@ -235,7 +235,7 @@ describe('a planner the server did not reach', () => {
  * runner toggled mid-conversation is toggled in the session, whose own list
  * stands over that default (ADR-0086), as a surface's toggle is.
  */
-function plannerSession(claude: FakeSpawnResult, initial: Partial<SessionRuntimeSettings> = {}, { runner, registry, isolation, skills = [], skillsService, onNotice }: { runner?: IRunner; registry?: RunnerRegistry; isolation?: IWorktreeIsolation; skills?: SkillInfo[]; skillsService?: Pick<SkillsService, 'findSkill' | 'listSkills'>; onNotice?: (notice: SessionNotice) => void } = {}) {
+function plannerSession(claude: FakeSpawnResult, initial: Partial<SessionRuntimeSettings> = {}, { runner, registry, isolation, skills = [], skillsService, onNotice, workspaceRoot }: { runner?: IRunner; registry?: RunnerRegistry; isolation?: IWorktreeIsolation; skills?: SkillInfo[]; skillsService?: Pick<SkillsService, 'findSkill' | 'listSkills'>; onNotice?: (notice: SessionNotice) => void; workspaceRoot?: () => string } = {}) {
   const server = newServer();
   let settings: SessionRuntimeSettings = { enabledRunners: ['claude-code'], ...initial };
   const ai = service(claude, server);
@@ -246,6 +246,7 @@ function plannerSession(claude: FakeSpawnResult, initial: Partial<SessionRuntime
     runner,
     registry,
     isolation,
+    ...(workspaceRoot ? { workspaceRoot } : {}),
     skillsService: skillsService ?? { findSkill: (name: string) => skills.find((sk) => sk.name === name) },
     modelResolver: {
       modelsForRunners: vi.fn(async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, CATALOG[r] ?? []]))),
@@ -2447,7 +2448,7 @@ describe('task_diff through the planner handler', () => {
         answers.push((await call(mcp!, 'task_diff', { task: '#1', repo: '.', path: 'a.txt', lines: 3 })).body as typeof answers[number]);
         answers.push((await call(mcp!, 'task_diff', { task: '#1', repo: '.', path: 'a.txt', lines: 400, since: answers[2].nextOffset })).body as typeof answers[number]);
         return 'Read it.';
-      } }), {}, { isolation: iso });
+      } }), {}, { isolation: iso, workspaceRoot: () => workspace });
       session.loadPlan({ tasks: [task], generatedAt: '2026-10-05T09:00:00Z', lastUpdated: '2026-10-05T09:00:00Z', status: 'approved', runners: ['claude-code'], isolation: { run: { ...run, session: session.sessionId }, resolvers: {} },
         conversationHistory: [{ role: 'user', content: 'change files', timestamp: '2026-10-05T09:00:00Z' }],
       }, 'change files', workspace, { persist: false });

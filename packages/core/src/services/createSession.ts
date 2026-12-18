@@ -465,7 +465,7 @@ export function createSession(deps: SessionDeps): Session {
   const spawnEnv = deps.spawnEnv;
   const backend = new PlannerBackend(deps.aiService
     ? { pinned: deps.aiService, busy }
-    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext, ...(spawnEnv ? { workspaceEnv: async (cwd: string) => ({ ...spawnEnv(), ...(await workspaceEnvOf(cwd)) }) } : {}) }), busy });
+    : { provider: () => deps.config.aiProvider, create: () => createAiService(deps.config, { workspaceRoot: deps.workspaceRoot, mcpServer, turnBudgets, openLease: (signal: AbortSignal): Promise<OpenLease> | undefined => session.openTurnLease(signal), ...plannerContext, ...(spawnEnv ? { workspaceEnv: async (cwd: string) => ({ ...spawnEnv(), ...(await workspaceEnvOf(cwd, { root: deps.workspaceRoot() })) }) } : {}) }), busy });
   const aiService = () => backend.current();
   const store = new PlanStore();
   // A caller that swaps the log's store keeps the disk untouched, so no output file is made either.
@@ -542,7 +542,7 @@ export function createSession(deps: SessionDeps): Session {
     workspaceRoot: deps.workspaceRoot,
     ...(spawnEnv ? {
       workspaceEnv: async (cwd: string) => {
-        const resolved = await resolveWorkspaceEnv(cwd);
+        const resolved = await resolveWorkspaceEnv(cwd, { root: deps.workspaceRoot() });
         return { ...resolved, env: { ...spawnEnv(), ...resolved.env } };
       },
     } : {}),

@@ -91,7 +91,10 @@ conversation, and attach task skills as chips on a task's card. See
 
 The Command Palette offers **Ordewell: Rewind Conversation**, **Fork
 Conversation** and **Compact Conversation**. Isolation can be configured under
-`ordewell.worktreeIsolation` and related settings.
+`ordewell.worktreeIsolation` and related settings. `ordewell.worktreeIsolation`
+and `ordewell.worktreeSetupCommand` are read from your user settings only; a
+folder's `.vscode/settings.json` does not set them. The same holds for the
+provider endpoint and API key settings.
 
 ### On Windows
 

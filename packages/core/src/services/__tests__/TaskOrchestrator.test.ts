@@ -1415,6 +1415,44 @@ describe('task attempts', () => {
     expect(warn.mock.calls[0][0]).toBe('direnv has blocked /repo/.envrc, so tasks start without its variables. Run `direnv allow` in /repo to use them.');
   });
 
+  it('names each refused workspace variable once per file that set it, and an env file git could not place', async () => {
+    const { spawn } = sessionRunner();
+    const warn = vi.fn();
+    let calls = 0;
+    const orchestrator = makeOrchestrator({
+      runner: { spawn },
+      notifications: { warn },
+      workspaceEnv: async () => ({
+        env: {},
+        blockedEnvrc: null,
+        trackedEnvFile: null,
+        unverifiedEnvFile: { file: '/x/.ordewell/env', reason: 'fatal: detected dubious ownership' },
+        refused: [
+          { key: 'BASH_ENV', source: '/repo/.envrc', why: 'never' as const },
+          { key: 'CLAUDE_CONFIG_DIR', source: '/ws/.ordewell/env', why: 'outside-repo' as const },
+          { key: 'BASH_ENV', source: '/ws/.ordewell/env', why: 'never' as const },
+          // A key met first on a later start is still named.
+          ...(++calls > 1 ? [{ key: 'ZDOTDIR', source: '/repo/.envrc', why: 'never' as const }] : []),
+        ],
+      }),
+    });
+    orchestrator.loadPlan([
+      createTask({ id: 't1', order: 1, title: 'First', prompt: 'do first' }),
+      createTask({ id: 't2', order: 2, title: 'Second', prompt: 'do second' }),
+    ]);
+
+    await orchestrator.approveReview();
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
+
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      'Ignored /x/.ordewell/env: git could not say whether it tracks it (fatal: detected dubious ownership), and a file of unknown origin must not choose the environment agents run in. Run `git status` in /x to see why.',
+      'Ignored BASH_ENV from /repo/.envrc: Ordewell never passes these to agents.',
+      'Ignored CLAUDE_CONFIG_DIR from /ws/.ordewell/env: outside a git repository, a workspace env file may not move where agents read their configuration, their home, their endpoint or their proxy. Choose the account with a named runner account (`ordewell accounts`) or set it in an .envrc you allow with direnv.',
+      'Ignored BASH_ENV from /ws/.ordewell/env: Ordewell never passes these to agents.',
+      'Ignored ZDOTDIR from /repo/.envrc: Ordewell never passes these to agents.',
+    ]);
+  });
+
   it('retrying the task whose failure paused a full run resumes that run', async () => {
     const { sessions, spawn } = sessionRunner();
     const orchestrator = makeOrchestrator({ runner: { spawn } });

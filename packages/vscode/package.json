@@ -53,7 +53,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "Ordewell runs coding agents that read and change this folder, and reads its .envrc, .ordewell/env and worktree setup command. Trust the folder to use it."
+      "description": "Ordewell runs coding agents that read and change this folder, and reads its .envrc and .ordewell/env. Its worktree setup command, worktree isolation, provider endpoints and API keys are read from your user settings only. Trust the folder to use it."
     },
     "virtualWorkspaces": {
       "supported": false,
@@ -250,14 +250,16 @@
       "title": "Ordewell",
       "properties": {
         "ordewell.apiKey": {
+          "scope": "application",
           "type": "string",
           "default": "",
-          "description": "Google Gemini API key (or set GEMINI_API_KEY env var)"
+          "description": "Google Gemini API key (or set GEMINI_API_KEY env var). A user setting: a folder's .vscode/settings.json cannot set it."
         },
         "ordewell.openAiApiKey": {
+          "scope": "application",
           "type": "string",
           "default": "",
-          "description": "OpenRouter / OpenAI API key (or set OPENROUTER_API_KEY env var)"
+          "description": "OpenRouter / OpenAI API key (or set OPENROUTER_API_KEY env var). A user setting: a folder's .vscode/settings.json cannot set it."
         },
         "ordewell.openaiCompatibleBaseUrl": {
           "scope": "application",
@@ -368,14 +370,16 @@
           "description": "Let a harness planner (Claude Code, OpenCode) use its own shell beside run_command, with writes confined to a scratch folder and the user's credential stores out of reach. Only offered for versions checked live: Claude Code 2.1.304–2.1.x and OpenCode 2.0.32–2.0.x on macOS. Other versions and platforms, and OpenCode 1.x, keep run_command alone. The shell keeps whatever network its harness gives it. Codex already has its own shell, so this changes nothing for it. A user setting: a workspace cannot set it."
         },
         "ordewell.worktreeIsolation": {
+          "scope": "machine",
           "type": "boolean",
           "default": true,
-          "description": "In a git repository, run each AI task in its own worktree and integrate the results on a per-run branch. Turn off to run every task in the shared workspace."
+          "description": "In a git repository, run each AI task in its own worktree and integrate the results on a per-run branch. Turn off to run every task in the shared workspace. A user setting: a folder's .vscode/settings.json cannot set it."
         },
         "ordewell.worktreeSetupCommand": {
+          "scope": "machine",
           "type": "string",
           "default": "",
-          "description": "Command run in each new task worktree instead of symlinking node_modules, .env files and agent config from the main worktree. It runs in every repository of a multi-repo folder; where it fails, that repository gets the default links instead, with a warning."
+          "description": "Command run in each new task worktree instead of symlinking node_modules, .env files and agent config from the main worktree. It runs in every repository of a multi-repo folder; where it fails, that repository gets the default links instead, with a warning. A user setting: it runs as a shell command, so a folder's .vscode/settings.json cannot set it."
         },
         "ordewell.workspaceRepos": {
           "type": "array",

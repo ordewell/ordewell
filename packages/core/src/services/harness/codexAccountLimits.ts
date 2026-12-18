@@ -71,7 +71,7 @@ async function readCodexAccountLimits(command: string, args: string[], options: 
   const root = options.workspaceRoot?.();
   const server = await openAppServer(command, args, {
     cwd: tmpdir(),
-    deps: { ...(root || options.account ? { workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root) : {}), ...options.account?.env }) } : {}), ...options.deps },
+    deps: { ...(root || options.account ? { workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root, { root }) : {}), ...options.account?.env }) } : {}), ...options.deps },
     onMessage: (message) => {
       // Codex announces the account it resolved at startup, unprompted, and
       // the account/read answer that follows already reflects it. After that

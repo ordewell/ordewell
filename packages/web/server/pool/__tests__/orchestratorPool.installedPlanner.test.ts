@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import { existsSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
@@ -478,6 +479,8 @@ describe('OrchestratorPool default planner', () => {
     // `/login` signs in one account while the list keeps reporting another.
     const ws = join(dir, 'workspace-a');
     mkdirSync(join(ws, '.ordewell'), { recursive: true });
+    // A git repository: outside one, an env file may not choose the runner's home.
+    execFileSync('git', ['init', '-q'], { cwd: ws, stdio: 'ignore' });
     writeFileSync(join(ws, '.ordewell', 'env'), 'CLAUDE_CONFIG_DIR=/accounts/a\n');
     vi.spyOn(RunnerInstallation.prototype, 'filterInstalled').mockResolvedValue([]);
     vi.spyOn(RunnerInstallation.prototype, 'plannerUsability').mockResolvedValue({ usable: true });
@@ -572,7 +575,8 @@ describe('OrchestratorPool default planner', () => {
   function workspaceWithAccount(name: string, accountDir: string): string {
     const ws = join(dir, name);
     mkdirSync(join(ws, '.ordewell'), { recursive: true });
-    mkdirSync(join(ws, '.git'), { recursive: true });
+    // A git repository: outside one, an env file may not choose the runner's home.
+    execFileSync('git', ['init', '-q'], { cwd: ws, stdio: 'ignore' });
     writeFileSync(join(ws, '.ordewell', 'env'), `CLAUDE_CONFIG_DIR=${accountDir}\n`);
     return ws;
   }

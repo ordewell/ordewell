@@ -11,35 +11,135 @@ import type { Task } from '../models/Task';
 import { briefNamesPaths } from './briefNames';
 import { ABSENT, BASELINE_COPY_CAP, BaselineCopy, type FileState, type NotKept } from './configBaselineCopy';
 
+/** What {@link configLinks} reads below a root: its files, and how deep. */
 const MAX_FILES = 2000;
 const MAX_DEPTH = 8;
+
+/**
+ * What {@link liveConfig} reads below one root before it says it is cut
+ * short: runner-configuration files (the rest of what a root holds, as
+ * a directory of skills, is not counted), entries of any kind, and directory
+ * levels. Past any of them what is left is unread, which the check reports
+ * rather than leaves out.
+ */
+const CONFIG_PER_ROOT = 5000;
+const ENTRIES_PER_ROOT = 25000;
+const LEVELS_PER_ROOT = 32;
+
+/** The state a root that was cut short is given: it never equals another, so it is always a difference. */
+const UNREAD = 'not read in full';
+/** What names such a root: `.claude/… (not read in full: why)`, the path a hold says. */
+const UNREAD_AT = '/… (not read in full: ';
+
+const isUnreadPath = (name: string): boolean => name.includes(UNREAD_AT);
+
+/**
+ * Where Claude Code keeps its own worktrees (`claude --worktree`): whole
+ * checkouts, which no runner started here reads configuration from. Left out
+ * of the walk, as `node_modules` is, so that their size never holds a start.
+ */
+const CLAUDE_WORKTREES = '.claude/worktrees';
+
+/**
+ * The files a runner loads by name. They are read directly, whatever the walk
+ * below them does, so that no amount of other files in a root can hide a
+ * change to one.
+ */
+const NAMED_CONFIG = [
+  '.mcp.json',
+  'opencode.json',
+  'opencode.jsonc',
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+  '.claude/plugin.json',
+  '.claude/marketplace.json',
+  '.claude-plugin/plugin.json',
+  '.claude-plugin/marketplace.json',
+  '.opencode/opencode.json',
+  '.opencode/opencode.jsonc',
+  '.codex/config.toml',
+  '.codex/hooks.json',
+  '.pi/settings.json',
+  '.pi/mcp.json',
+] as const;
 
 /**
  * Content hash of every runner-configuration file under `dir`, with its bytes
  * up to {@link BASELINE_COPY_CAP}, the copy a restore puts back; a missing
  * directory holds none. Read synchronously: the few small files are cheaper
  * than the turns an async walk would add before the spawn.
+ *
+ * The files a runner loads by name are read first, directly. The roots are
+ * then walked in name order, and only configuration counts toward what a root
+ * may hold. A root the walk cannot finish is given one more entry that is never
+ * equal to any other ({@link UNREAD}), so what it left unread cannot pass as
+ * unchanged.
  */
 function liveConfig(dir: string): Map<string, FileState> {
   const found = new Map<string, FileState>();
-  const visit = (rel: string, depth: number): void => {
-    if (found.size >= MAX_FILES || depth > MAX_DEPTH) return;
+  for (const name of NAMED_CONFIG) {
+    const state = stateOf(path.join(dir, name));
+    if (state) found.set(name, state);
+  }
+  for (const root of RUNNER_CONFIG_ROOTS) walkRoot(dir, root, found);
+  return found;
+}
+
+function walkRoot(dir: string, root: string, found: Map<string, FileState>): void {
+  let configs = 0;
+  let entries = 0;
+  let cut: string | undefined;
+  const visit = (rel: string, level: number, above: ReadonlySet<string>): void => {
+    if (cut) return;
+    if (++entries > ENTRIES_PER_ROOT) {
+      cut = `more than ${ENTRIES_PER_ROOT} entries`;
+      return;
+    }
     const full = path.join(dir, rel);
     try {
       // A link is read through: a group shares its root config live that way,
       // and a worktree reaches the main checkout's `.claude` and `.opencode`
-      // through one. The depth bound ends a cycle.
+      // through one.
       const info = statSync(full);
       if (info.isFile()) {
+        if (!repositoryRunnerConfigPaths([rel]).length) return;
+        if (++configs > CONFIG_PER_ROOT) {
+          cut = `more than ${CONFIG_PER_ROOT} configuration files`;
+          return;
+        }
         found.set(rel, fileState(full, info.size));
-      } else if (info.isDirectory() && path.basename(rel) !== 'node_modules') {
-        for (const name of readdirSync(full)) visit(path.posix.join(rel, name), depth + 1);
+      } else if (info.isDirectory() && path.basename(rel) !== 'node_modules' && rel !== CLAUDE_WORKTREES) {
+        // A link back to a directory it is inside ends there: all it holds is read where it is.
+        const real = realPathOf(full);
+        if (above.has(real)) return;
+        const names = readdirSync(full).sort();
+        if (names.length && level >= LEVELS_PER_ROOT) {
+          cut = `directories more than ${LEVELS_PER_ROOT} levels deep`;
+          return;
+        }
+        const within = new Set(above).add(real);
+        for (const name of names) visit(path.posix.join(rel, name), level + 1, within);
       }
     } catch { /* gone: nothing for the runner to read either */ }
   };
-  for (const root of RUNNER_CONFIG_ROOTS) visit(root, 0);
-  const selected = new Set(repositoryRunnerConfigPaths([...found.keys()]));
-  return new Map([...found].filter(([name]) => selected.has(name)));
+  visit(root, 0, new Set());
+  if (cut) found.set(`${root}${UNREAD_AT}${cut})`, { hash: UNREAD });
+}
+
+/**
+ * What of `now` differs from `before`, both a {@link liveConfig}'s: a file
+ * added, changed or gone, from either of the two, and every root that was cut
+ * short, whatever the other held. Sorted.
+ */
+function changedFrom(before: ReadonlyMap<string, FileState>, now: ReadonlyMap<string, FileState>): string[] {
+  const changed = [...new Set([...now.keys(), ...before.keys()])].filter((name) => {
+    const was = before.get(name)?.hash;
+    const is = now.get(name)?.hash;
+    // A root that was cut short before and is whole now is not a difference.
+    if (is === UNREAD) return true;
+    return was !== UNREAD && was !== is;
+  });
+  return changed.sort();
 }
 
 /** A file that is there but cannot be read compares equal to itself only while it stays so, and has no copy. */
@@ -157,7 +257,12 @@ export interface StartConfigFound {
  * the hold says what does release it there. Read after "is on hold: ", so it
  * opens in lower case.
  */
-export function configHoldReason({ base, live, folder }: StartConfigFound, inChildPlan = false): string {
+export function configHoldReason(found: StartConfigFound, inChildPlan = false): string {
+  const unread = [...new Set([...found.base, ...found.live])].filter(isUnreadPath).sort();
+  return unread.length ? `${heldFor(found, inChildPlan)}. ${quoted(unread)} could not be read in full, more than a check reads of one root, so Ordewell cannot show that nothing in it changed; remove what the root holds beyond that to release the hold` : heldFor(found, inChildPlan);
+}
+
+function heldFor({ base, live, folder }: StartConfigFound, inChildPlan: boolean): string {
   const paths = [...new Set([...base, ...live])].sort();
   const held = `${HELD_FOR}${quoted(paths)} differs from where this run started`;
   if (folder) return inChildPlan ? `${held}${FROM_FOLDER}. ${IN_CHILD_PLAN}` : `${held}${FROM_FOLDER}`;
@@ -325,7 +430,7 @@ export class TaskStartConfig {
     const found = [...base];
     const checkout = readDirs(where.root).flatMap(({ dir, prefix }) => {
       const key = `${id}:checkout:${dir}`;
-      return this.liveDifferences(key, dir, true).map((name) => (where.worktree ? `${prefix}${name}` : from(`${prefix}${name}`, { kind: 'live', epoch: id, key, dir, name, kept: true })));
+      return this.liveDifferences(key, dir, true).map((name) => (where.worktree || isUnreadPath(name) ? `${prefix}${name}` : from(`${prefix}${name}`, { kind: 'live', epoch: id, key, dir, name, kept: true })));
     });
     if (!where.worktree) found.push(...checkout);
     else {
@@ -491,17 +596,18 @@ export class TaskStartConfig {
     const now = liveConfig(dir);
     const linked = linkedRoots(dir, root);
     const fromCheckout = (name: string) => linked.has(name.split('/')[0]);
+    const split = (files: ReadonlyMap<string, FileState>, linkedOnes: boolean) => new Map([...files].filter(([name]) => fromCheckout(name) === linkedOnes));
     const key = `${id}:worktree:${dir}`;
     let local = this.live.get(key);
     if (!local) {
-      local = new Map([...now].filter(([name]) => !fromCheckout(name)));
+      local = split(now, false);
       this.live.set(key, local);
     }
     const checkoutKey = `${id}:checkout:${root}`;
-    const checkout = this.live.get(checkoutKey);
-    return [...now]
-      .filter(([name, state]) => (fromCheckout(name) ? checkout?.get(name)?.hash !== state.hash : local.get(name)?.hash !== state.hash))
-      .map(([name]) => from(name, fromCheckout(name) ? { kind: 'live', epoch: id, key: checkoutKey, dir: root, name, kept: true } : { kind: 'live', epoch: id, key, dir, name, kept: false }));
+    // A file the checkout's baseline held under a linked root and the link no longer reaches is a difference too.
+    const checkout = split(this.live.get(checkoutKey) ?? new Map(), true);
+    return [...changedFrom(local, split(now, false)), ...changedFrom(checkout, split(now, true))]
+      .map((name) => (isUnreadPath(name) ? name : from(name, fromCheckout(name) ? { kind: 'live', epoch: id, key: checkoutKey, dir: root, name, kept: true } : { kind: 'live', epoch: id, key, dir, name, kept: false })));
   }
 
   private liveDifferences(key: string, dir: string, kept: boolean): string[] {
@@ -516,7 +622,8 @@ export class TaskStartConfig {
       const baseline = kept ? this.withRefused(dir, now) : now;
       this.live.set(key, baseline);
       if (kept) this.copy.keepDir(dir, baseline);
-      return baseline === now ? [] : this.sinceBaseline(key, dir);
+      // A root cut short on a first look is a difference from it: what was left unread is not shown unchanged.
+      return baseline === now ? changedFrom(new Map(), new Map([...now].filter(([, state]) => state.hash === UNREAD))) : this.sinceBaseline(key, dir);
     }
     return this.sinceBaseline(key, dir);
   }
@@ -551,7 +658,7 @@ export class TaskStartConfig {
   private sinceBaseline(key: string, dir: string): string[] {
     const before = this.live.get(key);
     if (!before) return [];
-    return [...liveConfig(dir)].filter(([name, state]) => before.get(name)?.hash !== state.hash).map(([name]) => name);
+    return changedFrom(before, liveConfig(dir));
   }
 
   /**

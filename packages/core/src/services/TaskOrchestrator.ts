@@ -662,7 +662,7 @@ export class TaskOrchestrator {
         landing,
         registry: options.registry ?? null,
         workspaceRoot,
-        workspaceEnv: options.workspaceEnv ?? ((cwd) => resolveWorkspaceEnv(cwd)),
+        workspaceEnv: options.workspaceEnv ?? ((cwd) => resolveWorkspaceEnv(cwd, { root: workspaceRoot() })),
         skillsAt: options.skillsAt ?? ((roots) => new SkillsService(roots)),
         previousAttemptFromLog: options.previousAttemptFromLog ?? (() => null),
         previousHandoffFromLog: options.previousHandoffFromLog ?? (() => undefined),

@@ -128,6 +128,8 @@ import {
   createIsolationPreview,
   createWorktreeIsolation,
   discardChildRuns,
+  refusedRunLine,
+  savedRunFault,
   type IIsolationPreview,
   type IsolationPreview,
   inProcessProvider,
@@ -369,13 +371,13 @@ export class OrchestratorPool {
     this.runnerInstallation = deps.runnerInstallation
       ?? new RunnerInstallation(this.registry, undefined, undefined, {
         // A workspace's view (installationFor) asks this for its own env.
-        env: (workspace) => workspaceEnvOf(workspace ?? process.cwd()),
+        env: (workspace) => workspaceEnvOf(workspace ?? process.cwd(), { root: workspace ?? process.cwd() }),
         workspace: () => process.cwd(),
       });
     // Read from the account the runners use, as the login probe above is.
     this.suppliedModelResolver = deps.modelResolver !== undefined;
     this.modelResolver = deps.modelResolver ?? new ModelResolver(this.registry, new WebConfig(), {
-      env: async () => ({ ...process.env, ...(await workspaceEnvOf(process.cwd())) }),
+      env: async () => ({ ...process.env, ...(await workspaceEnvOf(process.cwd(), { root: process.cwd() })) }),
       // What its ACP handshake hears is recorded for the account it asked (ADR-0052).
       workspace: () => process.cwd(),
     });
@@ -1708,7 +1710,7 @@ export class OrchestratorPool {
     if (this.suppliedModelResolver || !workspace) return this.modelResolver;
     const key = workspaceKey(workspace);
     if (key === workspaceKey(undefined)) return this.modelResolver;
-    return this.modelResolver.withRunnerEnv(key, async () => ({ ...process.env, ...(await workspaceEnvOf(key)) }));
+    return this.modelResolver.withRunnerEnv(key, async () => ({ ...process.env, ...(await workspaceEnvOf(key, { root: key })) }));
   }
 
   /**
@@ -1728,7 +1730,7 @@ export class OrchestratorPool {
       installation = host instanceof RunnerInstallation
         ? host.at(key)
         : new RunnerInstallation(this.registry, undefined, undefined, {
-          env: () => workspaceEnvOf(key),
+          env: () => workspaceEnvOf(key, { root: key }),
           workspace: () => key,
         });
       this.workspaceInstallations.set(key, installation);
@@ -2461,6 +2463,12 @@ function ownRun(sessionId: string, workspace: string): { run: IsolationRun; plan
   const saved = loadSession(sessionId, workspace);
   const run = saved?.plan.isolation?.run;
   if (!saved || !run || run.session !== sessionId) return null;
+  // A record whose paths are not this workspace's own run folder is no run of the session's: the delete leaves it as it is.
+  const fault = savedRunFault(run, { workspaceRoot: workspace });
+  if (fault) {
+    console.warn(refusedRunLine(run.id, fault));
+    return null;
+  }
   return { run, plan: saved.plan };
 }
 

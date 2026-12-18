@@ -93,12 +93,47 @@ export const SETTINGS_ENV_REFUSED: readonly string[] = [
 const REFUSED = new Set(SETTINGS_ENV_REFUSED);
 
 /**
- * What a workspace's `.envrc` and `.ordewell/env` may never set: everything a
- * settings write may not, and the web-search settings, which a settings write
- * from the user's own surface may (ADR-0027). Workspace files are content an
- * attacker can reach; where search results come from must not be.
+ * Variables that make a shell, git, an interpreter or a TLS client run or
+ * trust something it otherwise would not: a shell reads `BASH_ENV`, `ENV` or
+ * `ZDOTDIR` before any command, git runs the programs its config, SSH and
+ * askpass variables name, an interpreter loads the modules and options
+ * these name, and the certificate variables decide which servers are
+ * trusted. Settings writes already refuse them by omission; a workspace
+ * file must refuse them by name. `GIT_CONFIG*`, `GIT_SSL_*` and `npm_config_*` are
+ * refused as families (`WORKSPACE_ENV_REFUSED_PREFIXES`).
  */
-export const WORKSPACE_ENV_REFUSED: readonly string[] = [...SETTINGS_ENV_REFUSED, ...WEB_SEARCH_SETTINGS_ENV];
+const WORKSPACE_RUN_ENV: readonly string[] = [
+  // Shell start-up.
+  'BASH_ENV', 'ENV', 'ZDOTDIR',
+  // Claude Code's shell: the program it runs around every Bash command, the file it sources before one, and the shell itself.
+  'CLAUDE_CODE_SHELL_PREFIX', 'CLAUDE_ENV_FILE', 'CLAUDE_CODE_SHELL',
+  // What git runs, reads and works on.
+  'GIT_EXEC_PATH', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_PROXY_COMMAND',
+  'GIT_EXTERNAL_DIFF', 'GIT_TEMPLATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+  'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR',
+  // Interpreter start-up.
+  'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PERL5OPT', 'PERL5LIB', 'PERLLIB', 'RUBYOPT', 'RUBYLIB',
+  'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS',
+  // Which servers are trusted.
+  'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+  // The command every new task worktree runs, the user's setting alone.
+  'ORDEWELL_WORKTREE_SETUP',
+];
+
+/**
+ * What a workspace's `.envrc` and `.ordewell/env` may never set: everything a
+ * settings write may not, the web-search settings, which a settings write
+ * from the user's own surface may (ADR-0027), and the start-up, git,
+ * interpreter and certificate variables above. Workspace files are content
+ * anyone with the repository can write; none of this may follow from them.
+ * Compared without regard to case: Windows reads `Node_Options` as
+ * `NODE_OPTIONS`.
+ */
+export const WORKSPACE_ENV_REFUSED: readonly string[] = [...SETTINGS_ENV_REFUSED, ...WEB_SEARCH_SETTINGS_ENV, ...WORKSPACE_RUN_ENV];
+
+/** Whole families refused from a workspace, compared upper-cased: git's config and TLS variables and npm's settings. */
+export const WORKSPACE_ENV_REFUSED_PREFIXES: readonly string[] = ['GIT_CONFIG', 'GIT_SSL_', 'NPM_CONFIG_'];
 
 /** The provider credential and base-URL families, straight from the registry; only vendors have any. */
 function providerEnvKeys(): string[] {

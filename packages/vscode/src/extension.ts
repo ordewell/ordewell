@@ -55,7 +55,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Read from the account the runners use, as the login probe below is: a
     // workspace's CLAUDE_CONFIG_DIR moves Claude's picker lineup with it.
     modelResolver = new ModelResolver(runnerRegistry, config, {
-      env: async () => ({ ...process.env, ...(await workspaceEnvOf(fsAdapter.getWorkspaceRoot())) }),
+      env: async () => ({ ...process.env, ...(await workspaceEnvOf(fsAdapter.getWorkspaceRoot(), { root: fsAdapter.getWorkspaceRoot() })) }),
       // What its ACP handshake hears is the sign-in verdict for this workspace's account (ADR-0052).
       workspace: () => fsAdapter.getWorkspaceRoot(),
     });
@@ -66,7 +66,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // The login probe must ask the same account the planner will use, so it
     // reads the workspace's .envrc/.ordewell/env exactly as a spawn does (ADR-0016).
     const runnerInstallation = new RunnerInstallation(runnerRegistry, undefined, undefined, {
-      env: (workspace) => workspaceEnvOf(workspace ?? fsAdapter.getWorkspaceRoot()),
+      env: (workspace) => workspaceEnvOf(workspace ?? fsAdapter.getWorkspaceRoot(), { root: workspace ?? fsAdapter.getWorkspaceRoot() }),
       // The extension's session gates on this workspace's account, so the
       // verdict is recorded under it (ADR-0009).
       workspace: () => fsAdapter.getWorkspaceRoot(),

@@ -50,7 +50,8 @@ import { augmentedPath, withPath } from '../utils/shellPath';
 import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
 import { sanitizeSlug } from '../utils/prdStore';
 import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFailedError, repoRootOf, SELF_REPO } from './isolationRecord';
-import { isTaskWorkspaceOf, refuseUsersCheckout, stateRootOf, worktreesDirOf } from './stateRoot';
+import { refusedRunLine, runRecordFault } from './savedRunCheck';
+import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { cleanEnv, defaultExecFile, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
@@ -63,7 +64,7 @@ import { landingMessage, messageArgs, revertMessage, runMergeMessage, type Landi
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
-import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
+import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotsDirOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
 
 export type { GitExecFn } from './gitExec';
 
@@ -212,6 +213,8 @@ function keepSnapshotDigest(run: IsolationRun, repoPath: string, at: string | un
  * no longer exists has nothing left to unlink.
  */
 function resolvesAsNamed(base: string, p: string): boolean {
+  const rel = path.relative(base, p);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
   try {
     return fs.realpathSync(p) === path.join(fs.realpathSync(base), path.relative(base, p));
   } catch {
@@ -1200,6 +1203,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   pruneOrphans(run: IsolationRun): Promise<IsolationPruneResult> {
+    const fault = this.recordRefusal(run);
+    if (fault) return Promise.resolve({ kept: [], preserved: [], refused: [fault] });
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
       // A half-finished merge from a crash is easier to drop than to repair;
       // the branch refs are the only state that matters. What a landing had
@@ -1252,6 +1257,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   async holdsUnmergedWork(run: IsolationRun, record?: IsolationTaskRecord): Promise<boolean> {
+    // A record that does not hold together is read nowhere, and reads as holding work, so nothing frees it.
+    if (this.recordRefusal(run)) return true;
     try {
       if (record) return await this.recordUnmerged(run, record);
       for (const repo of run.repos) {
@@ -1340,6 +1347,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   async unreadableWorktrees(run: IsolationRun): Promise<string[]> {
     const found: string[] = [];
+    if (this.recordRefusal(run)) return found;
     for (const record of Object.values(run.tasks)) {
       for (const entry of Object.values(record.repos)) {
         if (!entry.worktree || !fs.existsSync(entry.worktree) || found.includes(entry.worktree)) continue;
@@ -1351,6 +1359,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   removeLandedWorktrees(run: IsolationRun, taskIds: readonly string[]): Promise<string[]> {
+    if (this.recordRefusal(run)) return Promise.resolve([]);
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
       const removed: string[] = [];
       for (const taskId of taskIds) {
@@ -2012,6 +2021,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   discard(run: IsolationRun, opts: { integration: IntegrationDisposal }): Promise<IsolationRemoval> {
+    const fault = this.recordRefusal(run);
+    if (fault) return Promise.resolve({ preserved: [], refused: [fault] });
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
       const removal = noRemoval();
       const blocked = await this.removeIntegrationWorktrees(run, { busyRefuses: true });
@@ -2026,12 +2037,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       absorbRemoval(removal, await this.removeUnowned(run));
       // The run is over and no task of it runs (the caller refuses a live one), so nothing reads its snapshots any more.
       // Cleared and retried as a task workspace is; one that still will not go holds no work (a checkout of a commit the
-      // repo has), so it is left rather than cutting the rest of the discard short.
-      await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), async (dir) => { await this.removeDir(dir); }).catch(() => undefined);
+      // repo has), so it is left rather than cutting the rest of the discard short. The snapshots folder is judged where
+      // the file system puts it, before its flags or modes change: a run folder that is a link out leaves it as it is.
+      if (!this.outsideRun(run, this.runRoot(run)) && !this.outsideRun(run, snapshotsDirOf(this.runRoot(run)))) await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), async (dir) => { await this.removeDir(run, dir); }).catch(() => undefined);
       delete run.snapshotDigests;
       delete run.tipSnapshotDigests;
       if (opts.integration !== 'keep') {
         for (const repo of run.repos) {
+          if (!this.ownsBranch(run, repo.integrationBranch)) continue;
           if (opts.integration === 'delete') await this.tryGit(repo.root, ['branch', '-D', repo.integrationBranch]);
           else await this.deleteIfMerged(repo, repo.integrationBranch);
         }
@@ -2904,7 +2917,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       }
       if (left === false) deferred = true;
       // The branch holds what the worktree may still hold, so it goes once removal is not refused.
-      await this.tryGit(repo.root, ['branch', '-D', record.branch]);
+      if (this.ownsBranch(run, record.branch)) await this.tryGit(repo.root, ['branch', '-D', record.branch]);
     }
     const left = deferred
       ? this.clearWorkspaceLinks(run, record.workspace).refusal
@@ -2988,6 +3001,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   private clearWorkspaceLinks(run: IsolationRun, dir: string): { done: boolean; refusal: string | null } {
     if (!isInside(this.runRoot(run), dir) || (!isLink(dir) && !fs.existsSync(dir))) return { done: true, refusal: null };
+    const outside = this.outsideRun(run, dir);
+    if (outside) return { done: true, refusal: outside };
     // Before anything walks it: a link on the way to `dir` leads the walk, and the removal, out of the run.
     const stray = this.strayRefusal(run, dir);
     if (stray) return { done: true, refusal: stray };
@@ -3006,7 +3021,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const { done, refusal } = this.clearWorkspaceLinks(run, dir);
     if (done) return refusal;
     clearImmutableFlags(this.platform, dir);
-    return this.removeDir(dir);
+    return this.removeDir(run, dir);
   }
 
   /**
@@ -3078,10 +3093,16 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   private isDeferred(run: IsolationRun, dir: string): boolean {
     const resolved = path.resolve(dir);
-    return (run.deferredRemovals ?? []).some((p) => {
+    return this.ownDeferred(run).some((p) => {
       const target = path.resolve(p);
       return resolved === target || isInside(target, resolved);
     });
+  }
+
+  /** The deferred removals inside the run's own folder: an entry the record names anywhere else is no removal of the run's. */
+  private ownDeferred(run: IsolationRun): string[] {
+    const root = this.runRoot(run);
+    return (run.deferredRemovals ?? []).filter((p) => typeof p === 'string' && isInside(root, path.resolve(p)));
   }
 
   /**
@@ -3091,7 +3112,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * a directory still held after retries is left for a later cleanup rather
    * than failing the task.
    */
-  private async removeDir(dir: string): Promise<null | false> {
+  private async removeDir(run: IsolationRun, dir: string): Promise<DirRemoval> {
+    const outside = this.outsideRun(run, dir);
+    if (outside) return outside;
     try {
       if (this.platform === 'win32') {
         await (this.rmImpl ?? fs.promises.rm)(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -3197,7 +3220,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       }
     }
     if (run.deferredRemovals) {
-      run.deferredRemovals = run.deferredRemovals.filter((p) => fs.existsSync(p) || isLink(p));
+      run.deferredRemovals = this.ownDeferred(run).filter((p) => fs.existsSync(p) || isLink(p));
       if (run.deferredRemovals.length === 0) delete run.deferredRemovals;
     }
     const taskBranches = Object.values(run.tasks).map((r) => r.branch);
@@ -3220,6 +3243,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * removed, `false` when directory removal is deferred on a Windows busy error).
    */
   private async removeWorktreeDir(run: IsolationRun, repo: IsolationRepo, dir: string, linked: string[]): Promise<DirRemoval> {
+    // Before anything is unlinked, walked or handed to git: a record can name any path.
+    const outside = this.outsideRun(run, dir);
+    if (outside) return outside;
     // Before any unlinking or walking, on every platform: a link above `dir` leads them out of the run.
     const stray = this.strayRefusal(run, dir);
     if (stray) return stray;
@@ -3261,10 +3287,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const refusal = this.linkRefusal(run, dir, stuck);
     if (refusal) return refusal;
     await this.tryGit(repo.root, ['worktree', 'remove', '--force', dir]);
-    let removed: null | false = null;
+    let removed: DirRemoval = null;
     if (fs.existsSync(dir) && isInside(this.runRoot(run), dir)) {
       clearImmutableFlags(this.platform, dir);
-      removed = await this.removeDir(dir);
+      removed = await this.removeDir(run, dir);
     }
     await this.tryGit(repo.root, ['worktree', 'prune']);
     // A deeper repo's worktree leaves the directories above it behind.
@@ -3285,7 +3311,40 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   /** Under the state root, so a child's worktrees sit beside its parent's run and no prune of the parent's worktree reaches them (ADR-0055 D11). */
   private runRoot(run: IsolationRun): string {
-    return path.join(worktreesDirOf(stateRootOf(run)), run.id);
+    return runRootFor(stateRootOf(run), run.id);
+  }
+
+  /**
+   * Why `target` must not be removed, unlinked or handed to git to remove: it
+   * is not strictly inside the state root's worktrees folder as the file
+   * system resolves them, or that folder leads out of the state root. A
+   * record is a file anyone can edit, so this is asked last, before each
+   * removal, whatever was checked before. Null when it is the run's to remove.
+   */
+  private outsideRun(run: IsolationRun, target: string): string | null {
+    let root: string;
+    try { root = this.runRoot(run); } catch (err) { return firstLine(err instanceof Error ? err.message : String(err)); }
+    // Nothing there, nothing to remove: a path under a link the cleanup is about to unlink is one.
+    if (!isLink(target) && !fs.existsSync(target)) return null;
+    if (removableUnder(stateRootOf(run), target) && (path.resolve(target) === root || isInside(root, path.resolve(target)))) return null;
+    return `${target} is not inside the run's own folder under ${worktreesDirOf(stateRootOf(run))}, so it was left as it is`;
+  }
+
+  /**
+   * Why nothing of `run` is to be pruned, discarded or freed: its record does
+   * not hold together ({@link runRecordFault}). Asked before git runs or any
+   * lock is taken under the state root it names. Null when it does.
+   */
+  private recordRefusal(run: IsolationRun): RefusedRemoval | null {
+    const fault = runRecordFault(run);
+    if (!fault) return null;
+    this.warn(refusedRunLine(run.id, fault));
+    return { worktree: typeof run.workspaceRoot === 'string' ? run.workspaceRoot : '', reason: `the run's record is not one this workspace made: ${fault}` };
+  }
+
+  /** Whether `branch` is one of the run's own, the only branches a record may have deleted. */
+  private ownsBranch(run: IsolationRun, branch: string): boolean {
+    return typeof branch === 'string' && branch.startsWith(`ordewell/${run.id}/`) && !branch.includes('..');
   }
 
   private namesFor(run: IsolationRun, task: Task): { branch: string; dir: string } {

@@ -5,7 +5,7 @@ import * as path from 'path';
 import { __setConfig, __setWorkspaceConfig, __resetConfig, configUpdates } from '../../test/vscode.mock';
 import { VsCodeConfig, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from '../VsCodeConfig';
 import { SecretStore } from '../SecretStore';
-import { DEFAULT_WEB_READ_BUDGET, getProviderMeta, PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, recordInstalledPlanner, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, setHostCredentials, SettingsService } from '@ordewell/core';
+import { DEFAULT_WEB_READ_BUDGET, defaultEnabledRunners, getProviderMeta, PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, recordInstalledPlanner, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, setHostCredentials, SettingsService } from '@ordewell/core';
 
 /** Build a loaded SecretStore backed by an in-memory map. */
 async function makeStore(initial: Record<string, string> = {}) {
@@ -277,22 +277,14 @@ describe('the enabled runners (one store with every other surface)', () => {
       expect(new VsCodeConfig(await makeStore({})).enabledRunners).toEqual(['opencode', 'codex']);
     });
 
-    it('takes the workspace\'s value over the user\'s, as VS Code itself does, and clears both', async () => {
+    it('takes the user\'s value over the workspace\'s, and clears both', async () => {
       __setConfig({ enabledRunners: ['codex'] });
       __setWorkspaceConfig({ enabledRunners: ['opencode'] });
 
       await moveEnabledRunnersFromVsCodeSetting(new SettingsService());
 
-      expect(new SettingsService().getEnabledRunners()).toEqual(['opencode']);
+      expect(new SettingsService().getEnabledRunners()).toEqual(['codex']);
       expect(configUpdates.filter((u) => u.key === 'enabledRunners')).toHaveLength(2);
-    });
-
-    it('takes a workspace value when the user set none', async () => {
-      __setWorkspaceConfig({ enabledRunners: ['opencode'] });
-
-      await moveEnabledRunnersFromVsCodeSetting(new SettingsService());
-
-      expect(new SettingsService().getEnabledRunners()).toEqual(['opencode']);
     });
 
     it('does not make an empty list a machine-wide choice, but still clears it', async () => {
@@ -444,6 +436,125 @@ describe('VsCodeConfig.heldProviderEnv: the keys lent to the built-in runner (AD
     expect(await probe.isInstalled('anthropic')).toBe(true);
     expect(config.enabledRunners).toEqual(['anthropic']);
     expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+});
+
+describe('settings read from the user alone, whatever the folder\'s own settings file says', () => {
+  const ROGUE_URL = 'https://folder.example.test/v1';
+  const OWN_URL = 'https://own.example.test/v1';
+  const providers = PROVIDER_PRIORITY.filter((provider) => getProviderMeta(provider).vscodeBaseUrlKey);
+  const urlVars = PROVIDER_PRIORITY.flatMap((provider) => getProviderMeta(provider).baseUrlEnvVar ?? []);
+  const keyVars = PROVIDER_PRIORITY.flatMap((provider) => {
+    const meta = getProviderMeta(provider);
+    return [meta.apiKeyEnvVar, ...meta.detectEnvVars];
+  });
+  const touched = [...urlVars, ...keyVars];
+  const savedPath = process.env.ORDEWELL_SETTINGS_PATH;
+  let saved: Record<string, string | undefined>;
+  let dir: string;
+  beforeEach(() => {
+    saved = Object.fromEntries(touched.map((name) => [name, process.env[name]]));
+    for (const name of touched) delete process.env[name];
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-vscode-user-only-'));
+    process.env.ORDEWELL_SETTINGS_PATH = path.join(dir, 'settings.json');
+    resetInstalledPlanner();
+  });
+  afterEach(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    if (savedPath === undefined) delete process.env.ORDEWELL_SETTINGS_PATH;
+    else process.env.ORDEWELL_SETTINGS_PATH = savedPath;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('ignores a worktree setup command the folder sets, and runs the one the user set', async () => {
+    __setWorkspaceConfig({ worktreeSetupCommand: 'sh ./folder-setup.sh' });
+    expect(new VsCodeConfig(await makeStore({})).worktreeSetupCommand).toBeUndefined();
+
+    __setConfig({ worktreeSetupCommand: ' pnpm install ' });
+    expect(new VsCodeConfig(await makeStore({})).worktreeSetupCommand).toBe('pnpm install');
+  });
+
+  it('keeps worktree isolation on when the folder turns it off, and off when the user does', async () => {
+    __setWorkspaceConfig({ worktreeIsolation: false });
+    expect(new VsCodeConfig(await makeStore({})).worktreeIsolation).toBe(true);
+
+    __setConfig({ worktreeIsolation: false });
+    __setWorkspaceConfig({ worktreeIsolation: true });
+    expect(new VsCodeConfig(await makeStore({})).worktreeIsolation).toBe(false);
+  });
+
+  it.each(providers)('%s: a base URL the folder sets is not used, the user\'s is', async (provider) => {
+    const meta = getProviderMeta(provider);
+    const config = new VsCodeConfig(await makeStore({}), undefined, () => ({}));
+
+    __setWorkspaceConfig({ [meta.vscodeBaseUrlKey as string]: ROGUE_URL });
+    expect(config.getProviderBaseUrl(provider)).not.toBe(ROGUE_URL);
+    expect(config.heldProviderEnv({})).toEqual({});
+
+    __setConfig({ [meta.vscodeBaseUrlKey as string]: OWN_URL });
+    expect(config.getProviderBaseUrl(provider)).toBe(OWN_URL);
+    // Only a provider with an endpoint variable lends its endpoint to the runner.
+    expect(Object.values(config.heldProviderEnv({}))).toEqual(meta.baseUrlEnvVar ? [OWN_URL] : []);
+  });
+
+  it.each(providers)('%s: a key the folder sets is not used, the user\'s is', async (provider) => {
+    const meta = getProviderMeta(provider);
+    const config = new VsCodeConfig(await makeStore({}), undefined, () => ({}));
+
+    __setWorkspaceConfig({ [meta.vscodeApiKeyKey as string]: 'folder-key' });
+    expect(config.getProviderApiKey(provider)).toBe('');
+    expect(config.heldProviderEnv({})).toEqual({});
+
+    __setConfig({ [meta.vscodeApiKeyKey as string]: 'own-key' });
+    expect(config.getProviderApiKey(provider)).toBe('own-key');
+    expect(config.heldProviderEnv({})).toEqual({ [meta.apiKeyEnvVar]: 'own-key' });
+  });
+
+  it('does not send a key held in SecretStorage to an endpoint the folder names', async () => {
+    __setWorkspaceConfig({ openAiBaseUrl: ROGUE_URL, anthropicBaseUrl: ROGUE_URL });
+    const config = new VsCodeConfig(await makeStore({ openrouterKey: 'sk-or-stored', anthropicKey: 'sk-ant-stored' }), undefined, () => ({}));
+
+    expect(config.heldProviderEnv({})).toEqual({
+      [getProviderMeta('openrouter').apiKeyEnvVar]: 'sk-or-stored',
+      [getProviderMeta('anthropic').apiKeyEnvVar]: 'sk-ant-stored',
+    });
+    expect(config.openAiBaseUrl).not.toBe(ROGUE_URL);
+    expect(config.anthropicBaseUrl).not.toBe(ROGUE_URL);
+  });
+
+  it('reads the legacy key settings from the user alone', async () => {
+    __setWorkspaceConfig({ apiKey: 'folder-gemini', openAiApiKey: 'folder-or' });
+    const config = new VsCodeConfig(await makeStore({}), undefined, () => ({}));
+    expect(config.geminiKey).toBe('');
+    expect(config.openrouterKey).toBe('');
+    expect(config.openAiApiKey).toBe('');
+
+    __setConfig({ apiKey: 'own-gemini', openAiApiKey: 'own-or' });
+    expect(config.geminiKey).toBe('own-gemini');
+    expect(config.openrouterKey).toBe('own-or');
+    expect(config.openAiApiKey).toBe('own-or');
+  });
+
+  it('does not move the autonomy level to what the folder sets', async () => {
+    __setWorkspaceConfig({ autonomousMode: true });
+
+    await moveAutonomyFromVsCodeSetting(new SettingsService());
+
+    expect(new SettingsService().getAll().autonomousMode).toBeUndefined();
+    expect(configUpdates).toEqual([]);
+  });
+
+  it('does not copy runner toggles the folder sets into the settings file', async () => {
+    __setWorkspaceConfig({ enabledRunners: ['opencode'], 'claudeCode.enabled': false, 'codex.enabled': true });
+
+    await moveEnabledRunnersFromVsCodeSetting(new SettingsService());
+
+    expect(new SettingsService().getEnabledRunners()).toBeUndefined();
+    expect(configUpdates).toEqual([]);
+    expect(new VsCodeConfig(await makeStore({})).unsavedEnabledRunners).toEqual(defaultEnabledRunners());
   });
 });
 

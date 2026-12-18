@@ -9,7 +9,8 @@ import { bytesUnder, trimDue, trimSession } from '../utils/sessionTrim';
 import { savedRunLooksLive } from './landingInterlock';
 import { mergePastChecksConfirmation } from './mergeWording';
 import type { RunnerModeInfo } from './ModeResolver';
-import { stateRootOf, worktreesDirOf } from './stateRoot';
+import { refusedRunLine, savedRunFault } from './savedRunCheck';
+import { removableUnder, runRootFor, stateRootOf } from './stateRoot';
 import { taskRefOf } from './TaskRefs';
 
 /** A saved session's run that holds work the user's branch lacks: theirs to merge or discard. */
@@ -148,7 +149,7 @@ export class LeftoverSweep {
     const workspaces = passed.flatMap((t) => judged.run.tasks[t.id]?.workspace ?? []);
     if (workspaces.length === 0) return;
     const saved = readSession(sessionId, this.deps.workspace);
-    if (!saved || saved.plan.isolation?.run.id !== judged.run.id || this.deps.held(sessionId, saved.plan)) return;
+    if (!saved || saved.plan.isolation?.run.id !== judged.run.id || this.deps.held(sessionId, saved.plan) || !this.anchored(judged.run)) return;
     const before = await bytesUnderAll(workspaces);
     const removed = await this.deps.isolation.removeLandedWorktrees(judged.run, passed.map((t) => t.id)).catch((): string[] => []);
     if (removed.length === 0) return;
@@ -201,6 +202,7 @@ export class LeftoverSweep {
     const { unreadable } = await this.read();
     const listed = unreadable.find((u) => path.resolve(u.path) === path.resolve(folder));
     if (!listed) throw new LeftoverRefusal(`${folder} is not a folder git can no longer read in a run nobody holds, so it was left as it is.`);
+    if (!removableUnder(this.deps.workspace, listed.path)) throw new LeftoverRefusal(`${folder} is not inside this workspace's own run folders, so it was left as it is.`);
     await fsp.rm(listed.path, { recursive: true, force: true });
   }
 
@@ -238,6 +240,12 @@ export class LeftoverSweep {
     const run = saved?.plan.isolation?.run;
     // A run another session made is that one's; a child's run is its root's to settle (ADR-0055 D11).
     if (!saved || !run || run.session !== sessionId || run.stateRoot !== undefined) return { kind: 'none' };
+    // A record whose paths are not this workspace's own run folder is no run of the session's either: it is neither swept nor listed.
+    const fault = savedRunFault(run, { workspaceRoot: this.deps.workspace });
+    if (fault) {
+      console.warn(refusedRunLine(run.id, fault));
+      return { kind: 'none' };
+    }
     if (this.deps.held(sessionId, saved.plan) || answeredFor(run, saved.plan)) return { kind: 'held' };
     const base = { run, goal: saved.meta.goal, plan: saved.plan };
     // Such a folder reads as holding work, so the run is never freed past it; it is listed as the folder, the one thing the user can act on first.
@@ -249,6 +257,11 @@ export class LeftoverSweep {
     return { kind: unmerged ? 'unmerged' : 'safe', ...base, unreadable };
   }
 
+  /** Asked again before each removal: the run was judged from a file, which may have changed since. */
+  private anchored(run: IsolationRun): boolean {
+    return savedRunFault(run, { workspaceRoot: this.deps.workspace }) === null;
+  }
+
   /**
    * Remove the run's worktrees and branches, then the saved record of it:
    * the bytes freed and the branches unlanded work was kept on, or why not,
@@ -258,6 +271,7 @@ export class LeftoverSweep {
     // Asked again just before: a session opened since adopts the run as its own.
     const saved = readSession(sessionId, this.deps.workspace);
     if (!saved || saved.plan.isolation?.run.id !== run.id || this.deps.held(sessionId, saved.plan)) return { refused: 'The session was opened meanwhile: act on its run from the session.' };
+    if (!this.anchored(run)) return { refused: 'The saved run does not lead to this workspace\'s own run folder, so nothing of it was removed.' };
     const folder = runFolderOf(run);
     const before = await bytesUnder(folder);
     const removal = await this.deps.isolation.discard(run, { integration: 'delete' });
@@ -301,7 +315,7 @@ async function bytesUnderAll(paths: readonly string[]): Promise<number> {
 
 /** Where the run keeps its worktrees: `.ordewell/worktrees/<run-id>`. */
 function runFolderOf(run: IsolationRun): string {
-  return path.join(worktreesDirOf(stateRootOf(run)), run.id);
+  return runRootFor(stateRootOf(run), run.id);
 }
 
 /** Whether `p` is strictly inside `dir`, as the paths are written. */

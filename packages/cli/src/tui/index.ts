@@ -281,7 +281,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
             // found in ~/.local/bin can also run its login here.
             // An account's folder goes over the workspace's own variables (ADR-0082 A5), and a
             // provider key Ordewell saved stays out, as from a probe.
-            const env = probeEnv(await augmentedPath(), { ...process.env, ...(await workspaceEnvOf(workspace)), ...accountEnv });
+            const env = probeEnv(await augmentedPath(), { ...process.env, ...(await workspaceEnvOf(workspace, { root: workspace })), ...accountEnv });
             loginRunning = true;
             handedOver = true;
             terminal?.suspend();

@@ -627,7 +627,11 @@ everything below applies per repo of the group.
   (`ORDEWELL_WORKSPACE_REPOS`) and `worktreeLinks` (`ORDEWELL_WORKTREE_LINKS`)
   (ADR-0014), following the `BaseConfig`/`EnvConfig` pattern. A repo with hooks
   or submodules that assume one worktree opts out with the setting rather than
-  by not being a git repo.
+  by not being a git repo. In VS Code, `worktreeIsolation` and
+  `worktreeSetupCommand` are machine-scope settings read from the user's
+  settings only, as `notifyCommand` is (ADR-0053): a folder's
+  `.vscode/settings.json` neither turns isolation off nor supplies a command
+  that runs in each new worktree.
 
 ## Testing decisions
 

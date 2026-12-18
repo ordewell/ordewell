@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -352,6 +353,8 @@ describe('Claude Code account limits through the monitor', () => {
   it('reads the account the workspace\'s own environment chooses, as the planner and its tasks run under', async () => {
     const workspace = mkdtempSync(join(tmpdir(), 'ordewell-claude-workspace-'));
     try {
+      // A git repository: outside one, an env file may not choose the runner's home.
+      execFileSync('git', ['init', '-q'], { cwd: workspace, stdio: 'ignore' });
       mkdirSync(join(workspace, '.ordewell'));
       writeFileSync(join(workspace, '.ordewell', 'env'), 'CLAUDE_CONFIG_DIR=/accounts/work-claude\n');
       const c = claudeAccountLimitCollector({ isInstalled: async () => true, timeoutMs: 2000, deps: fakeClaude({}), workspaceRoot: () => workspace });

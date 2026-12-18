@@ -87,7 +87,7 @@ async function readClaudeAccountLimits(options: ClaudeAccountLimitOptions, signa
     spawn: nodeSpawn,
     fetch: globalThis.fetch,
     // Resolved from the workspace, not the probe's empty cwd, which has no environment of its own.
-    workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root) : {}), ...options.account?.env }),
+    workspaceEnv: async () => ({ ...(root ? await workspaceEnvOf(root, { root }) : {}), ...options.account?.env }),
     ...options.deps,
   });
   adapter.onProcessExit(removeCwd);
