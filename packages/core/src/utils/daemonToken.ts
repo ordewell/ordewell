@@ -17,6 +17,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import { readFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
+import { ensureSealKey } from './sessionSeal';
 import { writePrivateFile } from './privateFile';
 
 const BEARER_PREFIX = 'bearer ';
@@ -57,6 +58,8 @@ export function daemonTokenPath(port: number): string {
  * writes a fresh 0600 temp file and renames it into place, so neither applies.
  */
 export function mintDaemonToken(port: number): { token: string; file: string } {
+  // The token's file makes Ordewell's folder on a machine that never ran it: the seal key is made with it, not on the first session read.
+  ensureSealKey();
   const token = randomBytes(32).toString('base64url');
   const file = daemonTokenPath(port);
   writePrivateFile(file, token);

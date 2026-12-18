@@ -6,7 +6,8 @@ import { loadSession, saveSession } from '../sessionStore';
 import { loadState } from '../stateStore';
 import { createEmptyPlan, createTask, type LegacyPlanState } from '../../models/Task';
 import { homeEnv, setEnv } from '../../testEnv';
-import { isSealed } from '../sessionSeal';
+import { ensureSealKey, isSealed } from '../sessionSeal';
+import { mintDaemonToken } from '../daemonToken';
 
 /**
  * A session saved by 0.17.7 carries no seal, as no file did before sealing. It
@@ -171,6 +172,41 @@ describe('a session saved before files were sealed', () => {
     expect(plan.approved).toBe(false);
     expect(plan.approvedTasks).toEqual([]);
     expect(plan.goalFromFile).toBe(true);
+  });
+
+  it('is foreign when it was cloned after the first launch, whatever session or state was read since', async () => {
+    // What startup does on a machine that never ran Ordewell: the folder and the key, with nothing opened yet.
+    ensureSealKey();
+    fs.writeFileSync(path.join(home, '.ordewell', 'settings.json'), '{}');
+    await wait(SINCE_MS);
+    savedBy0177(workspace);
+    await wait(SINCE_MS);
+
+    const plan = loadSession(SESSION_ID, workspace)!.plan;
+
+    expect(plan.approved).toBe(false);
+    expect(plan.approvedTasks).toEqual([]);
+    expect(plan.goalFromFile).toBe(true);
+  });
+
+  it('is foreign when it was cloned after a daemon first minted its token, before any session was read', async () => {
+    mintDaemonToken(0);
+    await wait(SINCE_MS);
+    savedBy0177(workspace);
+    await wait(SINCE_MS);
+
+    expect(loadSession(SESSION_ID, workspace)!.plan.approved).toBe(false);
+  });
+
+  it('is kept when the first launch on an upgraded machine made the key, before a session was read', async () => {
+    upgradedHome();
+    const file = savedBy0177(workspace);
+    await wait(SINCE_MS);
+    ensureSealKey();
+    await wait(SINCE_MS);
+
+    expect(fs.existsSync(file)).toBe(true);
+    expect(loadSession(SESSION_ID, workspace)!.plan.approved).toBe(true);
   });
 
   it('is foreign when it ends in a seal that is not this user\'s', async () => {

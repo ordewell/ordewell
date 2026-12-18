@@ -3,7 +3,7 @@
 // @ordewell/core and the rest are required on an unsupported Node.
 import './nodeGuard';
 import { resolve } from 'path';
-import { migrateOldConfigDir } from '@ordewell/core';
+import { ensureSealKey, migrateOldConfigDir } from '@ordewell/core';
 import { loadEnvFile, moveAutonomyToSettings } from './utils/env';
 import { printCommandHelp, printHelp } from './help';
 import { describeConnectionRefused, isConnectionRefused, resolvePort } from './daemon';
@@ -30,6 +30,8 @@ async function main(): Promise<void> {
   if (!selfContained) {
     // Before loadEnvFile() reads from the new location, so a pre-`.ordewell`
     // install's API keys are there to find.
+    // The first launch makes Ordewell's folder: the seal key is made with it.
+    ensureSealKey();
     migrateOldConfigDir();
     moveAutonomyToSettings();
     loadEnvFile();

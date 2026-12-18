@@ -9,6 +9,7 @@ import {
   daemonLogPath,
   daemonStillWaitingLine,
   daemonPidFilePath,
+  ensureSealKey,
   globalDataDir,
   isDaemonRunning,
   isSea,
@@ -111,6 +112,8 @@ export async function startDaemon(port: number = DEFAULT_PORT, opts?: StartOptio
     ...(opts?.tui && outlives ? ['--exit-when-idle'] : []),
   ], getWebServerPath);
 
+  // Before the folder it would otherwise make first: the seal key's time is then the first run's.
+  ensureSealKey();
   const dir = globalDataDir();
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'fs';
+import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'fs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { basename, join } from 'path';
 import { globalDataDir } from './globalDataDir';
@@ -46,6 +46,16 @@ function sealKey(): Buffer | null {
   const read = readKey(file) ?? makeKey(file);
   if (read) keys.set(file, read);
   return read;
+}
+
+/**
+ * Makes the user's key now, where startup first makes Ordewell's folder, rather
+ * than on the first session or state read. Until it exists, a file that arrives
+ * in a workspace after the first launch cannot be told from one saved before
+ * the key, so the key's time and the first run's must coincide.
+ */
+export function ensureSealKey(): void {
+  sealKey();
 }
 
 /** The first key's time stays the boundary: a key made again later does not move it. */
@@ -119,23 +129,19 @@ export function isSealed(text: string): boolean {
 }
 
 /**
- * When Ordewell first ran on this machine, as far as its folder says: the
- * folder's birth, or the oldest thing in it where a file system keeps no birth
- * time. Startup makes the folder before it makes the key, so the key's own
- * time says nothing of it. Null when it cannot be read.
+ * When Ordewell's folder was born, which is when Ordewell first ran on this
+ * machine: startup makes the folder before the key, so the key's own time says
+ * nothing of it. Zero where the file system keeps no birth time or it cannot
+ * be read, and then nothing is known to lie before the first run: what is
+ * left of the files' own times is rewritten by every settings save, and would
+ * strip sessions of users who did nothing but change a setting.
  */
-function firstRunMs(): number | null {
+function firstRunMs(): number {
   try {
-    const dir = globalDataDir();
-    let first = statSync(dir).birthtimeMs;
-    if (!(first > 0)) first = Infinity;
-    for (const name of readdirSync(dir)) {
-      if (name === KEY_FILE || name === SINCE_FILE) continue;
-      try { first = Math.min(first, statSync(join(dir, name)).mtimeMs); } catch { /* gone since listed */ }
-    }
-    return Number.isFinite(first) ? first : null;
+    const born = statSync(globalDataDir()).birthtimeMs;
+    return born > 0 ? born : 0;
   } catch {
-    return null;
+    return 0;
   }
 }
 
@@ -147,9 +153,9 @@ function firstRunMs(): number | null {
  * session they had on upgrading. A file that arrives later — cloned, copied,
  * unpacked — has a change time (which no archive carries over) after the key
  * was made, and reads as foreign, as does any file saved since but by this
- * user's key. So does one that arrived before Ordewell first ran: on a fresh
- * machine, startup makes the folder before the key, and a repository cloned
- * before the first launch is not the user's record of anything. A file that
+ * user's key. So does one that arrived before Ordewell's folder was born, where
+ * the file system says when that was: a repository cloned before the first
+ * launch is not the user's record of anything. A file that
  * carries a seal that does not verify is never one of these.
  */
 export function predatesSealing(file: string, text: string): boolean {
@@ -158,7 +164,6 @@ export function predatesSealing(file: string, text: string): boolean {
     const since = Number(readFileSync(sincePath(), 'utf-8'));
     if (!Number.isFinite(since)) return false;
     const first = firstRunMs();
-    if (first === null) return false;
     const { mtimeMs, ctimeMs } = statSync(file);
     const saved = Math.max(mtimeMs, ctimeMs);
     return saved >= first && saved < since;
