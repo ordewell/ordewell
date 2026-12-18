@@ -15,6 +15,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   openrouter`), so the key no longer has to be typed as an argument, where it
   stays in your shell history and shows in the process list. A key given as an
   argument still works. Hints now show the form without the key (fixes #519).
+- `ordewell --help` now lists options the commands already accepted:
+  `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
+  `models --set` (#523).
 
 ## [0.17.8] - 2026-12-18
 

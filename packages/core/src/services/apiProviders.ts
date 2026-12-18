@@ -1,5 +1,9 @@
 import type { AiProvider, PlannerBackendId } from '../interfaces/IConfig';
 import type { RunnerId } from '../models/Task';
+import {
+  ANTHROPIC_LISTING, COHERE_LISTING, DEEPINFRA_LISTING, GEMINI_LISTING, OPENAI_STYLE_LISTING, OPENROUTER_LISTING, SILICONFLOW_LISTING,
+  type ProviderListing,
+} from './providerListing';
 
 // The API vendors alone. `ProviderRegistry` adds the harness planners from the
 // runner connectors, so a module the connectors load themselves
@@ -20,6 +24,20 @@ export interface ProviderRegistration {
   vscodeApiKeyKey?: string;
   discoversModels: boolean;
   modelPrefix?: string;
+  /** How the vendor lists its models, read by its catalog, its key check and its built-in runner alike; absent where it has no list. */
+  listing?: ProviderListing;
+  /** The models.dev entry its models are described by; absent where models.dev lists none. */
+  modelsDev?: ModelsDevEntry;
+}
+
+/**
+ * models.dev's entry for a vendor: the one for the region its default
+ * endpoint is in and, for a vendor whose default is abroad, its China entry,
+ * read for an endpoint under `.cn` or one of `hosts` (ADR-0070).
+ */
+export interface ModelsDevEntry {
+  id: string;
+  china?: { id: string; hosts: readonly string[] };
 }
 
 /** Every API vendor's registration. */
@@ -38,6 +56,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     secretStoreKey: 'openrouterKey',
     vscodeBaseUrlKey: 'openAiBaseUrl', vscodeApiKeyKey: 'openAiApiKey',
     discoversModels: true,
+    listing: OPENROUTER_LISTING,
+    modelsDev: { id: 'openrouter' },
   },
   google: {
     id: 'google', label: 'Google Gemini', shortLabel: 'Gemini',
@@ -49,6 +69,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeApiKeyKey: 'apiKey',
     discoversModels: true,
     modelPrefix: 'gemini:',
+    listing: GEMINI_LISTING,
+    modelsDev: { id: 'google' },
   },
   openai_compatible: {
     id: 'openai_compatible', label: 'Custom', shortLabel: 'Custom',
@@ -60,6 +82,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'openaiCompatibleBaseUrl', vscodeApiKeyKey: 'openaiCompatibleApiKey',
     discoversModels: true,
     modelPrefix: 'openai_compat:',
+    listing: OPENAI_STYLE_LISTING,
   },
   openai: {
     id: 'openai', label: 'OpenAI', shortLabel: 'OpenAI',
@@ -70,6 +93,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'openaiBaseUrl', vscodeApiKeyKey: 'openaiApiKey',
     discoversModels: true,
     modelPrefix: 'openai:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'openai' },
   },
   xai: {
     id: 'xai', label: 'xAI', shortLabel: 'xAI',
@@ -80,6 +105,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'xaiBaseUrl', vscodeApiKeyKey: 'xaiApiKey',
     discoversModels: true,
     modelPrefix: 'xai:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'xai' },
   },
   groq: {
     id: 'groq', label: 'Groq', shortLabel: 'Groq',
@@ -90,6 +117,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'groqBaseUrl', vscodeApiKeyKey: 'groqApiKey',
     discoversModels: true,
     modelPrefix: 'groq:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'groq' },
   },
   deepseek: {
     id: 'deepseek', label: 'DeepSeek', shortLabel: 'DeepSeek',
@@ -100,6 +129,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'deepseekBaseUrl', vscodeApiKeyKey: 'deepseekApiKey',
     discoversModels: true,
     modelPrefix: 'deepseek:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'deepseek' },
   },
   together: {
     id: 'together', label: 'Together AI', shortLabel: 'Together',
@@ -110,6 +141,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'togetherBaseUrl', vscodeApiKeyKey: 'togetherApiKey',
     discoversModels: true,
     modelPrefix: 'together:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'togetherai' },
   },
   mistral: {
     id: 'mistral', label: 'Mistral', shortLabel: 'Mistral',
@@ -120,6 +153,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'mistralBaseUrl', vscodeApiKeyKey: 'mistralApiKey',
     discoversModels: true,
     modelPrefix: 'mistral:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'mistral' },
   },
   anthropic: {
     id: 'anthropic', label: 'Anthropic', shortLabel: 'Anthropic',
@@ -130,6 +165,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'anthropicBaseUrl', vscodeApiKeyKey: 'anthropicApiKey',
     discoversModels: true,
     modelPrefix: 'anthropic:',
+    listing: ANTHROPIC_LISTING,
+    modelsDev: { id: 'anthropic' },
   },
   fireworks: {
     id: 'fireworks', label: 'Fireworks AI', shortLabel: 'Fireworks',
@@ -140,6 +177,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'fireworksBaseUrl', vscodeApiKeyKey: 'fireworksApiKey',
     discoversModels: true,
     modelPrefix: 'fireworks:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'fireworks-ai' },
   },
   perplexity: {
     id: 'perplexity', label: 'Perplexity', shortLabel: 'Perplexity',
@@ -153,6 +192,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     // (AI_PROVIDER=perplexity + orchestratorModel=sonar-…) instead.
     discoversModels: false,
     modelPrefix: 'perplexity:',
+    modelsDev: { id: 'perplexity' },
   },
   zhipu: {
     id: 'zhipu', label: 'Zhipu / GLM', shortLabel: 'Zhipu',
@@ -163,6 +203,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'zhipuBaseUrl', vscodeApiKeyKey: 'zhipuApiKey',
     discoversModels: true,
     modelPrefix: 'zhipu:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'zhipuai' },
   },
   kimi: {
     id: 'kimi', label: 'Moonshot / Kimi', shortLabel: 'Kimi',
@@ -173,6 +215,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'kimiBaseUrl', vscodeApiKeyKey: 'kimiApiKey',
     discoversModels: true,
     modelPrefix: 'kimi:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'moonshotai', china: { id: 'moonshotai-cn', hosts: [] } },
   },
   cerebras: {
     id: 'cerebras', label: 'Cerebras', shortLabel: 'Cerebras',
@@ -183,6 +227,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'cerebrasBaseUrl', vscodeApiKeyKey: 'cerebrasApiKey',
     discoversModels: true,
     modelPrefix: 'cerebras:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'cerebras' },
   },
   deepinfra: {
     id: 'deepinfra', label: 'DeepInfra', shortLabel: 'DeepInfra',
@@ -193,6 +239,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'deepinfraBaseUrl', vscodeApiKeyKey: 'deepinfraApiKey',
     discoversModels: true,
     modelPrefix: 'deepinfra:',
+    listing: DEEPINFRA_LISTING,
+    modelsDev: { id: 'deepinfra' },
   },
   doubao: {
     id: 'doubao', label: 'ByteDance / Doubao', shortLabel: 'Doubao',
@@ -203,6 +251,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'doubaoBaseUrl', vscodeApiKeyKey: 'doubaoApiKey',
     discoversModels: true,
     modelPrefix: 'doubao:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'volcengine' },
   },
   qwen: {
     id: 'qwen', label: 'Alibaba / Qwen', shortLabel: 'Qwen',
@@ -213,6 +263,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'qwenBaseUrl', vscodeApiKeyKey: 'qwenApiKey',
     discoversModels: true,
     modelPrefix: 'qwen:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'alibaba-cn' },
   },
   hunyuan: {
     id: 'hunyuan', label: 'Tencent Hunyuan', shortLabel: 'Hunyuan',
@@ -223,6 +275,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'hunyuanBaseUrl', vscodeApiKeyKey: 'hunyuanApiKey',
     discoversModels: true,
     modelPrefix: 'hunyuan:',
+    listing: OPENAI_STYLE_LISTING,
   },
   baichuan: {
     id: 'baichuan', label: 'Baichuan', shortLabel: 'Baichuan',
@@ -233,6 +286,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'baichuanBaseUrl', vscodeApiKeyKey: 'baichuanApiKey',
     discoversModels: true,
     modelPrefix: 'baichuan:',
+    listing: OPENAI_STYLE_LISTING,
   },
   minimax: {
     id: 'minimax', label: 'MiniMax', shortLabel: 'MiniMax',
@@ -243,6 +297,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'minimaxBaseUrl', vscodeApiKeyKey: 'minimaxApiKey',
     discoversModels: true,
     modelPrefix: 'minimax:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'minimax', china: { id: 'minimax-cn', hosts: ['minimaxi.com', 'minimax.chat'] } },
   },
   yi: {
     id: 'yi', label: '01.AI / Yi', shortLabel: 'Yi',
@@ -253,6 +309,7 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'yiBaseUrl', vscodeApiKeyKey: 'yiApiKey',
     discoversModels: true,
     modelPrefix: 'yi:',
+    listing: OPENAI_STYLE_LISTING,
   },
   stepfun: {
     id: 'stepfun', label: 'StepFun', shortLabel: 'StepFun',
@@ -263,6 +320,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'stepfunBaseUrl', vscodeApiKeyKey: 'stepfunApiKey',
     discoversModels: true,
     modelPrefix: 'stepfun:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'stepfun' },
   },
   siliconflow: {
     id: 'siliconflow', label: 'SiliconFlow', shortLabel: 'SiliconFlow',
@@ -273,6 +332,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'siliconflowBaseUrl', vscodeApiKeyKey: 'siliconflowApiKey',
     discoversModels: true,
     modelPrefix: 'siliconflow:',
+    listing: SILICONFLOW_LISTING,
+    modelsDev: { id: 'siliconflow-cn' },
   },
   cohere: {
     id: 'cohere', label: 'Cohere', shortLabel: 'Cohere',
@@ -283,6 +344,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'cohereBaseUrl', vscodeApiKeyKey: 'cohereApiKey',
     discoversModels: true,
     modelPrefix: 'cohere:',
+    listing: COHERE_LISTING,
+    modelsDev: { id: 'cohere' },
   },
   novita: {
     id: 'novita', label: 'Novita AI', shortLabel: 'Novita',
@@ -293,6 +356,8 @@ export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
     vscodeBaseUrlKey: 'novitaBaseUrl', vscodeApiKeyKey: 'novitaApiKey',
     discoversModels: true,
     modelPrefix: 'novita:',
+    listing: OPENAI_STYLE_LISTING,
+    modelsDev: { id: 'novita-ai' },
   },
 
 };
@@ -336,12 +401,24 @@ export function vendorApiKeyIn(env: VendorEnv, provider: AiProvider): string {
   return '';
 }
 
-/** The endpoint a vendor is reached at under `env`: its own variable's, else its default. */
+/**
+ * Where a host lends the built-in runner a vendor's endpoint when the vendor
+ * has no variable of its own: VS Code's `ordewell.<x>BaseUrl` setting, so the
+ * runner asks the endpoint its planner and key check ask. Refused from a
+ * workspace's files (`WORKSPACE_ENV_REFUSED_PREFIXES`), never a setting.
+ */
+export const LENT_BASE_URL_PREFIX = 'ORDEWELL_LENT_';
+
+/** The variable a vendor's endpoint is read from: its own, else the one a host lends it under. */
+export function vendorBaseUrlVariable(provider: AiProvider): string {
+  return VENDORS[provider]?.baseUrlEnvVar ?? `${LENT_BASE_URL_PREFIX}${provider.toUpperCase()}_BASE_URL`;
+}
+
+/** The endpoint a vendor is reached at under `env`: its variable's, else its default. */
 export function vendorBaseUrlIn(env: VendorEnv, provider: AiProvider): string {
   if (!Object.hasOwn(VENDORS, provider)) return '';
-  const meta = VENDORS[provider];
-  const custom = meta.baseUrlEnvVar ? env[meta.baseUrlEnvVar]?.trim() : undefined;
-  return custom || meta.defaultBaseUrl;
+  const custom = env[vendorBaseUrlVariable(provider)]?.trim();
+  return custom || VENDORS[provider].defaultBaseUrl;
 }
 
 /**

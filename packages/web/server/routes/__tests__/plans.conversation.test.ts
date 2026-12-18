@@ -225,6 +225,27 @@ describe('POST /:sessionId/converse/message/now', () => {
   });
 });
 
+/** `AI_PROVIDER=codex ordewell plan …`: the shell's planner goes to the new session, as no pick (ADR-0085). */
+describe('the planner a client\'s environment names', () => {
+  it('reaches the new session as its environment\'s, and one naming no planner is refused', async () => {
+    const startPlanning = vi.fn().mockResolvedValue({ tasks: [] });
+    const generatePlan = vi.fn().mockResolvedValue({ tasks: [] });
+    const app = appFor(poolWith({}, { startPlanning, generatePlan }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // The shell's model and effort go with it, to this session alone, never as a write with no session.
+    const shell = { provider: 'codex', model: 'gpt-5.5', effort: 'low' };
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: shell })).status).toBe(200);
+    expect(startPlanning).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { surface: undefined, inheritedPlanner: shell });
+    await post(app, 'generate', { goal: 'build it', workspace: '/repo', inheritedPlanner: { provider: 'codex' } });
+    expect(generatePlan).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { inheritedPlanner: { provider: 'codex' } });
+
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: { provider: 'nobody' } })).status).toBe(400);
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' })).status).toBe(400);
+    expect(startPlanning).toHaveBeenCalledTimes(1);
+  });
+});
+
 /** The client says which surface its user is on, so the planner names that surface's controls (ADR-0030). */
 describe('the surface a planner message states', () => {
   it('reaches the session with the goal, a reply and a forced send', async () => {

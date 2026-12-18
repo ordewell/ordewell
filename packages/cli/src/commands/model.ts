@@ -71,7 +71,7 @@ async function showModels(api: ApiClient): Promise<void> {
   const current = typeof settings.orchestratorModel === 'string' ? settings.orchestratorModel : '';
   const runner = runnerForProvider(provider);
 
-  const options = runner ? plannerModelsFor(catalog.models, runner) : catalog.orchestratorModels;
+  const options = plannerModelsFor(catalog, provider);
 
   console.log(`\nPlanner model new sessions start with: ${current || '(backend default)'}`);
   console.log(`Planner backend: ${provider || '(default)'}${runner ? `: showing ${runner} models only` : ''}\n`);

@@ -1,5 +1,5 @@
 import type { AiProvider } from '../../interfaces/IConfig';
-import { MODELS_DEV_PROVIDERS, modelDetails, type ModelDetails } from '../ModelDetails';
+import { modelDetails, modelsDevOwner, type ModelDetails } from '../ModelDetails';
 import { clampTaskCompactAt, type TaskCompactAt } from '../taskCompactWindow';
 import { splitModelId } from './openCodeTransport';
 
@@ -19,11 +19,11 @@ const SUMMARY_ROOM_TOKENS = 16_000;
  */
 const INPUT_LIMITED_PROVIDERS: ReadonlySet<AiProvider> = new Set<AiProvider>(['openai', 'openrouter', 'deepinfra', 'novita', 'qwen', 'stepfun']);
 
-function detailsOf(model: string): { provider: AiProvider; modelID: string; details: ModelDetails | undefined } | undefined {
+function detailsOf(model: string): { provider: AiProvider; key: string; modelID: string; details: ModelDetails | undefined } | undefined {
   const split = splitModelId(model);
   if (!split) return undefined;
-  const provider = (Object.keys(MODELS_DEV_PROVIDERS) as AiProvider[]).find((id) => MODELS_DEV_PROVIDERS[id] === split.providerID);
-  return provider ? { provider, modelID: split.modelID, details: modelDetails().lookup(provider, split.modelID) } : undefined;
+  const owner = modelsDevOwner(split.providerID);
+  return owner ? { ...owner, modelID: split.modelID, details: modelDetails().lookupKey(owner.key, split.modelID) } : undefined;
 }
 
 /**
@@ -39,7 +39,7 @@ export function openCodeModelWindow(model: string): number | undefined {
   const details = found?.details;
   if (!found || details?.contextWindow === undefined) return undefined;
   if (details.inputLimit === undefined && INPUT_LIMITED_PROVIDERS.has(found.provider)
-    && modelDetails().sourceOf(found.provider, found.modelID) === 'snapshot') return undefined;
+    && modelDetails().sourceOf(found.key, found.modelID) === 'snapshot') return undefined;
   return Math.min(details.contextWindow, details.inputLimit ?? details.contextWindow);
 }
 

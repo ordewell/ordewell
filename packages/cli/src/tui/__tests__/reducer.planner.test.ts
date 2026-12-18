@@ -58,8 +58,8 @@ describe('/planner', () => {
     ...installedAll,
     models,
     orchestratorModels: [
-      { id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'openrouter' },
-      { id: 'qwen/max', label: 'Qwen Max', provider: 'openrouter' },
+      { id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'OpenRouter', apiProvider: 'openrouter' },
+      { id: 'qwen/max', label: 'Qwen Max', provider: 'OpenRouter', apiProvider: 'openrouter' },
     ],
     configuredProviders: ['openrouter'],
     plannerProvider: 'codex',
@@ -445,8 +445,8 @@ describe('the planner model step a saved key opens', () => {
   const keyed: Partial<TuiState> = {
     runners: [],
     orchestratorModels: [
-      { id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'openrouter' },
-      { id: 'qwen/max', label: 'Qwen Max', provider: 'openrouter' },
+      { id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'OpenRouter', apiProvider: 'openrouter' },
+      { id: 'qwen/max', label: 'Qwen Max', provider: 'OpenRouter', apiProvider: 'openrouter' },
     ],
     configuredProviders: ['openrouter'],
     plannerProvider: 'openrouter',
@@ -465,6 +465,28 @@ describe('the planner model step a saved key opens', () => {
     const picked = choose(opened, 'qwen/max');
     expect(picked.effects).toEqual([{ type: 'setPlannerChoice', provider: 'openrouter', modelId: 'qwen/max', effort: '', notice: 'Planner: OpenRouter · Qwen Max' }]);
     expect(picked.state.overlay).toBeNull();
+  });
+
+  it('offers a vendor its own models alone, never another configured vendor\'s (ADR-0009)', () => {
+    // OpenRouter listed first: the step opened on its slugs, and the first row was saved with AI_PROVIDER=anthropic.
+    const catalog = normalizeCatalog({
+      orchestratorModels: [
+        { id: 'anthropic/claude-sonnet-4', label: 'Anthropic: Claude Sonnet 4', provider: 'Anthropic', apiProvider: 'openrouter', pricing: '3' },
+        { id: 'openai/gpt-5', label: 'OpenAI: GPT-5', provider: 'OpenAI', apiProvider: 'openrouter' },
+        { id: 'anthropic:claude-opus-4-1', label: 'Claude Opus 4.1', provider: 'Anthropic', apiProvider: 'anthropic' },
+      ],
+    });
+    const twoKeys = initialState({ runners: [], orchestratorModels: catalog.orchestratorModels, configuredProviders: ['openrouter', 'anthropic'], plannerProvider: 'anthropic', orchestratorModel: '' });
+
+    const opened = reduce(twoKeys, { type: 'pickPlannerModel', provider: 'anthropic' }).state;
+    expect(stepperOf(opened).items.map((i) => i.id)).toEqual(['anthropic:claude-opus-4-1']);
+    expect(choose(opened, 'anthropic:claude-opus-4-1').effects).toEqual([{ type: 'setPlannerChoice', provider: 'anthropic', modelId: 'anthropic:claude-opus-4-1', effort: '', notice: 'Planner: Anthropic · Claude Opus 4.1' }]);
+
+    // An OpenRouter row says it is OpenRouter's, the lab that made the model beside it.
+    expect(plannerModelItems(twoKeys, 'openrouter', '').map((i) => [i.id, i.detail])).toEqual([
+      ['anthropic/claude-sonnet-4', 'OpenRouter · Anthropic · $3/MTok'],
+      ['openai/gpt-5', 'OpenRouter · OpenAI'],
+    ]);
   });
 
   it('opens nothing over another overlay, or for a vendor with no model listed yet', () => {

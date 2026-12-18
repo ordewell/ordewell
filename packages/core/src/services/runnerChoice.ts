@@ -2,6 +2,7 @@ import type { RunnerUsability } from './RunnerInstallation';
 import type { UnlistedReason } from './ModelDiscovery';
 import { describeSignIn, setsUpKey, signInOfVerdict, TERMINAL_UI_SIGN_IN, type RunnerSignIn, type SignInSyntax } from './signInHint';
 import type { RunnerAuth } from './runnerAuth';
+import type { RunnerKeyCatalogFailure } from '../plugins/types';
 
 // The readiness-to-choice rule alone, with nothing Node-bound, so a webview's
 // picker reads it from `plan-utils` as the hosts read it (ADR-0052).
@@ -159,8 +160,10 @@ export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason
  * unlisted because `vendor`'s catalog could not be read: the agent answered,
  * so it is not the thing to check.
  */
-export function keyCatalogFailedMessage(label: string, vendor: string): string {
-  return `${vendor} did not list its models for ${label} on your ${vendor} key. Check the key and the connection, then refresh the models.`;
+export function keyCatalogFailedMessage(label: string, failure: RunnerKeyCatalogFailure): string {
+  const vendor = failure.catalogFailed;
+  const cause = failure.reason ? ` (${failure.reason})` : '';
+  return `${vendor} did not list its models for ${label} on your ${vendor} key${cause}. Check the key and the connection, then refresh the models.`;
 }
 
 /**

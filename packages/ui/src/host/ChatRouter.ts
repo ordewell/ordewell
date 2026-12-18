@@ -47,7 +47,8 @@ export interface ChatHostPort {
   removeAttachments(): Promise<void>;
   newSession(): void | Promise<void>;
   setPlanner(provider: string, requestId: string): Promise<void>;
-  setPlannerModel(modelId: string, effort: string | undefined): Promise<void>;
+  /** `provider`: the planner the model was listed for, to be applied with it; absent from an older chat. */
+  setPlannerModel(modelId: string, effort: string | undefined, provider?: string): Promise<void>;
   setRunnerEnabled(runnerId: RunnerId, enabled: boolean, requestId: string): Promise<void>;
   changeSettings(change: SettingsChange): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
@@ -173,7 +174,7 @@ export class ChatRouter {
         await port.setPlanner(msg.provider, msg.requestId);
         return;
       case 'setPlannerModel':
-        await port.setPlannerModel(msg.modelId, msg.effort);
+        await port.setPlannerModel(msg.modelId, msg.effort, msg.provider);
         return;
       case 'setRunnerEnabled':
         await port.setRunnerEnabled(msg.runnerId, msg.enabled, msg.requestId);

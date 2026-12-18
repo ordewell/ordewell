@@ -1,13 +1,14 @@
-import { ModelDiscovery, clearGeminiCache, type AcpClientImpl, type ExecImpl, type UnlistedReason } from './ModelDiscovery';
+import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason } from './ModelDiscovery';
 import { ModelCatalog } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
-import type { RunnerEnv } from '../plugins/types';
+import type { RunnerEnv, RunnerKeyCatalogFailure } from '../plugins/types';
 import type { IConfig, PlannerBackendId } from '../interfaces/IConfig';
 import type { DiscoveredModel, RunnerId } from '../models/Task';
 import type { PlannerModelCandidate } from './PlannerModelMemory';
 import { fetchAllProviderModels, collectProviderCredentials, toOrchestratorOptions, type OrchestratorOption, type ProviderModelLists } from './ProviderRouting';
 import { ORCHESTRATOR_SHORTCUTS } from './ModelShortcuts';
 import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, stripModelPrefix } from './ProviderRegistry';
+import { plannerCatalogOf } from './plannerModels';
 import { runnerSignIn } from './runnerAuth';
 import { describeSignIn, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { keyCatalogFailedMessage, unlistedRunnerMessage } from './runnerChoice';
@@ -225,7 +226,7 @@ export class ModelResolver {
     )));
   }
 
-  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: string): string {
+  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: RunnerKeyCatalogFailure): string {
     const manifest = this.registry.getManifest(runner);
     const label = manifest?.displayName || runner;
     if (why === 'no-answer' && catalog) return keyCatalogFailedMessage(label, catalog);
@@ -283,20 +284,20 @@ export class ModelResolver {
 
   /**
    * The models a pick for `provider` is judged against: a harness planner's
-   * own runner catalog, or the vendor picker catalog (ADR-0009). Discovered
+   * own runner catalog, or its vendor's own picker options (ADR-0009). Discovered
    * if not held. Never throws: a catalog that cannot be had is empty.
    */
   async plannerCatalog(provider: PlannerBackendId): Promise<PlannerModelCandidate[]> {
     const runner = runnerForProvider(provider);
-    if (runner) return candidatesOf((await this.modelsForRunners([runner]))[runner] ?? []);
-    return (await this.pickerOptions().catch(() => [])).map((o) => ({ id: o.id }));
+    if (runner) return plannerCatalogOf(provider, { modelsByRunner: await this.modelsForRunners([runner]) });
+    return plannerCatalogOf(provider, { vendorOptions: await this.pickerOptions().catch(() => []) });
   }
 
   /** {@link plannerCatalog} from what is already held, so a cold catalog is empty; never discovers. */
   cachedPlannerCatalog(provider: PlannerBackendId): PlannerModelCandidate[] {
     const runner = runnerForProvider(provider);
-    if (runner) return candidatesOf(this.getCachedRunnerModels(runner));
-    return this.getCachedPickerOptions().map((o) => ({ id: o.id }));
+    if (runner) return plannerCatalogOf(provider, { modelsByRunner: { [runner]: this.getCachedRunnerModels(runner) } });
+    return plannerCatalogOf(provider, { vendorOptions: this.getCachedPickerOptions() });
   }
 
   /**
@@ -347,16 +348,6 @@ export class ModelResolver {
     this.vendor.options = null;
     this.vendor.load = null;
     this.vendor.errors = {};
-    if (!this.fetchImpl) {
-      for (const provider of PROVIDER_PRIORITY) {
-        const baseUrl = this.config.getProviderBaseUrl(provider);
-        if (baseUrl) ModelCatalog.clearCache(baseUrl, provider);
-      }
-      clearGeminiCache(this.config.geminiKey);
-    }
+    if (!this.fetchImpl) ModelCatalog.clearCache();
   }
-}
-
-function candidatesOf(models: DiscoveredModel[]): PlannerModelCandidate[] {
-  return models.map((m) => ({ id: m.modelId, variants: m.variants, ...(m.plannerRefusal ? { refused: m.plannerRefusal } : {}) }));
 }

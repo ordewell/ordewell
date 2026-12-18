@@ -13,15 +13,15 @@ const OPENROUTER = 'https://openrouter.ai/api/v1';
 
 /** The catalog OpenRouter answers this key with, fetched and held the way the daemon's model list holds it. */
 async function holdCatalog(models: Array<{ id: string; supported_parameters?: string[] }>): Promise<void> {
-  ModelCatalog.clearCache(OPENROUTER);
+  ModelCatalog.clearCache('openrouter');
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ data: models.map((m) => ({ name: m.id, ...m })) })));
-  await ModelCatalog.fetchModels(KEY, OPENROUTER);
+  await ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER });
 }
 
 describe('qwenCredentials', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    ModelCatalog.clearCache(OPENROUTER);
+    ModelCatalog.clearCache('openrouter');
   });
 
   it('hands Qwen the OpenRouter key Ordewell holds as its OpenAI-compatible key, at OpenRouter\'s endpoint, on Qwen\'s own default model', async () => {
@@ -78,7 +78,7 @@ describe('qwenCredentials', () => {
 describe('qwenKeyModels', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    ModelCatalog.clearCache(OPENROUTER);
+    ModelCatalog.clearCache('openrouter');
   });
 
   const catalog = [
@@ -102,7 +102,7 @@ describe('qwenKeyModels', () => {
   it('lists nothing where a start hands no key, and names the catalog where it fails', async () => {
     expect(await qwenKeyModels({ env: {}, fetch: served, ask })).toBe('no-key');
     expect(await qwenKeyModels({ env: { OPENAI_API_KEY: 'sk-the-users-own', OPENAI_BASE_URL: 'https://llm.example/v1', OPENROUTER_API_KEY: KEY }, fetch: served, ask })).toBe('no-key');
-    expect(await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: async () => new Response('down', { status: 503 }), ask })).toEqual({ catalogFailed: 'OpenRouter' });
+    expect(await qwenKeyModels({ env: { OPENROUTER_API_KEY: KEY }, fetch: async () => new Response('down', { status: 503 }), ask })).toEqual({ catalogFailed: 'OpenRouter', reason: 'HTTP 503' });
     expect(qwenKeyModels.standsIn).toBe(true);
   });
 

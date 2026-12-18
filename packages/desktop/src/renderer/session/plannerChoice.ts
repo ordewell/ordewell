@@ -56,16 +56,17 @@ export class HeldPlannerChoice {
   /**
    * Take a pick over what is shown. A planner alone names no model, as a pick
    * on a held session does, so the daemon recalls that planner's own; a
-   * model is a pair with its effort; an effort keeps the model shown.
+   * model is a pair with its effort, and with the planner it was listed for
+   * where the pick names one (ADR-0009); an effort keeps the model shown.
    */
   pick(shown: PlannerShown, change: PlannerChange): void {
-    if (change.provider !== undefined) {
-      if (this.choice?.provider !== change.provider) this.choice = { provider: change.provider as PlannerBackendId };
-      return;
-    }
-    const provider = shown.aiProvider as PlannerBackendId;
+    const provider = (change.provider ?? shown.aiProvider) as PlannerBackendId;
     if (change.model !== undefined) {
       this.choice = { provider, ...(change.model ? { model: change.model } : {}), ...(change.effort ? { effort: change.effort } : {}) };
+      return;
+    }
+    if (change.provider !== undefined) {
+      if (this.choice?.provider !== provider) this.choice = { provider };
       return;
     }
     if (change.effort !== undefined) {

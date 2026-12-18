@@ -85,6 +85,17 @@ function startingPlanner(raw: unknown): SessionPlannerChoice | undefined | null 
 const UNKNOWN_PLANNER = 'planner must name a planner, as { provider, model?, effort? }';
 
 /**
+ * The planner the client's environment names, with the model and effort it
+ * names beside it (ADR-0085): absent, or null for one that names no planner.
+ */
+function inheritedPlannerOf(raw: unknown): SessionPlannerChoice | undefined | null {
+  if (raw === undefined) return undefined;
+  return sessionPlannerChoiceOf(raw) ?? null;
+}
+
+const UNKNOWN_INHERITED_PLANNER = 'inheritedPlanner must name a planner, as { provider, model?, effort? }';
+
+/**
  * The runner list a request starting a session carries (ADR-0086): absent
  * from an older client, whose session takes the default; a refusal's words
  * for anything but a list of runner ids this daemon has a manifest for.
@@ -149,12 +160,14 @@ export function plansRoute(pool: OrchestratorPool) {
 
   router.post('/:sessionId/generate', async (c) => {
     try {
-      const { goal, runners, workspace, model, planner: namedPlanner, enabledRunners } = await jsonObject<{
-        goal?: string; runners?: string[]; workspace?: string; model?: string; planner?: unknown; enabledRunners?: unknown;
+      const { goal, runners, workspace, model, planner: namedPlanner, inheritedPlanner: shellPlanner, enabledRunners } = await jsonObject<{
+        goal?: string; runners?: string[]; workspace?: string; model?: string; planner?: unknown; inheritedPlanner?: unknown; enabledRunners?: unknown;
       }>(c);
       if (!goal) return c.json({ error: 'goal is required' }, 400);
       const planner = startingPlanner(namedPlanner);
       if (planner === null) return refuse(c, 400, UNKNOWN_PLANNER);
+      const inheritedPlanner = inheritedPlannerOf(shellPlanner);
+      if (inheritedPlanner === null) return refuse(c, 400, UNKNOWN_INHERITED_PLANNER);
       const list = startingRunners(pool, enabledRunners);
       if ('refused' in list) return refuse(c, 400, list.refused);
       const ws = workspace || c.req.query('workspace') || process.cwd();
@@ -166,7 +179,7 @@ export function plansRoute(pool: OrchestratorPool) {
       // agents are detected the enabled default is not known yet.
       const runnerList: string[] | undefined = Array.isArray(runners) ? runners : (runners ? [runners] : (queryRunners ? queryRunners.split(',').map(s => s.trim()).filter(Boolean) : undefined));
       const plan = await pool.generatePlan(c.req.param('sessionId'), goal, runnerList, ws, model, {
-        ...(planner ? { planner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
+        ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
       });
       const { models, modelsByRunner } = await pool.getProviderModels(ws);
       const notes = (pool.session(c.req.param('sessionId'), ws).planState?.conversationHistory ?? [])
@@ -497,12 +510,14 @@ export function plansRoute(pool: OrchestratorPool) {
   // planner committed the plan.
   router.post('/:sessionId/converse/start', async (c) => {
     try {
-      const { goal, runners, workspace, model, surface, attachments: refs, planner: namedPlanner, enabledRunners } = await jsonObject<{
-        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown; attachments?: unknown; planner?: unknown; enabledRunners?: unknown;
+      const { goal, runners, workspace, model, surface, attachments: refs, planner: namedPlanner, inheritedPlanner: shellPlanner, enabledRunners } = await jsonObject<{
+        goal?: string; runners?: string[]; workspace?: string; model?: string; surface?: unknown; attachments?: unknown; planner?: unknown; inheritedPlanner?: unknown; enabledRunners?: unknown;
       }>(c);
       if (!goal) return c.json({ error: 'goal is required' }, 400);
       const planner = startingPlanner(namedPlanner);
       if (planner === null) return refuse(c, 400, UNKNOWN_PLANNER);
+      const inheritedPlanner = inheritedPlannerOf(shellPlanner);
+      if (inheritedPlanner === null) return refuse(c, 400, UNKNOWN_INHERITED_PLANNER);
       const list = startingRunners(pool, enabledRunners);
       if ('refused' in list) return refuse(c, 400, list.refused);
       const ws = workspace || c.req.query('workspace') || process.cwd();
@@ -513,7 +528,7 @@ export function plansRoute(pool: OrchestratorPool) {
       const from = callerMachine(c, pool);
       const plan = await pool.startPlanning(c.req.param('sessionId'), goal, runnerList, ws, model, {
         surface: clientSurface(surface), ...(from ? { from } : {}), ...(attachments.length > 0 ? { attachments } : {}),
-        ...(planner ? { planner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
+        ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(list.list ? { enabledRunners: list.list } : {}),
       });
       return c.json({ plan: surfacePlan(plan) } satisfies PlanResponse);
     } catch (err) {
