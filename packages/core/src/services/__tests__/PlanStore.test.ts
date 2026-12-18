@@ -238,6 +238,18 @@ describe('PlanStore.resetForRun', () => {
     expect(store.get('redo')!.replaces).toEqual(['other']);
   });
 
+  // Bug: a replaced task resumed from a wait mid-attempt (input, checkpoint) went back to in_progress with the link still on it.
+  it('markInProgress takes an awaiting task out of the links naming it', () => {
+    store.load([
+      createTask({ id: 'old', title: 'Old', status: 'awaiting_user' }),
+      { ...createTask({ id: 'redo', title: 'Redo', status: 'pending' }), replaces: ['old', 'other'] },
+    ], ['claude-code']);
+
+    store.markInProgress('old');
+
+    expect(store.get('redo')!.replaces).toEqual(['other']);
+  });
+
   it('leaves user tasks untouched', () => {
     store.load([
       createTask({ id: 'a', title: 'A', type: 'user', status: 'pending' }),

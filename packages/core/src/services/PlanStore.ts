@@ -331,8 +331,10 @@ export class PlanStore {
     if (reason) task.skipReason = reason;
   }
 
+  /** A wait mid-attempt (input, checkpoint) ends and the task runs on: a replacement that was added during the wait no longer redoes it (ADR-0053). */
   markInProgress(id: string): void {
     this.setStatus(id, 'in_progress');
+    this.unlinkReplaced(id);
   }
 
   /** Its first attempt is starting: from now on its chat exists, whatever becomes of the attempt. */

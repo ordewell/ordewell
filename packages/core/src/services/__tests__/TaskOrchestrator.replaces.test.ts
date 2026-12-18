@@ -179,6 +179,27 @@ describe('the replaces link: a passing replacement closes the task it redoes', (
     expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
   });
 
+  // Bug: resuming a replaced task that waits mid-attempt went through markInProgress, which kept the link, so old and replacement both ran.
+  it.each([
+    ['a message', (h: ReturnType<typeof setup>) => { h.latest('a').waitForInput(); return () => h.orchestrator.sendTaskMessage('a', 'carry on'); }],
+    ['an approved checkpoint', (h: ReturnType<typeof setup>) => { void h.latest('a').callCheckpoint('ok?'); return () => h.orchestrator.approveCheckpoint('a'); }],
+    ['a rejected checkpoint', (h: ReturnType<typeof setup>) => { void h.latest('a').callCheckpoint('ok?'); return () => h.orchestrator.rejectCheckpoint('a', 'no'); }],
+  ])('takes a task out of the link when %s resumes it from a wait mid-attempt', async (_name, wait) => {
+    const h = setup([task('a', 1), { ...task('x', 3), type: 'user' }]);
+    await h.orchestrator.approveReview();
+    await vi.waitFor(() => expect(h.spawned()).toContain('a'));
+    const resume = wait(h);
+    await vi.waitFor(() => expect(h.status('a')).toBe('awaiting_user'));
+    const edited = [...h.orchestrator.storeInstance.planTasks, { ...task('r', 2, ['x']), replaces: ['a'] }];
+    h.orchestrator.adoptEdit(edited, [...h.orchestrator.storeInstance.planRunners]);
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toEqual(['a']);
+
+    resume();
+
+    expect(h.status('a')).toBe('in_progress');
+    expect(h.orchestrator.storeInstance.get('r')?.replaces).toBeUndefined();
+  });
+
   it('keeps a planner\'s link to a task a failure blocks when the edit is adopted between runs', async () => {
     const h = setup([{ ...task('f', 1), status: 'failed' }, task('b', 2, ['f']), { ...task('x', 4), type: 'user' }]);
     const edited = [...h.orchestrator.storeInstance.planTasks, { ...task('r', 3, ['x']), replaces: ['b'] }];
