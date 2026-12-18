@@ -1,4 +1,4 @@
-import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'fs';
+import { closeSync, existsSync, linkSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'fs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { basename, join } from 'path';
 import { globalDataDir } from './globalDataDir';
@@ -119,22 +119,49 @@ export function isSealed(text: string): boolean {
 }
 
 /**
- * Whether a file with no seal was last written before this machine made its
- * key, on a machine that had run Ordewell before: every file a release from
- * before sealing saved there. Those are the user's own, and reading them as
- * foreign would strip the approval, conversation and settings of every session
- * they had on upgrading. A file that arrives later — cloned, copied, unpacked —
- * has a change time (which no archive carries over) after the key was made, and
- * reads as foreign, as does any file saved since but by this user's key. A file
- * that carries a seal that does not verify is never one of these.
+ * When Ordewell first ran on this machine, as far as its folder says: the
+ * folder's birth, or the oldest thing in it where a file system keeps no birth
+ * time. Startup makes the folder before it makes the key, so the key's own
+ * time says nothing of it. Null when it cannot be read.
+ */
+function firstRunMs(): number | null {
+  try {
+    const dir = globalDataDir();
+    let first = statSync(dir).birthtimeMs;
+    if (!(first > 0)) first = Infinity;
+    for (const name of readdirSync(dir)) {
+      if (name === KEY_FILE || name === SINCE_FILE) continue;
+      try { first = Math.min(first, statSync(join(dir, name)).mtimeMs); } catch { /* gone since listed */ }
+    }
+    return Number.isFinite(first) ? first : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a file with no seal was last written after Ordewell first ran on
+ * this machine and before this machine made its key: every file a release
+ * from before sealing saved there. Those are the user's own, and reading them
+ * as foreign would strip the approval, conversation and settings of every
+ * session they had on upgrading. A file that arrives later — cloned, copied,
+ * unpacked — has a change time (which no archive carries over) after the key
+ * was made, and reads as foreign, as does any file saved since but by this
+ * user's key. So does one that arrived before Ordewell first ran: on a fresh
+ * machine, startup makes the folder before the key, and a repository cloned
+ * before the first launch is not the user's record of anything. A file that
+ * carries a seal that does not verify is never one of these.
  */
 export function predatesSealing(file: string, text: string): boolean {
   if (SEAL_TAIL.test(text) || !sealKey()) return false;
   try {
     const since = Number(readFileSync(sincePath(), 'utf-8'));
     if (!Number.isFinite(since)) return false;
+    const first = firstRunMs();
+    if (first === null) return false;
     const { mtimeMs, ctimeMs } = statSync(file);
-    return Math.max(mtimeMs, ctimeMs) < since;
+    const saved = Math.max(mtimeMs, ctimeMs);
+    return saved >= first && saved < since;
   } catch {
     return false;
   }

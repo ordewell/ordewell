@@ -159,6 +159,20 @@ describe('a session saved before files were sealed', () => {
     expect(plan.goalFromFile).toBe(true);
   });
 
+  it('is foreign when it arrived before the first launch, whose startup made Ordewell\'s folder first', async () => {
+    savedBy0177(workspace);
+    await wait(SINCE_MS);
+    // What startup does on a machine that never ran Ordewell, before any session is read.
+    upgradedHome();
+    await wait(SINCE_MS);
+
+    const plan = loadSession(SESSION_ID, workspace)!.plan;
+
+    expect(plan.approved).toBe(false);
+    expect(plan.approvedTasks).toEqual([]);
+    expect(plan.goalFromFile).toBe(true);
+  });
+
   it('is foreign when it ends in a seal that is not this user\'s', async () => {
     upgradedHome();
     const file = savedBy0177(workspace);
