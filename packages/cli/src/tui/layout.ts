@@ -1,6 +1,6 @@
 import { controlledFrom } from '@ordewell/core';
 import { taskServedModel } from './accountLimits';
-import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
+import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, visible, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
 import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
@@ -2091,18 +2091,20 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   const wrapped = (lines: string[]): string[] => lines.flatMap((line) => wrap(line, inner));
   const queued = state.pendingApprovals.length;
   // The request's text is the model's: an erase left in it could draw a
-  // harmless command over the one a yes runs, however it reached the state.
-  const head = wrapped([APPROVAL_HEADLINE[request.kind], '', `  ${style.yellow(sanitize(request.subject))}`, '']);
+  // harmless command over the one a yes runs, however it reached the state,
+  // and dropping one could drop what it encloses, so it shows as its code.
+  const title = wrapped([APPROVAL_HEADLINE[request.kind], '']);
+  const subject = [...wrapped(approvalSubject(request.subject).map((line) => `  ${style.yellow(line)}`)), ''];
   const foot = wrapped([
     ...(request.body ? [''] : []),
     // Disambiguates the `external_path` case: an auto-tier command like
     // `cat` touching an outside path reads identically to a plain
     // `read_file` without it.
-    ...(request.detail ? [style.grey(sanitize(request.detail)), ''] : []),
+    ...(request.detail ? [style.grey(visible(request.detail)), ''] : []),
     // The grant is wider than the request, so name it rather than letting
     // the user discover it when the next call silently does not prompt. A
     // start is asked every time (ADR-0029), so it grants nothing more.
-    ...(request.kind === 'task_start' ? [] : [style.grey(`Approving also allows ${sanitize(request.scope)} for the rest of this session.`)]),
+    ...(request.kind === 'task_start' ? [] : [style.grey(`Approving also allows ${visible(request.scope)} for the rest of this session.`)]),
     ...(queued > 0 ? [style.grey(`${queued} more waiting.`)] : []),
     '',
     // ESC is not "deny" while a turn is in flight — it kills the turn and
@@ -2116,24 +2118,54 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
         : 'y or enter allows · n denies · esc twice stops planning'
       : 'y or enter allows · n or esc denies'),
   ]);
-  const body = request.body ? wrap(sanitize(request.body).replace(/\n+$/, '').replace(/\t/g, '    '), Math.max(1, inner - 2)).map((line) => `  ${line}`) : [];
+  const body = request.body ? wrap(visible(request.body.replace(/\t/g, '    ')).replace(/\n+$/, ''), Math.max(1, inner - 2)).map((line) => `  ${line}`) : [];
   // The title bar takes a row; a window under three rows could show no line of the body between its markers.
+  // A request too long to keep above that window scrolls in it, before the body: the grant and the keys stay on screen.
+  const pinned = title.length + subject.length + foot.length + 3 <= rows - 1;
+  const head = pinned ? [...title, ...subject] : title;
+  const scrolled = pinned ? body : [...subject, ...body];
   const room = Math.max(3, rows - 1 - head.length - foot.length);
-  if (body.length <= room) return { lines: [...head, ...body, ...foot], maxScroll: 0 };
+  if (scrolled.length <= room) return { lines: [...head, ...scrolled, ...foot], maxScroll: 0 };
   const window = room - 2;
-  const maxScroll = body.length - window;
+  const maxScroll = scrolled.length - window;
   const top = Math.min(Math.max(0, scroll), maxScroll);
-  const below = body.length - top - window;
+  const below = scrolled.length - top - window;
   return {
     lines: [
       ...head,
       style.grey(top > 0 ? `  ↑ ${top} more ${top === 1 ? 'line' : 'lines'} above` : '  The start of what it runs:'),
-      ...body.slice(top, top + window),
+      ...scrolled.slice(top, top + window),
       style.grey(below > 0 ? `  ↓ ${below} more ${below === 1 ? 'line' : 'lines'} below · up/down or pgup/pgdn scrolls` : '  The end.'),
       ...foot,
     ],
     maxScroll,
   };
+}
+
+/** A run of spaces this long, or of blank lines this many, is shown as its count: blank on screen, it could push the rest out of view. */
+const LONG_SPACE_RUN = 8;
+const LONG_BLANK_RUN = 2;
+
+/**
+ * An approval request's subject as the card's lines: every character a
+ * reader cannot see shown as its code ({@link visible}), a long run of spaces
+ * as `<N spaces>`, and a run of blank lines as `<N blank lines>`.
+ */
+function approvalSubject(subject: string): string[] {
+  const lines = visible(subject)
+    .replace(new RegExp(` {${LONG_SPACE_RUN},}`, 'g'), (run) => `<${run.length} spaces>`)
+    .split('\n');
+  const shown: string[] = [];
+  for (let at = 0; at < lines.length;) {
+    let end = at;
+    while (end < lines.length && lines[end].trim() === '') end++;
+    const blanks = end - at;
+    if (blanks >= LONG_BLANK_RUN) shown.push(`<${blanks} blank lines>`);
+    else if (blanks > 0) shown.push(...lines.slice(at, end));
+    if (end < lines.length) shown.push(lines[end]);
+    at = end + 1;
+  }
+  return shown;
 }
 
 /** How far the approval card's body can scroll at the size it is about to be painted. */

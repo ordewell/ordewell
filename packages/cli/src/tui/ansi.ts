@@ -90,6 +90,25 @@ export function sanitize(text: string): string {
 }
 
 /**
+ * A character a reader cannot see for what it is: a control or format
+ * character (an escape, a bidirectional override, a zero-width space), or a
+ * line or paragraph separator. A newline is not: text is wrapped on it.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+
+/**
+ * Text a yes consents to, every character of it on screen: what a terminal
+ * would act on, and what it would not show, written as its code point
+ * (`<U+001B>`) rather than dropped. `sanitize` drops an escape with what it
+ * holds, an OSC or DCS string to its end, and that would hide part of a
+ * command from the card that asks to run it. Nothing in the result is a
+ * control, so it is unchanged by `sanitize`, and by this again.
+ */
+export function visible(text: string): string {
+  return text.replace(UNSEEN, (char) => (char === '\n' ? char : `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`));
+}
+
+/**
  * One painted row with everything but this package's own paint removed: the
  * colour it wrote, and the two escapes the pane split is anchored with.
  *

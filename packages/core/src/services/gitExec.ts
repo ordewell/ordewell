@@ -91,6 +91,9 @@ export async function filtersOff(invoker: GitInvoker, cwd: string, scope: 'all' 
     const [where, key] = line.split('\t');
     return key !== undefined && (where === 'local' || where === 'worktree') ? [key] : [];
   });
+  // Git splits a `-c` at its first `=`, so `-c filter.x=y.clean=` would set
+  // `filter.x` and leave the driver named `x=y` live: no option can empty it.
+  if (keys.some((key) => key.includes('='))) throw new Error('A git filter driver is named with "=", which Ordewell cannot turn off.');
   return [...new Set(keys)].flatMap((key) => ['-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`]);
 }
 

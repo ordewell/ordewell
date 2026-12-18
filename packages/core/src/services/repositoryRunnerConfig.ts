@@ -30,6 +30,11 @@ function asOpened(path: string, platform: string | undefined): string {
   return folded.split('/').map((part) => (part === '.' || part === '..' ? part : part.replace(/[. ]+$/, '') || part)).join('/');
 }
 
+/** Whether `a` and `b` name one file on `platform`, as a runner's open resolves each. */
+export function namesOneFile(a: string, b: string, platform: string | undefined = hostPlatform()): boolean {
+  return asOpened(a, platform) === asOpened(b, platform);
+}
+
 /**
  * What of `name` lies below the directory `prefix` names (`''` for the top),
  * as `platform` resolves both; undefined where `name` is not below it.

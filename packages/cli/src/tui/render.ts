@@ -599,15 +599,19 @@ function renderHandoff(
     return frame(`Diff: ${handoffBranchName(handoff)}`, [...shown, '', style.grey(`${more}enter or esc goes back`)], rows, cols);
   }
 
+  // A title is the planner's and a file name the repository's: whatever a
+  // terminal would act on in them is dropped, as `paintOnly` lets an erase and
+  // a return to column one through for the pane split's own use.
+  const asText = (text: string): string => sanitize(text).replace(/\n/g, ' ');
   const landed = handoff.landed.length === 0
     ? [style.grey('Nothing landed on it.')]
     : handoff.landed.map((task) => {
       const repaired = task.repairedFiles?.length
-        ? style.yellow(`: repaired (${capConflictFiles(task.repairedFiles)})`)
+        ? style.yellow(`: repaired (${asText(capConflictFiles(task.repairedFiles))})`)
         : '';
       // Ordewell's count from git of what it landed, never its runner's words of it.
       const change = changeText(task);
-      return `  ${style.green('✓')} ${titledTaskRefOf(state.tasks, task.taskId) ?? titledTaskRef(task)}${change ? `, ${change}` : ''}${repaired}`;
+      return `  ${style.green('✓')} ${asText(titledTaskRefOf(state.tasks, task.taskId) ?? titledTaskRef(task))}${change ? `, ${change}` : ''}${repaired}`;
     });
   const actions = handoffActions(handoff).map((action, index) => {
     const active = index === overlay.index;
@@ -617,7 +621,7 @@ function renderHandoff(
   // A group answers per repo first: Merge all is one step over all of them, so
   // the user needs to see which have work before taking it.
   const perRepo = isRepoGroup(handoff)
-    ? ['Per repository:', ...handoff.repos.map((repo, i) => `  ${repo.landed.length > 0 ? style.green('✓') : style.grey('·')} ${repoResultLines(handoff)[i]}`), '']
+    ? ['Per repository:', ...handoff.repos.map((repo, i) => `  ${repo.landed.length > 0 ? style.green('✓') : style.grey('·')} ${asText(repoResultLines(handoff)[i])}`), '']
     : [];
   return frame(
     'Run handoff',

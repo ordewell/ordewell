@@ -1,6 +1,6 @@
-import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'fs';
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { join } from 'path';
+import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'fs';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { basename, join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { ensurePrivateDir } from './privateFile';
 import type { LegacyPlanState } from '../models/Task';
@@ -111,11 +111,13 @@ export function withoutSeal<T extends object>(parsed: T): T {
 
 /**
  * What a plan from a file this machine did not write keeps: its tasks, to look
- * at and run once the user approves them, and nothing said in the user's name —
- * no approval, no research approvals, no conversation or queued input for the
- * planner to take as theirs. A notice in the conversation says why. In place.
+ * at and run once the user approves them, and nothing said or chosen in the
+ * user's name — no approval, no research approvals, no conversation, queued
+ * input, decision record or supervisor wake-up for the planner to take as
+ * theirs, and no run settings, planner or runner choice to stand in for the
+ * user's own. A notice in the conversation says why. In place.
  */
-export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => void): void {
+export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => void, keptIn?: string): void {
   const claimed = plan.approved === true || (plan.approvedTasks?.length ?? 0) > 0 || (plan.researchApprovals?.length ?? 0) > 0
     || (plan.conversationHistory?.length ?? 0) > 0 || (plan.pendingTurns?.length ?? 0) > 0 || (plan.queuedMessages?.length ?? 0) > 0;
   if (claimed) warn('opened without its approval or conversation');
@@ -127,7 +129,45 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   delete plan.plannerResend;
   delete plan.plannerContextPause;
   delete plan.plannerSession;
-  plan.conversationHistory = claimed ? [{ role: 'assistant', kind: 'system', content: UNSEALED_NOTICE, timestamp: new Date().toISOString() }] : [];
+  // Adopted over the user's own settings on load: a supervisor at Act runs scripts with no card.
+  delete plan.runSettings;
+  delete plan.planner;
+  delete plan.enabledRunners;
+  // Sent to the planner as constraints in the user's words.
+  delete plan.decisionRecord;
+  // Its wake-ups are re-armed on load and reach the planner as reports.
+  delete plan.supervision;
+  const notice = keptIn ? `${UNSEALED_NOTICE} The file as it was, conversation and all, is kept beside it as ${keptIn}.` : UNSEALED_NOTICE;
+  plan.conversationHistory = claimed ? [{ role: 'assistant', kind: 'system', content: notice, timestamp: new Date().toISOString() }] : [];
 }
 
 export const UNSEALED_NOTICE = 'Ordewell did not save this session on this machine, so it opened without its approval or its conversation. Read the plan, and run it yourself if you want it to run.';
+
+/**
+ * Whether an unsealed plan holds anything of a conversation that dropping it
+ * would lose: more than a notice of this kind, which a session opened unsealed
+ * before, and saved where no key could seal it, holds and nothing else.
+ */
+export function holdsConversation(plan: LegacyPlanState): boolean {
+  const notice = (m: { kind?: string; content: string }): boolean => m.kind === 'system' && m.content.startsWith(UNSEALED_NOTICE);
+  return (plan.conversationHistory ?? []).some((m) => !notice(m)) || (plan.pendingTurns?.length ?? 0) > 0
+    || (plan.queuedMessages?.length ?? 0) > 0 || (plan.decisionRecord?.length ?? 0) > 0;
+}
+
+/**
+ * Keeps `text`, an unsealed session file as read from `file`, beside it before
+ * a save rewrites it without what {@link distrustPlan} drops: every session
+ * saved before files were sealed reads as unsealed once, and its conversation
+ * is the user's own. Named for its content, so loading it again keeps no
+ * second copy, and not `.json`, so no one reads it as a session. The name it
+ * is kept under; null where it could not be written.
+ */
+export function keepUnsealedCopy(file: string, text: string): string | null {
+  const copy = `${file}.unsealed-${createHash('sha256').update(text, 'utf-8').digest('hex').slice(0, 12)}`;
+  try {
+    writeFileSync(copy, text, { flag: 'wx', mode: 0o600 });
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+  }
+  return basename(copy);
+}

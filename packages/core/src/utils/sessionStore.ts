@@ -12,7 +12,7 @@ import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
 import { sessionTrimmedAt } from './sessionTrim';
-import { distrustPlan, isSealed, sealJson, withoutSeal } from './sessionSeal';
+import { distrustPlan, holdsConversation, isSealed, keepUnsealedCopy, sealJson, withoutSeal } from './sessionSeal';
 
 export { idSegment };
 
@@ -474,6 +474,18 @@ export function settleFromTaskLogs(plan: LegacyPlanState, logs: TaskLogLocation)
   });
 }
 
+/** `keepUnsealedCopy` of the file as it is now; null where it cannot be read or kept. */
+function keptAside(file: string, logger: ILogger): string | null {
+  try {
+    const kept = keepUnsealedCopy(file, fs.readFileSync(file, 'utf-8'));
+    if (kept === null) logger.warn('sessionStore', `could not keep a copy of ${file} before it is rewritten`);
+    return kept;
+  } catch (err: unknown) {
+    logger.warn('sessionStore', `could not keep a copy of ${file} before it is rewritten`, err);
+    return null;
+  }
+}
+
 /** Sessions already said to be unsealed: a sweep reads every session, every time, and a file it never saves stays unsealed. */
 const warnedUnsealed = new Set<string>();
 
@@ -481,14 +493,16 @@ const warnedUnsealed = new Set<string>();
  * What every load does to a saved session before anyone reads it. A file this
  * machine did not write is read for its tasks only (see `distrustPlan`).
  */
-function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined, sealed: boolean): { meta: SessionMeta; plan: LegacyPlanState } {
+function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogLocation, logger: ILogger, savedBy: string | undefined, unsealedFile: string | null): { meta: SessionMeta; plan: LegacyPlanState } {
   const plan = session.plan as LegacyPlanState;
-  if (!sealed) {
+  if (unsealedFile !== null) {
+    // Before a save rewrites it: the conversation dropped here may be the user's own, from before files were sealed.
+    const keptIn = holdsConversation(plan) ? keptAside(unsealedFile, logger) : null;
     distrustPlan(plan, (what) => {
       if (warnedUnsealed.has(session.meta.id)) return;
       warnedUnsealed.add(session.meta.id);
-      logger.warn('sessionStore', `session ${session.meta.id} was not saved by Ordewell on this machine; ${what}`);
-    });
+      logger.warn('sessionStore', `session ${session.meta.id} was not saved by Ordewell on this machine; ${what}${keptIn ? `; the file as it was is kept as ${keptIn}` : ''}`);
+    }, keptIn ?? undefined);
   }
   restoreResearchLog(plan, session.meta.id, researchLog, logger);
   settleFromTaskLogs(plan, logs);
@@ -514,7 +528,7 @@ export function loadChildSession(place: ChildSessionPlace, logger: ILogger = def
     return null;
   }
   const session = parsed as SessionData;
-  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), place, logger, session.meta.id, sealed) : null;
+  return isSessionMeta(session?.meta) ? settledOnLoad(session, researchLogPath(place.sessionId, place.baseDir, place.rootSessionId), place, logger, session.meta.id, sealed ? null : childSessionPath(place)) : null;
 }
 
 export function loadSession(sessionId: string, baseDir?: string, logger: ILogger = defaultLogger): { meta: SessionMeta; plan: LegacyPlanState } | null {
@@ -543,7 +557,7 @@ function loaded(sessionId: string, baseDir: string | undefined, logger: ILogger,
         return null;
       }
       const savedBy = naming ? ownerOnLoad(found.session.plan, sessionId, sessionsDir, found.file) : undefined;
-      const settled = settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy, found.sealed);
+      const settled = settledOnLoad(found.session, researchLogPath(sessionId, baseDir), { baseDir: baseDir ?? process.cwd(), sessionId }, logger, savedBy, found.sealed ? null : path.join(sessionsDir, found.file));
       return { ...settled, meta: withTrimmedAt(settled.meta, baseDir) };
     }
   } catch (err: unknown) {

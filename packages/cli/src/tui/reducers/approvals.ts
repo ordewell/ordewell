@@ -1,5 +1,5 @@
 import { reconcileApprovals, type ApprovalRequestMessage } from '@ordewell/core';
-import { sanitize } from '../ansi';
+import { visible } from '../ansi';
 import type { Key } from '../keys';
 import type { ApprovalRequestView, TuiState } from '../state';
 import { approvalScrollMax, bodyRows } from '../layout';
@@ -23,15 +23,16 @@ export function enqueueApproval(state: TuiState, raw: ApprovalRequestView): TuiS
 /**
  * A request's text as the card may show it. The planner's model chose it, and
  * a cursor move or an erase in it would draw a harmless command over the one a
- * yes runs, so nothing a terminal acts on is kept from the moment it arrives.
+ * yes runs, so nothing a terminal acts on is kept from the moment it arrives;
+ * it is shown as its code instead, as dropping it could drop what it encloses.
  */
 function readable(request: ApprovalRequestView): ApprovalRequestView {
   return {
     ...request,
-    subject: sanitize(request.subject),
-    scope: sanitize(request.scope),
-    ...(request.detail ? { detail: sanitize(request.detail) } : {}),
-    ...(request.body ? { body: sanitize(request.body) } : {}),
+    subject: visible(request.subject),
+    scope: visible(request.scope),
+    ...(request.detail ? { detail: visible(request.detail) } : {}),
+    ...(request.body ? { body: visible(request.body.replace(/\t/g, '    ')) } : {}),
   };
 }
 

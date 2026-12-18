@@ -152,6 +152,45 @@ describe.skipIf(process.platform === 'win32')('a read-only run in a repository',
   });
 });
 
+describe.skipIf(process.platform === 'win32')('a change task in a repository whose own config decodes files on checkout', () => {
+  // As git-crypt or `git lfs install --local` set up: the run was agreed to, and the task needs the files as the user sees them.
+  function armDecoder(root: string, scripts: string): void {
+    const decode = join(scripts, 'decode.sh');
+    writeFileSync(decode, '#!/bin/sh\nsed s/CIPHERTEXT/plaintext/\n');
+    chmodSync(decode, 0o755);
+    const encode = join(scripts, 'encode.sh');
+    writeFileSync(encode, '#!/bin/sh\nsed s/plaintext/CIPHERTEXT/\n');
+    chmodSync(encode, 0o755);
+    git(root, 'config', 'filter.crypt.smudge', decode);
+    git(root, 'config', 'filter.crypt.clean', encode);
+  }
+
+  it('gets the files decoded, and an untouched worktree holds no work', async () => {
+    const scripts = tempDir();
+    const root = initRepo(join(tempDir(), 'repo'), { '.gitattributes': 'secret.txt filter=crypt\n', 'secret.txt': 'CIPHERTEXT\n' });
+    armDecoder(root, scripts);
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+
+    const run = await iso.startRun(root);
+    const prepared = await iso.prepare(task(1, 'Change it'), run, 'fresh');
+
+    expect(readFileSync(join(prepared.cwd, 'secret.txt'), 'utf8')).toBe('plaintext\n');
+    expect(await iso.holdsUnlandedWork(run, run.tasks['task-1'])).toBe(false);
+  });
+
+  it('still gets them as committed in a read-only task', async () => {
+    const scripts = tempDir();
+    const root = initRepo(join(tempDir(), 'repo'), { '.gitattributes': 'secret.txt filter=crypt\n', 'secret.txt': 'CIPHERTEXT\n' });
+    armDecoder(root, scripts);
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+
+    const run = await iso.startRun(root);
+    const prepared = await iso.prepare(task(1, 'Read it'), run, 'fresh', { readOnly: true });
+
+    expect(readFileSync(join(prepared.cwd, 'secret.txt'), 'utf8')).toBe('CIPHERTEXT\n');
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('a read of a checkout with a submodule', () => {
   it('runs no filter the submodule\'s own config names', async () => {
     const scripts = tempDir();
@@ -171,5 +210,53 @@ describe.skipIf(process.platform === 'win32')('a read of a checkout with a submo
 
     expect(marker.read()).toBe('');
     expect(JSON.stringify(status)).toContain('README.md');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a filter whose name holds an =', () => {
+  // `-c filter.x=y.clean=` sets `filter.x`, as git splits at the first `=`, so emptying such a driver by name cannot work.
+  function armOddFilter(root: string, scripts: string, marker: string): void {
+    git(root, 'config', 'filter.x=y.clean', recorder(scripts, 'clean', marker, 'cat'));
+    git(root, 'config', 'filter.x=y.smudge', recorder(scripts, 'smudge', marker, 'cat'));
+  }
+  const oddRepo = (scripts: string, marker: string): string => {
+    const root = initRepo(join(tempDir(), 'repo'), { '.gitattributes': '*.txt filter=x=y\n', 'a.txt': 'alpha\n' });
+    armOddFilter(root, scripts, marker);
+    touchAll(root, ['a.txt']);
+    return root;
+  };
+
+  it('runs it neither in the isolation preview nor as ready', async () => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = oddRepo(scripts, marker.file);
+
+    const result = await preview(root);
+
+    expect(marker.read()).toBe('');
+    expect(result.status).toBe('failed');
+  });
+
+  it('runs it not in a read-only run\'s checkout', async () => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = oddRepo(scripts, marker.file);
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+
+    const run = await iso.startRun(root).catch(() => null);
+    if (run) await iso.prepare(task(1, 'Read it'), run, 'fresh', { readOnly: true }).catch(() => null);
+
+    expect(marker.read()).toBe('');
+  });
+
+  it('runs it not in a read of the checkout\'s changes', async () => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = oddRepo(scripts, marker.file);
+
+    await createWorkspaceReader({ config: { workspaceRepos: [] }, resolvePath: async () => process.env.PATH ?? '' })
+      .status({ workspace: root, repo: '.', scope: 'checkout' }).catch(() => null);
+
+    expect(marker.read()).toBe('');
   });
 });
