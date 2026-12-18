@@ -819,17 +819,23 @@ elsewhere. VS Code never copies it into its secret storage. Custom's endpoint go
 `ordewell.openaiCompatibleBaseUrl` user setting, which a workspace cannot set, since
 the endpoint is sent your key.
 
-Each runner starts with Ordewell's environment, so a key exported in your shell, or
-saved with `/key-set` or `ordewell key set` in the terminal UI or CLI, reaches the runners
-too. A key in VS Code's secret storage or settings is never put in the extension host's
-environment: the built-in runner on its provider runs on it, and a coding agent does not
-generally get it. Ordewell
-hands applicable saved keys to Qwen Code, Cline, Gemini CLI and Kimi Code for their starts
-and model discovery. In VS Code, Cline is also handed a key from `~/.ordewell/.env`,
-with the endpoint saved beside it, for a provider it offers at that address; Qwen Code,
-Gemini CLI and Kimi Code there read the environment only. Claude Code and Codex can
-also sign in with `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`, so such a key saved for
-the Anthropic or OpenAI planner can change which account they use.
+Each runner starts with Ordewell's environment, so a key exported in your shell reaches
+the runners too. A provider key saved with `/key-set`, `ordewell key set` or the
+desktop app does not: it is for Ordewell's own API planner and built-in runner, and no
+coding agent, sign-in or model probe, script task or research command Ordewell starts
+inherits it. A variable counts as saved when it holds the value `~/.ordewell/.env` holds
+for it, so a key you export in your shell with another value still reaches them. That way
+choosing Claude Code or Codex runs on its own sign-in, your subscription, even with an
+`ANTHROPIC_API_KEY` or `OPENAI_API_KEY` saved for the Anthropic or OpenAI planner; to
+run one on an API key instead, export the key in the shell Ordewell starts from, or set it
+in the project's `.ordewell/env`, with a value other than the saved one. A key in VS Code's
+secret storage or settings is never put in the extension host's environment: the built-in
+runner on its provider runs on it, and a coding agent does not generally get it. Ordewell
+hands applicable saved keys to Qwen Code, Cline, Gemini CLI, Kimi Code and the other
+agents with a key route on purpose, for their starts and model discovery. In VS Code,
+Cline is also handed a key from `~/.ordewell/.env`, with the endpoint saved beside it,
+for a provider it offers at that address; Qwen Code, Gemini CLI and Kimi Code there read
+the environment only.
 
 ## What a workspace's environment may set
 

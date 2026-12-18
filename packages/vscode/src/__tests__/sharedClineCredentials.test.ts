@@ -91,7 +91,12 @@ async function makeStore(initial: Record<string, string> = {}) {
   return store;
 }
 
-/** The extension's composition as extension.ts builds it, with a fake `cline` that lists a model only when handed a key. */
+/**
+ * The extension's composition as extension.ts builds it, with a fake `cline`
+ * that lists a model only when handed a key. Like the real client, it starts
+ * the agent under the inherited variables with the credential hook's grant
+ * over them: the grant is launch variables, which no saved-key rule judges.
+ */
 async function host(secrets: Record<string, string> = {}) {
   const secretStore = await makeStore(secrets);
   const config = new VsCodeConfig(secretStore);
@@ -99,9 +104,14 @@ async function host(secrets: Record<string, string> = {}) {
   const registry = new RunnerRegistry();
   const runnerEnv = async () => ({ ...process.env, ...(await workspaceEnvOf(ws)) });
   const spawns: Record<string, string | undefined>[] = [];
-  const acpClient = vi.fn(async (_command: string, _args: string[], options?: { env?: Record<string, string | undefined> }) => {
-    spawns.push({ ...options?.env });
-    return options?.env?.CLINE_API_KEY ? [{ modelId: 'openrouter/fake', modelLabel: 'Fake' }] : 'signed-out' as const;
+  const inherited: Record<string, string | undefined>[] = [];
+  const grants: Readonly<Record<string, string>>[] = [];
+  const acpClient = vi.fn(async (_command: string, _args: string[], options?: { env?: Record<string, string | undefined>; grant?: Readonly<Record<string, string>> }) => {
+    const launched = { ...options?.env, ...options?.grant };
+    inherited.push({ ...options?.env });
+    if (options?.grant) grants.push(options.grant);
+    spawns.push(launched);
+    return launched.CLINE_API_KEY ? [{ modelId: 'openrouter/fake', modelLabel: 'Fake' }] : 'signed-out' as const;
   });
   const exec = vi.fn(async (cmd: string) => {
     if (cmd.startsWith('cline')) return { stdout: '3.0.74', stderr: '' };
@@ -126,7 +136,7 @@ async function host(secrets: Record<string, string> = {}) {
     const ready = runnerReadiness(await installation.runnerUsability('cline'), modelResolver.getRunnerUnlisted().cline);
     return runnerChoice(ready).text;
   }
-  return { config, modelResolver, discovery, spawns, handed, readiness };
+  return { config, modelResolver, discovery, spawns, inherited, grants, handed, readiness };
 }
 
 const handedKeys = (spawns: Record<string, string | undefined>[]) => spawns.map((env) => Object.entries(env).filter(([, v]) => v === SAVED_KEY).map(([k]) => k));
@@ -139,6 +149,9 @@ describe('Cline on a key saved in Ordewell\'s shared store (~/.ordewell/.env)', 
     expect(await h.readiness()).toBe(runnerChoice({ kind: 'ready' }).text);
     expect(handedKeys(h.spawns)).toEqual([['CLINE_API_KEY']]);
     expect(h.spawns[0]).toMatchObject({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
+    // Handed on purpose, apart from what the agent inherits (#511).
+    expect(h.grants).toEqual([{ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY }]);
+    expect(JSON.stringify(h.inherited)).not.toContain(SAVED_KEY);
     for (const kind of ['planner', 'task'] as const) {
       expect(await h.handed(kind)).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
     }

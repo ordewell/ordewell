@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## [0.17.7] - 2026-12-18
+
+### Added
+
+- A task that redoes a failed one now closes it once it passes: while the new
+  task is running or ready to start, the old one leaves Needs you and its row
+  reads "Being redone by #X"; once the new task passes, the old one ends
+  skipped as "Replaced by #X" (#507, #510).
+
+### Fixed
+
+- On Windows, removing a worktree no longer follows a junction into your own
+  folders, so it can no longer empty your own `node_modules` (thanks
+  @calvinl345 for the report in discussion #115; #506).
+- On Windows, a worktree another program still holds is left for a later
+  cleanup instead of failing the task (Advitiya Arya, #508).
+
 ## [0.17.6] - 2026-12-17
 
 ### Fixed

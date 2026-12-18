@@ -4,6 +4,7 @@ import { defaultExec as discoveryExec } from '../ModelDiscovery';
 import { readRunnerAuth } from '../runnerAuth';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { setEnv } from '../../testEnv';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 
 /**
  * A probe of an agent (`--version`, its sign-in status, its model list) starts
@@ -44,5 +45,43 @@ describe.skipIf(process.platform === 'win32')('the environment an agent is probe
     expect(seen?.[KEY]).toBeUndefined();
     expect(seen?.[TOKEN]).toBeUndefined();
     expect(seen?.CLAUDE_CONFIG_DIR).toBe('/accounts/work');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a provider key Ordewell saved, in the environment an agent is probed under', () => {
+  // Synthetic values, never real keys.
+  const SAVED = 'sk-ant-saved-synthetic';
+  const EXPORTED = 'sk-openai-exported-synthetic';
+  const keys = `sh -c 'echo "a=$ANTHROPIC_API_KEY o=$OPENAI_API_KEY"'`;
+  let restoreKeys: () => void;
+  beforeEach(() => {
+    // Saved for the Anthropic planner and loaded at the start; the OpenAI key exported in the shell alone.
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
+    restoreKeys = setEnv({ ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: EXPORTED });
+  });
+  afterEach(() => {
+    restoreKeys();
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined });
+  });
+
+  it('is not there for its --version, and a key exported in the shell is', async () => {
+    expect((await installationExec(keys, { timeout: 5000 })).stdout.trim()).toBe(`a= o=${EXPORTED}`);
+  });
+
+  it('is not there for its model list', async () => {
+    expect((await discoveryExec(keys, { timeout: 5000, env: { ...process.env } })).stdout.trim()).toBe(`a= o=${EXPORTED}`);
+  });
+
+  it('is not there for its sign-in status, so Claude Code answers for its own login', async () => {
+    let seen: NodeJS.ProcessEnv | undefined;
+    await readRunnerAuth(CLAUDE_CODE_MANIFEST, {
+      launch: { platform: 'linux' },
+      exec: async (_command, _args, options) => {
+        seen = options.env;
+        return { code: 0, stdout: '', stderr: '' };
+      },
+    });
+    expect(seen?.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(seen?.OPENAI_API_KEY).toBe(EXPORTED);
   });
 });

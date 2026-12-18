@@ -71,6 +71,9 @@ export type { GitExecFn } from './gitExec';
 /** Outcome of removing a worktree or task directory: `null` removed, `false` deferred busy directory, `string` refused. */
 type DirRemoval = null | false | string;
 
+/** Why a worktree a removal could not delete stays, when Windows is holding it open. */
+const HELD_OPEN = 'a process still holds it open, so it could not be deleted now';
+
 export interface WorktreeIsolationDeps {
   config: Pick<IConfig, 'worktreeIsolation' | 'worktreeSetupCommand' | 'workspaceRepos' | 'worktreeLinks'>;
   /** Test seam: every git invocation goes through this. */
@@ -2022,14 +2025,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (fault) return Promise.resolve({ preserved: [], refused: [fault] });
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
       const removal = noRemoval();
-      const blocked = await this.removeIntegrationWorktrees(run);
+      const blocked = await this.removeIntegrationWorktrees(run, { busyRefuses: true });
       // Nothing else is discarded past a link left unaccounted for; every record stays as the pointer to what is left.
       if (blocked) {
         removal.refused.push(blocked);
         return removal;
       }
       for (const record of Object.values(run.tasks)) {
-        absorbRemoval(removal, await this.removeTask(run, record, { dropRecord: record.status !== 'merged' }));
+        absorbRemoval(removal, await this.removeTask(run, record, { dropRecord: record.status !== 'merged', busyRefuses: true }));
       }
       absorbRemoval(removal, await this.removeUnowned(run));
       // The run is over and no task of it runs (the caller refuses a live one), so nothing reads its snapshots any more.
@@ -2857,12 +2860,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     });
   }
 
-  /** Stops at the first repo whose worktree is refused, and returns it: later repos are not cleaned past a link left unaccounted for. */
-  private async removeIntegrationWorktrees(run: IsolationRun): Promise<RefusedRemoval | null> {
+  /**
+   * Stops at the first repo whose worktree is refused, and returns it: later repos are not cleaned past a link left unaccounted for.
+   * `busyRefuses`: a worktree Windows holds open is refused too, for a caller whose run record is about to go, which was the only
+   * pointer a later cleanup had to it.
+   */
+  private async removeIntegrationWorktrees(run: IsolationRun, opts: { busyRefuses?: boolean } = {}): Promise<RefusedRemoval | null> {
     for (const repo of run.repos) {
       const dir = this.integrationDir(run, repo);
       const reason = await this.removeWorktreeDir(run, repo, dir, []);
       if (typeof reason === 'string') return { worktree: dir, reason };
+      if (reason === false && opts.busyRefuses) return { worktree: dir, reason: HELD_OPEN, busy: true };
     }
     return null;
   }
@@ -2877,12 +2885,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * git, as the user, in a worktree its sealed commands wrote, `.git` file
    * and all.
    */
-  private async removeTask(run: IsolationRun, record: IsolationTaskRecord, opts: { dropRecord: boolean; preserve?: boolean; intent?: PrepareIntent }): Promise<IsolationRemoval> {
+  private async removeTask(run: IsolationRun, record: IsolationTaskRecord, opts: { dropRecord: boolean; preserve?: boolean; intent?: PrepareIntent; busyRefuses?: boolean }): Promise<IsolationRemoval> {
     const task = { taskId: record.taskId, order: record.order, title: record.title };
     const removal = noRemoval();
     for (const repo of opts.preserve === false || record.readOnly ? [] : run.repos) {
       const entry = record.repos[repo.path];
       const target: RemovalTarget = { worktree: entry?.worktree, linked: entry?.linked ?? [], branch: record.branch, name: path.basename(record.workspace), title: record.title, commit: record.commit };
+      // Its work was kept when Windows first held it, and what a partial delete left is no worktree git can read: only its removal is left.
+      if (entry && fs.existsSync(entry.worktree) && !hasGitEntry(entry.worktree) && this.isDeferred(run, entry.worktree)) continue;
       try {
         const kept = await this.preserve(run, repo, target, opts.intent);
         if (kept) removal.preserved.push({ task, ...kept });
@@ -2919,6 +2929,11 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (left === false) deferred = true;
     if (deferred) this.markDeferred(run, record.workspace);
     else this.clearDeferred(run, record.workspace);
+    // The record stays as the pointer to what Windows still holds: the caller's run is about to go, and with it any later cleanup.
+    if (deferred && opts.busyRefuses) {
+      removal.refused.push({ task, worktree: record.workspace, reason: HELD_OPEN, busy: true });
+      return removal;
+    }
     if (opts.dropRecord) delete run.tasks[record.taskId];
     return removal;
   }

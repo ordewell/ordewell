@@ -172,6 +172,8 @@ export type SerializedTask = {
    * redoes none; a client that does not read it shows the plan as before.
    */
   replaces?: string[];
+  /** Held after the user reverted its landed work (ADR-0054): its row says who redoes it, which a client that does not read this cannot tell. Absent otherwise. */
+  reverted?: true;
 };
 
 /** Skill loads go out as notices: their bodies are for the planner, and stay in the session. */
@@ -576,6 +578,7 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
     ...(t.script !== undefined ? { script: t.script } : {}),
     ...(t.timeoutMs !== undefined ? { timeoutMs: t.timeoutMs } : {}),
     ...(t.replaces?.length ? { replaces: [...t.replaces] } : {}),
+    ...(t.reverted ? { reverted: true as const } : {}),
     ...(t.outsideCheckout === true ? { outsideCheckout: true as const } : {}),
     ...(t.loop ? { loop: { body: [...t.loop.body], maxRounds: t.loop.maxRounds } } : {}),
     ...(t.loop && t.loopRound !== undefined ? { loopRound: t.loopRound } : {}),

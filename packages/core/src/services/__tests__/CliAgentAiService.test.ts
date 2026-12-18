@@ -26,6 +26,7 @@ import { summarizeToolCall } from '../researchStepSummary';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
 import { homeEnv, setEnv } from '../../testEnv';
 import { addRunnerAccount } from '../RunnerAccounts';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 
 /**
  * Harness planners, driven through the one seam the design commits to: the
@@ -3809,6 +3810,46 @@ describe('CliAgentAiService — a turn that says the agent is signed out', () =>
         signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] },
       });
     } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // The OpenAI key Ordewell saved for its own planner never reaches Codex
+  // (#511), so it does not make Codex's "Not logged in" anyone else's answer.
+  it('records Codex signed out when the only OPENAI_API_KEY is the one Ordewell saved', async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-planner-saved-key-'))));
+    const home = codexHomed('model = "gpt-5.4"\n');
+    try {
+      writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
+      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-saved-synthetic');
+
+      const turn = await failing('Not logged in\n', 'codex', () => Promise.resolve({ HOME: home }))
+        .startConversation(request({ runners: ['codex'] }));
+
+      expect(turn).toMatchObject({ kind: 'message', failed: true, signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] } });
+      expect(recordedRunnerAuth('codex', '/repo')?.state).toBe('signed-out');
+    } finally {
+      vi.unstubAllEnvs();
+      restore();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves Codex unjudged under an OPENAI_API_KEY the user exported, not the one Ordewell saved', async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-planner-saved-key-'))));
+    const home = codexHomed('model = "gpt-5.4"\n');
+    try {
+      writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
+      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-exported-synthetic');
+
+      const turn = await failing('Not logged in\n', 'codex', () => Promise.resolve({ HOME: home }))
+        .startConversation(request({ runners: ['codex'] }));
+
+      expect(turn).toMatchObject({ kind: 'message', failed: true, text: 'Not logged in\n' });
+      expect(recordedRunnerAuth('codex', '/repo')).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      restore();
       rmSync(home, { recursive: true, force: true });
     }
   });

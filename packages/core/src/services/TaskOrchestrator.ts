@@ -1942,6 +1942,8 @@ export class TaskOrchestrator {
     this.carryChecks(task, admission);
     onLanded();
     this.say(outcome.messages);
+    // Kept work landed after the verdict, or a resolver's merge, completes a replacement here and not in afterVerdict.
+    this.followReplaces(task.id);
     await this.owedByLanding(task, outcome);
     await this.landResolved(task.id, admission);
   }

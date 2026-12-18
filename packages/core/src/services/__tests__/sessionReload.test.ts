@@ -362,9 +362,10 @@ describe('an edit of a reloaded plan outside a run', () => {
 describe('the replaces link through a reload', () => {
   it('keeps the link, and with it the replaced task in Needs you while its replacement waits, through a reload', async () => {
     // r redoes a, and waits behind x, a task the user does by hand: nothing runs r before the host goes, so a stays listed.
-    const before = await running([task('a', 1), task('r', 2, { dependencies: ['x'], replaces: ['a'] }), task('x', 3, { type: 'user' })], 1);
+    // The link names a task that has failed, as a planner's edit leaves it: a task that starts leaves every link naming it (ADR-0053).
+    const before = await running([task('a', 1), task('r', 2, { dependencies: ['x'] }), task('x', 3, { type: 'user' })], 1);
     await before.report('a', 'failed');
-    expect(before.session.escalations().filter((e) => e.task?.id === 'a').map((e) => e.kind)).toEqual(['failed']);
+    before.session.planState!.tasks.find((t) => t.id === 'r')!.replaces = ['a'];
 
     const after = reopened(before);
 

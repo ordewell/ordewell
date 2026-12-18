@@ -116,6 +116,8 @@ interface PlanRefTask {
   skipOrigin?: SkipOrigin;
   /** The tasks it redoes (ADR-0053), read so their rows say so while it is still to pass. */
   replaces?: readonly string[];
+  /** Read on a task not started: a revert's hold makes it replaceable (ADR-0054, ADR-0053). */
+  reverted?: boolean;
 }
 
 export interface TaskRowContext {
@@ -346,11 +348,14 @@ function hasOpenSubtasks(subtasks: readonly SubtaskStatus[] | undefined): boolea
 
 /**
  * The task redoing this one, by reference, while it is still to pass
- * (ADR-0053): read only on a task that waits on the user or cannot start, so
- * a link an older plan beside a retried task still holds says nothing.
+ * (ADR-0053): read only on a task that waits on the user, cannot start or is
+ * held after a revert, so a link an older plan beside a retried task still
+ * holds says nothing.
  */
 function redoneBy(task: TaskRowSubject, reading: PlanReading | null, blocked: boolean): string | null {
-  if (!reading || !(task.status === 'failed' || task.status === 'awaiting_user' || blocked)) return null;
+  if (!reading) return null;
+  const held = NOT_STARTED.has(task.status) && reading.everyId.get(task.id)?.reverted === true;
+  if (!(task.status === 'failed' || task.status === 'awaiting_user' || blocked || held)) return null;
   const redoer = reading.redoers.get(task.id);
   return redoer ? refsOf([redoer.id], reading)[0] : null;
 }

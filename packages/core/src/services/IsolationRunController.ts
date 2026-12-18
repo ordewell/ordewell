@@ -265,10 +265,12 @@ function preservedNotice(kept: PreservedWork[]): string {
  * worktree holds and empties the folders of the checkout they lead to, where
  * `rmdir /s` removes a junction itself.
  */
-export function refusedNotice(worktree: string, reason: string, task?: IsolationTaskRef, platform: NodeJS.Platform = process.platform): string {
+export function refusedNotice(worktree: string, reason: string, task?: IsolationTaskRef, platform: NodeJS.Platform = process.platform, busy = false): string {
   const remove = platform === 'win32'
     ? `remove it with \`rmdir /s /q "${worktree}"\` in a Command Prompt, then \`git worktree prune\``
     : `remove it with \`git worktree remove --force ${worktree}\``;
+  // Nothing in it is at risk: its work was kept on a branch before removal was tried.
+  if (busy) return `Left ${task ? `the worktree of task "${task.title}"` : 'a leftover worktree'} in place at ${worktree}: ${reason}. Close what is using it, then ${remove}.`;
   return `Left ${task ? `the worktree of task "${task.title}"` : 'a leftover worktree'} in place at ${worktree}: it holds work Ordewell could not keep (${reason}). `
     + `Save what you need from it, then ${remove}.`;
 }
@@ -1295,7 +1297,15 @@ export class IsolationRunController {
   async discard(): Promise<void> {
     const run = this.requireRun();
     this.refuseWhileLive(run);
-    this.report(await this.isolation.discard(run, { integration: 'delete' }));
+    const removal = await this.isolation.discard(run, { integration: 'delete' });
+    this.report(removal);
+    // The record is the only pointer to a worktree that was left in place, held open or refused for any other reason: the run stays recorded, and a second discard finishes it once that is dealt with.
+    if (removal.refused.length > 0) {
+      const kept = removal.preserved.map((p) => p.branch);
+      this.tell('warn', `The run stays recorded, since a worktree could not be deleted now: discard it again once what left it in place is dealt with.${kept.length > 0 ? ` Its work is kept on ${kept.length === 1 ? 'branch' : 'branches'} ${kept.join(', ')}.` : ''}`);
+      this.listener.changed();
+      return;
+    }
     this.forget();
   }
 
@@ -1403,7 +1413,7 @@ export class IsolationRunController {
       if (kept[0].task) this.keptWork.set(kept[0].task.taskId, kept);
       this.tell('warn', preservedNotice(kept));
     }
-    for (const { worktree, reason, task } of removal.refused) this.tell('warn', refusedNotice(worktree, reason, task));
+    for (const { worktree, reason, task, busy } of removal.refused) this.tell('warn', refusedNotice(worktree, reason, task, process.platform, busy === true));
   }
 
   /** The branches the links' resolvers would merge have gone: the links go, and the scheduler is told of the tasks left. */

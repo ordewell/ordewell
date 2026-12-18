@@ -89,6 +89,13 @@ describe('reduceRun', () => {
       expect(reduceRun(waiting, input).tasks[0]).toEqual({ ...waiting.tasks[0], ...change });
     });
 
+    it('task_updated carries the hold of a revert, and its release', () => {
+      const held = reduceRun(waiting, { type: 'task_updated', taskId: 't1', changes: { reverted: true } });
+      expect(held.tasks[0].reverted).toBe(true);
+
+      expect(reduceRun(held, { type: 'task_updated', taskId: 't1', changes: { reverted: undefined } }).tasks[0].reverted).toBeUndefined();
+    });
+
     it('reaches a subtask', () => {
       const view = reduceRun(waiting, { type: 'task_updated', taskId: 't1.1', changes: { title: 'Nested' } });
 

@@ -24,6 +24,15 @@ function unquote(value: string): string {
 }
 
 /**
+ * `raw` as the file reads it back once written: surrounding space and quotes
+ * dropped. A value set in a process as typed (`/key-set anthropic "sk-..."`)
+ * and the same value read from the file compare equal only through this.
+ */
+export function envFileValue(raw: string): string {
+  return unquote(raw.trim());
+}
+
+/**
  * The variable a line sets, read the one way the reader and the writer both
  * use: a byte-order mark, surrounding space, a carriage return, an `export `
  * and space around `=` are not part of it, and a blank line, a comment or a
@@ -38,7 +47,7 @@ function assignmentOf(line: string): { key: string; value: string; exported: boo
   const eq = body.indexOf('=');
   if (eq === -1) return undefined;
   const key = body.slice(0, eq).trim();
-  return ENV_NAME.test(key) ? { key, value: unquote(body.slice(eq + 1).trim()), exported } : undefined;
+  return ENV_NAME.test(key) ? { key, value: envFileValue(body.slice(eq + 1)), exported } : undefined;
 }
 
 /**

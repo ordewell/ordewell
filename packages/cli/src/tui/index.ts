@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { hostname, userInfo } from 'os';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, withPath, workspaceEnvOf, type Ssh } from '@ordewell/core';
+import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, probeEnv, SettingsService, systemSsh, workspaceEnvOf, type Ssh } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
@@ -279,8 +279,9 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
           try {
             // The same PATH the probe and the planner spawn with, so a runner
             // found in ~/.local/bin can also run its login here.
-            // An account's folder goes over the workspace's own variables (ADR-0082 A5).
-            const env = withPath(process.env, await augmentedPath(), { ...(await workspaceEnvOf(workspace, { root: workspace })), ...accountEnv });
+            // An account's folder goes over the workspace's own variables (ADR-0082 A5), and a
+            // provider key Ordewell saved stays out, as from a probe.
+            const env = probeEnv(await augmentedPath(), { ...process.env, ...(await workspaceEnvOf(workspace, { root: workspace })), ...accountEnv });
             loginRunning = true;
             handedOver = true;
             terminal?.suspend();

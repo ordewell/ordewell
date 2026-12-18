@@ -19,6 +19,7 @@ import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp
 import { HeldSecrets } from '../HeldSecrets';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { fakeSecret } from './fakeSecret';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 
 /**
  * The gemini-cli connector against Gemini CLI 0.66.0 as it was recorded over
@@ -471,6 +472,30 @@ describe('gemini-cli signed in by a Google key saved in Ordewell (ADR-0060 R9)',
     // hide() applies what is held alone, no shape rules, so this is the key held.
     expect(held.hide(`Gemini echoed ${KEY} back`)).not.toContain(KEY);
     expect(JSON.stringify(agent.received)).not.toContain(KEY);
+  });
+
+  describe('saved with /key-set, so Ordewell loaded it into its own environment (#511)', () => {
+    beforeEach(() => {
+      writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: KEY });
+      vi.stubEnv('GEMINI_API_KEY', KEY);
+    });
+    afterEach(() => { writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: undefined }); });
+
+    it('is still handed to Gemini, on purpose, as no inherited saved key is', async () => {
+      const { mcp } = await taskToken();
+      const run = gemini(replay('ordewell-tool', CONTACT_ON));
+      await run.adapter.start(taskStart(mcp));
+      expect(run.spawned.lastEnv()).toMatchObject({ GEMINI_API_KEY: KEY });
+    });
+
+    it('never reaches a Gemini signed in its own way, which the hook leaves to that route', async () => {
+      vi.stubEnv('GOOGLE_GENAI_USE_GCA', 'true');
+      const { mcp } = await taskToken();
+      const run = gemini(replay('ordewell-tool', CONTACT_ON));
+      await run.adapter.start(taskStart(mcp));
+      expect(run.spawned.lastEnv().GEMINI_API_KEY).toBeUndefined();
+      expect(run.spawned.lastEnv().GOOGLE_GENAI_USE_GCA).toBe('true');
+    });
   });
 
   it('asks Gemini\'s model list with the same hook its tasks use', () => {

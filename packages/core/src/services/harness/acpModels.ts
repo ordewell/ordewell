@@ -77,6 +77,8 @@ export interface AcpModelsOptions {
   signal?: AbortSignal;
   /** The environment the agent is launched with, which can name its account and home. */
   env?: RunnerEnv;
+  /** What the agent is handed on purpose over `env` (its credential hook's key), never taken away as an inherited saved key is. */
+  grant?: Readonly<Record<string, string>>;
   /**
    * What the agent says, refusing `session/new`, when it is signed out in
    * words of its own rather than ACP's auth-required error (its manifest's
@@ -122,6 +124,7 @@ export async function discoverAcpModels(command: string, args: string[], options
       if (message.method && message.id !== undefined) agent?.rpc.respondError(message.id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
     },
     deps: env ? { workspaceEnv: async () => definedOnly(env) } : {},
+    ...(options.grant ? { grant: options.grant } : {}),
   });
   const cancel = () => agent?.dispose();
   options.signal?.addEventListener('abort', cancel, { once: true });

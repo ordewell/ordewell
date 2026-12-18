@@ -94,7 +94,7 @@ describe('ModelDiscovery — the acp method', () => {
 describe('ModelDiscovery — the acp method with a credential hook', () => {
   const KEY = 'sk-discovery-key-never-shown';
 
-  it('starts the agent under the runner\'s env, then the profile\'s, then the key the hook read from that runner env', async () => {
+  it('starts the agent under the runner\'s env, then the profile\'s, and hands it apart the key the hook read from that runner env', async () => {
     const credentials = vi.fn(async () => ({ AGENT_API_KEY: KEY }));
     const keyed: RunnerManifest = { ...agent, modelDiscovery: { ...agent.modelDiscovery, acp: { args: ['--acp'], env: { AGENT_MODE: 'local' }, credentials } } };
     const client: AcpClientImpl = vi.fn(async () => OFFERED);
@@ -103,7 +103,8 @@ describe('ModelDiscovery — the acp method with a credential hook', () => {
 
     expect((await discovery.discover('acp-agent')).map((m) => m.modelId)).toEqual(['small']);
     expect(credentials).toHaveBeenCalledWith({ env: runnerEnv });
-    expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: { HOME: '/home/someone', AGENT_MODE: 'local', AGENT_API_KEY: KEY }, signal: expect.any(AbortSignal) });
+    // Apart, as a task's start hands it: an inherited key Ordewell saved is dropped, a granted one never (#511).
+    expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: { HOME: '/home/someone', AGENT_MODE: 'local' }, grant: { AGENT_API_KEY: KEY }, signal: expect.any(AbortSignal) });
   });
 
   it('spawns nothing when the hook finds no key, falls back, and asks again once the user has signed in', async () => {
@@ -123,7 +124,7 @@ describe('ModelDiscovery — the acp method with a credential hook', () => {
     stored = KEY;
     now += 61_000;
     expect((await discovery.discover('acp-agent')).map((m) => m.modelId)).toEqual(['small']);
-    expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: { AGENT_API_KEY: KEY }, signal: expect.any(AbortSignal) });
+    expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: {}, grant: { AGENT_API_KEY: KEY }, signal: expect.any(AbortSignal) });
   });
 
   it('starts the agent under the runner\'s env alone when the hook says it needs nothing from Ordewell', async () => {

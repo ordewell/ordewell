@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AccountChangeResponse, AccountsResponse, AddAccountRequest, RunnerAccountEntry, RunnersResponse } from '@ordewell/core';
+import { globalEnvFile, writeEnvFileVars, type AccountChangeResponse, type AccountsResponse, type AddAccountRequest, type RunnerAccountEntry, type RunnersResponse } from '@ordewell/core';
 import type { ApiClient } from '../../apiClient';
 import { handleAccounts } from '../accounts';
 
@@ -105,6 +105,25 @@ describe('ordewell accounts', () => {
     expect(spawn.mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toBe(WORK.home);
     expect(rechecked).toEqual(['claude-code:work']);
     expect(out.join('\n')).toContain('Claude Code · Work is signed in.');
+  });
+
+  it("runs the login without the provider key Ordewell saved, so the agent signs in to its own account (#511)", async () => {
+    const { api } = daemon([WORK]);
+    const spawn = vi.fn((_file: string, _args: string[], _opts: { env: NodeJS.ProcessEnv }) => {
+      const child = new EventEmitter();
+      queueMicrotask(() => child.emit('exit', 0, null));
+      return child;
+    });
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: 'sk-ant-saved-synthetic' });
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-saved-synthetic');
+    try {
+      await handleAccounts(['login', 'claude-code:work'], api, { spawn: spawn as never });
+    } finally {
+      vi.unstubAllEnvs();
+      writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined });
+    }
+    expect(spawn.mock.calls[0][2].env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(spawn.mock.calls[0][2].env.CLAUDE_CONFIG_DIR).toBe(WORK.home);
   });
 
   it('fails when the login ended and the account still reads signed out', async () => {
