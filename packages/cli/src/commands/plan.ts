@@ -200,17 +200,21 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
  * makes the documented form mean what it says.
  *
  * AI_PROVIDER names a planner, so it goes with the session this command
- * starts ({@link inheritedPlanner}), never as a settings write: one with no
- * session moves the default every new session starts from, which only a pick
- * or a message in a session moves (ADR-0085), and a one-off in the shell must
- * not replace the pick saved in `~/.ordewell/.env`. The model and effort
- * are only what this process inherited — the shell, or `.env` — so they go
- * marked as that: sent as a pick, a model left from an old OpenRouter setup
- * was saved as the detected agent's own and then spawned with it.
+ * starts ({@link inheritedPlanner}), the model and effort beside it, never as
+ * a settings write: one with no session moves the default every new session
+ * starts from, which only a pick or a message in a session moves (ADR-0085),
+ * and a one-off in the shell must not replace the pick saved in
+ * `~/.ordewell/.env`. With no planner named, the model and effort go as the
+ * environment the daemon would have inherited. Either way they are only what
+ * this process inherited — the shell, or `.env` — so they go marked as that:
+ * sent as a pick, a model left from an old OpenRouter setup was saved as the
+ * detected agent's own and then spawned with it.
  */
 const INHERITED_PLANNER_ENV = ['ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] as const;
 
-async function forwardPlannerEnv(api: ApiClient): Promise<void> {
+async function forwardPlannerEnv(api: ApiClient, planner: StartingPlanner | undefined): Promise<void> {
+  // The session this command starts carries them beside its planner.
+  if (planner) return;
   const env: Record<string, string> = {};
   for (const key of INHERITED_PLANNER_ENV) {
     const value = process.env[key];
@@ -220,10 +224,17 @@ async function forwardPlannerEnv(api: ApiClient): Promise<void> {
   if (Object.keys(env).length > 0) await api.updateSettings({ env, inherited: true });
 }
 
-/** The planner this shell's AI_PROVIDER names, for the new session alone; an id that names none is left out, as the daemon would refuse it. */
+/**
+ * The planner this shell's AI_PROVIDER names, with the model and effort it
+ * names beside it, for the new session alone; an id that names none is left
+ * out, as the daemon would refuse it.
+ */
 function inheritedPlanner(): StartingPlanner | undefined {
   const provider = process.env.AI_PROVIDER;
-  return provider && isPlannerBackend(provider) ? { inherited: provider } : undefined;
+  if (!provider || !isPlannerBackend(provider)) return undefined;
+  const model = process.env.ORCHESTRATOR_MODEL;
+  const effort = process.env.ORDEWELL_PLANNER_EFFORT;
+  return { inherited: { provider, ...(model ? { model } : {}), ...(effort ? { effort } : {}) } };
 }
 
 /**
@@ -281,9 +292,9 @@ export async function handlePlan(
 
   const port = injectedApi ? resolvePort(subArgs) : await ensureDaemon(resolvePort(subArgs));
   const api = injectedApi || new ApiClient(port, workspace);
-  await forwardPlannerEnv(api);
-
   const planner = inheritedPlanner();
+  await forwardPlannerEnv(api, planner);
+
   const state = await api.getRunners(workspace);
 
   const choice = chooseRunners(state, runnerFlags);

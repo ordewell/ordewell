@@ -1,6 +1,5 @@
 import type { ApprovalDecision } from './interfaces/IApproval';
 import type { Attachment } from './models/Attachment';
-import type { PlannerBackendId } from './interfaces/IConfig';
 import type { SessionPlannerChoice, Task } from './models/Task';
 import type { CardEdit } from './services/CardEdit';
 import type { ExecutionCommand } from './services/ExecutionCommands';
@@ -163,13 +162,14 @@ const AT = ['workspace', 'repo', 'scope', 'sessionId', 'taskId'] as const;
  */
 /**
  * `planner`: the new session's planner (ADR-0085). `inheritedPlanner`: the
- * planner the client's environment names (`AI_PROVIDER` in its shell), which
- * is no pick: the new session plans with it, and the default does not follow
- * it; `planner` wins where both are sent. `enabledRunners`: the new
+ * planner the client's environment names (`AI_PROVIDER` in its shell), with
+ * the model and effort it names beside it, which are no pick: the new session
+ * plans with them, the default does not follow them, and nothing in them is
+ * remembered; `planner` wins where both are sent. `enabledRunners`: the new
  * session's runner list, as toggled before its first message (ADR-0086); an
  * id no manifest names is refused with a 400.
  */
-interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[]; planner?: SessionPlannerChoice; inheritedPlanner?: PlannerBackendId; enabledRunners?: string[] }
+interface GoalRequest { goal: string; runners?: string[]; workspace?: string; model?: string; surface?: ClientSurface; attachments?: Attachment[]; planner?: SessionPlannerChoice; inheritedPlanner?: SessionPlannerChoice; enabledRunners?: string[] }
 /** `sessionId`: the held session whose own list changes, the default following; without one, or one not held, the default alone (ADR-0086). */
 interface RunnerToggleRequest { enabled: boolean; sessionId?: string }
 /** The caller's process chain (ADR-0083 S4): a runner's is refused. */

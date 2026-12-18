@@ -233,12 +233,15 @@ describe('the planner a client\'s environment names', () => {
     const app = appFor(poolWith({}, { startPlanning, generatePlan }));
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' })).status).toBe(200);
-    expect(startPlanning).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { surface: undefined, inheritedPlanner: 'codex' });
-    await post(app, 'generate', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' });
-    expect(generatePlan).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { inheritedPlanner: 'codex' });
+    // The shell's model and effort go with it, to this session alone, never as a write with no session.
+    const shell = { provider: 'codex', model: 'gpt-5.5', effort: 'low' };
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: shell })).status).toBe(200);
+    expect(startPlanning).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { surface: undefined, inheritedPlanner: shell });
+    await post(app, 'generate', { goal: 'build it', workspace: '/repo', inheritedPlanner: { provider: 'codex' } });
+    expect(generatePlan).toHaveBeenCalledWith('s1', 'build it', undefined, '/repo', undefined, { inheritedPlanner: { provider: 'codex' } });
 
-    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'nobody' })).status).toBe(400);
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: { provider: 'nobody' } })).status).toBe(400);
+    expect((await post(app, 'converse/start', { goal: 'build it', workspace: '/repo', inheritedPlanner: 'codex' })).status).toBe(400);
     expect(startPlanning).toHaveBeenCalledTimes(1);
   });
 });

@@ -49,10 +49,8 @@ import {
   clientSurface,
   liveRunnerGroups,
   parseCallerAncestry,
-  isPlannerBackend,
   sessionPlannerChoiceOf,
   sessionRunnerListOf,
-  type PlannerBackendId,
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
@@ -86,13 +84,16 @@ function startingPlanner(raw: unknown): SessionPlannerChoice | undefined | null 
 
 const UNKNOWN_PLANNER = 'planner must name a planner, as { provider, model?, effort? }';
 
-/** The planner the client's environment names (ADR-0085): absent, or null for an id that names no planner. */
-function inheritedPlannerOf(raw: unknown): PlannerBackendId | undefined | null {
+/**
+ * The planner the client's environment names, with the model and effort it
+ * names beside it (ADR-0085): absent, or null for one that names no planner.
+ */
+function inheritedPlannerOf(raw: unknown): SessionPlannerChoice | undefined | null {
   if (raw === undefined) return undefined;
-  return typeof raw === 'string' && isPlannerBackend(raw) ? raw : null;
+  return sessionPlannerChoiceOf(raw) ?? null;
 }
 
-const UNKNOWN_INHERITED_PLANNER = 'inheritedPlanner must name a planner';
+const UNKNOWN_INHERITED_PLANNER = 'inheritedPlanner must name a planner, as { provider, model?, effort? }';
 
 /**
  * The runner list a request starting a session carries (ADR-0086): absent

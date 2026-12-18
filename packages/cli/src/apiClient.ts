@@ -6,7 +6,6 @@ import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotoco
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   Attachment,
-  PlannerBackendId,
   SessionPlannerChoice,
   AttachmentUploadRequest,
   AccountChangeResponse,
@@ -119,12 +118,12 @@ const withFiles = (attachments?: readonly Attachment[]): { attachments?: Attachm
 
 /**
  * The planner a new session starts with (ADR-0085): a pick made in it, or the
- * one this client's environment names (`AI_PROVIDER` in its shell), which is
- * no pick and moves no default.
+ * one this client's environment names (`AI_PROVIDER` in its shell, with the
+ * model and effort beside it), which is no pick and moves no default.
  */
-export type StartingPlanner = SessionPlannerChoice | { inherited: PlannerBackendId };
+export type StartingPlanner = SessionPlannerChoice | { inherited: SessionPlannerChoice };
 
-const startingPlannerBody = (planner?: StartingPlanner): { planner?: SessionPlannerChoice; inheritedPlanner?: PlannerBackendId } => {
+const startingPlannerBody = (planner?: StartingPlanner): { planner?: SessionPlannerChoice; inheritedPlanner?: SessionPlannerChoice } => {
   if (!planner) return {};
   return 'inherited' in planner ? { inheritedPlanner: planner.inherited } : { planner };
 };

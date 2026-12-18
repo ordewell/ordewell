@@ -389,8 +389,9 @@ describe('handlePlan', () => {
     // The daemon inherits its environment once, at spawn. Without this the
     // documented `AI_PROVIDER=codex ordewell plan …` planned with whatever the
     // daemon happened to be started with, and said nothing about it. Sent as a
-    // settings write with no session, it moved the default every new session
-    // starts from, which only a pick or a message in a session moves (ADR-0085).
+    // settings write with no session, the planner or the model beside it moved
+    // the default every new session starts from, which only a pick or a message
+    // in a session moves (ADR-0085), and the session planned with another model.
     const hits: string[] = [];
     const bodies: string[] = [];
     const starts: Record<string, unknown>[] = [];
@@ -408,20 +409,21 @@ describe('handlePlan', () => {
     });
 
     process.env.AI_PROVIDER = 'codex';
+    process.env.ORCHESTRATOR_MODEL = 'gpt-5.5';
     process.env.ORDEWELL_PLANNER_EFFORT = 'low';
     try {
       const { handlePlan } = await import('../plan');
       await capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }));
     } finally {
       delete process.env.AI_PROVIDER;
+      delete process.env.ORCHESTRATOR_MODEL;
       delete process.env.ORDEWELL_PLANNER_EFFORT;
     }
 
-    // The effort is only what this process inherited, never a pick to remember.
-    expect(hits.filter((h) => h.startsWith('PATCH /api/settings'))).toHaveLength(1);
-    expect(JSON.parse(bodies[0])).toEqual({ env: { ORDEWELL_PLANNER_EFFORT: 'low' }, inherited: true, workspace: process.cwd() });
-    // The planner goes with the session this command starts, as the environment's, no pick.
-    expect(starts).toEqual([expect.objectContaining({ goal: 'ship it', inheritedPlanner: 'codex' })]);
+    expect(hits.some((h) => h.includes('/api/settings') && !h.startsWith('GET'))).toBe(false);
+    expect(bodies.some((body) => body.includes('"inherited":true'))).toBe(false);
+    // The planner goes with the session this command starts, its model and effort beside it, as the environment's, no pick.
+    expect(starts).toEqual([expect.objectContaining({ goal: 'ship it', inheritedPlanner: { provider: 'codex', model: 'gpt-5.5', effort: 'low' } })]);
     expect(starts[0]).not.toHaveProperty('planner');
     srv.close();
   });

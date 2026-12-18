@@ -137,6 +137,8 @@ import {
   watchSessionList,
   samePlannerChoice,
   sameRunnerList,
+  isVendorModelFor,
+  runnerForProvider,
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
@@ -250,8 +252,12 @@ const LEFTOVER_SWEEP_MS = 5_000;
 /** What the request that starts a session's first turn may carry for the new session (ADR-0085, ADR-0086). */
 export interface SessionStart {
   planner?: SessionPlannerChoice;
-  /** The planner the client's environment names, no pick: the session plans with it, and the default does not follow it. */
-  inheritedPlanner?: PlannerBackendId;
+  /**
+   * The planner the client's environment names, with the model and effort
+   * named beside it, no pick: the session plans with them, the default does
+   * not follow them, and nothing in them is remembered.
+   */
+  inheritedPlanner?: SessionPlannerChoice;
   /** Its runner list, as toggled before its first message. */
   enabledRunners?: RunnerId[];
 }
@@ -2114,8 +2120,23 @@ export class OrchestratorPool {
       return seated instanceof Promise ? seated.then((held) => { this.followRunners(held); return held; }) : (this.followRunners(seated), seated);
     };
     if (planner) return this.startWithPlanner(session, workspace, planner).then(seat);
-    if (inheritedPlanner) return this.startWithPlanner(session, workspace, { provider: inheritedPlanner }, { picked: false }).then(seat);
+    if (inheritedPlanner) return this.startInherited(session, workspace, inheritedPlanner).then(seat);
     return seat();
+  }
+
+  /**
+   * The planner the client's environment names (`AI_PROVIDER` in its shell),
+   * switched to as no pick, then the model and effort that environment names
+   * beside it, written to this session alone: never a write with no session,
+   * which would move the default every new session starts from (ADR-0085),
+   * and never through the pick rule, which would remember them for that
+   * planner. A vendor's slug left for a coding agent is read past, to the
+   * agent's own pick, as it is in the daemon's environment (ADR-0009).
+   */
+  private async startInherited(session: Session, workspace: string, inherited: SessionPlannerChoice): Promise<void> {
+    await this.startWithPlanner(session, workspace, { provider: inherited.provider }, { picked: false });
+    const own = inheritedModelOf(inherited);
+    if (own) await this.sessionPlannerHost(session, workspace).store.save(own);
   }
 
   /**
@@ -2507,6 +2528,19 @@ function plannerChangeOf(changes: Record<string, unknown>, envChanges: Record<st
     model: envChanges?.ORCHESTRATOR_MODEL ?? stringField(changes.orchestratorModel),
     effort: envChanges?.ORDEWELL_PLANNER_EFFORT ?? stringField(changes.plannerThinkingEffort),
   };
+}
+
+/**
+ * The model and effort a client's environment names beside its planner, as
+ * that planner's: none for a vendor's slug left for a coding agent, which it
+ * cannot run, and an effort goes with the model it is named beside, never
+ * with the one the switch recalled; alone, it is a level of that one.
+ */
+function inheritedModelOf({ provider, model, effort }: SessionPlannerChoice): { model?: string; effort: string } | undefined {
+  const named = model?.trim();
+  const level = effort?.trim() ?? '';
+  if (named) return runnerForProvider(provider) && isVendorModelFor(provider, named) ? undefined : { model: named, effort: level };
+  return level ? { effort: level } : undefined;
 }
 
 function changesPlanner(change: PlannerSelectionChange): boolean {

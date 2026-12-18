@@ -300,6 +300,32 @@ describe('the Settings view', () => {
     expect(w.daemon.calls('settings.update')).toHaveLength(0);
   });
 
+  // Bug: a vendor planner was offered every configured vendor's models, so a pick paired Anthropic with an OpenRouter slug.
+  it('offers a vendor planner its own models alone, and saves a pick with the planner it was listed for (ADR-0009)', async () => {
+    const { w } = await mount('dark', {
+      settings: { aiProvider: 'anthropic', orchestratorModel: 'anthropic:claude-sonnet-4-5' },
+      sessions: { s1: { aiProvider: 'anthropic', orchestratorModel: 'anthropic:claude-sonnet-4-5', plannerThinkingEffort: '' } },
+      models: {
+        orchestratorModels: [
+          { id: 'openai/gpt-5', label: 'GPT-5', provider: 'openai', apiProvider: 'openrouter' },
+          { id: 'anthropic:claude-sonnet-4-5', label: 'Claude Sonnet 4.5', provider: 'anthropic', apiProvider: 'anthropic' },
+          { id: 'anthropic:claude-opus-4-1', label: 'Claude Opus 4.1', provider: 'anthropic', apiProvider: 'anthropic' },
+        ],
+      },
+    });
+
+    await screen.findByRole('combobox', { name: 'Planner model' });
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    const model = screen.getByRole('combobox', { name: 'Planner model' });
+    await waitFor(() => expect(within(model).getAllByRole('option').map((option) => option.getAttribute('value')))
+      .toEqual(['anthropic:claude-sonnet-4-5', 'anthropic:claude-opus-4-1']));
+
+    fireEvent.change(model, { target: { value: 'anthropic:claude-opus-4-1' } });
+    await waitFor(() => expect(w.daemon.calls('settings.update').map(([, body]) => body)).toEqual([
+      expect.objectContaining({ sessionId: 's1', env: { AI_PROVIDER: 'anthropic' }, orchestratorModel: 'anthropic:claude-opus-4-1' }),
+    ]));
+  });
+
   it('marks a saved sign-in model its runner no longer lists', async () => {
     await mount('dark', {
       settings: { aiProvider: 'kimi-code', orchestratorModel: 'sign-in:kimi-code/gone' },

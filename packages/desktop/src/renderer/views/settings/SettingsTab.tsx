@@ -6,7 +6,7 @@ import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
-  describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerModelRefusal, plannerModels,
+  describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
@@ -202,19 +202,20 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
   // The rows wait for the daemon's first word on what is installed: drawn
   // before it, every agent would read as not installed. A re-read keeps them.
   const runnersPending = runnersLoading;
-  // A harness planner offers its runner's models; a vendor its own catalog, even
-  // where a provider runner shares its id and holds a runner's catalog (ADR-0070).
+  // The planner's own models alone (ADR-0009): a harness planner's runner's, a
+  // vendor its own options, never another configured vendor's, even where a
+  // provider runner shares its id and holds a runner's catalog (ADR-0070).
   // Until the runners are known, which one plans is not, so no catalog is offered.
   const plannerRunner = plannerRunnerFor(settings.aiProvider, backends);
-  const runnerModels = runnersPending ? undefined : plannerRunner !== undefined && runners.some((runner) => runner.id === plannerRunner)
-    ? models?.modelsByRunner[plannerRunner]
-    : (models?.orchestratorModels ?? []).map((option): DiscoveredModel => ({
-      modelId: option.id,
-      modelLabel: option.label,
-      variants: [],
-    }));
+  const candidates = runnersPending ? undefined : plannerCandidates(plannerRunner ?? settings.aiProvider, {
+    modelsByRunner: models?.modelsByRunner,
+    vendorOptions: models?.orchestratorModels,
+  });
+  const runnerModels: DiscoveredModel[] | undefined = !candidates ? undefined : candidates.kind === 'agent'
+    ? candidates.listed
+    : candidates.listed.map((option): DiscoveredModel => ({ modelId: option.id, modelLabel: option.label, variants: [] }));
   // Why the planner's runner leaves it no model: its own reason first, as its tasks may still have some.
-  const noPlannerModel = plannerRunner !== undefined && runnerModels && plannerModels(runnerModels).length === 0
+  const noPlannerModel = plannerRunner !== undefined && candidates?.offered.length === 0
     ? models?.plannerErrors?.[plannerRunner] ?? models?.runnerErrors?.[plannerRunner]
     : undefined;
   const runnerRows = runnerRowsFor(runners, backends);
@@ -263,12 +264,13 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           settings={settings}
           backends={backends}
           runner={plannerRunner}
-          models={runnerModels as DiscoveredModel[] | undefined}
+          models={runnerModels}
           noModel={plannerRunner !== undefined && Boolean(models?.plannerErrors?.[plannerRunner])}
           busy={busy}
           modelsPending={!models && (modelsLoading || modelsError !== undefined)}
           onPlanner={(provider) => { void update({ env: { AI_PROVIDER: provider } }); }}
-          onModel={(model) => { void update({ orchestratorModel: model }); }}
+          // The planner the list was drawn for goes with the pick, so a model is never saved for another planner (ADR-0009).
+          onModel={(model) => { void update({ env: { AI_PROVIDER: settings.aiProvider }, orchestratorModel: model }); }}
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
         {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}
