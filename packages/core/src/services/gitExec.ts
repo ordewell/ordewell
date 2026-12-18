@@ -84,18 +84,38 @@ const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process|required)$';
  * turned off, so git copies the bytes through.
  */
 export async function filtersOff(invoker: GitInvoker, cwd: string, scope: 'all' | 'repository'): Promise<string[]> {
-  const listed = await tryGit(invoker, cwd, [...NO_REPO_COMMANDS, 'config', ...(scope === 'repository' ? ['--show-scope'] : []), '--name-only', '--get-regexp', FILTER_KEYS]);
+  const listed = await tryGit(invoker, cwd, [...NO_REPO_COMMANDS, 'config', '-z', ...(scope === 'repository' ? ['--show-scope'] : []), '--name-only', '--get-regexp', FILTER_KEYS]);
   if (!listed.ok && listed.code !== 1) throw new Error('Could not inspect git filter configuration.');
-  const keys = listed.stdout.split('\n').filter(Boolean).flatMap((line) => {
-    if (scope === 'all') return [line];
-    const [where, key] = line.split('\t');
-    return key !== undefined && (where === 'local' || where === 'worktree') ? [key] : [];
-  });
-  // Git splits a `-c` at its first `=`, so `-c filter.x=y.clean=` would set
-  // `filter.x` and leave the driver named `x=y` live: no option can empty it.
-  if (keys.some((key) => key.includes('='))) throw new Error('A git filter driver is named with "=", which Ordewell cannot turn off.');
+  const keys = listedKeys(listed.stdout, scope === 'repository');
+  if (keys.some(unsafeKey)) throw new Error('A git filter driver is named with "=" or a control character, which Ordewell cannot turn off.');
   return [...new Set(keys)].flatMap((key) => ['-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`]);
 }
+
+/**
+ * The keys a `config -z --name-only --get-regexp` lists, each whole: a
+ * driver's name can hold a tab, or another control character, and only a NUL
+ * ends one. With `scoped` (its `--show-scope`), only those the repository's
+ * own config names; output not in scope and key pairs is refused.
+ */
+function listedKeys(stdout: string, scoped: boolean): string[] {
+  const fields = stdout.split('\0');
+  if (fields.pop() !== '') throw new Error('Could not read git configuration keys.');
+  if (!scoped) return fields;
+  if (fields.length % 2 !== 0) throw new Error('Could not read git configuration keys.');
+  const keys: string[] = [];
+  for (let i = 0; i < fields.length; i += 2) {
+    if (fields[i] === 'local' || fields[i] === 'worktree') keys.push(fields[i + 1]);
+  }
+  return keys;
+}
+
+/**
+ * A key no `-c` can be trusted to empty. Git splits a `-c` at its first `=`,
+ * so `-c filter.x=y.clean=` would set `filter.x` and leave the driver named
+ * `x=y` live. A name holding a control character is refused too, rather than
+ * relied on to come through every reading of it whole.
+ */
+const unsafeKey = (key: string): boolean => /[=\p{Cc}]/u.test(key);
 
 const MERGE_DRIVER_KEYS = '^merge\\..*\\.driver$';
 
@@ -107,14 +127,11 @@ const MERGE_DRIVER_KEYS = '^merge\\..*\\.driver$';
  * merged. The user's own drivers stay as they are.
  */
 export async function mergeDriversOff(invoker: GitInvoker, cwd: string): Promise<string[]> {
-  const listed = await tryGit(invoker, cwd, [...NO_REPO_COMMANDS, 'config', '--show-scope', '--name-only', '--get-regexp', MERGE_DRIVER_KEYS]);
+  const listed = await tryGit(invoker, cwd, [...NO_REPO_COMMANDS, 'config', '-z', '--show-scope', '--name-only', '--get-regexp', MERGE_DRIVER_KEYS]);
   if (!listed.ok && listed.code !== 1) throw new Error('Could not inspect git merge driver configuration.');
-  const keys = listed.stdout.split('\n').filter(Boolean).flatMap((line) => {
-    const [where, key] = line.split('\t');
-    return key !== undefined && (where === 'local' || where === 'worktree') ? [key] : [];
-  });
+  const keys = listedKeys(listed.stdout, true);
   // As with a filter: `-c merge.x=y.driver=` would set `merge.x` and leave the driver named `x=y` live.
-  if (keys.some((key) => key.includes('='))) throw new Error('A git merge driver is named with "=", which Ordewell cannot turn off.');
+  if (keys.some(unsafeKey)) throw new Error('A git merge driver is named with "=" or a control character, which Ordewell cannot turn off.');
   return [...new Set(keys)].flatMap((key) => ['-c', `${key}=`]);
 }
 

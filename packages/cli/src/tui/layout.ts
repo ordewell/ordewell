@@ -2160,10 +2160,13 @@ const LONG_BLANK_RUN = 2;
 
 /**
  * What draws as blank, or as nothing at all, on a line: a space of any
- * script, a braille blank, and the Hangul fillers, which measure as no
- * width and so pack many into one row.
+ * script, a braille blank, and every default-ignorable code point, such as
+ * the Hangul fillers, a combining grapheme joiner or a variation selector,
+ * which measure as no width and so pack many into one row, or break a run of
+ * spaces short of a count without a mark on screen. Those that are format
+ * characters were already shown as their code by {@link visible}.
  */
-const BLANK = '[\\p{Zs}\\u2800\\u3164\\uFFA0\\u115F\\u1160]';
+const BLANK = '[\\p{Zs}\\u2800\\p{Default_Ignorable_Code_Point}]';
 const LONG_BLANK = new RegExp(`${BLANK}{${LONG_SPACE_RUN},}`, 'gu');
 const BLANK_LINE = new RegExp(`^${BLANK}*$`, 'u');
 /** One that is not an ASCII space: a reader would take it for one, and it makes another command. */

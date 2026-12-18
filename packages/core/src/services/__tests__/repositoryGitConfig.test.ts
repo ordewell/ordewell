@@ -270,6 +270,25 @@ describe.skipIf(process.platform === 'win32')('the leftovers sweep\'s trial merg
     expect(marker.read()).toBe('');
     expect(result.unmerged).toHaveLength(1);
   });
+
+  // `merge.default` names a driver for every file, and its name can hold a tab or another control
+  // character, which an attribute line cannot: the whole name must be read, or another one is emptied.
+  it.each([
+    ['a tab', 'a\tb', true], ['a tab', 'a\tb', false],
+    ['a control character', 'a\u0001b', true], ['a carriage return', 'a\rb', false],
+  ])('runs no merge driver named with %s (%j) and picked by merge.default, and keeps the run (shipped: %s)', async (_label, name, shipped) => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = initRepo(join(tempDir(), 'repo'), { 'a.txt': 'alpha\n' });
+    const iso = await divergedRun(root, shipped);
+    git(root, 'config', 'merge.default', name);
+    git(root, 'config', `merge.${name}.driver`, `${recorder(scripts, 'merge-driver', marker.file)} %A %B`);
+
+    const result = await new LeftoverSweep({ workspace: root, isolation: iso, held: () => false }).run();
+
+    expect(marker.read()).toBe('');
+    expect(result.unmerged).toHaveLength(1);
+  });
 });
 
 describe.skipIf(process.platform === 'win32')('a read of a checkout with a submodule', () => {
