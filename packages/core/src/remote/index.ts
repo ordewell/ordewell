@@ -24,5 +24,7 @@ export { INSTALL_COMMAND, REMOTE_DAEMON_PORT, connectRemote, forwardToDaemon, fr
 export type {
   ConnectStep, DaemonForward, ForwardDeps, RemoteConnectDeps, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteProblem, RemoteProblemKind,
 } from './connect';
+// The relay's wire format (ADR-0088), pure, which phones reach a computer through.
+export * from './relay';
 export { SSH_OSES, folderWord, otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf } from './controlGuide';
 export type { GuideLine, GuideSection, RemoteGuideInput, SshOs } from './controlGuide';
