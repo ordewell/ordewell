@@ -90,7 +90,7 @@ async function showModels(api: ApiClient): Promise<void> {
       ? `  No ${runner} models discovered: ${headlessSignedOut(reason)}`
       : runner
         ? `  No ${runner} models discovered yet: try \`ordewell refresh\`.`
-        : '  No models discovered. Configure a provider key with `ordewell key set <provider> <key>`.');
+        : '  No models discovered. Configure a provider key with `ordewell key set <provider>`.');
   }
 
   for (const m of options) {
