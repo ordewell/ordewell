@@ -10,7 +10,7 @@ import { CLAUDE_CODE_MANIFEST } from '../../../plugins/builtin/claude-code.manif
 import { CODEX_MANIFEST } from '../../../plugins/builtin/codex.manifest';
 import { ABSENT_REPO, codexAnswer, fakeProcessDeps, fakeSpawn, fixture } from '../../__tests__/harnessTestKit';
 import { homeEnv, setEnv } from '../../../testEnv';
-import { probeEnv, runnerEnv } from '../runnerEnv';
+import { probeEnv, runnerEnv, withoutSavedProviderKeys } from '../runnerEnv';
 import { CodexSandboxAvailability } from '../codexSandbox';
 import { RunnerRegistry } from '../../../plugins/RunnerRegistry';
 import { globalEnvFile, writeEnvFileVars } from '../../../utils/globalEnvFile';
@@ -106,6 +106,22 @@ describe('the environment of any child Ordewell starts', () => {
     const env = runnerEnv('/usr/bin', {}, { GEMINI_API_KEY: SAVED.GEMINI_API_KEY }, undefined, 'linux');
     expect(env.GEMINI_API_KEY).toBe(SAVED.GEMINI_API_KEY);
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
+  it('drops a key saved in quotes, which the daemon holds as typed and the file reads back without them', () => {
+    // `/key-set anthropic "sk-ant-..."` sends the value as typed: a settings
+    // write puts it in the daemon's environment quotes and all, and the file
+    // line `ANTHROPIC_API_KEY="sk-ant-..."` reads back unquoted.
+    savedAndLoaded({ ANTHROPIC_API_KEY: '"sk-ant-quoted-synthetic"', OPENAI_API_KEY: "'sk-openai-quoted-synthetic' " });
+    const env = runnerEnv('/usr/bin', {}, {}, undefined, 'linux');
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(env.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it('drops a key saved in quotes from a probe and a research tool command too', () => {
+    savedAndLoaded({ ANTHROPIC_API_KEY: '"sk-ant-quoted-synthetic"' });
+    expect(probeEnv('/usr/bin').ANTHROPIC_API_KEY).toBeUndefined();
+    expect(withoutSavedProviderKeys().ANTHROPIC_API_KEY).toBeUndefined();
   });
 
   it('judges the file as it stands, so a key replaced since the start is the user\'s', () => {

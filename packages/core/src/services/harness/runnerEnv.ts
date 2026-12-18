@@ -2,7 +2,7 @@ import { withPath } from '../../utils/shellPath';
 import { OPENCODE_CONFIG_VARIABLE, withoutParentOrdewell } from './openCodeOrdewell';
 import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
 import { PROVIDER_KEY_VARIABLES } from '../apiProviders';
-import { globalEnvFile, readEnvFile } from '../../utils/globalEnvFile';
+import { envFileValue, globalEnvFile, readEnvFile } from '../../utils/globalEnvFile';
 
 /**
  * What a coding agent's shell tool sets for the commands it runs, naming the
@@ -162,7 +162,9 @@ function savedProviderKeys(): ReadonlyMap<string, string> {
 function savedKeyRule(): (key: string, value: string) => boolean {
   const saved = savedProviderKeys();
   if (saved.size === 0) return () => false;
-  return (key, value) => saved.get(key.toUpperCase()) === value.trim();
+  // The value as the file would read it back: a settings write leaves the
+  // daemon holding a key as typed, quotes included, until it restarts.
+  return (key, value) => saved.get(key.toUpperCase()) === envFileValue(value).trim();
 }
 
 /**
