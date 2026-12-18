@@ -16,6 +16,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
+- `ordewell status` now renders subtasks at every depth with their full dotted
+  path (such as `1.1.1`) and the same tags, script bodies, and loop lines as
+  top-level tasks (#522).
 
 ## [0.17.8] - 2026-12-18
 

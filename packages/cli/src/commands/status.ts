@@ -2,7 +2,7 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskOrderLabel, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunView, type Task } from '@ordewell/core';
+import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
@@ -129,49 +129,37 @@ function printOneSession(
   const approval = (row: { waitsForApproval: string | null }, ref: string) => (row.waitsForApproval
     ? `${row.waitsForApproval}: \`ordewell force-start ${ref}\` approves it, \`ordewell run\` approves all`
     : null);
-  for (const t of allTasks) {
+  for (const { task: t, parent, ancestors, label } of walkPlan(allTasks)) {
+    const depth = ancestors.length;
+    const indent = '  '.repeat(depth + 1);
+    const detailIndent = `${indent}    `;
+    const orderPrefix = depth === 0 ? label.padStart(2) : label;
     const model = t.assignedModel ? ` (${t.assignedModel.modelLabel})` : '';
     const shortId = (t.id ?? '').slice(-8);
-    const row = taskRowView({ ...t, dependencies: t.dependencies ?? [], waitsForApproval: waitsForApproval(t, record), holdReason: holds.get(t.id), loopStranded: stranded.has(t.id) }, { tasks: allTasks, runnerScope });
+    const row = taskRowView(
+      { ...t, dependencies: t.dependencies ?? [], waitsForApproval: waitsForApproval(t, record), holdReason: holds.get(t.id), loopStranded: stranded.has(t.id) },
+      { ...(parent ? { parent } : {}), tasks: allTasks, runnerScope },
+    );
     const icon = iconFor(blocked.has(t.id) ? 'blocked' : goesOn(t.id) ? 'pending' : t.status);
-    console.log(`  ${taskOrderLabel(t).padStart(2)}. ${icon} [${shortId}]${row.kind === 'script' ? ' [SCR]' : row.kind === 'delegated' ? ' [SUB]' : row.research ? ' [RES]' : ''} ${t.title}${model}`);
+    const tag = row.kind === 'script' ? ' [SCR]' : row.kind === 'delegated' ? ' [SUB]' : row.research ? ' [RES]' : '';
+    console.log(`${indent}${orderPrefix}. ${icon} [${shortId}]${tag} ${t.title}${model}`);
     // What the user approves and what runs: the body as the plan holds it, not a summary (ADR-0035).
     if (t.type === 'script') {
-      for (const line of scriptTaskText(t).split('\n')) console.log(line ? `      ${line.replace(/\t/g, '    ')}` : '');
+      for (const line of scriptTaskText(t).split('\n')) console.log(line ? `${detailIndent}${line.replace(/\t/g, '    ')}` : '');
     }
-    const waiting = approval(row, taskOrderLabel(t));
-    if (waiting) console.log(`      ${waiting}`);
-    if (row.holdReason) console.log(`      ${holdLabel(row.holdReason)}`);
-    if (repairs.has(t.id)) console.log(`      ${repairs.get(t.id)}`);
-    if (row.assignmentFlag) console.log(`      ⚠ ${assignmentFlagText(row)}`);
-    if (row.blockedBy) console.log(`      ${blockedByLabel(row.blockedBy)}`);
-    if (row.redoneBy) console.log(`      ${redoneByLabel(row.redoneBy)}`);
-    if (row.loop) console.log(`      ↻ ${loopRowParts(row.loop).join(' · ')}`);
-    if (row.status === 'skipped') console.log(`      ${skippedLabel(row.skipReason)}`);
+    const waiting = approval(row, label);
+    if (waiting) console.log(`${detailIndent}${waiting}`);
+    if (row.holdReason) console.log(`${detailIndent}${holdLabel(row.holdReason)}`);
+    if (repairs.has(t.id)) console.log(`${detailIndent}${repairs.get(t.id)}`);
+    if (row.assignmentFlag) console.log(`${detailIndent}⚠ ${assignmentFlagText(row)}`);
+    if (row.blockedBy) console.log(`${detailIndent}${blockedByLabel(row.blockedBy)}`);
+    if (row.redoneBy) console.log(`${detailIndent}${redoneByLabel(row.redoneBy)}`);
+    if (row.loop) console.log(`${detailIndent}↻ ${loopRowParts(row.loop).join(' · ')}`);
+    if (row.status === 'skipped') console.log(`${detailIndent}${skippedLabel(row.skipReason)}`);
     const usage = row.usage && usageText(row.usage);
-    if (usage) console.log(`      ${usage}`);
+    if (usage) console.log(`${detailIndent}${usage}`);
     if (t.handoff && (t.status === 'completed' || t.status === 'failed')) {
-      for (const line of taskHandoffLines(t.handoff, '      ')) console.log(line);
-    }
-    for (const sub of t.subtasks || []) {
-      const subIcon = iconFor(blocked.has(sub.id) ? 'blocked' : sub.status);
-      const subModel = sub.assignedModel ? ` (${sub.assignedModel.modelLabel})` : '';
-      const subShortId = (sub.id ?? '').slice(-8);
-      console.log(`    ${taskOrderLabel(sub, t)}. ${subIcon} [${subShortId}] ${sub.title}${subModel}`);
-      const subRow = taskRowView({ ...sub, dependencies: sub.dependencies ?? [], waitsForApproval: waitsForApproval(sub, record), holdReason: holds.get(sub.id) }, { parent: t, tasks: allTasks, runnerScope });
-      const subWaiting = approval(subRow, taskOrderLabel(sub, t));
-      if (subWaiting) console.log(`        ${subWaiting}`);
-      if (subRow.holdReason) console.log(`        ${holdLabel(subRow.holdReason)}`);
-      if (repairs.has(sub.id)) console.log(`        ${repairs.get(sub.id)}`);
-      if (subRow.assignmentFlag) console.log(`        ⚠ ${assignmentFlagText(subRow)}`);
-      if (subRow.blockedBy) console.log(`        ${blockedByLabel(subRow.blockedBy)}`);
-      if (subRow.redoneBy) console.log(`        ${redoneByLabel(subRow.redoneBy)}`);
-      if (subRow.status === 'skipped') console.log(`        ${skippedLabel(subRow.skipReason)}`);
-      const subUsage = subRow.usage && usageText(subRow.usage);
-      if (subUsage) console.log(`        ${subUsage}`);
-      if (sub.handoff && (sub.status === 'completed' || sub.status === 'failed')) {
-        for (const line of taskHandoffLines(sub.handoff, '        ')) console.log(line);
-      }
+      for (const line of taskHandoffLines(t.handoff, detailIndent)) console.log(line);
     }
   }
 }

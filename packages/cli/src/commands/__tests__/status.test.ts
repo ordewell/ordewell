@@ -124,6 +124,71 @@ describe('handleStatus --output', () => {
     srv.close();
   });
 
+  it('renders subtasks at every depth with full dotted labels, tags, script bodies, and loop lines', async () => {
+    const loopCheck = {
+      id: 't1b', order: 2, type: 'ai', title: 'Review child', status: 'failed',
+      dependencies: [], loop: { body: ['t1c'], maxRounds: 3 }, loopRound: 1,
+      verdict: { outcome: 'fail', reason: 'needs fix', checks: [], reported: 'failed' },
+    };
+    const loopFix = { id: 't1c', order: 3, type: 'delegated', title: 'Fix child', status: 'in_progress', dependencies: ['t1b'] };
+    const session = {
+      meta: { ...SESSION.meta, status: 'approved' },
+      plan: {
+        approved: true,
+        approvedTasks: ['t1', 't1a'],
+        pendingTasks: [{
+          id: 't1', order: 1, type: 'ai', title: 'Parent', status: 'in_progress', dependencies: [],
+          subtasks: [
+            {
+              id: 't1a', order: 1, type: 'ai', title: 'Research child', status: 'in_progress', research: true, dependencies: [],
+              subtasks: [
+                {
+                  id: 't1a1', order: 1, type: 'script', title: 'Run grandchild script', status: 'pending', dependencies: [],
+                  commands: [['npm', 'test']], timeoutMs: 45_000,
+                },
+              ],
+            },
+            loopCheck,
+            loopFix,
+          ],
+        }],
+      },
+      run: {
+        tasks: [{
+          id: 't1', order: 1, title: 'Parent', status: 'in_progress',
+          subtasks: [loopCheck, loopFix],
+        }],
+        runMerge: null,
+        handoff: null,
+        mergeResult: null,
+      },
+    };
+    const srv = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(session));
+    });
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() =>
+      handleStatus(['--session-id', 'session-1'], new ApiClient(srv.port)),
+    );
+    const out = stripAnsi(stdout);
+    expect(out).toContain('Tasks:    5 total');
+    expect(out).toContain('    1.1. ');
+    expect(out).toMatch(/1\.1\. .* \[RES\] Research child/);
+    expect(out).toContain('      1.1.1. ');
+    expect(out).toMatch(/1\.1\.1\. .* \[SCR\] Run grandchild script/);
+    expect(out).toContain('          npm test');
+    expect(out).toContain('          Time limit: 45 seconds.');
+    expect(out).toContain('          Waits for your approval: `ordewell force-start 1.1.1` approves it, `ordewell run` approves all');
+    expect(out).toContain('        ↻ Round 1 of 3: fixing · Found problems: runs again once #1.3 has landed');
+    expect(out).toMatch(/1\.3\. .* \[SUB\] Fix child/);
+    // Between rounds, the subtask loop check renders as pending (○), not failed (✗).
+    const checkRow = out.split('\n').find((l) => l.includes('Review child'));
+    expect(checkRow).toContain('○');
+    expect(checkRow).not.toContain('✗');
+    srv.close();
+  });
+
   it('says why a live session holds a task, so it does not read as merely unstarted', async () => {
     const session = {
       ...SESSION,
