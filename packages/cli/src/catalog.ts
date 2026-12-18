@@ -45,7 +45,7 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
       const id = String(entry.modelId);
       runnersByModel.set(id, [...new Set([...(runnersByModel.get(id) ?? []), runner])]);
       if (entry.plannerRefusal) refusalsByModel.set(id, { ...refusalsByModel.get(id), [runner]: String(entry.plannerRefusal) });
-      variantsByModel.set(id, { ...variantsByModel.get(id), [runner]: variantsOf(entry.variants) });
+      if (Array.isArray(entry.variants)) variantsByModel.set(id, { ...variantsByModel.get(id), [runner]: variantsOf(entry.variants) });
     }
   }
 
