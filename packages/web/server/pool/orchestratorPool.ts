@@ -137,6 +137,7 @@ import {
   watchSessionList,
   samePlannerChoice,
   sameRunnerList,
+  setOrdewellEnv,
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
@@ -1490,8 +1491,8 @@ export class OrchestratorPool {
       let saved = false;
       for (const [key, value] of Object.entries(envChanges)) {
         if (selection && isPlannerChoiceEnv(key)) continue;
-        if (removesCredential(key, value)) delete process.env[key];
-        else process.env[key] = value;
+        // Ordewell's own, saved or not: a key held here after a failed save reaches no agent either (#511).
+        setOrdewellEnv(key, removesCredential(key, value) ? undefined : value);
         // Only a credential or endpoint change touches what a catalog
         // contains. A planner, model or effort pick does not, and invalidating
         // on one would wipe the very cache `plannerCatalogFor` reads

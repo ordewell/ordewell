@@ -626,3 +626,20 @@ describe('the end-of-run wrap-up (ADR-0053)', () => {
     expect(wakeUpReply([wakeWith(0, failed), said(1, 'supervisor'), planner])).toBe(at(1));
   });
 });
+
+describe('migrateLoadedTasks: the runner session a task resumes', () => {
+  // It goes on a runner's command line (`--resume <id>`, `--session-id <id>`),
+  // and a plan file can come with the repository.
+  it.each(['--dangerously-skip-permissions', '-r', 'sess 1', 'sess;touch x', 'a\nb', 'x'.repeat(300)])('drops one that is no plain id: %j', (runnerSessionId) => {
+    const tasks = [{ ...createTask({ id: 't', order: 1, subtasks: [{ ...createTask({ id: 'c', order: 1 }), runnerSessionId }] }), runnerSessionId }];
+    migrateLoadedTasks(tasks);
+    expect(tasks[0]).not.toHaveProperty('runnerSessionId');
+    expect(tasks[0].subtasks?.[0]).not.toHaveProperty('runnerSessionId');
+  });
+
+  it.each(['0d6c1a52-3b7e-4f7e-9d1a-5b0c2e4f8a11', 'ses_01JXyz', 'thread.2026:1'])('keeps a runner\'s own id: %s', (runnerSessionId) => {
+    const tasks = [{ ...createTask({ id: 't', order: 1 }), runnerSessionId }];
+    migrateLoadedTasks(tasks);
+    expect(tasks[0].runnerSessionId).toBe(runnerSessionId);
+  });
+});

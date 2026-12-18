@@ -5,7 +5,7 @@ import { DiscoveredModel } from '../models/Task';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles, type AcpSignInCheck } from '../plugins/types';
 import { augmentedPath } from '../utils/shellPath';
-import { probeEnv } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 import { globalDataDir } from '../utils/globalDataDir';
 import { expandRunnerHome } from '../utils/runnerHome';
 import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
@@ -43,7 +43,7 @@ export const defaultExec: ExecImpl = async (command, options) => {
   // (~0.5MB with three providers today);
   // node's default 1MB maxBuffer would kill the child mid-stream and silently
   // degrade discovery to the variant-less plain parser.
-  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: probeEnv(PATH, options?.env ?? process.env) });
+  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: childEnv('discovery probe', { host: options?.env ?? process.env, path: PATH }) });
   return { stdout: String(stdout) };
 };
 

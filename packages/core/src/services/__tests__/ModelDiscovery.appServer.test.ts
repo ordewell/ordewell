@@ -143,3 +143,22 @@ lines.on('line', (line) => {
     expect(Date.now() - started).toBeLessThan(3000);
   });
 });
+
+describe('the environment the app-server is probed under', () => {
+  // VS Code's extension host and a debugged daemon hand discovery their whole
+  // environment merged with the workspace's: what is theirs alone stays here.
+  it('drops the host-only variables and a parent run\'s marker from the environment it is given', async () => {
+    const names = ['VSCODE_IPC_HOOK', 'VSCODE_PID', 'NODE_DEBUG', 'ORDEWELL_RUNNER', 'CODEX_HOME'];
+    const script = stub(`
+lines.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.id === 1) return send({ id: 1, result: {} });
+  send({ id: 2, result: { data: ${JSON.stringify(names)}.filter((name) => process.env[name] !== undefined).map((id) => ({ id })) } });
+});`);
+
+    const env = { ...process.env, VSCODE_IPC_HOOK: '/tmp/vscode-ipc-synthetic.sock', VSCODE_PID: '4242', NODE_DEBUG: 'synthetic', ORDEWELL_RUNNER: '4243', CODEX_HOME: '/accounts/work/codex' };
+    const models = await defaultAppServerClient(process.execPath, [script], { timeout: 5000, env });
+
+    expect(models?.map((m) => m.id)).toEqual(['CODEX_HOME']);
+  });
+});

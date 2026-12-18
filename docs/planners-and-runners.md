@@ -823,12 +823,13 @@ Each runner starts with Ordewell's environment, so a key exported in your shell 
 the runners too. A provider key saved with `/key-set`, `ordewell key set` or the
 desktop app does not: it is for Ordewell's own API planner and built-in runner, and no
 coding agent, sign-in or model probe, script task or research command Ordewell starts
-inherits it. A variable counts as saved when it holds the value `~/.ordewell/.env` holds
-for it, so a key you export in your shell with another value still reaches them. That way
-choosing Claude Code or Codex runs on its own sign-in, your subscription, even with an
+inherits it. What counts is where the key came from: one Ordewell loaded from
+`~/.ordewell/.env` or set with a key save is held back, and one exported in the shell
+Ordewell started from still reaches them, even with the same value as the saved one. That
+way choosing Claude Code or Codex runs on its own sign-in, your subscription, even with an
 `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` saved for the Anthropic or OpenAI planner; to
 run one on an API key instead, export the key in the shell Ordewell starts from, or set it
-in the project's `.ordewell/env`, with a value other than the saved one. A key in VS Code's
+in the project's `.ordewell/env`. A key in VS Code's
 secret storage or settings is never put in the extension host's environment: the built-in
 runner on its provider runs on it, and a coding agent does not generally get it. Ordewell
 hands applicable saved keys to Qwen Code, Cline, Gemini CLI, Kimi Code and the other

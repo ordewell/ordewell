@@ -235,3 +235,17 @@ describe('the ACP model client on Grok Build\'s own route', () => {
     });
   });
 });
+
+describe('the environment an ACP agent is probed under', () => {
+  it('drops the host-only variables and a parent run\'s marker from the environment it is given', async () => {
+    const names = ['VSCODE_IPC_HOOK', 'VSCODE_PID', 'NODE_DEBUG', 'ORDEWELL_RUNNER', 'AGENT_HOME'];
+    const env = { ...process.env, VSCODE_IPC_HOOK: '/tmp/vscode-ipc-synthetic.sock', VSCODE_PID: '4242', NODE_DEBUG: 'synthetic', ORDEWELL_RUNNER: '4243', AGENT_HOME: '/accounts/work' };
+    const models = await discoverAcpModels(process.execPath, stub(`
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 's', configOptions: [
+    { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'none', options: ${JSON.stringify(names)}.filter((name) => process.env[name] !== undefined).map((value) => ({ value, name: value })) },
+  ] } });`), { timeout: 5000, env });
+    if (!Array.isArray(models)) expect.unreachable(`answered ${String(models)}, not a list`);
+
+    expect(models.map((m) => m.modelId)).toEqual(['AGENT_HOME']);
+  });
+});

@@ -21,9 +21,10 @@ import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached }
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
 import { fakeConfig, homeEnv, setEnv } from '../../testing';
-import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 import { CURSOR_EXTENSION_REQUESTS } from '../harness/cursorRequests';
-import { runnerEnv } from '../harness/runnerEnv';
+import { childEnv } from '../harness/childEnv';
 import { clineCredentials } from '../harness/clineCredentials';
 import { setSharedProviderCredentials } from '../hostCredentials';
 import { qwenCredentials } from '../harness/qwenCredentials';
@@ -1347,7 +1348,7 @@ describe('AcpAdapter provider credential', () => {
 
     // Today's launch: the host's variables, the workspace's, the resolved PATH, and nothing of the adapter's,
     // built for the Linux runner `setup` declares, whatever this host is.
-    expect(plain.spawned.lastEnv()).toEqual(runnerEnv('/usr/bin', { FAKE_WORKSPACE_VAR: 'w' }, {}, undefined, 'linux'));
+    expect(plain.spawned.lastEnv()).toEqual(childEnv('task runner', { host: process.env, workspace: { FAKE_WORKSPACE_VAR: 'w' }, path: '/usr/bin', platform: 'linux' }));
     expect(plain.spawned.lastArgs()).toEqual(['--acp']);
     expect(none.spawned.lastEnv()).toEqual(plain.spawned.lastEnv());
     expect(none.spawned.lastArgs()).toEqual(plain.spawned.lastArgs());
@@ -1407,7 +1408,8 @@ describe('AcpAdapter provider credential', () => {
       const restoreHome = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-cline-saved-'))));
       try {
         writeEnvFileVars(globalEnvFile(), { OPENROUTER_API_KEY: KEY });
-        vi.stubEnv('OPENROUTER_API_KEY', KEY);
+        vi.stubEnv('OPENROUTER_API_KEY', undefined);
+        loadEnvFileInto(process.env, globalEnvFile());
         const credentials = clineCredentials({ homedir: () => '/no-such-home' });
         const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, credentials });
         await planner.adapter.start(plannerStart());
@@ -1425,6 +1427,7 @@ describe('AcpAdapter provider credential', () => {
         }
         expect(JSON.stringify(plain.spawned.lastEnv())).not.toContain(KEY);
       } finally {
+        forgetOrdewellEnv();
         restoreHome();
       }
     });
@@ -3207,7 +3210,7 @@ describe('AcpAdapter restricted start\'s own files (ADR-0060, R3)', () => {
     for (const name of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(name, temp);
     // A host that is itself an OpenCode runner's child carries its parent's
     // config, which the spawn rewrites to strip that parent's server (ADR-0022
-    // A5). That rewrite is runnerEnv's test, not this one's: here the host
+    // A5). That rewrite is childEnv's test, not this one's: here the host
     // environment is held still so "what the spawn adds" means only that.
     vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined);
   });

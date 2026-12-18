@@ -3,7 +3,7 @@ import { ClaudeCodeAdapter } from '../ClaudeCodeAdapter';
 import { CodexAdapter } from '../CodexAdapter';
 import { OpenCodeAdapter } from '../OpenCodeAdapter';
 import type { AgentAdapter, AgentProcessDeps, AgentStartOptions, TaskStartOptions } from '../AgentAdapter';
-import { runnerEnv, withoutParentSession } from '../runnerEnv';
+import { childEnv } from '../childEnv';
 import { resolveTaskRunnerFlags } from '../../../plugins/resolveArgs';
 import { CODEX_MANIFEST } from '../../../plugins/builtin/codex.manifest';
 import { CLAUDE_CODE_MANIFEST } from '../../../plugins/builtin/claude-code.manifest';
@@ -25,13 +25,13 @@ afterEach(() => { vi.unstubAllEnvs(); });
 describe('the marker', () => {
   it('names this host\'s process, whatever the host, the workspace or a launch set', () => {
     vi.stubEnv('ORDEWELL_RUNNER', '1');
-    const env = runnerEnv('/usr/bin', { ORDEWELL_RUNNER: '2' }, { ORDEWELL_RUNNER: '3' }, undefined, 'linux');
+    const env = childEnv('task runner', { host: process.env, workspace: { ORDEWELL_RUNNER: '2' }, launch: { ORDEWELL_RUNNER: '3' }, path: '/usr/bin', platform: 'linux' });
     expect(env.ORDEWELL_RUNNER).toBe(String(process.pid));
   });
 
   it('is one variable on Windows, whatever spelling the host or the workspace used', () => {
     vi.stubEnv('Ordewell_Runner', '1');
-    const env = runnerEnv('C:\\bin', { ordewell_runner: '2' }, {}, undefined, 'win32');
+    const env = childEnv('planner', { host: process.env, workspace: { ordewell_runner: '2' }, path: 'C:\\bin', platform: 'win32' });
     expect(Object.entries(env).filter(([name]) => name.toUpperCase() === 'ORDEWELL_RUNNER')).toEqual([['ORDEWELL_RUNNER', String(process.pid)]]);
   });
 });
@@ -39,9 +39,9 @@ describe('the marker', () => {
 describe('the MCP client\'s own variables', () => {
   // Claude Code sets CLAUDE_PROJECT_DIR for the stdio servers it starts (its MCP docs): a daemon `ordewell mcp` starts must not hand project A's to every later runner.
   it('are kept from the daemon `ordewell mcp` starts, and from its runners', () => {
-    expect(withoutParentSession({ CLAUDE_PROJECT_DIR: '/a', CLAUDECODE: '1', PATH: '/bin' })).toEqual({ PATH: '/bin' });
+    expect(childEnv('daemon', { host: { CLAUDE_PROJECT_DIR: '/a', CLAUDECODE: '1', PATH: '/bin' }, platform: 'linux' })).toEqual({ PATH: '/bin' });
     vi.stubEnv('CLAUDE_PROJECT_DIR', '/a');
-    expect(runnerEnv('/usr/bin', {}, {}, undefined, 'linux').CLAUDE_PROJECT_DIR).toBeUndefined();
+    expect(childEnv('task runner', { host: process.env, path: '/usr/bin', platform: 'linux' }).CLAUDE_PROJECT_DIR).toBeUndefined();
   });
 });
 

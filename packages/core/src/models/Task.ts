@@ -1,4 +1,5 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
+import { isRunnerSessionId } from '../services/runnerArgValue';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
 import type { PlannerBackendId } from '../interfaces/IConfig';
@@ -185,7 +186,8 @@ function isParked(value: unknown): value is Parked {
  */
 export function migrateLoadedTasks(tasks: readonly Task[]): void {
   for (const task of tasks) {
-    if (typeof task.runnerSessionId !== 'string') delete task.runnerSessionId;
+    // It goes back on the runner's command line, and the plan may have come with the repository.
+    if (!isRunnerSessionId(task.runnerSessionId)) delete task.runnerSessionId;
     if (typeof task.carriedFrom !== 'string') delete task.carriedFrom;
     if (!isParked(task.parked)) delete task.parked;
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;

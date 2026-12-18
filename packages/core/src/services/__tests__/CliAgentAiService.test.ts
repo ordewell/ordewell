@@ -26,7 +26,8 @@ import { summarizeToolCall } from '../researchStepSummary';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
 import { homeEnv, setEnv } from '../../testEnv';
 import { addRunnerAccount } from '../RunnerAccounts';
-import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 
 /**
  * Harness planners, driven through the one seam the design commits to: the
@@ -797,7 +798,7 @@ describe('CliAgentAiService — Claude Code', () => {
     expect(turn.text).toContain('in-process or Redis');
     expect(spawned.processes).toHaveLength(2);
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-claude-1');
+    expect(args).toContain('--resume=sess-claude-1');
   });
 
   describe('a subplanner reopened in a new process (ADR-0055 D17, ADR-0009 T4)', () => {
@@ -817,7 +818,7 @@ describe('CliAgentAiService — Claude Code', () => {
       await svc.startConversation(reopen());
 
       const args = spawned.lastArgs();
-      expect(args[args.indexOf('--resume') + 1]).toBe('sess-saved');
+      expect(args).toContain('--resume=sess-saved');
       const sent = turnOf(spawned.processes[0]);
       expect(sent).toContain('A note from while it was away');
       expect(sent).toContain('Carry on');
@@ -828,7 +829,7 @@ describe('CliAgentAiService — Claude Code', () => {
       const notFound = fixture('claude-code', 'task-resume-not-found');
       const { svc, spawned } = service('claude-code', [fixture('claude-code', 'prose')], {}, {
         beforeAnswering: (proc, args) => {
-          if (!args.includes('--resume')) return;
+          if (!args.some((arg) => arg.startsWith('--resume='))) return;
           proc.emitStdout(notFound);
           proc.exit(1);
         },
@@ -838,7 +839,7 @@ describe('CliAgentAiService — Claude Code', () => {
       expect(turn).not.toHaveProperty('failed', true);
       expect(turn.text).toContain('in-process or Redis');
       expect(spawned.processes).toHaveLength(2);
-      expect(spawned.lastArgs()).not.toContain('--resume');
+      expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume'))).toBe(false);
       const sent = turnOf(spawned.processes[1]);
       expect(sent).toContain('The plan so far');
       expect(sent).toContain('Carry on');
@@ -886,7 +887,7 @@ describe('CliAgentAiService — Claude Code', () => {
       const { svc, spawned } = service('claude-code', [fixture('claude-code', 'prose')]);
       await svc.startConversation(reopen(saved));
 
-      expect(spawned.lastArgs()).not.toContain('--resume');
+      expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume'))).toBe(false);
       expect(turnOf(spawned.processes[0])).toContain('The plan so far');
     });
 
@@ -905,7 +906,7 @@ describe('CliAgentAiService — Claude Code', () => {
       const { events, onProgress } = collector();
       await svc.startConversation(request({ onProgress, initialMessage: 'Carry on', resume: { session: session!, since: [] } }));
 
-      expect(spawned.lastArgs()).toContain('--resume');
+      expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume='))).toBe(true);
       const counted = events.flatMap((e) => (e.type === 'usage' && e.record?.reportedCost ? [e.record.reportedCost.amount] : []));
       expect(counted).toEqual([2]);
     });
@@ -933,7 +934,7 @@ describe('CliAgentAiService — Claude Code', () => {
 
     expect(spawned.processes).toHaveLength(2);
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-claude-1');
+    expect(args).toContain('--resume=sess-claude-1');
   });
 
   // 143 is 128 + SIGTERM: the CLI caught the signal and exited with the code.
@@ -952,7 +953,7 @@ describe('CliAgentAiService — Claude Code', () => {
     expect(turn.text).not.toContain('143');
     expect(spawned.processes).toHaveLength(2);
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-claude-1');
+    expect(args).toContain('--resume=sess-claude-1');
     expect(mcp.revoked).toEqual(['tok-1']);
   });
 
@@ -978,7 +979,7 @@ describe('CliAgentAiService — Claude Code', () => {
       expect(settled.text).toContain('in-process or Redis');
       expect(settled.text).not.toContain('143');
       expect(spawned.processes).toHaveLength(2);
-      expect(spawned.lastArgs()).toContain('--resume');
+      expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume='))).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -2676,7 +2677,7 @@ describe('CliAgentAiService — one-shot plan generation', () => {
     await svc.continueConversation('Carry on', () => {});
 
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-chat');
+    expect(args).toContain('--resume=sess-chat');
   });
 });
 
@@ -2796,7 +2797,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
     const second = collector();
     await svc.continueConversation('And 397?', second.onProgress);
 
-    expect(spawned.lastArgs()).toContain('--resume');
+    expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume='))).toBe(true);
     const costs = (events: ResearchProgress[]) => usageRecords(events).flatMap((r) => (r.reportedCost ? [r.reportedCost.amount] : []));
     expect(costs(second.events)).toEqual([expect.closeTo(0.0111424, 10)]);
   });
@@ -2839,7 +2840,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
     const { events, onProgress } = collector();
     const turn = await svc.continueConversation('Reply with just: ok', onProgress);
 
-    expect(spawned.lastArgs()).toContain('--resume');
+    expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume='))).toBe(true);
     expect(turn.text).toBe('ok');
     const costs = usageRecords(events).filter((r) => r.reportedCost);
     expect(costs).toHaveLength(1);
@@ -2870,7 +2871,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
     await svc.continueConversation('crash here', onProgress);
     await svc.continueConversation('and again', onProgress);
 
-    expect(spawned.lastArgs()).toContain('--resume');
+    expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume='))).toBe(true);
     const amounts = usageRecords(all).flatMap((r) => (r.reportedCost ? [r.reportedCost.amount] : []));
     expect(amounts).toEqual([2, 0.5]);
   });
@@ -3829,7 +3830,8 @@ describe('CliAgentAiService — a turn that says the agent is signed out', () =>
     const home = codexHomed('model = "gpt-5.4"\n');
     try {
       writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
-      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-saved-synthetic');
+      vi.stubEnv('OPENAI_API_KEY', undefined);
+      loadEnvFileInto(process.env, globalEnvFile());
 
       const turn = await failing('Not logged in\n', 'codex', () => Promise.resolve({ HOME: home }))
         .startConversation(request({ runners: ['codex'] }));
@@ -3837,6 +3839,29 @@ describe('CliAgentAiService — a turn that says the agent is signed out', () =>
       expect(turn).toMatchObject({ kind: 'message', failed: true, signIn: { runner: 'codex', label: 'Codex', login: ['codex', 'login'] } });
       expect(recordedRunnerAuth('codex', '/repo')?.state).toBe('signed-out');
     } finally {
+      forgetOrdewellEnv();
+      vi.unstubAllEnvs();
+      restore();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  // Bug: judged by value, the key the user exported read as the saved one when both held the same value.
+  it('leaves Codex unjudged under an OPENAI_API_KEY the user exported, though the same value is saved', async () => {
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-planner-saved-key-'))));
+    const home = codexHomed('model = "gpt-5.4"\n');
+    try {
+      writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-same-synthetic' });
+      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-same-synthetic');
+      loadEnvFileInto(process.env, globalEnvFile());
+
+      const turn = await failing('Not logged in\n', 'codex', () => Promise.resolve({ HOME: home }))
+        .startConversation(request({ runners: ['codex'] }));
+
+      expect(turn).toMatchObject({ kind: 'message', failed: true, text: 'Not logged in\n' });
+      expect(recordedRunnerAuth('codex', '/repo')).toBeUndefined();
+    } finally {
+      forgetOrdewellEnv();
       vi.unstubAllEnvs();
       restore();
       rmSync(home, { recursive: true, force: true });

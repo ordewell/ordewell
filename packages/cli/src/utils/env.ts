@@ -1,4 +1,4 @@
-import { globalEnvFile, loadEnvFileInto, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { globalEnvFile, loadEnvFileInto, removesCredential, setOrdewellEnv, writeEnvFileVars } from '@ordewell/core';
 
 // Before loadEnvFile (ADR-0030); the daemon runs the same move at its start.
 export { moveAutonomyToSettings } from '@ordewell/core';
@@ -61,9 +61,9 @@ export function writeEnvVar(filePath: string, key: string, value: string | undef
 export function saveEnvVar(key: string, value: string): void {
   if (removesCredential(key, value)) {
     writeEnvVar(findEnvFile(), key, undefined);
-    delete process.env[key];
+    setOrdewellEnv(key, undefined);
     return;
   }
   writeEnvVar(findEnvFile(), key, value);
-  process.env[key] = value;
+  setOrdewellEnv(key, value);
 }

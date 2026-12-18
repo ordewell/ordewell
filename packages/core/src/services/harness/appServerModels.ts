@@ -29,10 +29,6 @@ export interface AppServerModelsOptions {
   deps?: Partial<AgentProcessDeps>;
 }
 
-function definedOnly(env: RunnerEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-}
-
 /** A protocol line, or null for the banners some CLIs print beside their JSON. */
 function parseRpcLine(line: string): RpcMessage | null {
   try {
@@ -62,9 +58,11 @@ export interface AppServerLaunch {
   deps?: Partial<AgentProcessDeps>;
   /**
    * What the server is handed on purpose, such as the key a credential hook
-   * read: launch variables, which no rule of `runnerEnv` takes away.
+   * read: launch variables, which no rule of `childEnv` takes away.
    */
   grant?: Readonly<Record<string, string>>;
+  /** The environment a caller holds as one, the host's merged with the workspace's: inherited as the host's is, never as a workspace's. */
+  host?: RunnerEnv;
 }
 
 /**
@@ -108,7 +106,13 @@ export async function openAppServer(command: string, args: string[], launch: App
   const broken = new Promise<void>((resolve) => { inputBroken = resolve; });
 
   try {
-    await runner.start(launch.cwd, () => ({ command, args, ...(launch.grant ? { env: () => ({ ...launch.grant }) } : {}) }), (started) => {
+    await runner.start(launch.cwd, () => ({
+      command,
+      args,
+      purpose: 'discovery probe' as const,
+      ...(launch.host ? { host: launch.host } : {}),
+      ...(launch.grant ? { env: () => ({ ...launch.grant }) } : {}),
+    }), (started) => {
       child = started;
       started.stdin?.on('error', () => inputBroken());
       runner.readStdout(
@@ -157,10 +161,10 @@ export async function discoverAppServerModels(
   options: AppServerModelsOptions = {},
 ): Promise<AppServerModel[] | null> {
   if (options.signal?.aborted) return null;
-  const env = options.env;
   const server = await openAppServer(command, args, {
     cwd: process.cwd(),
-    deps: { ...(env ? { workspaceEnv: async () => definedOnly(env) } : {}), ...options.deps },
+    ...(options.env ? { host: options.env } : {}),
+    deps: options.deps,
   });
   if (!server) return null;
   if (options.signal?.aborted) { server.dispose(); return null; }

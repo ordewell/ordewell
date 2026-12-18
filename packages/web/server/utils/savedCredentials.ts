@@ -1,4 +1,4 @@
-import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, loadEnvFileInto, readEnvFile, removesCredential, writeEnvFileVars } from '@ordewell/core';
+import { PROVIDER_CREDENTIAL_ENV, WEB_SEARCH_SETTINGS_ENV, globalEnvFile, loadEnvFileInto, readEnvFile, removesCredential, setOrdewellEnv, writeEnvFileVars } from '@ordewell/core';
 import { PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 
 /** What a settings write saves to the file: provider keys and endpoints, and the user's web-search backend and key (ADR-0027). */
@@ -74,7 +74,8 @@ export function saveChoices(env: Readonly<Record<string, string>>, file: string 
 /**
  * Fill the credential variables `env` lacks from the file, for a daemon a
  * surface started without loading it. What `env` already holds wins, as the
- * shell's export does over the file in the CLI.
+ * shell's export does over the file in the CLI. Loaded into this process, a
+ * key is recorded as Ordewell's own, so no agent it starts inherits it (#511).
  */
 export function loadSavedCredentials(env: NodeJS.ProcessEnv = process.env, file: string = globalEnvFile()): void {
   let saved: Record<string, string>;
@@ -85,7 +86,9 @@ export function loadSavedCredentials(env: NodeJS.ProcessEnv = process.env, file:
     return;
   }
   for (const [key, value] of Object.entries(saved)) {
-    if (isSavedCredential(key) && env[key] === undefined) env[key] = value;
+    if (!isSavedCredential(key) || env[key] !== undefined) continue;
+    if (env === process.env) setOrdewellEnv(key, value);
+    else env[key] = value;
   }
 }
 
@@ -107,7 +110,9 @@ export function loadSavedPlannerChoice(env: NodeJS.ProcessEnv = process.env, fil
     return;
   }
   for (const key of SAVED_CHOICE_ENV) {
-    if (saved[key] !== undefined && env[key] === undefined) env[key] = saved[key];
+    if (saved[key] === undefined || env[key] !== undefined) continue;
+    if (env === process.env) setOrdewellEnv(key, saved[key]);
+    else env[key] = saved[key];
   }
 }
 

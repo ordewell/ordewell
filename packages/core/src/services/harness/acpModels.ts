@@ -89,10 +89,6 @@ export interface AcpModelsOptions {
   signInCheck?: AcpSignInCheck;
 }
 
-function definedOnly(env: RunnerEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-}
-
 /**
  * An ACP agent's answer when asked for its models: what its session offers;
  * `'signed-out'` when it refused to open one until signed in, which is the
@@ -123,7 +119,7 @@ export async function discoverAcpModels(command: string, args: string[], options
     onMessage: (message) => {
       if (message.method && message.id !== undefined) agent?.rpc.respondError(message.id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
     },
-    deps: env ? { workspaceEnv: async () => definedOnly(env) } : {},
+    ...(env ? { host: env } : {}),
     ...(options.grant ? { grant: options.grant } : {}),
   });
   const cancel = () => agent?.dispose();
