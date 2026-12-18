@@ -251,8 +251,8 @@ export type WebviewToHost =
    * `requestId` is what the host's `plannerChoiceSaved` answers.
    */
   | { type: 'setPlanner'; provider: string; requestId: string }
-  /** The planner's own model and thinking effort, a pair so neither can outlive the other. */
-  | { type: 'setPlannerModel'; modelId: string; effort?: string }
+  /** The planner's own model and thinking effort, a pair so neither can outlive the other, with the planner they were listed for: a model is that planner's alone (ADR-0009). */
+  | { type: 'setPlannerModel'; modelId: string; effort?: string; provider?: string }
   /**
    * One setting changed in the Settings panel's Run block (ADR-0030). The host
    * validates and asks before Act, autorun or delegation; it answers with `setRunSettings`

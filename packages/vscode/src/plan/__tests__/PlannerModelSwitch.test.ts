@@ -66,9 +66,18 @@ describe('recallPlannerModel', () => {
   it('restores a vendor model from the picker list, ignoring the harness-only variants field', () => {
     memory.remember('openrouter', 'z-ai/glm-4.6');
 
-    const result = recallPlannerModel(memory, 'openrouter', undefined, [{ id: 'z-ai/glm-4.6' }, { id: 'openai/gpt-5' }]);
+    const result = recallPlannerModel(memory, 'openrouter', undefined, [{ id: 'z-ai/glm-4.6', apiProvider: 'openrouter' }, { id: 'openai/gpt-5', apiProvider: 'openrouter' }]);
 
     expect(result).toEqual({ model: 'z-ai/glm-4.6', effort: '', source: 'remembered' });
+  });
+
+  it('lands a vendor with nothing remembered on its own first model, never another vendor\'s (ADR-0009)', () => {
+    const options = [
+      { id: 'anthropic/claude-sonnet-4', apiProvider: 'openrouter' },
+      { id: 'anthropic:claude-sonnet-4-5', apiProvider: 'anthropic' },
+    ];
+
+    expect(recallPlannerModel(memory, 'anthropic', undefined, options)).toEqual({ model: 'anthropic:claude-sonnet-4-5', effort: '', source: 'catalog-default' });
   });
 
   it('treats an absent vendor list the same as an empty catalog', () => {

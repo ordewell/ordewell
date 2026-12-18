@@ -16,7 +16,8 @@ export interface ExtensionHandlers {
   runSlashCommand(text: string): Promise<void>;
   /** Switch who plans; the host answers `requestId` once the planner it holds has been sent, whether or not the switch lands. */
   setPlanner(provider: string, requestId: string): Promise<void>;
-  setPlannerModel(modelId: string, effort?: string): Promise<void>;
+  /** `provider`: the planner the model was listed for, applied with it (ADR-0009). */
+  setPlannerModel(modelId: string, effort?: string, provider?: string): Promise<void>;
   /** Open (or focus) the on-demand task-log tab for a structured task (ADR-0018, V1). */
   openTaskLog(taskId: string): void;
   openChild(childId: string): Promise<void>;
@@ -105,7 +106,7 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     removeAttachments: () => handleRemoveAttachments(deps),
     newSession: () => handleNewSession(deps),
     setPlanner: (provider, requestId) => extension.setPlanner(provider, requestId),
-    setPlannerModel: (modelId, effort) => extension.setPlannerModel(modelId, effort),
+    setPlannerModel: (modelId, effort, provider) => extension.setPlannerModel(modelId, effort, provider),
     setRunnerEnabled: (runnerId, enabled, requestId) => extension.setRunnerEnabled(runnerId, enabled, requestId),
     changeSettings: (change) => extension.changeSettings(change),
     // Awaited on purpose: the flow waits on the user's own terminal, and a

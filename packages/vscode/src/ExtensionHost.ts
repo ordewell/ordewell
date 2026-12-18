@@ -383,7 +383,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
           services.chatProvider.acknowledgePlannerChoice(requestId);
         }
       },
-      setPlannerModel: (modelId, effort) => planner.setModel(modelId, effort),
+      setPlannerModel: (modelId, effort, provider) => planner.setModel(modelId, effort, provider),
       openTaskLog: (taskId) => taskLogs.open(taskId),
       openChild: (childId) => childViews.open(childId),
       refreshChildren: () => childViews.refresh(),

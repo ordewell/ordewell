@@ -15,6 +15,7 @@ import { positionals } from '../utils';
 import { connect, fail, fetchCatalog, headlessPlannerModelRefusal, persistEnv, writeEnv } from './shared';
 import { plannerSwitchOverrideNotice, plannerSwitchRecall, taskOnlyRunnerRefusal, uninstalledPlannerRefusal } from '../plannerModelSwitch';
 import { plannerIdChoice } from '../runnerNames';
+import { listedBy } from '../tui/taskAssignment';
 import { shellEnvValue } from '../utils/env';
 
 /**
@@ -137,7 +138,8 @@ export async function handlePlannerEffort(subArgs: string[], injectedApi?: ApiCl
     );
   }
 
-  const model = catalog.models.find((m) => m.id === modelId && m.runners?.includes(runner));
+  const listed = catalog.models.find((m) => m.id === modelId && m.runners?.includes(runner));
+  const model = listed && listedBy(listed, runner);
   const variants = model?.variants ?? [];
 
   if (!wanted || wanted === 'show') {
