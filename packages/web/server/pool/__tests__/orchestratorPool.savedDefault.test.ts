@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { ModelResolver, OpenAiService, GeminiService, globalEnvFile, readEnvFile, type IConfig, type ConversationTurn } from '@ordewell/core';
+import { CliAgentAiService, ModelResolver, OpenAiService, GeminiService, SettingsService, globalEnvFile, readEnvFile, type IConfig, type ConversationTurn } from '@ordewell/core';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 import { loadSavedPlannerChoice, saveChoices } from '../../utils/savedCredentials';
@@ -206,6 +206,58 @@ describe('the default planner choice saved by the daemon', () => {
 
     expect(pool.getSettings()).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
     expect(pool.getSettings().unsavedEnvKeys).toEqual(expect.arrayContaining(['AI_PROVIDER', 'ORCHESTRATOR_MODEL']));
+  });
+
+  // `AI_PROVIDER=google ordewell plan …`: the shell's planner is no pick, so the default every new session starts from stays.
+  it('starts a session with the planner its client\'s environment names, and moves no default for it, then or on a reply', async () => {
+    new SettingsService().setPlannerModel('google', { model: 'gemini-2.5-pro' });
+    const saved = existsSync(globalEnvFile()) ? readFileSync(globalEnvFile(), 'utf8') : undefined;
+
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace, undefined, { inheritedPlanner: { provider: 'google' } });
+    expect(pool.getSettings('session-a')).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+    expect(GeminiService.prototype.startConversation).toHaveBeenCalledTimes(1);
+    await pool.continuePlanning('session-a', 'Use an LRU', undefined);
+
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
+    expect(existsSync(globalEnvFile()) ? readFileSync(globalEnvFile(), 'utf8') : undefined).toBe(saved);
+
+    // A pick made in that session is a pick: the default follows it.
+    await pool.writeSettings({ env: { AI_PROVIDER: 'google', ORCHESTRATOR_MODEL: 'gemini-2.5-pro' } }, 'session-a');
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-pro' });
+  });
+
+  // Bug: `AI_PROVIDER=google ORCHESTRATOR_MODEL=gemini-2.5-flash ordewell plan …` sent the model as a write with no session:
+  // the session planned with the model remembered for Gemini, and the default took the shell's model beside OpenRouter.
+  it('starts a session with the model and effort its client\'s environment names beside the planner, which move no default and are not remembered', async () => {
+    new SettingsService().setPlannerModel('google', { model: 'gemini-2.5-pro' });
+    const saved = existsSync(globalEnvFile()) ? readFileSync(globalEnvFile(), 'utf8') : undefined;
+
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace, undefined, {
+      inheritedPlanner: { provider: 'google', model: 'gemini-2.5-flash', effort: 'low' },
+    });
+    expect(pool.getSettings('session-a')).toMatchObject({ aiProvider: 'google', orchestratorModel: 'gemini-2.5-flash', plannerThinkingEffort: 'low' });
+    await pool.continuePlanning('session-a', 'Use an LRU', undefined);
+
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
+    expect(process.env.ORCHESTRATOR_MODEL).toBe('openrouter/auto');
+    expect(existsSync(globalEnvFile()) ? readFileSync(globalEnvFile(), 'utf8') : undefined).toBe(saved);
+    expect(new SettingsService().getPlannerModel('google')).toEqual({ model: 'gemini-2.5-pro' });
+    await pool.startPlanning('session-b', 'Add a queue', ['claude-code'], workspace);
+    expect(pool.getSettings('session-b')).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
+  });
+
+  it('reads past a vendor\'s slug its client\'s environment names beside a coding agent, and remembers nothing', async () => {
+    vi.spyOn(CliAgentAiService.prototype, 'startConversation').mockResolvedValue(turn);
+    // Signed in: this is about the model, not the agent's readiness (ADR-0052).
+    vi.spyOn(pool, 'refuseBlockedRunner').mockResolvedValue(undefined);
+
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace, undefined, {
+      inheritedPlanner: { provider: 'claude-code', model: 'openai/gpt-4o', effort: 'high' },
+    });
+
+    expect(pool.getSettings('session-a')).toMatchObject({ aiProvider: 'claude-code', orchestratorModel: '', plannerThinkingEffort: '' });
+    expect(new SettingsService().getAll().plannerModels).toBeUndefined();
+    expect(pool.getSettings()).toMatchObject({ aiProvider: 'openrouter', orchestratorModel: 'openrouter/auto' });
   });
 
   // Bug: the CLI and the TUI keep an empty effort line, which the daemon read as another value and rewrote.

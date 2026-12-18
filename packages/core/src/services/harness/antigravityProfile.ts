@@ -8,10 +8,70 @@ import { levelFilesRepoConfig } from './repoConfig';
 /** agy names an MCP tool `mcp_<server>_<tool>`, in what it shows the model and in its reports. */
 const SERVER_PREFIX = `mcp_${ORDEWELL_MCP_SERVER_NAME}_`;
 
+/** The tool agy calls an MCP server through when it has not loaded the server's tools eagerly. */
+const LAZY_TOOL = 'call_mcp_tool';
+
+/** The tool a call names, from agy's eager name or its lazy call input. */
+type CalledTarget =
+  | { kind: 'eager'; tool: string }
+  | { kind: 'lazy'; server: string; tool: string };
+
 /** The tool name agy puts on a call, in a top-level `name` field ACP does not define. */
 function calledName(call: AcpToolCall | undefined): string | null {
   const name = (call as Record<string, unknown> | undefined)?.name;
   return typeof name === 'string' ? name : null;
+}
+
+/** A lazy call's input as an object, parsing the JSON string form agy may send. */
+function lazyInputObject(value: unknown): Record<string, unknown> | null {
+  let input = value;
+  if (typeof input === 'string') {
+    try {
+      input = JSON.parse(input) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  return typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : null;
+}
+
+/** The target a lazy call's input names, when it names both fields as strings. */
+function lazyInputTarget(value: unknown): CalledTarget | null {
+  const input = lazyInputObject(value);
+  if (input === null) return null;
+  const server = input.ServerName;
+  const tool = input.ToolName;
+  return typeof server === 'string' && typeof tool === 'string' ? { kind: 'lazy', server, tool } : null;
+}
+
+/** Whether two targets name the same call, comparing fields rather than a joined name. */
+function sameTarget(a: CalledTarget, b: CalledTarget): boolean {
+  if (a.kind === 'eager' && b.kind === 'eager') return a.tool === b.tool;
+  if (a.kind === 'lazy' && b.kind === 'lazy') return a.server === b.server && a.tool === b.tool;
+  return false;
+}
+
+/**
+ * What a lazy call names: its `rawInput`, else its top-level `args`, or both
+ * when both are carried and they must agree. A malformed or missing copy
+ * matches nothing.
+ */
+function lazyCalled(call: AcpToolCall): CalledTarget | null {
+  const rawInput = call.rawInput;
+  const args = (call as Record<string, unknown>).args;
+  const fromRaw = rawInput === undefined ? undefined : lazyInputTarget(rawInput);
+  const fromArgs = args === undefined ? undefined : lazyInputTarget(args);
+  if (fromRaw === undefined) return fromArgs ?? null;
+  if (fromArgs === undefined) return fromRaw;
+  return fromRaw !== null && fromArgs !== null && sameTarget(fromRaw, fromArgs) ? fromRaw : null;
+}
+
+/** The target one of agy's calls names, or null for a native tool or an unreadable name. */
+function calledTarget(call: AcpToolCall): CalledTarget | null {
+  const name = (call as Record<string, unknown>).name;
+  if (typeof name !== 'string') return null;
+  if (name === LAZY_TOOL) return lazyCalled(call);
+  return name.startsWith(SERVER_PREFIX) ? { kind: 'eager', tool: name.slice(SERVER_PREFIX.length) } : null;
 }
 
 /**
@@ -79,22 +139,28 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // documentation names the field `session/new` would carry it in, so the
   // contract rides in the first prompt, as the task's own words.
   instructions: { kind: 'prompt' },
+  // agy loads an MCP server's tools lazily through `call_mcp_tool` unless the session names it eager here (eager-mcp.jsonl).
+  sessionMeta: (mcp) => ({ antigravity: { eagerMcpServers: [mcp.name] } }),
   // `agy acp` has no model flag; its model and thinking level are config
   // options the adapter sets after `session/new`. Its permission switch is a
   // flag: agy's session modes other than `default` still ask about some
   // commands, so the plan's allow-all is the flag, and `default` is agy's own.
   mode: { kind: 'args', args: (flags) => (flags.permissionMode === 'allowAll' ? ['--dangerously-skip-permissions'] : []) },
-  // The request and the report both carry agy's own `name` for the call: a
-  // native tool bare (`write_file`, `run_command`), an MCP tool as
-  // `mcp_<server>_<tool>`, so only a call to the server named `ordewell`
-  // matches. The title is agy's words (`Run mcp_ordewell_task_complete`), and
-  // the kind is `other` for every MCP call, so neither is read.
-  // Where both name the call, they must agree.
+  // agy names an eager MCP tool `mcp_<server>_<tool>` (eager-mcp.jsonl), and
+  // reaches a server it has not loaded through `call_mcp_tool` with
+  // `ServerName` and `ToolName` in its `rawInput` or `args` (lazy-mcp.jsonl:
+  // both copies are objects and must agree). A request and its report must
+  // name the same target, and only the server named `ordewell` exactly
+  // matches its tools. The title and kind are agy's words for the call, not
+  // read: MCP calls are `other` eagerly and `execute` lazily.
   ordewellTool: ({ request, report }) => {
-    const names = [calledName(request), calledName(report)].filter((name) => name !== null);
-    const [name] = names;
-    if (name === undefined || names.some((other) => other !== name)) return null;
-    return name.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
+    const target = calledTarget(request);
+    if (target === null) return null;
+    if (report !== undefined) {
+      const reported = calledTarget(report);
+      if (reported === null || !sameTarget(target, reported)) return null;
+    }
+    return target.kind === 'eager' || target.server === ORDEWELL_MCP_SERVER_NAME ? target.tool : null;
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Started in its worktree, agy loads the repository's AGENTS.md, GEMINI.md

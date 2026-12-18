@@ -1,5 +1,5 @@
 import {
-  CLI_PROVIDERS, getProviderMeta, listRunnerAccounts, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
+  CLI_PROVIDERS, getProviderMeta, isPlannerBackend, listRunnerAccounts, PlannerChangeApplier, plannerBackendEntries, runnerForProvider, runnerReadiness,
   type PlannerBackendId, type PlannerChangeHost, type ModelResolver, type PlannerModelMemory,
   type PlannerSelectionChange, type PlannerSelectionResult, type PlannerUsability, type RunnerInstallation,
 } from '@ordewell/core';
@@ -102,10 +102,14 @@ export class PlannerSelection {
     });
   }
 
-  /** A model picked with no effort is a pick of the runner's default. */
-  async setModel(modelId: string, effort?: string): Promise<void> {
+  /**
+   * A model picked with no effort is a pick of the runner's default. A model
+   * goes with the planner it was listed for, where the picker names it, so it
+   * is never paired with another (ADR-0009).
+   */
+  async setModel(modelId: string, effort?: string, provider?: string): Promise<void> {
     await this.inOrder(async () => {
-      await this.change({ model: modelId, effort: effort ?? '' });
+      await this.change({ ...(provider && isPlannerBackend(provider) ? { provider } : {}), model: modelId, effort: effort ?? '' });
       await this.publish(`Planner model set to ${modelId}`);
     });
   }

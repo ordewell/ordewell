@@ -1166,6 +1166,49 @@ describe('CliAgentAiService — streamed events (#47)', () => {
   });
 });
 
+describe('CliAgentAiService — denials the adapter decided', () => {
+  function scripted(turn: AgentEvent[]) {
+    return new CliAgentAiService(fakeConfig({ aiProvider: 'claude-code' }), {
+      createAdapter: scriptedAdapter([turn]),
+      workspaceRoot: () => '/repo',
+      mcpServer: fakeMcpServer(),
+    });
+  }
+
+  async function refusalOf(event: Extract<AgentEvent, { type: 'permission_request' }>) {
+    const { events, onProgress } = collector();
+    await scripted([
+      event,
+      { type: 'assistant_text', runId: 'r1', text: 'Done.' },
+      { type: 'turn_end' },
+    ]).startConversation(request({ onProgress }));
+    return events.find((e) => e.type === 'tool_result' && e.step?.outcome === 'denied')?.step?.result;
+  }
+
+  it('carries the note an adapter decided a denial with, naming the refused call', async () => {
+    const note = 'Your own shell is off here. Run commands with Ordewell\'s run_command.';
+    const result = await refusalOf({
+      type: 'permission_request', id: 'c-exec', name: 'shell · touch probe-shell.txt', detail: '{"command":"touch probe-shell.txt"}',
+      decided: { decision: 'deny', note },
+    });
+
+    expect(result).toContain('"shell · touch probe-shell.txt"');
+    expect(result).toContain(note);
+    expect(result).not.toContain('Mutation belongs to the runners');
+  });
+
+  it('falls back to a read-only refusal naming the call when an adapter gives no note', async () => {
+    const result = await refusalOf({
+      type: 'permission_request', id: 'c-edit', name: 'Edit src/a.ts', detail: '{"file_path":"src/a.ts"}',
+      decided: { decision: 'deny' },
+    });
+
+    expect(result).toContain('"Edit src/a.ts"');
+    expect(result).toMatch(/read-only/);
+    expect(result).not.toContain('Mutation belongs to the runners');
+  });
+});
+
 describe('CliAgentAiService — a usage limit the agent says twice (#79)', () => {
   function scripted(...turns: AgentEvent[][]) {
     return new CliAgentAiService(fakeConfig({ aiProvider: 'claude-code' }), {

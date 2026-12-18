@@ -44,6 +44,8 @@ describe('the note that the planner model may not read a file', () => {
   async function noteWith(orchestrator: string): Promise<boolean> {
     render(<App />);
     post({ type: 'setModelOptions', modelOptions: MODELS });
+    // The vendor that serves the model plans: a planner reads only its own models' inputs.
+    post({ type: 'setPlannerBackends', backends: [], provider: MODELS.find((m) => m.id === orchestrator)!.apiProvider! });
     post({ type: 'setModelConfig', modelConfig: { orchestrator } });
     fireEvent.paste(textarea(), { clipboardData: { files: [png()], types: ['Files'], getData: () => '' } });
     await screen.findByText('shot.png');
