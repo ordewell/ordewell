@@ -19,6 +19,9 @@
  *
  * Tokens, keys, emails, absolute home paths and hostnames are replaced with
  * stable placeholders as the file is written.
+ *
+ * Every permission request is allowed, so agy can write files and run commands
+ * in its folder: pass `--cwd` pointing at a scratch folder.
  */
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
