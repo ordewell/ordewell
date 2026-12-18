@@ -2124,12 +2124,14 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   // The title bar takes a row; a window under three rows could show no line of the body between its markers.
   const fits = (fixed: number): boolean => title.length + fixed + 3 <= rows - 1;
   // A foot too long to keep under that window gives it its detail, then its grant, after the body: a line
-  // naming the grant and the keys stay on screen.
+  // naming the grant and the keys stay on screen. Moved there, the grant is labelled as what it is, not as
+  // more of what a yes runs.
   const detailFixed = fits(lead.length + detail.length + grant.length + keys.length);
   const grantFixed = detailFixed || fits(lead.length + grant.length + keys.length);
-  const grantNamed = grant.length === 0 || grantFixed ? grant : wrapped([style.grey('Approving also allows the scope named above for the rest of this session.')]);
+  const grantNamed = grant.length === 0 || grantFixed ? grant : wrapped([style.grey('Approving also allows the scope named below for the rest of this session.')]);
   const foot = [...lead, ...(detailFixed ? detail : []), ...grantNamed, ...keys];
-  const moved = [...(detailFixed || detail.length === 0 ? [] : ['', ...detail]), ...(grantFixed || grant.length === 0 ? [] : ['', ...grant])];
+  const movedGrant = ['', ...wrapped([style.grey('What approving also allows, which is not part of what it runs:')]), ...grant];
+  const moved = [...(detailFixed || detail.length === 0 ? [] : ['', ...detail]), ...(grantFixed || grant.length === 0 ? [] : movedGrant)];
   // A request too long to keep above that window scrolls in it, before the body: the grant and the keys stay on screen.
   const pinned = fits(subject.length + foot.length);
   const head = pinned ? [...title, ...subject] : title;
@@ -2157,25 +2159,41 @@ const LONG_SPACE_RUN = 8;
 const LONG_BLANK_RUN = 2;
 
 /**
+ * What draws as blank, or as nothing at all, on a line: a space of any
+ * script, a braille blank, and the Hangul fillers, which measure as no
+ * width and so pack many into one row.
+ */
+const BLANK = '[\\p{Zs}\\u2800\\u3164\\uFFA0\\u115F\\u1160]';
+const LONG_BLANK = new RegExp(`${BLANK}{${LONG_SPACE_RUN},}`, 'gu');
+const BLANK_LINE = new RegExp(`^${BLANK}*$`, 'u');
+/** One that is not an ASCII space: a reader would take it for one, and it makes another command. */
+const ODD_BLANK = new RegExp(`(?! )${BLANK}`, 'gu');
+
+/**
  * An approval request's subject as the card's lines: every character a
  * reader cannot see shown as its code ({@link visible}), a long run of spaces
- * as `<N spaces>`, and a run of blank lines as `<N blank lines>`.
+ * as `<N spaces>` (`<N blanks>` if any is not an ASCII space), a run of blank
+ * lines as `<N blank lines>`, and any other blank that is not an ASCII space
+ * as its code too.
  */
 function approvalSubject(subject: string): string[] {
   const lines = visible(subject)
-    .replace(new RegExp(` {${LONG_SPACE_RUN},}`, 'g'), (run) => `<${run.length} spaces>`)
+    .replace(LONG_BLANK, (run) => {
+      const length = [...run].length;
+      return /^ +$/.test(run) ? `<${length} spaces>` : `<${length} blanks>`;
+    })
     .split('\n');
   const shown: string[] = [];
   for (let at = 0; at < lines.length;) {
     let end = at;
-    while (end < lines.length && lines[end].trim() === '') end++;
+    while (end < lines.length && BLANK_LINE.test(lines[end])) end++;
     const blanks = end - at;
     if (blanks >= LONG_BLANK_RUN) shown.push(`<${blanks} blank lines>`);
     else if (blanks > 0) shown.push(...lines.slice(at, end));
     if (end < lines.length) shown.push(lines[end]);
     at = end + 1;
   }
-  return shown;
+  return shown.map((line) => line.replace(ODD_BLANK, (char) => `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`));
 }
 
 /** How far the approval card's body can scroll at the size it is about to be painted. */

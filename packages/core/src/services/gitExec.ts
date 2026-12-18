@@ -97,6 +97,27 @@ export async function filtersOff(invoker: GitInvoker, cwd: string, scope: 'all' 
   return [...new Set(keys)].flatMap((key) => ['-c', `${key}=${key.endsWith('.required') ? 'false' : ''}`]);
 }
 
+const MERGE_DRIVER_KEYS = '^merge\\..*\\.driver$';
+
+/**
+ * `-c` options emptying every merge driver the repository's own config
+ * names at `cwd` (its `.git/config`, a worktree's and what they include),
+ * for a trial merge nobody asked for. Git cannot run an empty driver, so a
+ * file one would have merged reads as a conflict: work is kept, never judged
+ * merged. The user's own drivers stay as they are.
+ */
+export async function mergeDriversOff(invoker: GitInvoker, cwd: string): Promise<string[]> {
+  const listed = await tryGit(invoker, cwd, [...NO_REPO_COMMANDS, 'config', '--show-scope', '--name-only', '--get-regexp', MERGE_DRIVER_KEYS]);
+  if (!listed.ok && listed.code !== 1) throw new Error('Could not inspect git merge driver configuration.');
+  const keys = listed.stdout.split('\n').filter(Boolean).flatMap((line) => {
+    const [where, key] = line.split('\t');
+    return key !== undefined && (where === 'local' || where === 'worktree') ? [key] : [];
+  });
+  // As with a filter: `-c merge.x=y.driver=` would set `merge.x` and leave the driver named `x=y` live.
+  if (keys.some((key) => key.includes('='))) throw new Error('A git merge driver is named with "=", which Ordewell cannot turn off.');
+  return [...new Set(keys)].flatMap((key) => ['-c', `${key}=`]);
+}
+
 /**
  * `env` with git config entries added where the command line's `-c` puts
  * them, `GIT_CONFIG_PARAMETERS`, which every git reads (`GIT_CONFIG_COUNT`

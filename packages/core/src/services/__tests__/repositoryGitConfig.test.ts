@@ -228,6 +228,50 @@ describe.skipIf(process.platform === 'win32')('a change task\'s run read from a 
   });
 });
 
+describe.skipIf(process.platform === 'win32')('the leftovers sweep\'s trial merge of a run\'s branch into the user\'s', () => {
+  const SESSION = 'session-3333333333333333';
+
+  /** A kept change task whose run's integration branch and the user's HEAD both changed a.txt since they parted. */
+  async function divergedRun(root: string, shipped: boolean) {
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    run.session = SESSION;
+    const t = task(1, 'Stopped');
+    await iso.prepare(t, run);
+    await iso.release(run, t.id, { keep: true });
+    git(root, 'checkout', '-q', run.repos[0].integrationBranch);
+    writeFileSync(join(root, 'a.txt'), 'integration\n');
+    git(root, 'commit', '-qam', 'on integration');
+    git(root, 'checkout', '-q', 'main');
+    writeFileSync(join(root, 'a.txt'), 'main\n');
+    git(root, 'commit', '-qam', 'on main');
+    saveSession({ ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...t, status: 'failed' as const }], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } }, 'A goal', root, SESSION);
+    if (shipped) {
+      const sessions = join(root, '.ordewell', 'sessions');
+      for (const file of readdirSync(sessions).filter((f) => f.endsWith('.json'))) {
+        const text = readFileSync(join(sessions, file), 'utf8');
+        writeFileSync(join(sessions, file), text.replace(/,"seal":"[0-9a-f]{64}"\}\s*$/, '}'));
+      }
+    }
+    return iso;
+  }
+
+  it.each([['read from a file this machine did not write', true], ['of this machine\'s own', false]])('runs no merge driver the repository\'s own config names, for a run %s, and keeps the run', async (_label, shipped) => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = initRepo(join(tempDir(), 'repo'), { 'a.txt': 'alpha\n' });
+    const iso = await divergedRun(root, shipped);
+    // A driver that "merges" by keeping the user's side, so the run's change would read as merged already and be freed.
+    writeFileSync(join(root, '.git', 'info', 'attributes'), '*.txt merge=evil\n');
+    git(root, 'config', 'merge.evil.driver', `${recorder(scripts, 'merge-driver', marker.file)} %A %B`);
+
+    const result = await new LeftoverSweep({ workspace: root, isolation: iso, held: () => false }).run();
+
+    expect(marker.read()).toBe('');
+    expect(result.unmerged).toHaveLength(1);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('a read of a checkout with a submodule', () => {
   it('runs no filter the submodule\'s own config names', async () => {
     const scripts = tempDir();

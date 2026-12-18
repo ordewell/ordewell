@@ -612,13 +612,14 @@ describe('sessionStore', () => {
       const filePath = path.join(tmpDir, '.ordewell', 'sessions', file);
       const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
       raw.plan.isolation = legacyIsolation;
+      // Written back by hand, the file no longer carries this machine's seal: its record is marked as one this machine did not write.
       fs.writeFileSync(filePath, JSON.stringify(raw));
 
       expect(loadSession(meta.id, tmpDir)!.plan.isolation).toEqual({
         run: {
           id: 'r1', session: meta.id, workspaceRoot: app, shared: [], sharedRepos: [],
           repos: [{ path: '.', root: app, baseRef: 'abc', baseBranch: 'main', integrationBranch: 'ordewell/r1/integration' }],
-          tasks: { t1: { taskId: 't1', order: 1, title: 'T1', branch: 'ordewell/r1/1-t1', workspace: '/wt/1', status: 'kept', repos: { '.': { worktree: '/wt/1', linked: ['.env'] } } } },
+          tasks: { t1: { taskId: 't1', order: 1, title: 'T1', branch: 'ordewell/r1/1-t1', workspace: '/wt/1', status: 'kept', repos: { '.': { worktree: '/wt/1', linked: ['.env'] } }, foreign: true } },
         },
         resolvers: {},
       });

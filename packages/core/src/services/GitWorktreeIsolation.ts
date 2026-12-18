@@ -53,7 +53,7 @@ import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFaile
 import { refusedRunLine, runRecordFault } from './savedRunCheck';
 import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
 import { integrationGoneNotice } from './mergeResultNotice';
-import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -1477,10 +1477,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * Whether merging `tip` into HEAD would leave HEAD's tree as it is: what a
    * squash merge, or a cherry-pick, of it leaves. False where the trial merge
-   * conflicts or git cannot run one (before 2.38).
+   * conflicts or git cannot run one (before 2.38). Nobody asked for this
+   * merge, so it runs no merge driver, nor filter, the repository's own
+   * config names: a file one would merge reads as a conflict, and is kept.
    */
   private async mergesAsNothing(repo: IsolationRepo, tip: string): Promise<boolean> {
-    const trial = await this.tryGit(repo.root, ['merge-tree', '--write-tree', '--no-messages', 'HEAD', tip]);
+    const off = await Promise.all([mergeDriversOff(this.gitInvoker, repo.root), filtersOff(this.gitInvoker, repo.root, 'repository')]).catch(() => null);
+    if (!off) return false;
+    const trial = await this.tryGit(repo.root, [...off.flat(), 'merge-tree', '--write-tree', '--no-messages', 'HEAD', tip]);
     const head = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', 'HEAD^{tree}']);
     if (!trial.ok || !head.ok) return false;
     return trial.stdout.split(/\r?\n/)[0].trim() === head.stdout.trim();
