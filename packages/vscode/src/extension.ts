@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { spawn as nodeSpawn } from 'child_process';
 import * as os from 'os';
-import { createIsolationPreview, AccountLimitMonitor, claudeAccountLimitCollector, codexAccountLimitCollector, openCodeGoAccountLimitCollector, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
+import { ensureSealKey, createIsolationPreview, AccountLimitMonitor, claudeAccountLimitCollector, codexAccountLimitCollector, openCodeGoAccountLimitCollector, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
 import { ChatViewProvider } from './providers/ChatViewProvider';
 import { VsCodeConfig, lendHeldCredentials, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from './adapters/VsCodeConfig';
 import { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
@@ -29,6 +29,8 @@ function logTo(outputChannel: vscode.OutputChannel, msg: string): void {
  * them to the host, which owns the wiring and the lifecycle.
  */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  // Before anything makes Ordewell's folder (the settings watch does): the seal key's time is then the first run's.
+  ensureSealKey();
   const outputChannel = vscode.window.createOutputChannel('Ordewell');
   logTo(outputChannel, 'Ordewell extension activating...');
   const pluginNotice = removedPluginNotice();

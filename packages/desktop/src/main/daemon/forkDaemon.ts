@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { utilityProcess } from 'electron';
-import { daemonLogPath, daemonPidFilePath } from '@ordewell/core/daemon-client';
+import { daemonLogPath, daemonPidFilePath, ensureSealKey } from '@ordewell/core/daemon-client';
 import type { OwnedProcess } from './DaemonManager';
 
 /**
@@ -57,6 +57,8 @@ export function forkBundledDaemon(port: number): OwnedProcess {
   const entry = bundledDaemonEntry();
   if (!existsSync(entry)) throw new Error(`The bundled daemon is missing at ${entry}; build @ordewell/web first.`);
   const pidFile = daemonPidFilePath(port);
+  // Before the folder the next line makes: the seal key's time is then the first run's.
+  ensureSealKey();
   mkdirSync(dirname(pidFile), { recursive: true });
 
   const child = utilityProcess.fork(entry, ['--port', String(port), '--pid-file', pidFile, '--desktop-app'], {
