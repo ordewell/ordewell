@@ -188,11 +188,9 @@ describe('Cline on a key saved in Ordewell\'s shared store (~/.ordewell/.env)', 
     await expect(h.handed('planner')).rejects.toThrow('Cline has no provider key Ordewell can hand it');
   });
 
-  it('gives way to the user\'s own Cline variables and to a workspace\'s own key, and comes before Cline\'s own store', async () => {
+  it('gives way to the user\'s own Cline variables, to a workspace\'s own key, and to Cline\'s own store', async () => {
     saveGlobal(`OPENROUTER_API_KEY=${SAVED_KEY}\n`);
-    clineStore('sk-ant-cline-store-FAKE');
     const h = await host();
-    // As the daemon reads it: a key configured in Ordewell, then Cline's store.
     expect(await h.handed('task')).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
 
     workspaceEnvFile('OPENROUTER_API_KEY=sk-or-workspace-FAKE\n');
@@ -201,10 +199,9 @@ describe('Cline on a key saved in Ordewell\'s shared store (~/.ordewell/.env)', 
     workspaceEnvFile('CLINE_PROVIDER=anthropic\nCLINE_API_KEY=sk-ant-user-FAKE\n');
     expect(await h.handed('task')).toBeNull();
 
-    // With nothing saved, Cline's own store answers as before.
+    // As the daemon reads it: Cline's own login first, the key saved in Ordewell only where it has none.
     fs.rmSync(path.join(ws, '.ordewell', 'env'));
-    fs.rmSync(globalEnvFile());
-    h.config.reloadSavedCredentials();
+    clineStore('sk-ant-cline-store-FAKE');
     expect(await h.handed('task')).toEqual({ CLINE_PROVIDER: 'anthropic', CLINE_API_KEY: 'sk-ant-cline-store-FAKE' });
   });
 
@@ -220,13 +217,14 @@ describe('Cline on a key saved in Ordewell\'s shared store (~/.ordewell/.env)', 
     expect(withHostCredentials<Record<string, string | undefined>>({}).ANTHROPIC_API_KEY).toBe('sk-ant-secret-FAKE');
   });
 
-  it('is handed to no other agent: Qwen\'s hook never sees the saved key', async () => {
+  it('reaches Qwen Code by its own route too, as the daemon hands it: the key alone in OPENAI_API_KEY, with its telemetry off', async () => {
     saveGlobal(`OPENROUTER_API_KEY=${SAVED_KEY}\n`);
-    new SettingsService().setEnabledRunners(['cline', 'qwen']);
+    new SettingsService().setEnabledRunners(['cline', 'qwen-code']);
     const h = await host();
 
-    const qwen = await h.handed('task', 'qwen').then((answer) => answer, () => null);
-    expect(JSON.stringify(qwen ?? {})).not.toContain(SAVED_KEY);
+    const qwen = await h.handed('task', 'qwen-code');
+    expect(qwen).toMatchObject({ OPENAI_API_KEY: SAVED_KEY, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1', QWEN_TELEMETRY_ENABLED: 'false' });
+    expect(Object.entries(qwen ?? {}).filter(([, value]) => value === SAVED_KEY).map(([name]) => name)).toEqual(['OPENAI_API_KEY']);
   });
 
   it('is lent no longer once the extension lets it go', async () => {

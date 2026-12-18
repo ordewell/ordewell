@@ -32,7 +32,7 @@ import { currentValue, findOption, optionValues, type OptionRole } from './acpOp
 import type { AcpAskedCall, AcpExtensionHandler, AcpProfile, AcpUntestedBuild } from './acpProfiles';
 import { acpAsk, acpRoles, decideRestricted } from './acpRoles';
 import { loopbackNoProxy } from './loopbackNoProxy';
-import { checkKeyRoute, grantKey, keyPinned, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
+import { checkKeyRoute, keyPinned, routeStart, signInModel, withDeclaredSizes, type AcpKeyGrant } from './acpKeyRoute';
 import { PermissionLedger, type LedgerStance } from './permissionLedger';
 import { readOnlyTask } from './plannerPermissions';
 import { instructionsBlock, isRecord } from './repoConfig';
@@ -305,8 +305,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
    */
   protected async spawnSpec(_opts: AgentStartOptions, workspace: Record<string, string>): Promise<SpawnSpec> {
     const started = this.requireStarted();
-    const credential = await this.credential(started, workspace);
-    const grant = await this.keyGrant(started, workspace);
+    const { credential, grant } = await this.routeStart(started, workspace);
     const { instructions, mode, restricted, mcpConfig, keyRoute } = this.profile;
     // A start the route hands no key signs the agent in on its own, whose
     // session offers its own models: the plan's is set over ACP, as for any
@@ -409,29 +408,23 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * The variables the profile's hook adds for this spawn, read afresh for each
-   * so nothing holds the secret past it and two attempts never share one. A
-   * container is handed none: a key of the user's does not cross into a lease,
-   * which holds its own stand-in for one (ADR-0059 L7).
+   * What the profile's route gives this spawn, read afresh for each so nothing
+   * holds the secret past it and two attempts never share one: the agent's
+   * own login from its store, as `credential`, or the key saved in Ordewell,
+   * as `grant`, kept out of what the process says as the token is. A model
+   * the route declares carries the sizes the key's catalog states. A
+   * container is handed neither: a key of the user's does not cross into a
+   * lease, which holds its own stand-in for one (ADR-0059 L7).
    */
-  private async credential(started: Started, workspace: Record<string, string>): Promise<Readonly<Record<string, string>> | null> {
-    if (!this.profile.credentials || this.deps.placement) return null;
-    return this.profile.credentials({ env: { ...process.env, ...workspace }, kind: started.kind, ...(started.model ? { model: started.model } : {}) });
-  }
-
-  /**
-   * The key the profile's route hands this spawn, read afresh for each, kept
-   * out of what the process says as the token is, and none under a placement,
-   * as for a hook. A model the route declares carries the sizes the key's catalog states.
-   */
-  private async keyGrant(started: Started, workspace: Record<string, string>): Promise<AcpKeyGrant | null> {
+  private async routeStart(started: Started, workspace: Record<string, string>): Promise<{ credential: Readonly<Record<string, string>> | null; grant: AcpKeyGrant | null }> {
     const route = this.profile.keyRoute;
-    if (!route || this.deps.placement) return null;
+    if (!route || this.deps.placement) return { credential: null, grant: null };
     const env = { ...process.env, ...workspace };
-    const grant = grantKey(route, { env, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
-    if (!grant) return null;
-    this.runner.withhold(grant.key);
-    return withDeclaredSizes(route, grant, env, this.deps.fetch);
+    const start = await routeStart(route, { env, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
+    if (!start) return { credential: null, grant: null };
+    if ('own' in start) return { credential: start.own, grant: null };
+    this.runner.withhold(start.grant.key);
+    return { credential: null, grant: await withDeclaredSizes(route, start.grant, env, this.deps.fetch) };
   }
 
   /**

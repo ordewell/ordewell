@@ -1,4 +1,5 @@
-import { geminiCredentials } from '../../services/harness/geminiCredentials';
+import { routeCredentials } from '../../services/harness/acpKeyRoute';
+import { GEMINI_KEY_ROUTE } from '../../services/harness/geminiKeyRoute';
 import type { RunnerManifest } from '../types';
 
 /** How Gemini CLI is started as an ACP agent, the words discovery asks it with. */
@@ -24,7 +25,7 @@ export const GEMINI_CLI_MANIFEST: RunnerManifest = {
     // as it was recorded doing; the task's start adds the trust (the profile).
     method: 'acp',
     // The key Ordewell holds lets discovery list the models a task would get (ADR-0060, R9).
-    acp: { args: GEMINI_ACP_ARGS, credentials: geminiCredentials },
+    acp: { args: GEMINI_ACP_ARGS, credentials: routeCredentials(GEMINI_KEY_ROUTE) },
     discoveryCommands: [],
   },
 

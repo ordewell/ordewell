@@ -1210,7 +1210,7 @@ file that hands it Ordewell's MCP server when it takes none over HTTP in
 (`attach`: by the time its session opens, or only on its first turn, a task's
 prompt or a planner's goal, which is then the attach check, ADR-0060 R5), what it loads
 from a repository, the roles it claims, the controls that restrict it, how
-Ordewell's provider key reaches it (a credential hook or a *key route*), and the
+Ordewell's provider key reaches it (its *key route*, if any), and the
 answers it gives to the agent's own client-bound requests (any other, and any
 in ACP's `session/`, `fs/` or `terminal/` namespaces, is "method not found").
 `acpConnector(profile)` turns it into the runner's connector, so admitting an
@@ -1221,14 +1221,25 @@ writable tasks only.
 against recordings, not a user setting); branching on a runner id inside
 `AcpAdapter` instead of adding a profile field.
 
+**Key grant** (`KeyGrant`, `harness/connectors.ts`) — what every connector
+declares of a key saved in Ordewell: `never` (the agent signs in on its own:
+Claude Code, Codex, OpenCode, Pi and every ACP agent without a route),
+`in-process` (the built-in runner, the key's own), or `route`, its *key route*
+and nothing else. A saved key never replaces an agent's own login or bills an
+account the person did not choose for it (ADR-0060 R9).
+*Avoid:* "key sharing", "credential passthrough" (nothing passes through by
+default: a child inherits no key Ordewell set itself, #511).
+
 **Key route** (`AcpKeyRoute`, `harness/acpKeyRoute.ts`) — an ACP profile's
 data for handing the provider key configured in Ordewell to one spawn: the
-variables, files and config homes that carry it, always with the endpoint the
-key is for pinned beside it and the agent's own telemetry and trace upload
-turned off, or nothing at all; nothing either where the agent's own variables
-already choose its provider (ADR-0060 R9).
-*Avoid:* "credentials hook" for it (a hook is code that answers variables; a
-route is data the adapter checks), "API key config".
+vendors the agent really speaks, the variables, files and config homes that
+carry the key, always with the endpoint the key is for pinned and the agent's
+own telemetry and trace upload turned off, or nothing at all; nothing either
+where the agent's own variables or settings already choose its provider or
+sign-in, and, where it reads the agent's own store (Cline's), that store's
+login ahead of the key (ADR-0060 R9).
+*Avoid:* "credentials hook" for it (there is none: a route is data the adapter
+checks), "API key config".
 
 **Transport** — how Ordewell drives a task's runner: its programmatic
 protocol, with structured events in and messages out. Every `IRunnerSession`

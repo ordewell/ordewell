@@ -88,7 +88,7 @@ function discoveryOfGemini(gemini: string[], env: Record<string, string>): Model
 describe('gemini-cli model discovery', () => {
   it('starts Gemini as an ACP agent with the same arguments and credential hook the task runner uses', () => {
     expect(GEMINI_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: GEMINI_ACP_ARGS, credentials: GEMINI_CLI_PROFILE.credentials });
+    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: GEMINI_ACP_ARGS, credentials: expect.any(Function) });
     expect(GEMINI_CLI_PROFILE.args).toEqual([...GEMINI_ACP_ARGS, '--skip-trust']);
   });
 

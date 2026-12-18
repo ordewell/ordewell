@@ -3,7 +3,7 @@ import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import { plannerToolSet, taskToolSet } from '../mcp/tools';
 import type { AcpProfile } from './acpProfiles';
 import { DELEGATION_REFUSED } from './acpRoles';
-import { geminiCredentials } from './geminiCredentials';
+import { GEMINI_KEY_ROUTE } from './geminiKeyRoute';
 
 /** Gemini names an MCP tool `mcp_<server>_<tool>`, in what it shows the model and at the head of its call ids. */
 const SERVER_PREFIX = `mcp_${ORDEWELL_MCP_SERVER_NAME}_`;
@@ -145,7 +145,7 @@ export const GEMINI_CLI_PROFILE: AcpProfile = {
   // A Google key saved in Ordewell signs Gemini in through the API-key auth
   // it already reads from its environment, so it needs no sign-in of its own
   // (ADR-0060, R9).
-  credentials: geminiCredentials,
+  keyRoute: GEMINI_KEY_ROUTE,
   // The Google key entry is the one Ordewell points at; Gemini CLI takes no
   // other vendor's key, and Google serves it only a paid one.
   signInRoute: { provider: 'google', paid: true },

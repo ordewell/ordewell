@@ -3,9 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { setSharedProviderCredentials } from '../../hostCredentials';
-import { clineCredentials } from '../clineCredentials';
-import { geminiCredentials } from '../geminiCredentials';
-import { qwenCredentials } from '../qwenCredentials';
+import { routeCredentials } from '../acpKeyRoute';
+import { clineKeyRoute } from '../clineKeyRoute';
+
+/** Cline's route as a start reads it: its own login's variables, else the key's. */
+const clineStart = (deps: Parameters<typeof clineKeyRoute>[0]) => routeCredentials(clineKeyRoute(deps));
 
 const KEY = 'sk-or-v1-cline-key-never-shown';
 const OTHER_KEY = 'sk-ant-other-provider-key';
@@ -42,7 +44,7 @@ function signedIn(lastUsedProvider = 'openrouter') {
 }
 
 const read = (env: Record<string, string | undefined> = {}, kind: 'planner' | 'task' = 'task') =>
-  clineCredentials({ homedir: () => home })({ env, kind });
+  clineStart({ homedir: () => home })({ env, kind });
 
 async function refusal(env: Record<string, string | undefined> = {}): Promise<string> {
   const error = await read(env).then(() => null, (e: unknown) => e);
@@ -55,7 +57,7 @@ async function refusal(env: Record<string, string | undefined> = {}): Promise<st
   return message;
 }
 
-describe('clineCredentials', () => {
+describe('Cline\'s key route', () => {
   it('hands the provider, key and model of the entry the user last used, and no other', async () => {
     store(signedIn());
     expect(await read()).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: KEY, CLINE_MODEL: 'openai/gpt-4.1-mini' });
@@ -85,34 +87,37 @@ describe('clineCredentials', () => {
   });
 
   describe('with a provider configured in Ordewell', () => {
-    it('hands Cline the OpenRouter key Ordewell holds, ahead of Cline\'s own store', async () => {
+    it('starts Cline on its own login ahead of the key Ordewell holds, and on that key only where its store has none', async () => {
       store(signedIn('anthropic'));
+      expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).toEqual({ CLINE_PROVIDER: 'anthropic', CLINE_API_KEY: OTHER_KEY, CLINE_MODEL: 'claude-sonnet-5-5' });
+      rmSync(storePath);
       expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: ORDEWELL_KEY });
     });
 
     it('hands the vendor AI_PROVIDER names over the first configured one, with the planner\'s model unless the user chose Cline\'s', async () => {
-      store(signedIn());
       const env = { OPENROUTER_API_KEY: 'sk-or-v1-not-chosen', XAI_API_KEY: ` ${ORDEWELL_KEY} `, AI_PROVIDER: 'xai', ORCHESTRATOR_MODEL: 'grok-4' };
       expect(await read(env)).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY, CLINE_MODEL: 'grok-4' });
       expect(await read({ ...env, CLINE_MODEL: 'grok-code-fast' })).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY });
     });
 
-    it('falls back to Cline\'s store for a vendor Cline cannot reach where Ordewell does: moved off its endpoint, unknown to Cline, or not OpenAI-compatible', async () => {
-      store(signedIn());
+    it('hands no key for a vendor Cline cannot reach where Ordewell does: moved off its endpoint, unknown to Cline, or not OpenAI-compatible', async () => {
       const unreachable = {
         OPENROUTER_API_KEY: ORDEWELL_KEY, OPENROUTER_BASE_URL: 'https://proxy.example/v1',
         MOONSHOT_API_KEY: ORDEWELL_KEY,
         GEMINI_API_KEY: ORDEWELL_KEY, AI_PROVIDER: 'google',
         OPENAI_COMPATIBLE_API_KEY: ORDEWELL_KEY, OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1',
       };
-      expect(await read(unreachable)).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: KEY, CLINE_MODEL: 'openai/gpt-4.1-mini' });
+      expect(await refusal(unreachable)).toBe(`${NONE}\`${storePath}\` is missing. ${ROUTES}`);
     });
   });
 
   describe('with a key saved in Ordewell\'s shared store the host keeps out of its environment', () => {
     const SAVED_KEY = 'sk-or-v1-saved-in-the-shared-store';
-    const readShared = (env: Record<string, string | undefined>, shared: Record<string, string>) =>
-      clineCredentials({ homedir: () => home, shared: () => shared })({ env, kind: 'task' });
+    afterEach(() => setSharedProviderCredentials(undefined));
+    const readShared = (env: Record<string, string | undefined>, shared: Record<string, string>) => {
+      setSharedProviderCredentials(() => shared);
+      return clineStart({ homedir: () => home })({ env, kind: 'task' });
+    };
 
     it('hands Cline the saved OpenRouter key with no Cline store at all, as the daemon whose environment holds it does', async () => {
       expect(await readShared({}, { OPENROUTER_API_KEY: SAVED_KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }))
@@ -137,7 +142,8 @@ describe('clineCredentials', () => {
       const asked: Record<string, string | undefined>[] = [];
       const env = { XAI_API_KEY: ORDEWELL_KEY, AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'openai/gpt-5' };
       const shared = { OPENROUTER_API_KEY: SAVED_KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' };
-      const answer = await clineCredentials({ homedir: () => home, shared: (e) => { asked.push({ ...e }); return shared; } })({ env, kind: 'planner' });
+      setSharedProviderCredentials((e) => { asked.push({ ...e }); return shared; });
+      const answer = await clineStart({ homedir: () => home })({ env, kind: 'planner' });
       expect(answer).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, CLINE_MODEL: 'openai/gpt-5' });
       expect(asked).toEqual([env]);
       // Without AI_PROVIDER, the first configured in PROVIDER_PRIORITY, as the daemon's environment reads.
@@ -157,22 +163,17 @@ describe('clineCredentials', () => {
 
     it('gives way to the user\'s own Cline variables, asking nothing of the store', async () => {
       const shared = vi.fn(() => ({ OPENROUTER_API_KEY: SAVED_KEY }));
-      expect(await clineCredentials({ homedir: () => home, shared })({ env: { CLINE_PROVIDER: 'anthropic', CLINE_API_KEY: 'from-the-user' } })).toBeNull();
+      setSharedProviderCredentials(shared);
+      expect(await clineStart({ homedir: () => home })({ env: { CLINE_PROVIDER: 'anthropic', CLINE_API_KEY: 'from-the-user' } })).toBeNull();
       expect(shared).not.toHaveBeenCalled();
     });
 
-    it('is no other agent\'s: Qwen\'s and Gemini\'s hooks never read it', async () => {
-      const shared = vi.fn(() => ({ OPENROUTER_API_KEY: SAVED_KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1', GEMINI_API_KEY: SAVED_KEY }));
+    it('asks nothing of the shared store where Cline\'s own login answers', async () => {
+      const shared = vi.fn(() => ({ OPENROUTER_API_KEY: SAVED_KEY }));
       setSharedProviderCredentials(shared);
-      try {
-        for (const hook of [qwenCredentials, geminiCredentials]) {
-          const answer = await hook({ env: { HOME: home } }).then((a) => a, () => null);
-          expect(JSON.stringify(answer ?? {})).not.toContain(SAVED_KEY);
-        }
-        expect(shared).not.toHaveBeenCalled();
-      } finally {
-        setSharedProviderCredentials(undefined);
-      }
+      store(signedIn());
+      expect(await clineStart({ homedir: () => home })({ env: {} })).toMatchObject({ CLINE_API_KEY: KEY });
+      expect(shared).not.toHaveBeenCalled();
     });
   });
 
@@ -233,7 +234,7 @@ describe('clineCredentials', () => {
   });
 
   it('reads the store afresh for each spawn, so a sign-in between two is the second\'s', async () => {
-    const credentials = clineCredentials({ homedir: () => home });
+    const credentials = clineStart({ homedir: () => home });
     store(signedIn());
     const first = await credentials({ env: {}, kind: 'task' });
     store(signedIn('anthropic'));

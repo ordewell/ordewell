@@ -1,6 +1,9 @@
 import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
 import { KIMI_KEY_ROUTE } from '../harness/kimiKeyRoute';
 import { GOOSE_KEY_ROUTE } from '../harness/gooseKeyRoute';
+import { QWEN_KEY_ROUTE } from '../harness/qwenKeyRoute';
+import { GEMINI_KEY_ROUTE } from '../harness/geminiKeyRoute';
+import { CLINE_KEY_ROUTE } from '../../plugins/builtin/cline.manifest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { tmpdir } from 'os';
@@ -546,10 +549,10 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
     expect(spawned.lastEnv().FAKE_DISABLE_TELEMETRY).toBeUndefined();
   });
 
-  it('is refused at load when it leaves the telemetry on, names a telemetry file it does not write, or stands beside a credential hook', () => {
+  it('is refused at load when it leaves the telemetry on, names a telemetry file it does not write, or pins its endpoint two ways', () => {
     expect(() => acpConnector(routed({ ...VARIABLES, telemetryOff: {} }))).toThrow('Fake Agent\'s key route does not turn the agent\'s telemetry off, so it may not hand the agent a key.');
     expect(() => acpConnector(routed({ ...VARIABLES, telemetryOff: { files: ['config.toml'] } }))).toThrow('Fake Agent\'s key route turns telemetry off in config.toml, which it does not write.');
-    expect(() => acpConnector(routed(VARIABLES, { credentials: async () => null }))).toThrow('Fake Agent has both a key route and a credential hook; a profile hands its key one way.');
+    expect(() => acpConnector(routed({ ...VARIABLES, agentPinsEndpoint: true, pinnedAt: () => 'https://elsewhere.example' }))).toThrow('Fake Agent\'s key route says the agent pins its endpoint and also names one to pin; it pins the key one way.');
     expect(() => acpConnector(routed(VARIABLES))).not.toThrow();
   });
 
@@ -712,10 +715,13 @@ describe('the shipped profiles', () => {
   // Claude Code, Codex, OpenCode and Pi have native connectors and no ACP profile.
   const SHIPPED = [COPILOT_CLI_PROFILE, QWEN_CODE_PROFILE, CLINE_PROFILE, GEMINI_CLI_PROFILE, CURSOR_AGENT_PROFILE, GOOSE_PROFILE, ANTIGRAVITY_CLI_PROFILE];
 
-  it('use none of these capabilities, so each spawns and runs as before, but goose\'s key route for a goose with no provider', () => {
+  // A key route reaches only the agents that take a key saved in Ordewell: Qwen's, Cline's, Gemini's and goose's.
+  const ROUTES = new Map<AcpProfile, AcpKeyRoute>([[QWEN_CODE_PROFILE, QWEN_KEY_ROUTE], [CLINE_PROFILE, CLINE_KEY_ROUTE], [GEMINI_CLI_PROFILE, GEMINI_KEY_ROUTE], [GOOSE_PROFILE, GOOSE_KEY_ROUTE]]);
+
+  it('use none of these capabilities, so each spawns and runs as before, but the key routes of the agents that take a saved key', () => {
     for (const profile of SHIPPED) {
       expect({ name: profile.manifest.name, keyRoute: profile.keyRoute, modelAtSpawn: profile.modelAtSpawn, version: profile.version, usage: profile.usage, refusalMeta: profile.refusalMeta, envMode: profile.mode?.kind === 'env' })
-        .toEqual({ name: profile.manifest.name, keyRoute: profile === GOOSE_PROFILE ? GOOSE_KEY_ROUTE : undefined, modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
+        .toEqual({ name: profile.manifest.name, keyRoute: ROUTES.get(profile), modelAtSpawn: undefined, version: undefined, usage: undefined, refusalMeta: undefined, envMode: false });
     }
   });
 

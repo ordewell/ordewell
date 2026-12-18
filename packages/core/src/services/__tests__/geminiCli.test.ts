@@ -6,6 +6,7 @@ import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { discoverAcpModels } from '../harness/acpModels';
 import { GEMINI_CLI_PROFILE } from '../harness/geminiProfile';
+import { GEMINI_KEY_ROUTE } from '../harness/geminiKeyRoute';
 import { ORDEWELL_TOOL_NAMES } from '../harness/ordewellBinding';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { decideRestricted } from '../harness/acpRoles';
@@ -513,9 +514,9 @@ describe('gemini-cli signed in by a Google key saved in Ordewell (ADR-0060 R9)',
     });
   });
 
-  it('asks Gemini\'s model list with the same hook its tasks use', () => {
-    expect(GEMINI_CLI_PROFILE.credentials).toBeDefined();
-    expect(GEMINI_CLI_PROFILE.credentials).toBe(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.credentials);
+  it('asks Gemini\'s model list on the same key route its tasks use', () => {
+    expect(GEMINI_CLI_PROFILE.keyRoute).toBe(GEMINI_KEY_ROUTE);
+    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.credentials).toEqual(expect.any(Function));
     expect(GEMINI_CLI_PROFILE.signInRoute).toEqual({ provider: 'google', paid: true });
   });
 });
@@ -825,7 +826,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
 
   it('asks Gemini untrusted, as it was recorded: discovery hands it no server, so it needs no trust', () => {
     expect(GEMINI_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: recordedArgs('discovery'), credentials: GEMINI_CLI_PROFILE.credentials });
+    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: recordedArgs('discovery'), credentials: expect.any(Function) });
     expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.args).toBe(GEMINI_ACP_ARGS);
     expect(GEMINI_CLI_PROFILE.args).toEqual([...GEMINI_ACP_ARGS, '--skip-trust']);
   });

@@ -16,7 +16,7 @@ import { OPENCODE_REPO_CONFIG } from './openCodeRepoConfig';
 import { PI_REPO_CONFIG } from './piRepoConfig';
 import { claudeUsageLimitReset } from './claudeUsageLimit';
 import { codexUsageLimitReset } from './codexUsageLimit';
-import { acpConnector } from './acpProfiles';
+import { acpConnector, type AcpKeyRoute } from './acpProfiles';
 import { COPILOT_CLI_PROFILE } from './copilotProfile';
 import { QWEN_CODE_PROFILE } from './qwenProfile';
 import { CLINE_PROFILE } from './clineProfile';
@@ -37,12 +37,28 @@ import { baseRunnerOf } from '../runnerAccountIds';
 import { workspaceEnvOf } from '../workspaceEnv';
 
 /**
+ * How, if ever, a key saved in Ordewell reaches a runner (ADR-0060, R9).
+ * `never`: the agent signs in on its own, and no saved key is handed to it
+ * (a child inherits none Ordewell set itself either, #511). `route`: only
+ * through its declared route, which reaches a vendor the agent speaks, pins
+ * the endpoint, turns the agent's telemetry off, and stands aside for the
+ * agent's own sign-in. `in-process`: the built-in runner, which is the key's
+ * own runner (ADR-0070).
+ */
+export type KeyGrant =
+  | { kind: 'never'; why: string }
+  | { kind: 'route'; route: AcpKeyRoute }
+  | { kind: 'in-process' };
+
+/**
  * One runner's connector: the adapter that drives it over its programmatic
  * protocol, as a task's runner (ADR-0018, C1) and, where `plans` says so, as a
  * planner (ADR-0009).
  */
 export interface RunnerConnector {
   create(deps: AgentProcessDeps): TaskModeAgentAdapter;
+  /** How, if ever, a key saved in Ordewell reaches the runner. */
+  keyGrant: KeyGrant;
   /**
    * Whether the adapter can also plan. A connector can run tasks before it
    * can plan: the planner's envelope and read-only roles are their own work,
@@ -109,11 +125,27 @@ const IN_PROCESS_TOOLS: OrdewellToolBinding = {
 function providerRunnerConnector(provider: AiProvider): RunnerConnector {
   return {
     create: (deps) => new OrdewellAdapter(provider, deps),
+    keyGrant: { kind: 'in-process' },
     plans: false,
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
   };
 }
+
+/**
+ * The agents that take a provider key only from their own login: each prefers
+ * a key in its environment to the account the user chose for it (Claude Code
+ * `ANTHROPIC_API_KEY` to its subscription, Codex `OPENAI_API_KEY` to its
+ * ChatGPT sign-in, #511), and OpenCode and Pi sign in to each provider through
+ * their own login and config, so a saved key handed to one would bill an
+ * account the user did not choose for it.
+ */
+const NEVER = {
+  claude: { kind: 'never', why: 'Claude Code signs in on its own: a saved key would replace its subscription or the key the user gave it.' },
+  codex: { kind: 'never', why: 'Codex signs in on its own: a saved key would replace its ChatGPT sign-in or the key the user gave it.' },
+  opencode: { kind: 'never', why: 'OpenCode signs in to each provider through its own login and config.' },
+  pi: { kind: 'never', why: 'Pi signs in to each provider through its own login and config.' },
+} as const satisfies Record<string, KeyGrant>;
 
 /**
  * The runners Ordewell drives over their own protocols, by runner id. Being
@@ -122,11 +154,11 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
  * runner plans only when its profile claims the role on evidence (ADR-0060, R3).
  */
 export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
-  'claude-code': { create: (deps) => new ClaudeCodeAdapter(deps), plans: true, ordewellTools: CLAUDE_ORDEWELL, repoConfig: CLAUDE_REPO_CONFIG, usageLimitReset: claudeUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  codex: { create: (deps) => new CodexAdapter(deps), plans: true, ordewellTools: CODEX_ORDEWELL, repoConfig: CODEX_REPO_CONFIG, usageLimitReset: codexUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  opencode: { create: (deps) => new OpenCodeAdapter(deps), plans: true, ordewellTools: OPENCODE_ORDEWELL, repoConfig: OPENCODE_REPO_CONFIG },
+  'claude-code': { create: (deps) => new ClaudeCodeAdapter(deps), keyGrant: NEVER.claude, plans: true, ordewellTools: CLAUDE_ORDEWELL, repoConfig: CLAUDE_REPO_CONFIG, usageLimitReset: claudeUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
+  codex: { create: (deps) => new CodexAdapter(deps), keyGrant: NEVER.codex, plans: true, ordewellTools: CODEX_ORDEWELL, repoConfig: CODEX_REPO_CONFIG, usageLimitReset: codexUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
+  opencode: { create: (deps) => new OpenCodeAdapter(deps), keyGrant: NEVER.opencode, plans: true, ordewellTools: OPENCODE_ORDEWELL, repoConfig: OPENCODE_REPO_CONFIG },
   // Checked against Pi 1.5.2, the version its recordings were made with (#78).
-  pi: { create: (deps) => new PiAdapter(deps), plans: true, ordewellTools: PI_ORDEWELL, repoConfig: PI_REPO_CONFIG, minVersion: '1.5.2' },
+  pi: { create: (deps) => new PiAdapter(deps), keyGrant: NEVER.pi, plans: true, ordewellTools: PI_ORDEWELL, repoConfig: PI_REPO_CONFIG, minVersion: '1.5.2' },
   'copilot-cli': acpConnector(COPILOT_CLI_PROFILE),
   'qwen-code': acpConnector(QWEN_CODE_PROFILE),
   cline: acpConnector(CLINE_PROFILE),

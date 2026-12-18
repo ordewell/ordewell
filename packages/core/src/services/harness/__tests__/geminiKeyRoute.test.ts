@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { geminiCredentials } from '../geminiCredentials';
+import { routeCredentials } from '../acpKeyRoute';
+import { GEMINI_KEY_ROUTE } from '../geminiKeyRoute';
+
+const geminiStart = routeCredentials(GEMINI_KEY_ROUTE);
 import { fakeSecret } from '../../__tests__/fakeSecret';
 
 const KEY = fakeSecret('google');
+/** The key as Gemini's API-key auth reads it, with Gemini's OpenTelemetry export off. */
+const HANDED = { GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false' };
 
 const read = (env: Record<string, string | undefined>, kind: 'planner' | 'task' = 'task') =>
-  geminiCredentials({ env, kind });
+  // Gemini's system settings are no file on this machine's own disk to the test.
+  geminiStart({ env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: '/no-such-gemini-settings.json', ...env }, kind });
 
-describe('geminiCredentials', () => {
+describe('Gemini CLI\'s key route', () => {
   it('hands the Google key Ordewell holds as the variable Gemini CLI signs in from', async () => {
-    expect(await read({ GEMINI_API_KEY: KEY })).toEqual({ GEMINI_API_KEY: KEY });
-    expect(await read({ GEMINI_API_KEY: ` ${KEY} ` })).toEqual({ GEMINI_API_KEY: KEY });
+    expect(await read({ GEMINI_API_KEY: KEY })).toEqual(HANDED);
+    expect(await read({ GEMINI_API_KEY: ` ${KEY} ` })).toEqual(HANDED);
   });
 
   it('adds nothing when Ordewell holds no Google key, whatever other vendors it has', async () => {
@@ -38,12 +44,12 @@ describe('geminiCredentials', () => {
       expect(await read({ GEMINI_API_KEY: KEY, ...env }), JSON.stringify(Object.keys(env))).toBeNull();
     }
     // A Vertex switch alone, without the project and location Gemini needs for it, is no route.
-    expect(await read({ GEMINI_API_KEY: KEY, GOOGLE_GENAI_USE_VERTEXAI: 'false' })).toEqual({ GEMINI_API_KEY: KEY });
-    expect(await read({ GEMINI_API_KEY: KEY, GOOGLE_CLOUD_PROJECT: 'a-project' })).toEqual({ GEMINI_API_KEY: KEY });
+    expect(await read({ GEMINI_API_KEY: KEY, GOOGLE_GENAI_USE_VERTEXAI: 'false' })).toEqual(HANDED);
+    expect(await read({ GEMINI_API_KEY: KEY, GOOGLE_CLOUD_PROJECT: 'a-project' })).toEqual(HANDED);
   });
 
   it('hands the same key to a planner and to a task', async () => {
-    expect(await read({ GEMINI_API_KEY: KEY }, 'planner')).toEqual({ GEMINI_API_KEY: KEY });
-    expect(await read({ GEMINI_API_KEY: KEY }, 'task')).toEqual({ GEMINI_API_KEY: KEY });
+    expect(await read({ GEMINI_API_KEY: KEY }, 'planner')).toEqual(HANDED);
+    expect(await read({ GEMINI_API_KEY: KEY }, 'task')).toEqual(HANDED);
   });
 });
