@@ -46,6 +46,7 @@ import { describePlannerNotReady, TERMINAL_UI_COMMANDS, type PlannerNotReady } f
 import { describeSignIn, RunnerSignedOutError, type RunnerSignIn } from '../signInHint';
 import { workspaceEnvOf } from '../workspaceEnv';
 import { augmentedPath, withPath } from '../../utils/shellPath';
+import { withoutSavedProviderKeys } from './runnerEnv';
 import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
@@ -1086,7 +1087,8 @@ export class CliAgentAiService implements IAiService {
     let env: NodeJS.ProcessEnv;
     try {
       const workspace = await (this.processDeps.workspaceEnv ?? workspaceEnvOf)(this.workspaceRoot());
-      env = withPath(process.env, await augmentedPath(), withAccountEnv(manifest, workspace));
+      // Judged under what the runner was given: never a provider key Ordewell saved (#511).
+      env = withoutSavedProviderKeys(withPath(process.env, await augmentedPath(), withAccountEnv(manifest, workspace)));
     } catch {
       // The runner's config could not be read; its words stand as they are.
       return { failure };

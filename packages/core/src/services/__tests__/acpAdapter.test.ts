@@ -20,7 +20,8 @@ import type { TaskCompleteArgs } from '../mcp';
 import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
-import { fakeConfig, setEnv } from '../../testing';
+import { fakeConfig, homeEnv, setEnv } from '../../testing';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 import { CURSOR_EXTENSION_REQUESTS } from '../harness/cursorRequests';
 import { runnerEnv } from '../harness/runnerEnv';
 import { clineCredentials } from '../harness/clineCredentials';
@@ -1368,6 +1369,33 @@ describe('AcpAdapter provider credential', () => {
         expect(process.env.OPENROUTER_API_KEY || undefined).toBeUndefined();
       } finally {
         setSharedProviderCredentials(undefined);
+      }
+    });
+
+    it('grants Cline\'s planner and task the key Ordewell saved and loaded, which no child inherits under its own name (#511)', async () => {
+      // As the CLI and the daemon hold it: saved in `~/.ordewell/.env` and loaded into their own environment.
+      const restoreHome = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-cline-saved-'))));
+      try {
+        writeEnvFileVars(globalEnvFile(), { OPENROUTER_API_KEY: KEY });
+        vi.stubEnv('OPENROUTER_API_KEY', KEY);
+        const credentials = clineCredentials({ homedir: () => '/no-such-home' });
+        const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, credentials });
+        await planner.adapter.start(plannerStart());
+        await turn(planner.adapter, 'Plan the change');
+        const task = setup(handshake(), withKey(credentials));
+        await task.adapter.start(taskStart());
+        // A profile with no grant of its own starts without the saved key at all.
+        const plain = setup(handshake(), PROFILE);
+        await plain.adapter.start(taskStart());
+
+        for (const started of [planner, task]) {
+          const env = started.spawned.lastEnv();
+          expect(env).toMatchObject({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: KEY });
+          expect(Object.entries(env).filter(([, value]) => value === KEY).map(([name]) => name)).toEqual(['CLINE_API_KEY']);
+        }
+        expect(JSON.stringify(plain.spawned.lastEnv())).not.toContain(KEY);
+      } finally {
+        restoreHome();
       }
     });
 

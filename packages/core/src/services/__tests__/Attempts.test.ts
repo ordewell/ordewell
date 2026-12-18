@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homeEnv, setEnv } from '../../testEnv';
 import { addRunnerAccount } from '../RunnerAccounts';
+import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
 
 const LIMIT = "You've hit your session limit · resets 8:10pm (UTC)";
 const admitted = { current: () => true };
@@ -415,6 +416,29 @@ describe('Attempts: a runner that is not signed in', () => {
     expect(env.ended[0]).toMatchObject({ kind: 'failed', signedOut: CLAUDE });
     expect(env.task().outputSummary?.reviewReason).toMatch(new RegExp(`^${CLAUDE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
     expect(recordedRunnerAuth('claude-code', '/repo')?.state).toBe('signed-out');
+  });
+
+  // The OpenAI key Ordewell saved for its own planner never reaches Codex
+  // (#511), so it does not make Codex's "Not logged in" anyone else's answer.
+  it('names the way to sign in when Codex exits on its login and the only OPENAI_API_KEY is the one Ordewell saved', async () => {
+    resetRunnerAuth();
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-attempt-saved-key-'))));
+    try {
+      writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
+      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-saved-synthetic');
+      const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it', assignedRunner: 'codex' })], runners: ['codex'] });
+      await env.start();
+
+      env.sessions[0].emitOutput('Not logged in\n');
+      env.sessions[0].emitExit(1);
+
+      await vi.waitFor(() => expect(env.ended).toHaveLength(1));
+      expect(env.ended[0]).toMatchObject({ kind: 'failed', signedOut: expect.stringMatching(/^Codex is not signed in\./) });
+      expect(recordedRunnerAuth('codex', '/repo')?.state).toBe('signed-out');
+    } finally {
+      vi.unstubAllEnvs();
+      restore();
+    }
   });
 
   it('reads no login wall into a task that failed for another reason', async () => {

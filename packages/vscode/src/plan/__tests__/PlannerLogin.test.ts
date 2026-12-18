@@ -761,7 +761,7 @@ describe('the recheck after a login, on the real installation', () => {
   function keylessCline(env: Record<string, string>) {
     const registry = new RunnerRegistry();
     const config = { aiProvider: 'cline' as PlannerBackendId, getProviderApiKey: () => '', planningModel: '', orchestratorModel: '', openaiCompatibleBaseUrl: '' };
-    const acpClient = vi.fn(async (_command: string, _args: string[], _opts?: { env?: Record<string, string | undefined> }) => [] as DiscoveredModel[]);
+    const acpClient = vi.fn(async (_command: string, _args: string[], _opts?: { env?: Record<string, string | undefined>; grant?: Readonly<Record<string, string>> }) => [] as DiscoveredModel[]);
     const modelResolver = new ModelResolver(registry, config as never, { env: async () => env, acpClient, workspace: () => '/ws', execImpl: async () => ({ stdout: '' }) });
     const installation = new RunnerInstallation(registry, async () => ({ stdout: '3.0.74' }), Date.now, { launch: { platform: 'linux' }, workspace: () => '/ws' });
     // What discovery records when Cline's hook found no provider key: Cline was never asked.
@@ -806,7 +806,8 @@ describe('the recheck after a login, on the real installation', () => {
     await loginPlanner(h.deps, 'cline');
 
     expect(r.acpClient).toHaveBeenCalled();
-    expect(r.acpClient.mock.calls.at(-1)?.[2]?.env).toMatchObject({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: 'sk-or-placeholder', CLINE_MODEL: 'anthropic/claude-sonnet-4' });
+    // Handed apart from the inherited variables, as a task's start hands it: a grant no saved-key rule takes away (#511).
+    expect(r.acpClient.mock.calls.at(-1)?.[2]?.grant).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: 'sk-or-placeholder', CLINE_MODEL: 'anthropic/claude-sonnet-4' });
     expect(recordedRunnerAuth('cline', '/ws')?.state).toBe('signed-in');
     expect(h.ended()).toEqual({ type: 'plannerLoginEnded', runner: 'cline', ok: true });
   });

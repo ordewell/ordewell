@@ -2,7 +2,8 @@ import type { ChildProcess } from 'child_process';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { killTree, spawnInOwnGroup } from '../../utils/processTree';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
-import { augmentedPath, withPath } from '../../utils/shellPath';
+import { augmentedPath } from '../../utils/shellPath';
+import { probeEnv } from './runnerEnv';
 
 const CODEX_RUNNER = 'codex';
 
@@ -225,8 +226,9 @@ export class CodexSandboxAvailability {
   private async decide(): Promise<CodexSandboxDecision> {
     try {
       // The PATH a runner is started under, so a `codex` a GUI-launched host
-      // cannot see is not mistaken for one with a working sandbox.
-      const env = withPath(this.host.env, await (this.deps.resolvePath ?? augmentedPath)());
+      // cannot see is not mistaken for one with a working sandbox, and no more
+      // of the host than any spawn of the binary gets.
+      const env = probeEnv(await (this.deps.resolvePath ?? augmentedPath)(), this.host.env);
       return await probeCodexSandbox(this.deps, this.host.cwd, env);
     } catch {
       return 'default';

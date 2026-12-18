@@ -60,6 +60,11 @@ export interface AppServerLaunch {
   /** What the server sends that is not an answer: its notifications and its own requests. */
   onMessage?: (message: RpcMessage) => void;
   deps?: Partial<AgentProcessDeps>;
+  /**
+   * What the server is handed on purpose, such as the key a credential hook
+   * read: launch variables, which no rule of `runnerEnv` takes away.
+   */
+  grant?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -103,7 +108,7 @@ export async function openAppServer(command: string, args: string[], launch: App
   const broken = new Promise<void>((resolve) => { inputBroken = resolve; });
 
   try {
-    await runner.start(launch.cwd, () => ({ command, args }), (started) => {
+    await runner.start(launch.cwd, () => ({ command, args, ...(launch.grant ? { env: () => ({ ...launch.grant }) } : {}) }), (started) => {
       child = started;
       started.stdin?.on('error', () => inputBroken());
       runner.readStdout(
