@@ -155,14 +155,18 @@ export default function ModelSelector({
   // A runner change starts the picker over: the list opened on the old runner
   // is dropped, and the assignment it carried is not this runner's selection
   // until the host settles one — a new assignment, or one this runner lists.
-  const [shownRunner, setShownRunner] = useState(runner);
+  // What it carried is the assignment shown before the runner changed: one
+  // that lands with the new runner in the same update is the host's own.
+  const [shown, setShown] = useState({ runner, assignedModel });
   const [carried, setCarried] = useState<TaskModelAssignment | undefined>(undefined);
-  if (runner !== shownRunner) {
-    setShownRunner(runner);
-    setCarried(assignedModel);
-    setOpen(false);
-    setFrozen(null);
-    setSearch('');
+  if (runner !== shown.runner || assignedModel !== shown.assignedModel) {
+    setShown({ runner, assignedModel });
+    if (runner !== shown.runner) {
+      setCarried(shown.assignedModel);
+      setOpen(false);
+      setFrozen(null);
+      setSearch('');
+    }
   }
   const currentModel = assignedModel !== undefined && assignedModel === carried && !models.some((m) => m.modelId === assignedModel.modelId)
     ? undefined

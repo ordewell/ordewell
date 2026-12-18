@@ -272,6 +272,18 @@ describe('resolveAssignment: a model the writer names', () => {
     expect(landed(elsewhere).assignedModel).toEqual({ modelId: 'gpt-5-codex', modelLabel: 'GPT' });
   });
 
+  it('is refused blank from the user\'s edit, and kept trimmed where it is padded', () => {
+    for (const modelId of ['', '   ']) {
+      expect(edit('user', claudeTask(), { assignedModel: { modelId, modelLabel: modelId } })).toEqual({ ok: false, field: 'assignedModel', error: 'A model id cannot be blank' });
+    }
+
+    const padded = edit('user', haikuTask(), { assignedModel: { modelId: ' claude-sonnet-4-5 ', modelLabel: ' claude-sonnet-4-5 ' } });
+    expect(landed(padded).assignedModel).toEqual({ modelId: 'claude-sonnet-4-5', modelLabel: 'claude-sonnet-4-5', availableVariants: ['adaptive', 'low', 'high'] });
+
+    const typed = edit('user', claudeTask(), { assignedModel: { modelId: ' claude-future ', modelLabel: ' claude-future ' } });
+    expect(landed(typed).assignedModel).toEqual({ modelId: 'claude-future', modelLabel: 'claude-future' });
+  });
+
   it('is refilled where only another runner lists it, for a submitted plan, and kept where none does', () => {
     const stray = resolveAssignment({ writer: 'plan', task: claudeTask({ assignedRunner: 'codex' }), catalog: catalog() });
     expect(landed(stray).assignedModel?.modelId).toBe('gpt-5-codex');

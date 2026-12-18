@@ -15,7 +15,7 @@ import { plannedMode, readOnlyMode, readOnlyRunners, taggedReadOnlyMode, unavail
  *   planner answers in the same reply.
  * - `user`: a user's direct edit. A model the user names is kept whatever
  *   the runner lists or the allowlist says, an id typed by hand too: the
- *   runner validates last (ADR-0043).
+ *   runner validates last (ADR-0043). Its id is trimmed; a blank one is refused.
  * - `userAdd`: a task the user adds. The model the user chose is kept even off
  *   the allowlist; only one that provably cannot run here (listed only by
  *   another runner) is replaced, and the user is told what moved.
@@ -255,7 +255,15 @@ type ModelResult = { ok: true; assignment: TaskModelAssignment | undefined } | {
 function modelFor(write: AssignmentWrite, moved: boolean): ModelResult {
   const { writer, before, catalog } = write;
   const prior = before ?? write.from;
-  const written = write.task.assignedModel;
+  // A user's id is taken as typed, not checked against any list, so it is
+  // trimmed here, at the core, whichever surface sent it; a blank one names
+  // no model and is refused.
+  const raw = write.task.assignedModel;
+  // A request body is not held to the type, so neither string is assumed.
+  const written = writer === 'user' && raw
+    ? { ...raw, modelId: String(raw.modelId ?? '').trim(), modelLabel: typeof raw.modelLabel === 'string' ? raw.modelLabel.trim() : raw.modelLabel }
+    : raw;
+  if (written && written !== raw && written.modelId === '') return { ok: false, error: 'A model id cannot be blank' };
   const runner = write.task.assignedRunner;
   const models = catalog.modelsByRunner;
   const own = models[runner] ?? [];

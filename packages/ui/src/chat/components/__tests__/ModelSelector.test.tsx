@@ -521,6 +521,15 @@ describe('ModelSelector after its task\'s runner changes', () => {
     expect(trigger()).toBe('Claude Sonnet');
   });
 
+  it('shows a model the host settled in the same update that moved the runner, listed or not', () => {
+    const { rerender } = render(picker({ runner: 'opencode', models: [DEEPSEEK] }));
+
+    // Another client's update, or the planner's move, lands the runner and its model together.
+    rerender(picker({ runner: 'claude-code', models: [], currentModel: { modelId: 'claude-opus-4-9', modelLabel: 'Claude Opus 4.9' } }));
+
+    expect(trigger()).toBe('Claude Opus 4.9');
+  });
+
   it('drops a list opened on the old runner, so none of its models stays pickable', () => {
     const onChange = vi.fn();
     const shown = (runner: string, models: DiscoveredModel[]) => (
