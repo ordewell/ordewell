@@ -305,3 +305,4 @@ starts.
   file is the same value as none.
 - 2026-12-14 — the daemon loads the rest of `~/.ordewell/.env` after the saved keys and choice, leaving those to their own loaders ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
 - 2026-12-14 — the enabled-runner list is per session too, on this pattern ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md), #463).
+- 2026-12-18 — `ordewell plan` sends the shell's `AI_PROVIDER` as the new session's `inheritedPlanner`, no longer as a settings write with no session: the session plans with it, and the default follows neither it nor a message sent in that session until a pick is made there, so nothing is saved to `~/.ordewell/.env` for it.
