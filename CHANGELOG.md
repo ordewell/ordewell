@@ -8,6 +8,53 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.8] - 2026-12-18
+
+### Changed
+
+- Choosing a planner or runner is now instant: the choice applies right away
+  instead of waiting for a model catalog refresh, and the providers you had
+  stay in the picker while it loads (#509).
+
+### Fixed
+
+- A provider key saved in `~/.ordewell/.env` (from `/key-set` or the settings
+  screen) no longer reaches Claude Code, Codex and other CLI harnesses, so a
+  harness that signs in with its own subscription keeps using that sign-in
+  (#513, fixes #511). A key you exported in your own shell still passes
+  through.
+- After a runner switch, a task's model picker now shows only the new runner's
+  models and reads them quickly. You can type any model id, including one the
+  runner does not list, and your own runner or model choice is accepted
+  (#515).
+
+### Security
+
+Thanks to [@mappygrid](https://github.com/mappygrid) for reporting these four
+issues. They are fixed in this release by the hardening in #514 and #516, and
+the advisories are published with 0.17.8 as the patched version.
+
+- **GHSA-8f54-p4wm-4j5x**: A saved session file supplied inside a repository
+  could make Ordewell's cleanup remove folders outside the workspace. Session
+  files saved on this machine are now sealed, and a file not saved on this
+  machine opens with its approval and planner inputs cleared. Saved sessions
+  and run records are checked against the open workspace before any cleanup
+  (#514, #516).
+- **GHSA-j33r-95qr-3rq4**: A workspace's `.ordewell/env` file could redirect a
+  runner's configuration or home folder to files in the repository, which then
+  ran as your own user configuration. Workspace env files are now trusted only
+  when git shows they are yours, and config, home and shell redirects are
+  refused (#514).
+- **GHSA-6cgq-f44m-5mgm**: A repository's `.vscode/settings.json` could set
+  the worktree setup command and have it run on your machine when you started
+  a task. The VS Code extension now reads the worktree setup command, worktree
+  isolation, provider endpoints and API keys from your user settings only
+  (#514).
+- **GHSA-3gmw-rwp9-rcxh**: A task that could write repository files could make
+  the runner-config check stop early, so a later configuration change skipped
+  its consent prompt. The check now reads the runner config files directly and
+  reports a scan it could not finish as a change (#516).
+
 ## [0.17.7] - 2026-12-18
 
 ### Added

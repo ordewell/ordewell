@@ -5,7 +5,7 @@ import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { getStateDir, ensureDir, writeFileAtomic } from './fsHelpers';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { ownerOfSavedRun, settleFromTaskLogs } from './sessionStore';
-import { distrustPlan, isSealed, sealJson, withoutSeal } from './sessionSeal';
+import { distrustPlan, savedOnThisMachine, sealJson, withoutSeal } from './sessionSeal';
 
 const STATE_FILE = 'state.json';
 
@@ -50,7 +50,7 @@ export function loadState(baseDir?: string, logger: ILogger = defaultLogger): Sa
     delete parsed[SESSION_ID_KEY];
     const plan = parsed as unknown as LegacyPlanState;
     // As a session's own file: one this machine did not write is read for its tasks only.
-    if (!isSealed(raw)) distrustPlan(plan, (what) => logger.warn('stateStore', `restore state in ${statePath} was not saved by Ordewell on this machine; ${what}`));
+    if (!savedOnThisMachine(statePath, raw)) distrustPlan(plan, (what) => logger.warn('stateStore', `restore state in ${statePath} was not saved by Ordewell on this machine; ${what}`));
     const savedBy = typeof sessionId === 'string' && sessionId ? sessionId : undefined;
     // Settled as a load of its session settles it: a snapshot written after a
     // verdict reached the log, but before the task did, must not fail it.

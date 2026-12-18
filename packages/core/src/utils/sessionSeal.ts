@@ -1,4 +1,4 @@
-import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'fs';
+import { closeSync, existsSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'fs';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { basename, join } from 'path';
 import { globalDataDir } from './globalDataDir';
@@ -19,12 +19,18 @@ import type { LegacyPlanState } from '../models/Task';
  */
 
 const KEY_FILE = 'session-seal.key';
+/** When the key was made on a machine that had run Ordewell before: the boundary files saved before sealing lie behind. */
+const SINCE_FILE = 'session-seal.since';
 const SEAL_TAIL = /,"seal":"([0-9a-f]{64})"\}\s*$/;
 
 const keys = new Map<string, Buffer>();
 
 function keyPath(): string {
   return join(globalDataDir(), KEY_FILE);
+}
+
+function sincePath(): string {
+  return join(globalDataDir(), SINCE_FILE);
 }
 
 /**
@@ -42,6 +48,23 @@ function sealKey(): Buffer | null {
   return read;
 }
 
+/**
+ * Makes the user's key now, where startup first makes Ordewell's folder, rather
+ * than on the first session or state read. Until it exists, a file that arrives
+ * in a workspace after the first launch cannot be told from one saved before
+ * the key, so the key's time and the first run's must coincide.
+ */
+export function ensureSealKey(): void {
+  sealKey();
+}
+
+/** The first key's time stays the boundary: a key made again later does not move it. */
+function markSince(): void {
+  try {
+    writeFileSync(sincePath(), String(Date.now()), { flag: 'wx', mode: 0o600 });
+  } catch { /* already marked, or unwritable: then nothing predates the key */ }
+}
+
 function readKey(file: string): Buffer | null {
   try {
     const key = Buffer.from(readFileSync(file, 'utf-8').trim(), 'base64url');
@@ -54,7 +77,10 @@ function readKey(file: string): Buffer | null {
 function makeKey(file: string): Buffer | null {
   const temp = `${file}.${randomBytes(8).toString('hex')}.tmp`;
   try {
+    // A home with no Ordewell in it has no files saved before sealing: on a fresh machine, nothing predates the key.
+    const upgrading = existsSync(globalDataDir());
     ensurePrivateDir(globalDataDir());
+    if (upgrading) markSince();
     const fd = openSync(temp, 'wx', 0o600);
     try {
       writeSync(fd, randomBytes(32).toString('base64url'));
@@ -100,6 +126,55 @@ export function isSealed(text: string): boolean {
   if (!key) return false;
   const body = `${text.slice(0, tail.index)}}`;
   return timingSafeEqual(Buffer.from(mac(key, body), 'hex'), Buffer.from(tail[1], 'hex'));
+}
+
+/**
+ * When Ordewell's folder was born, which is when Ordewell first ran on this
+ * machine: startup makes the folder before the key, so the key's own time says
+ * nothing of it. Zero where the file system keeps no birth time or it cannot
+ * be read, and then nothing is known to lie before the first run: what is
+ * left of the files' own times is rewritten by every settings save, and would
+ * strip sessions of users who did nothing but change a setting.
+ */
+function firstRunMs(): number {
+  try {
+    const born = statSync(globalDataDir()).birthtimeMs;
+    return born > 0 ? born : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Whether a file with no seal was last written after Ordewell first ran on
+ * this machine and before this machine made its key: every file a release
+ * from before sealing saved there. Those are the user's own, and reading them
+ * as foreign would strip the approval, conversation and settings of every
+ * session they had on upgrading. A file that arrives later — cloned, copied,
+ * unpacked — has a change time (which no archive carries over) after the key
+ * was made, and reads as foreign, as does any file saved since but by this
+ * user's key. So does one that arrived before Ordewell's folder was born, where
+ * the file system says when that was: a repository cloned before the first
+ * launch is not the user's record of anything. A file that
+ * carries a seal that does not verify is never one of these.
+ */
+export function predatesSealing(file: string, text: string): boolean {
+  if (SEAL_TAIL.test(text) || !sealKey()) return false;
+  try {
+    const since = Number(readFileSync(sincePath(), 'utf-8'));
+    if (!Number.isFinite(since)) return false;
+    const first = firstRunMs();
+    const { mtimeMs, ctimeMs } = statSync(file);
+    const saved = Math.max(mtimeMs, ctimeMs);
+    return saved >= first && saved < since;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `text`, read from `file`, is the user's own record: sealed by this user's key, or saved before there was one. */
+export function savedOnThisMachine(file: string, text: string): boolean {
+  return isSealed(text) || predatesSealing(file, text);
 }
 
 /** The seal is the file's, not the plan's: a reader that writes the object back drops it, and the write seals anew. */

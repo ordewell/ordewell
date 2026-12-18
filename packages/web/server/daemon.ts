@@ -5,7 +5,7 @@ import { exitWhenIdle } from './idleExit';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
-import { clearDaemonToken, daemonClaimedBy, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
+import { clearDaemonToken, daemonClaimedBy, ensureSealKey, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
 import { loadSavedCredentials, loadSavedPlannerChoice, loadSavedSettings } from './utils/savedCredentials';
 
 /**
@@ -54,6 +54,8 @@ export function loadDaemonEnv(): void {
  * spawn (ADR-0065). It owns the process from here on: its signal handlers end it.
  */
 export function runDaemon(args: string[]): void {
+  // Before anything makes Ordewell's folder (the pool's machine id does): the seal key's time is then the first run's.
+  ensureSealKey();
   let port = 3742;
 
   const portIdx = args.indexOf('--port');

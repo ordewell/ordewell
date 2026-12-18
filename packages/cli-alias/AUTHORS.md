@@ -74,6 +74,10 @@ record of who built what, rather than `git log`.
   worktree on Windows could follow a junction into the user's own folders and
   empty their `node_modules` (discussion #115).
 
+- [@mappygrid](https://github.com/mappygrid) — reported four security issues
+  fixed in 0.17.8: GHSA-8f54-p4wm-4j5x, GHSA-j33r-95qr-3rq4,
+  GHSA-6cgq-f44m-5mgm and GHSA-3gmw-rwp9-rcxh.
+
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Acknowledgements

@@ -8,6 +8,7 @@ import {
   DAEMON_CONTRACT,
   daemonLogPath,
   daemonPidFilePath,
+  ensureSealKey,
   probeDaemon,
   readDaemonToken,
   listRemoteFolder,
@@ -77,6 +78,8 @@ if (!app.requestSingleInstanceLock(thisLaunch)) {
 }
 
 async function main(): Promise<void> {
+  // The first launch makes Ordewell's folder, and the seal key with it, before anything else here touches it.
+  ensureSealKey();
   const startupLog = new StartupLog(join(app.getPath('userData'), 'startup.log'));
   startupLog.record('launch', { version: app.getVersion(), arch: process.arch, packaged: app.isPackaged });
   app.on('browser-window-created', (_event, win) => {

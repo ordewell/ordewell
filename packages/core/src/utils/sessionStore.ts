@@ -12,7 +12,7 @@ import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
 import { sessionTrimmedAt } from './sessionTrim';
-import { distrustPlan, holdsConversation, isSealed, keepUnsealedCopy, sealJson, withoutSeal } from './sessionSeal';
+import { distrustPlan, holdsConversation, keepUnsealedCopy, savedOnThisMachine, sealJson, withoutSeal } from './sessionSeal';
 
 export { idSegment };
 
@@ -351,7 +351,7 @@ function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): 
     try {
       const text = fs.readFileSync(path.join(sessionsDir, file), 'utf-8');
       const session = withoutSeal(JSON.parse(text) as SessionData);
-      return session.meta.id === sessionId ? [{ file, session, sealed: isSealed(text) }] : [];
+      return session.meta.id === sessionId ? [{ file, session, sealed: savedOnThisMachine(path.join(sessionsDir, file), text) }] : [];
     } catch (err: unknown) {
       logger.warn('sessionStore', `failed to read session file ${file}; skipping`, err);
       return [];
@@ -522,7 +522,7 @@ export function loadChildSession(place: ChildSessionPlace, logger: ILogger = def
   try {
     const text = fs.readFileSync(childSessionPath(place), 'utf-8');
     parsed = withoutSeal(JSON.parse(text) as object);
-    sealed = isSealed(text);
+    sealed = savedOnThisMachine(childSessionPath(place), text);
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logger.warn('sessionStore', `failed to read child session ${place.sessionId}`, err);
     return null;
