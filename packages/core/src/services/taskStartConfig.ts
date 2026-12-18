@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import type { IsolationRunController } from './IsolationRunController';
 import { asPlumbing, defaultExecFile, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
 import { readOnlyGitArgs } from './taskDiffRead';
-import { repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
+import { belowPrefix, foldsCase, repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
 import { augmentedPath } from '../utils/shellPath';
 import { realPathOf } from '../utils/realPath';
 import { throughLinks } from './callWrites';
@@ -755,12 +755,14 @@ export class TaskStartConfig {
       // without evidence of a difference there is no reason to hold the start.
       if (common === null) continue;
       const diff = await tryGit(invoker, cwd, [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '--diff-filter=ACMRTU', '-z', repo.baseRef, '--']);
-      const untracked = await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...roots]);
+      // Git's pathspec matches case, which a file system that ignores it does
+      // not: there `.Claude/` and `.MCP.json` are what the runner opens.
+      const untracked = await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...(foldsCase() ? roots.map((root) => `:(icase)${root}`) : roots)]);
       if (!diff.ok || !untracked.ok) continue;
       const accepted = this.acceptedIn(epoch, repo.root);
       for (const name of [...diff.stdout.split('\0'), ...untracked.stdout.split('\0')]) {
         if (linked.some((root) => name.startsWith(root))) continue;
-        const here = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : undefined;
+        const here = prefix ? belowPrefix(name, prefix) : undefined;
         if (repositoryRunnerConfigPaths([name]).length || (here !== undefined && repositoryRunnerConfigPaths([here]).length)) {
           // What a brief named is the run's now, as long as it stays as it was taken.
           if (accepted.has(name) && accepted.get(name) === hashAt(path.join(cwd, name))) continue;
