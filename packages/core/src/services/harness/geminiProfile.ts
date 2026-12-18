@@ -138,8 +138,10 @@ export const GEMINI_CLI_PROFILE: AcpProfile = {
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `--model` takes the id as `session/new` lists it; with it on the command
-  // line the adapter does not set the model again in the session.
-  modelArgs: (model) => ['--model', model],
+  // line the adapter does not set the model again in the session. One token,
+  // `--model=<id>`: yargs reads a dash-leading token after `--model` as an
+  // option of its own, past the restricted start's.
+  modelArgs: (model) => [`--model=${model}`],
   // A Google key saved in Ordewell signs Gemini in through the API-key auth
   // it already reads from its environment, so it needs no sign-in of its own
   // (ADR-0060, R9).

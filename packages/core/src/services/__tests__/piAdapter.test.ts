@@ -209,6 +209,20 @@ describe('Pi\'s command line', () => {
     if (links) expect(files['instructions.md']).not.toContain('OUTSIDE');
   });
 
+  it('refuses a model or thinking effort Pi would read as an option of its own, and starts no process', async () => {
+    for (const start of [
+      taskStart('plan', { model: '--no-approve', mcp: mcp({ readOnly: true }) }),
+      taskStart('agent', { model: 'anthropic/claude-sonnet-5.5', flags: { ...resolveTaskRunnerFlags(PI_MANIFEST, { mode: 'agent' }), effort: '--tools=bash' } }),
+      plannerStart({ model: 'ollama/qwen3:8b', effort: '-e' } as Partial<AgentStartOptions>),
+      taskStart('agent', { model: 'ollama/qwen3 -e x' }),
+      plannerStart({ model: 'ollama/qwen3:8b', effort: 'high"' } as Partial<AgentStartOptions>),
+    ]) {
+      const kit = silentSpawn(() => {});
+      await expect(started(kit, start)).rejects.toThrow('cannot be passed to a runner');
+      expect(kit.launches()).toEqual([]);
+    }
+  });
+
   it('starts a planner restricted the same way, its prompt appended to Pi\'s own with its tools named (ADR-0009, T5)', async () => {
     const kit = silentSpawn(() => {});
     await started(kit, plannerStart({ model: 'ollama/qwen3:8b', effort: 'low', mcp: mcp({ hidden: ['web_search'] }) } as Partial<AgentStartOptions>));

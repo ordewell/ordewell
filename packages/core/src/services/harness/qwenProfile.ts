@@ -45,8 +45,8 @@ export const QWEN_CODE_PROFILE: AcpProfile = {
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `--model` takes the id as `session/new` lists it, provider suffix or not,
   // except the runtime form, which Qwen would wrap again: that takes the
-  // vendor's own id inside it.
-  modelArgs: (model) => ['--model', qwenVendorModel(model) ?? model],
+  // vendor's own id inside it. One token, as for Gemini, whose parser Qwen's is.
+  modelArgs: (model) => [`--model=${qwenVendorModel(model) ?? model}`],
   // A provider key configured in Ordewell signs Qwen in through its `openai`
   // auth, so it needs no sign-in of its own (ADR-0060, R9).
   credentials: qwenCredentials,

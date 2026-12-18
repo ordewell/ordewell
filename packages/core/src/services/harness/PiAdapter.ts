@@ -17,6 +17,7 @@ import { UsageRecordBuilder } from './usageBuilder';
 import { settleWithin } from './settleWithin';
 import { TurnOutcome } from './turnOutcome';
 import { taskCompactAtOf } from '../taskCompactWindow';
+import { commandLineValue } from '../runnerArgValue';
 import { escapeRegex } from '../symbolPatterns';
 import { privateTempDir } from '../../utils/privateTempDir';
 import { stripAnsi } from '../../utils/shell';
@@ -205,8 +206,8 @@ export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter
       // past the read gate. Ordewell's reader hands it the repository's as text instead (ADR-0028).
       ...(this.restricted ? ['--no-approve', '--no-extensions', '--tools', [...READ_TOOLS, ...PI_ORDEWELL.toolNames(this.toolRole, started.mcp.hidden, started.mcp.extraTools)].join(','), '--no-context-files'] : []),
       ...(started.runnerConfig === 'minimal' ? ['--no-skills', '--no-prompt-templates'] : []),
-      ...(started.model ? ['--model', started.model] : []),
-      ...(effort ? ['--thinking', effort] : []),
+      ...(started.model ? ['--model', commandLineValue('model', started.model)] : []),
+      ...(effort ? ['--thinking', commandLineValue('thinking effort', effort)] : []),
     ];
     // Pi loads the extension through jiti, whose file cache would keep it, token and all, in the temp dir after Pi exits.
     const env: Record<string, string> = { JITI_FS_CACHE: 'false' };

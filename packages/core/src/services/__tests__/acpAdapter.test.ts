@@ -410,6 +410,36 @@ describe('AcpAdapter turn', () => {
     expect(unchosen.spawned.lastArgs()).toEqual(['--acp']);
   });
 
+  it('refuses to start on a model or effort its command line would read as an option of its own, and spawns nothing', async () => {
+    const profile: AcpProfile = { ...ROLES_PROFILE, modelArgs: (model) => ['--model', model] };
+    const starts = [
+      taskStart('ask', { model: '--approval-mode=yolo' }),
+      taskStart('ask', { model: 'fast-1', flags: { ...resolveTaskRunnerFlags(ROLES_MANIFEST, { mode: 'ask' }), effort: '--yolo' } }),
+      readOnlyStart({ model: '--approval-mode=yolo' }),
+      plannerStart({ model: '-y' }),
+      plannerStart({ model: 'fast-1', effort: '--thinking=off' }),
+    ];
+    for (const start of starts) {
+      const { adapter, spawned } = setup(handshake(), profile);
+      await expect(adapter.start(start)).rejects.toThrow('cannot be passed to a runner');
+      expect(spawned.launches()).toEqual([]);
+    }
+  });
+
+  it('refuses to put a model id with a space, a quote or a % on the command line, and spawns nothing', async () => {
+    for (const model of ['fast 1 --yolo', 'fast"1', 'fast%PATH%', 'x'.repeat(257)]) {
+      const { adapter, spawned } = setup(handshake(), { ...PROFILE, modelArgs: (id) => ['--model', id] });
+      await expect(adapter.start(taskStart('ask', { model }))).rejects.toThrow('cannot be passed to a runner on its command line');
+      expect(spawned.launches()).toEqual([]);
+    }
+  });
+
+  it('starts on a provider\'s model id with a colon, a slash, a dot or an at sign', async () => {
+    const { adapter, spawned } = setup(handshake(), { ...PROFILE, modelArgs: (model) => ['--model', model] });
+    await adapter.start(taskStart('ask', { model: 'openrouter/qwen/qwen3-coder:free@2025.1' }));
+    expect(spawned.lastArgs()).toEqual(['--acp', '--model', 'openrouter/qwen/qwen3-coder:free@2025.1']);
+  });
+
   it('turns the agent\'s refusal of a prompt into an error, and a signed-out refusal into the login words', async () => {
     const { adapter } = setup([
       ...handshake(),
