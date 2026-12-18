@@ -415,3 +415,11 @@ Later steps, each to get its own GitHub issue:
 - 2026-12-14 — the planner choice a settings write changes is the default a new
   session starts from, or the session's own when the write names a session the
   daemon holds (ADR-0085).
+- 2026-12-18 — groundwork for the relay and the iOS app: every row of
+  `DAEMON_ROUTES` marks whether a phone may call it (`phone`), and the daemon
+  refuses a phone-origin request to a computer-only or unmarked route with a
+  403. Computer-only: runner accounts (add, rename, remove, login), container
+  settings, stopping the daemon, and later pairing and updates; the settings
+  update is judged by its keys, a credential key refusing it whole. The phone
+  flag is set in process by the relay link alone (`markPhoneOrigin`), never by a
+  header, query or body.
