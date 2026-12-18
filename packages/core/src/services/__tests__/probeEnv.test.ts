@@ -81,6 +81,11 @@ describe.skipIf(process.platform === 'win32')('a provider key Ordewell saved, in
     expect((await discoveryExec(keys, { timeout: 5000, env: { ...process.env } })).stdout.trim()).toBe(`a= o=${EXPORTED}`);
   });
 
+  it('is there for its model list where the workspace sets it, as a task runner has it (ADR-0016)', async () => {
+    const workspace = { ANTHROPIC_API_KEY: SAVED };
+    expect((await discoveryExec(keys, { timeout: 5000, env: { ...process.env, ...workspace }, workspace })).stdout.trim()).toBe(`a=${SAVED} o=${EXPORTED}`);
+  });
+
   it('is not there for its sign-in status, so Claude Code answers for its own login', async () => {
     let seen: NodeJS.ProcessEnv | undefined;
     await readRunnerAuth(CLAUDE_CODE_MANIFEST, {

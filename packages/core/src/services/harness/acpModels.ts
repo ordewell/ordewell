@@ -77,6 +77,8 @@ export interface AcpModelsOptions {
   signal?: AbortSignal;
   /** The environment the agent is launched with, which can name its account and home. */
   env?: RunnerEnv;
+  /** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
+  workspace?: Readonly<Record<string, string>>;
   /** What the agent is handed on purpose over `env` (its credential hook's key), never taken away as an inherited saved key is. */
   grant?: Readonly<Record<string, string>>;
   /**
@@ -120,6 +122,7 @@ export async function discoverAcpModels(command: string, args: string[], options
       if (message.method && message.id !== undefined) agent?.rpc.respondError(message.id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
     },
     ...(env ? { host: env } : {}),
+    ...(options.workspace ? { workspace: options.workspace } : {}),
     ...(options.grant ? { grant: options.grant } : {}),
   });
   const cancel = () => agent?.dispose();

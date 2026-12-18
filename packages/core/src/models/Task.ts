@@ -196,7 +196,7 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     // Read as anything but a literal true on a script, the mark would let a task run beside a merge (ADR-0020).
     if (task.outsideCheckout !== true || task.type !== 'script') delete task.outsideCheckout;
     const legacy = task as Task & { transport?: { kind?: unknown; nativeSessionId?: unknown } };
-    if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && typeof legacy.transport.nativeSessionId === 'string') {
+    if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && isRunnerSessionId(legacy.transport.nativeSessionId)) {
       task.runnerSessionId = legacy.transport.nativeSessionId;
     }
     delete legacy.transport;
@@ -292,6 +292,15 @@ export function dropRetiredPlanFields(plan: LegacyPlanState): void {
   }
   for (const turn of plan.pendingTurns ?? []) delete (turn as unknown as Record<string, unknown>).budgetStarted;
   for (const task of flattenTasks(plan.tasks)) delete (task as unknown as Record<string, unknown>).researchWait;
+}
+
+/**
+ * A subplanner's saved session as a load keeps it: one whose id is no
+ * runner's goes, since a Continue puts it on the command line and the plan may
+ * have come with the repository. The next turn replays instead (ADR-0055 D17).
+ */
+export function dropInvalidPlannerSession(plan: LegacyPlanState): void {
+  if (plan.plannerSession && !isRunnerSessionId(plan.plannerSession.sessionId)) delete plan.plannerSession;
 }
 
 /**

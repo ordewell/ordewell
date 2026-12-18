@@ -67,3 +67,16 @@ describe('a child session under its root (ADR-0055 D11)', () => {
     expect(loadChildSession(place)?.meta.id).toBe(place.sessionId);
   });
 });
+
+describe('a child session\'s planner session at load', () => {
+  // Its id goes on the subplanner's command line when a Continue takes it up.
+  it('drops one whose id is no runner\'s, and keeps a runner\'s own', () => {
+    const baseDir = workspace();
+    const place = { baseDir, rootSessionId: 'session-root', sessionId: 'session-child' };
+    const withSession = (sessionId: string) => ({ ...plan(), plannerSession: { runner: 'claude', sessionId, cwd: baseDir, heard: 1 } }) as LegacyPlanState;
+    saveChildSession(withSession('--dangerously-skip-permissions'), 'a goal', place);
+    expect(loadChildSession(place)?.plan).not.toHaveProperty('plannerSession');
+    saveChildSession(withSession('sess-1'), 'a goal', place);
+    expect(loadChildSession(place)?.plan.plannerSession?.sessionId).toBe('sess-1');
+  });
+});

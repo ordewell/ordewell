@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { dropRetiredPlanFields, failInterruptedTasks, LegacyPlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
+import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, LegacyPlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { getStateDir, ensureDir, writeFileAtomic } from './fsHelpers';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
@@ -62,6 +62,7 @@ export function loadState(baseDir?: string, logger: ILogger = defaultLogger): Sa
     settleOwedRepairs(plan);
     releaseMadeManual(plan.tasks);
     migrateLoadedTasks(plan.tasks);
+    dropInvalidPlannerSession(plan);
     dropRetiredPlanFields(plan);
     return savedBy ? { plan, sessionId: savedBy } : { plan };
   } catch (err: unknown) {

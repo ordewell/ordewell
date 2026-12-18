@@ -28,8 +28,11 @@ export type { AppServerModel } from './harness/appServerModels';
  */
 export type ExecImpl = (
   command: string,
-  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal }
+  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; signal?: AbortSignal }
 ) => Promise<{ stdout: string }>;
+
+/** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
+export type WorkspaceLayer = Readonly<Record<string, string>>;
 
 // Discovery must find `claude`/`opencode` wherever the user installed them,
 // even when the host process (GUI-launched VS Code, service-launched web
@@ -43,7 +46,7 @@ export const defaultExec: ExecImpl = async (command, options) => {
   // (~0.5MB with three providers today);
   // node's default 1MB maxBuffer would kill the child mid-stream and silently
   // degrade discovery to the variant-less plain parser.
-  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: childEnv('discovery probe', { host: options?.env ?? process.env, path: PATH }) });
+  const { stdout } = await discoveryExec(command, { timeout: options?.timeout, maxBuffer: 32 * 1024 * 1024, signal: options?.signal, env: childEnv('discovery probe', { host: options?.env ?? process.env, workspace: options?.workspace, path: PATH }) });
   return { stdout: String(stdout) };
 };
 
@@ -57,12 +60,12 @@ export const defaultExec: ExecImpl = async (command, options) => {
 export type AppServerClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; signal?: AbortSignal }
+  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; signal?: AbortSignal }
 ) => Promise<AppServerModel[] | null>;
 
 /** Exported for its test: the real client is the one place that spawns an app-server. */
 export const defaultAppServerClient: AppServerClientImpl = (command, args, options) =>
-  discoverAppServerModels(command, args, { timeout: options?.timeout, env: options?.env, signal: options?.signal });
+  discoverAppServerModels(command, args, { timeout: options?.timeout, env: options?.env, signal: options?.signal, ...(options?.workspace ? { workspace: options.workspace } : {}) });
 
 /**
  * Injectable ACP client: start the agent, open a session and return what it
@@ -74,12 +77,13 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
+  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
 ) => Promise<AcpModelsAnswer>;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
   discoverAcpModels(command, args, {
     timeout: options?.timeout, env: options?.env, signal: options?.signal,
+    ...(options?.workspace ? { workspace: options.workspace } : {}),
     ...(options?.grant ? { grant: options.grant } : {}),
     ...(options?.signedOut ? { signedOut: options.signedOut } : {}),
     ...(options?.signInCheck ? { signInCheck: options.signInCheck } : {}),
@@ -138,6 +142,15 @@ async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: Ru
 }
 
 const grantOf = (started: { grant?: Readonly<Record<string, string>> }) => (started.grant ? { grant: started.grant } : {});
+
+/**
+ * The workspace's variables as a probe's own layer, those still what `env`
+ * holds: what a profile or a key route sets over one stays theirs.
+ */
+function layer(workspaceVars: WorkspaceLayer, env: RunnerEnv): { workspace?: WorkspaceLayer } {
+  const kept = Object.fromEntries(Object.entries(workspaceVars).filter(([name, value]) => env[name] === value));
+  return Object.keys(kept).length > 0 ? { workspace: kept } : {};
+}
 
 /** The words the agent refuses a session with while signed out, where its manifest names its own (goose with no provider). */
 function signedOutWords(manifest: RunnerManifest): { signedOut?: RegExp } {
@@ -416,7 +429,7 @@ function wasKilled(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { killed?: unknown }).killed === true;
 }
 
-async function discoverFromCommand(manifest: RunnerManifest, execImpl: ExecImpl, env: RunnerEnv, signal: AbortSignal): Promise<{ models: DiscoveredModel[]; fromFallback: boolean; degraded: boolean }> {
+async function discoverFromCommand(manifest: RunnerManifest, execImpl: ExecImpl, env: RunnerEnv, workspaceVars: WorkspaceLayer, signal: AbortSignal): Promise<{ models: DiscoveredModel[]; fromFallback: boolean; degraded: boolean }> {
   const discovery = manifest.modelDiscovery;
   const commands: DiscoveryCommand[] = discovery.discoveryCommands ?? [
     { command: discovery.command!, args: discovery.args || [], parser: discovery.parser },
@@ -435,7 +448,7 @@ async function discoverFromCommand(manifest: RunnerManifest, execImpl: ExecImpl,
       try {
         // Generous timeout: a cold runner CLI may spawn its server, install
         // extensions, and fetch its catalog on first invocation after boot.
-        const { stdout } = await execImpl(`${cmd.command} ${cmd.args.join(' ')}`, { timeout: 45000, env, signal });
+        const { stdout } = await execImpl(`${cmd.command} ${cmd.args.join(' ')}`, { timeout: 45000, env, ...layer(workspaceVars, env), signal });
         const models = parseModelOutput(stdout, cmd.parser, manifest);
         if (models.length > 0) return { models: applyVariants(mergeCanonicalAliases(models, manifest), manifest), timedOut, degraded };
         if (index > 0) degraded = true;
@@ -565,6 +578,7 @@ export class ModelDiscovery {
   private readFileImpl: (path: string) => string | null;
   private now: () => number;
   private env: () => Promise<RunnerEnv>;
+  private workspaceEnv: () => Promise<WorkspaceLayer>;
   private workspace: () => string | undefined;
 
   constructor(
@@ -578,8 +592,11 @@ export class ModelDiscovery {
     acpClient: AcpClientImpl = defaultAcpClient,
     /** The workspace whose account `env` is, under which an ACP answer is recorded as the sign-in verdict (ADR-0052). */
     workspace: () => string | undefined = () => undefined,
+    /** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
+    workspaceEnv: () => Promise<WorkspaceLayer> = async () => ({}),
   ) {
     this.workspace = workspace;
+    this.workspaceEnv = workspaceEnv;
     this.registry = registry;
     this.execImpl = execImpl;
     this.fetchImpl = fetchImpl;
@@ -603,11 +620,11 @@ export class ModelDiscovery {
    * null when both fail so `discover()` falls through to the remaining
    * methods.
    */
-  private async discoverFromAppServer(manifest: RunnerManifest, env: RunnerEnv): Promise<DiscoveredModel[] | null> {
+  private async discoverFromAppServer(manifest: RunnerManifest, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<DiscoveredModel[] | null> {
     const config = manifest.modelDiscovery.appServer;
     if (!config) return null;
 
-    const raw = await this.appServerClient(config.command, config.args, { env, signal: this.abort.signal });
+    const raw = await this.appServerClient(config.command, config.args, { env, ...layer(workspaceVars, env), signal: this.abort.signal });
     if (raw) {
       const models = parseAppServerModels(raw);
       if (models.length > 0) return models;
@@ -673,8 +690,11 @@ export class ModelDiscovery {
     // Every runner is asked under the environment it is launched with: its
     // account, its home and its own files can all move with it.
     // An account's runner is asked under its account's folder (ADR-0082).
-    const env = withAccountEnv(manifest, await this.env().catch(() => process.env));
-    const found = await this.discoverFromSources(manifest, env);
+    // The workspace's own variables, and the account's, are also handed apart: a probe judges them as a task's start does.
+    const workspaceVars = withAccountEnv(manifest, await this.workspaceEnv().catch(() => ({})));
+    const launched = await this.env().catch(() => process.env);
+    const env = Object.keys(workspaceVars).length > 0 ? { ...launched, ...workspaceVars } : launched;
+    const found = await this.discoverFromSources(manifest, env, workspaceVars);
     const models = this.withSettingsModels(found.models, manifest, env);
     this.recordSignIn(manifest, found.acp, workspace, asOf);
     // Asked before a refresh: what the runner says now is the next lookup's to learn.
@@ -715,7 +735,7 @@ export class ModelDiscovery {
     else recordRunnerAuth(manifest.name, signedOutAuth(runnerSignIn(manifest)), workspace, options);
   }
 
-  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted; unkeyed?: string }> {
+  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted; unkeyed?: string }> {
     let cacheable = true;
     let acp: AcpOutcome | undefined;
     const discovery = manifest.modelDiscovery;
@@ -736,7 +756,7 @@ export class ModelDiscovery {
     // 0. App-server JSON-RPC discovery (Codex). Live catalog first, the
     //    runner's own cache file second; falls through on total failure.
     if (discovery.appServer) {
-      const appServerModels = await this.discoverFromAppServer(manifest, env);
+      const appServerModels = await this.discoverFromAppServer(manifest, env, workspaceVars);
       if (appServerModels && appServerModels.length > 0) return { models: appServerModels, cacheable: true };
       // Both live and cache-file sources failed — whatever the remaining
       // methods produce is a degraded fallback; don't cache it, so a
@@ -747,12 +767,12 @@ export class ModelDiscovery {
     if (this.abort.signal.aborted) return { models: [], cacheable: false };
     // 0b. ACP discovery: the agent's own session options. A signed-out or
     //     silent agent offers nothing; the remaining methods answer instead.
-    if (discovery.method === 'acp' && discovery.acp?.keyRoute) return this.discoverAcpRoutes(manifest, discovery.acp, env);
+    if (discovery.method === 'acp' && discovery.acp?.keyRoute) return this.discoverAcpRoutes(manifest, discovery.acp, env, workspaceVars);
     if (discovery.method === 'acp' && discovery.acp) {
       const start = discovery.acp.modelStart;
-      const started = start && discovery.acp.fallbackNeedsSession ? await this.discoverByModelStarts(manifest, discovery.acp, start, env) : undefined;
+      const started = start && discovery.acp.fallbackNeedsSession ? await this.discoverByModelStarts(manifest, discovery.acp, start, env, workspaceVars) : undefined;
       if (started) return started;
-      const own = await this.askOwnRoute(manifest, discovery.acp, env);
+      const own = await this.askOwnRoute(manifest, discovery.acp, env, workspaceVars);
       if (Array.isArray(own.answer) && own.answer.length > 0) return { models: mergeCanonicalAliases(own.answer, manifest), cacheable: true, acp: own.outcome };
       // No answer (signed out, timeout, failed start) is transient and must
       // not be cached behind a working fallback; an agent that answered with
@@ -778,7 +798,7 @@ export class ModelDiscovery {
     if (this.abort.signal.aborted) return { models: [], cacheable: false };
     // 2. Command-based discovery (CLI subcommand or --help parsing).
     if ((discovery.method === 'command' || discovery.method === 'acp') && (discovery.command || discovery.discoveryCommands?.length)) {
-      const result = await discoverFromCommand(manifest, this.execImpl, env, this.abort.signal);
+      const result = await discoverFromCommand(manifest, this.execImpl, env, workspaceVars, this.abort.signal);
       // A fallback-only or degraded result means the CLI (or its richer
       // catalog command) wasn't reachable — don't cache it, so a transient
       // failure (PATH, network, cold start) heals on the next lookup instead
@@ -793,11 +813,11 @@ export class ModelDiscovery {
    * profile's, and what its credential hook hands, less the option values
    * that only stand in for a model its variables named.
    */
-  private async askOwnRoute(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ answer: AcpModelsAnswer; outcome: AcpOutcome }> {
+  private async askOwnRoute(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ answer: AcpModelsAnswer; outcome: AcpOutcome }> {
     const started = await acpStartEnv(acp, env);
     const command = runnerCommand(manifest);
     const check = acp.signInCheck ? { signInCheck: acp.signInCheck } : {};
-    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
     const placeholders = acp.placeholders ?? [];
     const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
     const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
@@ -816,12 +836,12 @@ export class ModelDiscovery {
    * home for nothing (#13 F1, F2). Undefined where those methods list none,
    * so the handshake asks as for any agent.
    */
-  private async discoverByModelStarts(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome } | undefined> {
-    const listed = await discoverFromCommand(manifest, this.execImpl, env, this.abort.signal);
+  private async discoverByModelStarts(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome } | undefined> {
+    const listed = await discoverFromCommand(manifest, this.execImpl, env, workspaceVars, this.abort.signal);
     const aliases = new Set((manifest.modelDiscovery.canonicalAliases ?? []).map((alias) => alias.modelId));
     const ids = listed.models.map((model) => model.modelId).filter((id) => !aliases.has(id));
     if (ids.length === 0) return undefined;
-    const opened = await this.startsAnyModel(manifest, acp, start, env, ids);
+    const opened = await this.startsAnyModel(manifest, acp, start, env, workspaceVars, ids);
     if (opened === 'none') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
     if (opened === 'unknown') return { models: [], cacheable: false, acp: { kind: 'no-answer' } };
     const placeholders = acp.placeholders ?? [];
@@ -838,7 +858,7 @@ export class ModelDiscovery {
    * opened than it takes to know; a refused start leaves none. `none` only where every start was
    * refused, in the agent's own words for a model or as signed out.
    */
-  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
+  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
     if (!command || !('env' in started)) return 'unknown';
@@ -850,7 +870,7 @@ export class ModelDiscovery {
       const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
       at += batch.length;
       const answers = await Promise.all(batch.map((id) =>
-        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...grantOf(started), signal: this.abort.signal, signedOut })));
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
       const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
       if (opened) return opened;
       if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
@@ -865,12 +885,14 @@ export class ModelDiscovery {
    * failed takes nothing from the other's list, and the whole is cached only
    * where neither failed, so the failed one is asked again.
    */
-  private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome; planner?: PlannerUnlisted }> {
+  private async discoverAcpRoutes(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome; planner?: PlannerUnlisted }> {
     const command = runnerCommand(manifest);
-    const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> =>
-      (command ? this.acpClient(command, [...acp.args, ...args], { env: { ...env, ...acp.env, ...extra }, signal: this.abort.signal, ...signedOutWords(manifest) }) : null);
+    const ask = async (args: readonly string[], extra: Readonly<Record<string, string>>): Promise<AcpModelsAnswer> => {
+      const asked = { ...env, ...acp.env, ...extra };
+      return command ? this.acpClient(command, [...acp.args, ...args], { env: asked, ...layer(workspaceVars, asked), signal: this.abort.signal, ...signedOutWords(manifest) }) : null;
+    };
     const [own, key] = await Promise.all([
-      acp.ownRoute === false ? null : this.askOwnRoute(manifest, acp, env),
+      acp.ownRoute === false ? null : this.askOwnRoute(manifest, acp, env, workspaceVars),
       acp.keyRoute!({ env, ...(this.fetchImpl ? { fetch: this.fetchImpl } : {}), ask }).then(
         (answer) => ({ answer }),
         (err: unknown) => ({ refused: err instanceof RunnerCredentialRefusal ? err.message : null }),

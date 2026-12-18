@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createTask, createEmptyPlan, migratePlanState, taskOrderLabel, flattenTasksWithParents, keepExecutionState, isAwaitingReason, migrateLoadedTasks, wakeUpReply, isWrapUpWakeUp } from '../Task';
+import { createTask, createEmptyPlan, migratePlanState, taskOrderLabel, flattenTasksWithParents, keepExecutionState, isAwaitingReason, migrateLoadedTasks, dropInvalidPlannerSession, wakeUpReply, isWrapUpWakeUp } from '../Task';
 import { serializeTask, serializeTaskStatus, surfaceTask } from '../../services/SessionMessage';
 import type { LegacyPlanState, Task, PlanState, Message, TaskSnapshot, ConversationMessage } from '../Task';
 
@@ -641,5 +641,37 @@ describe('migrateLoadedTasks: the runner session a task resumes', () => {
     const tasks = [{ ...createTask({ id: 't', order: 1 }), runnerSessionId }];
     migrateLoadedTasks(tasks);
     expect(tasks[0].runnerSessionId).toBe(runnerSessionId);
+  });
+});
+
+describe('migrateLoadedTasks: a legacy transport session id', () => {
+  // An older save kept the id as `transport.nativeSessionId`; it is checked as a `runnerSessionId` is.
+  it.each(['--dangerously-skip-permissions', 'sess;touch x'])('drops one that is no plain id: %j', (nativeSessionId) => {
+    const tasks = [{ ...createTask({ id: 't', order: 1 }), transport: { kind: 'structured', nativeSessionId } }] as unknown as Task[];
+    migrateLoadedTasks(tasks);
+    expect(tasks[0]).not.toHaveProperty('runnerSessionId');
+    expect(tasks[0]).not.toHaveProperty('transport');
+  });
+
+  it('keeps a runner\'s own id', () => {
+    const tasks = [{ ...createTask({ id: 't', order: 1 }), transport: { kind: 'structured', nativeSessionId: 'sess-1' } }] as unknown as Task[];
+    migrateLoadedTasks(tasks);
+    expect(tasks[0].runnerSessionId).toBe('sess-1');
+  });
+});
+
+describe('dropInvalidPlannerSession: the subplanner session a Continue takes up', () => {
+  const withSession = (sessionId: string): LegacyPlanState => ({ ...createEmptyPlan(), plannerSession: { runner: 'claude', sessionId, cwd: '/w', heard: 2 } });
+
+  it.each(['--dangerously-skip-permissions', '-r', 'sess 1', 'a\nb'])('drops one whose id is no plain id: %j', (sessionId) => {
+    const plan = withSession(sessionId);
+    dropInvalidPlannerSession(plan);
+    expect(plan).not.toHaveProperty('plannerSession');
+  });
+
+  it('keeps a runner\'s own id', () => {
+    const plan = withSession('0d6c1a52-3b7e-4f7e-9d1a-5b0c2e4f8a11');
+    dropInvalidPlannerSession(plan);
+    expect(plan.plannerSession?.sessionId).toBe('0d6c1a52-3b7e-4f7e-9d1a-5b0c2e4f8a11');
   });
 });

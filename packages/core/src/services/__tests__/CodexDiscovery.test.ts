@@ -116,6 +116,16 @@ describe('ModelDiscovery — Codex (app-server → cache file → fallback)', ()
     expect(readFile).toHaveBeenCalledWith('/accounts/work/codex/models_cache.json');
   });
 
+  // A key the workspace sets on purpose reaches the probe as it reaches a task, judged apart from the host's.
+  it('hands the workspace\'s own variables over the environment, and apart as its layer', async () => {
+    const env = { HOME: '/home/work' };
+    const workspace = { OPENAI_API_KEY: 'sk-workspace-synthetic' };
+    const client: AppServerClientImpl = vi.fn(async () => APP_SERVER_MODELS);
+    const discovery = new ModelDiscovery(registryWith(CODEX_MANIFEST), noExec, undefined, client, vi.fn(() => null), undefined, async () => env, undefined, undefined, async () => workspace);
+    await discovery.discover('codex');
+    expect(client).toHaveBeenCalledWith('codex', ['app-server'], { env: { ...env, ...workspace }, workspace, signal: expect.any(AbortSignal) });
+  });
+
   it('degrades to canonical aliases with static variants when both live sources fail', async () => {
     const client: AppServerClientImpl = vi.fn(async () => null);
     const readFile = vi.fn(() => null);

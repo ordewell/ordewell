@@ -378,7 +378,7 @@ export class OrchestratorPool {
     // Read from the account the runners use, as the login probe above is.
     this.suppliedModelResolver = deps.modelResolver !== undefined;
     this.modelResolver = deps.modelResolver ?? new ModelResolver(this.registry, new WebConfig(), {
-      env: async () => ({ ...process.env, ...(await workspaceEnvOf(process.cwd(), { root: process.cwd() })) }),
+      workspaceEnv: () => workspaceEnvOf(process.cwd(), { root: process.cwd() }),
       // What its ACP handshake hears is recorded for the account it asked (ADR-0052).
       workspace: () => process.cwd(),
     });
@@ -1711,7 +1711,7 @@ export class OrchestratorPool {
     if (this.suppliedModelResolver || !workspace) return this.modelResolver;
     const key = workspaceKey(workspace);
     if (key === workspaceKey(undefined)) return this.modelResolver;
-    return this.modelResolver.withRunnerEnv(key, async () => ({ ...process.env, ...(await workspaceEnvOf(key, { root: key })) }));
+    return this.modelResolver.withRunnerEnv(key, async () => process.env, undefined, () => workspaceEnvOf(key, { root: key }));
   }
 
   /**

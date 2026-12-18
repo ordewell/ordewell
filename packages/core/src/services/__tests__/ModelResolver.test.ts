@@ -518,6 +518,18 @@ describe('ModelResolver — one catalog family across runner environments', () =
     expect(listed).toEqual(['daemon', 'b']);
   });
 
+  it('hands a view\'s workspace variables to its probes as the workspace\'s, over its environment', async () => {
+    const seen: unknown[] = [];
+    const exec: ExecImpl = vi.fn(async (_command: string, options?: { env?: Record<string, string | undefined>; workspace?: Record<string, string> }) => {
+      seen.push({ key: options?.env?.ANTHROPIC_API_KEY, workspace: options?.workspace });
+      return { stdout: 'foo/a A\n' };
+    });
+    const resolver = new ModelResolver(fakeRegistry({ foo: manifest('foo') }), config, { execImpl: exec });
+    const view = resolver.withRunnerEnv('b', async () => ({}), undefined, async () => ({ ANTHROPIC_API_KEY: 'sk-workspace-synthetic' }));
+    await view.modelsForRunners(['foo']);
+    expect(seen).toEqual([{ key: 'sk-workspace-synthetic', workspace: { ANTHROPIC_API_KEY: 'sk-workspace-synthetic' } }]);
+  });
+
   it('reaches every runner environment from one invalidate or runner refresh, made on any of them', async () => {
     const { exec, listed } = accountExec();
     const resolver = new ModelResolver(fakeRegistry({ foo: manifest('foo') }), configWith(), { execImpl: exec, fetchImpl: fakeFetch([]) });
