@@ -28,7 +28,8 @@ says what each publish job does. Do only the stages your brief asks for.
    that version on npm do not exist yet, and that no newer tag or GitHub Release
    exists. Check when each publish token was last updated (`NPM_TOKEN`,
    `VSCE_PAT`, `OVSX_PAT`: the `updated` date in `gh secret list`), since an
-   expired one fails the run after other channels have published.
+   expired one fails its publish job, possibly with another channel already
+   published.
 3. Set every `package.json` to X.Y.Z, `packages/cli-alias` included. Every internal
    `@ordewell/*` dependency pins `X.Y.Z` exactly, with no `^`.
    Update `package-lock.json` and the old version's mentions in READMEs and
@@ -45,11 +46,12 @@ says what each publish job does. Do only the stages your brief asks for.
 
 1. Open the PR. Required checks must pass on its exact head SHA.
 2. Merge it, then wait for main's push CI to pass on the merge SHA. The CLI
-   build and the Desktop build must be green on that SHA too. Run the CLI
-   build's signing rehearsal on main and wait for it (`gh workflow run
-   cli-build.yml --ref main -f rehearse_signing=true`). A macOS job cancelled with no runner
-   and no steps gets a 20-minute wait and one rerun; a second cancel is a
-   failure. Other known flakes are in AGENTS.md.
+   build and the Desktop build must be green on that SHA too. Before tagging a
+   release that signs the macOS CLI binaries, run the CLI build's signing
+   rehearsal on main and wait for it (`gh workflow run cli-build.yml --ref main
+   -f rehearse_signing=true`). A macOS job cancelled with no runner and no
+   steps gets a 20-minute wait and one rerun; a second cancel is a failure.
+   Other known flakes are in CONTRIBUTING.md.
 3. Keep waiting on CI in your own turn: sleep, then poll. Do not pause to ask
    whether to keep waiting.
 4. Check that the secrets CONTRIBUTING.md lists exist, by name only
@@ -77,8 +79,9 @@ says what each publish job does. Do only the stages your brief asks for.
   publish failed, report it and name the `homebrew-publish.yml` workflow.
 - **winget**: only with the desktop app and `WINGET_TOKEN`. Report the pull
   request on `microsoft/winget-pkgs` and its state. Submitted is not approved.
-  The job skips while an older Ordewell submission is still open there: report
-  that and do not retry.
+  While upstream has no Ordewell package yet, the job skips if the token
+  account's open `New package` pull request is still there: report that and do
+  not retry.
 
 Report every channel as verified, pending, skipped (with the job's reason) or
 failed. Never report one as published from a green job alone.

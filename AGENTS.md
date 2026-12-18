@@ -39,11 +39,8 @@ npm run test:containers # every harness's real binary in a real Docker engine; a
 node scripts/shellcheck.mjs # fetch the pinned shellcheck the installer tests lint with
 ```
 
-Run npm only inside the repo. `cd` to the repo root, then check `pwd` and
-`ls package.json` before any `npm` command. From a folder without a
-`package.json`, `npm run` walks up to an outer one (it can rewrite a home
-folder's `node_modules`), and `npm ci --prefix <dir>` fails with a misleading
-lockfile error.
+Run npm only inside the repo: check `pwd` and `ls package.json` at the root.
+Elsewhere `npm run` walks up to an outer one; `npm ci --prefix` misreports.
 
 Edit files with your editor or file tools, not `sed -i` or here-documents.
 
@@ -137,24 +134,6 @@ node bench/live/drive-conversation.mjs
 CI, `npm run ci`, `test:changed` and the other harnesses start the mock on
 `--port 0` and read the port from its ready line (`bench/live/start-mock.mjs`),
 so two worktrees' runs never collide on 3799.
-
-### Known CI flakes
-
-Rerun the failed job once before you dig. These fail on load, not on a change:
-
-- `firstRun.signedOutRunners` and `firstRun.defaultPlanner` journey tests, on a
-  timeout.
-- `heldConfigStart.rules.e2e`, F1(a).
-- The desktop build's daemon smoke, on an `EBUSY` `rmdir`.
-- A job cancelled at the 12-minute limit.
-- `desktop-tour` with its first task stuck.
-- The VS Code integration test `interactiveLoginKeepsItsTty`.
-- Windows `codexAccountLimits.test.ts`, where `afterEach`'s `rmSync` fails with
-  `ENOTEMPTY`.
-- A macOS job cancelled with no runner and no steps: wait about 20 minutes, then
-  rerun it.
-
-A second failure is real. Fix it.
 
 ## Layout
 
