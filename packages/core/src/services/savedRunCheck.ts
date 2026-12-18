@@ -24,9 +24,13 @@ function samePath(a: string, b: string): boolean {
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
-/** One folder, as named or as the file system resolves both, a gone one by its nearest folder that is there ({@link samePlace}). */
+/**
+ * One folder, as the file system resolves both, a gone one by its nearest
+ * folder that is there ({@link samePlace}). Never by name alone: `<task>/up/..`
+ * reads as `<task>` but, with `up` a link, is wherever that leads.
+ */
 function sameDir(a: string, b: string): boolean {
-  return samePath(a, b) || samePlace(a, b);
+  return samePlace(a, b);
 }
 
 function isInside(parent: string, child: string): boolean {
