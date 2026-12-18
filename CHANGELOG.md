@@ -8,6 +8,28 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.7] - 2026-12-18
+
+### Added
+
+- A task that redoes a failed one now closes it once it passes. While the new
+  task is running or ready to start, the old one leaves Needs you and its row
+  reads "Being redone by #X"; once the new task passes, the old one ends
+  skipped as "Replaced by #X" (#507, #510). A replacement cannot wait on the
+  task it redoes, and starting or retrying the old task drops the link so the
+  two never run together.
+
+### Fixed
+
+- On Windows, removing a worktree no longer follows a junction into your own
+  folders, so it can no longer empty your own `node_modules` (thanks
+  @calvinl345 for the report in discussion #115; #506). When a link cannot be
+  unlinked or a path leaves the worktree, Ordewell stops and keeps the
+  worktree instead of going on.
+- On Windows, a worktree another program still holds is left for a later
+  cleanup instead of failing the task (Advitiya Arya, #508). Discarding a run
+  whose worktree Windows refuses keeps the run recorded so you can try again.
+
 ## [0.17.6] - 2026-12-17
 
 ### Fixed
