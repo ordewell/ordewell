@@ -578,8 +578,7 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
 
 /** An ACP agent's key grant: its route, else never, which every ACP agent without one signs in on its own. */
 function acpKeyGrant(profile: AcpProfile): KeyGrant {
-  const name = profile.manifest.displayName ?? profile.manifest.name;
-  return profile.keyRoute ? { kind: 'route', route: profile.keyRoute } : { kind: 'never', why: `${name} signs in on its own; no key saved in Ordewell reaches it.` };
+  return profile.keyRoute ? { kind: 'route', route: profile.keyRoute } : { kind: 'never', why: 'The agent signs in on its own; it has no key route.' };
 }
 
 /** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */
