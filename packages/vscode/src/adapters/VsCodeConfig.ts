@@ -475,11 +475,28 @@ export class VsCodeConfig extends BaseConfig {
     await this.config.update(key, value, true);
   }
 
-  onDidChange(listener: () => void): vscode.Disposable {
+  onDidChange(listener: (change: ConfigChange) => void): vscode.Disposable {
     return vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('ordewell')) listener();
+      if (e.affectsConfiguration('ordewell')) listener({ affects: (setting) => e.affectsConfiguration(`ordewell.${setting}`) });
     });
   }
+}
+
+/** What a configuration change touched, by `ordewell.*` setting name without the prefix. */
+export interface ConfigChange {
+  affects(setting: string): boolean;
+}
+
+/**
+ * The vendors whose key or endpoint setting `change` touched, in provider
+ * priority order: the only settings a model catalog is read from. A planner,
+ * model or effort pick writes other settings, and changes no catalog.
+ */
+export function vendorsChangedBy(change: ConfigChange): AiProvider[] {
+  return PROVIDER_PRIORITY.filter((provider) => {
+    const meta = getProviderMeta(provider);
+    return [meta?.vscodeApiKeyKey, meta?.vscodeBaseUrlKey].some((setting) => setting !== undefined && change.affects(setting));
+  });
 }
 
 /**

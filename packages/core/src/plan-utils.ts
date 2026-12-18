@@ -72,6 +72,8 @@ export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS,
 // The one readiness-to-choice rule (ADR-0052), for a webview's planner and runner pickers.
 export { noModelListMessage, orderByChoice, runnerChoice, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerRecoveryKind } from './services/runnerChoice';
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';
+// A catalog still being listed is read again until its slow runners answer: the one reader of it for every surface.
+export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
 // The vendors' labels and key variables, pure data a webview may hold: the key entry names the vendor it is for.
 export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, hasModelList, type ProviderRegistration } from './services/apiProviders';
 export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';

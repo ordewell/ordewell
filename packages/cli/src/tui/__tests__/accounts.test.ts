@@ -213,7 +213,7 @@ describe('account effects', () => {
     await runEffect({ type: 'addAccount', request: { runner: 'claude-code', label: 'Work' } }, h.deps);
 
     expect(addAccount).toHaveBeenCalledWith({ runner: 'claude-code', label: 'Work' });
-    expect(h.actions.map((a) => a.type)).toEqual(['accountsLoaded', 'runnersLoaded', 'notice', 'modelsLoaded']);
+    expect(h.actions.map((a) => a.type)).toEqual(['accountsLoaded', 'runnersLoaded', 'notice', 'modelsLoaded', 'modelsLoaded']);
     expect(h.notices()).toEqual(['Added Claude Code · Work (claude-code:work), signing in under /home/me/.claude-work. Sign it in with /login claude-code:work.']);
   });
 

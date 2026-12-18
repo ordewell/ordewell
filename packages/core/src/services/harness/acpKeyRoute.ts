@@ -204,6 +204,8 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     }
   };
   if (route.standsIn) list.standsIn = true;
+  // The vendor's own endpoint is the one a route is pinned to, so its default stands in for "a start would hand this vendor's key".
+  list.reachesVendor = (vendor) => route.reaches(vendor, VENDORS[vendor].defaultBaseUrl);
   return list;
 }
 

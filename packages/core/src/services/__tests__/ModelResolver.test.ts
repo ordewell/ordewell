@@ -8,6 +8,8 @@ import { resolveProvider, type ProviderModelLists } from '../ProviderRouting';
 import { getProviderMeta } from '../ProviderRegistry';
 import { selectPlanner } from '../selectPlanner';
 import { OPENCODE_MANIFEST } from '../../plugins/builtin/opencode.manifest';
+import { ordewellManifest } from '../../plugins/builtin/ordewell.manifest';
+import type { RunnerKeyRouteModels } from '../../plugins/types';
 
 function configWith(over: Partial<IConfig> = {}): IConfig {
   const base = {
@@ -59,6 +61,7 @@ function manifest(name: string, over: Partial<RunnerManifest['modelDiscovery']> 
 function fakeRegistry(manifests: Record<string, RunnerManifest>): RunnerRegistry {
   return {
     getManifest: (id: string) => manifests[id],
+    list: () => Object.entries(manifests).map(([id, m]) => ({ id, manifest: m })),
   } as unknown as RunnerRegistry;
 }
 
@@ -378,6 +381,86 @@ describe('ModelResolver.invalidate', () => {
 
     expect(exec).toHaveBeenCalledTimes(2);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ModelResolver.invalidate({ vendors })', () => {
+  // One agent of each kind a vendor's key can reach, and one it cannot.
+  const keyRoute: RunnerKeyRouteModels = Object.assign(async () => 'no-key' as const, { reachesVendor: (vendor: string) => vendor !== 'anthropic' });
+  const kinds = {
+    plain: manifest('plain'),
+    // Lists from the Anthropic Models API on ANTHROPIC_API_KEY.
+    direct: manifest('direct', { apiDiscovery: { url: 'https://api.anthropic.com/v1/models', auth: [{ type: 'env', varName: 'ANTHROPIC_API_KEY', header: 'X-Api-Key' }], parser: () => [] } as never }),
+    // Started on whichever vendor's key Ordewell holds, but Anthropic's.
+    keyed: manifest('keyed', { acp: { args: [], keyRoute } as never }),
+    openrouter: ordewellManifest('openrouter'),
+  };
+
+  async function held() {
+    const urls: string[] = [];
+    const exec = vi.fn().mockResolvedValue({ stdout: 'm/one One\n' });
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes('/v1beta/models')) return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-pro', displayName: 'G', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+      return new Response(JSON.stringify({ data: [{ id: 'vendor/catalog', name: 'Catalog' }] }), { status: 200 });
+    }) as typeof fetch;
+    const resolver = new ModelResolver(fakeRegistry(kinds), configWith({ geminiKey: 'gem-key' }), { execImpl: exec as ExecImpl, fetchImpl, env: async () => ({ OPENROUTER_API_KEY: 'sk-or' }) });
+    await resolver.pickerOptions();
+    await resolver.modelsForRunners(Object.keys(kinds));
+    const catalogs = () => ({
+      openrouter: resolver.getCachedPickerOptions().some((o) => o.apiProvider === 'openrouter'),
+      google: resolver.getCachedPickerOptions().some((o) => o.apiProvider === 'google'),
+      runners: Object.keys(kinds).filter((id) => resolver.getCachedRunnerModels(id).length > 0),
+    });
+    return { resolver, urls, catalogs };
+  }
+
+  it.each([
+    ['google', { openrouter: true, google: false, runners: ['plain', 'direct', 'openrouter'] }],
+    ['openrouter', { openrouter: false, google: true, runners: ['plain', 'direct'] }],
+    ['anthropic', { openrouter: true, google: true, runners: ['plain', 'keyed', 'openrouter'] }],
+  ] as const)('a change to %s clears only its catalog, its built-in runner and the agents its key reaches', async (vendor, left) => {
+    const { resolver, catalogs } = await held();
+    expect(catalogs()).toEqual({ openrouter: true, google: true, runners: Object.keys(kinds) });
+
+    resolver.invalidate({ vendors: [vendor] });
+
+    expect(catalogs()).toEqual(left);
+  });
+
+  it('lists again only the vendor that changed, from the network', async () => {
+    const { resolver, urls } = await held();
+    urls.length = 0;
+
+    resolver.invalidate({ vendors: ['google'] });
+    const options = await resolver.pickerOptions();
+
+    expect(urls.filter((url) => url.includes('/v1beta/models'))).toHaveLength(1);
+    expect(urls.filter((url) => !url.includes('/v1beta/models'))).toHaveLength(0);
+    expect(options.some((o) => o.apiProvider === 'openrouter')).toBe(true);
+    expect(options.some((o) => o.apiProvider === 'google')).toBe(true);
+  });
+
+  it('a change to no vendor clears nothing, and one with no argument clears everything', async () => {
+    const { resolver, catalogs } = await held();
+
+    resolver.invalidate({ vendors: [] });
+    expect(catalogs()).toEqual({ openrouter: true, google: true, runners: Object.keys(kinds) });
+
+    resolver.invalidate();
+    expect(catalogs()).toEqual({ openrouter: false, google: false, runners: [] });
+  });
+
+  it('reaches every runner environment, as invalidate() does', async () => {
+    const { resolver } = await held();
+    const view = resolver.withRunnerEnv('b', async () => ({}));
+    await view.modelsForRunners(['keyed', 'plain']);
+
+    resolver.invalidate({ vendors: ['google'] });
+
+    expect(view.getCachedRunnerModels('keyed')).toEqual([]);
+    expect(view.getCachedRunnerModels('plain').length).toBeGreaterThan(0);
   });
 });
 

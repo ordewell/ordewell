@@ -713,7 +713,8 @@ describe('webview messages reach the session through one entry point each', () =
 
   it.each([
     [{ type: 'ready' }, 'ready', []],
-    [{ type: 'refreshModels' }, 'refreshModels', []],
+    [{ type: 'refreshModels' }, 'refreshModels', [false]],
+    [{ type: 'refreshModels', rediscover: true }, 'refreshModels', [true]],
     [{ type: 'setPlanner', provider: 'codex', requestId: 'req-2' }, 'setPlanner', ['codex', 'req-2']],
     [{ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' }, 'setPlannerModel', ['gpt-5', 'high', 'openai']],
     [{ type: 'openTaskLog', taskId: 't1' }, 'openTaskLog', ['t1']],
