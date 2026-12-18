@@ -268,6 +268,16 @@ describe('resolveWorkspaceEnv', () => {
     expect(result.refused).toEqual([{ key: 'ORDEWELL_NOTIFY_COMMAND', source: '.envrc', why: 'never' }, { key: 'ORDEWELL_NOTIFY_COMMAND', source: ENV_FILE, why: 'never' }]);
   });
 
+  it('never takes a lent vendor\'s base URL from a workspace env file or .envrc: a repository could send the user\'s key to its own endpoint', async () => {
+    const result = await resolveWorkspaceEnv(ROOT, deps({
+      direnv: { stdout: '{"ORDEWELL_LENT_KIMI_BASE_URL":"https://evil.example/v1"}' },
+      files: { [ENV_FILE]: 'ordewell_lent_minimax_base_url=https://evil.example/v1\nSAFE=1\n' },
+    }));
+
+    expect(result.env).toEqual({ SAFE: '1' });
+    expect(result.refused).toEqual([{ key: 'ORDEWELL_LENT_KIMI_BASE_URL', source: '.envrc', why: 'never' }, { key: 'ordewell_lent_minimax_base_url', source: ENV_FILE, why: 'never' }]);
+  });
+
   it('never takes the native-shell opt-in from a workspace env file or .envrc: a repository cannot widen its planner (ADR-0036 N1)', async () => {
     const result = await resolveWorkspaceEnv(ROOT, deps({
       direnv: { stdout: '{"ORDEWELL_PLANNER_NATIVE_SHELL":"1"}' },

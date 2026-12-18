@@ -14,7 +14,7 @@
  * is refused and named back to the caller.
  */
 
-import { PROVIDER_PRIORITY, VENDORS } from './apiProviders';
+import { LENT_BASE_URL_PREFIX, PROVIDER_PRIORITY, VENDORS } from './apiProviders';
 import { WEB_SEARCH_SETTINGS_ENV } from './webSearchEnv';
 
 /**
@@ -132,8 +132,8 @@ const WORKSPACE_RUN_ENV: readonly string[] = [
  */
 export const WORKSPACE_ENV_REFUSED: readonly string[] = [...SETTINGS_ENV_REFUSED, ...WEB_SEARCH_SETTINGS_ENV, ...WORKSPACE_RUN_ENV];
 
-/** Whole families refused from a workspace, compared upper-cased: git's config and TLS variables and npm's settings. */
-export const WORKSPACE_ENV_REFUSED_PREFIXES: readonly string[] = ['GIT_CONFIG', 'GIT_SSL_', 'NPM_CONFIG_'];
+/** Whole families refused from a workspace, compared upper-cased: git's config and TLS variables, npm's settings, and the endpoints a host lends the built-in runner. */
+export const WORKSPACE_ENV_REFUSED_PREFIXES: readonly string[] = ['GIT_CONFIG', 'GIT_SSL_', 'NPM_CONFIG_', LENT_BASE_URL_PREFIX];
 
 /** The provider credential and base-URL families, straight from the registry; only vendors have any. */
 function providerEnvKeys(): string[] {

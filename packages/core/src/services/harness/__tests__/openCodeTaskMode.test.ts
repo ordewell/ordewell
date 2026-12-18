@@ -1626,9 +1626,9 @@ describe('OpenCodeAdapter 1.x task compaction point (taskCompactAt)', () => {
     vi.stubEnv('OPENCODE_CONFIG_CONTENT', undefined);
     inputLimited = true;
     const store = modelDetails();
-    const lookup = store.lookup.bind(store);
-    vi.spyOn(store, 'lookup').mockImplementation((provider, model) => {
-      const details = lookup(provider, model);
+    const lookup = store.lookupKey.bind(store);
+    vi.spyOn(store, 'lookupKey').mockImplementation((key, model) => {
+      const details = lookup(key, model);
       return details && inputLimited ? { ...details, inputLimit: details.contextWindow } : details;
     });
   });

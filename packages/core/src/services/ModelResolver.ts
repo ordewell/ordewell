@@ -1,7 +1,7 @@
-import { ModelDiscovery, clearGeminiCache, type AcpClientImpl, type ExecImpl, type UnlistedReason } from './ModelDiscovery';
+import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason } from './ModelDiscovery';
 import { ModelCatalog } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
-import type { RunnerEnv } from '../plugins/types';
+import type { RunnerEnv, RunnerKeyCatalogFailure } from '../plugins/types';
 import type { IConfig, PlannerBackendId } from '../interfaces/IConfig';
 import type { DiscoveredModel, RunnerId } from '../models/Task';
 import type { PlannerModelCandidate } from './PlannerModelMemory';
@@ -225,7 +225,7 @@ export class ModelResolver {
     )));
   }
 
-  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: string): string {
+  private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: RunnerKeyCatalogFailure): string {
     const manifest = this.registry.getManifest(runner);
     const label = manifest?.displayName || runner;
     if (why === 'no-answer' && catalog) return keyCatalogFailedMessage(label, catalog);
@@ -347,13 +347,7 @@ export class ModelResolver {
     this.vendor.options = null;
     this.vendor.load = null;
     this.vendor.errors = {};
-    if (!this.fetchImpl) {
-      for (const provider of PROVIDER_PRIORITY) {
-        const baseUrl = this.config.getProviderBaseUrl(provider);
-        if (baseUrl) ModelCatalog.clearCache(baseUrl, provider);
-      }
-      clearGeminiCache(this.config.geminiKey);
-    }
+    if (!this.fetchImpl) ModelCatalog.clearCache();
   }
 }
 

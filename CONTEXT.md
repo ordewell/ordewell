@@ -3375,6 +3375,18 @@ openai_compatible <base-url> [<key>]` for a custom endpoint). Distinct from
 *runner*, the coding agent.
 *Avoid:* "provider" for a coding agent; "backend".
 
+**Provider listing** (`ProviderListing`, a registration's `listing` and
+`modelsDev`; `providerListing.ts`, `ModelCatalog.list`) — the one record of how
+a **Provider** lists its models: the list URL from its base URL, the headers a
+key goes in, the page parser (a body to models and the next page's cursor), and
+the models.dev entry its models are described by, the China entry for an
+endpoint in China where its default is abroad (Kimi, MiniMax). Its picker
+catalog, its key check (the listing's first request) and its **Built-in
+runner** all read it through one fetch, which pages, fails with a typed
+`ListingError` naming the HTTP status, and caches per vendor, endpoint and a
+hash of the key. A provider with no list (Perplexity) has none.
+*Avoid:* "model fetcher", "discovery" (discovery asks a runner).
+
 ---
 
 ## Models & routing

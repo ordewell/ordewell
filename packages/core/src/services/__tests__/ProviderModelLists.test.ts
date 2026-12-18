@@ -47,7 +47,7 @@ describe('Cohere model catalog', () => {
 
   it('requests /models?page_size=1000&endpoint=chat with the key as a bearer', async () => {
     const seen: Seen[] = [];
-    await ModelCatalog.fetchCohereModels('co-test', 'https://cohere.test/v1/', cohereFetch(seen));
+    await ModelCatalog.list('cohere', { apiKey: 'co-test', baseUrl: 'https://cohere.test/v1/', fetchImpl: cohereFetch(seen) });
     expect(seen[0].url).toBe('https://cohere.test/v1/models?page_size=1000&endpoint=chat');
     expect(seen.every((s) => s.headers.authorization === 'Bearer co-test')).toBe(true);
   });
@@ -77,7 +77,7 @@ describe('Cohere model catalog', () => {
       const token = new URL(request.url).searchParams.get('page_token') ?? '';
       return new Response(JSON.stringify(pages[token]), { status: 200 });
     }) as unknown as typeof fetch;
-    const models = await ModelCatalog.fetchCohereModels('co-test', undefined, fetchImpl);
+    const models = await ModelCatalog.list('cohere', { apiKey: 'co-test', fetchImpl: fetchImpl });
     expect(seen.map((s) => s.url)).toEqual([
       'https://api.cohere.com/v1/models?page_size=1000&endpoint=chat',
       'https://api.cohere.com/v1/models?page_size=1000&endpoint=chat&page_token=page-2',
@@ -98,7 +98,7 @@ describe('Cohere model catalog', () => {
         next_page_token: 'same',
       }), { status: 200 });
     }) as unknown as typeof fetch;
-    await ModelCatalog.fetchCohereModels('k', undefined, stuck);
+    await ModelCatalog.list('cohere', { apiKey: 'k', fetchImpl: stuck });
     expect(calls).toBe(2);
 
     calls = 0;
@@ -109,7 +109,7 @@ describe('Cohere model catalog', () => {
         next_page_token: `token-${calls}`,
       }), { status: 200 });
     }) as unknown as typeof fetch;
-    await ModelCatalog.fetchCohereModels('k', undefined, endless);
+    await ModelCatalog.list('cohere', { apiKey: 'k', fetchImpl: endless });
     expect(calls).toBe(10);
   });
 });
@@ -131,19 +131,19 @@ describe('DeepInfra model catalog', () => {
     ];
     for (const [base, expected] of cases) {
       const seen: Seen[] = [];
-      await ModelCatalog.fetchDeepInfraModels('di-key', base, deepInfraFetch(seen, { data: [] }));
+      await ModelCatalog.list('deepinfra', { apiKey: 'di-key', baseUrl: base, fetchImpl: deepInfraFetch(seen, { data: [] }) });
       expect(seen[0].url).toBe(expected);
       expect(seen[0].headers.authorization).toBe('Bearer di-key');
     }
 
     const seen: Seen[] = [];
-    await ModelCatalog.fetchDeepInfraModels('', 'https://api.deepinfra.com/v1/openai', deepInfraFetch(seen, { data: [] }));
+    await ModelCatalog.list('deepinfra', { apiKey: '', baseUrl: 'https://api.deepinfra.com/v1/openai', fetchImpl: deepInfraFetch(seen, { data: [] }) });
     expect('authorization' in seen[0].headers).toBe(false);
   });
 
   it('maps fields, falls back to max_tokens for the window, and converts per-million prices', async () => {
     const seen: Seen[] = [];
-    const models = await ModelCatalog.fetchDeepInfraModels('di-key', undefined, deepInfraFetch(seen, {
+    const models = await ModelCatalog.list('deepinfra', { apiKey: 'di-key', fetchImpl: deepInfraFetch(seen, {
       data: [
         {
           id: 'meta-llama/Llama-3.3-70B-Instruct',
@@ -164,7 +164,7 @@ describe('DeepInfra model catalog', () => {
           metadata: { description: 'Plain', pricing: {}, tags: ['chat'] },
         },
       ],
-    }));
+    }) });
     expect(models).toHaveLength(3);
     expect(models.map((m) => [m.id, m.name, m.description, m.contextLength])).toEqual([
       ['meta-llama/Llama-3.3-70B-Instruct', 'meta-llama/Llama-3.3-70B-Instruct', 'Llama 3.3 70B', 131072],
@@ -180,7 +180,7 @@ describe('DeepInfra model catalog', () => {
 
   it('keeps only models whose metadata.tags is absent or includes chat', async () => {
     const seen: Seen[] = [];
-    const models = await ModelCatalog.fetchDeepInfraModels('di-key', undefined, deepInfraFetch(seen, {
+    const models = await ModelCatalog.list('deepinfra', { apiKey: 'di-key', fetchImpl: deepInfraFetch(seen, {
       data: [
         { id: 'image-model', metadata: { tags: ['image'] } },
         { id: 'empty-tags', metadata: { tags: [] } },
@@ -188,7 +188,7 @@ describe('DeepInfra model catalog', () => {
         { id: 'no-tags', metadata: { description: 'no tags' } },
         { id: 'no-metadata' },
       ],
-    }));
+    }) });
     expect(models.map((m) => m.id)).toEqual(['chat-tag', 'no-tags', 'no-metadata']);
   });
 
@@ -235,7 +235,7 @@ describe('SiliconFlow model catalog', () => {
       seen.push(seenRequest(input, init));
       return new Response(JSON.stringify({ data: [] }), { status: 200 });
     }) as unknown as typeof fetch;
-    await ModelCatalog.fetchSiliconFlowModels('sf-key', 'https://sf.test/v1/', fake);
+    await ModelCatalog.list('siliconflow', { apiKey: 'sf-key', baseUrl: 'https://sf.test/v1/', fetchImpl: fake });
     expect(seen[0].url).toBe('https://sf.test/v1/models?sub_type=chat');
   });
 });
@@ -334,8 +334,8 @@ describe('Novita model catalog', () => {
     const fake = (async () => new Response(JSON.stringify({
       data: [
         {
-          id: 'deepseek/deepseek-v4-pro',
-          title: 'deepseek/deepseek-v4-pro',
+          id: 'zz-test/unlisted-model',
+          title: 'zz-test/unlisted-model',
           display_name: 'DeepSeek V4 Pro',
           description: 'A chat model',
           context_size: 128000,
@@ -363,24 +363,24 @@ describe('generic OpenAI-compatible model mapper', () => {
     const bodies = ['{"models":[]}', '{}', '{"data":null}', '{"data":{"id":"x"}}', 'null', '"text"'];
     for (const text of bodies) {
       const answer = (async () => new Response(text, { status: 200 })) as unknown as typeof fetch;
-      await expect(ModelCatalog.fetchModels('k', 'https://compat.test/v1', answer))
+      await expect(ModelCatalog.list('openai_compatible', { apiKey: 'k', baseUrl: 'https://compat.test/v1', fetchImpl: answer }))
         .rejects.toThrow('Failed to fetch models: unexpected response (no data list)');
     }
     const malformed = (async () => new Response('not json', { status: 200 })) as unknown as typeof fetch;
-    await expect(ModelCatalog.fetchModels('k', 'https://compat.test/v1', malformed))
+    await expect(ModelCatalog.list('openai_compatible', { apiKey: 'k', baseUrl: 'https://compat.test/v1', fetchImpl: malformed }))
       .rejects.toThrow(/Failed to fetch models/);
   });
 
   it('treats a bare top-level array as the model list and maps Mistral capabilities', async () => {
     const empty = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch;
-    expect(await ModelCatalog.fetchModels('k', 'https://compat.test/v1', empty)).toEqual([]);
+    expect(await ModelCatalog.list('openai_compatible', { apiKey: 'k', baseUrl: 'https://compat.test/v1', fetchImpl: empty })).toEqual([]);
 
     const fake = (async () => new Response(JSON.stringify([
       { id: 'mistral-vision', name: 'Mistral Vision', capabilities: { vision: true, reasoning: true }, max_context_length: 32768 },
       { id: 'mistral-plain', name: 'Mistral Plain', capabilities: { vision: false, reasoning: false } },
       { id: 'mistral-bare', name: 'Mistral Bare' },
     ]), { status: 200 })) as unknown as typeof fetch;
-    const models = await ModelCatalog.fetchModels('k', 'https://api.mistral.ai/v1', fake);
+    const models = await ModelCatalog.list('mistral', { apiKey: 'k', baseUrl: 'https://api.mistral.ai/v1', fetchImpl: fake });
     expect(models.map((m) => [m.id, m.inputs, m.reasoning])).toEqual([
       ['mistral-vision', ['image'], true],
       ['mistral-plain', undefined, false],
@@ -399,7 +399,7 @@ describe('generic OpenAI-compatible model mapper', () => {
         { id: 'top-provider-wins', name: 'Top', top_provider: { max_completion_tokens: 4096 }, max_completion_tokens: 8192 },
       ],
     }), { status: 200 })) as unknown as typeof fetch;
-    const models = await ModelCatalog.fetchModels('k', 'https://compat.test/v1', fake);
+    const models = await ModelCatalog.list('openai_compatible', { apiKey: 'k', baseUrl: 'https://compat.test/v1', fetchImpl: fake });
     expect(models.map((m) => [m.id, m.name])).toEqual([
       ['no-name', 'no-name'],
       ['empty-name', 'empty-name'],

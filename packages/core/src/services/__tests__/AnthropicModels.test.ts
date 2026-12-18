@@ -66,7 +66,7 @@ describe('Anthropic model catalog', () => {
       `${BASE}/models?limit=1000&after_id=claude-nameless`,
     ]);
     for (const s of seen) {
-      expect(s.headers).toEqual({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'x-api-key': 'sk-ant-api03-test' });
+      expect(s.headers).toEqual({ 'anthropic-version': '2023-06-01', 'x-api-key': 'sk-ant-api03-test' });
     }
   });
 
@@ -78,7 +78,7 @@ describe('Anthropic model catalog', () => {
 
   it('honours a custom base URL', async () => {
     const seen: Seen[] = [];
-    await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', 'https://proxy.test/anthropic/v1', fakeAnthropic(seen));
+    await ModelCatalog.list('anthropic', { apiKey: 'sk-ant-api03-test', baseUrl: 'https://proxy.test/anthropic/v1', fetchImpl: fakeAnthropic(seen) });
     expect(seen[0].url).toBe('https://proxy.test/anthropic/v1/models?limit=1000');
   });
 
@@ -101,15 +101,15 @@ describe('Anthropic model catalog', () => {
 
   it('sends an OAuth token as a bearer, and no x-api-key', async () => {
     const seen: Seen[] = [];
-    const models = await ModelCatalog.fetchAnthropicModels('sk-ant-oat01-token', BASE, (async (input: string | URL | Request, init?: RequestInit) => {
+    const models = await ModelCatalog.list('anthropic', { apiKey: 'sk-ant-oat01-token', baseUrl: BASE, fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
       seen.push({ url: String(input), headers });
       return headers['x-api-key'] === undefined && headers.authorization === 'Bearer sk-ant-oat01-token' && headers['anthropic-version']
         ? new Response(JSON.stringify({ data: [entry('claude-haiku-4-5', 'Claude Haiku 4.5')], has_more: false }), { status: 200 })
         : new Response('{}', { status: 401, statusText: 'Unauthorized' });
-    }) as unknown as typeof fetch);
+    }) as unknown as typeof fetch });
     expect(models.map((m) => m.id)).toEqual(['claude-haiku-4-5']);
-    expect(seen[0].headers).toEqual({ 'anthropic-version': '2023-06-01', 'content-type': 'application/json', authorization: 'Bearer sk-ant-oat01-token' });
+    expect(seen[0].headers).toEqual({ 'anthropic-version': '2023-06-01', authorization: 'Bearer sk-ant-oat01-token' });
   });
 
   it('stops paging when last_id does not move, or after a page cap', async () => {
@@ -118,7 +118,7 @@ describe('Anthropic model catalog', () => {
       calls++;
       return new Response(JSON.stringify({ data: [entry(`m-${calls}`)], has_more: true, last_id: 'same' }), { status: 200 });
     }) as unknown as typeof fetch;
-    await ModelCatalog.fetchAnthropicModels('k', BASE, stuck);
+    await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: BASE, fetchImpl: stuck });
     expect(calls).toBe(2);
 
     calls = 0;
@@ -126,7 +126,7 @@ describe('Anthropic model catalog', () => {
       calls++;
       return new Response(JSON.stringify({ data: [entry(`m-${calls}`)], has_more: true, last_id: `id-${calls}` }), { status: 200 });
     }) as unknown as typeof fetch;
-    const models = await ModelCatalog.fetchAnthropicModels('k', BASE, endless);
+    const models = await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: BASE, fetchImpl: endless });
     expect(calls).toBeLessThanOrEqual(10);
     expect(models).toHaveLength(calls);
     calls = 0;
@@ -134,7 +134,7 @@ describe('Anthropic model catalog', () => {
       calls++;
       return new Response(JSON.stringify({ data: [entry('m')], has_more: true }), { status: 200 });
     }) as unknown as typeof fetch;
-    await ModelCatalog.fetchAnthropicModels('k', BASE, noLast);
+    await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: BASE, fetchImpl: noLast });
     expect(calls).toBe(1);
   });
 
@@ -168,7 +168,7 @@ describe('Anthropic model catalog', () => {
     const repeated = (async () => new Response(JSON.stringify({
       data: [entry('a'), entry('b')], has_more: true, last_id: 'b',
     }), { status: 200 })) as unknown as typeof fetch;
-    const deduped = await ModelCatalog.fetchAnthropicModels('k', BASE, repeated);
+    const deduped = await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: BASE, fetchImpl: repeated });
     expect(deduped.map((m) => m.id)).toEqual(['a', 'b']);
 
     let call = 0;
@@ -179,42 +179,43 @@ describe('Anthropic model catalog', () => {
         : { data: [entry('b', 'B again'), entry('c'), entry('c', 'C again')], has_more: false, last_id: 'c' };
       return new Response(JSON.stringify(body), { status: 200 });
     }) as unknown as typeof fetch;
-    const models = await ModelCatalog.fetchAnthropicModels('k', BASE, overlapping);
+    const models = await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: BASE, fetchImpl: overlapping });
     expect(models.map((m) => m.id)).toEqual(['a', 'b', 'c']);
   });
 
-  it('caches under the normalized base URL and clears it through the configured one', async () => {
+  it('caches under the normalized base URL, so either spelling of it reads the list, and clears it', async () => {
     const configured = 'https://gateway.example/anthropic';
     const seen: Seen[] = [];
     vi.stubGlobal('fetch', fakeAnthropic(seen));
     const ids = ['claude-sonnet-4-5', 'claude-nameless', 'claude-haiku-4-5'];
 
-    expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
+    expect((await ModelCatalog.list('anthropic', { apiKey: 'sk-ant-api03-test', baseUrl: configured })).map((m) => m.id)).toEqual(ids);
     expect(seen).toHaveLength(2);
-    expect(ModelCatalog.held(configured, 'anthropic')?.map((m) => m.id)).toEqual(ids);
-    expect((await ModelCatalog.fetchAnthropicModels('sk-ant-api03-test', configured)).map((m) => m.id)).toEqual(ids);
+    expect(ModelCatalog.held('anthropic', configured, 'sk-ant-api03-test')?.map((m) => m.id)).toEqual(ids);
+    expect((await ModelCatalog.list('anthropic', { apiKey: 'sk-ant-api03-test', baseUrl: configured })).map((m) => m.id)).toEqual(ids);
     expect(seen).toHaveLength(2);
 
-    ModelCatalog.clearCache(configured, 'anthropic');
-    expect(ModelCatalog.held(configured, 'anthropic')).toBeNull();
+    expect(ModelCatalog.held('anthropic', `${configured}/v1`, 'sk-ant-api03-test')?.map((m) => m.id)).toEqual(ids);
+    ModelCatalog.clearCache('anthropic');
+    expect(ModelCatalog.held('anthropic', configured, 'sk-ant-api03-test')).toBeNull();
   });
 
-  it('does not alias a non-Anthropic base URL to its /v1 sibling when reading or clearing the cache', async () => {
+  it('does not alias a non-Anthropic base URL to its /v1 sibling', async () => {
     const base = 'https://host.example/foo';
     vi.stubGlobal('fetch', async (input: string | URL | Request) => {
       const url = String(input instanceof Request ? input.url : input);
       const id = url.endsWith('/foo/v1/models') ? 'from-foo-v1' : 'from-foo';
       return new Response(JSON.stringify({ data: [{ id, name: id }] }), { status: 200 });
     });
-    await ModelCatalog.fetchModels('', base);
-    await ModelCatalog.fetchModels('', `${base}/v1`);
+    await ModelCatalog.list('openai_compatible', { apiKey: '', baseUrl: base });
+    await ModelCatalog.list('openai_compatible', { apiKey: '', baseUrl: `${base}/v1` });
 
-    expect(ModelCatalog.held(base)?.map((m) => m.id)).toEqual(['from-foo']);
-    expect(ModelCatalog.held(`${base}/v1`)?.map((m) => m.id)).toEqual(['from-foo-v1']);
+    expect(ModelCatalog.held('openai_compatible', base, '')?.map((m) => m.id)).toEqual(['from-foo']);
+    expect(ModelCatalog.held('openai_compatible', `${base}/v1`, '')?.map((m) => m.id)).toEqual(['from-foo-v1']);
 
-    ModelCatalog.clearCache(base);
-    expect(ModelCatalog.held(base)).toBeNull();
-    expect(ModelCatalog.held(`${base}/v1`)?.map((m) => m.id)).toEqual(['from-foo-v1']);
+    ModelCatalog.clearCache('openai_compatible');
+    expect(ModelCatalog.held('openai_compatible', base, '')).toBeNull();
+    expect(ModelCatalog.held('openai_compatible', `${base}/v1`, '')).toBeNull();
   });
 
   it('uses the model id when display_name is not a non-empty string', async () => {
@@ -249,8 +250,8 @@ describe('Anthropic model catalog', () => {
   it('does not cache a malformed 200 body', async () => {
     const configured = 'https://bad.test/anthropic';
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
-    await expect(ModelCatalog.fetchAnthropicModels('k', configured)).rejects.toThrow(/Failed to fetch models/);
-    expect(ModelCatalog.held(configured, 'anthropic')).toBeNull();
+    await expect(ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: configured })).rejects.toThrow(/Failed to fetch models/);
+    expect(ModelCatalog.held('anthropic', configured, 'sk-ant-api03-test')).toBeNull();
   });
 
   it('caches a deduplicated catalog when a cursor repeats', async () => {
@@ -259,7 +260,7 @@ describe('Anthropic model catalog', () => {
     }), { status: 200 })) as unknown as typeof fetch;
     vi.stubGlobal('fetch', repeated);
     const configured = 'https://duplicate.test/anthropic';
-    expect((await ModelCatalog.fetchAnthropicModels('k', configured)).map((m) => m.id)).toEqual(['a', 'b']);
-    expect(ModelCatalog.held(configured, 'anthropic')?.map((m) => m.id)).toEqual(['a', 'b']);
+    expect((await ModelCatalog.list('anthropic', { apiKey: 'k', baseUrl: configured })).map((m) => m.id)).toEqual(['a', 'b']);
+    expect(ModelCatalog.held('anthropic', configured, 'k')?.map((m) => m.id)).toEqual(['a', 'b']);
   });
 });

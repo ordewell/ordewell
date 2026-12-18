@@ -1,7 +1,7 @@
 import type { AiProvider } from '../../interfaces/IConfig';
 import type { RunnerCredentials, RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
 import { ModelCatalog } from '../ModelCatalog';
-import { keyCatalogFailed, toolModels } from './acpKeyRoute';
+import { toolModels } from './acpKeyRoute';
 import { ordewellProvider, type OrdewellProvider } from './ordewellProvider';
 
 /**
@@ -25,7 +25,7 @@ const QWEN_DEFAULT_MODEL: Partial<Record<AiProvider, { model: string; family: st
 function defaultModel(own: OrdewellProvider): string | undefined {
   const qwen = QWEN_DEFAULT_MODEL[own.vendor];
   if (!qwen) return undefined;
-  const served = ModelCatalog.held(own.baseUrl, own.vendor);
+  const served = ModelCatalog.held(own.vendor, own.baseUrl, own.apiKey);
   if (!served || served.some((m) => m.id === qwen.model)) return qwen.model;
   // Qwen works by calling tools, so a model the catalog says takes none is no
   // fit; one whose catalog does not say is given the benefit of the doubt.
@@ -85,7 +85,7 @@ export const qwenKeyModels: RunnerKeyRouteModels = async ({ env, fetch }) => {
   const own = handedProvider(env);
   if (!own) return 'no-key';
   const models = await toolModels(env, own.vendor, fetch);
-  return models ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : keyCatalogFailed(own.vendor);
+  return Array.isArray(models) ? models.map((model) => ({ ...model, modelId: runtimeId(model.modelId) })) : models;
 };
 qwenKeyModels.standsIn = true;
 // Started on a model its own settings list, Qwen keeps that entry, listed as
