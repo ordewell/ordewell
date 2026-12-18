@@ -950,7 +950,10 @@ export class CliAgentAiService implements IAiService {
             return;
           }
           if (event.decided?.decision !== 'deny') return;
-          announceDenial(`Access denied: the planner runs read-only, so "${event.name}" was refused. Mutation belongs to the runners that execute the plan.`);
+          const note = event.decided.note;
+          announceDenial(note
+            ? `Access denied: "${event.name}" was refused. ${note}`
+            : `Access denied: the planner runs read-only, so "${event.name}" was refused.`);
           return;
         }
 
