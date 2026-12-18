@@ -343,7 +343,7 @@ twice. Never use it for code or for settings such as `.claude/settings.json`.
 
 ## A gateway model is not offered for Claude Code
 
-An edit is refused with **Runner "claude-code" does not offer model
+The planner's edit is refused with **Runner "claude-code" does not offer model
 "gproxy/default"**, or `ordewell model set` says the model was not discovered.
 
 The sources Ordewell asks for Claude Code's models, the Anthropic Models API

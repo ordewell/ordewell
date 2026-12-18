@@ -60,6 +60,26 @@ runners are saved in one place.**
   usage limit or on work that did not land as waiting, not running, since its
   attempt has ended.
 
+### The user's own edits are unrestricted
+
+- The scope binds the planner, never the user. A user's direct edit may put a
+  task on any runner, one switched off included, and on any model: one its
+  runner's discovery does not list, an id typed by hand, one off the allowlist.
+  It is **never refused**, and it runs: the runner validates last, at the
+  task's start, and a model it does not take fails there with the runner's own
+  word. Only the planner's writes are held to the enabled runners and the
+  allowlist (ADR-0003, V1).
+- A task the user moves to another runner leaves the old runner's model behind
+  unless the new runner lists it: a model chosen for one runner is not the
+  other's. With nothing listed for the new runner, the task runs on that
+  runner's own default until the user picks or types one.
+- The move lands at once. It reads the new runner's models from what is
+  cached, never waiting on the runner's CLI to list them; where none are
+  cached, their discovery starts in the background. The task card's model
+  picker then shows only that runner's models: its loading or empty state
+  while they are read, never the old runner's list or the old model as the
+  selection.
+
 ### One store for the enabled runners
 
 - The enabled runners are saved in the settings file (`enabledRunners`), which
@@ -93,6 +113,8 @@ runners are saved in one place.**
 
 - The planner learns of a change once, on the turn after it, and again only if
   that turn did not happen.
+- A user's own edit is never refused for its runner or model; the runner
+  validates last.
 - No task already in the plan is moved, blocked or refused because of a
   change of scope, and an edit that leaves one where it is lands. New work the
   planner writes goes only on the runners enabled now (ADR-0003, V1): a task it
@@ -131,3 +153,4 @@ runners are saved in one place.**
 - 2026-10-26 — a planner change may put new work only on the runners enabled now, the tasks already in the plan staying as they are; VS Code's runner pills write the shared list.
 - 2026-12-14 — One store: the settings file's list is the default a new session starts with; each session holds its own ([ADR-0086](0086-each-session-holds-its-own-enabled-runner-list.md)).
 - 2026-12-16 — the planner's note names only the tasks the change put outside the scope, so a user's pick off the allowlist is not offered to the planner to move.
+- 2026-12-18 — the user's own edits are unrestricted: a model the runner does not list, or typed by hand, is never refused, and the runner validates last. A user's runner move reads the new runner's models from the cache without waiting on its discovery, and leaves the old runner's model behind unless the new runner lists it.

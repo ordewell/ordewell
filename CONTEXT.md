@@ -3056,17 +3056,18 @@ What differs is decided by the writer (`AssignmentWriter`). The allowlist binds
 only what the planner lists and writes, never the user's own pick: a model a
 planner names that the allowlist excludes is refused for a planner edit and
 replaced for a submitted plan; a model its runner does not offer is refused for
-a planner edit and a user's edit; the runner's own `/model` is written as it is.
-A model the user names that its runner lists is kept as chosen, off the
-allowlist too, for a user's direct edit and a user's added task. A model the
+a planner edit; the runner's own `/model` is written as it is. A user's direct
+edit is never refused for its model, one its runner does not list or typed by
+hand too: the runner validates last (ADR-0043). A model the user names that its
+runner lists is kept as chosen, off the allowlist too, for a user's added task. A model the
 writer left alone stays, off the allowlist too (ADR-0043), and a task moved to
-another runner keeps its model where its new runner lists it (or nothing is
-known against it), without the allowlist moving it. A model only another runner
+another runner keeps its model where its new runner lists it (for the planner's
+move, also where nothing is known against it), without the allowlist moving it. A model only another runner
 lists provably cannot run here, so it is treated as unassigned and refilled from
 the task's runner — the allowlist's first model the runner lists, else the
 allowlist's first, else the runner's first — which is also what a task moved to
 another runner gets unless its new runner lists the model it had; a planner
-edit or a user's edit naming one for the wrong runner is refused. The effort
+edit naming one for the wrong runner is refused. The effort
 follows the model by one rule (`clampThinkingEffort`): kept where the model
 offers it, else its nearest level, else none; the TUI's and VS Code's model
 pickers call the same rule. The mode is the user's pick where they made one, and
