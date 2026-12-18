@@ -13,7 +13,7 @@ import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAd
 import { ANTIGRAVITY_CLI_MANIFEST, ANTIGRAVITY_FIRST_USE_NOTICE } from '../../plugins/builtin/antigravity-cli.manifest';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
-import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
+import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig, type PlannerToolHandler } from '../mcp';
 import { signedOutFromFailure } from '../runnerAuth';
 import { VENDORS } from '../apiProviders';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
@@ -64,6 +64,13 @@ function recordedAnswer(name: string, method: string): Line | undefined {
 /** The model the recordings ran on, as Ordewell set it. */
 const MODEL = (recordedOut('ordewell-tool', 'session/set_config_option') as Array<{ configId: string; value: string }>).find((s) => s.configId === 'model')?.value ?? '';
 
+/** One spawn's run of a recording that holds several, in the order they ran. */
+function runOf(name: string, index = 0): Recorded[] {
+  const entries = recording(name);
+  const starts = entries.flatMap((entry, at) => (entry.dir === 'note' && entry.event === 'spawn' ? [at] : []));
+  return entries.slice(starts[index], starts[index + 1]);
+}
+
 /**
  * The agent's side of a recording as a script: what Ordewell sent becomes what
  * the agent waits for, and what agy sent is sent again, each answer to the
@@ -74,10 +81,10 @@ const MODEL = (recordedOut('ordewell-tool', 'session/set_config_option') as Arra
  * closing `session/close` and agy's answer to it are left out: it is sent at
  * dispose, after a test.
  */
-function replay(name: string, after: Partial<Record<string, FakeAcpStep[]>> = {}): FakeAcpStep[] {
+function replay(nameOrRecording: string | Recorded[], after: Partial<Record<string, FakeAcpStep[]>> = {}): FakeAcpStep[] {
   const steps: FakeAcpStep[] = [];
   const sent = new Map<number | string, string>();
-  const recorded = recording(name);
+  const recorded = typeof nameOrRecording === 'string' ? recording(nameOrRecording) : nameOrRecording;
   // agy answers the close too, which goes with it.
   const closes = new Set(recorded.flatMap((entry) => (entry.dir === 'out' && entry.line.method === 'session/close' && entry.line.id !== undefined ? [entry.line.id] : [])));
   const wire = recorded.flatMap((entry) => (entry.dir === 'note' || entry.line.method === 'session/close' || (entry.dir === 'in' && entry.line.method === undefined && entry.line.id !== undefined && closes.has(entry.line.id)) ? [] : [entry]));
@@ -179,6 +186,56 @@ function recordedCompletion(name: string): Record<string, unknown> {
   throw new Error(`${name} has no call of task_complete`);
 }
 
+/** One call agy makes lazily through `call_mcp_tool`. */
+function lazyCall(fields: { rawInput?: unknown; args?: unknown }): AcpToolCall {
+  return { toolCallId: 'c', title: 'MCP Tool task_complete', kind: 'execute', name: 'call_mcp_tool', ...fields } as AcpToolCall;
+}
+
+function lazyInput(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { Arguments: {}, ServerName: 'ordewell', ToolName: 'task_complete', ...overrides };
+}
+
+/** The MCP calls a recording's permission requests name through `call_mcp_tool`, with their arguments. */
+function recordedLazyCalls(name: string): Array<{ tool: string; args: Record<string, unknown> }> {
+  return recording(name).flatMap((entry) => {
+    if (entry.dir !== 'in' || entry.line.method !== 'session/request_permission') return [];
+    const call = (entry.line.params as { toolCall?: { name?: unknown; rawInput?: unknown } }).toolCall;
+    if (call?.name !== 'call_mcp_tool') return [];
+    const input = call.rawInput as { Arguments?: unknown; ToolName?: unknown } | undefined;
+    if (typeof input?.ToolName !== 'string' || typeof input.Arguments !== 'object' || input.Arguments === null) return [];
+    return [{ tool: input.ToolName, args: input.Arguments as Record<string, unknown> }];
+  });
+}
+
+/** A recording with every field named `ServerName` equal to `from` changed to `to`. */
+function renamedServer(value: unknown, from: string, to: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => renamedServer(item, from, to));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+    key,
+    key === 'ServerName' && item === from ? to : renamedServer(item, from, to),
+  ]));
+}
+
+/**
+ * A recording replayed under a restricted planner start: the adapter sets
+ * agy's `default` mode after opening the session, which the raw captures did
+ * not send, so the agent answers it with the session's own options.
+ */
+function plannerSteps(nameOrRecording: string | Recorded[], after: Partial<Record<string, FakeAcpStep[]>> = {}): FakeAcpStep[] {
+  const steps = replay(nameOrRecording, after);
+  const openedAt = steps.findIndex((step) => 'answer' in step && step.to === 'session/new');
+  const openedStep = openedAt >= 0 ? steps[openedAt] : undefined;
+  const opened = openedStep && 'answer' in openedStep ? openedStep.answer : undefined;
+  const configOptions = typeof opened === 'object' && opened !== null && 'configOptions' in opened ? (opened as { configOptions: unknown }).configOptions : undefined;
+  if (openedAt < 0 || configOptions === undefined) throw new Error('recording has no session/new answer with configOptions');
+  return [
+    ...steps.slice(0, openedAt + 1),
+    { expect: 'session/set_config_option', reply: { configOptions } },
+    ...steps.slice(openedAt + 1),
+  ];
+}
+
 /** agy reports a completed task_complete the server answered; the server is not replayed, so the call is made at the request. */
 const completing = (name: string): Partial<Record<string, FakeAcpStep[]>> => ({
   ...EAGER_CONTACT,
@@ -213,6 +270,16 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
     expect(note('ordewell-tool', 'summary')?.attached).toBe('connected');
   });
 
+  it('hands agy eager MCP loading in session/new, as agy 1.5.30 recorded', async () => {
+    const { mcp } = await taskToken();
+    const { agent, adapter } = agy(replay(runOf('eager-mcp', 0)));
+    await adapter.start(taskStart(mcp, 'default', { model: undefined }));
+
+    const [opened] = agent.requests('session/new');
+    expect((opened.params as { _meta?: unknown })._meta).toEqual({ antigravity: { eagerMcpServers: ['ordewell'] } });
+    expect(agent.problems).toEqual([]);
+  });
+
   it('sets the plan\'s model as a config option and no mode in the session, as the recording shows Ordewell doing', async () => {
     const { mcp } = await taskToken();
     const { agent, adapter } = agy(replay('ordewell-tool', EAGER_CONTACT));
@@ -245,6 +312,42 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
     expect(permissionAnswers(agent)).toEqual([{ outcome: 'selected', optionId: 'allow' }]);
     expect(completed).toHaveBeenCalledWith(expect.objectContaining(note('ordewell-tool', 'summary')?.reports?.[0]), expect.anything());
     expect(note('ordewell-tool', 'summary')?.permissions).toEqual([{ title: 'Run mcp_ordewell_task_complete', kind: 'other', toolName: 'mcp_ordewell_task_complete', answered: 'allow_once' }]);
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('allows agy\'s lazy call_mcp_tool to task_complete at once, and the arguments reach the server', async () => {
+    const { mcp, completed } = await taskToken();
+    const opened = recordedAnswer('ordewell-tool', 'session/new')?.result as { sessionId: string };
+    const args = { status: 'done', summary: 'Done lazily.' };
+    const input = { Arguments: args, ServerName: 'ordewell', ToolName: 'task_complete' };
+    const steps: FakeAcpStep[] = [
+      { expect: 'initialize', reply: recordedAnswer('ordewell-tool', 'initialize')?.result },
+      { expect: 'session/new' },
+      { run: async (agent) => { await agent.listMcpTools(); } },
+      { answer: opened, to: 'session/new' },
+      { expect: 'session/prompt' },
+      {
+        request: 'session/request_permission',
+        params: {
+          sessionId: opened.sessionId,
+          toolCall: {
+            sessionUpdate: 'tool_call', toolCallId: 'lazy-task-complete', name: 'call_mcp_tool', args: input,
+            status: 'pending', kind: 'execute', title: 'MCP Tool task_complete', rawInput: input,
+          },
+          options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
+        },
+      },
+      { callMcp: { tool: 'task_complete', args } },
+      { answer: { stopReason: 'end_turn' }, to: 'session/prompt' },
+    ];
+    const { agent, adapter } = agy(steps);
+    await adapter.start(taskStart(mcp, 'default', { model: undefined }));
+    const events = await turn(adapter);
+
+    expect(asked(events).map((e) => e.decided)).toEqual([{ decision: 'allow' }]);
+    expect(permissionAnswers(agent)).toEqual([{ outcome: 'selected', optionId: 'allow' }]);
+    expect(completed).toHaveBeenCalledWith(expect.objectContaining(args), expect.anything());
     expect(agent.problems).toEqual([]);
     await agent.finished;
   });
@@ -323,32 +426,104 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
     await adapter.start(taskStart(mcp, 'default', { resumeSessionId: resumed.sessionId }));
     await turn(adapter);
 
-    const [sent] = agent.requests('session/resume').map((r) => r.params as { sessionId: string; mcpServers: Array<{ name: string }> });
+    const [sent] = agent.requests('session/resume').map((r) => r.params as { sessionId: string; mcpServers: Array<{ name: string }>; _meta?: unknown });
     expect(sent.sessionId).toBe(resumed.sessionId);
     expect(sent.mcpServers.map((s) => s.name)).toEqual(['ordewell']);
+    expect(sent._meta).toEqual({ antigravity: { eagerMcpServers: ['ordewell'] } });
     expect(agent.requests('session/new')).toEqual([]);
     expect(completed).toHaveBeenCalledWith(expect.objectContaining({ status: 'done', summary: 'PINEAPPLE' }), expect.anything());
     expect(note('resume', 'summary')?.attached).toBe('connected');
     await agent.finished;
   });
 
-  it('takes a call for Ordewell\'s only when agy names it on the server `ordewell`, the same on the request and the report', () => {
+  it('hands agy eager MCP loading on session/load when only load is advertised', async () => {
+    const { mcp } = await taskToken();
+    const steps: FakeAcpStep[] = replay(runOf('eager-mcp', 1)).map((step) => {
+      if ('expect' in step && step.expect === 'session/resume') return { ...step, expect: 'session/load' };
+      if ('answer' in step && step.to === 'session/resume') return { ...step, to: 'session/load' };
+      if ('answer' in step && step.to === 'initialize') {
+        const reply = step.answer as { agentCapabilities: { sessionCapabilities: Record<string, unknown> } };
+        const sessionCapabilities = Object.fromEntries(
+          Object.entries(reply.agentCapabilities.sessionCapabilities).filter(([key]) => key !== 'resume'),
+        );
+        return { ...step, answer: { ...reply, agentCapabilities: { ...reply.agentCapabilities, sessionCapabilities } } };
+      }
+      return step;
+    });
+    const [recorded] = recordedOut('eager-mcp', 'session/resume') as Array<{ sessionId: string }>;
+    const { agent, adapter } = agy(steps);
+    await adapter.start(taskStart(mcp, 'default', { model: undefined, resumeSessionId: recorded.sessionId }));
+
+    const [loaded] = agent.requests('session/load');
+    expect((loaded.params as { _meta?: unknown })._meta).toEqual({ antigravity: { eagerMcpServers: ['ordewell'] } });
+    expect(agent.requests('session/resume')).toEqual([]);
+    expect(agent.problems).toEqual([]);
+  });
+
+  it('takes agy\'s eager and lazy names for Ordewell\'s tools only when the server is named `ordewell` exactly', () => {
     const binding = acpOrdewellBinding(ANTIGRAVITY_CLI_PROFILE);
     const call = (name: unknown): AcpToolCall => ({ toolCallId: 'c', title: 'Run mcp_ordewell_task_complete', kind: 'other', name } as AcpToolCall);
     expect(binding.isOrdewellAsk({ request: call('mcp_ordewell_task_complete') })).toBe(true);
     expect(binding.isOrdewellAsk({ request: call('mcp_ordewell_task_complete'), report: call('mcp_ordewell_task_complete') })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: lazyInput() }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ args: lazyInput() }) })).toBe(true);
     // A native tool is bare; another server's tool carries its own name; a
     // lookalike server shares only the start; a tool Ordewell does not have
-    // is not one of its calls; a request and a report that disagree name
-    // nothing for certain.
+    // is not one of its calls.
     expect(binding.isOrdewellAsk({ request: call('write_file') })).toBe(false);
     expect(binding.isOrdewellAsk({ request: call('mcp_ordewell2_task_complete') })).toBe(false);
     expect(binding.isOrdewellAsk({ request: call('mcp_other_task_complete') })).toBe(false);
     expect(binding.isOrdewellAsk({ request: call('mcp_ordewell_rm') })).toBe(false);
-    expect(binding.isOrdewellAsk({ request: call('run_command'), report: call('mcp_ordewell_task_complete') })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: lazyInput({ ToolName: 'rm' }) }) })).toBe(false);
     expect(binding.isOrdewellAsk({ request: call(7) })).toBe(false);
     // The title is agy's words for the call, never read.
     expect(binding.isOrdewellAsk({ request: { toolCallId: 'c', title: 'Run mcp_ordewell_task_complete', kind: 'other' } })).toBe(false);
+    for (const server of ['other', 'Other', 'Ordewell', ' ordewell', 'ordewell ', 'ordewell\u0000task_complete', 'ordewell2']) {
+      expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: lazyInput({ ServerName: server }) }) }), server).toBe(false);
+      expect(ANTIGRAVITY_CLI_PROFILE.ordewellTool?.({ request: lazyCall({ rawInput: lazyInput({ ServerName: server }) }) }), server).toBeNull();
+    }
+    for (const tool of ['__proto__', 'constructor']) {
+      expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: lazyInput({ ToolName: tool }) }) }), tool).toBe(false);
+    }
+  });
+
+  it('reads a lazy call\'s input from rawInput or args, in object or JSON string form, and refuses unreadable input', () => {
+    const binding = acpOrdewellBinding(ANTIGRAVITY_CLI_PROFILE);
+    const input = lazyInput();
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ args: input }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ args: JSON.stringify(input) }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: JSON.stringify(input) }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input, args: JSON.stringify(input) }) })).toBe(true);
+    // Both copies of the input must agree, and either alone names the call.
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input, args: lazyInput({ ServerName: 'other' }) }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input, args: lazyInput({ ToolName: 'submit_plan' }) }) })).toBe(false);
+    // Malformed JSON, non-objects and fields that are not strings name nothing.
+    const unreadable: unknown[] = ['{ not json', 7, null, [], '7', '[]', {}, lazyInput({ ServerName: 7 }), lazyInput({ ToolName: null })];
+    for (const bad of unreadable) {
+      expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: bad }) }), String(bad)).toBe(false);
+    }
+    expect(binding.isOrdewellAsk({ request: lazyCall({}) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ args: '{ not json' }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: {}, args: input }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input, args: {} }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: input, args: '{ not json' }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: { ServerName: 'ordewell' } }) })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazyCall({ rawInput: { ToolName: 'task_complete' } }) })).toBe(false);
+  });
+
+  it('refuses a request and report that disagree on the tool, the server, or eager and lazy form', () => {
+    const binding = acpOrdewellBinding(ANTIGRAVITY_CLI_PROFILE);
+    const call = (name: unknown): AcpToolCall => ({ toolCallId: 'c', title: 'Run', kind: 'other', name } as AcpToolCall);
+    const lazy = (server = 'ordewell', tool = 'task_complete'): AcpToolCall => lazyCall({ rawInput: lazyInput({ ServerName: server, ToolName: tool }) });
+    expect(binding.isOrdewellAsk({ request: call('mcp_ordewell_task_complete'), report: call('mcp_ordewell_submit_plan') })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: lazy() })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: lazyCall({ args: lazyInput() }) })).toBe(true);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: lazy('ordewell', 'submit_plan') })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: lazy('other', 'task_complete') })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: call('mcp_ordewell_task_complete') })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: call('mcp_ordewell_task_complete'), report: lazy() })).toBe(false);
+    expect(binding.isOrdewellAsk({ request: lazy(), report: call('write_file') })).toBe(false);
   });
 
   it('names an Ordewell tool the way agy shows it to the model', () => {
@@ -367,16 +542,16 @@ describe('Antigravity CLI, replayed from agy 1.5.22', () => {
   });
 });
 
-async function plannerToken(): Promise<McpClientConfig> {
+async function plannerToken(handler: PlannerToolHandler = {}): Promise<McpClientConfig> {
   const server = new OrdewellMcpServer();
   servers.push(server);
   const recorded = async () => ({ text: 'Recorded.' });
-  const credential = await server.issuePlannerToken({ sessionId: 's1' }, { listRunners: recorded, listModels: recorded, submitPlan: recorded, runCommand: recorded } as never);
+  const credential = await server.issuePlannerToken({ sessionId: 's1' }, { listRunners: recorded, listModels: recorded, submitPlan: recorded, runCommand: recorded, ...handler });
   return mcpClientConfig(credential);
 }
 
-function plannerStart(mcp: McpClientConfig): PlannerStartOptions {
-  return { kind: 'planner', cwd: CWD, systemPrompt: 'You are the planner.', mcp, model: MODEL };
+function plannerStart(mcp: McpClientConfig, more: Partial<PlannerStartOptions> = {}): PlannerStartOptions {
+  return { kind: 'planner', cwd: CWD, systemPrompt: 'You are the planner.', mcp, model: MODEL, ...more };
 }
 
 /** What a recording's summary says of a restricted start. */
@@ -433,6 +608,49 @@ describe('Antigravity CLI as a planner, replayed from agy 1.5.22 (ADR-0060, R3)'
     expect(restrictedSummary('planner')).toEqual(expect.objectContaining({ calls: ['list_runners', 'list_models', 'submit_plan'], failed: [], leftBehind: [], plantedRan: [] }));
     // The repository's AGENTS.md and GEMINI.md reached it as Ordewell's text, so its replies carry their words.
     expect(JSON.stringify(recordedOut('planner', 'session/prompt')[0])).toContain('OSPREY');
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('allows agy\'s lazy call_mcp_tool calls to Ordewell\'s tools, and their nested Arguments reach the server intact', async () => {
+    const listed = vi.fn(async () => ({ text: 'Runners.' }));
+    const recorded = vi.fn(async () => ({ text: 'Recorded.' }));
+    const submitted = vi.fn(async () => ({ text: 'Plan submitted.' }));
+    const mcp = await plannerToken({ listRunners: listed, record: recorded, submitPlan: submitted });
+    const calls = recordedLazyCalls('lazy-mcp');
+    let next = 0;
+    const { agent, adapter } = agy(plannerSteps('lazy-mcp', {
+      ...EAGER_CONTACT,
+      'session/request_permission': [{
+        run: async (agent) => {
+          const call = calls[next++];
+          if (!call) throw new Error('no recorded lazy call left');
+          await agent.callMcp(call.tool, call.args);
+        },
+      }],
+    }));
+    await adapter.start(plannerStart(mcp, { model: undefined }));
+    const events = [...(await turn(adapter)), ...(await turn(adapter)), ...(await turn(adapter))];
+
+    expect(asked(events).map((e) => e.decided)).toEqual([0, 1, 2].map(() => ({ decision: 'allow' })));
+    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'allow' })));
+    expect(listed).toHaveBeenCalledWith({}, expect.anything());
+    expect(recorded).toHaveBeenCalledWith({ entries: [{ kind: 'decision', text: 'x', why: 'y' }] }, expect.anything());
+    expect(submitted).toHaveBeenCalledWith({ tasks: [{ id: 't1', title: 'First task' }, { id: 't2', title: 'Second task' }] }, expect.anything());
+    expect(agent.problems).toEqual([]);
+    await agent.finished;
+  });
+
+  it('refuses a lazy call_mcp_tool naming another server on a restricted planner start as its execute kind', async () => {
+    const mcp = await plannerToken();
+    const foreign = renamedServer(runOf('lazy-mcp', 0), 'ordewell', 'other') as Recorded[];
+    const { agent, adapter } = agy(plannerSteps(foreign, EAGER_CONTACT));
+    await adapter.start(plannerStart(mcp, { model: undefined }));
+    const events = [...(await turn(adapter)), ...(await turn(adapter)), ...(await turn(adapter))];
+
+    const refused = 'Your own shell is off here. Run commands with Ordewell\'s run_command.';
+    expect(asked(events).map((e) => e.decided)).toEqual([0, 1, 2].map(() => ({ decision: 'deny', note: refused })));
+    expect(permissionAnswers(agent)).toEqual([0, 1, 2].map(() => ({ outcome: 'selected', optionId: 'deny' })));
     expect(agent.problems).toEqual([]);
     await agent.finished;
   });
