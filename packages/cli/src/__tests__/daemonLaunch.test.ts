@@ -30,6 +30,9 @@ vi.mock('@ordewell/core', async (original) => {
 
 import { daemonCommand, startDaemon, tuiDaemonOutlives } from '../daemon';
 import { handleWeb } from '../commands/web';
+import { loadEnvFile } from '../utils/env';
+import { globalEnvFile, writeEnvFileVars } from '@ordewell/core';
+import { forgetOrdewellEnv } from '@ordewell/core/testing';
 
 // `ordewell web` relays these to its child; left installed, a signal the
 // worker gets after this file would reach a fake child that is long gone.
@@ -142,6 +145,25 @@ describe('the environment a daemon starts under', () => {
     sea.value = true;
     await handleWeb(['--port', '5127']);
     expectNoParentSession(spawned.envs[0]);
+  });
+
+  // The daemon loads ~/.ordewell/.env itself and knows which keys it took from
+  // there (ADR-0087); handed the CLI's copy, it would take a saved key for one
+  // the user launched it with, and pass it to every agent it starts (#511).
+  it('leaves the keys the CLI loaded from ~/.ordewell/.env for the daemon to load, and keeps the ones the shell exported', async () => {
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: 'sk-ant-saved-synthetic', OPENAI_API_KEY: 'sk-openai-same-synthetic' });
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
+    vi.stubEnv('OPENAI_API_KEY', 'sk-openai-same-synthetic');
+    try {
+      loadEnvFile();
+      expect(process.env.ANTHROPIC_API_KEY).toBe('sk-ant-saved-synthetic');
+      await startDaemon(5128, { quiet: true });
+      expect(spawned.envs[0]?.ANTHROPIC_API_KEY).toBeUndefined();
+      expect(spawned.envs[0]?.OPENAI_API_KEY).toBe('sk-openai-same-synthetic');
+    } finally {
+      forgetOrdewellEnv();
+      writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined });
+    }
   });
 });
 

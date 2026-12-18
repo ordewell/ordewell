@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Task';
-import { dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
+import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { settleReachedVerdicts } from '../models/settleFromLog';
 import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from './taskLogStore';
@@ -511,6 +511,7 @@ function settledOnLoad(session: SessionData, researchLog: string, logs: TaskLogL
   settleOwedRepairs(plan);
   releaseMadeManual(plan.tasks);
   migrateLoadedTasks(plan.tasks);
+  dropInvalidPlannerSession(plan);
   dropRetiredPlanFields(plan);
   return { meta: session.meta, plan };
 }

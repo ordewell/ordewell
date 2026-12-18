@@ -45,8 +45,8 @@ import { recordRunnerAuth, signedOutAuth, signedOutFromFailure } from '../runner
 import { describePlannerNotReady, TERMINAL_UI_COMMANDS, type PlannerNotReady } from '../plannerReadiness';
 import { describeSignIn, RunnerSignedOutError, type RunnerSignIn } from '../signInHint';
 import { workspaceEnvOf } from '../workspaceEnv';
-import { augmentedPath, withPath } from '../../utils/shellPath';
-import { withoutSavedProviderKeys } from './runnerEnv';
+import { augmentedPath } from '../../utils/shellPath';
+import { childEnv } from './childEnv';
 import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
@@ -1013,7 +1013,7 @@ export class CliAgentAiService implements IAiService {
     if (error || signal?.aborted) session.stop();
 
     if (error) {
-      const { failure, signIn } = await this.explainSignedOut(reply.fail(error));
+      const { failure, signIn } = await this.explainSignedOut(reply.fail(error), adapter.spawnedEnv?.());
       return { text: reply.text, runs: reply.runs(), researchLog: settledLog(), error: failure, usageLimit, ...(signIn ? { signIn } : {}), aborted: signal?.aborted, backgroundAgents, ordewellCalls };
     }
     return { text: reply.text, runs: reply.runs(), researchLog: settledLog(), error, aborted: signal?.aborted, backgroundAgents, ordewellCalls };
@@ -1084,14 +1084,18 @@ export class CliAgentAiService implements IAiService {
     return researchAgentSetting({ ...process.env, ...workspace });
   }
 
-  private async explainSignedOut(failure: string): Promise<{ failure: string; signIn?: RunnerSignIn }> {
+  /** `spawned` is the environment the planner's process was spawned with, when it was: what its words are judged under. */
+  private async explainSignedOut(failure: string, spawned: NodeJS.ProcessEnv | undefined): Promise<{ failure: string; signIn?: RunnerSignIn }> {
     const manifest = builtinManifestOf(this.runner);
     if (!manifest) return { failure };
     let env: NodeJS.ProcessEnv;
     try {
-      const workspace = await (this.processDeps.workspaceEnv ?? workspaceEnvOf)(this.workspaceRoot());
-      // Judged under what the runner was given: never a provider key Ordewell saved (#511).
-      env = withoutSavedProviderKeys(withPath(process.env, await augmentedPath(), withAccountEnv(manifest, workspace)));
+      // Where it never spawned, the environment it would have been given.
+      env = spawned ?? childEnv('sign-out check', {
+        host: process.env,
+        workspace: withAccountEnv(manifest, await (this.processDeps.workspaceEnv ?? workspaceEnvOf)(this.workspaceRoot())),
+        path: await augmentedPath(),
+      });
     } catch {
       // The runner's config could not be read; its words stand as they are.
       return { failure };

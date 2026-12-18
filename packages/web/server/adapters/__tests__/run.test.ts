@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { globalEnvFile, writeEnvFileVars } from '@ordewell/core';
-import { setEnv } from '@ordewell/core/testing';
+import { forgetOrdewellEnv, setEnv } from '@ordewell/core/testing';
+import { loadSavedCredentials } from '../../utils/savedCredentials';
 import { run, MAX_OUTPUT_BYTES } from '../run';
 
 /**
@@ -195,18 +196,30 @@ describe.skipIf(process.platform === 'win32')('run — a sealed run (ADR-0036 S1
 describe('run — a provider key Ordewell saved', () => {
   // Synthetic values, never real keys.
   const SAVED = 'sk-ant-saved-synthetic';
+  const SAME = 'sk-openai-same-synthetic';
   const printKeys = ['-e', 'console.log(`a=${process.env.ANTHROPIC_API_KEY ?? ""} o=${process.env.OPENAI_API_KEY ?? ""}`)'];
+  let restore: () => void;
 
-  beforeAll(() => { writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-saved-synthetic' }); });
-  afterAll(() => { writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined }); });
+  beforeEach(() => {
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: SAME });
+    // The daemon was launched with the OpenAI key exported, the same value as the saved one, and loads the rest itself.
+    restore = setEnv({ ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: SAME });
+    loadSavedCredentials();
+  });
+  afterEach(() => {
+    restore();
+    forgetOrdewellEnv();
+    writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined });
+  });
 
-  it('reaches no command a research tool runs, from the host or the env it is handed; a key exported in the shell does', async () => {
-    const restore = setEnv({ ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-exported-synthetic' });
-    try {
-      expect((await run('node', printKeys, { timeout: TIMEOUT })).stdout.trim()).toBe('a= o=sk-openai-exported-synthetic');
-      expect((await run('node', printKeys, { timeout: TIMEOUT, env: { ...process.env } })).stdout.trim()).toBe('a= o=sk-openai-exported-synthetic');
-    } finally {
-      restore();
-    }
+  it('reaches no command a research tool runs, from the host or the env it is handed', async () => {
+    expect(process.env.ANTHROPIC_API_KEY).toBe(SAVED);
+    expect((await run('node', printKeys, { timeout: TIMEOUT })).stdout.trim()).toMatch(/^a= /);
+    expect((await run('node', printKeys, { timeout: TIMEOUT, env: { ...process.env } })).stdout.trim()).toMatch(/^a= /);
+  });
+
+  // Bug: the rule compared values only, so a key exported on purpose was dropped when the same key was also saved.
+  it('leaves a key the daemon was launched with, though the same value is saved', async () => {
+    expect((await run('node', printKeys, { timeout: TIMEOUT })).stdout.trim()).toBe(`a= o=${SAME}`);
   });
 });

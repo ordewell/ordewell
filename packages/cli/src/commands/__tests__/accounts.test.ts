@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { globalEnvFile, writeEnvFileVars, type AccountChangeResponse, type AccountsResponse, type AddAccountRequest, type RunnerAccountEntry, type RunnersResponse } from '@ordewell/core';
+import { forgetOrdewellEnv } from '@ordewell/core/testing';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars, type AccountChangeResponse, type AccountsResponse, type AddAccountRequest, type RunnerAccountEntry, type RunnersResponse } from '@ordewell/core';
 import type { ApiClient } from '../../apiClient';
 import { handleAccounts } from '../accounts';
 
@@ -115,10 +116,12 @@ describe('ordewell accounts', () => {
       return child;
     });
     writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: 'sk-ant-saved-synthetic' });
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-saved-synthetic');
+    vi.stubEnv('ANTHROPIC_API_KEY', undefined);
+    loadEnvFileInto(process.env, globalEnvFile());
     try {
       await handleAccounts(['login', 'claude-code:work'], api, { spawn: spawn as never });
     } finally {
+      forgetOrdewellEnv();
       vi.unstubAllEnvs();
       writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined });
     }

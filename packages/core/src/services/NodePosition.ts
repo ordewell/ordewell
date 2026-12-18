@@ -678,7 +678,7 @@ function childSignIn({ signIn, modelResolver }: SessionDeps, cwd: string): Sessi
   // Made on the first ask, so a child that never reads signed out adds no view.
   const scoped = (): ModelResolver => {
     if (released) return modelResolver;
-    held ??= modelResolver.holdRunnerEnv(cwd, async () => ({ ...process.env, ...(await workspaceEnvOf(cwd)) }));
+    held ??= modelResolver.holdRunnerEnv(cwd, async () => process.env, () => workspaceEnvOf(cwd));
     return held.resolver;
   };
   return { ...own, resolver: { rediscoverRunner: (runner) => scoped().rediscoverRunner(runner) }, release };

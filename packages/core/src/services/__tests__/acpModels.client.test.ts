@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { discoverAcpModels } from '../harness/acpModels';
+import { forgetOrdewellEnv, setOrdewellEnv } from '../../utils/ordewellEnv';
+import { setEnv } from '../../testEnv';
 import { GROK_BUILD_MANIFEST } from '../../plugins/builtin/grok-build.manifest';
 import { homeEnv } from '../../testing';
 
@@ -233,5 +235,42 @@ describe('the ACP model client on Grok Build\'s own route', () => {
     it('in GROK_AUTH', async () => {
       await listed(await askWith({ GROK_AUTH: 'stand-in' }));
     });
+  });
+});
+
+describe('the environment an ACP agent is probed under', () => {
+  it('drops the host-only variables and a parent run\'s marker from the environment it is given', async () => {
+    const names = ['VSCODE_IPC_HOOK', 'VSCODE_PID', 'NODE_DEBUG', 'ORDEWELL_RUNNER', 'AGENT_HOME'];
+    const env = { ...process.env, VSCODE_IPC_HOOK: '/tmp/vscode-ipc-synthetic.sock', VSCODE_PID: '4242', NODE_DEBUG: 'synthetic', ORDEWELL_RUNNER: '4243', AGENT_HOME: '/accounts/work' };
+    const models = await discoverAcpModels(process.execPath, stub(`
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 's', configOptions: [
+    { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'none', options: ${JSON.stringify(names)}.filter((name) => process.env[name] !== undefined).map((value) => ({ value, name: value })) },
+  ] } });`), { timeout: 5000, env });
+    if (!Array.isArray(models)) expect.unreachable(`answered ${String(models)}, not a list`);
+
+    expect(models.map((m) => m.modelId)).toEqual(['AGENT_HOME']);
+  });
+});
+
+describe('a provider key Ordewell saved, where the workspace sets it too', () => {
+  // Synthetic values, never real keys.
+  const SAVED = 'sk-saved-synthetic';
+  let restore: () => void;
+  beforeEach(() => {
+    restore = setEnv({ OPENAI_API_KEY: undefined });
+    setOrdewellEnv('OPENAI_API_KEY', SAVED);
+  });
+  afterEach(() => {
+    forgetOrdewellEnv();
+    restore();
+  });
+
+  it('reaches the probe from the workspace, and is held back from the host', async () => {
+    const names = (env: Record<string, string | undefined>, workspace?: Record<string, string>) => discoverAcpModels(process.execPath, stub(`
+  if (msg.method === 'session/new') return send({ id: msg.id, result: { sessionId: 's', configOptions: [
+    { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'none', options: process.env.OPENAI_API_KEY === '${SAVED}' ? [{ value: 'OPENAI_API_KEY', name: 'k' }] : [] },
+  ] } });`), { timeout: 5000, env, ...(workspace ? { workspace } : {}) }).then((models) => (Array.isArray(models) ? models.map((m) => m.modelId) : models));
+    expect(await names({ ...process.env })).toEqual([]);
+    expect(await names({ ...process.env, OPENAI_API_KEY: SAVED }, { OPENAI_API_KEY: SAVED })).toEqual(['OPENAI_API_KEY']);
   });
 });

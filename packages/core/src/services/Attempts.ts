@@ -54,7 +54,7 @@ import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
 import { fileOnDisk, turnFiles } from './harness/turnFiles';
-import { withoutSavedProviderKeys } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 import { attachmentsDir, type AttachmentPlace } from '../utils/attachmentStore';
 import { attemptLeaves, endKeeps, endSays, keptLate, type AttemptEnding } from './attemptEnd';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
@@ -1305,8 +1305,10 @@ export class Attempts {
     const manifest = this.deps.registry?.get(attempt.runner)?.manifest ?? builtinManifestOf(attempt.runner);
     if (!manifest) return null;
     // An agent's protocol refusal (#49 F2) is typed; only a turn's words are read,
-    // under what the runner was given: never a provider key Ordewell saved (#511).
-    const auth = err instanceof RunnerSignedOutError ? signedOutAuth(err.signIn) : signedOutFromFailure(manifest, said, withoutSavedProviderKeys({ ...process.env, ...attempt.env }));
+    // under what the runner was given: the environment it was spawned with, or
+    // where it never was, the one it would have been.
+    const given = attempt.session?.spawnedEnv?.() ?? childEnv('sign-out check', { host: process.env, workspace: attempt.env });
+    const auth = err instanceof RunnerSignedOutError ? signedOutAuth(err.signIn) : signedOutFromFailure(manifest, said, given);
     if (!auth) return null;
     recordRunnerAuth(attempt.runner, auth, this.deps.workspaceRoot());
     return describeSignIn(auth.signIn, TERMINAL_UI_SIGN_IN);

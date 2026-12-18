@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { PROVIDER_PRIORITY, RunnerInstallation, getProviderMeta, globalEnvFile, isProviderRunner, resetInstalledPlanner } from '@ordewell/core';
-import { setEnv } from '@ordewell/core/testing';
+import { forgetOrdewellEnv, setEnv } from '@ordewell/core/testing';
+import { run } from '../../adapters/run';
 import { OrchestratorPool } from '../orchestratorPool';
 import { loadSavedCredentials, loadSavedPlannerChoice, saveCredentials } from '../../utils/savedCredentials';
 
@@ -174,6 +175,24 @@ describe('a provider key set through the daemon', () => {
     const answered = await p.writeSettings({ env: { ORDEWELL_MAX_PARALLEL: '2' } });
     p.destroyAll();
     expect(answered.unsavedEnvKeys).toEqual(['ORDEWELL_MAX_PARALLEL']);
+  });
+
+  // Bug: a key held only in the daemon after a failed save matched no line of
+  // the file, so every agent and command it started inherited it.
+  it('keeps a provider key whose save failed out of the commands it runs', async () => {
+    mkdirSync(globalEnvFile());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const p = pool();
+    const answered = await p.writeSettings({ env: { ANTHROPIC_API_KEY: 'sk-ant-unsaved-synthetic' } });
+    p.destroyAll();
+    expect(answered.unsavedEnvKeys).toEqual(['ANTHROPIC_API_KEY']);
+    expect(process.env.ANTHROPIC_API_KEY).toBe('sk-ant-unsaved-synthetic');
+    try {
+      const shown = await run('node', ['-e', 'process.stdout.write(process.env.ANTHROPIC_API_KEY ?? "none")'], { timeout: 10_000 });
+      expect(shown.stdout).toBe('none');
+    } finally {
+      forgetOrdewellEnv();
+    }
   });
 
   it('keeps a launch-time Parallel tasks over the saved one', () => {

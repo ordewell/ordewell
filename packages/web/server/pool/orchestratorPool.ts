@@ -137,6 +137,7 @@ import {
   watchSessionList,
   samePlannerChoice,
   sameRunnerList,
+  setOrdewellEnv,
   isVendorModelFor,
   runnerForProvider,
   type SessionPlannerChoice,
@@ -387,7 +388,7 @@ export class OrchestratorPool {
     // Read from the account the runners use, as the login probe above is.
     this.suppliedModelResolver = deps.modelResolver !== undefined;
     this.modelResolver = deps.modelResolver ?? new ModelResolver(this.registry, new WebConfig(), {
-      env: async () => ({ ...process.env, ...(await workspaceEnvOf(process.cwd(), { root: process.cwd() })) }),
+      workspaceEnv: () => workspaceEnvOf(process.cwd(), { root: process.cwd() }),
       // What its ACP handshake hears is recorded for the account it asked (ADR-0052).
       workspace: () => process.cwd(),
     });
@@ -1504,8 +1505,8 @@ export class OrchestratorPool {
       let saved = false;
       for (const [key, value] of Object.entries(envChanges)) {
         if (selection && isPlannerChoiceEnv(key)) continue;
-        if (removesCredential(key, value)) delete process.env[key];
-        else process.env[key] = value;
+        // Ordewell's own, saved or not: a key held here after a failed save reaches no agent either (#511).
+        setOrdewellEnv(key, removesCredential(key, value) ? undefined : value);
         // Only a credential or endpoint change touches what a catalog
         // contains. A planner, model or effort pick does not, and invalidating
         // on one would wipe the very cache `plannerCatalogFor` reads
@@ -1724,7 +1725,7 @@ export class OrchestratorPool {
     if (this.suppliedModelResolver || !workspace) return this.modelResolver;
     const key = workspaceKey(workspace);
     if (key === workspaceKey(undefined)) return this.modelResolver;
-    return this.modelResolver.withRunnerEnv(key, async () => ({ ...process.env, ...(await workspaceEnvOf(key, { root: key })) }));
+    return this.modelResolver.withRunnerEnv(key, async () => process.env, undefined, () => workspaceEnvOf(key, { root: key }));
   }
 
   /**

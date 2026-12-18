@@ -154,6 +154,7 @@ export async function startResearchServe(opts: StartResearchServeOptions): Promi
     await proc.start(opts.cwd, (workspace) => ({
       command: opts.command ?? 'opencode',
       args: [...(opts.args ?? []), 'serve', '--hostname', '127.0.0.1', '--port', '0'],
+      purpose: 'planner',
       env: () => researchServeEnv({ ...process.env, ...workspace }, { scratch, mcp: opts.mcp, password }),
       envDrop: isUserOpenCodeSetting,
     }), () => new Promise<void>((resolve, reject) => {
@@ -530,7 +531,7 @@ export async function openCodeVersion(opts: { cwd: string; launch: AgentProcessD
   const proc = new RunnerProcess(opts.launch);
   let out = '';
   try {
-    await proc.start(opts.cwd, () => ({ command: opts.command ?? 'opencode', args: [...(opts.args ?? []), '--version'] }), async () => {
+    await proc.start(opts.cwd, () => ({ command: opts.command ?? 'opencode', args: [...(opts.args ?? []), '--version'], purpose: 'discovery probe' }), async () => {
       proc.readStdout((text) => { out += text; });
     });
   } catch {

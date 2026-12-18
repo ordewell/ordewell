@@ -8,7 +8,8 @@ import { killTree, spawnInOwnGroup } from '../../utils/processTree';
 import { workspaceEnvOf } from '../workspaceEnv';
 import { HeldSecrets } from '../HeldSecrets';
 import { LineTail } from '../../utils/lineTail';
-import { runnerEnv } from './runnerEnv';
+import { childEnv, type ChildPurpose } from './childEnv';
+import type { RunnerEnv } from '../../plugins/types';
 import type { AgentProcessDeps } from './AgentAdapter';
 import type { PlacedLaunch } from '../executionLease';
 
@@ -52,6 +53,14 @@ export interface RunnerCommand {
    * workspace's, for a runner whose value merges into one of them.
    */
   env?: (workspace: Record<string, string>) => Record<string, string>;
+  /** What the process is for, which decides what of the host it gets (`childEnv`); a task's runner when absent. */
+  purpose?: ChildPurpose;
+  /**
+   * The environment it inherits in place of this process's: what a probe's
+   * caller holds as one, the host's merged with a workspace's or an account's.
+   * Filtered as the host is, so nothing host-only passes as the workspace's.
+   */
+  host?: RunnerEnv;
   /** Paths on this host, named in `args`, that the process reads, for a placement to bring along (ADR-0059 L5). */
   files?: readonly string[];
   /**
@@ -97,7 +106,7 @@ export class RunnerProcess {
   /** The process itself reported its end, before its pipes drained; see {@link hasExited}. */
   private exitReported = false;
   private readonly stderr = new LineTail(STDERR_LIMITS);
-  private spawnEnv: NodeJS.ProcessEnv = {};
+  private spawnEnv: NodeJS.ProcessEnv | null = null;
   /** Secrets handed to the process, in its environment or some other way, which no message of its may carry. */
   private readonly held: HeldSecrets;
   /** What a lease launched in this process's place, where one did (ADR-0059 L5). */
@@ -163,13 +172,21 @@ export class RunnerProcess {
     // while its start runs on, and a dispose finds no child to kill yet.
     if (this.disposed) throw new Error('The runner was stopped before it launched.');
     // Placed, the workspace's variables stay here: they are this host's, and a lease says what crosses (ADR-0059 L5).
-    const merged = runnerEnv(PATH, placed ? {} : workspace, command.env?.(workspace), command.envDrop, this.deps.platform);
+    const merged = childEnv(asked.purpose ?? 'task runner', {
+      host: asked.host ?? process.env,
+      workspace: placed ? {} : workspace,
+      launch: command.env?.(workspace),
+      drop: command.envDrop,
+      path: PATH,
+      platform: this.deps.platform,
+    });
     const without = asked.envWithout;
-    this.spawnEnv = without ? Object.fromEntries(Object.entries(merged).filter(([name]) => !without(name))) : merged;
-    this.held.holdEnv(this.spawnEnv);
+    const spawnEnv = without ? Object.fromEntries(Object.entries(merged).filter(([name]) => !without(name))) : merged;
+    this.spawnEnv = spawnEnv;
+    this.held.holdEnv(spawnEnv);
 
     const child = spawnInOwnGroup((detached) => this.deps.spawn(launch.file, launch.args, {
-      env: this.spawnEnv,
+      env: spawnEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: asked.cwd ?? cwd,
       windowsVerbatimArguments: launch.verbatim,
@@ -246,7 +263,10 @@ export class RunnerProcess {
   }
 
   /** The environment the process was spawned under, for any side process a handshake needs. */
-  get env(): NodeJS.ProcessEnv { return this.spawnEnv; }
+  get env(): NodeJS.ProcessEnv { return this.spawnEnv ?? {}; }
+
+  /** The environment it was spawned with, once it was. */
+  get spawnedEnv(): NodeJS.ProcessEnv | undefined { return this.spawnEnv ?? undefined; }
 
   /** How the process ended; null while it runs. */
   get exit(): RunnerExit | null { return this.exitStatus; }

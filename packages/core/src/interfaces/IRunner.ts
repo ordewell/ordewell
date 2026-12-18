@@ -203,6 +203,8 @@ export interface IRunnerSession {
   interrupt(): Promise<void>;
   /** The runner's own session id once announced — what a continue resumes (ADR-0018, K1). */
   nativeSessionId(): string | null;
+  /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
+  spawnedEnv?(): NodeJS.ProcessEnv | undefined;
   /** What has been counted of that session's running cost, for a runner that reports one; null while unknown. */
   sessionCost?(): RunnerSessionCost | null;
   /**

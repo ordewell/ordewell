@@ -224,7 +224,7 @@ describe('StructuredRunner spawn', () => {
       '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'high',
       '--model', 'sonnet',
-      '--resume', 'sess-prev',
+      '--resume=sess-prev',
       '--append-system-prompt-file', '<system-prompt.md>',
       '--mcp-config', '<mcp.json>',
       '--allowedTools', 'mcp__ordewell__task_complete,mcp__ordewell__checkpoint,mcp__ordewell__read,mcp__ordewell__apply_patch,mcp__ordewell__wait_for',
@@ -734,7 +734,7 @@ describe('StructuredSession interrupt', () => {
     expect(spawned.processes).toHaveLength(2);
     expect(spawned.processes[0].killed).toBe(true);
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-task-interrupt');
+    expect(args).toContain('--resume=sess-task-interrupt');
     // The killed process was replaced, not lost: the task is still alive.
     await tick();
     expect(turn.exits).toEqual([]);
@@ -773,7 +773,7 @@ describe('StructuredSession interrupt', () => {
 
     expect(spawned.processes).toHaveLength(2);
     const args = spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-prev');
+    expect(args).toContain('--resume=sess-prev');
     turn.session.kill();
   });
 

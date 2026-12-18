@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'fs
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { defaultAppServerClient } from '../ModelDiscovery';
+import { forgetOrdewellEnv, setOrdewellEnv } from '../../utils/ordewellEnv';
+import { setEnv } from '../../testEnv';
 
 /**
  * The real client against a stub `app-server`: a node script that speaks
@@ -141,5 +143,49 @@ lines.on('line', (line) => {
 
     expect(models).toBeNull();
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+});
+
+describe('the environment the app-server is probed under', () => {
+  // VS Code's extension host and a debugged daemon hand discovery their whole
+  // environment merged with the workspace's: what is theirs alone stays here.
+  it('drops the host-only variables and a parent run\'s marker from the environment it is given', async () => {
+    const names = ['VSCODE_IPC_HOOK', 'VSCODE_PID', 'NODE_DEBUG', 'ORDEWELL_RUNNER', 'CODEX_HOME'];
+    const script = stub(`
+lines.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.id === 1) return send({ id: 1, result: {} });
+  send({ id: 2, result: { data: ${JSON.stringify(names)}.filter((name) => process.env[name] !== undefined).map((id) => ({ id })) } });
+});`);
+
+    const env = { ...process.env, VSCODE_IPC_HOOK: '/tmp/vscode-ipc-synthetic.sock', VSCODE_PID: '4242', NODE_DEBUG: 'synthetic', ORDEWELL_RUNNER: '4243', CODEX_HOME: '/accounts/work/codex' };
+    const models = await defaultAppServerClient(process.execPath, [script], { timeout: 5000, env });
+
+    expect(models?.map((m) => m.id)).toEqual(['CODEX_HOME']);
+  });
+});
+
+describe('a provider key Ordewell saved, where the workspace sets it too', () => {
+  // Synthetic values, never real keys.
+  const SAVED = 'sk-saved-synthetic';
+  let restore: () => void;
+  beforeEach(() => {
+    restore = setEnv({ OPENAI_API_KEY: undefined });
+    setOrdewellEnv('OPENAI_API_KEY', SAVED);
+  });
+  afterEach(() => {
+    forgetOrdewellEnv();
+    restore();
+  });
+
+  it('reaches the probe from the workspace, and is held back from the host', async () => {
+    const names = (env: Record<string, string | undefined>, workspace?: Record<string, string>) => defaultAppServerClient(process.execPath, [stub(`
+lines.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.id === 1) return send({ id: 1, result: {} });
+  send({ id: 2, result: { data: process.env.OPENAI_API_KEY === '${SAVED}' ? [{ id: 'OPENAI_API_KEY' }] : [] } });
+});`)], { timeout: 5000, env, ...(workspace ? { workspace } : {}) }).then((models) => models?.map((m) => m.id));
+    expect(await names({ ...process.env })).toEqual([]);
+    expect(await names({ ...process.env, OPENAI_API_KEY: SAVED }, { OPENAI_API_KEY: SAVED })).toEqual(['OPENAI_API_KEY']);
   });
 });

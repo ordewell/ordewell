@@ -13,7 +13,7 @@ import { augmentedPath } from '../utils/shellPath';
 import { assertWorkspaceExists } from '../utils/workspace';
 import type { TaskShell, ToolOutcome } from '../interfaces/IFileSystem';
 import { AbstractRunner, AbstractRunnerSession, type RunnerSpawnOptions } from './AbstractRunner';
-import { runnerEnv } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 import { resolveResearchShell, type ResearchShell } from './researchShell';
 import { findOnPath, interpreterMissing, interpreterOf, isShell, notAShell, shebangArgv, shebangOf, type Shebang } from './scriptShebang';
 
@@ -595,7 +595,7 @@ export class ScriptRunner extends AbstractRunner<ScriptSession> {
     const session = new ScriptSession(`script-${opts.taskId}-${this.spawned}`, opts.taskId, {
       body,
       cwd: opts.cwd,
-      env: runnerEnv(PATH, opts.env),
+      env: childEnv('task runner', { host: process.env, workspace: opts.env, path: PATH }),
       spawn: this.deps.spawn ?? ((file, args, options) => nodeSpawn(file, args, options)),
       platform,
       launch: { ...this.deps.launch, platform, resolvePath },

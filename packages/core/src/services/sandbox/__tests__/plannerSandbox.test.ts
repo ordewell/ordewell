@@ -20,6 +20,7 @@ import {
 import type { ProbeExec, SandboxBackend, SandboxProfile } from '../SandboxBackend';
 import { classifyOutcome } from '../../researchStepSummary';
 import { PLANNER_GIT_ENV, type ResearchShell } from '../../researchShell';
+import { setEnv } from '../../../testEnv';
 
 const POSIX: ResearchShell = { file: null, args: [], dialect: 'posix', utilsDir: null };
 
@@ -545,6 +546,28 @@ describe('PlannerShellSandbox', () => {
     expect(notices).toEqual(['no sandbox', 'no sealed runs']);
     none.end();
     unsealed.end();
+  });
+});
+
+describe('the environment the research shell is launched with', () => {
+  // Every host's shell, VS Code's as the daemon's: childEnv('research shell'). Synthetic values.
+  const HOST_ONLY = { VSCODE_IPC_HOOK_CLI: '/tmp/vscode-ipc-synthetic.sock', ORDEWELL_MCP_TOKEN_0: 'Bearer parent-synthetic', ORDEWELL_RUNNER: '424242', NODE_OPTIONS: '--inspect' };
+  let restore: () => void = () => {};
+  afterEach(() => restore());
+
+  it('holds none of the host\'s own variables, with the sandbox or without it, and keeps the rest', async () => {
+    restore = setEnv({ ...HOST_ONLY, ORDEWELL_RESEARCH_ENV_PROBE: 'kept' });
+    const bare = (await new PlannerShellSandbox(async () => ({ available: false, notice: 'no sandbox' })).launch(POSIX, { network: false })).launch.env ?? {};
+    const sandbox = new PlannerShellSandbox(availableWith(fakeBackend()));
+    const wrapped = (await sandbox.launch(POSIX, { network: false })).launch.env ?? {};
+    const sealed = (await sandbox.launchSealed(POSIX, { workspace: tmpdir() })).env ?? {};
+    sandbox.end();
+
+    for (const env of [bare, wrapped, sealed]) {
+      for (const name of Object.keys(HOST_ONLY)) expect(env).not.toHaveProperty(name);
+      expect(env.ORDEWELL_RESEARCH_ENV_PROBE).toBe('kept');
+    }
+    expect(bare).toMatchObject(PLANNER_GIT_ENV);
   });
 });
 

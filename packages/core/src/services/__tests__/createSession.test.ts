@@ -1077,7 +1077,7 @@ describe('session id stability (persist seam)', () => {
 
       await session.continueConversation('postgres');
 
-      expect(spawned.lastArgs()).not.toContain('--resume');
+      expect(spawned.lastArgs().some((arg) => arg.startsWith('--resume'))).toBe(false);
       // 0.075482 is the recorded fixture's first-turn total.
       expect(saves(session).mock.calls.at(-1)![0].plannerUsage?.totals.reportedCost?.USD).toBeCloseTo(1.075482, 10);
     });
