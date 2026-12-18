@@ -193,7 +193,14 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  * `model` are the start's, the model as the plan names it; both are absent
  * when model discovery asks.
  */
-export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>;
+export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>) & {
+  /**
+   * Whether the hook can hand an agent Ordewell's `vendor` key, so a change to
+   * that vendor's key or endpoint is one the agent's catalog must be asked
+   * again for; undefined for a hook no vendor's key reaches.
+   */
+  reachesVendor?(vendor: AiProvider): boolean;
+};
 
 /** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
 export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;

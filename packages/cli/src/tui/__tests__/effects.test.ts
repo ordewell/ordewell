@@ -1515,6 +1515,35 @@ describe('settings', () => {
       full.answer(catalog(heldVendor));
     });
 
+    it('/key-set reads the runners from what the daemon holds, since the key changes only the in-process runner and no agent need start', async () => {
+      const h = harness({ updateSettings: vi.fn().mockResolvedValue(keyed), getModels: vi.fn(async () => catalog(heldVendor)) });
+
+      await runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-1' }, h.deps);
+
+      expect(h.api.getRunners).toHaveBeenCalledWith(undefined, expect.objectContaining({ cached: true }));
+    });
+
+    it('/key-set opens the planner model step once the daemon holds the vendor\'s own list, not when the slowest agent has answered', async () => {
+      const full = listing();
+      let held: Partial<ModelsResponse> = { models: [], modelsByRunner: {}, providers: [], orchestratorModels: [] };
+      const h = harness({
+        updateSettings: vi.fn().mockResolvedValue(keyed),
+        // The vendor's list lands at the daemon a moment after the key; the agents' answers (the full read) come much later.
+        getModels: vi.fn((options?: { cached?: boolean }) => options?.cached ? Promise.resolve(catalog(held)) : full.pending),
+      });
+      setTimeout(() => { held = heldVendor; }, 100);
+
+      await Promise.race([
+        runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-1' }, h.deps),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('/key-set waited for the slowest agent')), 1500)),
+      ]);
+
+      const drawn = h.actions.filter((a): a is Extract<Action, { type: 'modelsLoaded' }> => a.type === 'modelsLoaded');
+      expect(drawn.at(-1)?.orchestratorModels?.map((option) => option.id)).toEqual(['qwen/max']);
+      expect(h.actions.some((a) => a.type === 'pickPlannerModel')).toBe(true);
+      full.answer(catalog(heldVendor));
+    });
+
     it('/planner <agent> with nothing to recall says why from what the daemon holds, not from a full listing', async () => {
       const reason = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
       const full = listing();

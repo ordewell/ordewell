@@ -659,7 +659,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       fail = false;
       local.chat.provider.postMessage.mockClear();
       local.chat.provider.setPlannerBackends.mockClear();
-      local.chat.messages.fire({ type: 'refreshModels' });
+      local.chat.messages.fire({ type: 'refreshModels', rediscover: true });
 
       await vi.waitFor(() => expect(local.chat.provider.postMessage)
         .toHaveBeenCalledWith({ type: 'agentDetection', state: 'detecting' }));
@@ -678,7 +678,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       installation.refresh.mockClear();
       installation.plannerUsability.mockClear();
 
-      local.chat.messages.fire({ type: 'refreshModels' });
+      local.chat.messages.fire({ type: 'refreshModels', rediscover: true });
 
       await vi.waitFor(() => expect(installation.plannerUsability).toHaveBeenCalled());
       expect(installation.refresh).toHaveBeenCalled();
@@ -686,6 +686,18 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     } finally {
       fs.rmSync(local.workspace, { recursive: true, force: true });
     }
+  });
+
+  it('opening a task\'s model dropdown asks no agent again, and a Retry or Refresh asks every one', async () => {
+    await h.host.start();
+    h.resolver.refreshRunnerModels.mockClear();
+
+    h.chat.messages.fire({ type: 'refreshModels' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.resolver.refreshRunnerModels).not.toHaveBeenCalled();
+
+    h.chat.messages.fire({ type: 'refreshModels', rediscover: true });
+    await vi.waitFor(() => expect(h.resolver.refreshRunnerModels).toHaveBeenCalledTimes(1));
   });
 
   it('seeds the run view when the webview reconnects, so a task waiting on a runner approval keeps its badge', async () => {
@@ -751,6 +763,34 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     expect(h.resolver.refreshRunnerModels).not.toHaveBeenCalled();
   });
 
+  it('draws a planner, model or effort changed in VS Code Settings, which no pick in the webview published', async () => {
+    await h.host.start();
+    h.chat.provider.setModelConfig.mockClear();
+    h.chat.provider.setPlannerBackends.mockClear();
+    h.resolver.invalidate.mockClear();
+    h.resolver.refreshRunnerModels.mockClear();
+
+    h.config.values.orchestratorModel = 'vendor/picked-in-settings-ui';
+    h.config.values.aiProvider = 'anthropic';
+    h.config.fire('orchestratorModel', 'aiProvider');
+
+    await vi.waitFor(() => expect(h.chat.provider.setModelConfig).toHaveBeenCalledWith(expect.objectContaining({ orchestrator: 'vendor/picked-in-settings-ui' })));
+    await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends).toHaveBeenCalled());
+    // Drawn from what is held: no agent is asked and no catalog is cleared.
+    expect(h.resolver.invalidate).not.toHaveBeenCalled();
+    expect(h.resolver.refreshRunnerModels).not.toHaveBeenCalled();
+  });
+
+  it('draws nothing of the planner for a setting that is not the planner\'s', async () => {
+    await h.host.start();
+    h.chat.provider.setModelConfig.mockClear();
+
+    h.config.fire('autonomousMode');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(h.chat.provider.setModelConfig).not.toHaveBeenCalled();
+  });
+
   it('invalidates only the vendor whose key or endpoint setting changed', async () => {
     await h.host.start();
     h.resolver.invalidate.mockClear();
@@ -811,7 +851,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       expect(local.vscodeApi.showWarningMessage).toHaveBeenCalledTimes(1);
       expect(local.vscodeApi.showWarningMessage.mock.calls[0][0]).toContain('claude-code');
 
-      local.chat.messages.fire({ type: 'refreshModels' });
+      local.chat.messages.fire({ type: 'refreshModels', rediscover: true });
       await vi.waitFor(() => expect(local.chat.provider.setModels).toHaveBeenCalledTimes(2));
 
       expect(local.vscodeApi.showWarningMessage).toHaveBeenCalledTimes(1);

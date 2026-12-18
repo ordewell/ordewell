@@ -310,7 +310,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     }
   }
 
-  /** The Retry the webview offers, and a model dropdown opening: ask the host again. */
+  /** The Retry, Refresh and Detect again the webview offers: ask the host, and every agent, again. */
   function refreshAgentsAndModels(): void {
     void detectAgents()
       .then(() => discovery.refresh())
@@ -369,7 +369,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     ...managerDeps,
     extension: {
       ready: onWebviewReady,
-      refreshModels: () => refreshAgentsAndModels(),
+      // A dropdown opening draws what is held and asks only for what is not; only a Retry, Refresh or Detect again asks every agent.
+      refreshModels: (rediscover) => {
+        if (rediscover) refreshAgentsAndModels();
+        else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      },
       runSlashCommand: (text) => handleSlashCommand(text, slashDeps()),
       setPlanner: async (provider, requestId) => {
         try {
@@ -680,6 +684,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       accountLimits.refresh();
       // Only a key or endpoint setting changes what a catalog holds, and only its vendor's: a pick
       // writes settings too, and re-probing every agent for it would wipe every list.
+      // A planner, model or effort edited in Settings or settings.json is drawn from what is held: no agent is asked.
+      if (['aiProvider', 'orchestratorModel', 'plannerThinkingEffort'].some((setting) => change.affects(setting))) {
+        sendModelConfig(services.config, services.chatProvider, services.modelResolver);
+        void planner.sendState().catch((err) => log(`Planner state refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      }
       const vendors = vendorsChangedBy(change);
       if (vendors.length > 0) {
         services.modelResolver.invalidate({ vendors });

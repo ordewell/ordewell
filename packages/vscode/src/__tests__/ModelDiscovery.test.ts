@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { getProviderMeta, resetInstalledPlanner, RunnerRegistry, type DiscoveredModel } from '@ordewell/core';
+import { getProviderMeta, ModelResolver, resetInstalledPlanner, RunnerRegistry, type DiscoveredModel } from '@ordewell/core';
 import { ModelDiscovery, type ModelDiscoveryDeps } from '../ModelDiscovery';
 import type { ApiKeyValidation } from '../adapters/ApiKeyValidator';
 
@@ -394,7 +394,7 @@ describe('the discovery reasons of a slow runner', () => {
 
 describe('drawing the lists again after a pick, a key or a Refresh', () => {
   /** A resolver that holds each runner's list once asked, as the real one does, and counts the asks. */
-  function holding() {
+  function holding(picker: { cached?: () => unknown[]; load?: () => Promise<unknown[]> } = {}) {
     const held = new Map<string, DiscoveredModel[]>();
     const asked: string[] = [];
     const wiped = vi.fn(() => held.clear());
@@ -407,15 +407,16 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
       },
       getCachedRunnerModels: (runner: string) => held.get(runner) ?? [],
       refreshRunnerModels: wiped,
-      pickerOptions: async () => [],
+      pickerOptions: picker.load ?? (async () => []),
       refresh: async () => {},
       getDiscoveryErrors: () => ({}),
       getRunnerDiscoveryErrors: () => ({}),
       getPlannerDiscoveryErrors: () => ({}),
       getRunnerUnlisted: () => ({}),
-      getCachedPickerOptions: () => [],
+      getCachedPickerOptions: picker.cached ?? (() => []),
     });
     const states: unknown[] = [];
+    const optionSets: unknown[][] = [];
     const lists: Record<string, unknown>[] = [];
     const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
       vscodeApi: { window: { showWarningMessage: vi.fn() } },
@@ -425,12 +426,12 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
       runnerRegistry: new RunnerRegistry(),
       runnerInstallation: anything({ plannerUsability: async () => ({ usable: false }), runnerUsability: async () => ({ usable: true }), filterInstalled: async () => ['claude-code', 'codex'] }),
       modelResolver: resolver,
-      chatProvider: anything({ setModelDiscovery: (state: unknown) => states.push(state), setModelsByRunner: (byRunner: Record<string, unknown>) => lists.push(byRunner) }),
+      chatProvider: anything({ setModelDiscovery: (state: unknown) => states.push(state), setModelsByRunner: (byRunner: Record<string, unknown>) => lists.push(byRunner), setModelOptions: (options: unknown[]) => optionSets.push(options) }),
       modelAllowlist: () => ({}),
       refreshPlannerState: async () => {},
       log: () => {},
     }));
-    return { discovery, asked, wiped, states, lists };
+    return { discovery, asked, wiped, states, lists, optionSets };
   }
 
   it('asks no agent again for show(), shows no spinner for it, and never draws a list blank', async () => {
@@ -461,5 +462,28 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
     expect(h.asked.sort()).toEqual(['claude-code', 'codex']);
     expect(h.states).toEqual(['loading', 'ready']);
     expect(Object.keys(h.lists[0]).sort()).toEqual(['claude-code', 'codex']);
+  });
+
+  it('keeps every other vendor\'s planner options drawn while the vendor whose key changed is listed again', async () => {
+    const openrouter = { id: 'vendor/model', label: 'Model', provider: 'OpenRouter', apiProvider: 'openrouter' };
+    let release!: () => void;
+    const h = holding({ cached: () => [openrouter], load: () => new Promise<unknown[]>((resolve) => { release = () => resolve([openrouter]); }) });
+
+    const shown = h.discovery.show();
+    await vi.waitFor(() => expect(h.optionSets.length).toBeGreaterThan(0));
+    // The vendor that changed is still listing: what the others hold is drawn, never the built-ins alone.
+    expect(h.optionSets.every((options) => options.length > 0 && options.every((option) => (option as { apiProvider?: string }).apiProvider === 'openrouter'))).toBe(true);
+
+    release();
+    await shown;
+    expect(h.optionSets.at(-1)).toEqual([openrouter]);
+  });
+
+  it('draws the built-in options on a cold start, when no vendor holds a list yet', async () => {
+    const h = holding({ load: async () => [] });
+
+    await h.discovery.show();
+
+    expect(h.optionSets[0]).toEqual(ModelResolver.builtinOptions());
   });
 });

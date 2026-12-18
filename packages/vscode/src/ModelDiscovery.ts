@@ -185,7 +185,9 @@ export class ModelDiscovery {
     d.chatProvider.setModesByRunner(modesByRunner, codexSandboxNotice(modesByRunner));
     d.chatProvider.sendConfiguredProviders(d.config.configuredProviders);
     this.sendModelConfig();
-    d.chatProvider.setModelOptions(ModelResolver.builtinOptions());
+    // What the vendors hold stays drawn while a changed one is asked again; the built-ins are the cold start's.
+    const heldOptions = d.modelResolver.getCachedPickerOptions();
+    d.chatProvider.setModelOptions(heldOptions.length > 0 ? heldOptions : ModelResolver.builtinOptions());
 
     this.options().then((opts) => {
       d.chatProvider.setModelOptions(opts);

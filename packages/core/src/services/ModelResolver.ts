@@ -387,11 +387,12 @@ export class ModelResolver {
   }
 }
 
-/** Whether a change to `provider`'s key or endpoint can change what `manifest`'s runner lists: its own built-in runner, an agent whose key route is handed the key, or one that lists with the key itself. */
+/** Whether a change to `provider`'s key or endpoint can change what `manifest`'s runner lists: its own built-in runner, an agent whose key route or credential hook is handed the key, or one that lists with the key itself. */
 function listsFromVendor(manifest: RunnerManifest, provider: AiProvider): boolean {
   if (inProcessProvider(manifest) === provider) return true;
   const discovery = manifest.modelDiscovery;
   if (discovery.acp?.keyRoute?.reachesVendor?.(provider)) return true;
+  if (discovery.acp?.credentials?.reachesVendor?.(provider)) return true;
   const keyVariables = keyVariablesOf(VENDORS[provider]);
   return discovery.apiDiscovery?.auth.some((method) => method.type === 'env' && keyVariables.includes(method.varName)) ?? false;
 }

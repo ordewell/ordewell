@@ -771,14 +771,15 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'notice', message: `${meta.label} ${what} saved to ${saved.join(' and ')}${cleared}.` });
       // What the daemon holds is drawn at once: the key changed one vendor's catalog, and no agent's.
       const held = await loadHeldModels(deps);
-      // The key lists that provider's built-in runner (ADR-0070), so the runner list is asked for again.
-      await loadRunners(deps, effect.sessionId);
+      // The key lists that provider's built-in runner (ADR-0070), so the runner list is read again; it
+      // needs no agent started, so it is read from what the daemon holds, not behind a sweep of every CLI.
+      await loadRunners(deps, effect.sessionId, { cached: true });
       // A vendor that now plans has no default model, so the next goal would
       // be refused for want of one: go on to that pick, its catalog now in. A
       // coding agent that still plans needs none (ADR-0076).
       if (answer.aiProvider === effect.provider && !answer.orchestratorModel) {
-        // Its own list is the one thing the pick needs: asked for within the daemon's bound, never for every agent's.
-        if (!held.orchestratorModels.some((option) => option.apiProvider === effect.provider)) await readModels(deps);
+        // Its own list is the one thing the pick needs: waited for as it lands at the daemon, never for every agent's.
+        if (!held.orchestratorModels.some((option) => option.apiProvider === effect.provider)) await awaitVendorModels(deps, effect.provider);
         dispatch({ type: 'pickPlannerModel', provider: effect.provider });
       }
       fillModelsInBackground(deps);
@@ -1536,6 +1537,25 @@ async function readModels(deps: EffectDeps, refresh = false): Promise<ModelsResp
   const answer = await deps.api.getModels({ partial: true, ...(refresh ? { refresh: true } : {}) });
   deps.dispatch({ type: 'modelsLoaded', ...normalizeCatalog(answer) });
   return answer;
+}
+
+/** How often the held catalog is read while the pick waits for one vendor's list, and how long it waits at most (the daemon's own bound on a read). */
+const VENDOR_POLL_MS = 250;
+const VENDOR_WAIT_MS = 8_000;
+
+/**
+ * Until the daemon holds `provider`'s own list, which a pick of its model needs. The full read is
+ * started behind, since that is what asks the daemon for the list, and is not waited on: it ends
+ * only when the slowest agent has answered. The held catalog is read until the vendor's list is in.
+ */
+async function awaitVendorModels(deps: EffectDeps, provider: string): Promise<void> {
+  readModels(deps).catch(() => undefined);
+  const until = Date.now() + VENDOR_WAIT_MS;
+  for (;;) {
+    const catalog = await loadHeldModels(deps);
+    if (catalog.orchestratorModels.some((option) => option.apiProvider === provider) || Date.now() >= until) return;
+    await new Promise((resolve) => setTimeout(resolve, VENDOR_POLL_MS));
+  }
 }
 
 /**
