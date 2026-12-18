@@ -400,7 +400,7 @@ describe('keyless first-run entry points at the process boundary', () => {
     const result = await run(['--session-id', 'compact', '--workspace', workspace], 'compact');
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('ordewell planner <id>');
-    expect(result.stderr).toContain('ordewell key set openai <key>');
+    expect(result.stderr).toContain('ordewell key set openai');
     expect(result.stderr).not.toContain('/planner');
     expect(argvs).toEqual([]);
   });

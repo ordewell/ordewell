@@ -1,4 +1,5 @@
 import { createInterface } from 'readline';
+import { Writable } from 'stream';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, deliveryOf } from '../apiClient';
 import { DaemonRefusal, readSession, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
@@ -70,6 +71,46 @@ export async function askYesNo(question: string): Promise<boolean> {
   } finally {
     rl.close();
   }
+}
+
+/**
+ * A secret asked for on the terminal without echoing it, or null when Ctrl+D
+ * ends the prompt unanswered. Readline still runs the line editing in raw mode;
+ * only what it would echo goes nowhere.
+ */
+export async function askHidden(question: string, input: NodeJS.ReadStream = process.stdin): Promise<string | null> {
+  process.stderr.write(question);
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input, output: silent, terminal: true });
+  try {
+    return await new Promise<string | null>((resolve) => {
+      // Ctrl+D closes readline without answering the question. Left unsettled,
+      // Node would run out of work and exit 0, as if the key had been saved.
+      rl.on('close', () => resolve(null));
+      // Raw mode turns Ctrl+C into a keypress, so it is honoured here.
+      rl.on('SIGINT', () => {
+        process.stderr.write('\n');
+        process.exit(130);
+      });
+      rl.question('', resolve);
+    });
+  } finally {
+    rl.close();
+    process.stderr.write('\n');
+  }
+}
+
+/** Everything piped in on stdin, read to its end, or null once it passes `maxBytes`. */
+export async function readAll(input: NodeJS.ReadableStream, maxBytes: number): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of input) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += bytes.length;
+    if (size > maxBytes) return null;
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Writes each key straight to `.env` and `process.env` — no daemon round-trip; an emptied credential is taken out (`saveEnvVar`). */

@@ -19,7 +19,8 @@ import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp
 import { HeldSecrets } from '../HeldSecrets';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpStep } from './fakeAcpAgent';
 import { fakeSecret } from './fakeSecret';
-import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 
 /**
  * The gemini-cli connector against Gemini CLI 0.66.0 as it was recorded over
@@ -487,9 +488,13 @@ describe('gemini-cli signed in by a Google key saved in Ordewell (ADR-0060 R9)',
   describe('saved with /key-set, so Ordewell loaded it into its own environment (#511)', () => {
     beforeEach(() => {
       writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: KEY });
-      vi.stubEnv('GEMINI_API_KEY', KEY);
+      vi.stubEnv('GEMINI_API_KEY', undefined);
+      loadEnvFileInto(process.env, globalEnvFile());
     });
-    afterEach(() => { writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: undefined }); });
+    afterEach(() => {
+      forgetOrdewellEnv();
+      writeEnvFileVars(globalEnvFile(), { GEMINI_API_KEY: undefined });
+    });
 
     it('is still handed to Gemini, on purpose, as no inherited saved key is', async () => {
       const { mcp } = await taskToken();

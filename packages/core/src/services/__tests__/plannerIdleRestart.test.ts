@@ -39,11 +39,11 @@ function fakeClaude(answer: (text: string) => string, options: { resumable: bool
   });
   const spawn: SpawnFn = (command, args, spawnOptions): ChildProcess => {
     const child = spawned.spawn(command, args, spawnOptions);
-    const resumed = args.indexOf('--resume');
-    if (resumed >= 0 && !options.resumable) {
+    const resumed = args.find((arg) => arg.startsWith('--resume='))?.slice('--resume='.length);
+    if (resumed !== undefined && !options.resumable) {
       const proc = spawned.processes.at(-1)!;
       queueMicrotask(() => {
-        proc.emitStderr(`No conversation found with session ID: ${args[resumed + 1]}\n`);
+        proc.emitStderr(`No conversation found with session ID: ${resumed}\n`);
         proc.exit(1);
       });
     }
@@ -125,7 +125,7 @@ describe('a planner whose idle process ended', () => {
     expect(transcript(session).at(-1)).toBe('Postgres it is.');
     expect(transcript(session).join('\n')).not.toContain('143');
     const args = claude.spawned.lastArgs();
-    expect(args[args.indexOf('--resume') + 1]).toBe('sess-1');
+    expect(args).toContain('--resume=sess-1');
   });
 
   it('goes on from the transcript when its session cannot be resumed, rather than refusing every message', async () => {
@@ -140,7 +140,7 @@ describe('a planner whose idle process ended', () => {
 
     expect(transcript(session).at(-1)).toBe('Postgres it is.');
     expect(transcript(session).filter((said) => said === 'Use Postgres')).toHaveLength(1);
-    expect(claude.spawned.lastArgs()).not.toContain('--resume');
+    expect(claude.spawned.lastArgs().some((arg) => arg.startsWith('--resume'))).toBe(false);
     const replayed = claude.turns.at(-1)!;
     expect(replayed).toContain('<previous_conversation>');
     expect(replayed).toContain('Which database?');

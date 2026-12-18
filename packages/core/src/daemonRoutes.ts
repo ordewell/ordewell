@@ -104,8 +104,28 @@ import type {
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
+/**
+ * Whether a paired phone may call a route (ADR-0084). A phone reaches the
+ * daemon through the relay with the full control of a session, minus a short
+ * list that only the computer's own user may do:
+ *
+ * - `allowed`: a phone may call it.
+ * - `computer-only`: refused to a phone with a 403: credential writes (keys,
+ *   runner accounts, their login and logout), pairing and removing phones,
+ *   stopping the daemon, installing updates.
+ * - `by-key`: the route mixes the two, so its body decides (`phoneSettingsRefusal`):
+ *   a phone's update carrying a credential key is refused whole, one with only
+ *   run-setting keys passes.
+ *
+ * Every row says which, and a request no row names is refused to a phone like
+ * a `computer-only` one: a route added later starts closed.
+ */
+export type PhoneAccess = 'allowed' | 'computer-only' | 'by-key';
+
 export interface RouteSpec {
   method: HttpMethod;
+  /** Whether a phone may call it; no default, so a new row cannot be added without the decision. */
+  phone: PhoneAccess;
   /** `:name` marks a path parameter, filled from the same-named param as one segment. */
   path: string;
   /** Query parameters the route reads; a client sends no other. */
@@ -192,153 +212,155 @@ interface SettingsUpdateRequest { run?: Partial<GlobalRunSettings>; sessionId?: 
 
 // Ids are `area.verb`, as the design's Daemon routes table names them.
 export const DAEMON_ROUTES = {
-  'server.info': row<ServerInfoResponse>()({ method: 'GET', path: '/api/server' }),
+  'server.info': row<ServerInfoResponse>()({ method: 'GET', path: '/api/server', phone: 'allowed' }),
   // What a stop the OS refused a signal falls back to: a daemon started elevated may still end itself.
-  'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown' }),
+  'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown', phone: 'computer-only' }),
 
-  'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces' }),
-  'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS }),
+  'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces', phone: 'allowed' }),
+  'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS, phone: 'allowed' }),
   // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
-  'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS }),
-  'workspaces.leftoverMerge': row<LeftoverMergeResponse, { pastChecks?: true } | undefined>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS }),
-  'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS }),
-  'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS }),
+  'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS, phone: 'allowed' }),
+  'workspaces.leftoverMerge': row<LeftoverMergeResponse, { pastChecks?: true } | undefined>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/merge', query: WS, phone: 'allowed' }),
+  'workspaces.leftoverDiscard': row<LeftoverDiscardResponse>()({ method: 'POST', path: '/api/workspaces/leftovers/:sessionId/discard', query: WS, phone: 'allowed' }),
+  'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS, phone: 'allowed' }),
 
-  'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS }),
+  'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS, phone: 'allowed' }),
   // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.
-  'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS }),
-  'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS }),
-  'sessions.pin': row<SessionPinsResponse>()({ method: 'PUT', path: '/api/sessions/:id/pin', query: WS }),
-  'sessions.unpin': row<SessionPinsResponse>()({ method: 'DELETE', path: '/api/sessions/:id/pin', query: WS }),
+  'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS, phone: 'allowed' }),
+  'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS, phone: 'allowed' }),
+  'sessions.pin': row<SessionPinsResponse>()({ method: 'PUT', path: '/api/sessions/:id/pin', query: WS, phone: 'allowed' }),
+  'sessions.unpin': row<SessionPinsResponse>()({ method: 'DELETE', path: '/api/sessions/:id/pin', query: WS, phone: 'allowed' }),
   // The user opened it: the one thing that moves its `lastOpenedAt`. A load does not, since a surface loads for other reasons.
-  'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS }),
-  'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id' }),
-  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS }),
-  'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS }),
-  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'] }),
-  'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id' }),
-  'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
+  'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS, phone: 'allowed' }),
+  'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id', phone: 'allowed' }),
+  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: WS, phone: 'allowed' }),
+  'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS, phone: 'allowed' }),
+  'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'], phone: 'allowed' }),
+  'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id', phone: 'allowed' }),
+  'sessions.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log/:attempt', query: WS, live: 'id', phone: 'allowed' }),
   // Under a session, so it reaches the daemon that holds it; it closes that machine's sockets on every session there.
-  'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id' }),
+  'sessions.disconnect': row<DisconnectResponse, DisconnectRequest>()({ method: 'POST', path: '/api/sessions/:id/presence/disconnect', query: WS, live: 'id', phone: 'allowed' }),
   // One attachment, kept in the session's attachments by its content; a message refers to it by the id this answers.
-  'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
+  'sessions.uploadAttachment': row<AttachmentUploadResponse, AttachmentUploadRequest>()({ method: 'POST', path: '/api/sessions/:id/attachments', query: WS, live: 'id', phone: 'allowed' }),
   // Every file the session's messages were sent with, deleted; each message then names what it was sent with.
-  'sessions.removeAttachments': row<PlanResponse>()({ method: 'DELETE', path: '/api/sessions/:id/attachments', query: WS, live: 'id' }),
+  'sessions.removeAttachments': row<PlanResponse>()({ method: 'DELETE', path: '/api/sessions/:id/attachments', query: WS, live: 'id', phone: 'allowed' }),
 
-  'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id' }),
-  'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id' }),
-  'children.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log', query: WS, live: 'id' }),
-  'children.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt', query: WS, live: 'id' }),
-  'children.message': row<ChildMessageResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/message', query: WS, live: 'id' }),
-  'children.taskMessage': row<ChildTaskControlResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/message', query: WS, live: 'id' }),
-  'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id' }),
-  'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id' }),
+  'children.list': row<ChildListResponse>()({ method: 'GET', path: '/api/sessions/:id/children', query: WS, live: 'id', phone: 'allowed' }),
+  'children.get': row<ChildPlanResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId', query: WS, live: 'id', phone: 'allowed' }),
+  'children.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log', query: WS, live: 'id', phone: 'allowed' }),
+  'children.taskLogAttempt': row<TaskLogResponse>()({ method: 'GET', path: '/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt', query: WS, live: 'id', phone: 'allowed' }),
+  'children.message': row<ChildMessageResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/message', query: WS, live: 'id', phone: 'allowed' }),
+  'children.taskMessage': row<ChildTaskControlResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/message', query: WS, live: 'id', phone: 'allowed' }),
+  'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id', phone: 'allowed' }),
+  'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id', phone: 'allowed' }),
 
-  'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId' }),
+  'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId', phone: 'allowed' }),
   // Planning `ordewell mcp` starts (ADR-0083): answered once the goal is admitted, its first turn asking nobody.
-  'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId' }),
-  'plans.execute': row<ExecuteResponse>()({ method: 'POST', path: '/api/plans/:sessionId/execute', query: WS, live: 'sessionId' }),
-  'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId' }),
-  'plans.stopPlanning': row<CancelPlanningResponse, StopPlanningRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId' }),
-  'plans.executeCommand': row<ExecuteCommandResponse, ExecutionCommand>()({ method: 'POST', path: '/api/plans/:sessionId/execute-command', query: WS, live: 'sessionId' }),
-  'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId' }),
-  'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId' }),
-  'plans.taskCommands': row<TaskMessageResponse, { name: string; args?: string }>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/commands', query: WS, live: 'sessionId' }),
-  'plans.mergeGate': row<MergeGateResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/merge-gate', query: WS, live: 'sessionId' }),
-  'plans.revertPreview': row<TaskRevertPreviewResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/revert-preview', query: WS, live: 'sessionId' }),
-  'plans.isolationDiff': row<IsolationDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/diff', query: WS, live: 'sessionId' }),
+  'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.execute': row<ExecuteResponse>()({ method: 'POST', path: '/api/plans/:sessionId/execute', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.stopPlanning': row<CancelPlanningResponse, StopPlanningRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.executeCommand': row<ExecuteCommandResponse, ExecutionCommand>()({ method: 'POST', path: '/api/plans/:sessionId/execute-command', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.taskCommands': row<TaskMessageResponse, { name: string; args?: string }>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/commands', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.mergeGate': row<MergeGateResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/merge-gate', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.revertPreview': row<TaskRevertPreviewResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/revert-preview', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationDiff': row<IsolationDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/diff', query: WS, live: 'sessionId', phone: 'allowed' }),
   // Reads of the saved run (ADR-0064, ADR-0062 G8): neither needs the session open here.
-  'plans.taskDiff': row<TaskDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/diff', query: ['workspace', 'repo', 'path', 'names'], live: 'sessionId' }),
-  'plans.mergePreflight': row<MergePreflightResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/merge-preflight', query: WS, live: 'sessionId' }),
-  'plans.isolationMerge': row<IsolationMergeResponse, { pastChecks?: true; besideOps?: true } | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/merge', query: WS, live: 'sessionId' }),
-  'plans.isolationDiscard': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/discard', query: WS, live: 'sessionId' }),
-  'plans.isolationCleanup': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/cleanup', query: WS, live: 'sessionId' }),
-  'plans.isolationStash': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/stash-and-continue', query: WS, live: 'sessionId' }),
-  'plans.isolationRunWithout': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/run-without', query: WS, live: 'sessionId' }),
-  'plans.checkpointApprove': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/approve', query: WS, live: 'sessionId' }),
-  'plans.checkpointReject': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/reject', query: WS, live: 'sessionId' }),
-  'plans.resolveConflict': row<ResolveConflictResponse>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/resolve-conflict', query: WS, live: 'sessionId' }),
-  'plans.addTask': row<PlanEditResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: EDIT, live: 'sessionId' }),
-  'plans.cardEdit': row<PlanEditResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: EDIT, live: 'sessionId' }),
-  'plans.updateTask': row<PlanEditResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
-  'plans.deleteTask': row<PlanEditResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId' }),
-  'plans.approveReview': row<ApproveReviewResponse>()({ method: 'POST', path: '/api/plans/:sessionId/review/approve', query: WS, live: 'sessionId' }),
-  'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId' }),
-  'plans.converseMessage': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message', query: WS, turn: true, live: 'sessionId' }),
-  'plans.converseMessageNow': row<PlanResponse, SendNowRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message/now', query: WS, turn: true, live: 'sessionId' }),
-  'plans.queueMessage': row<QueueMessageResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/queue', query: WS, live: 'sessionId' }),
-  'plans.unqueueMessage': row<UnqueueMessageResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/converse/queue/:queueId', query: WS, live: 'sessionId' }),
-  'plans.cancelResend': row<CancelResumeResponse>()({ method: 'POST', path: '/api/plans/:sessionId/converse/resend/cancel', query: WS, live: 'sessionId' }),
-  'plans.fork': row<ConversationForkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/fork', query: WS, live: 'sessionId' }),
-  'plans.rewindTargets': row<RewindTargetsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/conversation/rewind-targets', query: WS, live: 'sessionId' }),
-  'plans.rewind': row<ConversationRewindResponse, { index: number }>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/rewind', query: WS, live: 'sessionId' }),
-  'plans.compact': row<ConversationCompactResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/compact', query: WS, turn: true, live: 'sessionId' }),
-  'plans.retryCompact': row<PlanResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/compact/retry', query: WS, turn: true, live: 'sessionId' }),
-  'plans.prd': row<PrdResponse>()({ method: 'GET', path: '/api/plans/:sessionId/prd', query: WS, live: 'sessionId' }),
+  'plans.taskDiff': row<TaskDiffResponse>()({ method: 'GET', path: '/api/plans/:sessionId/tasks/:taskId/diff', query: ['workspace', 'repo', 'path', 'names'], live: 'sessionId', phone: 'allowed' }),
+  'plans.mergePreflight': row<MergePreflightResponse>()({ method: 'GET', path: '/api/plans/:sessionId/isolation/merge-preflight', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationMerge': row<IsolationMergeResponse, { pastChecks?: true; besideOps?: true } | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/merge', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationDiscard': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/discard', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationCleanup': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/cleanup', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationStash': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/stash-and-continue', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.isolationRunWithout': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/run-without', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.checkpointApprove': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/approve', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.checkpointReject': row<OkResponse, CheckpointRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/checkpoint/reject', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.resolveConflict': row<ResolveConflictResponse>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/resolve-conflict', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.addTask': row<PlanEditResponse, Partial<Task>>()({ method: 'POST', path: '/api/plans/:sessionId/tasks', query: EDIT, live: 'sessionId', phone: 'allowed' }),
+  'plans.cardEdit': row<PlanEditResponse, CardEdit>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/card-edit', query: EDIT, live: 'sessionId', phone: 'allowed' }),
+  'plans.updateTask': row<PlanEditResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId', phone: 'allowed' }),
+  'plans.deleteTask': row<PlanEditResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId', phone: 'allowed' }),
+  'plans.approveReview': row<ApproveReviewResponse>()({ method: 'POST', path: '/api/plans/:sessionId/review/approve', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.converseMessage': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.converseMessageNow': row<PlanResponse, SendNowRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message/now', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.queueMessage': row<QueueMessageResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/queue', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.unqueueMessage': row<UnqueueMessageResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/converse/queue/:queueId', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.cancelResend': row<CancelResumeResponse>()({ method: 'POST', path: '/api/plans/:sessionId/converse/resend/cancel', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.fork': row<ConversationForkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/fork', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.rewindTargets': row<RewindTargetsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/conversation/rewind-targets', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.rewind': row<ConversationRewindResponse, { index: number }>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/rewind', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.compact': row<ConversationCompactResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/compact', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.retryCompact': row<PlanResponse>()({ method: 'POST', path: '/api/plans/:sessionId/conversation/compact/retry', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.prd': row<PrdResponse>()({ method: 'GET', path: '/api/plans/:sessionId/prd', query: WS, live: 'sessionId', phone: 'allowed' }),
 
-  'approvals.list': row<ApprovalsResponse>()({ method: 'GET', path: '/api/approvals/:sessionId', query: WS, live: 'sessionId' }),
-  'approvals.decide': row<ApprovalAnswerResponse, ApprovalDecideRequest>()({ method: 'POST', path: '/api/approvals/:sessionId/:approvalId', query: WS, live: 'sessionId' }),
+  'approvals.list': row<ApprovalsResponse>()({ method: 'GET', path: '/api/approvals/:sessionId', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'approvals.decide': row<ApprovalAnswerResponse, ApprovalDecideRequest>()({ method: 'POST', path: '/api/approvals/:sessionId/:approvalId', query: WS, live: 'sessionId', phone: 'allowed' }),
 
   // `cached=1` reads only what discovery holds, starting none. `refresh=1` is
   // the user's Refresh: every runner is asked again. `partial=1` answers within
   // a client's patience with what it has, naming the runners still being asked.
   // `sessionId`: an open session's planner model, else the default's (ADR-0085).
-  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached', 'refresh', 'partial', 'sessionId'], sessionIn: 'query' }),
+  'models.list': row<ModelsResponse>()({ method: 'GET', path: '/api/models', query: [...WS, 'cached', 'refresh', 'partial', 'sessionId'], sessionIn: 'query', phone: 'allowed' }),
 
   // `recheck`: the runner whose sign-in its user asked to look at again (ADR-0052).
   // `cached=1` answers from what the probes hold, asking no CLI again.
   // `enabled` is the named session's own list, else the default (ADR-0086).
-  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial', 'sessionId'] as const, sessionIn: 'query' }),
-  'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS }),
-  'runners.setEnabled': row<OkResponse, RunnerToggleRequest>()({ method: 'PUT', path: '/api/runners/:id', query: WS, sessionIn: 'body' }),
+  'runners.list': row<RunnersResponse>()({ method: 'GET', path: '/api/runners', query: ['workspace', 'recheck', 'cached', 'partial', 'sessionId'] as const, sessionIn: 'query', phone: 'allowed' }),
+  'skills.list': row<SkillsResponse>()({ method: 'GET', path: '/api/skills', query: WS, phone: 'allowed' }),
+  'runners.setEnabled': row<OkResponse, RunnerToggleRequest>()({ method: 'PUT', path: '/api/runners/:id', query: WS, sessionIn: 'body', phone: 'allowed' }),
   // The judgment `runners.setEnabled` makes of a switch-on, with nothing written:
   // `:id` alone is asked, so no other agent's probe holds it up. A 409
   // `runner_not_ready` when it is blocked in `workspace` (ADR-0052, ADR-0086).
-  'runners.judgePick': row<OkResponse>()({ method: 'GET', path: '/api/runners/:id/pick', query: WS }),
+  'runners.judgePick': row<OkResponse>()({ method: 'GET', path: '/api/runners/:id/pick', query: WS, phone: 'allowed' }),
 
   // Runner accounts (ADR-0082). `:id` is the account's runner id, `claude-code:work`; `workspace` is
   // the one whose sign-in verdicts the list reads and whose directory a login runs in.
-  'accounts.list': row<AccountsResponse>()({ method: 'GET', path: '/api/accounts', query: WS }),
-  'accounts.add': row<AccountChangeResponse, AddAccountRequest>()({ method: 'POST', path: '/api/accounts', query: WS }),
-  'accounts.rename': row<AccountChangeResponse, { label: string }>()({ method: 'PATCH', path: '/api/accounts/:id', query: WS }),
-  'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS }),
-  'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS }),
+  'accounts.list': row<AccountsResponse>()({ method: 'GET', path: '/api/accounts', query: WS, phone: 'allowed' }),
+  // Every write here is the computer's own user: an account is a sign-in, and a phone never adds, renames, removes or signs one in.
+  'accounts.add': row<AccountChangeResponse, AddAccountRequest>()({ method: 'POST', path: '/api/accounts', query: WS, phone: 'computer-only' }),
+  'accounts.rename': row<AccountChangeResponse, { label: string }>()({ method: 'PATCH', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
+  'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
+  'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS, phone: 'computer-only' }),
 
-  'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'] }),
+  'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'], phone: 'allowed' }),
   // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an
   // older daemon ignores it and answers the text or `binary`, which a client tells from `bytes` by its kind.
   // `unlessHash`, with it, answers `unchanged` for a file still at that hash: an older daemon sends the bytes anyway.
-  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path', 'encoding', 'unlessHash'] }),
-  'files.find': row<FileFindResponse>()({ method: 'GET', path: '/api/files/find', query: [...AT, 'query', 'text', 'limit'] }),
-  'files.save': row<GitActionResponse, FileSaveRequest>()({ method: 'PUT', path: '/api/files/content' }),
+  'files.content': row<FileContentResponse>()({ method: 'GET', path: '/api/files/content', query: [...AT, 'path', 'encoding', 'unlessHash'], phone: 'allowed' }),
+  'files.find': row<FileFindResponse>()({ method: 'GET', path: '/api/files/find', query: [...AT, 'query', 'text', 'limit'], phone: 'allowed' }),
+  'files.save': row<GitActionResponse, FileSaveRequest>()({ method: 'PUT', path: '/api/files/content', phone: 'allowed' }),
 
-  'git.repos': row<GitReposResponse>()({ method: 'GET', path: '/api/git/repos', query: WS }),
-  'git.status': row<GitStatusResponse>()({ method: 'GET', path: '/api/git/status', query: AT }),
-  'git.branches': row<GitBranchesResponse>()({ method: 'GET', path: '/api/git/branches', query: AT }),
-  'git.diff': row<GitDiffResponse>()({ method: 'GET', path: '/api/git/diff', query: [...AT, 'kind', 'from', 'to', 'path'] }),
-  'git.log': row<GitLogResponse>()({ method: 'GET', path: '/api/git/log', query: [...AT, 'ref', 'cursor', 'limit'] }),
+  'git.repos': row<GitReposResponse>()({ method: 'GET', path: '/api/git/repos', query: WS, phone: 'allowed' }),
+  'git.status': row<GitStatusResponse>()({ method: 'GET', path: '/api/git/status', query: AT, phone: 'allowed' }),
+  'git.branches': row<GitBranchesResponse>()({ method: 'GET', path: '/api/git/branches', query: AT, phone: 'allowed' }),
+  'git.diff': row<GitDiffResponse>()({ method: 'GET', path: '/api/git/diff', query: [...AT, 'kind', 'from', 'to', 'path'], phone: 'allowed' }),
+  'git.log': row<GitLogResponse>()({ method: 'GET', path: '/api/git/log', query: [...AT, 'ref', 'cursor', 'limit'], phone: 'allowed' }),
   // `git.show` reads a commit, leaving `git.commit` free for the POST that makes one.
-  'git.show': row<GitCommitResponse>()({ method: 'GET', path: '/api/git/commit', query: [...AT, 'sha', 'path'] }),
+  'git.show': row<GitCommitResponse>()({ method: 'GET', path: '/api/git/commit', query: [...AT, 'sha', 'path'], phone: 'allowed' }),
   // The user's own actions on their checkout (ADR-0062 G1-G5): each names its workspace in the body.
-  'git.stage': row<GitActionResponse, GitChangesRequest>()({ method: 'POST', path: '/api/git/stage' }),
-  'git.unstage': row<GitActionResponse, GitChangesRequest>()({ method: 'POST', path: '/api/git/unstage' }),
-  'git.commit': row<GitActionResponse, GitCommitRequest>()({ method: 'POST', path: '/api/git/commit' }),
-  'git.discard': row<GitActionResponse, GitDiscardRequest>()({ method: 'POST', path: '/api/git/discard' }),
-  'git.branch': row<GitActionResponse, GitBranchCreateRequest>()({ method: 'POST', path: '/api/git/branch' }),
-  'git.switch': row<GitActionResponse, GitSwitchRequest>()({ method: 'POST', path: '/api/git/switch' }),
-  'git.branchDelete': row<GitActionResponse, GitBranchDeleteRequest>()({ method: 'POST', path: '/api/git/branch-delete' }),
-  'git.stash': row<GitActionResponse, GitStashRequest>()({ method: 'POST', path: '/api/git/stash' }),
-  'git.stashPop': row<GitActionResponse, GitStashRefRequest>()({ method: 'POST', path: '/api/git/stash-pop' }),
-  'git.stashDrop': row<GitActionResponse, GitStashRefRequest>()({ method: 'POST', path: '/api/git/stash-drop' }),
-  'git.fetch': row<GitActionResponse, UserGitTarget>()({ method: 'POST', path: '/api/git/fetch' }),
-  'git.pull': row<GitActionResponse, GitRemoteRequest>()({ method: 'POST', path: '/api/git/pull' }),
-  'git.push': row<GitActionResponse, GitRemoteRequest>()({ method: 'POST', path: '/api/git/push' }),
+  'git.stage': row<GitActionResponse, GitChangesRequest>()({ method: 'POST', path: '/api/git/stage', phone: 'allowed' }),
+  'git.unstage': row<GitActionResponse, GitChangesRequest>()({ method: 'POST', path: '/api/git/unstage', phone: 'allowed' }),
+  'git.commit': row<GitActionResponse, GitCommitRequest>()({ method: 'POST', path: '/api/git/commit', phone: 'allowed' }),
+  'git.discard': row<GitActionResponse, GitDiscardRequest>()({ method: 'POST', path: '/api/git/discard', phone: 'allowed' }),
+  'git.branch': row<GitActionResponse, GitBranchCreateRequest>()({ method: 'POST', path: '/api/git/branch', phone: 'allowed' }),
+  'git.switch': row<GitActionResponse, GitSwitchRequest>()({ method: 'POST', path: '/api/git/switch', phone: 'allowed' }),
+  'git.branchDelete': row<GitActionResponse, GitBranchDeleteRequest>()({ method: 'POST', path: '/api/git/branch-delete', phone: 'allowed' }),
+  'git.stash': row<GitActionResponse, GitStashRequest>()({ method: 'POST', path: '/api/git/stash', phone: 'allowed' }),
+  'git.stashPop': row<GitActionResponse, GitStashRefRequest>()({ method: 'POST', path: '/api/git/stash-pop', phone: 'allowed' }),
+  'git.stashDrop': row<GitActionResponse, GitStashRefRequest>()({ method: 'POST', path: '/api/git/stash-drop', phone: 'allowed' }),
+  'git.fetch': row<GitActionResponse, UserGitTarget>()({ method: 'POST', path: '/api/git/fetch', phone: 'allowed' }),
+  'git.pull': row<GitActionResponse, GitRemoteRequest>()({ method: 'POST', path: '/api/git/pull', phone: 'allowed' }),
+  'git.push': row<GitActionResponse, GitRemoteRequest>()({ method: 'POST', path: '/api/git/push', phone: 'allowed' }),
 
-  'settings.get': row<SettingsResponse>()({ method: 'GET', path: '/api/settings', query: ['workspace', 'sessionId'], sessionIn: 'query' }),
-  'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body' }),
-  'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'] }),
-  // Its workspace rides in the body beside the one change, as `settings.update`'s does.
-  'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers' }),
+  'settings.get': row<SettingsResponse>()({ method: 'GET', path: '/api/settings', query: ['workspace', 'sessionId'], sessionIn: 'query', phone: 'allowed' }),
+  // Run settings and credentials ride one body: a phone's update is judged by its keys (`phoneSettingsRefusal`).
+  'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body', phone: 'by-key' }),
+  'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'allowed' }),
+  // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
+  'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),
 } as const;
 
 export type DaemonRouteId = keyof typeof DAEMON_ROUTES;

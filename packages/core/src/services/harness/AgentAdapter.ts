@@ -358,6 +358,9 @@ export interface AgentAdapter {
   /** The agent's native session id once it has announced one. Resumption hint only. */
   nativeSessionId(): string | null;
 
+  /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
+  spawnedEnv?(): NodeJS.ProcessEnv | undefined;
+
   /**
    * The installed version the agent reported, once it has (ADR-0036 N2):
    * Claude Code's `claude_code_version` on its first `init`, an OpenCode 2.x

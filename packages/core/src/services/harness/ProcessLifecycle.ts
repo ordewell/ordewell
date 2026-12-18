@@ -39,6 +39,8 @@ export abstract class ProcessLifecycle {
 
   get exited(): boolean { return this.runner.hasExited; }
 
+  spawnedEnv(): NodeJS.ProcessEnv | undefined { return this.runner.spawnedEnv; }
+
   /** Resolves when the process ends, so a handshake can lose the race instead of waiting out its timeout. */
   protected get processEnded(): Promise<void> { return this.runner.ended; }
 
@@ -56,7 +58,8 @@ export abstract class ProcessLifecycle {
    */
   protected async startProcess(cwd: string, command: (workspace: Record<string, string>) => RunnerCommand | Promise<RunnerCommand>, handshake: (child: ChildProcess) => Promise<void>): Promise<void> {
     try {
-      await this.runner.start(cwd, command, (child) => {
+      const purpose = this.role === 'task' ? 'task runner' : 'planner';
+      await this.runner.start(cwd, async (workspace) => ({ purpose, ...(await command(workspace)) }), (child) => {
         this.process = child;
         return handshake(child);
       });

@@ -14,9 +14,12 @@ import { callTool, contact } from './mcp.mjs';
 import { Cancelled, beat, perform, play, replyTo, sceneFor, userMessage } from './scene.mjs';
 
 const argv = process.argv.slice(2);
+// As the real CLI's parser reads it: `--flag value` or `--flag=value`, which is how the adapter hands it `--resume`.
 const flag = (name) => {
   const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
+  if (i >= 0) return argv[i + 1];
+  const joined = argv.find((arg) => arg.startsWith(`${name}=`));
+  return joined === undefined ? undefined : joined.slice(name.length + 1);
 };
 
 if (argv[0] === '--version') {

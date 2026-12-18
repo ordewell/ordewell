@@ -1,8 +1,8 @@
-import { withPath } from '../../utils/shellPath';
+import { envValue, withPath } from '../../utils/shellPath';
 import { OPENCODE_CONFIG_VARIABLE, withoutParentOrdewell } from './openCodeOrdewell';
 import { WEB_SEARCH_CREDENTIAL_ENV } from '../webSearchEnv';
 import { PROVIDER_KEY_VARIABLES } from '../apiProviders';
-import { envFileValue, globalEnvFile, readEnvFile } from '../../utils/globalEnvFile';
+import { ordewellSetting } from '../../utils/ordewellEnv';
 
 /**
  * What a coding agent's shell tool sets for the commands it runs, naming the
@@ -82,15 +82,6 @@ export const PARENT_SESSION_VARIABLES: readonly string[] = [
 const PARENT_SESSION = new Set(PARENT_SESSION_VARIABLES);
 
 /**
- * `env` minus {@link PARENT_SESSION_VARIABLES}, under any spelling: what a
- * daemon starts under, so the processes it runs beside its runners (git, a
- * worktree's setup command) are no part of the session that started it either.
- */
-export function withoutParentSession(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !PARENT_SESSION.has(key.toUpperCase())));
-}
-
-/**
  * Host variables a runner must not inherit: a parent agent session's
  * ({@link PARENT_SESSION_VARIABLES}), and the Node flags of a host being
  * debugged, which every Node-based runner would pick up as its own.
@@ -110,7 +101,7 @@ export const MCP_TOKEN_VARIABLE_PREFIX = 'ORDEWELL_MCP_TOKEN_';
 /**
  * The marker every runner and planner carries (ADR-0083 S4.1): the process id
  * of the host that started it. `ordewell mcp` started inside a run sees it and
- * refuses to plan. Only {@link runnerEnv} sets it, last, so neither the host's
+ * refuses to plan. Only {@link childEnv} sets it, last, so neither the host's
  * own (a host that is itself a runner's child) nor a workspace's or a launch's
  * can name another host.
  */
@@ -129,42 +120,61 @@ const isRunnerMarker = (key: string) => key.toUpperCase() === RUNNER_MARKER_VARI
 const PROVIDER_KEYS = new Set(PROVIDER_KEY_VARIABLES.map((name) => name.toUpperCase()));
 
 /**
- * The provider keys Ordewell saved itself, by name, as `~/.ordewell/.env`
- * holds them now. That file is where every surface saves one (`/key-set`, a
- * settings write) and what the CLI and the daemon load into their own
- * environment, so a variable holding the same value is the saved key, and one
- * holding another was exported by the user. Read afresh for each child, so a
- * key saved, replaced or removed since is judged as it stands; a file that
- * cannot be read names none, as it loaded none.
+ * What a child process is for, which decides what of Ordewell's environment
+ * it gets. A coding agent run as a task or a planner carries the run's marker;
+ * a probe of an agent (its version, model list or sandbox), the check of its
+ * sign-in, a command a planner's research tool runs and a terminal a sign-in
+ * is typed into are the same binary or the user's shell, and carry none. The
+ * daemon is Ordewell itself: it leaves a parent session behind, so the
+ * processes it runs beside its runners (git, a worktree's setup command) are
+ * no part of that session either, and keeps the rest, its own search key and
+ * Node flags included. It loads the keys it saved for itself (ADR-0087).
  */
-function savedProviderKeys(): ReadonlyMap<string, string> {
-  let saved: Record<string, string>;
-  try {
-    saved = readEnvFile(globalEnvFile());
-  } catch {
-    return new Map();
-  }
-  const keys = new Map<string, string>();
-  for (const [name, value] of Object.entries(saved)) {
-    if (PROVIDER_KEYS.has(name.toUpperCase()) && value.trim()) keys.set(name.toUpperCase(), value.trim());
-  }
-  return keys;
+export type ChildPurpose = 'task runner' | 'planner' | 'discovery probe' | 'sign-out check' | 'research shell' | 'login terminal' | 'daemon';
+
+export interface ChildEnvLayers {
+  /** The environment the child would otherwise inherit: Ordewell's own, or that merged with what a caller holds as one. */
+  host: Readonly<Record<string, string | undefined>>;
+  /** The workspace's own variables (ADR-0016), which win over the host's and may set a host-only one on purpose. */
+  workspace?: Readonly<Record<string, string>>;
+  /** What the adapter hands this launch on purpose, such as a credential hook's key (ADR-0060, R9): the only source of an MCP token. */
+  launch?: Readonly<Record<string, string>>;
+  /** Names neither inherited layer may pass on, such as the credentials a native-shell planner must not hold (ADR-0036 N2.2). */
+  drop?: (name: string) => boolean;
+  /** The PATH the child starts with; the inherited one when absent. */
+  path?: string;
+  /** The platform the child starts on, which decides whether two spellings of a name are one variable. */
+  platform?: NodeJS.Platform;
 }
 
+/** Whether a host variable is one an agent, its probe or a shell Ordewell starts never inherits. */
+const notForAgents = (key: string) => isHostOnly(key) || isMcpToken(key) || isRunnerMarker(key);
+const notForDaemon = (key: string) => PARENT_SESSION.has(key.toUpperCase());
+
+const RULES: Record<ChildPurpose, { notInherited: (key: string) => boolean; marked: boolean }> = {
+  'task runner': { notInherited: notForAgents, marked: true },
+  planner: { notInherited: notForAgents, marked: true },
+  'discovery probe': { notInherited: notForAgents, marked: false },
+  'sign-out check': { notInherited: notForAgents, marked: false },
+  'research shell': { notInherited: notForAgents, marked: false },
+  'login terminal': { notInherited: notForAgents, marked: false },
+  daemon: { notInherited: notForDaemon, marked: false },
+};
+
 /**
- * Whether `name=value` is a provider key Ordewell saved for its own API
- * planner and built-in runner (#511). A coding agent handed it would sign in
- * with it over the account the user chose for that agent (Claude Code prefers
- * `ANTHROPIC_API_KEY` to its subscription, Codex `OPENAI_API_KEY`), so no
- * child inherits one; an adapter that hands an agent a key on purpose does it
- * in its launch variables (ADR-0060, R9), which this never judges.
+ * A host variable as a child may inherit it. A provider key Ordewell set
+ * itself, from `~/.ordewell/.env` or a key save, is for its own API planner
+ * and built-in runner (#511): an agent handed it would sign in with it over
+ * the account the user chose for that agent (Claude Code prefers
+ * `ANTHROPIC_API_KEY` to its subscription, Codex `OPENAI_API_KEY`). The child
+ * gets what Ordewell was launched with in its place, which is the user's to
+ * hand on, or nothing. Decided by where the value came from, never by what it
+ * is: the user may export the very key they also saved.
  */
-function savedKeyRule(): (key: string, value: string) => boolean {
-  const saved = savedProviderKeys();
-  if (saved.size === 0) return () => false;
-  // The value as the file would read it back: a settings write leaves the
-  // daemon holding a key as typed, quotes included, until it restarts.
-  return (key, value) => saved.get(key.toUpperCase()) === envFileValue(value).trim();
+function inheritedValue(key: string, value: string): string | undefined {
+  if (!PROVIDER_KEYS.has(key.toUpperCase())) return value;
+  const set = ordewellSetting(key, value);
+  return set === null ? value : set.launched;
 }
 
 /**
@@ -172,61 +182,36 @@ function savedKeyRule(): (key: string, value: string) => boolean {
  * stripped of any parent Ordewell's server: the same credential as a token,
  * carried in a variable every harness hands on to what it runs.
  */
-function inherited(source: Record<string, string | undefined>, drop: (key: string, value: string) => boolean): Record<string, string> {
+function inherited(source: Readonly<Record<string, string | undefined>>, drop: (key: string) => boolean, judge: (key: string, value: string) => string | undefined = (_key, value) => value): Record<string, string> {
   const kept: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source)) {
-    if (value === undefined || drop(key, value)) continue;
+  for (const [key, raw] of Object.entries(source)) {
+    const value = raw === undefined || drop(key) ? undefined : judge(key, raw);
+    if (value === undefined) continue;
     kept[key] = isOpenCodeConfig(key) ? withoutParentOrdewell(value) : value;
   }
   return kept;
 }
 
 /**
- * The environment a runner process is spawned under: the host's, minus
- * {@link HOST_ONLY}, any MCP token and the web-search key and URL; then the workspace's own variables
- * (ADR-0016), which still win if they set a host-only one on purpose but never
- * supply a token or the web-search key or URL; then the adapter's `launch` variables, the only source of one;
- * then {@link RUNNER_MARKER_VARIABLE}, which nothing else sets.
- * Neither inherited source keeps a parent Ordewell's OpenCode server entry, nor
- * a provider key Ordewell saved ({@link savedKeyRule}): `launch` is how an
- * adapter hands one on purpose.
- * `drop` removes what a launch must not carry from either inherited source,
- * such as the credentials a native-shell planner must not hold (ADR-0036 N2.2).
- * `platform` is the one the runner starts on, which decides whether two
- * spellings of a name are one variable or two.
+ * The environment every process Ordewell starts is spawned under, by
+ * `purpose`: the host's, minus what the purpose never inherits and with a
+ * provider key Ordewell set itself taken back ({@link inheritedValue}); then
+ * the workspace's own variables, which never supply an MCP token, the
+ * web-search key or URL (ADR-0027) or the marker; then the launch's, the only
+ * source of a token; then, for a runner or a planner,
+ * {@link RUNNER_MARKER_VARIABLE}, which nothing else sets. Neither inherited
+ * layer keeps a parent Ordewell's OpenCode server entry.
  */
-export function runnerEnv(
-  resolvedPath: string,
-  workspace: Record<string, string> = {},
-  launch: Record<string, string> = {},
-  drop?: (name: string) => boolean,
-  platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv {
-  const isSavedKey = savedKeyRule();
-  const host = inherited(process.env, (key, value) => isHostOnly(key) || isMcpToken(key) || isRunnerMarker(key) || isSavedKey(key, value) || drop?.(key) === true);
-  const workspaceKept = inherited(workspace, (key, value) => isMcpToken(key) || isSearchCredential(key) || isRunnerMarker(key) || isSavedKey(key, value) || drop?.(key) === true);
-  const launchKept = Object.fromEntries(Object.entries(launch).filter(([key]) => !isRunnerMarker(key)));
-  return withPath(host, resolvedPath, { ...workspaceKept, ...launchKept, [RUNNER_MARKER_VARIABLE]: String(process.pid) }, platform);
-}
-
-/**
- * The environment an agent is probed under for its model list, or signed in
- * under by hand: `env`, the host's already merged with the workspace's and
- * the account's, minus what no spawn of the same binary inherits
- * ({@link runnerEnv}).
- */
-export function probeEnv(resolvedPath: string, env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
-  const isSavedKey = savedKeyRule();
-  return withPath(inherited(env, (key, value) => isHostOnly(key) || isMcpToken(key) || isSavedKey(key, value)), resolvedPath);
-}
-
-/**
- * `env` minus the provider keys Ordewell saved ({@link savedKeyRule}), the
- * rest as it is: for a command a planner's research tool runs, which starts
- * with the host's environment, so a coding agent it runs would sign in with
- * the saved key as one Ordewell started would.
- */
-export function withoutSavedProviderKeys(env: Record<string, string | undefined> = process.env): NodeJS.ProcessEnv {
-  const isSavedKey = savedKeyRule();
-  return Object.fromEntries(Object.entries(env).filter(([key, value]) => value !== undefined && !isSavedKey(key, value)));
+export function childEnv(purpose: ChildPurpose, layers: ChildEnvLayers): NodeJS.ProcessEnv {
+  const { notInherited, marked } = RULES[purpose];
+  const drop = layers.drop ?? (() => false);
+  const platform = layers.platform ?? process.platform;
+  const host = inherited(layers.host, (key) => notInherited(key) || drop(key), inheritedValue);
+  const workspace = inherited(layers.workspace ?? {}, (key) => isMcpToken(key) || isSearchCredential(key) || isRunnerMarker(key) || drop(key));
+  const launch = Object.fromEntries(Object.entries(layers.launch ?? {}).filter(([key]) => !isRunnerMarker(key)));
+  const overrides = { ...workspace, ...launch, ...(marked ? { [RUNNER_MARKER_VARIABLE]: String(process.pid) } : {}) };
+  const path = layers.path ?? envValue(host, 'PATH', platform);
+  const env = withPath(host, path ?? '', overrides, platform);
+  if (path === undefined) delete env[platform === 'win32' ? 'Path' : 'PATH'];
+  return env;
 }

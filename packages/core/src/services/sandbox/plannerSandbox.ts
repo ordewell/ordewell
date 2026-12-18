@@ -7,6 +7,7 @@ import { SEALED_RUN_MARK } from '../researchStepSummary';
 import { BubblewrapBackend, findBubblewrap } from './bubblewrap';
 import { SANDBOX_EXEC, SeatbeltBackend } from './seatbelt';
 import { processAlive } from '../../utils/processTree';
+import { childEnv } from '../harness/childEnv';
 import { execProbe, MEMORY_LIMIT_SIGNAL, type ProbeExec, type SandboxBackend, type SandboxGitEntry, type SandboxInvocation, type SandboxLaunch, type SandboxLimits, type SandboxProfile } from './SandboxBackend';
 
 /**
@@ -521,7 +522,7 @@ export class PlannerShellSandbox {
     const availability = await this.resolve();
     if (!availability.available) {
       this.say(availability.notice);
-      return { launch: { ...shell, env: { ...process.env, ...PLANNER_GIT_ENV } }, sandboxed: false };
+      return { launch: { ...shell, env: childEnv('research shell', { host: process.env, launch: PLANNER_GIT_ENV }) }, sandboxed: false };
     }
     if (!availability.sealed.available) this.say(availability.sealed.notice);
     const launch = availability.backend.wrap(
@@ -625,7 +626,8 @@ export class PlannerShellSandbox {
     // Wrapping puts the command in a POSIX shell, and a command classified as cmd.exe must never run in one.
     if (shell.dialect !== 'posix') throw new Error(`the sandbox runs a POSIX shell, and this one is ${shell.dialect}`);
     // `file: null` is Node's `shell: true`, which on POSIX is `/bin/sh -c`.
-    return { shell: shell.file ?? '/bin/sh', shellArgs: shell.file === null ? ['-c'] : shell.args, env: process.env };
+    // What any shell Ordewell starts inherits, on every host (childEnv): never the host's own session, a token or the run marker.
+    return { shell: shell.file ?? '/bin/sh', shellArgs: shell.file === null ? ['-c'] : shell.args, env: childEnv('research shell', { host: process.env }) };
   }
 
   private scratchDir(owner: ScratchOwner): string {

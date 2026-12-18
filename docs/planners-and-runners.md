@@ -629,10 +629,12 @@ listed, so its key plans and runs no task: an OpenRouter key adds the runner
 ("Anthropic"), and a custom OpenAI-compatible endpoint the runner
 `openai_compatible` once `OPENAI_COMPATIBLE_BASE_URL` names it, which `/key-set`
 asks for first when you choose Custom, its key then optional;
-`ordewell key set openai_compatible <base-url> [<key>]` sets both at once. Saving
+`ordewell key set openai_compatible <base-url>` sets both at once, asking for the
+key on a terminal, where you can leave it empty; in a script it saves no key
+unless you end it with `-`, which reads one piped in. Saving
 Custom with no key removes the key saved for it before, so it is not sent to the
 new endpoint. Save a key with
-`/key-set` or `ordewell key set <provider> <key>` (see
+`/key-set` or `ordewell key set <provider>` (see
 [where keys live](#where-keys-live)) and the runner is listed at once, signed in; a
 provider with no key is not listed at all. Until you choose your runners, every
 provider runner whose key is in Ordewell's own environment is enabled beside the
@@ -747,7 +749,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | --- | --- | --- | --- |
 | Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
 | The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
-| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
+| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider>`, `ordewell key set openai_compatible <base-url> [-]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]`, for new sessions only; with `--session-id <id>`, that session's own | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
@@ -804,8 +806,9 @@ A variable already exported in your shell, or in the environment the desktop app
 was started with, takes precedence over that file, and is never written to it.
 The desktop app itself reads only `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK`
 from the file, for its version check, and `ORDEWELL_NO_FEEDBACK_NOTICE`, for the
-first-run feedback notice. A key typed after `ordewell key set` can stay in your shell
-history, which `/key-set` avoids. `/key` still opens the same key entry.
+first-run feedback notice. `ordewell key set <provider>` asks for the key without echoing
+it, or reads it piped in, so it stays out of your shell history; a key typed after it
+as an argument still works, but stays there. `/key` still opens the same key entry.
 
 VS Code keeps keys in its secret storage, through `/key-set` or **Ordewell: Configure API
 Key**. Without one there, it reads its API key settings, such as
@@ -823,12 +826,13 @@ Each runner starts with Ordewell's environment, so a key exported in your shell 
 the runners too. A provider key saved with `/key-set`, `ordewell key set` or the
 desktop app does not: it is for Ordewell's own API planner and built-in runner, and no
 coding agent, sign-in or model probe, script task or research command Ordewell starts
-inherits it. A variable counts as saved when it holds the value `~/.ordewell/.env` holds
-for it, so a key you export in your shell with another value still reaches them. That way
-choosing Claude Code or Codex runs on its own sign-in, your subscription, even with an
+inherits it. What counts is where the key came from: one Ordewell loaded from
+`~/.ordewell/.env` or set with a key save is held back, and one exported in the shell
+Ordewell started from still reaches them, even with the same value as the saved one. That
+way choosing Claude Code or Codex runs on its own sign-in, your subscription, even with an
 `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` saved for the Anthropic or OpenAI planner; to
 run one on an API key instead, export the key in the shell Ordewell starts from, or set it
-in the project's `.ordewell/env`, with a value other than the saved one. A key in VS Code's
+in the project's `.ordewell/env`. A key in VS Code's
 secret storage or settings is never put in the extension host's environment: the built-in
 runner on its provider runs on it, and a coding agent does not generally get it. Ordewell
 hands applicable saved keys to Qwen Code, Cline, Gemini CLI, Kimi Code and the other

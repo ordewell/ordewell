@@ -139,7 +139,7 @@ describe('handlePlan — nothing installed to plan with', () => {
     // The install route is the platform's own: a PowerShell one-liner on Windows.
     expect(stderr).toContain(process.platform === 'win32' ? 'https://claude.ai/install.ps1' : 'https://claude.ai/install.sh');
     expect(stderr).toContain('Signing in happens in the agent itself');
-    expect(stderr).toContain('ordewell key set <provider> <key>');
+    expect(stderr).toContain('ordewell key set <provider>');
   });
 });
 
@@ -158,7 +158,7 @@ describe('handlePlan — a turn that fails signed out', () => {
     [
       'qwen-code',
       'Qwen Code is not signed in. Run /key-set and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
-      'Qwen Code is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
+      'Qwen Code is not signed in. Run ordewell key set openrouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
     ],
   ];
 
@@ -690,7 +690,7 @@ describe('handlePlan', () => {
     );
     expect(stderr).toContain(
       'No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key, and DeepSeek Harness on a DeepSeek or OpenRouter key, Grok Build on an OpenRouter key and Kimi Code on an OpenAI-compatible provider key. ' +
-      'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter <key>.',
+      'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter.',
     );
     expect(stderr).not.toContain('/planner');
     expect(exitCode).toBe(1);

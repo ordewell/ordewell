@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { globalDataDir } from './globalDataDir';
 import { writePrivateFile } from './privateFile';
+import { setOrdewellEnv } from './ordewellEnv';
 
 /**
  * `~/.ordewell/.env`, where a setting made from a surface outlives the process
@@ -71,11 +72,15 @@ export function readEnvFile(file: string): Record<string, string> {
  * Fill each variable `env` lacks from the file, so a value the process was
  * launched with, an empty one too, wins over the saved one. `admit` leaves out
  * a variable another loader owns. The CLI loads its own environment through
- * this, and the daemon its own, so both read the same lines the same way.
+ * this, and the daemon its own, so both read the same lines the same way;
+ * loaded into this process, each is recorded as Ordewell's own
+ * (`setOrdewellEnv`), which no agent it starts inherits for a provider key.
  */
 export function loadEnvFileInto(env: NodeJS.ProcessEnv, file: string, admit: (key: string) => boolean = () => true): void {
   for (const [key, value] of Object.entries(readEnvFile(file))) {
-    if (env[key] === undefined && admit(key)) env[key] = value;
+    if (env[key] !== undefined || !admit(key)) continue;
+    if (env === process.env) setOrdewellEnv(key, value);
+    else env[key] = value;
   }
 }
 

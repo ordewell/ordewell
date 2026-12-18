@@ -58,3 +58,33 @@ describe('forkBundledDaemon on a machine that never ran Ordewell', () => {
     expect(fs.existsSync(path.join(root, '.ordewell', 'session-seal.since'))).toBe(false);
   });
 });
+
+describe('forkBundledDaemon\'s environment', () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-fork-env-'));
+    vi.stubEnv('HOME', root);
+    vi.stubEnv('USERPROFILE', root);
+    vi.mocked(utilityProcess.fork).mockReturnValue({ on: vi.fn(), pid: 1, stdout: null, stderr: null } as never);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('is the daemon\'s: an app launched from a Claude Code or VS Code shell leaves that session behind, and keeps the rest', () => {
+    vi.stubEnv('CLAUDECODE', '1');
+    vi.stubEnv('CLAUDE_CODE_SESSION_ID', 'parent-session');
+    vi.stubEnv('VSCODE_IPC_HOOK_CLI', '/tmp/vscode-ipc.sock');
+    vi.stubEnv('ORDEWELL_FORK_ENV_PROBE', 'kept');
+
+    forkBundledDaemon(0);
+
+    const env = (vi.mocked(utilityProcess.fork).mock.lastCall?.[2]?.env ?? {}) as Record<string, string | undefined>;
+    expect(env).not.toHaveProperty('CLAUDECODE');
+    expect(env).not.toHaveProperty('CLAUDE_CODE_SESSION_ID');
+    expect(env).not.toHaveProperty('VSCODE_IPC_HOOK_CLI');
+    expect(env.ORDEWELL_FORK_ENV_PROBE).toBe('kept');
+    expect(env.PATH).toBe(process.env.PATH);
+  });
+});

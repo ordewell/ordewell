@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
-function setup(platform: NodeJS.Platform = 'darwin', words?: (file: string, env: Record<string, string>) => Promise<(WordChannel & { env: Record<string, string> }) | undefined>) {
+function setup(platform: NodeJS.Platform = 'darwin', words?: (file: string, env: Record<string, string>) => Promise<(WordChannel & { env: Record<string, string> }) | undefined>, more: Record<string, string> = {}) {
   const fake = fakeSpawn();
   const host = new TerminalHost(fake.spawn, { set: (fn) => { fn(); return 0; }, clear: () => undefined });
   const call = vi.fn(async (routeId: string) => (
@@ -31,7 +31,7 @@ function setup(platform: NodeJS.Platform = 'darwin', words?: (file: string, env:
     placement: { ...fileSystemPlacement, call },
     platform,
     home: root,
-    env: async () => ({ SHELL: '/bin/zsh', PATH: '/fixed/path:/usr/bin', ELECTRON_RUN_AS_NODE: '1' }),
+    env: async () => ({ SHELL: '/bin/zsh', PATH: '/fixed/path:/usr/bin', ELECTRON_RUN_AS_NODE: '1', ...more }),
     ...(words ? { words } : {}),
     remote: { shellFor: () => POSIX_SHELL, call: async () => { throw new Error('this machine\'s terminal asked another'); } },
   });
@@ -148,6 +148,18 @@ describe('TerminalChannel (ADR-0062 G11)', () => {
     expect(fake.calls[0]!.file).toBe('codex');
     expect(fake.calls[0]!.args).toEqual(['login']);
     expect(fake.calls[0]!.cwd.endsWith(root.split('/').pop()!)).toBe(true);
+  });
+
+  // The app started from an agent's shell or a run carries that session's
+  // variables; the agent signing in here would take them for its own.
+  it('runs an agent\'s login without a parent session, a run\'s marker or token, or the search key', async () => {
+    const host = { CLAUDECODE: '1', VSCODE_IPC_HOOK: '/tmp/vscode-ipc-synthetic.sock', ORDEWELL_RUNNER: '4242', ORDEWELL_MCP_TOKEN_0: 'Bearer parent-synthetic', ORDEWELL_WEB_SEARCH_KEY: 'BSA-synthetic', CODEX_HOME: '/accounts/work' };
+    const { channel, fake, caller } = setup('darwin', undefined, host);
+    expect((await onBarePath(() => channel.open(caller(), spec({ login: { runner: 'codex' } })))).ok).toBe(true);
+    const env = fake.calls[0]!.env;
+    expect(Object.keys(host).filter((name) => env[name] !== undefined)).toEqual(['CODEX_HOME']);
+    expect(env.PATH).toBe('/fixed/path:/usr/bin');
+    expect(env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
   });
 
   it('runs a launcher\'s login in home, with no checkout to open', async () => {
