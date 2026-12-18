@@ -2,6 +2,7 @@ import { baseRunnerOf, CLI_PROVIDERS, describeRefusedPlannerModel, getProviderMe
 import type { PlannerModelRecall, SettingsUpdateResponse } from '@ordewell/core';
 import { missingAccount } from './accountWords';
 import type { ModelView } from './tui/state';
+import { listedBy } from './tui/taskAssignment';
 
 /** The catalog as this CLI holds it: every agent's models, flattened and tagged, and every vendor's options. */
 export interface PlannerCatalogView {
@@ -9,9 +10,9 @@ export interface PlannerCatalogView {
   orchestratorModels: readonly ModelView[];
 }
 
-/** `runner`'s own rows of the flattened catalog, as that agent lists them: its own planner refusal. */
+/** `runner`'s own rows of the flattened catalog, as that agent lists them: its own planner refusal and efforts. */
 function runnerRows(models: readonly ModelView[], runner: string): (ModelView & { modelId: string; plannerRefusal?: string })[] {
-  return models.filter((m) => m.runners?.includes(runner)).map((m) => ({ ...m, modelId: m.id, plannerRefusal: m.plannerRefusals?.[runner] }));
+  return models.filter((m) => m.runners?.includes(runner)).map((m) => ({ ...listedBy(m, runner), modelId: m.id, plannerRefusal: m.plannerRefusals?.[runner] }));
 }
 
 /** The models `provider`'s planner is offered: its own alone, an agent's or a vendor's (ADR-0009). */

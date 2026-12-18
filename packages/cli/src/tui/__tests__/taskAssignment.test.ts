@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAccepts } from '../taskAssignment';
+import { normalizeCatalog } from '../../catalog';
 import type { ModelView, TaskView } from '../state';
 
 const task = (over: Partial<TaskView> = {}): TaskView => ({
@@ -109,5 +110,33 @@ describe('modesForTask', () => {
 
   it('returns nothing when the task has no runner to scope by', () => {
     expect(modesForTask(modes, task())).toEqual([]);
+  });
+});
+
+/*
+ * The daemon's flat model list keeps the first runner's entry of an id two
+ * runners share, so a task's effort picker offered the other runner's levels
+ * for it. Efforts are a runner's own, so they are read from its own catalog.
+ */
+describe('the efforts of a model two runners list', () => {
+  const catalog = normalizeCatalog({
+    models: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [{ id: 'minimal', label: 'Minimal' }, { id: 'xhigh', label: 'Extra high' }] }],
+    modelsByRunner: {
+      codex: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [{ id: 'minimal', label: 'Minimal' }, { id: 'xhigh', label: 'Extra high' }] }],
+      opencode: [{ modelId: 'gpt-5', modelLabel: 'GPT-5', variants: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] }],
+    },
+  });
+
+  it('are the task runner\'s own', () => {
+    const onOpencode = task({ assignedRunner: 'opencode', assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } });
+    const onCodex = task({ assignedRunner: 'codex', assignedModel: { modelId: 'gpt-5', modelLabel: 'GPT-5' } });
+
+    expect(effortsForTask(catalog.models, onOpencode).map((v) => v.id)).toEqual(['low', 'high']);
+    expect(effortsForTask(catalog.models, onCodex).map((v) => v.id)).toEqual(['minimal', 'xhigh']);
+  });
+
+  it('are the runner\'s own when the model is picked for a task', () => {
+    const [opencodeGpt] = modelsForTask(catalog.models, task({ assignedRunner: 'opencode' }));
+    expect(assignedModelFor(opencodeGpt!, 'high')).toMatchObject({ modelId: 'gpt-5', thinkingEffort: 'high', availableVariants: ['low', 'high'] });
   });
 });

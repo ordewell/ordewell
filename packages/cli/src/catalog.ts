@@ -19,6 +19,12 @@ export interface Catalog {
   modesByRunner: Record<string, ModeView[]>;
 }
 
+function variantsOf(variants: unknown): { id: string; label: string }[] {
+  return Array.isArray(variants)
+    ? variants.map((v: { id: unknown; label?: unknown }) => ({ id: String(v.id), label: String(v.label ?? v.id) }))
+    : [];
+}
+
 /**
  * One owner for the `/api/models` shape.
  *
@@ -32,11 +38,14 @@ export interface Catalog {
 export function normalizeCatalog(result: RawCatalog): Catalog {
   const runnersByModel = new Map<string, string[]>();
   const refusalsByModel = new Map<string, Record<string, string>>();
+  // The flat list keeps the first runner's entry of an id two share, so each runner's efforts are kept by runner.
+  const variantsByModel = new Map<string, Record<string, { id: string; label: string }[]>>();
   for (const [runner, entries] of Object.entries(result.modelsByRunner ?? {})) {
     for (const entry of entries ?? []) {
       const id = String(entry.modelId);
       runnersByModel.set(id, [...new Set([...(runnersByModel.get(id) ?? []), runner])]);
       if (entry.plannerRefusal) refusalsByModel.set(id, { ...refusalsByModel.get(id), [runner]: String(entry.plannerRefusal) });
+      variantsByModel.set(id, { ...variantsByModel.get(id), [runner]: variantsOf(entry.variants) });
     }
   }
 
@@ -46,11 +55,10 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
       id,
       label: String(m.modelLabel ?? id),
       provider: String(m.runnerProviderLabel ?? m.runnerProvider ?? ''),
-      variants: Array.isArray(m.variants)
-        ? m.variants.map((v) => ({ id: String(v.id), label: String(v.label ?? v.id) }))
-        : [],
+      variants: variantsOf(m.variants),
       runners: runnersByModel.get(id) ?? [],
       ...(refusalsByModel.has(id) ? { plannerRefusals: refusalsByModel.get(id) } : {}),
+      ...(variantsByModel.has(id) ? { variantsByRunner: variantsByModel.get(id) } : {}),
     };
   });
 

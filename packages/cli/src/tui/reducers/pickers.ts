@@ -5,7 +5,7 @@ import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
 import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type SessionView, type TuiState } from '../state';
-import { effortsForTask, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
+import { effortsForTask, listedBy, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
 
 /** The picker id meaning "the runner's own default", as opposed to a model variant. */
@@ -136,7 +136,8 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
 /** `provider`'s harness model `modelId`, when that agent lists it; a vendor planner has none. */
 export function plannerHarnessModel(state: TuiState, provider: string, modelId: string): ModelView | undefined {
   const runner = runnerForProvider(provider);
-  return runner ? state.models.find((m) => m.id === modelId && m.runners?.includes(runner)) : undefined;
+  const model = runner ? state.models.find((m) => m.id === modelId && m.runners?.includes(runner)) : undefined;
+  return model && listedBy(model, runner ?? undefined);
 }
 
 /** The variants of a harness planner's model, plus the agent's own default, with `selectedEffort` marked. */

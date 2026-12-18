@@ -212,6 +212,8 @@ export interface ModelView {
   runners?: string[];
   /** Why each runner's planner cannot start on it, keyed by runner id; its tasks can. */
   plannerRefusals?: Record<string, string>;
+  /** Each runner's own effort levels for it, keyed by runner id: two runners listing one id may offer different ones. */
+  variantsByRunner?: Record<string, { id: string; label: string }[]>;
 }
 
 export interface PickerItem {
