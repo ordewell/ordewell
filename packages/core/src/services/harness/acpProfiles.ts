@@ -476,6 +476,12 @@ export interface AcpProfile {
    * never run on whatever the agent would pick.
    */
   modelAtSpawn?: boolean;
+  /**
+   * Extra top-level `_meta` fields for `session/new` and `session/resume`
+   * (or `session/load`). Ordewell's instructions key, when
+   * {@link instructions} is `meta`, stays the adapter's.
+   */
+  sessionMeta?(mcp: { name: string }): Record<string, unknown>;
   instructions: AcpInstructionsRoute;
   /**
    * Absent: the agent takes Ordewell's server in `session/new` and must

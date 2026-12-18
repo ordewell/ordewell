@@ -589,7 +589,11 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   /** A fresh process has not been told the contract, whether its session is new or resumed. */
   private sessionMeta(started: Started): Record<string, unknown> {
     const { instructions } = this.profile;
-    return instructions.kind === 'meta' ? { _meta: { [instructions.key]: this.instructions(started) } } : {};
+    const meta = {
+      ...(this.profile.sessionMeta?.(started.mcp) ?? {}),
+      ...(instructions.kind === 'meta' ? { [instructions.key]: this.instructions(started) } : {}),
+    };
+    return Object.keys(meta).length === 0 ? {} : { _meta: meta };
   }
 
   private async newSession(started: Started): Promise<void> {

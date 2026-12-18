@@ -284,6 +284,8 @@ describe('Grok Build, replayed from Grok Build 1.0.98', () => {
     expect(sent.mcpServers.map(({ type, name }) => ({ type, name }))).toEqual(recorded.mcpServers.map(({ type, name }) => ({ type, name })));
     expect(sent._meta.rules).toContain('`task_complete` below is `ordewell__task_complete`');
     expect(recorded._meta.rules).toContain('`task_complete` below is `ordewell__task_complete`');
+    expect(Object.keys(sent)).toEqual(['cwd', 'mcpServers', '_meta']);
+    expect(Object.keys(sent._meta)).toEqual(['rules']);
     expect(await adapter.mcpAttached?.()).toBe('connected');
     expect(summary('ordewell-tool').attached).toBe('connected');
   });
