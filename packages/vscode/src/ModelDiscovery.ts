@@ -199,7 +199,8 @@ export class ModelDiscovery {
       // requires at runtime) — NOT an empty catalog. Left silent, the model
       // picker just looks short. Surface it so the user knows to retry/rebuild.
       // An agent that offers no choice runs on its own default: nothing degraded.
-      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice') degraded.push(r);
+      // Nor is a provider whose API has no model list: its list is empty by design.
+      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice' && unlisted[r] !== 'no-list') degraded.push(r);
     }
     // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
     const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));

@@ -11,7 +11,6 @@ import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, str
 import { runnerSignIn } from './runnerAuth';
 import { describeSignIn, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { keyCatalogFailedMessage, noModelListMessage, unlistedRunnerMessage } from './runnerChoice';
-import { runnerHasNoModelList } from './providerRunners';
 
 export interface ModelResolverDeps {
   fetchImpl?: typeof fetch;
@@ -221,16 +220,14 @@ export class ModelResolver {
    * first, then the runner's own.
    */
   getPlannerDiscoveryErrors(): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused, catalog }]) => (
-      [runner, this.wordUnlisted(runner, why, refused, catalog)]
+    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused, catalog, vendor }]) => (
+      [runner, why === 'no-list' && vendor ? noModelListMessage(vendor) : this.wordUnlisted(runner, why, refused, catalog)]
     )));
   }
 
   private wordUnlisted(runner: string, why: UnlistedReason, refused?: string, catalog?: RunnerKeyCatalogFailure): string {
     const manifest = this.registry.getManifest(runner);
     const label = manifest?.displayName || runner;
-    // A provider whose API has no list is not failing to answer one: it has none, and models.dev suggested nothing for it.
-    if (why === 'no-models' && runnerHasNoModelList(runner)) return noModelListMessage(label);
     if (why === 'no-answer' && catalog) return keyCatalogFailedMessage(label, catalog);
     if (why !== 'signed-out' && why !== 'no-credential') return unlistedRunnerMessage(label, why);
     if (refused) return refused;

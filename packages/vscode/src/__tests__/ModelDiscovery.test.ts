@@ -172,7 +172,7 @@ function discoveryOver(empty: string[], errors: Record<string, string> = {}, unl
     runnerInstallation: anything({
       plannerUsability: async () => ({ usable: false }),
       runnerUsability: async () => ({ usable: true }),
-      filterInstalled: async () => ['claude-code', 'codex', 'openrouter'],
+      filterInstalled: async () => ['claude-code', 'codex', 'openrouter', 'hunyuan'],
     }),
     modelResolver: anything({
       modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
@@ -231,6 +231,15 @@ describe('the empty-catalog warning with the runner\'s own reason', () => {
 
   it('warns of nothing for an agent that runs on its own default model', async () => {
     const { discovery, showWarningMessage } = discoveryOver(['codex'], { codex: 'Codex offers no model to choose.' }, { codex: 'no-choice' });
+
+    await discovery.refresh();
+
+    expect(showWarningMessage).not.toHaveBeenCalled();
+  });
+
+  // Bug (#482): a provider whose API has no model list is empty by design, yet its key was told to check the key and base URL on every refresh.
+  it('warns of nothing for a provider runner whose API has no model list', async () => {
+    const { discovery, showWarningMessage } = discoveryOver(['hunyuan'], { hunyuan: 'Tencent Hunyuan has no model list.' }, { hunyuan: 'no-list' });
 
     await discovery.refresh();
 

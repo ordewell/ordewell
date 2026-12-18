@@ -11,6 +11,9 @@ import { PROVIDER_RUNNER_IDS } from '../providerRunners';
 import { discoverProviderModels } from '../harness/ordewell/models';
 import { ModelResolver } from '../ModelResolver';
 import type { IConfig } from '../../interfaces/IConfig';
+import { runnerChoice, runnerChoiceRefusal, runnerReadiness } from '../runnerChoice';
+import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
+import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 
 /*
  * Providers whose API has no list-models endpoint (#481, #482): never asked
@@ -219,5 +222,38 @@ describe('a no-list provider with a built-in runner', () => {
     } finally {
       restore();
     }
+  });
+
+  // Bug: the empty list was cached as 'no-models', so the runner read "No usable model" and a new pick of it was refused, though a refresh can never fill it.
+  it('leaves the runner choosable and neutral: no blocker, no refresh to offer', async () => {
+    const restore = setEnv({ HUNYUAN_API_KEY: 'k' });
+    try {
+      const resolver = new ModelResolver(new RunnerRegistry(), {} as IConfig);
+      await resolver.modelsForRunners(['hunyuan']);
+      const unlisted = resolver.getRunnerUnlisted().hunyuan;
+      expect(unlisted).toBe('no-list');
+      const readiness = runnerReadiness({ usable: true }, unlisted);
+      expect(readiness.kind).not.toBe('no-usable-model');
+      expect(runnerChoice(readiness)).toMatchObject({ blocksNewChoice: false, group: 'choosable' });
+      expect(runnerChoice(readiness).recovery).toBeUndefined();
+      expect(runnerChoiceRefusal('Tencent Hunyuan', readiness)).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('a key route handed a no-list vendor\'s key', () => {
+  const noCommands: ExecImpl = async () => { throw new Error('no model listing command'); };
+  const signedOut: AcpClientImpl = async () => 'signed-out' as const;
+
+  // Bug: the planner of Kimi Code read the generic "lists no model it can run. Set one up in Kimi Code", blaming the agent for a vendor with no list.
+  it('words the planner\'s empty list with the vendor, not the agent', async () => {
+    const recorded = recording();
+    const registry = { getManifest: (id: string) => (id === 'kimi-code' ? KIMI_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
+    const kimi = new ModelResolver(registry, {} as IConfig, { execImpl: noCommands, fetchImpl: recorded.fetchImpl, acpClient: signedOut, env: async () => ({ HUNYUAN_API_KEY: 'k' }) });
+    await kimi.modelsForRunners(['kimi-code']);
+    expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toBe('Tencent Hunyuan has no model list.');
+    expect(recorded.asked).toEqual([]);
   });
 });
