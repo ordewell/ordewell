@@ -11,6 +11,10 @@ reaches that machine's shared daemon over SSH and leaves it running (H1, H2),
 joins a held session there through H8's check carried over SSH, and acts on
 that machine for the terminal, Restart and Open in editor.
 
+*Pending:* [ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)
+adds Settings > Phones, where a phone is paired and removed, and Open at login,
+off by default.
+
 ## Problem
 
 Issue #129 asks for an orchestration-first desktop app: a window that shows the
@@ -499,7 +503,9 @@ allows script only from the app's own bundle, with no inline script.
   Google Cloud KMS and the like); see H9.
 - Signing the Linux packages.
 - Moving the TUI's private daemon onto the shared one.
-- A mobile app, or a browser preview of the app's UI.
+- A browser preview of the app's UI. A phone app is
+  [ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)'s:
+  it reaches the computer's daemon through the relay, not through this app.
 - Running core in the Electron process for any purpose.
 - More than one workspace in one window.
 - Joining a session a VS Code window holds: it runs inside the extension
@@ -677,3 +683,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-14 — H8: settings and models reads and writes naming a joined session go to its holder, whose planner choice it is (ADR-0085).
 - 2026-12-14 — H8: a joined session's settings write sends its machine-wide part (keys, Parallel tasks) to the app's own daemon too.
 - 2026-12-14 — H8: the runner list and a runner toggle naming a joined session go to its holder, whose enabled-runner list it is (ADR-0086).
+- 2026-12-18 — a phone app is no longer out of scope: ADR-0088 reaches the daemon from a paired phone through the relay, and adds Settings > Phones and Open at login to this app.

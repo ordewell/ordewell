@@ -7,6 +7,9 @@ note: "Built on the branch feature/remote-control, to be merged into main and re
 
 # 0084 — Another machine drives a session over SSH, and the session stays on the machine that does the work
 
+*Pending:* [ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)
+adds a second route to the daemon, from a paired phone through the relay.
+
 ## Problem
 
 Ordewell runs on one machine. The local daemon binds `127.0.0.1`
@@ -53,11 +56,13 @@ whose API stays the one contract every client uses.**
   connect this app or TUI to another machine and start or control runs there,
   and let another machine control a run here. A session controlled from
   another machine can be used from both machines at the same time.
-- **Stages.** SSH first. Later, an optional relay: opt-in, end-to-end
-  encrypted, paired by QR code with no accounts, and self-hostable, for phones
-  and laptops SSH cannot reach. Ordewell runs no server in the SSH stage. The
-  daemon's API keeps nothing SSH-specific, so the relay and an iOS app plug in
-  later as clients of the same contract.
+- **Stages.** SSH first. Then the relay and the iOS app
+  ([ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)):
+  opt-in, end-to-end encrypted, paired by QR code with no accounts, and
+  self-hostable, for phones SSH cannot reach. VS Code as a remote surface comes
+  after them. Ordewell runs no server in the SSH stage. The daemon's API keeps
+  nothing SSH-specific, so the relay and the iOS app plug in as clients of the
+  same contract.
 - **A remote folder is a window of its own.** In the desktop app a remote
   machine and folder open in their own window, badged *On <host>* in the window
   title and on its sessions. The TUI drives one machine and folder at a time.
@@ -67,8 +72,8 @@ whose API stays the one contract every client uses.**
   joined, including one a TUI there runs, through
   [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
   H8's join carried over SSH. A session a VS Code window holds shows read-only,
-  with its reason, until VS Code is covered. When the relay comes, sharing
-  through it stays off until it is turned on.
+  with its reason, until VS Code is covered. Through the relay, nothing is
+  reachable until a phone is paired (ADR-0088).
 - **The TUI's run outlives the TUI.** Quitting a TUI during a run asks whether
   to keep the run going, and a lost terminal always keeps it. The TUI's daemon
   outlives the TUI, and a later `ordewell tui` in that folder rejoins it.
@@ -102,7 +107,8 @@ whose API stays the one contract every client uses.**
   speaks the same routes and frames as a local one, behind the same version
   handshake
   ([ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
-  H3). The relay later carries the same contract.
+  H3). The relay carries the same contract inside its end-to-end session
+  (ADR-0088).
 
 - **Connecting needs Ordewell on the remote (M4).** Connecting finds the
   remote's `ordewell`, starts its shared daemon if none runs, and leaves that
@@ -125,8 +131,8 @@ whose API stays the one contract every client uses.**
   The holder keeps the lease. H8's limits stay: a daemon with the client's
   contract is joined. A session held by a VS Code window, by a holder that does
   not say how to reach it, or by a daemon with another contract shows read-only
-  with its reason. VS Code is covered later. Through the relay, later, a
-  session is reachable only once sharing is turned on.
+  with its reason. VS Code is covered later. Through the relay, a session is
+  reachable only from a phone paired with that computer (ADR-0088).
 
 - **A TUI keeps its run (M7).** Quitting a TUI while a run is live asks *Keep
   running in the background, or stop the run?*, with keep as the default. A
@@ -146,7 +152,8 @@ whose API stays the one contract every client uses.**
   of connected machines offers Disconnect, and its text says that removing that
   machine's SSH key is what locks it out. Each planner message, approval and
   plan edit is labelled with the machine it came from, in the chat and in the
-  run's record. Access levels per machine wait for the relay.
+  run's record. Access levels per machine or phone (#381) are not in the
+  relay's first version.
 
 - **No button in a remote window acts on this machine (M10).** Actions that act
   on "this computer" run on the remote over SSH: the terminal, a runner's
@@ -276,7 +283,7 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
 - A way for a remote window, or what a remote session shows in it, to make the
   local machine run or open something is in scope (M10). A web link the person
   clicks, copy and paste, and notifications are not.
-- The relay, when it comes, has its own section.
+- The relay has its own section (ADR-0088).
 
 ## Not yet built
 
@@ -375,13 +382,14 @@ The decisions above left these open.
 Later steps, each to get its own GitHub issue:
 
 - Installing or updating Ordewell on the remote over SSH.
-- The relay.
-- The iOS app.
+- The relay and the iOS app, which
+  [ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)
+  decides and which come before VS Code.
 - Sending a session to another machine.
-- VS Code as a surface for remote control.
+- VS Code as a surface for remote control, after the relay and the iOS app.
 - Turning SSH on for this computer from Ordewell.
 - Tailscale setup.
-- Access levels per machine.
+- Access levels per machine or phone (#381).
 - Verifying Windows remotes, which lifts the preview label.
 
 ## Considered options
@@ -391,7 +399,7 @@ Later steps, each to get its own GitHub issue:
   own (M5).
 - **A share switch required over SSH.** Rejected: SSH access already grants
   everything the user can do on that machine, so a switch would guard nothing.
-  Through the relay, later, sharing stays off until it is turned on.
+  Through the relay, nothing is reachable until a phone is paired (ADR-0088).
 - **Ordewell handling passwords or SSH prompts itself.** Rejected: a password
   field and a prompt parser are security surface Ordewell does not need. The
   system's `ssh` and its own prompt in a terminal do this (M2, M13).
@@ -415,3 +423,5 @@ Later steps, each to get its own GitHub issue:
 - 2026-12-14 — the planner choice a settings write changes is the default a new
   session starts from, or the session's own when the write names a session the
   daemon holds (ADR-0085).
+- 2026-12-18 — the relay and the iOS app are decided (ADR-0088) and come before
+  VS Code as a remote surface; access levels are #381.

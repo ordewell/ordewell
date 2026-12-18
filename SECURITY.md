@@ -424,6 +424,28 @@ Not a vulnerability:
 - A web link you click opening in your browser, copy and paste using your
   clipboard, and notifications showing on your computer.
 
+## Remote access through the relay
+
+A phone will reach your computer's sessions through a relay
+([ADR-0088](docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)).
+It is not in a release yet; the wire format is. The ADR's threat model says
+what the relay's operator, Cloudflare, Apple, a lost phone, a photographed
+pairing code and another user on your computer can and cannot do. In short:
+
+- The daemon dials out to the relay and still listens on loopback only.
+- Everything between a phone and the daemon, and every push, is end-to-end
+  encrypted with Noise. The relay forwards ciphertext, stores no message, and
+  holds only the phone keys each computer allows and push registrations.
+- Only a phone you paired by scanning a one-time code, valid five minutes, gets
+  in. **Remove** in the list of phones locks it out at once.
+- A paired phone controls your sessions but cannot add or remove keys or
+  runner accounts, pair or remove phones, stop the daemon or install updates.
+
+Once it ships, in scope: reading or changing a session or push without a
+paired phone's keys, pairing without the code, a phone keeping access after
+Remove, and a phone doing what it is refused. Not a vulnerability: the relay's
+operator seeing which keys connect, when and how much, or refusing service.
+
 ## What is out of scope
 
 - The behaviour of the coding agents Ordewell spawns. Report issues in those

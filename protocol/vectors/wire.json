@@ -1,0 +1,1100 @@
+{
+  "version": 1,
+  "about": "Shared wire-format vectors for the relay, the daemon and the iOS app (ADR-0088). See protocol/README.md.",
+  "keys": {
+    "note": "Test keys only. Ed25519 private keys are 32-byte seeds; X25519 private keys are 32-byte scalars; all base64url without padding.",
+    "computerRelay": {
+      "private": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "public": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+    },
+    "phoneRelay": {
+      "private": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A",
+      "public": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+    },
+    "computerNoise": {
+      "private": "gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A",
+      "public": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc"
+    },
+    "phoneNoise": {
+      "private": "wcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-A",
+      "public": "OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ"
+    }
+  },
+  "auth": {
+    "valid": [
+      {
+        "name": "a computer connects to its own room",
+        "host": "relay.ordewell.ai",
+        "now": 1797500030,
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "signingString": "ordewell-relay-auth/1\nrelay.ordewell.ai\nconnect\ncomputer\nebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\nebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\n1797500000\noKGio6SlpqeoqaqrrK2urw\n-\n-",
+        "decoded": {
+          "action": "connect",
+          "role": "computer",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "ts": 1797500000,
+          "nonce": "oKGio6SlpqeoqaqrrK2urw",
+          "sig": "GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA"
+        },
+        "signer": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+      },
+      {
+        "name": "an allowed phone connects",
+        "host": "relay.ordewell.ai",
+        "now": 1797499940,
+        "header": "v=1; action=connect; role=phone; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=LUY2mlgRiL78MPq-8WHnlAhpI-qT3pVWZAXK7g5rbRhGT4wmZ0R3gsEi2qvE9TQ76oe6h_lKOMGocn2ZDJcNCA",
+        "signingString": "ordewell-relay-auth/1\nrelay.ordewell.ai\nconnect\nphone\nebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\nrcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\n1797500000\noKGio6SlpqeoqaqrrK2urw\n-\n-",
+        "decoded": {
+          "action": "connect",
+          "role": "phone",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "key": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "ts": 1797500000,
+          "nonce": "oKGio6SlpqeoqaqrrK2urw",
+          "sig": "LUY2mlgRiL78MPq-8WHnlAhpI-qT3pVWZAXK7g5rbRhGT4wmZ0R3gsEi2qvE9TQ76oe6h_lKOMGocn2ZDJcNCA"
+        },
+        "signer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+      },
+      {
+        "name": "a phone connects to pair",
+        "host": "relay.ordewell.ai",
+        "now": 1797500060,
+        "header": "v=1; action=connect; role=phone; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; pairing=EBESExQVFhcYGRobHB0eHw; sig=fpRSCqSFHSVUJEzNT2HGiROxxtC4bhUIe-xmee4EkF5p5OHOJKxnTdZam_PowrD5o0xNq4BB6F9FJf3G0xDTAQ",
+        "signingString": "ordewell-relay-auth/1\nrelay.ordewell.ai\nconnect\nphone\nebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\nrcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\n1797500000\noKGio6SlpqeoqaqrrK2urw\nEBESExQVFhcYGRobHB0eHw\n-",
+        "decoded": {
+          "action": "connect",
+          "role": "phone",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "key": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "ts": 1797500000,
+          "nonce": "oKGio6SlpqeoqaqrrK2urw",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "sig": "fpRSCqSFHSVUJEzNT2HGiROxxtC4bhUIe-xmee4EkF5p5OHOJKxnTdZam_PowrD5o0xNq4BB6F9FJf3G0xDTAQ"
+        },
+        "signer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+      },
+      {
+        "name": "a phone registers for push",
+        "host": "relay.ordewell.ai",
+        "now": 1797500000,
+        "header": "v=1; action=push.register; role=phone; key=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=TR0zxYkeSoUl2euZf2q_z2cDwBNQnnmS6LaE4SPC71Q; sig=UchiGXcarWWV6F8030VZEgzpHUb6kqNwIIOeDPGvln6WM0LB_IO2tJ9vgd-5wExhG_P64VSa4osQmPQ5zMXqAA",
+        "signingString": "ordewell-relay-auth/1\nrelay.ordewell.ai\npush.register\nphone\n-\nrcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\n1797500000\noKGio6SlpqeoqaqrrK2urw\n-\nTR0zxYkeSoUl2euZf2q_z2cDwBNQnnmS6LaE4SPC71Q",
+        "decoded": {
+          "action": "push.register",
+          "role": "phone",
+          "key": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "ts": 1797500000,
+          "nonce": "oKGio6SlpqeoqaqrrK2urw",
+          "body": "TR0zxYkeSoUl2euZf2q_z2cDwBNQnnmS6LaE4SPC71Q",
+          "sig": "UchiGXcarWWV6F8030VZEgzpHUb6kqNwIIOeDPGvln6WM0LB_IO2tJ9vgd-5wExhG_P64VSa4osQmPQ5zMXqAA"
+        },
+        "signer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+        "requestBody": "{\"type\":\"push.register\",\"token\":\"909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf\",\"environment\":\"production\"}"
+      },
+      {
+        "name": "a computer sends a push",
+        "host": "relay.ordewell.ai",
+        "now": 1797500000,
+        "header": "v=1; action=push.send; role=computer; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=xmzXnzHJqTGPPbfpoPDttl7eZPndbCMDoIexD_LdDAQ; sig=qfeqaQES2fujPlAvW4YjHtETFWw9NBVUkZo3Ciu2jWD0V_3Jt1evv-cSoKVOIFWMkFMv1NdlMg0yqnjIcWsYCg",
+        "signingString": "ordewell-relay-auth/1\nrelay.ordewell.ai\npush.send\ncomputer\n-\nebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\n1797500000\noKGio6SlpqeoqaqrrK2urw\n-\nxmzXnzHJqTGPPbfpoPDttl7eZPndbCMDoIexD_LdDAQ",
+        "decoded": {
+          "action": "push.send",
+          "role": "computer",
+          "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "ts": 1797500000,
+          "nonce": "oKGio6SlpqeoqaqrrK2urw",
+          "body": "xmzXnzHJqTGPPbfpoPDttl7eZPndbCMDoIexD_LdDAQ",
+          "sig": "qfeqaQES2fujPlAvW4YjHtETFWw9NBVUkZo3Ciu2jWD0V_3Jt1evv-cSoKVOIFWMkFMv1NdlMg0yqnjIcWsYCg"
+        },
+        "signer": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+        "requestBody": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw\"}"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "empty",
+        "header": "",
+        "error": "malformed"
+      },
+      {
+        "name": "version 2",
+        "header": "v=2; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "unsupported-version"
+      },
+      {
+        "name": "an unknown action",
+        "header": "v=1; action=listen; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "an unknown role",
+        "header": "v=1; action=connect; role=relay; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "a field twice",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "malformed"
+      },
+      {
+        "name": "fields out of order",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "malformed"
+      },
+      {
+        "name": "an unknown field",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; extra=1; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "malformed"
+      },
+      {
+        "name": "no signature",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw",
+        "error": "missing-field"
+      },
+      {
+        "name": "a short key",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60Elm; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-key"
+      },
+      {
+        "name": "a padded key",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-key"
+      },
+      {
+        "name": "a non-canonical key (stray low bits)",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmR; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-key"
+      },
+      {
+        "name": "a short nonce",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6Slpqc; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "a 63-byte signature",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-",
+        "error": "bad-field"
+      },
+      {
+        "name": "a timestamp with a sign",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=+1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "a computer in a room that is not its key",
+        "header": "v=1; action=connect; role=computer; room=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "a computer with a pairing id",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; pairing=EBESExQVFhcYGRobHB0eHw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "a phone in its own room",
+        "header": "v=1; action=connect; role=phone; room=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; key=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=LUY2mlgRiL78MPq-8WHnlAhpI-qT3pVWZAXK7g5rbRhGT4wmZ0R3gsEi2qvE9TQ76oe6h_lKOMGocn2ZDJcNCA",
+        "error": "bad-field"
+      },
+      {
+        "name": "connect with a body hash",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=LXEWQrcmsEQBYnyp-6wy9chTD7GQPMTbAiWHF5IaSIE; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "bad-field"
+      },
+      {
+        "name": "push.send without a body hash",
+        "header": "v=1; action=push.send; role=computer; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=qfeqaQES2fujPlAvW4YjHtETFWw9NBVUkZo3Ciu2jWD0V_3Jt1evv-cSoKVOIFWMkFMv1NdlMg0yqnjIcWsYCg",
+        "error": "missing-field"
+      },
+      {
+        "name": "push.send with a room",
+        "header": "v=1; action=push.send; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=xmzXnzHJqTGPPbfpoPDttl7eZPndbCMDoIexD_LdDAQ; sig=qfeqaQES2fujPlAvW4YjHtETFWw9NBVUkZo3Ciu2jWD0V_3Jt1evv-cSoKVOIFWMkFMv1NdlMg0yqnjIcWsYCg",
+        "error": "bad-field"
+      },
+      {
+        "name": "push.register from a computer",
+        "header": "v=1; action=push.register; role=computer; key=rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=TR0zxYkeSoUl2euZf2q_z2cDwBNQnnmS6LaE4SPC71Q; sig=UchiGXcarWWV6F8030VZEgzpHUb6kqNwIIOeDPGvln6WM0LB_IO2tJ9vgd-5wExhG_P64VSa4osQmPQ5zMXqAA",
+        "error": "bad-field"
+      },
+      {
+        "name": "push.send from a phone",
+        "header": "v=1; action=push.send; role=phone; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; body=xmzXnzHJqTGPPbfpoPDttl7eZPndbCMDoIexD_LdDAQ; sig=qfeqaQES2fujPlAvW4YjHtETFWw9NBVUkZo3Ciu2jWD0V_3Jt1evv-cSoKVOIFWMkFMv1NdlMg0yqnjIcWsYCg",
+        "error": "bad-field"
+      },
+      {
+        "name": "spaces instead of the separator",
+        "header": "v=1;action=connect;role=computer;room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ;key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ;ts=1797500000;nonce=oKGio6SlpqeoqaqrrK2urw;sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "error": "malformed"
+      }
+    ],
+    "stale": [
+      {
+        "name": "a timestamp 61 s old",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "now": 1797500061,
+        "error": "stale"
+      },
+      {
+        "name": "a timestamp 61 s ahead",
+        "header": "v=1; action=connect; role=computer; room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; key=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ; ts=1797500000; nonce=oKGio6SlpqeoqaqrrK2urw; sig=GRQSLmQ6Cu21AbyjmM3r8-Mb556clmb0-cAugWinE7ypnxuvNyXuJRgIGClefPnCqb4dkjtrX92k8VgL87i9AA",
+        "now": 1797499939,
+        "error": "stale"
+      }
+    ]
+  },
+  "frames": {
+    "valid": [
+      {
+        "name": "data from a phone, addressed to its computer",
+        "sender": "phone",
+        "hex": "0179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad0496646e6f697365206d657373616765",
+        "decoded": {
+          "kind": "data",
+          "peer": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "payload": "6e6f697365206d657373616765"
+        }
+      },
+      {
+        "name": "data from the computer to a phone",
+        "sender": "computer",
+        "hex": "01adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c700010203",
+        "decoded": {
+          "kind": "data",
+          "peer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "payload": "00010203"
+        }
+      },
+      {
+        "name": "data the relay forwards to the computer",
+        "sender": "relay",
+        "hex": "01adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c700010203",
+        "decoded": {
+          "kind": "data",
+          "peer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "payload": "00010203"
+        }
+      },
+      {
+        "name": "data at the 65535-byte payload limit",
+        "sender": "computer",
+        "hex": "01adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+        "fill": {
+          "byte": "ff",
+          "count": 65535
+        },
+        "decoded": {
+          "kind": "data",
+          "peer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+          "payload": "",
+          "payloadFill": {
+            "byte": "ff",
+            "count": 65535
+          }
+        }
+      },
+      {
+        "name": "the computer sends its full allow list",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f776c697374222c2270686f6e6573223a5b2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63225d7d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "allowlist",
+            "phones": [
+              "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+            ]
+          }
+        }
+      },
+      {
+        "name": "an empty allow list",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f776c697374222c2270686f6e6573223a5b5d7d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "allowlist",
+            "phones": []
+          }
+        }
+      },
+      {
+        "name": "the computer allows a phone",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "allow",
+            "phone": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+          }
+        }
+      },
+      {
+        "name": "the computer revokes a phone",
+        "sender": "computer",
+        "hex": "027b2274797065223a227265766f6b65222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "revoke",
+            "phone": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+          }
+        }
+      },
+      {
+        "name": "the computer opens a pairing",
+        "sender": "computer",
+        "hex": "027b2274797065223a2270616972696e672e6f70656e222c2270616972696e67223a2245424553457851564668635947526f62484230654877222c2265787069726573223a313739373530303330307d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "pairing.open",
+            "pairing": "EBESExQVFhcYGRobHB0eHw",
+            "expires": 1797500300
+          }
+        }
+      },
+      {
+        "name": "the computer closes a pairing",
+        "sender": "computer",
+        "hex": "027b2274797065223a2270616972696e672e636c6f7365222c2270616972696e67223a2245424553457851564668635947526f62484230654877227d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "pairing.close",
+            "pairing": "EBESExQVFhcYGRobHB0eHw"
+          }
+        }
+      },
+      {
+        "name": "the relay tells the computer who is allowed and online",
+        "sender": "relay",
+        "hex": "027b2274797065223a227265616479222c22616c6c6f776564223a5b2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63225d2c226f6e6c696e65223a5b5d7d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "ready",
+            "allowed": [
+              "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+            ],
+            "online": []
+          }
+        }
+      },
+      {
+        "name": "the relay reports a phone online",
+        "sender": "relay",
+        "hex": "027b2274797065223a2270726573656e6365222c2270656572223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c226f6e6c696e65223a747275657d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "presence",
+            "peer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+            "online": true
+          }
+        }
+      },
+      {
+        "name": "the relay tells a phone its computer went offline",
+        "sender": "relay",
+        "hex": "027b2274797065223a2270726573656e6365222c2270656572223a22656256574c6f5f6d56506c41654c4553364b6d4c703541666854726d6c623758344f4f52433630456c6d51222c226f6e6c696e65223a66616c73657d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "presence",
+            "peer": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+            "online": false
+          }
+        }
+      },
+      {
+        "name": "the relay could not deliver to a phone",
+        "sender": "relay",
+        "hex": "027b2274797065223a22756e64656c6976657261626c65222c2270656572223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "undeliverable",
+            "peer": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+          }
+        }
+      },
+      {
+        "name": "the relay reports an error",
+        "sender": "relay",
+        "hex": "027b2274797065223a226572726f72222c22636f6465223a22746f6f2d6d616e792d70686f6e6573222c2264657461696c223a226174206d6f737420382070686f6e6573227d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "error",
+            "code": "too-many-phones",
+            "detail": "at most 8 phones"
+          }
+        }
+      },
+      {
+        "name": "an unknown field is ignored",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c226c61746572223a317d",
+        "decoded": {
+          "kind": "control",
+          "message": {
+            "type": "allow",
+            "phone": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+          }
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "empty",
+        "sender": "phone",
+        "hex": "",
+        "error": "empty"
+      },
+      {
+        "name": "an unknown tag",
+        "sender": "phone",
+        "hex": "0379b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad04966400",
+        "error": "unknown-type"
+      },
+      {
+        "name": "data with a short peer",
+        "sender": "phone",
+        "hex": "01000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+        "error": "malformed"
+      },
+      {
+        "name": "data with no payload",
+        "sender": "phone",
+        "hex": "0179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+        "error": "empty"
+      },
+      {
+        "name": "data over 65535 payload bytes",
+        "sender": "phone",
+        "hex": "0179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+        "fill": {
+          "byte": "07",
+          "count": 65536
+        },
+        "error": "too-large"
+      },
+      {
+        "name": "a frame at the limit plus one, from the relay",
+        "sender": "relay",
+        "hex": "01adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+        "fill": {
+          "byte": "00",
+          "count": 65536
+        },
+        "error": "too-large"
+      },
+      {
+        "name": "control that is not JSON",
+        "sender": "computer",
+        "hex": "027b616c6c6f77",
+        "error": "malformed"
+      },
+      {
+        "name": "control that is invalid UTF-8",
+        "sender": "computer",
+        "hex": "02ff",
+        "error": "malformed"
+      },
+      {
+        "name": "control that is a JSON array",
+        "sender": "computer",
+        "hex": "025b315d",
+        "error": "malformed"
+      },
+      {
+        "name": "control with no type",
+        "sender": "computer",
+        "hex": "027b2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "error": "missing-field"
+      },
+      {
+        "name": "control of an unknown type",
+        "sender": "computer",
+        "hex": "027b2274797065223a2273687574646f776e227d",
+        "error": "unknown-type"
+      },
+      {
+        "name": "a phone may send no control frame",
+        "sender": "phone",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "error": "not-allowed-from-sender"
+      },
+      {
+        "name": "the computer may not send presence",
+        "sender": "computer",
+        "hex": "027b2274797065223a2270726573656e6365222c2270656572223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c226f6e6c696e65223a747275657d",
+        "error": "not-allowed-from-sender"
+      },
+      {
+        "name": "the relay may not allow",
+        "sender": "relay",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63227d",
+        "error": "not-allowed-from-sender"
+      },
+      {
+        "name": "allow with a bad key",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a22616263227d",
+        "error": "bad-key"
+      },
+      {
+        "name": "allow with no key",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f77227d",
+        "error": "missing-field"
+      },
+      {
+        "name": "an allow list with a duplicate",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f776c697374222c2270686f6e6573223a5b2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63225d7d",
+        "error": "duplicate"
+      },
+      {
+        "name": "an allow list of 9 phones",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f776c697374222c2270686f6e6573223a5b2241414543417751464267634943516f4c4441304f4478415245684d554652595847426b6147787764486838222c2245424553457851564668635947526f62484230654879416849694d6b4a53596e4b436b714b7977744c6938222c22494345694979516c4a69636f4b536f724c4330754c7a41784d6a4d304e5459334f446b364f7a7739506a38222c224d4445794d7a51314e6a63344f546f375044302d50304242516b4e4552555a4853456c4b5330784e546b38222c225145464351305246526b64495355704c5445314f54314252556c4e5556565a5857466c6157317864586c38222c225546465355315256566c6459575670625846316558324268596d4e6b5a575a6e61476c7161327874626d38222c22594746695932526c5a6d646f615770726247317562334278636e4e3064585a3365486c3665337839666e38222c226348467963335231646e6434655870376648312d66344342676f4f456859614869496d4b6934794e6a6f38222c226749474367345346686f65496959714c6a49324f6a3543526b704f556c5a61586d4a6d616d3579646e7038225d7d",
+        "error": "too-many-phones"
+      },
+      {
+        "name": "a pairing open with a fractional expiry",
+        "sender": "computer",
+        "hex": "027b2274797065223a2270616972696e672e6f70656e222c2270616972696e67223a2245424553457851564668635947526f62484230654877222c2265787069726573223a312e357d",
+        "error": "bad-field"
+      },
+      {
+        "name": "a pairing id of 15 bytes",
+        "sender": "computer",
+        "hex": "027b2274797065223a2270616972696e672e636c6f7365222c2270616972696e67223a2245424553457851564668635947526f6248423065227d",
+        "error": "bad-field"
+      },
+      {
+        "name": "presence with a string online",
+        "sender": "relay",
+        "hex": "027b2274797065223a2270726573656e6365222c2270656572223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c226f6e6c696e65223a22796573227d",
+        "error": "bad-field"
+      },
+      {
+        "name": "an error code with capitals",
+        "sender": "relay",
+        "hex": "027b2274797065223a226572726f72222c22636f6465223a22426164227d",
+        "error": "bad-field"
+      },
+      {
+        "name": "control over 4096 bytes",
+        "sender": "computer",
+        "hex": "027b2274797065223a22616c6c6f77222c2270686f6e65223a2272634641456667744846625a567170506e58505968594e6870675945685358673049786a6a636464324d63222c22706164223a2278787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878227d",
+        "error": "too-large"
+      }
+    ]
+  },
+  "pairingUri": {
+    "valid": [
+      {
+        "name": "the official relay",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "decoded": {
+          "relay": "wss://relay.ordewell.ai",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      },
+      {
+        "name": "a self-hosted relay under a path, one second before expiry",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2Fordewell&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500299,
+        "decoded": {
+          "relay": "wss://relay.example.com/ordewell",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      },
+      {
+        "name": "a relay on a port",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%3A8443&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "decoded": {
+          "relay": "wss://relay.example.com:8443",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      },
+      {
+        "name": "a local relay over plain ws (development)",
+        "uri": "ordewell://pair?v=1&relay=ws%3A%2F%2F127.0.0.1%3A8787&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "decoded": {
+          "relay": "ws://127.0.0.1:8787",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      },
+      {
+        "name": "the phone clock 60 s behind",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797499940,
+        "decoded": {
+          "relay": "wss://relay.ordewell.ai",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "expired at the second",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500300,
+        "error": "expired"
+      },
+      {
+        "name": "expired long ago",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797503900,
+        "error": "expired"
+      },
+      {
+        "name": "an expiry more than 5 minutes and 60 s ahead",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797499939,
+        "error": "expiry-too-far"
+      },
+      {
+        "name": "another scheme",
+        "uri": "https://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "malformed"
+      },
+      {
+        "name": "another action",
+        "uri": "ordewell://open?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "malformed"
+      },
+      {
+        "name": "version 2",
+        "uri": "ordewell://pair?v=2&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "unsupported-version"
+      },
+      {
+        "name": "no version",
+        "uri": "ordewell://pair?relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "missing-field"
+      },
+      {
+        "name": "no secret",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&exp=1797500300",
+        "now": 1797500000,
+        "error": "missing-field"
+      },
+      {
+        "name": "a parameter twice",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&exp=1797500300",
+        "now": 1797500000,
+        "error": "malformed"
+      },
+      {
+        "name": "an unknown parameter",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=x",
+        "now": 1797500000,
+        "error": "malformed"
+      },
+      {
+        "name": "an https relay",
+        "uri": "ordewell://pair?v=1&relay=https%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "plain ws to a public host",
+        "uri": "ordewell://pair?v=1&relay=ws%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay with a trailing slash",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai%2F&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay with a query",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai%3Fx%3D1&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay with credentials",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Fuser%3Apw%40relay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay host in capitals",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2FRelay.Ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay with its default port written",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai%3A443&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a short secret",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-Pw&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-field"
+      },
+      {
+        "name": "a bad noise key",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=zz&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-key"
+      },
+      {
+        "name": "an expiry that is not an integer",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300.5",
+        "now": 1797500000,
+        "error": "bad-field"
+      }
+    ]
+  },
+  "computerIdentity": {
+    "valid": [
+      {
+        "name": "a computer identity",
+        "json": "{\"v\":1,\"createdAt\":\"2026-12-18T10:00:00.000Z\",\"noise\":{\"public\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"private\":\"gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A\"},\"relay\":{\"public\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"private\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\"}}",
+        "decoded": {
+          "v": 1,
+          "createdAt": "2026-12-18T10:00:00.000Z",
+          "noise": {
+            "public": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+            "private": "gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A"
+          },
+          "relay": {
+            "public": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+            "private": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
+          }
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "not JSON",
+        "json": "{",
+        "error": "malformed"
+      },
+      {
+        "name": "version 2",
+        "json": "{\"v\":2,\"createdAt\":\"2026-12-18T10:00:00.000Z\",\"noise\":{\"public\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"private\":\"gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A\"},\"relay\":{\"public\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"private\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\"}}",
+        "error": "unsupported-version"
+      },
+      {
+        "name": "no relay key pair",
+        "json": "{\"v\":1,\"createdAt\":\"2026-12-18T10:00:00.000Z\",\"noise\":{\"public\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"private\":\"gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A\"}}",
+        "error": "missing-field"
+      },
+      {
+        "name": "a short private key",
+        "json": "{\"v\":1,\"createdAt\":\"2026-12-18T10:00:00.000Z\",\"noise\":{\"public\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"private\":\"AAAA\"},\"relay\":{\"public\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"private\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\"}}",
+        "error": "bad-key"
+      },
+      {
+        "name": "a createdAt that is no date",
+        "json": "{\"v\":1,\"createdAt\":\"yesterday\",\"noise\":{\"public\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"private\":\"gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A\"},\"relay\":{\"public\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"private\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\"}}",
+        "error": "bad-field"
+      }
+    ]
+  },
+  "pairedPhones": {
+    "valid": [
+      {
+        "name": "no phones yet",
+        "json": "{\"v\":1,\"phones\":[]}",
+        "decoded": {
+          "v": 1,
+          "phones": []
+        }
+      },
+      {
+        "name": "one phone",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "decoded": {
+          "v": 1,
+          "phones": [
+            {
+              "id": "ICEiIyQlJicoKSorLC0uLw",
+              "name": "iPhone",
+              "noise": "OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ",
+              "relay": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+              "pairedAt": "2026-12-18T10:00:00.000Z"
+            }
+          ]
+        }
+      },
+      {
+        "name": "a phone with a push credential",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\",\"push\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\"}]}",
+        "decoded": {
+          "v": 1,
+          "phones": [
+            {
+              "id": "ICEiIyQlJicoKSorLC0uLw",
+              "name": "iPhone",
+              "noise": "OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ",
+              "relay": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+              "pairedAt": "2026-12-18T10:00:00.000Z",
+              "push": "pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3"
+            }
+          ]
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "phones not a list",
+        "json": "{\"v\":1,\"phones\":{}}",
+        "error": "bad-field"
+      },
+      {
+        "name": "the same phone twice",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"ISIjJCUmJygpKissLS4vMA\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "duplicate"
+      },
+      {
+        "name": "two phones with one id",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"relay\":\"VVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3Q\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "duplicate"
+      },
+      {
+        "name": "nine phones",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"AAECAwQFBgcICQoLDA0ODw\",\"name\":\"iPhone\",\"noise\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"relay\":\"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"EBESExQVFhcYGRobHB0eHw\",\"name\":\"iPhone\",\"noise\":\"EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8\",\"relay\":\"ERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzA\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8\",\"relay\":\"ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"name\":\"iPhone\",\"noise\":\"MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8\",\"relay\":\"MTIzNDU2Nzg5Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"QEFCQ0RFRkdISUpLTE1OTw\",\"name\":\"iPhone\",\"noise\":\"QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\",\"relay\":\"QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"UFFSU1RVVldYWVpbXF1eXw\",\"name\":\"iPhone\",\"noise\":\"UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8\",\"relay\":\"UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"YGFiY2RlZmdoaWprbG1ubw\",\"name\":\"iPhone\",\"noise\":\"YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8\",\"relay\":\"YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"cHFyc3R1dnd4eXp7fH1-fw\",\"name\":\"iPhone\",\"noise\":\"cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo8\",\"relay\":\"cXJzdHV2d3h5ent8fX5_gIGCg4SFhoeIiYqLjI2Oj5A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"},{\"id\":\"gIGCg4SFhoeIiYqLjI2Ojw\",\"name\":\"iPhone\",\"noise\":\"gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8\",\"relay\":\"gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "too-many-phones"
+      },
+      {
+        "name": "an empty name",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a name with a line break",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"a\\nb\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a name of 65 characters",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a push credential with a space",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"relay\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\",\"push\":\"pc1 x\"}]}",
+        "error": "bad-field"
+      },
+      {
+        "name": "no relay key",
+        "json": "{\"v\":1,\"phones\":[{\"id\":\"ICEiIyQlJicoKSorLC0uLw\",\"name\":\"iPhone\",\"noise\":\"OlU9dHktcn76m5pM3j2hrZPxotDAnLY5saPA_aFMviQ\",\"pairedAt\":\"2026-12-18T10:00:00.000Z\"}]}",
+        "error": "missing-field"
+      }
+    ]
+  },
+  "pendingPairing": {
+    "valid": [
+      {
+        "name": "a pending pairing",
+        "json": "{\"v\":1,\"id\":\"EBESExQVFhcYGRobHB0eHw\",\"secret\":\"MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8\",\"expires\":1797500300}",
+        "decoded": {
+          "v": 1,
+          "id": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "a short secret",
+        "json": "{\"v\":1,\"id\":\"EBESExQVFhcYGRobHB0eHw\",\"secret\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg\",\"expires\":1797500300}",
+        "error": "bad-field"
+      },
+      {
+        "name": "no expiry",
+        "json": "{\"v\":1,\"id\":\"EBESExQVFhcYGRobHB0eHw\",\"secret\":\"MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8\"}",
+        "error": "missing-field"
+      }
+    ]
+  },
+  "push": {
+    "valid": [
+      {
+        "name": "a phone registers its APNs token",
+        "json": "{\"type\":\"push.register\",\"token\":\"909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf\",\"environment\":\"production\"}",
+        "decoded": {
+          "type": "push.register",
+          "token": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "environment": "production"
+        }
+      },
+      {
+        "name": "a sandbox registration",
+        "json": "{\"type\":\"push.register\",\"token\":\"909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf\",\"environment\":\"sandbox\"}",
+        "decoded": {
+          "type": "push.register",
+          "token": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "environment": "sandbox"
+        }
+      },
+      {
+        "name": "the endpoint hands back a credential",
+        "json": "{\"type\":\"push.credential\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\"}",
+        "decoded": {
+          "type": "push.credential",
+          "credential": "pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3"
+        }
+      },
+      {
+        "name": "a computer sends a push",
+        "json": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw\"}",
+        "decoded": {
+          "type": "push.send",
+          "credential": "pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3",
+          "ciphertext": "cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw"
+        }
+      },
+      {
+        "name": "a push that replaces an earlier one",
+        "json": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw\",\"collapse\":\"session-1\"}",
+        "decoded": {
+          "type": "push.send",
+          "credential": "pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3",
+          "ciphertext": "cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw",
+          "collapse": "session-1"
+        }
+      },
+      {
+        "name": "a phone unregisters",
+        "json": "{\"type\":\"push.unregister\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\"}",
+        "decoded": {
+          "type": "push.unregister",
+          "credential": "pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "an APNs token in capitals",
+        "json": "{\"type\":\"push.register\",\"token\":\"909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAF\",\"environment\":\"production\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "an odd-length APNs token",
+        "json": "{\"type\":\"push.register\",\"token\":\"909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafa\",\"environment\":\"production\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "an unknown environment",
+        "json": "{\"type\":\"push.register\",\"token\":\"909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf\",\"environment\":\"staging\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a frame type at the push endpoint",
+        "json": "{\"type\":\"allow\",\"phone\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\"}",
+        "error": "unknown-type"
+      },
+      {
+        "name": "ciphertext over 2048 bytes",
+        "json": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\"}",
+        "error": "too-large"
+      },
+      {
+        "name": "empty ciphertext",
+        "json": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a credential of 15 characters",
+        "json": "{\"type\":\"push.unregister\",\"credential\":\"pc1_abcdefghijk\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a collapse id of 65 characters",
+        "json": "{\"type\":\"push.send\",\"credential\":\"pc1_YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3\",\"ciphertext\":\"cHFyc3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2urw\",\"collapse\":\"ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}",
+        "error": "bad-field"
+      }
+    ]
+  },
+  "pushNotice": {
+    "valid": [
+      {
+        "name": "something waits on you",
+        "json": "{\"v\":1,\"id\":\"0NHS09TV1tfY2drb3N3e3w\",\"ts\":1797500000,\"kind\":\"needs-you\",\"title\":\"Ordewell\",\"body\":\"A task waits on you.\"}",
+        "decoded": {
+          "v": 1,
+          "id": "0NHS09TV1tfY2drb3N3e3w",
+          "ts": 1797500000,
+          "kind": "needs-you",
+          "title": "Ordewell",
+          "body": "A task waits on you."
+        }
+      },
+      {
+        "name": "a run finished, with its session",
+        "json": "{\"v\":1,\"id\":\"0NHS09TV1tfY2drb3N3e3w\",\"ts\":1797500000,\"kind\":\"finished\",\"title\":\"Ordewell\",\"body\":\"A task waits on you.\",\"session\":\"sess-1\"}",
+        "decoded": {
+          "v": 1,
+          "id": "0NHS09TV1tfY2drb3N3e3w",
+          "ts": 1797500000,
+          "kind": "finished",
+          "title": "Ordewell",
+          "body": "A task waits on you.",
+          "session": "sess-1"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "an unknown kind",
+        "json": "{\"v\":1,\"id\":\"0NHS09TV1tfY2drb3N3e3w\",\"ts\":1797500000,\"kind\":\"chat\",\"title\":\"Ordewell\",\"body\":\"A task waits on you.\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "a body over 400 characters",
+        "json": "{\"v\":1,\"id\":\"0NHS09TV1tfY2drb3N3e3w\",\"ts\":1797500000,\"kind\":\"needs-you\",\"title\":\"Ordewell\",\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "an id of 8 bytes",
+        "json": "{\"v\":1,\"id\":\"AAECAwQFBgc\",\"ts\":1797500000,\"kind\":\"needs-you\",\"title\":\"Ordewell\",\"body\":\"A task waits on you.\"}",
+        "error": "bad-field"
+      }
+    ]
+  }
+}

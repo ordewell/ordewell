@@ -1,0 +1,35 @@
+// protocol/ holds the wire vectors core's relay codec tests read (ADR-0088).
+// The relay and the iOS app will read them too, but neither is a workspace, so
+// a change there owes core's suites and no more, never the full run.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readWorkspaces, selectScope } from './change-scope.mjs';
+
+const workspaces = readWorkspaces();
+const onChecks = (scope) => Object.entries(scope.checks).filter(([, on]) => on).map(([check]) => check).sort();
+
+describe('protocol/', () => {
+  it('runs core\'s full suite, on Linux and Windows, for a vector file', () => {
+    const scope = selectScope(['protocol/vectors/wire.json'], workspaces);
+    assert.equal(scope.mode, 'selected');
+    assert.deepEqual(scope.suites, { 'packages/core': 'full' });
+    assert.deepEqual(scope.windowsSuites, { 'packages/core': 'full' });
+    assert.deepEqual(onChecks(scope), ['merge', 'suites', 'windows']);
+  });
+
+  it('owes nothing for its README, which no test reads', () => {
+    const scope = selectScope(['protocol/README.md'], workspaces);
+    assert.equal(scope.mode, 'docs');
+    assert.deepEqual(scope.suites, {});
+  });
+
+  it('is judged with the rest of a change, not as the full run', () => {
+    const scope = selectScope(['protocol/vectors/wire.json', 'packages/core/src/remote/relay/frames.ts'], workspaces);
+    assert.equal(scope.mode, 'selected');
+  });
+
+  it('owes bench for this test file itself, as the other selection tests do', () => {
+    const scope = selectScope(['scripts/change-scope-protocol.test.mjs'], workspaces);
+    assert.deepEqual(onChecks(scope), ['bench', 'harness']);
+  });
+});

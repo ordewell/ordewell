@@ -1215,7 +1215,7 @@ describe('the repository-wide guards', () => {
       assert.equal(selected(`bench/pipeline/${fake}`).checks.engine, true, fake);
     }
     // A directory is judged by its files, each of which the test may read.
-    const readsBench = (target, owner) => {
+    const readsOwned = (target, owner) => {
       const files = statSync(target).isDirectory() ? readdirSync(target).map((name) => `${target}/${name}`) : [target];
       return files.every((file) => {
         const scope = selected(file);
@@ -1234,8 +1234,8 @@ describe('the repository-wide guards', () => {
           const target = relative(resolve('.'), resolve(dirname(path), ...literals.split(/,\s*/).map((l) => l.slice(1, -1)))).split(sep).join('/');
           const staysHome = target === owner.dir || target.startsWith(`${owner.dir}/`);
           // A dependency's change already selects its dependents, and a bench/
-          // path must name this suite among what it owes.
-          const covered = (target.startsWith('bench/') && readsBench(target, owner)) || owner.deps.some((dep) => target.startsWith(`${dep}/`));
+          // or protocol/ path must name this suite among what it owes.
+          const covered = (/^(bench|protocol)\//.test(target) && readsOwned(target, owner)) || owner.deps.some((dep) => target.startsWith(`${dep}/`));
           if (!staysHome && !covered) found.add(path.split(sep).join('/'));
         }
       }

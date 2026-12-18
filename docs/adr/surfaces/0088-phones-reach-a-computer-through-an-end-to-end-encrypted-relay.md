@@ -1,0 +1,342 @@
+---
+status: accepted
+implemented: partial
+amends: ["0063", "0084"]
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json). Not built: the relay Worker (#375), the Noise layer, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app (#376)."
+---
+
+# 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
+
+## Problem
+
+[ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
+lets another computer drive a session over SSH and leaves "an optional relay
+… for phones and laptops SSH cannot reach" for later. A phone cannot run
+`ssh` with the user's keys, usually sits behind a carrier's NAT, and sleeps.
+The daemon binds `127.0.0.1` and opens no port, and SECURITY.md treats any
+other route off the host as a vulnerability. So a phone needs a server in the
+middle that both ends dial out to, and that server sees every byte unless the
+ends encrypt to each other.
+
+Three pieces are built in parallel: the relay, the daemon's relay link and the
+iOS app (#376, #375). They meet only at the bytes on the wire and the files on
+the computer, so those have to be fixed first, in a form all three can test
+against, while the relay is TypeScript that cannot import core and the app is
+Swift.
+
+## Decision
+
+**A paired phone reaches every session on a computer through a relay that
+both ends dial out to, end-to-end encrypted with Noise, and the relay forwards
+ciphertext and stores no message.**
+
+- **The relay.** A Cloudflare Worker with one SQLite-backed Durable Object per
+  computer, its *room*, at `relay.ordewell.ai`. Its code is public in `relay/`
+  of this repository, and a self-hoster deploys the same Worker;
+  `ORDEWELL_RELAY_URL` points a daemon at another relay. The daemon connects
+  out, so nothing on the computer listens on the network. The relay stores
+  only each room's allowed phone keys and, on the official relay, push
+  registrations. Nothing is buffered for a peer that is offline: a frame for an
+  absent phone is dropped and reported, and a phone reloads state when it
+  reconnects.
+- **End to end.** Noise rev 34, suite `25519_AESGCM_SHA256`. Pairing is
+  `Noise_IKpsk1` with the QR code's secret as the psk; every later connection
+  is `Noise_IK`; a push is `Noise_K`, one way, sealed to the phone's static
+  key. The phone is the initiator. It is written on node:crypto and CryptoKit,
+  with no native addon (another task builds it; this ADR names it).
+- **Pairing.** Desktop's *Settings > Phones > Pair a phone*, or `ordewell
+  pair`, shows a QR code with the relay URL, the computer's two public keys, a
+  pairing id and a one-time secret. The secret is single use and valid five
+  minutes, and one pairing is pending at a time. Scanning pairs at once, with
+  no confirmation code. The computer then shows a notice and lists the phone
+  with *Remove*, which takes effect at once in every daemon. The keys live in
+  `~/.ordewell/e2e/` (0600), shared by every daemon on the computer, Desktop's
+  and each TUI's private one. The device list is re-read on every handshake,
+  and a pending pairing is consumed atomically.
+- **Access.** Every paired phone has full control of every session on that
+  computer, run settings included: Autorun, Full or Guarded, Parallel tasks,
+  the Supervisor level, *Merge automatically*, and the planner, runners and
+  models. A phone is refused: adding or removing API keys and runner accounts,
+  pairing or removing phones, shutting the daemon down, and installing
+  updates. Every `DAEMON_ROUTES` row carries a fail-closed *reachable from a
+  phone* mark, so a new route is refused from a phone until someone marks it
+  (another task builds the marks). Access levels per phone (#381) are not in
+  the first version.
+- **Push.** One official endpoint, on the Ordewell relay. A phone registers its
+  APNs token there and gets back a push credential, which it hands, end to end,
+  to its paired computers. A push needs that credential, is rate-limited and
+  carries only ciphertext. Self-hosted relays use the official endpoint too.
+  A computer pushes when something waits on you, when a task failed or was
+  blocked, and when a run finished, and not while you are active in Desktop.
+- **VS Code sessions** show read-only on a phone until #532 gives VS Code a
+  daemon to join.
+- **Open at login.** Desktop gains *Open at login*, off by default and offered
+  when you pair a phone, since a phone reaches only a computer whose daemon
+  runs.
+
+## Keys
+
+Each side has **two key pairs**: an X25519 *Noise static key* and an Ed25519
+*relay key*.
+
+- The Noise key is the end-to-end identity. Phones encrypt to the computer's;
+  the computer accepts a handshake only from a phone's listed in
+  `devices.json`; a push is sealed to the phone's.
+- The relay key is the routing identity. Its signature opens a WebSocket into a
+  room or authorises a push request, and the computer's names its room. The
+  relay verifies it with WebCrypto's Ed25519 before it touches the Durable
+  Object.
+
+Why two: X25519 cannot sign, and the relay needs a signature it can check
+without taking part in the handshake. Using one key for both would need a
+conversion between the curves that neither WebCrypto, CryptoKit nor
+node:crypto offers, or a key reused across two protocols. Apart, the relay
+never sees a Noise static key, since the phone's travels encrypted inside the
+handshake and the computer's only in the QR code, so the relay cannot link a
+room's traffic to the keys that protect it. A phone has one relay key for all
+the computers it pairs with.
+
+## Wire format
+
+The codec is `packages/core/src/remote/relay/`: pure encode, decode and
+validate functions, no I/O and no crypto. `protocol/vectors/wire.json` holds
+valid inputs with their decodes and invalid ones with the refusal code each
+implementation gives. Keys, nonces, ids and signatures are 32, 16 or 64 bytes
+written as unpadded base64url; a spelling with padding or stray low bits is
+refused, so a key compares equal as text.
+
+### Connect and push authentication
+
+A request to the relay carries one header, `Ordewell-Relay-Auth`:
+
+```
+v=1; action=connect; role=phone; room=<key>; key=<key>; ts=<unix s>; nonce=<16 bytes>; pairing=<16 bytes>; sig=<64 bytes>
+```
+
+The fields come in this order, separated by `; `, each at most once: `v`,
+`action`, `role`, `room`, `key`, `ts`, `nonce`, `pairing`, `body`, `sig`.
+`action` is `connect` (the WebSocket upgrade at `/v1/connect`), or
+`push.register`, `push.send` or `push.unregister` (POSTs at `/v1/push/...`).
+`role` is `computer` or `phone`, and `key` is the signer's relay key.
+
+- `connect` names a `room`. A computer connects only to its own (`key` equals
+  `room`) and never with `pairing`. A phone connects with its own key, and with
+  `pairing` while it pairs.
+- A push request names no room and signs `body`, the SHA-256 of its JSON body.
+  `push.register` and `push.unregister` come from a phone, `push.send` from a
+  computer.
+
+`sig` is Ed25519 over these lines joined by `\n`, with `-` for an absent
+field:
+
+```
+ordewell-relay-auth/1
+<host the client dialled, with a port if not the default>
+<action>
+<role>
+<room>
+<key>
+<ts>
+<nonce>
+<pairing>
+<body>
+```
+
+The relay refuses a `ts` more than 60 seconds from its clock either way, and
+may refuse a nonce it saw in that window. Before the upgrade, refusals are
+HTTP: 400 for a malformed header, 401 for a bad signature or stale time, 403
+for a phone the room does not allow and no open pairing matches, 426 without
+an upgrade, 429 when rate-limited. A replay inside the window gains a socket
+and nothing else, since everything in it is end to end. The signed host keeps
+a signature for one relay from opening a room on another.
+
+### Frames
+
+Each binary WebSocket message is one frame. Its first byte is its kind:
+
+| Tag | Kind | Body |
+|---|---|---|
+| `0x01` | DATA | the peer's 32-byte relay key, then 1 to 65535 bytes: one Noise message |
+| `0x02` | CONTROL | a UTF-8 JSON object with a `type`, at most 4096 bytes |
+
+A phone addresses DATA to its room's key and the computer to one phone's. The
+relay rewrites the peer as it forwards, so the computer reads which phone sent
+a frame and a phone reads its room. The relay reads no DATA payload. A frame
+over 65568 bytes is closed with 1009.
+
+CONTROL is between the relay and the computer, about the room. A phone sends
+none.
+
+| Type | From | Fields | Meaning |
+|---|---|---|---|
+| `allowlist` | computer | `phones` | The whole allow list, sent on every connect. |
+| `allow`, `revoke` | computer | `phone` | Add a phone; remove one and close its sockets. |
+| `pairing.open` | computer | `pairing`, `expires` | Admit one phone not yet allowed that connects with this pairing id, until `expires`. A new one replaces the last. |
+| `pairing.close` | computer | `pairing` | Stop admitting it; a phone admitted under it and not allowed is closed. |
+| `ready` | relay | `allowed`, `online` | To the computer once it is in. |
+| `presence` | relay | `peer`, `online` | A phone came or went (to the computer); the computer did (to a phone). |
+| `undeliverable` | relay | `peer` | A DATA frame for a phone that is not connected was dropped. |
+| `error` | relay | `code`, `detail`? | A refusal that does not close the socket. |
+
+A room allows at most 8 phones and holds one computer connection and one per
+phone; a newer connection for the same key replaces the older. A field a
+reader does not know is ignored; an unknown type is refused.
+
+Close codes: 1000 normal, 1001 going away, 1009 too big, 4000 bad frame, 4001
+replaced, 4003 revoked, 4008 rate-limited, 4010 the pairing ended before the
+phone was allowed.
+
+### Noise inside DATA
+
+The protocol names are `Noise_IKpsk1_25519_AESGCM_SHA256` (pair),
+`Noise_IK_25519_AESGCM_SHA256` (connect) and `Noise_K_25519_AESGCM_SHA256`
+(push). Each prologue is an ASCII label, `ordewell-pair/1`, `ordewell-conn/1`
+or `ordewell-push/1`, then the room key's 32 bytes, then the pairing id's 16
+bytes (pair) or the phone's relay key's 32 bytes (connect and push), so a
+handshake made for one room, pairing or phone fails in any other. The first
+handshake message carries the phone's relay key, and the computer refuses one
+whose key differs from the peer the relay named. What travels inside the
+session is the daemon's own contract, defined with the relay link.
+
+### Pairing
+
+1. The computer writes `pairing/<id>.json` (`id`, `secret`, `expires`), sends
+   `pairing.open` and shows the QR code:
+
+   ```
+   ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=<key>&noise=<key>&id=<16 bytes>&secret=<32 bytes>&exp=<unix s>
+   ```
+
+   `relay` is a `wss://` URL with a host and an optional path, with no
+   credentials, query, fragment or trailing slash (`ws://` only to loopback,
+   for development). A phone refuses the code from the second `exp` names, and
+   one that expires more than five minutes and 60 seconds ahead.
+2. The phone connects with `pairing` and sends the IKpsk1 first message. The
+   relay never sees the secret: it travels only in the QR code.
+3. The computer that opens the message deletes the pairing file; whichever
+   daemon deletes it first pairs, and a wrong secret fails the AEAD check.
+4. After the phone's first transport message, the computer adds it to
+   `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
+
+### The files
+
+Under `~/.ordewell/e2e/`, each 0600 and written whole:
+
+- `identity.json`: `{ v: 1, createdAt, noise: { public, private }, relay: {
+  public, private } }`, made once. An Ed25519 private key is its 32-byte seed.
+- `devices.json`: `{ v: 1, phones: [{ id, name, noise, relay, pairedAt, push?
+  }] }`. At most 8, with no `id`, Noise key or relay key twice; `name` is one
+  line of at most 64 characters; `push` is the phone's credential once it has
+  sent one.
+- `pairing/<id>.json`: `{ v: 1, id, secret, expires }`.
+
+### Push
+
+The phone POSTs `{ type: "push.register", token, environment }` to the
+official endpoint and gets back `{ type: "push.credential", credential }`. It
+registers once per paired computer, so it can revoke one computer's credential
+(`push.unregister`) and keep the others. To push, the computer seals a notice
+with `Noise_K` and POSTs `{ type: "push.send", credential, ciphertext,
+collapse? }`, with at most 2048 bytes of ciphertext. The endpoint answers 202,
+410 for a credential it does not hold, 413 or 429. The notice is `{ v: 1, id,
+ts, kind, title, body, session? }`, `kind` one of `needs-you`, `failed`,
+`blocked` and `finished`, padded with spaces to a multiple of 256 bytes before
+it is sealed. The phone's notification extension drops a notice whose `id` it
+has seen or whose `ts` is a week old.
+
+## Threat model
+
+| Who | Can | Cannot |
+|---|---|---|
+| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs the QR secret or a Noise private key, which never reach it. Link a room to its Noise keys. |
+| Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
+| Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
+| Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
+| A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. | Add or remove keys or runner accounts, pair phones, stop the daemon or install updates. Keep access once *Remove* is pressed on the computer: the next handshake is refused, and the relay closes its sockets. |
+| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it. Learn anything from the code once used. |
+| Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0600 in your home. | Read the keys, or list or pair phones. |
+| A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
+
+What stays safe against everyone but the two ends and a process running as
+you: the content of every session and push, the pairing secret, and who may
+connect. A compromised relay can deny service and observe metadata, and no
+more. Noise K gives a push no forward secrecy if the phone's key later leaks,
+and none of this resists a quantum computer.
+
+## Testing decisions
+
+The vectors are the seam. Core's tests (`remote/relay/__tests__/wire.test.ts`)
+decode every valid entry and compare it with its decode, encode it back
+(byte for byte for headers, binary frames and the QR URI; as values for JSON,
+whose key order is each implementation's), refuse every invalid entry with its
+code, and check each vector signature with node:crypto. The relay's tests and
+the app's run the same file. The Noise layer adds its own vectors beside it,
+the published cacophony vectors for `IK`, `IKpsk1` and `K` and transcripts of
+our own, and runs them under Electron as well as Node, since Electron's crypto
+is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
+`protocol/`.
+
+## Out of scope
+
+- The Noise implementation, the relay Worker, the daemon's relay link, the
+  routes' phone marks, every UI and the iOS app: each its own task.
+- Access levels per phone (#381).
+- Android.
+- A laptop through the relay: it uses SSH (ADR-0084).
+- Post-quantum key exchange.
+
+## Considered options
+
+- **One key per side.** Rejected: X25519 cannot sign, an Ed25519-to-X25519
+  conversion is in none of the three crypto libraries, and the relay would
+  see the Noise key it should not link a room to.
+- **A server-chosen nonce to sign instead of a timestamp.** Rejected: the
+  relay would hold an unauthenticated socket and a timer per attempt, which
+  keeps the Durable Object awake. A replay gains only a socket.
+- **Storing or buffering messages at the relay.** Rejected: ciphertext at rest,
+  and per-message storage would be the relay's main cost. A phone reloads
+  state on reconnect.
+- **libsodium on both sides.** Rejected: `crypto_kx` gives no forward secrecy
+  or authenticated handshake, a sealed box hides the sender from the phone, and
+  sodium-native is a native addon the standalone binary
+  ([ADR-0065](0065-the-cli-also-ships-as-a-standalone-node-binary.md)) cannot
+  `require`.
+- **ChaChaPoly.** Rejected: Electron's node:crypto (BoringSSL, Electron 45.2.1)
+  has no `chacha20-poly1305` (electron/electron#24024, closed won't fix).
+- **HPKE for push.** Rejected: CryptoKit's HPKE needs iOS 17, node:crypto has
+  none, and it would be a second construction with the same security as Noise
+  K.
+- **`XX` or `IKpsk2`.** Rejected: XX adds a round trip the QR code makes
+  unneeded, and IKpsk2 proves the secret only in the first transport message.
+- **Push registration as a CONTROL frame.** Rejected: a phone paired only
+  through a self-hosted relay has no socket to the official one; one HTTPS
+  endpoint serves both.
+- **Self-hosted relays sending APNs themselves.** Rejected: the APNs key belongs
+  to the app's publisher and cannot be handed out.
+- **A confirmation code at pairing.** Rejected by the owner: scanning pairs at
+  once. The secret's five minutes, single use, one pending pairing, the notice
+  and *Remove* bound what a photographed code gives.
+- **A port on the computer, or a mesh VPN.** Rejected: the daemon listens on
+  loopback only, and a phone on a carrier network cannot reach a port anyway.
+- **Data frames as JSON text.** Rejected: base64 inflates every frame, and the
+  relay needs only the peer key, which a fixed binary header gives it.
+
+## Consequences
+
+- The relay, the daemon's link and the app can be built against the vectors
+  alone. A change to the format changes `wire.json`, and every
+  implementation's tests then fail until it follows.
+- One daemon on the computer holds the room's computer connection at a time; a
+  second replaces the first. The daemons sharing `~/.ordewell/e2e/` decide
+  which one connects, and that one reaches sessions other daemons hold as
+  [ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
+  H8 joins them.
+- Whether a deployed Worker can reach APNs over HTTP/2 is unverified. If it
+  cannot, the push endpoint sends through a small forwarder, and nothing on
+  this wire changes.
+- A self-hosted relay still sends pushes through the official endpoint, which
+  then sees that computer's push timing and IP.
+
+## History
+
+- 2026-12-18 — accepted; the wire format's codec and vectors built.
