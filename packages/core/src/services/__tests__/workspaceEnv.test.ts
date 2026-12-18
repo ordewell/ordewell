@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { NO_HOOKS, NO_REPO_COMMANDS } from '../gitExec';
 import { parseEnvFile, resolveWorkspaceEnv, workspaceEnvOf, type WorkspaceEnv, type WorkspaceEnvDeps } from '../workspaceEnv';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { ANTIGRAVITY_CLI_PROFILE } from '../harness/antigravityProfile';
@@ -132,7 +133,7 @@ describe('resolveWorkspaceEnv', () => {
     await resolveWorkspaceEnv(ROOT, d);
 
     const [command, args, opts] = d.run.mock.calls.find(([command]) => command === 'git')!;
-    expect([command, args, opts.cwd]).toEqual(['git', ['ls-files', '-z', '--', 'env'], join(ROOT, '.ordewell')]);
+    expect([command, args, opts.cwd]).toEqual(['git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '-z', '--', 'env'], join(ROOT, '.ordewell')]);
     expect(Object.keys(opts.env).filter((k) => k.toUpperCase().startsWith('GIT_'))).toEqual([]);
   });
 

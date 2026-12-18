@@ -52,7 +52,7 @@ it.runIf(foldsCase)('holds runner configuration a checkout gained in another cas
   writeFileSync(join(cwd, '.claude', 'Hooks', 'start.sh'), 'true\n');
   writeFileSync(join(cwd, '.MCP.json'), '{}');
 
-  expect(await guard.check(noRun, 't2', at(cwd))).toEqual(['.claude/Hooks/start.sh', '.claude/Settings.json', '.mcp.json']);
+  expect(await guard.check(noRun, 't2', at(cwd))).toEqual(['.claude/Hooks/start.sh', '.claude/Settings.json', '.claude/settings.json', '.mcp.json']);
 });
 
 it('takes a new baseline for a new run, and drops them with the plan', async () => {
@@ -176,7 +176,7 @@ it.runIf(foldsCase)('holds runner configuration in another case that a worktree\
   writeFileSync(join(worktree, '.MCP.json'), '{}\n');
 
   const held = await guard.check(runs, 't1', where);
-  expect(held).toEqual(['.MCP.json', '.claude/Settings.json', '.mcp.json']);
+  expect(held).toEqual(['.MCP.json', '.claude/Settings.json', '.claude/settings.json', '.mcp.json']);
   expect(guard.found(held).base).toEqual(['.MCP.json', '.claude/Settings.json']);
 });
 
