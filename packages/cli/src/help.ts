@@ -98,7 +98,7 @@ Tasks (<id> is an order number or a task ID):
   ordewell complete <id>          Mark a task complete (alias: mark-complete; asks first, --yes skips the question)
   ordewell uncomplete <id>        Mark a completed task not done (asks first, --yes skips the question)
   ordewell revert <id>            Take a landed task's work back off the integration branch (lists what goes with it, asks first, --yes skips the question)
-  ordewell skip <id>              Skip a task: nothing it did lands, dependents go ahead
+  ordewell skip <id> [--reason <text>]  Skip a task: nothing it did lands, dependents go ahead
   ordewell force-start <id>       Approve a task and start it now, or once its dependencies finish (asks past a merge gate)
   ordewell run-task <id>          Run only one task
   ordewell retry <id>             Re-run a failed task
@@ -125,7 +125,7 @@ Planner, models and runners:
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})
                                   for new sessions; --session-id <id> shows and changes that session's own list
   ordewell allowlist set|clear|show       Limit which models the planner may assign to a runner's tasks
-  ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner
+  ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner (add takes --id <id> and --home <folder>)
                                   (add claude-code Work [--home ~/.claude-work]; login claude-code:work)
   ordewell auto [full|guarded]    (headless) Autonomy level for new plans, Full or Guarded; /settings covers it
   ordewell supervisor [off|watch|act]  (headless) Whether the planner watches or acts on your runs;
@@ -136,11 +136,11 @@ Planner, models and runners:
   ordewell autorun [on|off]       (headless) Start each plan the planner submits, without review; /settings covers it
 ${DELEGATION_OFFERED ? "  ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it\n" : ''}  ordewell parallel [<n>]         (headless) How many AI tasks run at once, a live run included; /settings covers it
 ${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell refresh                Re-check runners and ask them for their models again
-  ordewell models                 List every provider's catalog (works without a server)
+  ordewell models [--set <id>]    List every provider's catalog (works without a server); --set hands over to ordewell model set
 
 Other:
   ordewell web                    Start the API server (foreground; --daemon for background)
-  ordewell setup                  Write a starter .env configuration file
+  ordewell setup [--force] [--model <id>]  Write a starter .env configuration file (--force overwrites an existing .env)
   ordewell skills                 List installed skills and shadowed workspace duplicates
   ordewell update [--dry-run]     Update Ordewell the way it was installed (--dry-run: print the command, run nothing)
   ordewell mcp                    Serve Ordewell's plan-and-read tools to an MCP client over stdio (key: ordewell-plans)
