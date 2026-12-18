@@ -155,3 +155,35 @@ describe('validateApiKey — Anthropic', () => {
     }]);
   });
 });
+
+describe('validateApiKey — what a refusal shows', () => {
+  it('shows a JSON error message with the status, for any vendor', async () => {
+    const result = await validateApiKey('openai', 'sk-bad', { fetchImpl: fetchReturning(403, '{"error":{"message":"Key revoked"}}') });
+    expect(result).toEqual({ status: 'invalid', message: 'Key revoked (HTTP 403)' });
+  });
+
+  it('keeps the old wording for a body that is not a JSON error message, never showing it', async () => {
+    expect(await validateApiKey('openai', 'sk-bad', { fetchImpl: fetchReturning(500, 'oops') })).toEqual({ status: 'invalid', message: 'API rejected the key (HTTP 500)' });
+    const page = '<html><body>Cloudflare 502 Bad gateway</body></html>';
+    expect(await validateApiKey('groq', 'gsk-bad', { fetchImpl: fetchReturning(502, page) })).toEqual({ status: 'invalid', message: 'API rejected the key (HTTP 502)' });
+  });
+
+  it('cuts a long message to a line of about 200 characters', async () => {
+    const long = `First line. ${'x'.repeat(500)}\nsecond line`;
+    const result = await validateApiKey('openai', 'sk-bad', { fetchImpl: fetchReturning(400, JSON.stringify({ error: { message: long } })) });
+    expect(result.status).toBe('invalid');
+    if (result.status === 'invalid') {
+      expect(result.message).toMatch(/ \(HTTP 400\)$/);
+      expect(result.message).not.toContain('\n');
+      expect(result.message.length).toBeLessThanOrEqual(200 + ' (HTTP 400)'.length);
+    }
+  });
+
+  it('never puts the key in a message, even one the fetch rejects as a header value', async () => {
+    const key = 'AIzaSECRET-part-one\r\npart-two';
+    const fetchImpl = (async () => { throw new TypeError(`Headers.append: "${key}" is an invalid header value.`); }) as unknown as typeof fetch;
+    const result = await validateApiKey('google', key, { fetchImpl });
+    expect(result.status).toBe('network');
+    expect(JSON.stringify(result)).not.toContain('AIzaSECRET');
+  });
+});

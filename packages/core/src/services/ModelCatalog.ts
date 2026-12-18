@@ -89,28 +89,49 @@ function writeCache(file: string, models: CatalogModel[]): void {
   } catch { /* a cache that cannot be written is only a slower next start */ }
 }
 
-/** The vendor's own words for a refusal, where it gives any. */
+/** The longest refusal message kept: a sentence or two, never a page. */
+const MAX_DETAIL = 200;
+
+/**
+ * The vendor's own words for a refusal: the `error.message` of a JSON body,
+ * on one line and cut short. A body that is not one (a gateway's HTML page, a
+ * bare word) is the vendor's markup, not its words, and is not kept.
+ */
 async function refusalOf(response: Response): Promise<string | undefined> {
   try {
     const text = typeof response.text === 'function' ? await response.text() : '';
-    if (!text) return undefined;
-    try {
-      const message = (JSON.parse(text) as { error?: { message?: unknown } }).error?.message;
-      return typeof message === 'string' && message !== '' ? message : text;
-    } catch {
-      return text;
-    }
+    const message = (JSON.parse(text) as { error?: { message?: unknown } } | null)?.error?.message;
+    if (typeof message !== 'string') return undefined;
+    const line = message.replace(/\s+/g, ' ').trim();
+    if (!line) return undefined;
+    return line.length > MAX_DETAIL ? `${line.slice(0, MAX_DETAIL - 1)}…` : line;
   } catch {
     return undefined;
   }
 }
 
-async function ask(provider: AiProvider, url: string, headers: Record<string, string>, fetchImpl: typeof fetch): Promise<Response> {
+/**
+ * What a failed request says, without the key. The platform's fetch refuses a
+ * key it cannot send as a header value before any request, and quotes the
+ * value, which is the key (or `Bearer <key>`): that is worded as the cause,
+ * and any other message has every occurrence of the key taken out.
+ */
+function networkMessage(err: unknown, apiKey: string): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/invalid header value/i.test(message)) return 'the key is not a valid header value';
+  let scrubbed = message;
+  for (const secret of new Set([apiKey, apiKey.trim()])) {
+    if (secret) scrubbed = scrubbed.split(secret).join('…');
+  }
+  return scrubbed;
+}
+
+async function ask(provider: AiProvider, url: string, headers: Record<string, string>, fetchImpl: typeof fetch, apiKey: string): Promise<Response> {
   let response: Response;
   try {
     response = await fetchImpl(url, { headers });
   } catch (err) {
-    throw new ListingError(provider, 'network', err instanceof Error ? err.message : String(err));
+    throw new ListingError(provider, 'network', networkMessage(err, apiKey));
   }
   if (!response.ok) throw refusedListing(provider, response.status, response.statusText ?? '', await refusalOf(response));
   return response;
@@ -135,7 +156,7 @@ export class ModelCatalog {
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const response = await ask(provider, listing.url(base, cursor), headers, request.fetchImpl ?? fetch);
+      const response = await ask(provider, listing.url(base, cursor), headers, request.fetchImpl ?? fetch, request.apiKey);
       let body: unknown;
       try {
         body = await response.json();
@@ -173,7 +194,7 @@ export class ModelCatalog {
   static async checkKey(provider: AiProvider, request: ListingRequest): Promise<void> {
     const { listing, defaultBaseUrl } = listingOf(provider);
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
-    await ask(provider, listing.keyCheckUrl?.(base) ?? listing.url(base), listing.headers(request.apiKey), request.fetchImpl ?? fetch);
+    await ask(provider, listing.keyCheckUrl?.(base) ?? listing.url(base), listing.headers(request.apiKey), request.fetchImpl ?? fetch, request.apiKey);
   }
 
   /**

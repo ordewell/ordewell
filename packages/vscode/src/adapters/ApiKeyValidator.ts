@@ -40,6 +40,6 @@ export async function validateApiKey(
       return { status: 'network', message: err instanceof Error ? err.message : String(err) };
     }
     // Asked with no key, a refusal is the endpoint's own.
-    return { status: 'invalid', message: err.detail || (key ? `API rejected the key (HTTP ${err.status})` : `HTTP ${err.status}`) };
+    return { status: 'invalid', message: err.detail ? `${err.detail} (HTTP ${err.status})` : key ? `API rejected the key (HTTP ${err.status})` : `HTTP ${err.status}` };
   }
 }

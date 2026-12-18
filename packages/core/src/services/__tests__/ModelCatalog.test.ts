@@ -78,3 +78,40 @@ describe('ModelCatalog: a list an older Ordewell cached', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('ModelCatalog: the key in a failure', () => {
+  const KEY = 'AIzaSECRET-part-one\r\npart-two';
+  const rejecting: typeof fetch = (async (_url: unknown, init?: RequestInit) => {
+    const headers = Object.values((init?.headers ?? {}) as Record<string, string>).join(' ');
+    throw new TypeError(`Headers.append: "${headers}" is an invalid header value.`);
+  }) as unknown as typeof fetch;
+
+  it.each(['google', 'openai', 'anthropic'] as const)('never carries the key in %s\'s network failure, whether listing or checking', async (provider) => {
+    for (const run of [
+      () => ModelCatalog.list(provider, { apiKey: KEY, fetchImpl: rejecting }),
+      () => ModelCatalog.checkKey(provider, { apiKey: KEY, fetchImpl: rejecting }),
+    ]) {
+      const err = await run().then(() => undefined, (e: unknown) => e as Error & { reason?: string });
+      expect(err?.name).toBe('ListingError');
+      expect(err?.message).not.toContain('AIzaSECRET');
+      expect(err?.message).not.toContain('part-two');
+      expect(err?.reason).not.toContain('AIzaSECRET');
+    }
+  });
+
+  it('keeps a network failure that does not hold the key as it was', async () => {
+    const down: typeof fetch = (async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:9'); }) as unknown as typeof fetch;
+    await expect(ModelCatalog.list('openai', { apiKey: 'sk-x', fetchImpl: down })).rejects.toThrow('connect ECONNREFUSED 127.0.0.1:9');
+  });
+
+  it('shows a refusal\'s JSON message only, cut short, and never a body that is not one', async () => {
+    const answer = (body: string): typeof fetch => (async () => new Response(body, { status: 500, statusText: 'Server Error' })) as unknown as typeof fetch;
+    const detailOf = (body: string) => ModelCatalog.checkKey('openai', { apiKey: 'sk-x', fetchImpl: answer(body) }).then(() => undefined, (e: { detail?: string }) => e.detail);
+    expect(await detailOf('oops')).toBeUndefined();
+    expect(await detailOf('<html>gateway</html>')).toBeUndefined();
+    expect(await detailOf('{"error":{"message":"Key revoked"}}')).toBe('Key revoked');
+    const cut = await detailOf(JSON.stringify({ error: { message: `${'y'.repeat(400)}\nmore` } }));
+    expect(cut?.length).toBeLessThanOrEqual(200);
+    expect(cut).not.toContain('\n');
+  });
+});
