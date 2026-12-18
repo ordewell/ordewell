@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fsHelpers from '../fsHelpers';
 import { saveSession, listSessions, loadSession, loadSessionPlanState, getLatestSession, deleteSession, readSession } from '../sessionStore';
 import { canContinue } from '../../services/continuation';
+import { sealJson } from '../sessionSeal';
 import { createEmptyPlan, createTask, type ResearchLogEntry, type Task } from '../../models/Task';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -561,7 +562,8 @@ describe('sessionStore', () => {
       const sessionsDir = path.join(tmpDir, '.ordewell', 'sessions');
       fs.mkdirSync(sessionsDir, { recursive: true });
       const meta = { id: 'session-0123456789abcdef', goal: 'add a cache', runners: ['claude-code'], taskCount: 0, status: 'draft', createdAt: plan.generatedAt, updatedAt: plan.lastUpdated };
-      fs.writeFileSync(path.join(sessionsDir, 'older.json'), JSON.stringify({ meta, plan }));
+      // Sealed as this machine's Ordewell writes it: the older shape, not a file from elsewhere.
+      fs.writeFileSync(path.join(sessionsDir, 'older.json'), sealJson(JSON.stringify({ meta, plan })));
 
       expect(loadSession(meta.id, tmpDir)!.plan).toEqual(plan);
     });

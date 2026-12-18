@@ -5,6 +5,7 @@ import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { getStateDir, ensureDir, writeFileAtomic } from './fsHelpers';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { ownerOfSavedRun, settleFromTaskLogs } from './sessionStore';
+import { distrustPlan, isSealed, sealJson, withoutSeal } from './sessionSeal';
 
 const STATE_FILE = 'state.json';
 
@@ -31,7 +32,7 @@ export function saveState(plan: LegacyPlanState, baseDir?: string, sessionId?: s
   plan.lastUpdated = new Date().toISOString();
   const file = sessionId ? { ...plan, [SESSION_ID_KEY]: sessionId } : plan;
   dropRetiredPlanFields(file);
-  writeFileAtomic(statePath, JSON.stringify(file, null, 2));
+  writeFileAtomic(statePath, sealJson(JSON.stringify(file, null, 2)));
 }
 
 export function loadState(baseDir?: string, logger: ILogger = defaultLogger): SavedState | null {
@@ -40,14 +41,16 @@ export function loadState(baseDir?: string, logger: ILogger = defaultLogger): Sa
   if (!fs.existsSync(statePath)) return null;
   try {
     const raw = fs.readFileSync(statePath, 'utf-8');
-    const parsed = JSON.parse(raw);
+    const parsed = withoutSeal(JSON.parse(raw) as Record<string, unknown>);
     if (!Array.isArray(parsed.runners)) {
       logger.warn('stateStore', `rejecting state from ${statePath}: old format (scalar "runner" instead of "runners" array). Please re-plan.`);
       return null;
     }
     const sessionId: unknown = parsed[SESSION_ID_KEY];
     delete parsed[SESSION_ID_KEY];
-    const plan = parsed as LegacyPlanState;
+    const plan = parsed as unknown as LegacyPlanState;
+    // As a session's own file: one this machine did not write is read for its tasks only.
+    if (!isSealed(raw)) distrustPlan(plan, (what) => logger.warn('stateStore', `restore state in ${statePath} was not saved by Ordewell on this machine; ${what}`));
     const savedBy = typeof sessionId === 'string' && sessionId ? sessionId : undefined;
     // Settled as a load of its session settles it: a snapshot written after a
     // verdict reached the log, but before the task did, must not fail it.
