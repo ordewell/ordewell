@@ -39,6 +39,11 @@ npm run test:containers # every harness's real binary in a real Docker engine; a
 node scripts/shellcheck.mjs # fetch the pinned shellcheck the installer tests lint with
 ```
 
+Run npm only inside the repo: check `pwd` and `ls package.json` at the root.
+Elsewhere `npm run` walks up to an outer one; `npm ci --prefix` misreports.
+
+Edit files with your editor or file tools, not `sed -i` or here-documents.
+
 `test:changed` is the inner loop. From your uncommitted changes it selects what
 a pull request owes, at the same tiers, and runs the checks this host can
 prove: a full-tier workspace runs `test:coverage`, its per-file floors
@@ -153,6 +158,8 @@ Patch by default; never publish, tag or bump minor or major unless asked.
 
 ## Conventions
 
+- **One `CHANGELOG.md` entry per contributor PR**, under Unreleased. When `main`
+  moves, merge or rebase onto it and keep both sides' Unreleased entries.
 - **No `any`.** The codebase was deliberately swept clean of it. Use `unknown`
   and narrow.
 - **Comment *why*, never *what*.** Match the comment density of the file you're
