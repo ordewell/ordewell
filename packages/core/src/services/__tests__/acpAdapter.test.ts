@@ -360,6 +360,25 @@ describe('AcpAdapter turn', () => {
     expect((prompt.params as { prompt: unknown }).prompt).toEqual([{ type: 'text', text: 'Do the task' }]);
   });
 
+  it('merges the profile\'s session _meta with the instructions key, which stays the adapter\'s, and sends none when both are empty', async () => {
+    const merged = setup(handshake(), {
+      ...PROFILE,
+      instructions: { kind: 'meta', key: 'rules' },
+      sessionMeta: (mcp) => ({ rules: 'profile', vendor: { name: mcp.name } }),
+    });
+    await merged.adapter.start(taskStart());
+
+    const [opened] = merged.agent.requests('session/new');
+    expect((opened.params as { _meta?: Record<string, unknown> })._meta).toEqual({
+      rules: expect.stringContaining('task_complete'),
+      vendor: { name: 'ordewell' },
+    });
+
+    const empty = setup(handshake(), { ...PROFILE, sessionMeta: () => ({}) });
+    await empty.adapter.start(taskStart());
+    expect(empty.agent.requests('session/new')[0].params).not.toHaveProperty('_meta');
+  });
+
   it('can hand the instructions over as a file outside the worktree, named by a flag, and removes it with the process', async () => {
     const { adapter, spawned } = setup(handshake(), { ...PROFILE, instructions: { kind: 'file', fileName: 'AGENTS.md', pass: { flag: '--instructions' } } });
     await adapter.start(taskStart());

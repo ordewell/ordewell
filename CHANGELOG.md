@@ -10,6 +10,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- With Antigravity CLI 1.5.30 as planner, Ordewell's tools are no longer refused
+  when `agy` calls them through `call_mcp_tool`, and a refused tool call now
+  says why (#517).
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
