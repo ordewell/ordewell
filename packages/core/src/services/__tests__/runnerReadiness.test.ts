@@ -3,7 +3,7 @@ import { RunnerInstallation } from '../RunnerInstallation';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import type { AcpModelsAnswer } from '../harness/acpModels';
-import { recheckRunnerSignIn, runnerReadiness, runnerSignInChecks, verifyRunnerSignIn } from '../runnerReadiness';
+import { recheckRunnerSignIn, refuseBlockedPick, runnerReadiness, runnerSignInChecks, verifyRunnerSignIn } from '../runnerReadiness';
 import { waitForSignIn } from '../signInWait';
 import { plannerNotReadyFor } from '../plannerReadiness';
 import { recordedRunnerAuth, recordRunnerAuth, resetRunnerAuth, signedOutFromFailure, type RunnerAuthExec } from '../runnerAuth';
@@ -125,6 +125,146 @@ describe('runnerSignInChecks, a sign-in wait\'s checks in process', () => {
 
     expect(outcome).toMatchObject({ kind: 'still-signed-out', signIn: { runner: 'cursor-agent', login: ['cursor-agent', 'login'] } });
     expect(gate()).toBe('signed_out');
+  });
+});
+
+describe('refuseBlockedPick, a planner choice is rechecked for one runner', () => {
+  it('refreshes and refuses a cached-positive runner that the fresh check finds missing', async () => {
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: false, reason: 'cursor-agent is not installed.' })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+    };
+
+    await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow('cursor-agent is not installed.');
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent');
+    expect(check.installation.runnerUsability).toHaveBeenCalledOnce();
+    expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
+  });
+
+  // A runner switched on is judged as it is clicked (ADR-0086): a slow
+  // agent's probe would hold the switch for as long as the agent takes.
+  it('judges a runner switch from the login verdict held, asking only the install afresh', async () => {
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: true, auth: { state: 'signed-in' as const } })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+      workspace: WS,
+      held: true,
+    };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent', { installOnly: true });
+    expect(check.installation.runnerUsability).toHaveBeenCalledWith('cursor-agent');
+  });
+
+  it('refuses a held switch to a runner removed since its last probe', async () => {
+    let present = true;
+    const probe: ExecImpl = vi.fn(async () => {
+      if (!present) throw Object.assign(new Error('not found'), { code: 127 });
+      return { stdout: '2026.10.22' };
+    });
+    const installation = new RunnerInstallation(registry(CURSOR_AGENT_MANIFEST), probe, Date.now, { launch: { platform: 'linux' }, workspace: () => WS });
+    const check = { installation, unlisted: () => ({}), manifests: { getManifest: () => CURSOR_AGENT_MANIFEST }, workspace: WS, held: true };
+    await installation.isInstalled('cursor-agent');
+
+    present = false;
+
+    await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow();
+  });
+
+  // A slow agent's `--version` takes seconds (Settings' acceptance test stubs one at five): its switch-on must not wait it out.
+  it('judges a held switch from the held verdict when the install probe is slow, rather than wait it out', async () => {
+    let release: () => void = () => undefined;
+    const probe: ExecImpl = vi.fn(() => new Promise<{ stdout: string }>((resolve) => { release = () => resolve({ stdout: '2026.10.22' }); }));
+    const installation = new RunnerInstallation(registry(CURSOR_AGENT_MANIFEST), probe, Date.now, { launch: { platform: 'linux' }, workspace: () => WS });
+    const check = { installation, unlisted: () => ({}), manifests: { getManifest: () => CURSOR_AGENT_MANIFEST }, workspace: WS, held: true, installGraceMs: 20 };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(probe).toHaveBeenCalledOnce();
+    release();
+  });
+
+  describe('a held switch admitted after the grace, judged when its probe answers', () => {
+    const signIn = { runner: 'cursor-agent', label: 'Cursor', login: ['cursor-agent', 'login'] };
+    const later = <T,>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+    const held = (runnerUsability: () => Promise<{ usable: boolean; reason?: string; auth?: { state: 'signed-in' | 'signed-out'; signIn?: typeof signIn } }>, onLateRefusal: (refusal: Error) => void) => ({
+      installation: { refresh: vi.fn(), runnerUsability },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+      workspace: WS,
+      held: true,
+      installGraceMs: 20,
+      onLateRefusal,
+    });
+
+    it('hands a signed-out status that comes late to onLateRefusal, after admitting the pick', async () => {
+      const onLateRefusal = vi.fn();
+      const check = held(() => later(60, { usable: true, auth: { state: 'signed-out', signIn } }), onLateRefusal);
+
+      await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).resolves.toBeUndefined();
+      expect(onLateRefusal).not.toHaveBeenCalled();
+
+      await vi.waitFor(() => expect(onLateRefusal).toHaveBeenCalledOnce());
+      expect(onLateRefusal.mock.calls[0]![0]).toMatchObject({ name: 'RunnerNotReadyError', runner: 'cursor-agent', readiness: { kind: 'blocked', why: 'signed-out' } });
+    });
+
+    it('hands a failing install probe that comes late to onLateRefusal', async () => {
+      const onLateRefusal = vi.fn();
+      const probe: ExecImpl = vi.fn(() => new Promise<{ stdout: string }>((_, reject) => setTimeout(() => reject(Object.assign(new Error('not found'), { code: 'ENOENT' })), 60)));
+      const installation = new RunnerInstallation(registry(CURSOR_AGENT_MANIFEST), probe, Date.now, { launch: { platform: 'linux' }, workspace: () => WS });
+      const check = { installation, unlisted: () => ({}), manifests: { getManifest: () => CURSOR_AGENT_MANIFEST }, workspace: WS, held: true, installGraceMs: 20, onLateRefusal };
+
+      await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).resolves.toBeUndefined();
+      expect(onLateRefusal).not.toHaveBeenCalled();
+
+      await vi.waitFor(() => expect(onLateRefusal).toHaveBeenCalledOnce());
+      expect(onLateRefusal.mock.calls[0]![0]).toMatchObject({ runner: 'cursor-agent', readiness: { kind: 'unusable' } });
+    });
+
+    it('says nothing of a late answer that is usable, or of a probe that fails with an error', async () => {
+      const onLateRefusal = vi.fn();
+      await refuseBlockedPick('cursor-agent', 'Cursor', held(() => later(60, { usable: true, auth: { state: 'signed-in' } }), onLateRefusal));
+      await refuseBlockedPick('cursor-agent', 'Cursor', held(() => new Promise((_, reject) => setTimeout(() => reject(new Error('boom')), 60)), onLateRefusal));
+
+      await later(120, undefined);
+
+      expect(onLateRefusal).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a negative the probe answers within the grace, and never calls onLateRefusal for it', async () => {
+      const onLateRefusal = vi.fn();
+      const check = held(async () => ({ usable: false, reason: 'cursor-agent is not installed or is not on PATH.' }), onLateRefusal);
+
+      await expect(refuseBlockedPick('cursor-agent', 'Cursor', check)).rejects.toThrow('not installed');
+      await later(60, undefined);
+
+      expect(onLateRefusal).not.toHaveBeenCalled();
+    });
+  });
+
+  it("asks a held switch's recorded sign-out again, for that runner alone", async () => {
+    refuse();
+    const refresh = vi.fn();
+    const check = {
+      installation: { refresh, runnerUsability: vi.fn(async () => ({ usable: true, auth: { state: 'signed-in' as const } })) },
+      unlisted: () => ({}),
+      manifests: { getManifest: () => CURSOR_AGENT_MANIFEST },
+      workspace: WS,
+      held: true,
+    };
+
+    await refuseBlockedPick('cursor-agent', 'Cursor', check);
+
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith('cursor-agent');
   });
 });
 

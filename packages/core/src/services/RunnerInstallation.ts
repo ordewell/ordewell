@@ -114,6 +114,8 @@ export class RunnerInstallation {
   private inflight: Map<string, Promise<boolean>> = new Map();
   private authCache: Map<string, { auth: RunnerAuth; at: number }> = new Map();
   private authInflight: Map<string, Promise<RunnerAuth>> = new Map();
+  /** Bumps when one runner is refreshed, so an older in-flight answer cannot refill its cache. */
+  private generations: Map<string, number> = new Map();
   /** When {@link recheck} last asked about each workspace's runner, so a probe begun before it is not cached after it. */
   private rechecked: Map<string, number> = new Map();
   private registry: RunnerRegistry;
@@ -168,6 +170,7 @@ export class RunnerInstallation {
     view.inflight = this.inflight;
     view.authCache = this.authCache;
     view.authInflight = this.authInflight;
+    view.generations = this.generations;
     view.rechecked = this.rechecked;
     view.installSignal = this.installSignal;
     if (this.abort.signal.aborted) view.dispose();
@@ -208,6 +211,7 @@ export class RunnerInstallation {
       return false;
     }
 
+    const generation = this.generations.get(runner) ?? 0;
     const probe = (async () => {
       try {
         const { stdout } = await this.execImpl(`${command} --version`, { timeout: this.timeoutMs, signal: this.installSignal });
@@ -221,8 +225,10 @@ export class RunnerInstallation {
         return { installed: false, version: undefined };
       }
     })().then(({ installed, version, timedOut: late }: { installed: boolean; version: string | undefined; timedOut?: boolean }) => {
-      this.cache.set(runner, { installed, at: this.now(), ...(version ? { version } : {}), ...(late ? { timedOut: true } : {}) });
-      this.inflight.delete(runner);
+      if (generation === (this.generations.get(runner) ?? 0)) {
+        this.cache.set(runner, { installed, at: this.now(), ...(version ? { version } : {}), ...(late ? { timedOut: true } : {}) });
+      }
+      if (this.inflight.get(runner) === probe) this.inflight.delete(runner);
       return installed;
     });
 
@@ -237,17 +243,41 @@ export class RunnerInstallation {
    * version decides whether an ACP agent is new enough, so a present binary
    * can go stale too, and so can the PATH the probes search.
    */
-  refresh(): void {
-    this.cache.clear();
+  refresh(runner?: string, scope?: { installOnly: true }): void {
+    // A runner's install verdict alone: its login verdict is kept, so a runner
+    // switched on is judged from that held verdict while a CLI removed since its
+    // last probe is still refused (ADR-0086). The generation moves so a probe
+    // already out, which may predate the removal, records nothing.
+    if (runner && scope?.installOnly) {
+      this.generations.set(runner, (this.generations.get(runner) ?? 0) + 1);
+      this.cache.delete(runner);
+      this.inflight.delete(runner);
+      return;
+    }
+    const listed = typeof this.registry.list === 'function' ? this.registry.list().map(({ manifest }) => manifest.name) : [];
+    const authRunners = [...this.authCache.keys(), ...this.authInflight.keys()].map((key) => key.slice(key.lastIndexOf('\u0000') + 1));
+    const runners = runner ? [runner] : [...new Set([...listed, ...this.cache.keys(), ...this.inflight.keys(), ...this.generations.keys(), ...authRunners])];
+    for (const id of runners) {
+      this.generations.set(id, (this.generations.get(id) ?? 0) + 1);
+      this.cache.delete(id);
+      this.inflight.delete(id);
+    }
+    if (runner) {
+      const suffix = `\u0000${runner}`;
+      for (const key of this.authCache.keys()) if (key.endsWith(suffix)) this.authCache.delete(key);
+      for (const key of this.authInflight.keys()) if (key.endsWith(suffix)) this.authInflight.delete(key);
+    } else {
+      this.authCache.clear();
+      this.authInflight.clear();
+    }
     // The login shell's PATH is part of every verdict: an installer that adds
     // a directory to the profile is only seen once the shell is asked again.
     clearAugmentedPathCache();
     // A login can change in either direction while a host runs, and a refresh
-    // is the moment the user expects a fixed one to show. Only the probes are
-    // forgotten: a turn's or discovery's refusal stays recorded, since a
-    // status-less agent's probe answers nothing that could replace it, and a
-    // runner with a status command answers for itself (ADR-0052).
-    this.authCache.clear();
+    // is the moment the user expects a fixed one to show. Only the named
+    // runner's probes are forgotten when a picker makes a choice: other
+    // runners' in-flight or cached verdicts are untouched. A recorded refusal
+    // stays until fresh evidence replaces it (ADR-0052).
   }
 
   /**
@@ -335,6 +365,7 @@ export class RunnerInstallation {
     if (existing) return existing;
 
     const asOf = runnerAuthClock();
+    const generation = this.generations.get(runner) ?? 0;
     const probe = (async () => {
       try {
         return await readRunnerAuth(manifest, {
@@ -352,8 +383,9 @@ export class RunnerInstallation {
       }
     })().then((auth) => {
       if (this.authInflight.get(key) === probe) this.authInflight.delete(key);
-      // Stopped, it answered nothing about the login: there is nobody left to tell.
-      if (this.abort.signal.aborted) return auth;
+      // Stopped or refreshed while the probe was out: it answered nothing
+      // about the runner as it stands now, so it cannot replace fresh evidence.
+      if (this.abort.signal.aborted || generation !== (this.generations.get(runner) ?? 0)) return auth;
       recordRunnerAuth(runner, auth, workspace, { source: 'status', asOf });
       // An answer asked before a recheck or login is no answer about now.
       if (!this.clearedSince(key, asOf)) this.authCache.set(key, { auth, at: this.now() });

@@ -50,6 +50,18 @@ afterEach(() => {
 
 const pool = () => new OrchestratorPool({ codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
 
+/**
+ * Claude Code installed with its sign-in unread, which never refuses a pick
+ * (ADR-0052): a switch to a planner this host cannot run is refused, and these
+ * cases judge what a pick saves, not this host's agents.
+ */
+function claudeCodeInstalled(): void {
+  vi.mocked(RunnerInstallation.prototype.isInstalled).mockImplementation(function (this: RunnerInstallation, runner: string) {
+    return runner === 'claude-code' ? Promise.resolve(true) : isProviderRunner(runner) ? realIsInstalled.call(this, runner) : Promise.resolve(false);
+  });
+  vi.spyOn(RunnerInstallation.prototype, 'runnerUsability').mockResolvedValue({ usable: true, auth: { state: 'unknown' } });
+}
+
 describe('the daemon\'s runner list', () => {
   it('has no provider runner while no provider has a key, and no runner called Ordewell', async () => {
     const p = pool();
@@ -124,6 +136,7 @@ describe('a provider key set through the daemon', () => {
   // Bug: the desktop's planner and Parallel tasks picks lived in the daemon's
   // environment only, so every daemon restart went back to the defaults.
   it('saves the planner and Parallel tasks it was given, replacing an older pick, and loads them on the next start', async () => {
+    claudeCodeInstalled();
     writeFileSync(globalEnvFile(), 'AI_PROVIDER=codex\nORCHESTRATOR_MODEL=old\nORDEWELL_MAX_PARALLEL=9\n');
     const p = pool();
     await p.writeSettings({ env: { AI_PROVIDER: 'claude-code', ORCHESTRATOR_MODEL: 'opus', ORDEWELL_PLANNER_EFFORT: 'high', ORDEWELL_MAX_PARALLEL: '3' } });
@@ -143,6 +156,7 @@ describe('a provider key set through the daemon', () => {
 
   // Bug: `AI_PROVIDER=claude-code ordewell plan ...` is a one-off in the shell, but was saved as the user's pick.
   it('does not save a planner switch sent with persist: false, and the file stays as it was', async () => {
+    claudeCodeInstalled();
     const saved = 'AI_PROVIDER=codex\nORCHESTRATOR_MODEL=gpt-saved\n';
     writeFileSync(globalEnvFile(), saved);
     loadSavedPlannerChoice();

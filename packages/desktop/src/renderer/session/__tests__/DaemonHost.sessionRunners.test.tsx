@@ -277,6 +277,36 @@ describe('a new session\'s runner list (ADR-0086)', () => {
     }
   });
 
+  // The held switch waits for the runners and settings a new session's list is
+  // built on, never for the model catalog a sweep under way is still reading.
+  it('settles a switch-on in a new session while a Refresh still waits on the model catalog', async () => {
+    const world = runnersDaemon();
+    const models = world.daemon.answers['models.list'] as ReturnType<typeof ok>;
+    const catalog = deferred();
+    const { host, shown } = await window_();
+    // Codex starts off, so the pick below is a switch on, which is the one a judged pick holds.
+    await act(() => toggle(host, 'codex', false, 'r1'));
+    expect(shown()).toEqual(['claude-code', 'opencode']);
+    world.daemon.answers['models.list'] = async () => {
+      await catalog.promise;
+      return models;
+    };
+    const refreshing = host.handle({ type: 'refreshModels', rediscover: true });
+    await flush();
+
+    let answer: boolean | undefined;
+    const choosing = host.chooseRunner(host.sessionId, 'codex', true).then((on) => { answer = on; });
+    await act(() => Promise.race([choosing, new Promise((resolve) => setTimeout(resolve, 500))]));
+
+    try {
+      expect(answer).toBe(true);
+      expect(shown()).toEqual(['claude-code', 'codex', 'opencode']);
+    } finally {
+      catalog.resolve();
+      await act(async () => { await Promise.all([refreshing, choosing]); });
+    }
+  });
+
   it('sends no list when none was toggled, so the session takes the default', async () => {
     const world = runnersDaemon();
     const { host } = await window_();

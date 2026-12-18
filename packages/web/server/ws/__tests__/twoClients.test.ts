@@ -216,6 +216,8 @@ describe('a settings change on one client', () => {
 
     expect(written.status).toBe(200);
     await vi.waitFor(() => expect([laptop.count('settings_changed'), desktop.count('settings_changed')]).toEqual([1, 1]));
+    expect((laptop.frames.find((frame) => frame.type === 'settings_changed') as { changedKeys?: string[] }).changedKeys)
+      .toEqual(['mergeAtGatesAutomatically']);
   });
 
   it('reaches them when another process writes the settings file', async () => {

@@ -100,6 +100,72 @@ describe('the daemon refuses a new pick of a runner that cannot run (ADR-0052)',
     expect(process.env.AI_PROVIDER).toBe('copilot-cli');
   });
 
+  it("re-probes only the picked runner, preserving another runner's cached install probe", async () => {
+    const registry = new RunnerRegistry();
+    const probes: string[] = [];
+    const installation = new RunnerInstallation(
+      registry,
+      async (command) => { probes.push(command); return { stdout: '2026.10.22' }; },
+      Date.now,
+      { launch: { platform: 'linux' }, workspace: () => ws, env: async () => ({}), authExec: async () => ({ code: 0, stdout: '{"loggedIn":true}', stderr: '' }) },
+    );
+    const modelResolver = new ModelResolver(registry, new WebConfig(), {
+      env: async () => ({}), acpClient: async () => [], workspace: () => ws, execImpl: async () => ({ stdout: '' }),
+    });
+    pool = new OrchestratorPool({ runnerInstallation: installation, modelResolver, codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
+    const app = new Hono();
+    app.route('/api/settings', settingsRoute(pool));
+    const send = (method: string, url: string, body?: unknown) =>
+      app.request(url, { method, headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+    await installation.isInstalled('cursor-agent');
+    await installation.isInstalled('copilot-cli');
+    const beforeCursor = probes.filter((command) => command === 'cursor-agent --version').length;
+    const beforeCopilot = probes.filter((command) => command === 'copilot --version').length;
+
+    expect((await pickPlanner(send, 'cursor-agent')).status).toBe(200);
+    await installation.isInstalled('copilot-cli');
+
+    expect(probes.filter((command) => command === 'cursor-agent --version')).toHaveLength(beforeCursor + 1);
+    expect(probes.filter((command) => command === 'copilot --version')).toHaveLength(beforeCopilot);
+  });
+
+  // The desktop's Settings shows a switch as it is clicked: a slow agent's own
+  // probe would hold it for as long as the agent takes to answer (ADR-0086).
+  // Only the cheap `--version` is asked again, so a runner removed since its
+  // last probe is refused; the login verdict is the one held.
+  it('judges a runner switched on from the login verdict held, asking only its install afresh', async () => {
+    const registry = new RunnerRegistry();
+    const probes: string[] = [];
+    let statusProbes = 0;
+    const installation = new RunnerInstallation(
+      registry,
+      async (command) => { probes.push(command); return { stdout: '2026.10.22' }; },
+      Date.now,
+      { launch: { platform: 'linux' }, workspace: () => ws, env: async () => ({}), authExec: async () => { statusProbes += 1; return { code: 0, stdout: '{"loggedIn":true}', stderr: '' }; } },
+    );
+    const modelResolver = new ModelResolver(registry, new WebConfig(), {
+      env: async () => ({}), acpClient: async () => [], workspace: () => ws, execImpl: async () => ({ stdout: '' }),
+    });
+    pool = new OrchestratorPool({ runnerInstallation: installation, modelResolver, codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } });
+    const app = new Hono();
+    app.route('/api/runners', runnersRoute(pool));
+    const send = (method: string, url: string) => app.request(url, { method });
+
+    await installation.runnerUsability('cursor-agent');
+    const before = probes.filter((command) => command === 'cursor-agent --version').length;
+    const statusBefore = statusProbes;
+
+    expect((await send('GET', `/api/runners/cursor-agent/pick?workspace=${encodeURIComponent(ws)}`)).status).toBe(200);
+    expect((await app.request(`/api/runners/cursor-agent?workspace=${encodeURIComponent(ws)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }),
+    })).status).toBe(200);
+
+    // One `--version` for each of the two judgments, and no login probe.
+    expect(probes.filter((command) => command === 'cursor-agent --version')).toHaveLength(before + 2);
+    expect(statusProbes).toBe(statusBefore);
+  });
+
   it('judges a stale list again at the write: a sign-in done since lets the pick through', async () => {
     const { send } = daemon({ 'cursor-agent': [[{ modelId: 'auto', modelLabel: 'Auto', variants: [] }]], copilot: [] });
     refuseCursor();

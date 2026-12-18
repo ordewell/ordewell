@@ -105,6 +105,7 @@ import {
   forgetSignedOutRunnerAuth,
   recheckRunnerSignIn,
   refuseBlockedPick,
+  RunnerNotReadyError,
   runnerReadiness,
   unlistedRunnerMessage,
   type RunnerRecheck,
@@ -317,6 +318,8 @@ export class OrchestratorPool {
   private readonly leftoverSweeps = new Map<string, Promise<void>>();
   private readonly leftoverDeps: { isolation?: IWorktreeIsolation; delayMs?: number; forgetMs?: number };
   private settingsTelling: ReturnType<typeof setTimeout> | null = null;
+  /** Keys coalesced into settings_changed; null means a caller could not name them. */
+  private settingsChangedKeys: Set<string> | null = new Set();
   private plannerModelMemory = new PlannerModelMemory(this.settingsService);
   /**
    * The model a settings write picked for the default planner choice in this
@@ -558,14 +561,17 @@ export class OrchestratorPool {
 
   /**
    * Every connected client reads its settings again (ADR-0084 M8). Told once
-   * for the writes that land together, as one write and the file watch's own
-   * word on it do.
+   * for the writes that land together, with the changed key names but no values.
    */
-  private settingsChanged(): void {
+  private settingsChanged(keys?: readonly string[]): void {
+    if (keys === undefined) this.settingsChangedKeys = null;
+    else if (this.settingsChangedKeys !== null) for (const key of keys) this.settingsChangedKeys.add(key);
     if (this.settingsTelling) return;
     this.settingsTelling = setTimeout(() => {
       this.settingsTelling = null;
-      const payload = JSON.stringify({ type: 'settings_changed' } satisfies SettingsChangedFrame);
+      const changedKeys = this.settingsChangedKeys === null ? undefined : [...this.settingsChangedKeys];
+      this.settingsChangedKeys = new Set();
+      const payload = JSON.stringify({ type: 'settings_changed', ...(changedKeys !== undefined ? { changedKeys } : {}) } satisfies SettingsChangedFrame);
       for (const sessionId of this.clients.keys()) this.send(sessionId, undefined, payload);
     }, SETTINGS_TELL_MS);
     this.settingsTelling.unref?.();
@@ -674,7 +680,7 @@ export class OrchestratorPool {
 
   /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */
   private watchSettings(): void {
-    this.settingsWatch ??= this.settingsService.watch(() => this.settingsChanged());
+    this.settingsWatch ??= this.settingsService.watch((keys) => this.settingsChanged(keys));
   }
 
   private stopWatchingSettings(): void {
@@ -1165,7 +1171,7 @@ export class OrchestratorPool {
       // Worked out from the file as it is when written, not from an earlier read.
       this.settingsService.updateEnabledRunners((saved) => toggled(saved ?? new WebConfig().enabledRunners, id, enabled));
     }
-    this.settingsChanged();
+    this.settingsChanged(['enabledRunners']);
   }
 
   /**
@@ -1190,7 +1196,7 @@ export class OrchestratorPool {
     if (saved !== undefined && sameRunnerList(saved, list)) return;
     this.pinUnlistedSessions();
     this.settingsService.setEnabledRunners(list);
-    this.settingsChanged();
+    this.settingsChanged(['enabledRunners']);
   }
 
   /**
@@ -1254,7 +1260,7 @@ export class OrchestratorPool {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     this.settingsService.updateRunSettings(changes);
     live?.applyRunSettings(changes);
-    this.settingsChanged();
+    this.settingsChanged(Object.keys(changes));
     return this.getSettings(sessionId, workspace);
   }
 
@@ -1267,7 +1273,7 @@ export class OrchestratorPool {
   /** The way a surface changes that setting, and where it then stands; a running Session keeps what it opened with. */
   async changeContainers(change: ContainerChange, workspace?: string): Promise<ContainerChangeResponse> {
     const refused = await changeContainers(change, { settings: this.settingsService, ...this.docker() });
-    this.settingsChanged();
+    this.settingsChanged(['containers']);
     return { refused, status: await this.containerStatus(false, workspace) };
   }
 
@@ -1345,7 +1351,7 @@ export class OrchestratorPool {
     return {
       store: sessionPlannerChoice({ session, config: () => this.sessionConfig(session, workspace), memory: this.plannerModelMemory }),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, { askedSince }),
     };
   }
 
@@ -1378,7 +1384,7 @@ export class OrchestratorPool {
       if (!picked && samePlannerChoice(this.defaultPlannerChoice(workspace), { provider, model, effort })) return;
       this.defaultStore(workspace, () => undefined, persist).save({ provider, model, effort });
       this.pickedModel = { model, provider, workspace: workspaceKey(workspace) };
-      this.settingsChanged();
+      this.settingsChanged(['AI_PROVIDER', 'ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT']);
     };
     if (installedPlannerAnswered() && !this.defaultMove) {
       move();
@@ -1446,7 +1452,7 @@ export class OrchestratorPool {
     return {
       store: this.defaultStore(workspace, (model, provider) => { this.pickedModel = { model, provider, workspace: workspaceKey(workspace) }; }, persist),
       catalogs: this.resolverFor(workspace),
-      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, askedSince),
+      refuseBlockedRunner: (runner, askedSince) => this.refuseBlockedRunner(runner, workspace, { askedSince }),
     };
   }
 
@@ -1553,7 +1559,7 @@ export class OrchestratorPool {
     unsavedEnvKeys = [...new Set([...unsavedEnvKeys, ...(settings.unsavedEnvKeys ?? [])])];
     if (unsavedEnvKeys.length > 0) settings.unsavedEnvKeys = unsavedEnvKeys;
     if (selection?.recall) settings.switchRecall = selection.recall;
-    this.settingsChanged();
+    this.settingsChanged([...new Set([...Object.keys(changes), ...Object.keys(envChanges ?? {})])]);
     return settings;
   }
 
@@ -1574,7 +1580,7 @@ export class OrchestratorPool {
 
   setOrchestratorModel(model: string): string {
     process.env.ORCHESTRATOR_MODEL = model;
-    this.settingsChanged();
+    this.settingsChanged(['ORCHESTRATOR_MODEL']);
     return model;
   }
 
@@ -1870,10 +1876,12 @@ export class OrchestratorPool {
    * (ADR-0052). The picker's list may be stale, so it is judged here, as the
    * send gate judges a planner: a recorded sign-out is asked again first, so a
    * sign-in done since lets the pick through. A choice already made is never
-   * the caller's to pass here, and an unusable runner is refused at its start,
-   * as before.
+   * the caller's to pass here. A planner pick probes `runner` afresh; a runner
+   * switched on or a task moved (`held`) is judged from the verdict held, so a
+   * slow agent's probe never holds the switch, and a runner removed since it
+   * was probed is refused at its start.
    */
-  async refuseBlockedRunner(runner: string, workspace: string | undefined, askedSince?: number): Promise<void> {
+  async refuseBlockedRunner(runner: string, workspace: string | undefined, { askedSince, held = false, onLateRefusal }: { askedSince?: number; held?: boolean; onLateRefusal?: (refusal: RunnerNotReadyError) => void } = {}): Promise<void> {
     const manifest = this.registry.getManifest(runner);
     if (!manifest) return;
     const resolver = this.resolverFor(workspace);
@@ -1881,6 +1889,8 @@ export class OrchestratorPool {
       ...this.signInCheck(workspace),
       ...(workspace !== undefined ? { workspace } : {}),
       ...(askedSince !== undefined ? { askedSince } : {}),
+      ...(held ? { held } : {}),
+      ...(onLateRefusal ? { onLateRefusal } : {}),
       unlisted: () => resolver.getRunnerUnlisted(),
     });
   }
@@ -1890,7 +1900,7 @@ export class OrchestratorPool {
     const session = this.session(sessionId, workspace);
     const task = flattenTasks(session.planTasks).find((t) => t.id === taskId);
     if (!task || task.assignedRunner === runner) return;
-    await this.refuseBlockedRunner(runner, session.workspaceRoot);
+    await this.refuseBlockedRunner(runner, session.workspaceRoot, { held: true });
   }
 
   /**
@@ -2008,8 +2018,41 @@ export class OrchestratorPool {
     // out has nothing to say to it.
     if (this.enabledRunnerOverride() === undefined) await installedPlannerDetected();
     const on = this.runnerListOf(sessionId, workspace).includes(id);
-    if (enabled && !on) await this.refuseBlockedRunner(id, workspace);
+    // Every toggle of this runner supersedes the one before it, so a check
+    // still out for an earlier switch-on changes nothing once it answers.
+    const key = `${workspace ?? ''}\0${sessionId ?? ''}\0${id}`;
+    const pick = ++this.pickSeq;
+    this.runnerPicks.set(key, pick);
+    const session = sessionId ? this.heldSession(sessionId, workspace) : undefined;
+    if (enabled && !on) {
+      await this.refuseBlockedRunner(id, workspace, {
+        held: true,
+        onLateRefusal: (refusal) => this.undoLateRunnerPick(key, pick, id, workspace, sessionId, session, refusal),
+      });
+    }
+    // The refusal above awaited: a toggle made meanwhile is the newer pick.
+    if (this.runnerPicks.get(key) !== pick) return;
     this.setRunnerEnabled(id, enabled, sessionId, workspace);
+  }
+
+  private pickSeq = 0;
+  /** The latest toggle of each runner (by workspace, session and id), for {@link undoLateRunnerPick}. */
+  private readonly runnerPicks = new Map<string, number>();
+
+  /**
+   * A switch-on admitted on the held verdict once the grace passed is judged
+   * when its probe answers (ADR-0086): an answer that says the runner cannot
+   * be picked switches it back off, tells every client the list changed, and
+   * says why. A pick since replaced, or a session no longer held, changes nothing.
+   */
+  private undoLateRunnerPick(key: string, pick: number, id: string, workspace: string | undefined, sessionId: string | undefined, session: Session | undefined, refusal: RunnerNotReadyError): void {
+    if (this.runnerPicks.get(key) !== pick) return;
+    if (session && (!sessionId || this.heldSession(sessionId, workspace) !== session)) return;
+    if (!this.runnerListOf(sessionId, workspace).includes(id)) return;
+    this.setRunnerEnabled(id, false, sessionId, workspace);
+    const label = this.registry.getManifest(id)?.displayName ?? id;
+    const notice: SessionNotice = { type: 'notice', level: 'warn', message: `${label} was switched back off. ${refusal.message}` };
+    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.emit(target, workspace, notice);
   }
 
   /** The ids of `list` no manifest names, which a request starting a session is refused over (ADR-0086). */
@@ -2032,7 +2075,7 @@ export class OrchestratorPool {
     const installation = this.installationFor(workspace);
     return {
       installation: {
-        refresh: () => installation.refresh?.(),
+        refresh: (runner) => installation.refresh?.(runner),
         recheck: (runner) => (installation.recheck ? installation.recheck(runner) : installation.runnerUsability(runner)),
         runnerUsability: (runner) => installation.runnerUsability(runner),
       },

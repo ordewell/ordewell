@@ -117,21 +117,23 @@ describe('DaemonHost planner switch', () => {
     await act(() => switching);
   });
 
-  it('answers the pick only after the new planner and its own model have been sent', async () => {
+  it('answers the pick once the new planner and its own model are drawn, without waiting for the model catalog', async () => {
     const { host, seen, release } = await settled();
     const switching = host.handle({ type: 'setPlanner', provider: 'codex', requestId: 'r1' });
     await release('update');
     await release('settings');
-    await release('runners');
-    // models.list (cold CLI discovery) has not answered: the pick is still the host's.
+    // The runner list and settings are what the pill and its model are drawn from: not drawn yet, the pick is still the host's.
     expect(kinds(seen)).not.toContain('plannerChoiceSaved(r1)');
-    await release('models');
-    await act(() => switching);
+    await release('runners');
+    // models.list (cold CLI discovery) has not answered, and the pick no longer waits for it.
     const order = kinds(seen);
     const answer = order.indexOf('plannerChoiceSaved(r1)');
-    expect(answer, order.join(' → ')).toBe(order.length - 1);
+    expect(answer, order.join(' → ')).toBeGreaterThan(-1);
     expect(order.slice(0, answer)).toContain('setModelConfig(gpt-5-codex)');
     expect(order.slice(0, answer).filter((k) => k.startsWith('setPlannerBackends')).at(-1)).toBe('setPlannerBackends(codex)');
+    await release('models');
+    await act(() => switching);
+    expect(kinds(seen).filter((k) => k.startsWith('setPlannerBackends')).at(-1)).toBe('setPlannerBackends(codex)');
   });
 
   it('answers a refused switch after the error and the planner the daemon still holds', async () => {
@@ -142,7 +144,8 @@ describe('DaemonHost planner switch', () => {
     await act(() => switching);
     const order = kinds(seen);
     expect(order[0], order.join(' → ')).toBe('showError');
-    expect(order.at(-1)).toBe('plannerChoiceSaved(r1)');
+    // Answered after the planner the daemon still holds is drawn.
+    expect(order.indexOf('plannerChoiceSaved(r1)'), order.join(' → ')).toBeGreaterThan(order.indexOf('setPlannerBackends(claude-code)'));
     expect(order.filter((k) => k.startsWith('setPlannerBackends')).at(-1)).toBe('setPlannerBackends(claude-code)');
   });
 
@@ -154,7 +157,7 @@ describe('DaemonHost planner switch', () => {
     await release('models', 0, new Error('models.list timed out'));
     await act(() => switching);
     const order = kinds(seen);
-    expect(order.at(-1), order.join(' → ')).toBe('plannerChoiceSaved(r1)');
+    expect(order.indexOf('plannerChoiceSaved(r1)'), order.join(' → ')).toBeGreaterThan(order.indexOf('setPlannerBackends(codex)'));
     expect(order.filter((k) => k.startsWith('setPlannerBackends')).at(-1)).toBe('setPlannerBackends(codex)');
   });
 

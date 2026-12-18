@@ -486,9 +486,12 @@ export interface AccountsChangedFrame {
  * Sent on every session socket after a settings write the daemon takes, and
  * when the settings file changes under it (ADR-0084 M8), unstamped: it only
  * says to read them again, since what a client reads depends on its session.
+ * `changedKeys` names the env or setting keys that changed, without values; it
+ * is optional so older daemons and clients retain their existing behaviour.
  */
 export interface SettingsChangedFrame {
   type: 'settings_changed';
+  changedKeys?: string[];
 }
 
 /**

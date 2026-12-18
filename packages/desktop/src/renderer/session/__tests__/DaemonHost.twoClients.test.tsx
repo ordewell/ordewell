@@ -158,8 +158,33 @@ describe('two windows on one session', () => {
     expect(seen).not.toContain('modelDiscovery:loading');
   });
 
+  it('keeps known providers drawn while an unrelated settings change rereads a pending catalog', async () => {
+    const catalog = { models: [], modelsByRunner: {}, modesByRunner: {}, providers: ['anthropic'] };
+    let hold = false;
+    let release: (() => void) | undefined;
+    const { daemon, a } = await twoWindows({
+      'runners.list': () => ok({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true }] }),
+      'models.list': () => hold ? new Promise((resolve) => { release = () => resolve(ok(catalog)); }) : ok(catalog),
+      'settings.get': () => ok({ aiProvider: 'anthropic', modelAllowlist: {} }),
+    });
+    const providers: string[][] = [];
+    a.port('conversation').subscribe((msg) => { if (msg.type === 'setConfiguredProviders') providers.push(msg.providers); });
+    await act(() => a.handle({ type: 'ready' }));
+    await settle();
+    expect(providers.at(-1)).toEqual(['anthropic']);
+    const reads = daemon.calls('models.list').length;
+    hold = true;
+
+    await act(async () => { daemon.push('s1', { type: 'settings_changed', changedKeys: ['maxParallel'] }); });
+    await waitFor(() => expect(daemon.calls('models.list').length).toBeGreaterThan(reads));
+    await waitFor(() => expect(providers.length).toBeGreaterThan(0));
+    expect(providers.at(-1)).toEqual(['anthropic']);
+
+    await act(async () => { release?.(); await settle(); });
+  });
+
   // A planner pick answers once what it saved is drawn, which a read started meanwhile must not take from it.
-  it('does not overtake a detection under way with the read a change asks for', async () => {
+  it('answers a planner pick before its pending catalog read after an unrelated settings change', async () => {
     let release = (): void => undefined;
     let hold = false;
     const models = () => ok({ models: [], modelsByRunner: {}, modesByRunner: {}, providers: [] });
@@ -177,11 +202,11 @@ describe('two windows on one session', () => {
     const reads = daemon.calls('models.list').length;
     hold = false;
 
-    await act(async () => { daemon.push('s1', { type: 'settings_changed' }); });
+    await act(async () => { daemon.push('s1', { type: 'settings_changed', changedKeys: ['maxParallel'] }); });
     await settle();
 
-    expect(saved).toBe(false);
-    // Only the window with no detection of its own under way has read again.
+    expect(saved).toBe(true);
+    // The unrelated settings frame does not invalidate the catalog; only the window with no detection of its own under way has read again.
     expect(daemon.calls('models.list')).toHaveLength(reads + 1);
     await act(async () => { release(); await pick; });
     await waitFor(() => expect(daemon.calls('models.list')).toHaveLength(reads + 2));
