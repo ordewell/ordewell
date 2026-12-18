@@ -6,17 +6,34 @@ import { askHidden, connect, fail, fetchCatalog, persistEnv, readAll } from './s
 /** The provider whose endpoint, not a key, is what sets it up: a local server takes no key. */
 const CUSTOM = 'openai_compatible' satisfies AiProvider;
 
-const CUSTOM_USAGE = `Usage: ordewell key set ${CUSTOM} <base-url>`;
-const USAGE = `Usage: ordewell key [list | set <provider> | set ${CUSTOM} <base-url>]`;
+/** Given as the key, has it read from stdin. */
+const FROM_STDIN = '-';
+
+const CUSTOM_USAGE = `Usage: ordewell key set ${CUSTOM} <base-url> [${FROM_STDIN}]  (${FROM_STDIN} reads a key from stdin)`;
+const USAGE = `Usage: ordewell key [list | set <provider> | set ${CUSTOM} <base-url> [${FROM_STDIN}]]`;
+
+/** Far longer than any key, so a file piped in by mistake is not read whole. */
+const MAX_KEY_BYTES = 64 * 1024;
 
 /**
  * The key left off the command line, where it would stay in the shell's
  * history and show in the process list: typed at a prompt that does not echo
  * it, or piped in (`printenv OPENROUTER_API_KEY | ordewell key set openrouter`).
+ * Null when the prompt was ended with Ctrl+D.
  */
-async function keyFromStdin(prompt: string): Promise<string> {
+async function keyFromStdin(prompt: string, usage: string): Promise<string | null> {
   const input = process.stdin;
-  return (input.isTTY ? await askHidden(prompt, input) : await readAll(input)).trim();
+  if (input.isTTY) return (await askHidden(prompt, input))?.trim() ?? null;
+  // A pipe nobody closes is waited on, so say what for.
+  console.error('Reading key from stdin...');
+  const piped = await readAll(input, MAX_KEY_BYTES);
+  if (piped === null) fail('That is too long to be a key. Nothing was saved.', usage);
+  return piped.trim();
+}
+
+/** Refused before the daemon is sent it: `writeEnv` would refuse it only afterwards, and leave the daemon holding it. */
+function refuseLineBreak(key: string, usage: string): void {
+  if (/[\r\n]/.test(key)) fail('A key is a single line, and this one has a line break in it. Nothing was saved.', usage);
 }
 
 export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
@@ -53,8 +70,19 @@ export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Pro
     const [baseUrl = '', ...customKey] = keyParts;
     const problem = endpointUrlProblem(baseUrl);
     if (problem) fail(problem, CUSTOM_USAGE);
-    // Enter at the prompt, or an empty pipe, is the keyless local server.
-    const key = customKey.join(' ').trim() || await keyFromStdin(`${meta.label} key (Enter for none): `);
+    let key = customKey.join(' ').trim();
+    if (key === FROM_STDIN) {
+      key = await keyFromStdin(`${meta.label} key: `, CUSTOM_USAGE) ?? '';
+      // Asked for and not there (an unset variable, say): going on would clear the key saved before.
+      if (!key) fail(`No ${meta.label} key given. Nothing was saved.`, CUSTOM_USAGE);
+    } else if (!key && process.stdin.isTTY) {
+      const answer = await keyFromStdin(`${meta.label} key (Enter for none): `, CUSTOM_USAGE);
+      if (answer === null) fail('Cancelled. Nothing was saved.');
+      key = answer;
+    }
+    // Otherwise no key was given and none is asked for: a pipe is not read
+    // unless `-` says to, since a script may hold stdin open and never end it.
+    refuseLineBreak(key, CUSTOM_USAGE);
     // Its key is optional, and none given takes away the one saved before
     // (`removesCredential`): kept, it would be sent to the new endpoint.
     await persistEnv(api, { [meta.baseUrlEnvVar]: baseUrl.trim(), [meta.apiKeyEnvVar]: key });
@@ -67,8 +95,11 @@ export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Pro
   // Joined rather than taken as one token so an unquoted key with spaces still
   // arrives whole; a truncated key fails at the provider, not here. The
   // argument form stays so scripts that pass one keep working.
-  const key = keyParts.join(' ').trim() || await keyFromStdin(`${meta.label} key: `);
-  if (!key) fail(`No ${meta.label} key given: type it at the prompt or pipe it in.`, `Usage: ordewell key set ${id}`);
+  const usage = `Usage: ordewell key set ${id}`;
+  const given = keyParts.join(' ').trim();
+  const key = given && given !== FROM_STDIN ? given : await keyFromStdin(`${meta.label} key: `, usage);
+  if (!key) fail(`No ${meta.label} key given: type it at the prompt or pipe it in.`, usage);
+  refuseLineBreak(key, usage);
 
   await persistEnv(api, { [meta.apiKeyEnvVar]: key });
   // Deliberately reports the provider and the variable, never the key itself —

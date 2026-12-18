@@ -3370,9 +3370,9 @@ OpenAI, Anthropic and a custom OpenAI-compatible endpoint among them. One is
 provider is a planner (the API planner) and, under the same id and name, a
 runner (the **Built-in runner**), unless its models cannot be listed
 (Perplexity), when it is a planner only. A key is set with `/key-set` (`/key` still
-opens it), or `ordewell key set <provider> <key>` headless (`ordewell key set
-openai_compatible <base-url> [<key>]` for a custom endpoint). Distinct from
-*runner*, the coding agent.
+opens it), or `ordewell key set <provider>` headless (`ordewell key set
+openai_compatible <base-url> [-]` for a custom endpoint), which asks for it at a
+hidden prompt or reads it from stdin. Distinct from *runner*, the coding agent.
 *Avoid:* "provider" for a coding agent; "backend".
 
 **Provider listing** (`ProviderListing`, a registration's `listing` and

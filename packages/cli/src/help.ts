@@ -122,7 +122,8 @@ Planner, models and runners:
   ordewell planner-effort [lvl]   (headless) Thinking effort new sessions' coding-agent planner starts with; /planner covers it
   ordewell key [set <p>]          Show which providers have a key, or store one, typed
                                   at a hidden prompt or piped in;
-                                  Custom takes its endpoint: set openai_compatible <base-url>
+                                  Custom takes its endpoint: set openai_compatible <base-url> [-]
+                                  (- reads its key from stdin)
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})
                                   for new sessions; --session-id <id> shows and changes that session's own list
   ordewell allowlist set|clear|show       Limit which models the planner may assign to a runner's tasks

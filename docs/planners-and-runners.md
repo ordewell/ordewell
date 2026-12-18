@@ -630,7 +630,8 @@ listed, so its key plans and runs no task: an OpenRouter key adds the runner
 `openai_compatible` once `OPENAI_COMPATIBLE_BASE_URL` names it, which `/key-set`
 asks for first when you choose Custom, its key then optional;
 `ordewell key set openai_compatible <base-url>` sets both at once, asking for the
-key, which you can leave empty. Saving
+key on a terminal, where you can leave it empty; in a script it saves no key
+unless you end it with `-`, which reads one piped in. Saving
 Custom with no key removes the key saved for it before, so it is not sent to the
 new endpoint. Save a key with
 `/key-set` or `ordewell key set <provider>` (see
@@ -748,7 +749,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | --- | --- | --- | --- |
 | Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
 | The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
-| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider>`, `ordewell key set openai_compatible <base-url>` | `/key-set`, or **Ordewell: Configure API Key** |
+| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider>`, `ordewell key set openai_compatible <base-url> [-]` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]`, for new sessions only; with `--session-id <id>`, that session's own | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
