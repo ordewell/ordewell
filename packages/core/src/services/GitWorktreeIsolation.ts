@@ -64,7 +64,7 @@ import { landingMessage, messageArgs, revertMessage, runMergeMessage, type Landi
 import { childDirs, groupPaths, hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { runnerConfigFromTop } from './repositoryRunnerConfig';
 import { declaredWrites, snapshotWritesError, undeclaredWritesError } from './plannerModes';
-import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
+import { dropSnapshot, isSnapshotsEntry, removeSnapshots, snapshotAtOf, snapshotOf, snapshotsDirOf, snapshotWritten, takeSnapshot } from './repoSnapshot';
 
 export type { GitExecFn } from './gitExec';
 
@@ -2034,8 +2034,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       absorbRemoval(removal, await this.removeUnowned(run));
       // The run is over and no task of it runs (the caller refuses a live one), so nothing reads its snapshots any more.
       // Cleared and retried as a task workspace is; one that still will not go holds no work (a checkout of a commit the
-      // repo has), so it is left rather than cutting the rest of the discard short.
-      if (!this.outsideRun(run, this.runRoot(run))) await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), async (dir) => { await this.removeDir(run, dir); }).catch(() => undefined);
+      // repo has), so it is left rather than cutting the rest of the discard short. The snapshots folder is judged where
+      // the file system puts it, before its flags or modes change: a run folder that is a link out leaves it as it is.
+      if (!this.outsideRun(run, this.runRoot(run)) && !this.outsideRun(run, snapshotsDirOf(this.runRoot(run)))) await removeSnapshots(this.runRoot(run), (dir) => clearImmutableFlags(this.platform, dir), async (dir) => { await this.removeDir(run, dir); }).catch(() => undefined);
       delete run.snapshotDigests;
       delete run.tipSnapshotDigests;
       if (opts.integration !== 'keep') {

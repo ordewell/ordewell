@@ -34,6 +34,13 @@ const UNREAD_AT = '/… (not read in full: ';
 const isUnreadPath = (name: string): boolean => name.includes(UNREAD_AT);
 
 /**
+ * Where Claude Code keeps its own worktrees (`claude --worktree`): whole
+ * checkouts, which no runner started here reads configuration from. Left out
+ * of the walk, as `node_modules` is, so that their size never holds a start.
+ */
+const CLAUDE_WORKTREES = '.claude/worktrees';
+
+/**
  * The files a runner loads by name. They are read directly, whatever the walk
  * below them does, so that no amount of other files in a root can hide a
  * change to one.
@@ -101,7 +108,7 @@ function walkRoot(dir: string, root: string, found: Map<string, FileState>): voi
           return;
         }
         found.set(rel, fileState(full, info.size));
-      } else if (info.isDirectory() && path.basename(rel) !== 'node_modules') {
+      } else if (info.isDirectory() && path.basename(rel) !== 'node_modules' && rel !== CLAUDE_WORKTREES) {
         // A link back to a directory it is inside ends there: all it holds is read where it is.
         const real = realPathOf(full);
         if (above.has(real)) return;

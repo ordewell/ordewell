@@ -200,6 +200,43 @@ describe('resolveWorkspaceEnv', () => {
     expect(result.refused.every((r) => r.why === 'outside-repo')).toBe(true);
   });
 
+  it('refuses every runner home ADR-0082 names and the settings, trust and approval paths Gemini CLI and Qwen Code read, from a file outside a repository', async () => {
+    // ADR-0082's "No support" table, and the paths the installed gemini-cli 0.66 and qwen-code bundles read from process.env.
+    const keys = [
+      'COPILOT_HOME', 'CLINE_DIR', 'GEMINI_CLI_HOME', 'CURSOR_CONFIG_DIR', 'GOOSE_PATH_ROOT', 'DSH_HOME', 'GROK_HOME', 'XDG_DATA_HOME',
+      'GEMINI_CLI_SYSTEM_SETTINGS_PATH', 'GEMINI_CLI_SYSTEM_DEFAULTS_PATH', 'GEMINI_CLI_TRUSTED_FOLDERS_PATH',
+      'QWEN_CODE_SYSTEM_SETTINGS_PATH', 'QWEN_CODE_SYSTEM_DEFAULTS_PATH', 'QWEN_CODE_TRUSTED_FOLDERS_PATH', 'QWEN_CODE_MCP_APPROVALS_PATH',
+    ];
+    const file = keys.map((key) => `${key}=./cfg`).join('\n');
+
+    const outside = await resolveWorkspaceEnv(ROOT, deps({ direnv: 'missing', git: GIT_SAYS.notARepo, files: { [ENV_FILE]: file } }));
+    expect(outside.env).toEqual({});
+    expect(keysOf(outside)).toEqual([...keys].sort());
+    expect(outside.refused.every((r) => r.why === 'outside-repo')).toBe(true);
+
+    // The workspace's own choice from an untracked file inside a repository (ADR-0016).
+    const inside = await resolveWorkspaceEnv(ROOT, deps({ direnv: 'missing', files: { [ENV_FILE]: file } }));
+    expect(Object.keys(inside.env).sort()).toEqual([...keys].sort());
+    expect(inside.refused).toEqual([]);
+  });
+
+  it("never takes Claude Code's shell wrappers, git's editor or TLS settings, or a CA bundle from a workspace, even an untracked file inside a repository", async () => {
+    const keys = [
+      'CLAUDE_CODE_SHELL_PREFIX', 'CLAUDE_ENV_FILE', 'CLAUDE_CODE_SHELL',
+      'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'GIT_SSL_NO_VERIFY', 'GIT_SSL_CAINFO', 'GIT_SSL_CAPATH',
+      'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+    ];
+
+    const fromFile = await resolveWorkspaceEnv(ROOT, deps({ direnv: 'missing', files: { [ENV_FILE]: `${keys.map((key) => `${key}=./x`).join('\n')}\nSAFE=1\n` } }));
+    expect(fromFile.env).toEqual({ SAFE: '1' });
+    expect(keysOf(fromFile)).toEqual([...keys].sort());
+    expect(fromFile.refused.every((r) => r.why === 'never')).toBe(true);
+
+    const fromDirenv = await resolveWorkspaceEnv(ROOT, deps({ direnv: { stdout: JSON.stringify(Object.fromEntries(keys.map((key) => [key, './x']))) } }));
+    expect(fromDirenv.env).toEqual({});
+    expect(keysOf(fromDirenv)).toEqual([...keys].sort());
+  });
+
   it('never passes loader, executable-path or Ordewell-settings variables on', async () => {
     const result = await resolveWorkspaceEnv(ROOT, deps({
       direnv: 'missing',

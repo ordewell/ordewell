@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, parse } from 'path';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
@@ -200,6 +200,37 @@ describe('a saved run record naming paths outside its run', () => {
     await new LeftoverSweep({ workspace: t.workspace, isolation: tracked().isolation, held: () => false }).run();
     intact(t);
     expect(git(other, 'branch', '--list', 'keep-me')).toContain('keep-me');
+  });
+});
+
+describe('discarding a run whose own folder is a link to a folder beside the workspace', () => {
+  it('leaves the modes of a snapshots folder there as they are', async () => {
+    const t = tree();
+    const beside = join(t.top, 'a', 'beside');
+    const snapshots = join(beside, 'snapshots');
+    const kept = join(snapshots, 'marker.txt');
+    mkdirSync(snapshots);
+    writeFileSync(kept, 'not this run\'s\n');
+    chmodSync(kept, 0o444);
+    chmodSync(snapshots, 0o555);
+    mkdirSync(join(t.workspace, '.ordewell', 'worktrees'), { recursive: true });
+    const runRoot = join(t.workspace, '.ordewell', 'worktrees', 'run00001');
+    symlinkSync(beside, runRoot);
+    const run = ownRun(t, {
+      tasks: { t1: { taskId: 't1', order: 1, title: 'Do it', branch: 'ordewell/run00001/1-x', workspace: join(runRoot, '1-x'), status: 'active', repos: {} } },
+    });
+    try {
+      const iso = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
+      await iso.discard(run, { integration: 'delete' });
+
+      intact(t);
+      expect(existsSync(kept)).toBe(true);
+      expect(statSync(snapshots).mode & 0o777).toBe(0o555);
+      expect(statSync(kept).mode & 0o777).toBe(0o444);
+    } finally {
+      chmodSync(snapshots, 0o755);
+      chmodSync(kept, 0o644);
+    }
   });
 });
 

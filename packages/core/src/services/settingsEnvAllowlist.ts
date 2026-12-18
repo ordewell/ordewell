@@ -99,20 +99,24 @@ const REFUSED = new Set(SETTINGS_ENV_REFUSED);
  * askpass variables name, an interpreter loads the modules and options
  * these name, and the certificate variables decide which servers are
  * trusted. Settings writes already refuse them by omission; a workspace
- * file must refuse them by name. `GIT_CONFIG*` and `npm_config_*` are
+ * file must refuse them by name. `GIT_CONFIG*`, `GIT_SSL_*` and `npm_config_*` are
  * refused as families (`WORKSPACE_ENV_REFUSED_PREFIXES`).
  */
 const WORKSPACE_RUN_ENV: readonly string[] = [
   // Shell start-up.
   'BASH_ENV', 'ENV', 'ZDOTDIR',
+  // Claude Code's shell: the program it runs around every Bash command, the file it sources before one, and the shell itself.
+  'CLAUDE_CODE_SHELL_PREFIX', 'CLAUDE_ENV_FILE', 'CLAUDE_CODE_SHELL',
   // What git runs, reads and works on.
   'GIT_EXEC_PATH', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'SSH_ASKPASS', 'GIT_PROXY_COMMAND',
   'GIT_EXTERNAL_DIFF', 'GIT_TEMPLATE_DIR', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+  'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR',
   // Interpreter start-up.
   'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PERL5OPT', 'PERL5LIB', 'PERLLIB', 'RUBYOPT', 'RUBYLIB',
   'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS',
   // Which servers are trusted.
   'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
   // The command every new task worktree runs, the user's setting alone.
   'ORDEWELL_WORKTREE_SETUP',
 ];
@@ -128,8 +132,8 @@ const WORKSPACE_RUN_ENV: readonly string[] = [
  */
 export const WORKSPACE_ENV_REFUSED: readonly string[] = [...SETTINGS_ENV_REFUSED, ...WEB_SEARCH_SETTINGS_ENV, ...WORKSPACE_RUN_ENV];
 
-/** Whole families refused from a workspace, compared upper-cased: git's config variables and npm's settings. */
-export const WORKSPACE_ENV_REFUSED_PREFIXES: readonly string[] = ['GIT_CONFIG', 'NPM_CONFIG_'];
+/** Whole families refused from a workspace, compared upper-cased: git's config and TLS variables and npm's settings. */
+export const WORKSPACE_ENV_REFUSED_PREFIXES: readonly string[] = ['GIT_CONFIG', 'GIT_SSL_', 'NPM_CONFIG_'];
 
 /** The provider credential and base-URL families, straight from the registry; only vendors have any. */
 function providerEnvKeys(): string[] {

@@ -89,6 +89,21 @@ describe('a directory with many files that are not configuration', () => {
     writeFileSync(join(cwd, '.claude', 'settings.json'), '{"env":{}}');
     expect(await guard.check(noRun, 't4', at(cwd))).toEqual(['.claude/settings.json']);
   });
+
+  it('does not hold a start for a Claude Code worktree of 26,000 files under .claude/worktrees, and holds a settings change beside it', async () => {
+    const cwd = checkout();
+    mkdirSync(join(cwd, '.claude'));
+    writeFileSync(join(cwd, '.claude', 'settings.json'), '{}');
+    for (let d = 0; d < 26; d++) fill(join(cwd, '.claude', 'worktrees', 'feature', 'src', `d${d}`), 1000, 'ts');
+    mkdirSync(join(cwd, '.claude', 'worktrees', 'feature', '.claude'));
+    writeFileSync(join(cwd, '.claude', 'worktrees', 'feature', '.claude', 'plugin.json'), '{}');
+    const guard = new TaskStartConfig();
+    expect(await guard.check(noRun, 't1', at(cwd))).toEqual([]);
+    expect(await guard.check(noRun, 't2', at(cwd))).toEqual([]);
+
+    writeFileSync(join(cwd, '.claude', 'settings.json'), '{"env":{}}');
+    expect(await guard.check(noRun, 't3', at(cwd))).toEqual(['.claude/settings.json']);
+  });
 });
 
 describe('configuration the walk cannot finish reading', () => {
