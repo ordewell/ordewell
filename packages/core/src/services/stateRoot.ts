@@ -31,12 +31,13 @@ export function runRootFor(stateRoot: string, runId: string): string {
   return root;
 }
 
-function resolved(p: string): string {
-  try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
-}
-
-/** The file system's name for `p`, or for the nearest folder above it that exists with the rest of `p` on it. */
-function realOrNearest(p: string): string {
+/**
+ * The file system's name for `p`, or for the nearest folder above it that
+ * exists with the rest of `p` on it: what exists and what does not are named
+ * alike, through every link and, on Windows, by the long name of a folder an
+ * 8.3 short name (`RUNNER~1`) leads to.
+ */
+export function realOrNearest(p: string): string {
   const rest: string[] = [];
   for (let at = path.resolve(p); ; at = path.dirname(at)) {
     try { return path.join(fs.realpathSync.native(at), ...rest); } catch { /* not there: try the folder above */ }
@@ -48,6 +49,16 @@ function realOrNearest(p: string): string {
 function strictlyInside(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Whether `a` and `b` name one folder, as the file system resolves both ({@link realOrNearest}); without regard to case on Windows, as `path.relative` reads it there. */
+export function samePlace(a: string, b: string): boolean {
+  return path.relative(realOrNearest(a), realOrNearest(b)) === '';
+}
+
+/** Whether `child` is strictly inside `parent`, as the file system resolves both ({@link realOrNearest}). */
+export function placeInside(parent: string, child: string): boolean {
+  return strictlyInside(realOrNearest(parent), realOrNearest(child));
 }
 
 /**
@@ -72,8 +83,7 @@ export function removableUnder(stateRoot: string, target: string): boolean {
  * other, and `mergeIntoCheckedOut` merges into whatever is checked out.
  */
 export function isTaskWorkspaceOf(stateRoot: string, codeRoot: string): boolean {
-  const rel = path.relative(resolved(worktreesDirOf(stateRoot)), resolved(codeRoot));
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return placeInside(worktreesDirOf(stateRoot), codeRoot);
 }
 
 /** Only the root touches the user's branch (ADR-0055 D12): a child's code root is a delegated task's worktree, or the child is not built. */

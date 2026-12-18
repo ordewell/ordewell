@@ -225,7 +225,8 @@ describe('discarding a run whose own folder is a link to a folder beside the wor
 
       intact(t);
       expect(existsSync(kept)).toBe(true);
-      expect(statSync(snapshots).mode & 0o777).toBe(0o555);
+      // Windows keeps only a read-only flag, and shows a read-only folder as 0o444.
+      expect(statSync(snapshots).mode & 0o777).toBe(process.platform === 'win32' ? 0o444 : 0o555);
       expect(statSync(kept).mode & 0o777).toBe(0o444);
     } finally {
       chmodSync(snapshots, 0o755);

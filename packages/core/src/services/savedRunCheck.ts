@@ -1,8 +1,7 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import type { IsolationRun, IsolationTaskRecord } from '../interfaces/IWorktreeIsolation';
 import { isRunId, repoRootOf } from './isolationRecord';
-import { isTaskWorkspaceOf, runRootFor, stateRootOf } from './stateRoot';
+import { isTaskWorkspaceOf, runRootFor, samePlace, stateRootOf } from './stateRoot';
 
 /*
  * A saved run record is a file in the workspace, which a repository can ship
@@ -20,17 +19,14 @@ export interface LiveRoots {
   stateRoot?: string;
 }
 
-function realOrResolved(p: string): string {
-  try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
-}
-
 function samePath(a: string, b: string): boolean {
   const [x, y] = [path.resolve(a), path.resolve(b)];
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
+/** One folder, as named or as the file system resolves both, a gone one by its nearest folder that is there ({@link samePlace}). */
 function sameDir(a: string, b: string): boolean {
-  return samePath(a, b) || samePath(realOrResolved(a), realOrResolved(b));
+  return samePath(a, b) || samePlace(a, b);
 }
 
 function isInside(parent: string, child: string): boolean {
