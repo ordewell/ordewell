@@ -99,7 +99,7 @@ export const HEADLESS_CLI_SIGN_IN: SignInSyntax = {
   // The CLI runs no login of its own: the agent's command is the way in, but
   // for an account only Ordewell knows the folder to sign in to (ADR-0082).
   login: (runner) => (isAccountRunnerId(runner) ? `ordewell accounts login ${runner}` : null),
-  chooseKey: (provider) => `ordewell key set ${provider} <key>`,
+  chooseKey: (provider) => `ordewell key set ${provider}`,
 };
 
 /** The ways into a runner, from its manifest and, for an ACP agent, its profile's key route. */

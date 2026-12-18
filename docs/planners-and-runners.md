@@ -629,10 +629,11 @@ listed, so its key plans and runs no task: an OpenRouter key adds the runner
 ("Anthropic"), and a custom OpenAI-compatible endpoint the runner
 `openai_compatible` once `OPENAI_COMPATIBLE_BASE_URL` names it, which `/key-set`
 asks for first when you choose Custom, its key then optional;
-`ordewell key set openai_compatible <base-url> [<key>]` sets both at once. Saving
+`ordewell key set openai_compatible <base-url>` sets both at once, asking for the
+key, which you can leave empty. Saving
 Custom with no key removes the key saved for it before, so it is not sent to the
 new endpoint. Save a key with
-`/key-set` or `ordewell key set <provider> <key>` (see
+`/key-set` or `ordewell key set <provider>` (see
 [where keys live](#where-keys-live)) and the runner is listed at once, signed in; a
 provider with no key is not listed at all. Until you choose your runners, every
 provider runner whose key is in Ordewell's own environment is enabled beside the
@@ -747,7 +748,7 @@ exactly those models, and `ORDEWELL_SMOKE_TIMEOUT_MS` sets the time per task.
 | --- | --- | --- | --- |
 | Who plans | `/planner` | `ordewell planner [<provider>]`, for new sessions only | The planner bar, or `/planner` |
 | The planner's model and effort | `/planner` (Harness › Model › Effort) | `ordewell model`, `ordewell planner-effort`, for new sessions only | The planner bar, or `/planner` |
-| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider> <key>`, `ordewell key set openai_compatible <base-url> [<key>]` | `/key-set`, or **Ordewell: Configure API Key** |
+| Provider keys | `/key-set` | `ordewell key`, `ordewell key set <provider>`, `ordewell key set openai_compatible <base-url>` | `/key-set`, or **Ordewell: Configure API Key** |
 | Which runners are on | `/runners` | `ordewell runners [<id> on\|off]`, for new sessions only; with `--session-id <id>`, that session's own | **Ordewell: Toggle Runner** |
 | Sign a runner in | `/login` | The runner's own CLI | `/login` |
 | Several accounts for one agent | `/accounts` | `ordewell accounts [list\|add\|rename\|remove\|login]` | **Ordewell: Manage accounts…** |
@@ -804,8 +805,9 @@ A variable already exported in your shell, or in the environment the desktop app
 was started with, takes precedence over that file, and is never written to it.
 The desktop app itself reads only `ORDEWELL_NO_VERSION_CHECK` and `DO_NOT_TRACK`
 from the file, for its version check, and `ORDEWELL_NO_FEEDBACK_NOTICE`, for the
-first-run feedback notice. A key typed after `ordewell key set` can stay in your shell
-history, which `/key-set` avoids. `/key` still opens the same key entry.
+first-run feedback notice. `ordewell key set <provider>` asks for the key without echoing
+it, or reads it piped in, so it stays out of your shell history; a key typed after it
+as an argument still works, but stays there. `/key` still opens the same key entry.
 
 VS Code keeps keys in its secret storage, through `/key-set` or **Ordewell: Configure API
 Key**. Without one there, it reads its API key settings, such as

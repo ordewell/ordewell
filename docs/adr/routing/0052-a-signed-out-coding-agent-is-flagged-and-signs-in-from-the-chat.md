@@ -228,7 +228,7 @@ manifest's `signIn` clause for an agent whose login only it can run. One functio
 | Surface | A login | A key |
 |---|---|---|
 | TUI, VS Code chat, daemon | `Sign in with /login cursor-agent, or run cursor-agent login.` | `Run /key-set and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key` |
-| Headless CLI | `Run cursor-agent login to sign in.` | `Run ordewell key set openrouter <key> …` |
+| Headless CLI | `Run cursor-agent login to sign in.` | `Run ordewell key set openrouter …` |
 | Desktop welcome window | `Sign in with the Log in button, or run cursor-agent login.` | `Use the Set API key… button and choose OpenRouter … to hand it a key` |
 
 The desktop app's welcome window has no composer, so its runner cards name

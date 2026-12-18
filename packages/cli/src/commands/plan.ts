@@ -246,7 +246,7 @@ export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: r
           ...(route.docs ? [`    ${route.docs}`] : []),
         ]),
         AGENT_SIGN_IN_NOTE,
-        'Or use an API key instead: ordewell key set <provider> <key>, then pick its planner model with ordewell planner.',
+        'Or use an API key instead: ordewell key set <provider>, then pick its planner model with ordewell planner.',
       ],
     };
   }

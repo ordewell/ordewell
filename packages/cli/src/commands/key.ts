@@ -1,13 +1,23 @@
 import { PROVIDER_PRIORITY, endpointUrlProblem, getProviderMeta, isApiProvider, type AiProvider } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
-import { connect, fail, fetchCatalog, persistEnv } from './shared';
+import { askHidden, connect, fail, fetchCatalog, persistEnv, readAll } from './shared';
 
 /** The provider whose endpoint, not a key, is what sets it up: a local server takes no key. */
 const CUSTOM = 'openai_compatible' satisfies AiProvider;
 
-const CUSTOM_USAGE = `Usage: ordewell key set ${CUSTOM} <base-url> [<key>]`;
-const USAGE = `Usage: ordewell key [list | set <provider> <key> | set ${CUSTOM} <base-url> [<key>]]`;
+const CUSTOM_USAGE = `Usage: ordewell key set ${CUSTOM} <base-url>`;
+const USAGE = `Usage: ordewell key [list | set <provider> | set ${CUSTOM} <base-url>]`;
+
+/**
+ * The key left off the command line, where it would stay in the shell's
+ * history and show in the process list: typed at a prompt that does not echo
+ * it, or piped in (`printenv OPENROUTER_API_KEY | ordewell key set openrouter`).
+ */
+async function keyFromStdin(prompt: string): Promise<string> {
+  const input = process.stdin;
+  return (input.isTTY ? await askHidden(prompt, input) : await readAll(input)).trim();
+}
 
 export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [action, provider, ...keyParts] = positionals(subArgs);
@@ -43,7 +53,8 @@ export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Pro
     const [baseUrl = '', ...customKey] = keyParts;
     const problem = endpointUrlProblem(baseUrl);
     if (problem) fail(problem, CUSTOM_USAGE);
-    const key = customKey.join(' ').trim();
+    // Enter at the prompt, or an empty pipe, is the keyless local server.
+    const key = customKey.join(' ').trim() || await keyFromStdin(`${meta.label} key (Enter for none): `);
     // Its key is optional, and none given takes away the one saved before
     // (`removesCredential`): kept, it would be sent to the new endpoint.
     await persistEnv(api, { [meta.baseUrlEnvVar]: baseUrl.trim(), [meta.apiKeyEnvVar]: key });
@@ -54,9 +65,10 @@ export async function handleKey(subArgs: string[], injectedApi?: ApiClient): Pro
   }
 
   // Joined rather than taken as one token so an unquoted key with spaces still
-  // arrives whole; a truncated key fails at the provider, not here.
-  const key = keyParts.join(' ').trim();
-  if (!key) fail(`Usage: ordewell key set ${id} <key>`);
+  // arrives whole; a truncated key fails at the provider, not here. The
+  // argument form stays so scripts that pass one keep working.
+  const key = keyParts.join(' ').trim() || await keyFromStdin(`${meta.label} key: `);
+  if (!key) fail(`No ${meta.label} key given: type it at the prompt or pipe it in.`, `Usage: ordewell key set ${id}`);
 
   await persistEnv(api, { [meta.apiKeyEnvVar]: key });
   // Deliberately reports the provider and the variable, never the key itself —

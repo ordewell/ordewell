@@ -1,4 +1,5 @@
 import { createInterface } from 'readline';
+import { Writable } from 'stream';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, deliveryOf } from '../apiClient';
 import { DaemonRefusal, readSession, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
@@ -70,6 +71,36 @@ export async function askYesNo(question: string): Promise<boolean> {
   } finally {
     rl.close();
   }
+}
+
+/**
+ * A secret asked for on the terminal without echoing it. Readline still runs
+ * the line editing in raw mode; only what it would echo goes nowhere.
+ */
+export async function askHidden(question: string, input: NodeJS.ReadStream = process.stdin): Promise<string> {
+  process.stderr.write(question);
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input, output: silent, terminal: true });
+  try {
+    return await new Promise<string>((resolve) => {
+      // Raw mode turns Ctrl+C into a keypress, so it is honoured here.
+      rl.on('SIGINT', () => {
+        process.stderr.write('\n');
+        process.exit(130);
+      });
+      rl.question('', resolve);
+    });
+  } finally {
+    rl.close();
+    process.stderr.write('\n');
+  }
+}
+
+/** Everything piped in on stdin, read to its end. */
+export async function readAll(input: NodeJS.ReadableStream = process.stdin): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of input) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** Writes each key straight to `.env` and `process.env` — no daemon round-trip; an emptied credential is taken out (`saveEnvVar`). */

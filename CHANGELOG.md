@@ -8,6 +8,14 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ordewell key set <provider>` asks for the key at a prompt that does not echo
+  it, or reads it piped in (`printenv OPENROUTER_API_KEY | ordewell key set
+  openrouter`), so the key no longer has to be typed as an argument, where it
+  stays in your shell history and shows in the process list. A key given as an
+  argument still works. Hints now show the form without the key (fixes #519).
+
 ## [0.17.8] - 2026-12-18
 
 ### Changed

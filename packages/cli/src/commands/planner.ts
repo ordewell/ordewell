@@ -70,7 +70,7 @@ export async function handlePlanner(subArgs: string[], injectedApi?: ApiClient):
   console.log(noPlannerModel ? `  No ${runner} planner model to choose: ${headlessPlannerModelRefusal(noPlannerModel)}` : plannerModelLine(recall));
   if (recall.refused) console.log(`  ${headlessPlannerModelRefusal(describeRefusedPlannerModel(recall.model, recall.refused))}`);
   if (isApiProvider(provider) && !catalog.providers.includes(provider)) {
-    console.log(`  No ${meta.apiKeyEnvVar} configured yet: set one with \`ordewell key set ${provider} <key>\`.`);
+    console.log(`  No ${meta.apiKeyEnvVar} configured yet: set one with \`ordewell key set ${provider}\`.`);
   }
 }
 
