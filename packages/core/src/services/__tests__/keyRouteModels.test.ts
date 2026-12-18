@@ -224,7 +224,7 @@ describe('DeepSeek Harness\'s models', () => {
     const discovery = discoveryOf(DEEPSEEK_HARNESS_MANIFEST, { OPENROUTER_API_KEY: KEY }, vi.fn(async () => ON_OPENROUTER), down);
     expect(await discovery.discover('deepseek-harness')).toEqual([]);
     expect(discovery.whyUnlisted()['deepseek-harness']).toBe('no-answer');
-    expect(discovery.failedCatalog('deepseek-harness')).toBe('OpenRouter');
+    expect(discovery.failedCatalog('deepseek-harness')).toEqual({ catalogFailed: 'OpenRouter', reason: 'HTTP 502' });
   });
 
   it('says the agent gave no answer, naming no catalog, where dsh itself lists nothing', async () => {
@@ -277,7 +277,7 @@ describe('The sign-in models a planner cannot start', () => {
     const down = (async () => new Response('upstream down', { status: 502 })) as unknown as typeof fetch;
     const discovery = discoveryOf(KIMI_CODE_MANIFEST, { OPENROUTER_API_KEY: KEY }, SIGNED_IN, down);
     await discovery.discover('kimi-code');
-    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-answer', catalog: 'OpenRouter' });
+    expect(discovery.whyPlannerUnlisted()['kimi-code']).toEqual({ why: 'no-answer', catalog: { catalogFailed: 'OpenRouter', reason: 'HTTP 502' } });
   });
 
   it('are a planner\'s to choose where the user\'s own variables already name the agent\'s provider', async () => {
@@ -314,6 +314,6 @@ describe('goose\'s models', () => {
     const discovery = discoveryOf(GOOSE_MANIFEST, { OPENROUTER_API_KEY: KEY }, async () => 'signed-out' as const, down);
     expect(await discovery.discover('goose')).toEqual([]);
     expect(discovery.whyUnlisted().goose).toBe('no-answer');
-    expect(discovery.failedCatalog('goose')).toBe('OpenRouter');
+    expect(discovery.failedCatalog('goose')).toEqual({ catalogFailed: 'OpenRouter', reason: 'HTTP 502' });
   });
 });

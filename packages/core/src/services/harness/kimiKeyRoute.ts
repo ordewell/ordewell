@@ -47,7 +47,7 @@ export const KIMI_KEY_ROUTE: AcpKeyRoute = {
   userVariables: USER_VARIABLES,
   reaches: (vendor: AiProvider) => vendor !== 'anthropic',
   env: (key, { vendor, baseUrl, model }) => {
-    const window = model ? modelDetails().lookup(vendor, model)?.contextWindow : undefined;
+    const window = model ? modelDetails().lookup(vendor, model, baseUrl)?.contextWindow : undefined;
     return {
       KIMI_MODEL_NAME: model ?? DISCOVERY_MODEL,
       KIMI_MODEL_API_KEY: key,

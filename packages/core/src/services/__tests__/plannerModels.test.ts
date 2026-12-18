@@ -51,7 +51,7 @@ describe('a planner\'s model choices', () => {
     const kimi = new ModelResolver(registry, {} as IConfig, { execImpl: noCommands, fetchImpl: down, acpClient: SIGNED_IN, env: async () => ({ OPENROUTER_API_KEY: KEY }) });
     await kimi.modelsForRunners(['kimi-code']);
     const said = kimi.getPlannerDiscoveryErrors()['kimi-code'];
-    expect(said).toBe('OpenRouter did not list its models for Kimi Code on your OpenRouter key. Check the key and the connection, then refresh the models.');
+    expect(said).toBe('OpenRouter did not list its models for Kimi Code on your OpenRouter key (HTTP 502). Check the key and the connection, then refresh the models.');
     expect(said).not.toMatch(/did not answer/);
   });
 

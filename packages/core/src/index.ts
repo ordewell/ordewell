@@ -140,7 +140,6 @@ export { PlanStore } from './services/PlanStore';
 export { Planner } from './services/Planner';
 export type { PlanRequest } from './services/Planner';
 export { ContextCollector } from './services/ContextCollector';
-export { discoverGeminiModels } from './services/ModelDiscovery';
 export type { ExecImpl, UnlistedReason } from './services/ModelDiscovery';
 export { unlistedRunnerMessage } from './services/runnerChoice';
 export { ModelResolver } from './services/ModelResolver';
@@ -162,14 +161,16 @@ export { openCodeGoAccountLimitCollector } from './services/harness/openCodeGoLi
 export type { OpenCodeGoAccountLimitOptions } from './services/harness/openCodeGoLimits';
 export { defaultEnabledRunners, detectInstalledPlanner, findInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, recordInstalledPlanner, recordedInstalledPlanner, resetInstalledPlanner } from './services/InstalledPlanner';
 export { ModelCatalog } from './services/ModelCatalog';
-export type { CatalogModel } from './services/ModelCatalog';
+export type { CatalogModel, ListingRequest } from './services/ModelCatalog';
+export { ListingError } from './services/providerListing';
+export type { ProviderListing, ListingFailure } from './services/providerListing';
 export { ModelDetailsStore, modelDetails, trimModelsDev, normalizeModelKey, MODELS_DEV_URL } from './services/ModelDetails';
 export type { ModelDetails } from './services/ModelDetails';
 export { resolveProvider, fetchAllProviderModels, collectProviderCredentials, toOrchestratorOptions } from './services/ProviderRouting';
 export type { ProviderModelLists, FetchAllProviderModelsOptions, AllProviderModels, OrchestratorOption, ProviderModelsResult, ProviderCredentialSource } from './services/ProviderRouting';
 export { ALL_PROVIDERS, getProviderMeta, isApiProvider, isPlannerBackend, prefixModelId, stripModelPrefix, resolveProviderFromPrefix, isOpenAiProvider, isCliProvider, runnerForProvider, providerForRunner, plannerBackendEntries, configuredProviders, PROVIDER_LABEL, PROVIDER_SHORT_LABEL, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, plannerKeyNeeded, PROVIDER_PRIORITY, PROVIDER_DETECT_PRIORITY, CLI_PROVIDERS, type ByPlannerBackend } from './services/ProviderRegistry';
 export type { ProviderRegistration, PlannerUsability, PlannerBackendEntry } from './services/ProviderRegistry';
-export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn } from './services/apiProviders';
+export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable } from './services/apiProviders';
 export {
   admitSettingsEnv,
   SETTINGS_ENV_ALLOWLIST,

@@ -5,7 +5,7 @@ import * as path from 'path';
 import { __setConfig, __setWorkspaceConfig, __resetConfig, configUpdates } from '../../test/vscode.mock';
 import { VsCodeConfig, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from '../VsCodeConfig';
 import { SecretStore } from '../SecretStore';
-import { DEFAULT_WEB_READ_BUDGET, defaultEnabledRunners, getProviderMeta, PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, recordInstalledPlanner, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, setHostCredentials, SettingsService } from '@ordewell/core';
+import { DEFAULT_WEB_READ_BUDGET, defaultEnabledRunners, getProviderMeta, ModelResolver, PROVIDER_DETECT_PRIORITY, PROVIDER_PRIORITY, recordInstalledPlanner, resetInstalledPlanner, RunnerInstallation, RunnerRegistry, setHostCredentials, SettingsService } from '@ordewell/core';
 
 /** Build a loaded SecretStore backed by an in-memory map. */
 async function makeStore(initial: Record<string, string> = {}) {
@@ -437,6 +437,27 @@ describe('VsCodeConfig.heldProviderEnv: the keys lent to the built-in runner (AD
     expect(config.enabledRunners).toEqual(['anthropic']);
     expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
   });
+
+  // Bug: only a vendor with an endpoint variable of its own lent its endpoint, so the runner listed and ran at the public host.
+  it.each(['kimi', 'anthropic', 'deepseek'] as const)('lends the runner the %s endpoint the planner and the key check use', async (provider) => {
+    const meta = getProviderMeta(provider);
+    const gateway = `https://${provider}-gateway.example.test/v1`;
+    __setConfig({ [meta.vscodeApiKeyKey!]: `${provider}-key`, [meta.vscodeBaseUrlKey!]: gateway });
+    const config = new VsCodeConfig(await makeStore({}));
+    setHostCredentials((env) => config.heldProviderEnv(env));
+    const asked: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      asked.push(String(input instanceof Request ? input.url : input));
+      return new Response(JSON.stringify({ data: [{ id: 'listed-model' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const resolver = new ModelResolver(new RunnerRegistry(), config, { fetchImpl, execImpl: async () => ({ stdout: '' }) });
+    await resolver.modelsForRunners([provider]);
+
+    expect(config.getProviderBaseUrl(provider)).toBe(gateway);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((url) => url.startsWith(gateway))).toBe(true);
+  });
 });
 
 describe('settings read from the user alone, whatever the folder\'s own settings file says', () => {
@@ -496,8 +517,8 @@ describe('settings read from the user alone, whatever the folder\'s own settings
 
     __setConfig({ [meta.vscodeBaseUrlKey as string]: OWN_URL });
     expect(config.getProviderBaseUrl(provider)).toBe(OWN_URL);
-    // Only a provider with an endpoint variable lends its endpoint to the runner.
-    expect(Object.values(config.heldProviderEnv({}))).toEqual(meta.baseUrlEnvVar ? [OWN_URL] : []);
+    // Every provider lends the runner its endpoint, so the runner asks where the planner does.
+    expect(Object.values(config.heldProviderEnv({}))).toEqual([OWN_URL]);
   });
 
   it.each(providers)('%s: a key the folder sets is not used, the user\'s is', async (provider) => {

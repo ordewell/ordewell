@@ -9,6 +9,7 @@ import type { AcpKeyEndpoint, AcpKeyRoute, AcpProfile } from './acpProfiles';
 import { ordewellProvider } from './ordewellProvider';
 import { acpPrivateDir, sameFile } from './acpPrivateDir';
 import { fetchProviderModels, listedInfo } from './ordewell/models';
+import { ListingError } from '../providerListing';
 
 /*
  * The key configured in Ordewell, handed to one spawn by a profile's key route
@@ -169,7 +170,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     if (!listing) return 'no-key';
     const { vendor } = listing.grant.endpoint;
     const catalog = () => toolModels(listing.env, vendor, fetch);
-    if (source === 'catalog') return (await catalog()) ?? keyCatalogFailed(vendor);
+    if (source === 'catalog') return catalog();
     const listed = await askAgent(route, listing.grant.endpoint, ask);
     if (!listed) return null;
     const own = listed.map((model) => ({ ...model, runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label }));
@@ -178,7 +179,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     // The agent's own catalog is bundled, not the key's: it lists models the
     // key's account cannot reach and misses some it can.
     const reachable = await catalog();
-    if (!reachable) return keyCatalogFailed(vendor);
+    if (!Array.isArray(reachable)) return reachable;
     const byCatalogId = new Map(own.flatMap((model) => {
       const id = ids.catalogId(model.modelId);
       return id === undefined ? [] : [[id, model] as const];
@@ -197,18 +198,24 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   return list;
 }
 
-/** A key route's listing that failed at `vendor`'s catalog, not at the agent. */
-export function keyCatalogFailed(vendor: AiProvider): RunnerKeyCatalogFailure {
-  return { catalogFailed: VENDORS[vendor].label };
+/** A listing that failed at `vendor`'s catalog, not at the agent, with the cause `err` gives where it gives one. */
+export function keyCatalogFailed(vendor: AiProvider, err?: unknown): RunnerKeyCatalogFailure {
+  const reason = err instanceof ListingError ? err.reason : err instanceof Error ? err.message : undefined;
+  return { catalogFailed: VENDORS[vendor].label, ...(reason ? { reason } : {}) };
 }
 
 /**
  * The catalog of the vendor a key is for, less the models it says take no
- * tools, as an agent handed that key lists them: null where the listing failed.
+ * tools, as an agent handed that key lists them; the failure, with its cause,
+ * where the listing failed.
  */
-export async function toolModels(env: RunnerEnv, vendor: AiProvider, fetchImpl?: typeof fetch): Promise<DiscoveredModel[] | null> {
-  const infos = await fetchProviderModels(env, vendor, fetchImpl).catch(() => null);
-  if (!infos) return null;
+export async function toolModels(env: RunnerEnv, vendor: AiProvider, fetchImpl?: typeof fetch): Promise<DiscoveredModel[] | RunnerKeyCatalogFailure> {
+  let infos;
+  try {
+    infos = await fetchProviderModels(env, vendor, fetchImpl);
+  } catch (err) {
+    return keyCatalogFailed(vendor, err);
+  }
   return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
     modelId: info.model,
     modelLabel: info.label,

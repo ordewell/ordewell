@@ -150,6 +150,18 @@ describe('the provider runners', () => {
     expect(asked.filter((url) => url.startsWith('https://api.anthropic.com/'))).toHaveLength(1);
     expect(asked).toHaveLength(2);
   });
+
+  // Bug: a listing the provider refused was swallowed, so the runner showed as listing nothing, with no cause.
+  it('say why a keyed provider\'s runner lists nothing when its provider refuses the listing, with the HTTP status', async () => {
+    setEnv({ MOONSHOT_API_KEY: 'sk-kimi-revoked' });
+    const fetchImpl = vi.fn(async () => new Response('{"error":{"message":"Invalid Authentication"}}', { status: 401, statusText: 'Unauthorized' })) as unknown as typeof fetch;
+    const resolver = new ModelResolver(new RunnerRegistry(), {} as IConfig, { fetchImpl, execImpl: vi.fn(async () => ({ stdout: '' })) });
+
+    expect((await resolver.modelsForRunners(['kimi'])).kimi ?? []).toEqual([]);
+
+    expect(resolver.getRunnerUnlisted().kimi).toBe('no-answer');
+    expect(resolver.getRunnerDiscoveryErrors().kimi).toMatch(/Moonshot \/ Kimi did not list its models.*HTTP 401/);
+  });
 });
 
 describe('a planner under a provider\'s id', () => {

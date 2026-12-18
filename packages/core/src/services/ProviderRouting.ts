@@ -19,11 +19,9 @@ export interface OrchestratorOption {
 }
 
 import type { CatalogModel } from './ModelCatalog';
-import type { DiscoveredModel } from '../models/Task';
 import type { ModelShortcut } from './ModelShortcuts';
 import { extractProvider } from './ModelShortcuts';
 import { ModelCatalog } from './ModelCatalog';
-import { discoverGeminiModels } from './ModelDiscovery';
 import { enrichCatalogModel } from './ModelDetails';
 
 export interface FetchAllProviderModelsOptions {
@@ -86,134 +84,44 @@ export function collectProviderCredentials(config: ProviderCredentialSource): {
   return { apiKeys, baseUrls };
 }
 
-function discoveredToCatalog(m: DiscoveredModel): CatalogModel {
-  return {
-    id: m.modelId,
-    name: m.modelLabel,
-    description: '',
-    pricing: { prompt: '?', completion: '?' },
-    contextLength: m.contextWindow ?? 0,
-    ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
-  };
+/**
+ * Whether the fan-out asks a vendor: one with a key, or `openai_compatible`
+ * with an endpoint named (a local server takes no key). Only key-configured
+ * providers appear, OpenRouter included though its list is public.
+ */
+function asked(provider: AiProvider, opts: FetchAllProviderModelsOptions): boolean {
+  return provider === 'openai_compatible' ? Boolean(opts.baseUrls[provider]) : Boolean(opts.apiKeys[provider]);
 }
 
+/**
+ * Every configured vendor's catalog, each through its listing record
+ * (`ModelCatalog.list`), merged with models.dev for the region its endpoint
+ * is in. A vendor whose listing failed lists nothing and says why in `errors`.
+ */
 export async function fetchAllProviderModels(
   opts: FetchAllProviderModelsOptions,
 ): Promise<ProviderModelsResult> {
-  const entries: [string, () => Promise<CatalogModel[]>][] = [];
-
-  for (const provider of PROVIDER_PRIORITY) {
-    const meta = getProviderMeta(provider);
-    if (!meta || !meta.discoversModels) continue;
-
-    if (provider === 'google') {
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () => {
-          const models = await discoverGeminiModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          );
-          return models.map(discoveredToCatalog);
-        },
-      ]);
-    } else if (provider === 'openrouter') {
-      // OpenRouter's catalog is technically public, but the product rule is
-      // "only providers with a key set are shown", so it needs a key like any
-      // other preset.
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          ),
-      ]);
-    } else if (provider === 'anthropic') {
-      // Its own headers and paged body: ModelCatalog.fetchAnthropicModels.
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchAnthropicModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          ),
-      ]);
-    } else if (provider === 'cohere') {
-      // Its own bearer and paged body: ModelCatalog.fetchCohereModels.
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchCohereModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          ),
-      ]);
-    } else if (provider === 'deepinfra') {
-      // Its list lives beside /openai, with metadata and per-million prices.
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchDeepInfraModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          ),
-      ]);
-    } else if (provider === 'siliconflow') {
-      // Its list takes ?sub_type=chat so the picker sees chat models only.
-      if (!opts.apiKeys[provider]) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchSiliconFlowModels(
-            opts.apiKeys[provider],
-            opts.baseUrls[provider] || undefined,
-            opts.fetchImpl,
-          ),
-      ]);
-    } else {
-      const baseUrl = opts.baseUrls[provider];
-      const apiKey = opts.apiKeys[provider];
-      if (!baseUrl) continue;
-      entries.push([
-        provider,
-        async () =>
-          ModelCatalog.fetchModels(
-            apiKey ?? '',
-            baseUrl,
-            opts.fetchImpl,
-          ),
-      ]);
-    }
-  }
-
-  const results = await Promise.allSettled(entries.map(([, fn]) => fn()));
+  const providers = PROVIDER_PRIORITY.filter((provider) => getProviderMeta(provider)?.discoversModels && asked(provider, opts));
+  const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.list(provider, {
+    apiKey: opts.apiKeys[provider] ?? '',
+    baseUrl: opts.baseUrls[provider] || undefined,
+    ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+  })));
   const models: AllProviderModels = {};
   const errors: Record<string, string> = {};
 
-  for (let i = 0; i < entries.length; i++) {
-    const [provider] = entries[i];
+  providers.forEach((provider, i) => {
     const result = results[i];
     if (result.status === 'fulfilled') {
       // After the fetch and its file cache, so a fresher models.dev applies to
       // a catalog fetched an hour ago without clearing anything.
-      models[provider] = result.value.map((m) => enrichCatalogModel(provider as AiProvider, m));
+      models[provider] = result.value.map((m) => enrichCatalogModel(provider, m, undefined, opts.baseUrls[provider] || undefined));
     } else {
       models[provider] = [];
       const reason = result.reason;
       errors[provider] = reason instanceof Error ? reason.message : String(reason);
     }
-  }
+  });
 
   return { models, errors };
 }

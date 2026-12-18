@@ -1,5 +1,5 @@
 import type { ApiProvider } from './SecretStore';
-import { getProviderMeta } from '@ordewell/core';
+import { getProviderMeta, ListingError, ModelCatalog } from '@ordewell/core';
 
 export type ApiKeyValidation =
   | { status: 'valid' }
@@ -18,29 +18,12 @@ export interface ValidateOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** The provider's own words for a refusal, where it gives any. */
-async function refusalOf(res: Response): Promise<string | undefined> {
-  try {
-    const text = await res.text();
-    try { return (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text; } catch { return text; }
-  } catch {
-    return undefined;
-  }
-}
-
-const ANTHROPIC_VERSION = '2023-06-01';
-
-/** `GET /v1/models`: the SDK's base URL may or may not already end in `/v1`. */
-function anthropicBaseUrl(baseUrl: string): string {
-  const url = baseUrl.replace(/\/+$/, '');
-  return url.endsWith('/v1') ? url : `${url}/v1`;
-}
-
 /**
- * Check a key with the request discovery will make with it: the provider's
- * model list, at the endpoint the provider is configured with. A provider
- * with no list (Perplexity) refuses that request whatever the key, so its
- * key is not checked at all.
+ * Check a key with the request discovery will make with it: the first page
+ * of the provider's listing (`ModelCatalog.checkKey`), at the endpoint the
+ * provider is configured with, so the check and the catalog never disagree on
+ * where or how to ask. A provider with no list (Perplexity) refuses that
+ * request whatever the key, so its key is not checked at all.
  */
 export async function validateApiKey(
   provider: ApiProvider,
@@ -48,45 +31,15 @@ export async function validateApiKey(
   opts: ValidateOptions = {}
 ): Promise<ApiKeyValidation> {
   const meta = getProviderMeta(provider);
-  if (meta && !meta.discoversModels) return { status: 'unchecked' };
-  const doFetch = opts.fetchImpl ?? fetch;
-  let response: { ok: boolean; status: number; body?: string };
+  if (meta && (!meta.discoversModels || !meta.listing)) return { status: 'unchecked' };
   try {
-    if (provider === 'google') {
-      const base = (opts.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-      const res = await doFetch(`${base}/v1beta/models?key=${encodeURIComponent(key)}`);
-      response = { ok: res.ok, status: res.status };
-    } else if (provider === 'openrouter') {
-      const base = (opts.baseUrl || meta?.defaultBaseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
-      const res = await doFetch(`${base}/key`, {
-        headers: { Authorization: `Bearer ${key}` },
-      });
-      response = { ok: res.ok, status: res.status };
-      if (!res.ok) response.body = await refusalOf(res);
-    } else if (provider === 'anthropic') {
-      const base = anthropicBaseUrl(opts.baseUrl || meta?.defaultBaseUrl || 'https://api.anthropic.com/v1');
-      // Its models endpoint wants anthropic-version and the key in x-api-key
-      // (an OAuth token, sk-ant-oat…, is a bearer instead; never both).
-      const headers: Record<string, string> = { 'anthropic-version': ANTHROPIC_VERSION };
-      if (key) {
-        if (key.startsWith('sk-ant-oat')) headers.Authorization = `Bearer ${key}`;
-        else headers['x-api-key'] = key;
-      }
-      const res = await doFetch(`${base}/models`, { headers });
-      response = { ok: res.ok, status: res.status };
-    } else {
-      const base = (opts.baseUrl || meta?.defaultBaseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
-      // A local endpoint may take no key, and is asked without one.
-      const headers: Record<string, string> = {};
-      if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await doFetch(`${base}/models`, { headers });
-      response = { ok: res.ok, status: res.status };
-    }
+    await ModelCatalog.checkKey(provider, { apiKey: key, ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}), ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) });
+    return { status: 'valid' };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { status: 'network', message };
+    if (!(err instanceof ListingError) || err.failure === 'network') {
+      return { status: 'network', message: err instanceof Error ? err.message : String(err) };
+    }
+    // Asked with no key, a refusal is the endpoint's own.
+    return { status: 'invalid', message: err.detail || (key ? `API rejected the key (HTTP ${err.status})` : `HTTP ${err.status}`) };
   }
-  if (response.ok) return { status: 'valid' };
-  // Asked with no key, a refusal is the endpoint's own.
-  return { status: 'invalid', message: response.body || (key ? `API rejected the key (HTTP ${response.status})` : `HTTP ${response.status}`) };
 }
