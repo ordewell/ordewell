@@ -537,3 +537,4 @@ comes from that call.
 - 2026-11-22 — the written-call detector is shared with the API planner and takes `<invoke>`, DSML and whole-reply JSON calls besides `<tool_call>`.
 - 2026-11-25 — VS Code lends the keys saved in `~/.ordewell/.env` to the runner, each with its saved endpoint.
 - 2026-11-25 — of the keys VS Code holds, Cline's credential hook is lent the `~/.ordewell/.env` ones alone.
+- 2026-12-18 — each provider's listing (list URL, headers for a key, page parser, models.dev entry and region) is one record on its registration, which its picker catalog, its key check and this runner all read; a listing that fails says why, with the HTTP status, in `providerErrors` and the runner's failed-catalog reason; a list is cached per vendor, endpoint and a hash of the key; a vendor with no endpoint variable of its own is lent VS Code's endpoint setting (`ORDEWELL_LENT_<ID>_BASE_URL`).

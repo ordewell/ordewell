@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModel } from '../ModelCatalog';
 import { ModelDetailsStore, enrichCatalogModel, normalizeModelKey, trimModelsDev, type DetailsTable } from '../ModelDetails';
 import { toOrchestratorOptions } from '../ProviderRouting';
-import { discoverProviderModels } from '../harness/ordewell/models';
+import { discoverProviderModels, lookupModelInfo } from '../harness/ordewell/models';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'ordewell-details-'));
 
@@ -221,5 +221,52 @@ describe('the runner list', () => {
     expect(byId.get(`openai:${reasoner}`)!.variants.length).toBeGreaterThan(0);
     expect(byId.get(`openai:${plain}`)!.variants).toEqual([]);
     expect(byId.get('openai:zz-unknown-model')!.variants).toEqual([]);
+  });
+});
+
+// Bug: Kimi and MiniMax were described by models.dev's China entries though their default endpoints moved abroad.
+describe('the region a vendor is reached in', () => {
+  // In models.dev's api.json shape; each region states its own window and price.
+  const REGIONS = {
+    moonshotai: { models: { 'kimi-k2-test': { id: 'kimi-k2-test', limit: { context: 262_144 }, cost: { input: 0.6, output: 2.5 } } } },
+    'moonshotai-cn': { models: { 'kimi-k2-test': { id: 'kimi-k2-test', limit: { context: 131_072 }, cost: { input: 4, output: 16 } } } },
+    minimax: { models: { 'minimax-m2-test': { id: 'minimax-m2-test', limit: { context: 204_800 } } } },
+    'minimax-cn': { models: { 'minimax-m2-test': { id: 'minimax-m2-test', limit: { context: 100_000 } } } },
+  };
+  const regional = () => new ModelDetailsStore({ snapshot: trimModelsDev(REGIONS), cacheDir: dir, env: { ORDEWELL_NO_MODELS_DEV: '1' } });
+
+  it.each([
+    ['kimi', 'kimi-k2-test', undefined, 262_144],
+    ['kimi', 'kimi-k2-test', 'https://api.moonshot.ai/v1', 262_144],
+    ['kimi', 'kimi-k2-test', 'https://api.moonshot.cn/v1', 131_072],
+    ['minimax', 'minimax-m2-test', undefined, 204_800],
+    ['minimax', 'minimax-m2-test', 'https://api.minimax.io/v1', 204_800],
+    ['minimax', 'minimax-m2-test', 'https://api.minimaxi.com/v1', 100_000],
+    ['minimax', 'minimax-m2-test', 'https://api.minimax.chat/v1', 100_000],
+  ] as const)('describes %s\'s %s at %s from that region\'s entry', (provider, model, baseUrl, window) => {
+    expect(regional().lookup(provider, model, baseUrl)?.contextWindow).toBe(window);
+  });
+
+  // Bug: the table is keyed by our id, but was read by models.dev's, so a vendor whose ids differ was never described.
+  it.each([
+    ['together', 'togetherai'],
+    ['fireworks', 'fireworks-ai'],
+    ['novita', 'novita-ai'],
+    ['doubao', 'volcengine'],
+  ] as const)('describes %s from models.dev\'s %s entry', (provider, theirs) => {
+    const store = new ModelDetailsStore({ snapshot: trimModelsDev({ [theirs]: { models: { 'some-model': { id: 'some-model', limit: { context: 99_000 } } } } }), cacheDir: dir, env: { ORDEWELL_NO_MODELS_DEV: '1' } });
+    expect(store.lookup(provider, 'some-model')?.contextWindow).toBe(99_000);
+  });
+
+  it('gives the built-in runner on Kimi\'s default endpoint the international window', async () => {
+    const failing = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    const info = await lookupModelInfo('kimi:kimi-k2-test', { MOONSHOT_API_KEY: 'sk-kimi' }, { fetchImpl: failing, details: regional() });
+    expect(info.contextWindow).toBe(262_144);
+  });
+
+  it('prices the picker\'s Kimi models at the region its listing came from', () => {
+    const entry = (id: string) => ({ id, name: id, description: '', pricing: { prompt: '?', completion: '?' }, contextLength: 0 });
+    expect(enrichCatalogModel('kimi', entry('kimi-k2-test'), regional()).pricing).toEqual({ prompt: String(0.6 / 1_000_000), completion: String(2.5 / 1_000_000) });
+    expect(enrichCatalogModel('kimi', entry('kimi-k2-test'), regional(), 'https://api.moonshot.cn/v1').pricing).toEqual({ prompt: String(4 / 1_000_000), completion: String(16 / 1_000_000) });
   });
 });

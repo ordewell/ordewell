@@ -16,7 +16,13 @@ export function runnerServes(runner: string | undefined, model: Pick<ModelView, 
 }
 
 export function modelsForRunner(models: ModelView[], runner: string | undefined): ModelView[] {
-  return models.filter((model) => runnerServes(runner, model));
+  return models.filter((model) => runnerServes(runner, model)).map((model) => listedBy(model, runner));
+}
+
+/** `model` as `runner` lists it: with that runner's own efforts, where two runners list one id. */
+export function listedBy(model: ModelView, runner: string | undefined): ModelView {
+  const own = runner ? model.variantsByRunner?.[runner] : undefined;
+  return own ? { ...model, variants: own } : model;
 }
 
 /** A model is assignable to a task only if the task's runner serves it. */
@@ -29,7 +35,8 @@ export function modelsForTask(models: ModelView[], task: TaskView): ModelView[] 
 }
 
 export function effortsForTask(models: ModelView[], task: TaskView): { id: string; label: string }[] {
-  const model = models.find((candidate) => candidate.id === task.assignedModel?.modelId);
+  const found = models.find((candidate) => candidate.id === task.assignedModel?.modelId);
+  const model = found && listedBy(found, assignedRunnerOf(task));
   if (model?.variants?.length) return model.variants;
   return (task.assignedModel?.availableVariants ?? []).map((id) => ({
     id,

@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import type { AiProvider } from '../interfaces/IConfig';
-import { listedInputs, type CatalogModel } from './ModelCatalog';
+import type { CatalogModel } from './ModelCatalog';
+import { listedInputs } from './providerListing';
+import { VENDORS, type ModelsDevEntry } from './apiProviders';
 import { globalDataDir } from '../utils/globalDataDir';
 import snapshotJson from './modelDetailsSnapshot.json';
 
@@ -44,37 +46,42 @@ export interface ModelDetails {
 /** A snapshot or cache body: our provider id, then the model's normalized key. */
 export type DetailsTable = Record<string, Record<string, ModelDetails>>;
 
+/** A table key for a vendor's China entry, beside its own id for the default region's. */
+const CHINA = ':cn';
+
+/** Whether `baseUrl` is in mainland China for `entry`: under `.cn`, or one of the hosts it names. */
+function inChina(entry: ModelsDevEntry, baseUrl: string | undefined): boolean {
+  if (!entry.china || !baseUrl) return false;
+  let host: string;
+  try {
+    host = new URL(baseUrl.trim()).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host.endsWith('.cn') || entry.china.hosts.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
 /**
- * Our provider ids to models.dev's. Endpoints that serve one vendor from two
- * regions map to the entry for the region the default base URL is in
- * (dashscope.aliyuncs.com is Alibaba's China endpoint). A provider with no
- * entry (`openai_compatible`, which can be anything; hunyuan, baichuan, yi,
- * which models.dev does not list) simply has no details.
+ * The table key a vendor's models are described under at `baseUrl`: its own
+ * id, or for an endpoint in China where its default is abroad (Kimi, MiniMax),
+ * the key of its China entry. Each registration's `modelsDev` names the
+ * entries; a provider with none (`openai_compatible`, which can be anything;
+ * hunyuan, baichuan, yi, which models.dev does not list) has no details.
  */
-export const MODELS_DEV_PROVIDERS: Readonly<Partial<Record<AiProvider, string>>> = {
-  openrouter: 'openrouter',
-  google: 'google',
-  openai: 'openai',
-  xai: 'xai',
-  groq: 'groq',
-  deepseek: 'deepseek',
-  together: 'togetherai',
-  mistral: 'mistral',
-  anthropic: 'anthropic',
-  fireworks: 'fireworks-ai',
-  perplexity: 'perplexity',
-  zhipu: 'zhipuai',
-  kimi: 'moonshotai-cn',
-  cerebras: 'cerebras',
-  deepinfra: 'deepinfra',
-  doubao: 'volcengine',
-  qwen: 'alibaba-cn',
-  minimax: 'minimax-cn',
-  stepfun: 'stepfun',
-  siliconflow: 'siliconflow-cn',
-  cohere: 'cohere',
-  novita: 'novita-ai',
-};
+export function detailsKey(provider: AiProvider, baseUrl?: string): string | undefined {
+  const entry = Object.hasOwn(VENDORS, provider) ? VENDORS[provider].modelsDev : undefined;
+  if (!entry) return undefined;
+  return inChina(entry, baseUrl) ? `${provider}${CHINA}` : provider;
+}
+
+/** Our provider and table key for a models.dev provider id, either region's, as OpenCode names its providers. */
+export function modelsDevOwner(modelsDevId: string): { provider: AiProvider; key: string } | undefined {
+  for (const meta of Object.values(VENDORS)) {
+    if (meta.modelsDev?.id === modelsDevId) return { provider: meta.id as AiProvider, key: meta.id };
+    if (meta.modelsDev?.china?.id === modelsDevId) return { provider: meta.id as AiProvider, key: `${meta.id}${CHINA}` };
+  }
+  return undefined;
+}
 
 /**
  * The key a model is matched on, the same for a provider's listing and for
@@ -97,8 +104,8 @@ export function normalizeModelKey(id: string): string {
     .replace(/\./g, '-');
 }
 
-function lookupIn(table: DetailsTable | undefined, modelsDevProvider: string, model: string): ModelDetails | undefined {
-  const entries = table?.[modelsDevProvider];
+function lookupIn(table: DetailsTable | undefined, key: string, model: string): ModelDetails | undefined {
+  const entries = table?.[key];
   if (!entries) return undefined;
   // Tables hold both spellings of a model that dates its ids (the dated id and
   // the normalized one), so the exact id is tried first and the normalized
@@ -154,7 +161,8 @@ function detailsFromRaw(raw: RawModel): ModelDetails {
 
 /**
  * models.dev's `api.json` cut down to what is read here: only the providers
- * above, only the fields above, keyed by our provider id. The same cut feeds
+ * a registration's `modelsDev` names, only the fields above, keyed by our provider id (and `<id>:cn` for a
+ * vendor's China entry, see {@link detailsKey}). The same cut feeds
  * the cache and the bundled snapshot (scripts/refresh-model-snapshot.mjs), so
  * both have one shape. A model is stored under its own id and, when that
  * differs, its normalized key too.
@@ -163,8 +171,13 @@ export function trimModelsDev(raw: unknown): DetailsTable {
   const table: DetailsTable = {};
   if (typeof raw !== 'object' || raw === null) return table;
   const providers = raw as Record<string, { models?: Record<string, RawModel> } | undefined>;
-  for (const [ours, theirs] of Object.entries(MODELS_DEV_PROVIDERS)) {
-    const models = theirs ? providers[theirs]?.models : undefined;
+  const sources = Object.values(VENDORS).flatMap((meta) => {
+    if (!meta.modelsDev) return [];
+    const own: [string, string] = [meta.id, meta.modelsDev.id];
+    return meta.modelsDev.china ? [own, [`${meta.id}${CHINA}`, meta.modelsDev.china.id] as [string, string]] : [own];
+  });
+  for (const [ours, theirs] of sources) {
+    const models = providers[theirs]?.models;
     if (!models || typeof models !== 'object') continue;
     const entries: Record<string, ModelDetails> = {};
     for (const [key, model] of Object.entries(models)) {
@@ -187,7 +200,11 @@ const CACHE_FILE = 'models-dev.json';
 interface CacheFile {
   fetchedAt: number;
   table: DetailsTable;
+  /** Raised when the table's keys change meaning: format 2 added the China entries, so an older cache's `kimi` was China's. */
+  format: number;
 }
+
+const CACHE_FORMAT = 2;
 
 export interface ModelDetailsOptions {
   /** The bundled snapshot; replaceable so a test controls the offline answer. */
@@ -224,8 +241,8 @@ export class ModelDetailsStore {
     if (this.held !== undefined) return this.held;
     try {
       const parsed = JSON.parse(readFileSync(this.cachePath(), 'utf8')) as Partial<CacheFile>;
-      this.held = typeof parsed.fetchedAt === 'number' && parsed.table && typeof parsed.table === 'object'
-        ? { fetchedAt: parsed.fetchedAt, table: parsed.table }
+      this.held = typeof parsed.fetchedAt === 'number' && parsed.table && typeof parsed.table === 'object' && parsed.format === CACHE_FORMAT
+        ? { fetchedAt: parsed.fetchedAt, table: parsed.table, format: CACHE_FORMAT }
         : null;
     } catch {
       this.held = null;
@@ -240,23 +257,26 @@ export class ModelDetailsStore {
   }
 
   /**
-   * What is held for a model: the cache first, then the snapshot for what the
-   * cache lacks. Never waits on the network; a stale cache starts a refresh
-   * and still answers.
+   * What is held for a model of `provider` reached at `baseUrl` (its default
+   * when absent): the cache first, then the snapshot for what the cache
+   * lacks. Never waits on the network; a stale cache starts a refresh and
+   * still answers.
    */
-  lookup(provider: AiProvider, model: string): ModelDetails | undefined {
-    const theirs = MODELS_DEV_PROVIDERS[provider];
-    if (!theirs) return undefined;
-    this.refreshInBackground();
-    return lookupIn(this.loadCache()?.table, theirs, model) ?? lookupIn(this.snapshot, theirs, model);
+  lookup(provider: AiProvider, model: string, baseUrl?: string): ModelDetails | undefined {
+    const key = detailsKey(provider, baseUrl);
+    return key ? this.lookupKey(key, model) : undefined;
   }
 
-  /** Which source {@link lookup} answers from for a model, or none when neither holds it. */
-  sourceOf(provider: AiProvider, model: string): 'cache' | 'snapshot' | undefined {
-    const theirs = MODELS_DEV_PROVIDERS[provider];
-    if (!theirs) return undefined;
-    if (lookupIn(this.loadCache()?.table, theirs, model)) return 'cache';
-    return lookupIn(this.snapshot, theirs, model) ? 'snapshot' : undefined;
+  /** {@link lookup} by a table key, as {@link detailsKey} or {@link modelsDevOwner} names it. */
+  lookupKey(key: string, model: string): ModelDetails | undefined {
+    this.refreshInBackground();
+    return lookupIn(this.loadCache()?.table, key, model) ?? lookupIn(this.snapshot, key, model);
+  }
+
+  /** Which source {@link lookupKey} answers from for a model, or none when neither holds it. */
+  sourceOf(key: string, model: string): 'cache' | 'snapshot' | undefined {
+    if (lookupIn(this.loadCache()?.table, key, model)) return 'cache';
+    return lookupIn(this.snapshot, key, model) ? 'snapshot' : undefined;
   }
 
   /** Starts a refresh when one is due and none is running; never throws, never awaited by a caller that must not wait. */
@@ -288,7 +308,7 @@ export class ModelDetailsStore {
       const table = trimModelsDev(await response.json());
       // An answer that holds no provider we know is not a catalog: keep what we have.
       if (Object.keys(table).length === 0) return;
-      const cache: CacheFile = { fetchedAt: this.now(), table };
+      const cache: CacheFile = { fetchedAt: this.now(), table, format: CACHE_FORMAT };
       this.held = cache;
       const file = this.cachePath();
       mkdirSync(dirname(file), { recursive: true });
@@ -303,13 +323,14 @@ export class ModelDetailsStore {
 }
 
 /**
- * A provider's listing merged with models.dev. The listing decides which
+ * A provider's listing merged with models.dev, the entry for the region
+ * `baseUrl` is in (its default when absent). The listing decides which
  * models exist and wins for anything it states; models.dev fills only what it
  * left out (a window of 0 and a price of '?' both mean "not stated"). A model
  * models.dev does not know comes back as it was.
  */
-export function enrichCatalogModel(provider: AiProvider, model: CatalogModel, store: ModelDetailsStore = modelDetails()): CatalogModel {
-  const details = store.lookup(provider, model.id);
+export function enrichCatalogModel(provider: AiProvider, model: CatalogModel, store: ModelDetailsStore = modelDetails(), baseUrl?: string): CatalogModel {
+  const details = store.lookup(provider, model.id, baseUrl);
   if (!details) return model;
   const out: CatalogModel = { ...model };
   if (out.contextLength <= 0 && details.contextWindow !== undefined) out.contextLength = details.contextWindow;

@@ -1,4 +1,7 @@
+import type { AiProvider } from '../interfaces/IConfig';
 import type { DiscoveredModel } from '../models/Task';
+import { VENDORS } from './apiProviders';
+import type { PlannerModelCandidate } from './PlannerModelMemory';
 import { plannerKeyNeeded } from './plannerBackends';
 import { baseRunnerOf } from './runnerAccountIds';
 import { RUNNER_LABELS } from './runnerCatalog';
@@ -9,6 +12,70 @@ import { RUNNER_LABELS } from './runnerCatalog';
 /** The models of a runner's list its planner can start: its tasks may run any of them. */
 export function plannerModels<T extends { plannerRefusal?: string }>(models: readonly T[]): T[] {
   return models.filter((model) => !model.plannerRefusal);
+}
+
+/** A model an agent lists, as far as which planner is offered it reads it. */
+export interface PlannerRunnerModel {
+  modelId: string;
+  plannerRefusal?: string;
+  variants?: { id: string }[];
+}
+
+/** A vendor's model option, tagged with the vendor that serves it. */
+export interface PlannerVendorOption {
+  id: string;
+  apiProvider?: string;
+}
+
+/** Every catalog a surface holds; only the chosen planner's own is read. */
+export interface PlannerCandidateSources<R extends PlannerRunnerModel, V extends PlannerVendorOption> {
+  /** Each agent's own catalog, keyed by runner id (an account's under its own id). */
+  modelsByRunner?: Readonly<Partial<Record<string, readonly R[]>>>;
+  /** Every configured vendor's options, each tagged with its `apiProvider`. */
+  vendorOptions?: readonly V[];
+}
+
+/**
+ * A planner's own models: `listed` is everything its catalog holds, refused
+ * ones included so a saved pick of one is shown as refused; `offered` is
+ * what a picker lists for it.
+ */
+export type PlannerCandidates<R, V> =
+  | { kind: 'agent'; runner: string; listed: R[]; offered: R[] }
+  | { kind: 'vendor'; vendor: AiProvider; listed: V[]; offered: V[] };
+
+/**
+ * The one answer to which models a planner may be offered (ADR-0009: a pick
+ * for one planner is not another's, vendors included). An agent planner gets
+ * its own runner's models, less those its planner cannot start; a vendor gets
+ * its own options, never another configured vendor's, whose ids it would be
+ * sent and could not serve.
+ */
+export function plannerCandidates<R extends PlannerRunnerModel, V extends PlannerVendorOption>(
+  provider: string,
+  { modelsByRunner = {}, vendorOptions = [] }: PlannerCandidateSources<R, V>,
+): PlannerCandidates<R, V> {
+  if (Object.hasOwn(VENDORS, provider)) {
+    const own = vendorOptions.filter((option) => option.apiProvider === provider);
+    return { kind: 'vendor', vendor: provider as AiProvider, listed: own, offered: own };
+  }
+  // An agent planner's id is its runner's, an account's included (ADR-0082).
+  const listed = [...(modelsByRunner[provider] ?? [])];
+  return { kind: 'agent', runner: provider, listed, offered: plannerModels(listed) };
+}
+
+/** {@link plannerCandidates} as the catalog a pick for `provider` is judged against (`selectPlanner`), refused models marked. */
+export function plannerCatalogOf(
+  provider: string,
+  sources: PlannerCandidateSources<PlannerRunnerModel, PlannerVendorOption>,
+): PlannerModelCandidate[] {
+  const candidates = plannerCandidates(provider, sources);
+  if (candidates.kind === 'vendor') return candidates.listed.map((option) => ({ id: option.id }));
+  return candidates.listed.map((model) => ({
+    id: model.modelId,
+    ...(model.variants ? { variants: model.variants } : {}),
+    ...(model.plannerRefusal ? { refused: model.plannerRefusal } : {}),
+  }));
 }
 
 /**

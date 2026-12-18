@@ -75,6 +75,21 @@ describe('PlannerSelection.setModel', () => {
     ]);
     expect(memory.getPlannerModel('claude-code')).toEqual({ model: 'claude-b' });
   });
+
+  it('saves a model with the planner it was listed for, never pairing it with the one saved (ADR-0009)', async () => {
+    __setConfig({ aiProvider: 'openrouter', orchestratorModel: 'anthropic/claude-sonnet-4', plannerThinkingEffort: '' });
+    const { selection, memory } = setup();
+
+    await selection.setModel('anthropic:claude-opus-4-1', undefined, 'anthropic');
+
+    expect(configUpdates).toEqual([
+      { key: 'aiProvider', value: 'anthropic' },
+      { key: 'orchestratorModel', value: 'anthropic:claude-opus-4-1' },
+      { key: 'plannerThinkingEffort', value: '' },
+    ]);
+    expect(memory.getPlannerModel('anthropic')).toEqual({ model: 'anthropic:claude-opus-4-1' });
+    expect(memory.getPlannerModel('openrouter')).toBeUndefined();
+  });
 });
 
 describe('PlannerSelection.apply', () => {

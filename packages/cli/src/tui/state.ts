@@ -202,12 +202,18 @@ export interface ModelView {
   id: string;
   label: string;
   provider: string;
+  /** The vendor serving a planner catalog row, which only that vendor's planner is offered (ADR-0009). */
+  apiProvider?: AiProvider;
+  /** The lab that made a vendor's model, where the vendor serving it is another (OpenRouter's Anthropic). */
+  lab?: string;
   pricing?: string;
   variants?: { id: string; label: string }[];
   /** Executor runners that exposed this model during discovery. */
   runners?: string[];
   /** Why each runner's planner cannot start on it, keyed by runner id; its tasks can. */
   plannerRefusals?: Record<string, string>;
+  /** Each runner's own effort levels for it, keyed by runner id: two runners listing one id may offer different ones. */
+  variantsByRunner?: Record<string, { id: string; label: string }[]>;
 }
 
 export interface PickerItem {

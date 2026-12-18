@@ -235,7 +235,7 @@ describe('ChatRouter: what the host answers', () => {
     ['stopResearch', { type: 'stopResearch' }, [['stopPlanning']]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
     ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code', 'p1']]],
-    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high' }, [['setPlannerModel', 'm', 'high']]],
+    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', 'm', 'high', 'anthropic']]],
     ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
     ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
     ['resolveApproval', { type: 'resolveApproval', id: 'ap1', granted: true }, [['resolveApproval', 'ap1', true]]],

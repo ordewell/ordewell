@@ -2,8 +2,8 @@ import type { AiProvider } from '../../../interfaces/IConfig';
 import type { DiscoveredModel } from '../../../models/Task';
 import type { RunnerEnv } from '../../../plugins/types';
 import { VENDORS, vendorApiKeyIn, vendorBaseUrlIn, vendorConfiguredIn } from '../../apiProviders';
-import type { CatalogModel } from '../../ModelCatalog';
-import { modelDetails, type ModelDetailsStore } from '../../ModelDetails';
+import { ModelCatalog, type CatalogModel } from '../../ModelCatalog';
+import { enrichCatalogModel, modelDetails, type ModelDetailsStore } from '../../ModelDetails';
 import type { EffortLevel } from '../../model';
 
 /**
@@ -146,14 +146,14 @@ export function providerCredentials(env: RunnerEnv, provider: AiProvider): { api
   return { apiKey: vendorApiKeyIn(env, provider), baseUrl: vendorBaseUrlIn(env, provider) };
 }
 
-/** One provider's catalog as model infos; empty where `env` does not set the provider up. */
-export async function listProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<ModelInfo[]> {
-  return fetchProviderModels(env, provider, fetchImpl).catch(() => []);
-}
-
-/** The model list of the runner on `provider`, each model marked with it through `runnerProvider`. */
+/**
+ * The model list of the runner on `provider`, each model marked with it
+ * through `runnerProvider`; empty where `env` does not set the provider up,
+ * refused with the listing's {@link ListingError} where the listing failed,
+ * so discovery can say why rather than show an empty list.
+ */
 export async function discoverProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<DiscoveredModel[]> {
-  const infos = await listProviderModels(env, provider, fetchImpl);
+  const infos = await fetchProviderModels(env, provider, fetchImpl);
   // A model the catalog knows takes no tools cannot run this runner at all, so
   // it is not offered; one the catalog is silent on stays (the default assumes tools).
   return infos.filter((info) => !(info.known.supportsTools && !info.supportsTools)).map((info) => ({
@@ -186,18 +186,14 @@ export function resetModelListings(): void {
  */
 export async function fetchProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<ModelInfo[]> {
   const credentials = providerCredentials(env, provider);
-  if (!credentials) return [];
-  // Imported here: ProviderRouting reaches back into ModelDiscovery, which
-  // imports this module for the runner's discovery branch.
-  const { fetchAllProviderModels } = await import('../../ProviderRouting');
-  // Only this provider's credentials go in, so no other catalog is fetched.
-  const { models, errors } = await fetchAllProviderModels({
-    apiKeys: credentials.apiKey ? { [provider]: credentials.apiKey } : {},
-    baseUrls: credentials.baseUrl ? { [provider]: credentials.baseUrl } : {},
+  if (!credentials || !VENDORS[provider].discoversModels) return [];
+  // The vendor's one listing record, as its picker catalog and key check read it.
+  const listed = await ModelCatalog.list(provider, {
+    apiKey: credentials.apiKey,
+    baseUrl: credentials.baseUrl || undefined,
     ...(fetchImpl ? { fetchImpl } : {}),
   });
-  if (errors[provider] !== undefined) throw new Error(errors[provider]);
-  return (models[provider] ?? []).map((entry) => modelInfoFromCatalog(provider, entry));
+  return listed.map((entry) => modelInfoFromCatalog(provider, enrichCatalogModel(provider, entry, undefined, credentials.baseUrl || undefined)));
 }
 
 function sessionListing(env: RunnerEnv, provider: AiProvider, fetchImpl: typeof fetch | undefined): Listing {
@@ -239,7 +235,7 @@ export async function lookupModelInfo(
   if (!parsed) throw new Error(`"${id}" is not a built-in runner model: assign one as <provider>:<model>.`);
   const info = (await listedInfo(parsed.provider, parsed.model, env, options)) ?? defaultModelInfo(parsed.provider, parsed.model);
   const setting = options.windows?.[info.id];
-  const catalogued = (options.details ?? modelDetails()).lookup(parsed.provider, parsed.model);
+  const catalogued = (options.details ?? modelDetails()).lookup(parsed.provider, parsed.model, vendorBaseUrlIn(env, parsed.provider));
   const catalog = catalogued?.contextWindow;
   const output = catalogued?.maxOutputTokens;
   if (output !== undefined && output > 0) {

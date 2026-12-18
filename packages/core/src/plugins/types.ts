@@ -209,6 +209,8 @@ export interface RunnerKeyRouteContext {
 /** A key route's listing that failed at the catalog of the vendor its key is for, named by that vendor's label: the agent was not what failed. */
 export interface RunnerKeyCatalogFailure {
   catalogFailed: string;
+  /** Why it failed, for a sentence that names the vendor already (`HTTP 401 Unauthorized`); never the key. */
+  reason?: string;
 }
 
 /**

@@ -6,6 +6,7 @@ import type { RunnerManifest } from '../../plugins/types';
 import type { IConfig } from '../../interfaces/IConfig';
 import { resolveProvider, type ProviderModelLists } from '../ProviderRouting';
 import { getProviderMeta } from '../ProviderRegistry';
+import { selectPlanner } from '../selectPlanner';
 import { OPENCODE_MANIFEST } from '../../plugins/builtin/opencode.manifest';
 
 function configWith(over: Partial<IConfig> = {}): IConfig {
@@ -604,6 +605,21 @@ describe('ModelResolver.plannerCatalog', () => {
     expect(await resolver.plannerCatalog('openrouter')).toEqual([{ id: 'vendor/catalog' }]);
     expect(view.cachedPlannerCatalog('openrouter')).toEqual([{ id: 'vendor/catalog' }]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('judges a vendor planner by its own models alone, so a switch to it never lands on another vendor\'s', async () => {
+    // OpenRouter listed first, Gemini second: nothing remembered for Gemini,
+    // a switch to it took the first option, an OpenRouter slug, and sent it to Google.
+    const fetchImpl = fakeFetch([
+      ['/v1beta/models', { models: [{ name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', supportedGenerationMethods: ['generateContent'] }] }],
+      ['/models', { data: [{ id: 'google/gemini-2.5-pro', name: 'Gemini via OpenRouter' }] }],
+    ]);
+    const resolver = new ModelResolver(fakeRegistry({}), configWith({ geminiKey: 'gem-key' }), { fetchImpl });
+
+    expect(await resolver.plannerCatalog('google')).toEqual([{ id: 'gemini:gemini-2.5-pro' }]);
+    expect(resolver.cachedPlannerCatalog('openrouter')).toEqual([{ id: 'google/gemini-2.5-pro' }]);
+    const switched = selectPlanner({ provider: 'openrouter', model: 'google/gemini-2.5-pro', effort: '' }, { provider: 'google' }, { getPlannerModel: () => undefined }, resolver.cachedPlannerCatalog('google'));
+    expect(switched.next).toEqual({ provider: 'google', model: 'gemini:gemini-2.5-pro', effort: '' });
   });
 
   it('answers an empty catalog, never a throw, when nothing can be discovered', async () => {

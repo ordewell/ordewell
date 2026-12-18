@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { type AiProvider, type PlannerBackendId, BaseConfig, DEFAULT_MAX_PARALLEL, DEFAULT_RUNNERS, defaultEnabledRunners, parseMaxParallel, normalizeGeminiModel, isApiProvider, getProviderMeta, configuredProviders, parseApprovalModeSetting, DEFAULT_WEB_READ_BUDGET, SettingsService, notifyCommandOf, PROVIDER_PRIORITY, PROVIDER_CREDENTIAL_ENV, globalEnvFile, readEnvFile, setHostCredentials, setSharedProviderCredentials, vendorApiKeyIn, vendorBaseUrlIn } from '@ordewell/core';
+import { type AiProvider, type PlannerBackendId, BaseConfig, DEFAULT_MAX_PARALLEL, DEFAULT_RUNNERS, defaultEnabledRunners, parseMaxParallel, normalizeGeminiModel, isApiProvider, getProviderMeta, configuredProviders, parseApprovalModeSetting, DEFAULT_WEB_READ_BUDGET, SettingsService, notifyCommandOf, PROVIDER_PRIORITY, PROVIDER_CREDENTIAL_ENV, globalEnvFile, readEnvFile, setHostCredentials, setSharedProviderCredentials, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable } from '@ordewell/core';
 import type { ConfiguredPlanner, ProviderModelLists, ResolvedPlanner } from '@ordewell/core';
 import { SecretStore, type ApiProvider, type SecretKey } from './SecretStore';
 
@@ -255,7 +255,8 @@ export class VsCodeConfig extends BaseConfig {
       const key = this.secretForKey(provider) || setting(meta.vscodeApiKeyKey);
       if (key) env[meta.apiKeyEnvVar] = key;
       const url = setting(meta.vscodeBaseUrlKey);
-      if (url && meta.baseUrlEnvVar) env[meta.baseUrlEnvVar] = url;
+      // Every vendor's, not only those with a variable of their own: the runner asks the endpoint the planner and the key check ask.
+      if (url) env[vendorBaseUrlVariable(provider)] = url;
       if (this.lendsSaved(provider, { ...runnerEnv, ...env })) this.lendSaved(provider, env);
     }
     return env;
@@ -278,7 +279,9 @@ export class VsCodeConfig extends BaseConfig {
   private lendSaved(provider: AiProvider, env: Record<string, string>): void {
     const meta = getProviderMeta(provider);
     env[meta.apiKeyEnvVar] = vendorApiKeyIn(this.saved, provider);
+    // The file saves an endpoint only under a vendor's own variable; any other is its default, never a setting's.
     if (meta.baseUrlEnvVar) env[meta.baseUrlEnvVar] = vendorBaseUrlIn(this.saved, provider);
+    else delete env[vendorBaseUrlVariable(provider)];
   }
 
   /** Whether the runner, under `env`, would have `provider` only from the saved file. */

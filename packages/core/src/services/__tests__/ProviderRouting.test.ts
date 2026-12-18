@@ -1,27 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-vi.mock('../ModelCatalog', () => ({
-  ModelCatalog: { fetchModels: vi.fn() },
-}));
-
-vi.mock('../ModelDiscovery', () => ({
-  discoverGeminiModels: vi.fn(),
-  pickBestGeminiModel: vi.fn(),
-}));
-
+import { describe, it, expect } from 'vitest';
 import { resolveProvider, fetchAllProviderModels, toOrchestratorOptions } from '../ProviderRouting';
 import { normalizeGeminiModel } from '../../interfaces/BaseConfig';
 import { prefixModelId } from '../ProviderRegistry';
-import { ModelCatalog } from '../ModelCatalog';
-import { discoverGeminiModels } from '../ModelDiscovery';
 import type { CatalogModel } from '../ModelCatalog';
 import type { ModelShortcut } from '../ModelShortcuts';
 
-const mockFetchModels = vi.mocked(ModelCatalog.fetchModels);
-const mockDiscoverGemini = vi.mocked(discoverGeminiModels);
-
 function makeCatalogModel(id: string): CatalogModel {
   return { id, name: id, description: '', pricing: { prompt: '0', completion: '0' }, contextLength: 0 };
+}
+
+/** OpenRouter's and Gemini's lists, every request kept; a host listed in `down` cannot be reached. */
+function vendors(down: string[] = []): { fetchImpl: typeof fetch; asked: string[] } {
+  const asked: string[] = [];
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    asked.push(url);
+    if (down.some((host) => url.includes(host))) throw new Error('Network error');
+    if (url.includes('/v1beta/models')) {
+      return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ data: [{ id: 'openai/gpt-4o' }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { fetchImpl, asked };
 }
 
 const providerLists: Record<string, string[]> = {
@@ -59,23 +59,16 @@ describe('resolveProvider', () => {
 });
 
 describe('fetchAllProviderModels', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('fetches models from both providers in parallel', async () => {
-    mockFetchModels.mockResolvedValue([makeCatalogModel('openai/gpt-4o')]);
-    mockDiscoverGemini.mockResolvedValue([{ modelId: 'gemini-2.5-pro', modelLabel: 'Gemini 2.5 Pro', variants: [] }]);
-
+    const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { openrouter: 'sk-or-test', google: 'sk-gem-test' },
       baseUrls: {},
+      fetchImpl,
     });
 
-    expect(mockFetchModels).toHaveBeenCalledWith('sk-or-test', undefined, undefined);
-    expect(mockDiscoverGemini).toHaveBeenCalledWith('sk-gem-test', undefined, undefined);
-    expect(result.models.openrouter).toHaveLength(1);
-    expect(result.models.openrouter![0].id).toBe('openai/gpt-4o');
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models', 'https://generativelanguage.googleapis.com/v1beta/models']);
+    expect(result.models.openrouter?.map((m) => m.id)).toEqual(['openai/gpt-4o']);
     expect(result.models.google).toHaveLength(1);
     expect(result.models.google![0].id).toBe('gemini-2.5-pro');
     expect(result.models.google![0].name).toBe('Gemini 2.5 Pro');
@@ -83,43 +76,39 @@ describe('fetchAllProviderModels', () => {
   });
 
   it('does NOT fetch the OpenRouter catalog when no API key is provided', async () => {
-    mockFetchModels.mockResolvedValue([makeCatalogModel('openai/gpt-4o')]);
-    mockDiscoverGemini.mockResolvedValue([{ modelId: 'gemini-2.5-pro', modelLabel: 'Gemini 2.5 Pro', variants: [] }]);
-
+    const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { openrouter: '', google: 'sk-gem-test' },
       baseUrls: {},
+      fetchImpl,
     });
 
     // OpenRouter now needs a key like every other preset (product rule:
     // only key-configured providers are shown).
-    expect(mockFetchModels).not.toHaveBeenCalled();
-    expect(mockDiscoverGemini).toHaveBeenCalledWith('sk-gem-test', undefined, undefined);
+    expect(asked.some((url) => url.includes('openrouter.ai'))).toBe(false);
     expect(result.models.openrouter).toBeUndefined();
     expect(result.models.google).toHaveLength(1);
   });
 
   it('skips Gemini fetch when no API key is provided', async () => {
-    mockFetchModels.mockResolvedValue([makeCatalogModel('openai/gpt-4o')]);
-
+    const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { openrouter: 'sk-or-test' },
       baseUrls: {},
+      fetchImpl,
     });
 
-    expect(mockFetchModels).toHaveBeenCalledWith('sk-or-test', undefined, undefined);
-    expect(mockDiscoverGemini).not.toHaveBeenCalled();
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
     expect(result.models.openrouter).toHaveLength(1);
     expect(result.models.google).toBeUndefined();
   });
 
   it('returns partial results and records the failure when one provider fails', async () => {
-    mockFetchModels.mockRejectedValue(new Error('Network error'));
-    mockDiscoverGemini.mockResolvedValue([{ modelId: 'gemini-2.5-pro', modelLabel: 'Gemini 2.5 Pro', variants: [] }]);
-
+    const { fetchImpl } = vendors(['openrouter.ai']);
     const result = await fetchAllProviderModels({
       apiKeys: { openrouter: 'sk-or-test', google: 'sk-gem-test' },
       baseUrls: {},
+      fetchImpl,
     });
 
     expect(result.models.openrouter).toEqual([]);
@@ -128,41 +117,40 @@ describe('fetchAllProviderModels', () => {
     expect(result.errors.google).toBeUndefined();
   });
 
-  it('passes baseUrl for openrouter', async () => {
-    mockFetchModels.mockResolvedValue([]);
-
+  it('asks openrouter at its configured base URL', async () => {
+    const { fetchImpl, asked } = vendors();
     await fetchAllProviderModels({
       apiKeys: { openrouter: 'sk-or-test' },
       baseUrls: { openrouter: 'https://custom.openrouter.ai/api/v1' },
+      fetchImpl,
     });
 
-    expect(mockFetchModels).toHaveBeenCalledWith('sk-or-test', 'https://custom.openrouter.ai/api/v1', undefined);
+    expect(asked).toEqual(['https://custom.openrouter.ai/api/v1/models']);
   });
 
-  it('passes the google base URL override through to Gemini discovery', async () => {
-    mockFetchModels.mockResolvedValue([]);
-    mockDiscoverGemini.mockResolvedValue([]);
-
+  it('asks Gemini at its configured base URL', async () => {
+    const { fetchImpl, asked } = vendors();
     await fetchAllProviderModels({
       apiKeys: { google: 'sk-gem-test' },
       baseUrls: { google: 'https://custom.gemini.example/v1' },
+      fetchImpl,
     });
 
-    expect(mockDiscoverGemini).toHaveBeenCalledWith('sk-gem-test', 'https://custom.gemini.example/v1', undefined);
+    expect(asked).toEqual(['https://custom.gemini.example/v1/v1beta/models']);
   });
 
   it('never fetches a provider whose registry marks discoversModels: false (e.g. perplexity)', async () => {
-    mockFetchModels.mockResolvedValue([]);
-
+    const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { perplexity: 'pplx-key', openrouter: 'sk-or' },
       baseUrls: { perplexity: 'https://api.perplexity.ai' },
+      fetchImpl,
     });
 
     // No catalog fetch fired for the perplexity endpoint, and it contributes no
-    // list. (An openrouter key is supplied so its catalog still fetches — the
-    // spy is not globally idle.)
-    expect(mockFetchModels).not.toHaveBeenCalledWith('pplx-key', 'https://api.perplexity.ai', undefined);
+    // list. (An openrouter key is supplied so its catalog still fetches.)
+    expect(asked.some((url) => url.includes('perplexity'))).toBe(false);
+    expect(asked).toHaveLength(1);
     expect(result.models.perplexity).toBeUndefined();
   });
 });

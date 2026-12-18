@@ -1,12 +1,10 @@
-import * as path from 'path';
 import { discoveryExec } from './discoveryExec';
 import * as fsSync from 'fs';
 import { DiscoveredModel } from '../models/Task';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
-import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles, type AcpSignInCheck } from '../plugins/types';
+import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCommand, type ApiDiscoveryConfig, type ApiAuthMethod, type ModelDiscoveryParser, type RunnerEnv, type RunnerSettingsFiles, type AcpSignInCheck, type RunnerKeyCatalogFailure } from '../plugins/types';
 import { augmentedPath } from '../utils/shellPath';
 import { childEnv } from './harness/childEnv';
-import { globalDataDir } from '../utils/globalDataDir';
 import { expandRunnerHome } from '../utils/runnerHome';
 import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
@@ -17,7 +15,7 @@ import { providerRunnerUnconfigured } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
-import { signInListed } from './harness/acpKeyRoute';
+import { keyCatalogFailed, signInListed } from './harness/acpKeyRoute';
 
 export type { AppServerModel } from './harness/appServerModels';
 
@@ -110,13 +108,13 @@ export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-ch
 export interface PlannerUnlisted {
   why: Exclude<UnlistedReason, 'pending'>;
   refused?: string;
-  catalog?: string;
+  catalog?: RunnerKeyCatalogFailure;
 }
 
 /** What one ACP ask said, before the manifest's other methods answer. */
 type AcpOutcome =
   | { kind: 'signed-in' | 'signed-out' | 'no-choice' }
-  | { kind: 'no-answer'; catalog?: string }
+  | { kind: 'no-answer'; catalog?: RunnerKeyCatalogFailure }
   | { kind: 'no-credential'; refused: string | null };
 
 /**
@@ -202,8 +200,6 @@ export function parseCodexModelsCache(content: string): DiscoveredModel[] {
   }
 }
 
-const GEMINI_MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
 /**
  * How long a degraded runner discovery (a manifest fallback list, or an empty
  * one because the CLI failed) is remembered before the next lookup re-runs it.
@@ -222,122 +218,6 @@ const NEGATIVE_TTL_MS = 60_000;
  * so its 35 models are three rounds, well inside a client's 30 s wait (#13 F1).
  */
 const MODEL_START_ROUNDS = [1, 4, 32];
-
-interface GeminiApiModel {
-  name: string;
-  displayName: string;
-  supportedGenerationMethods?: string[];
-  /** The longest prompt, as Gemini itself states it: the reply is not part of it. */
-  inputTokenLimit?: number;
-  /** The longest reply, limited apart from the prompt. */
-  outputTokenLimit?: number;
-}
-
-function geminiDiscoveryCacheKey(apiKey: string): { key: string; dir: string; file: string } {
-  const dir = globalDataDir();
-  const hash = apiKey.slice(-8);
-  return {
-    key: `gemini-models:${hash}`,
-    dir,
-    file: path.join(dir, `gemini_models_${hash}.json`),
-  };
-}
-
-function readGeminiCache(apiKey: string): DiscoveredModel[] | null {
-  try {
-    const { file } = geminiDiscoveryCacheKey(apiKey);
-    if (!fsSync.existsSync(file)) return null;
-    const raw = fsSync.readFileSync(file, 'utf8');
-    const data = JSON.parse(raw);
-    if (Date.now() - data.cachedAt > GEMINI_MODELS_CACHE_TTL_MS) return null;
-    return data.models as DiscoveredModel[];
-  } catch {
-    return null;
-  }
-}
-
-function writeGeminiCache(apiKey: string, models: DiscoveredModel[]): void {
-  try {
-    const { dir, file } = geminiDiscoveryCacheKey(apiKey);
-    fsSync.mkdirSync(dir, { recursive: true });
-    fsSync.writeFileSync(
-      file,
-      JSON.stringify({ models, cachedAt: Date.now() }, null, 2)
-    );
-  } catch { /* empty */ }
-}
-
-/**
- * Delete the on-disk Gemini discovery cache for an API key so the next
- * discovery re-runs. Used by the resolver's `invalidate()` in production (no
- * injected fetch); best-effort — a missing file is a no-op.
- */
-export function clearGeminiCache(apiKey: string): void {
-  if (!apiKey) return;
-  try {
-    const { file } = geminiDiscoveryCacheKey(apiKey);
-    if (fsSync.existsSync(file)) fsSync.rmSync(file);
-  } catch { /* empty */ }
-}
-
-export async function discoverGeminiModels(apiKey: string, baseUrl?: string, fetchImpl?: typeof fetch): Promise<DiscoveredModel[]> {
-  if (!apiKey) return [];
-
-  // An injected fetch means the resolver owns caching — bypass the file cache.
-  const useFileCache = !fetchImpl;
-  if (useFileCache) {
-    const cached = readGeminiCache(apiKey);
-    if (cached && cached.length > 0) return cached;
-  }
-
-  const url = (baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-
-  try {
-    const models: DiscoveredModel[] = [];
-    let pageToken: string | undefined;
-
-    do {
-      const params = new URLSearchParams({ key: apiKey });
-      if (pageToken) params.set('pageToken', pageToken);
-      const response = await (fetchImpl ?? fetch)(`${url}/v1beta/models?${params}`, {
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      if (!response.ok) return [];
-
-      const data = (await response.json()) as { models?: GeminiApiModel[]; nextPageToken?: string };
-      for (const m of data.models ?? []) {
-        const methods = m.supportedGenerationMethods ?? [];
-        if (methods.includes('generateContent')) {
-          const modelId = m.name.replace(/^models\//, '');
-          models.push({
-            modelId,
-            modelLabel: m.displayName || modelId,
-            runnerProvider: 'gemini',
-            variants: [],
-            ...(typeof m.inputTokenLimit === 'number' && m.inputTokenLimit > 0 ? { contextWindow: m.inputTokenLimit } : {}),
-            ...(typeof m.outputTokenLimit === 'number' && m.outputTokenLimit > 0 ? { maxOutputTokens: m.outputTokenLimit } : {}),
-          });
-        }
-      }
-
-      pageToken = data.nextPageToken || undefined;
-    } while (pageToken);
-
-    models.sort((a, b) => {
-      const aPro = a.modelId.includes('-pro');
-      const bPro = b.modelId.includes('-pro');
-      if (aPro && !bPro) return -1;
-      if (!aPro && bPro) return 1;
-      return b.modelId.localeCompare(a.modelId);
-    });
-
-    if (useFileCache && models.length > 0) writeGeminiCache(apiKey, models);
-    return models;
-  } catch {
-    return [];
-  }
-}
 
 function applyVariants(models: DiscoveredModel[], manifest: RunnerManifest): DiscoveredModel[] {
   const variants = manifest.modelDiscovery.variants;
@@ -560,8 +440,8 @@ export class ModelDiscovery {
   private unlisted: Map<string, Exclude<UnlistedReason, 'pending'>> = new Map();
   /** The credential hook's own refusal, for a runner unlisted as `no-credential`. */
   private refusals: Map<string, string> = new Map();
-  /** The vendor whose catalog failed, for a runner unlisted as `no-answer` because its key's catalog did, not the agent. */
-  private failedCatalogs: Map<string, string> = new Map();
+  /** The vendor whose catalog failed, and why, for a runner unlisted as `no-answer` because its key's catalog did, not the agent. */
+  private failedCatalogs: Map<string, RunnerKeyCatalogFailure> = new Map();
   /** Why a runner whose tasks may still have models leaves its planner none, where its key route says so. */
   private plannerUnlisted: Map<string, PlannerUnlisted> = new Map();
   /** Bumped by every `clear()`: a discovery begun before one answers its own lookups but fills no cache. */
@@ -709,6 +589,9 @@ export class ModelDiscovery {
     else if (found.unkeyed) {
       this.unlisted.set(runner, 'no-credential');
       this.refusals.set(runner, found.unkeyed);
+    } else if (found.catalogFailed) {
+      this.unlisted.set(runner, 'no-answer');
+      this.failedCatalogs.set(runner, found.catalogFailed);
     } else if (!found.acp) this.unlisted.set(runner, found.cacheable ? 'no-models' : 'no-answer');
     else {
       this.unlisted.set(runner, found.acp.kind);
@@ -735,7 +618,7 @@ export class ModelDiscovery {
     else recordRunnerAuth(manifest.name, signedOutAuth(runnerSignIn(manifest)), workspace, options);
   }
 
-  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted; unkeyed?: string }> {
+  private async discoverFromSources(manifest: RunnerManifest, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp?: AcpOutcome; planner?: PlannerUnlisted; unkeyed?: string; catalogFailed?: RunnerKeyCatalogFailure }> {
     let cacheable = true;
     let acp: AcpOutcome | undefined;
     const discovery = manifest.modelDiscovery;
@@ -749,8 +632,14 @@ export class ModelDiscovery {
       const keyed = withHostCredentials(env);
       // Unkeyed, it was asked nothing: it lacks a key, not an answer.
       if (provider && !vendorConfiguredIn(keyed, provider)) return { models: [], cacheable: false, unkeyed: providerRunnerUnconfigured(provider, manifest.displayName) };
-      const models = provider ? await discoverProviderModels(keyed, provider, this.fetchImpl) : [];
-      return { models, cacheable: models.length > 0 };
+      if (!provider) return { models: [], cacheable: false };
+      try {
+        const models = await discoverProviderModels(keyed, provider, this.fetchImpl);
+        return { models, cacheable: models.length > 0 };
+      } catch (err) {
+        // The provider's listing, not the runner, failed: named with its cause, so a surface shows the HTTP status rather than an empty list.
+        return { models: [], cacheable: false, catalogFailed: keyCatalogFailed(provider, err) };
+      }
     }
 
     // 0. App-server JSON-RPC discovery (Codex). Live catalog first, the
@@ -914,7 +803,7 @@ export class ModelDiscovery {
     const models = [...ownModels, ...keyModels].filter((model) => !seen.has(model.modelId) && seen.add(model.modelId));
     const keyAnswer = 'answer' in key ? key.answer : undefined;
     // What failed is the key's catalog, not the agent, where the route says so: it is named, so no one debugs a CLI that works.
-    const catalog = keyAnswer && typeof keyAnswer === 'object' && 'catalogFailed' in keyAnswer ? { catalog: keyAnswer.catalogFailed } : {};
+    const catalog = keyAnswer && typeof keyAnswer === 'object' && 'catalogFailed' in keyAnswer ? { catalog: keyAnswer } : {};
     const keyFailed = keyAnswer === null || 'catalog' in catalog;
     const cacheable = !keyFailed && (own === null || Array.isArray(own.answer));
     const outcome: AcpOutcome = models.length > 0 ? { kind: 'signed-in' }
@@ -1006,8 +895,8 @@ export class ModelDiscovery {
     return this.refusals.get(runner);
   }
 
-  /** The vendor whose catalog failed for a runner unlisted as `no-answer` on its key's catalog, not the agent. */
-  failedCatalog(runner: string): string | undefined {
+  /** The vendor whose catalog failed, and why, for a runner unlisted as `no-answer` on its key's catalog, not the agent. */
+  failedCatalog(runner: string): RunnerKeyCatalogFailure | undefined {
     return this.failedCatalogs.get(runner);
   }
 

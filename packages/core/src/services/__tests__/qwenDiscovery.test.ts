@@ -27,7 +27,7 @@ let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ordewell-qwen-discovery-')); });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-  ModelCatalog.clearCache('https://openrouter.ai/api/v1');
+  ModelCatalog.clearCache('openrouter');
 });
 
 /** What the recording has Qwen say after each request, by method. */

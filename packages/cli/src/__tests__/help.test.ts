@@ -44,6 +44,18 @@ describe('ordewell --help', () => {
     expect(line).not.toContain('/settings');
   });
 
+  it.each([
+    ['skip', '--reason'],
+    ['setup', '--force'],
+    ['setup', '--model'],
+    ['accounts', '--id'],
+    ['models', '--set'],
+  ])('lists %s %s on its command line', (command, option) => {
+    const line = help().split('\n').filter((l) => l.includes(`ordewell ${command}`)).join('\n');
+
+    expect(line).toContain(option);
+  });
+
   it('lists ordewell update, and that --dry-run only prints what it would run', () => {
     const line = help().split('\n').find((l) => l.includes('ordewell update'));
 

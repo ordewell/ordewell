@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { discoverGeminiModels, ModelDiscovery, type ExecImpl } from '../ModelDiscovery';
+import { ModelDiscovery, type ExecImpl } from '../ModelDiscovery';
+import { ModelCatalog } from '../ModelCatalog';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { OPENCODE_MANIFEST } from '../../plugins/builtin/opencode.manifest';
@@ -51,7 +52,7 @@ const MODERN_CLAUDE_HELP = `
   -n, --name <name>                     Set a display name for this session
 `;
 
-describe('discoverGeminiModels', () => {
+describe('Gemini\'s listing', () => {
   it('follows nextPageToken and aggregates generative models from every page', async () => {
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const requestUrl = new URL(String(input));
@@ -74,9 +75,9 @@ describe('discoverGeminiModels', () => {
       return { ok: true, json: async () => body } as Response;
     });
 
-    const models = await discoverGeminiModels('test-key', undefined, fetchImpl as unknown as typeof fetch);
+    const models = await ModelCatalog.list('google', { apiKey: 'test-key', fetchImpl: fetchImpl as unknown as typeof fetch });
 
-    expect(models.map((model) => model.modelId).sort()).toEqual([
+    expect(models.map((model) => model.id).sort()).toEqual([
       'gemini-page-one',
       'gemini-page-two',
     ]);
