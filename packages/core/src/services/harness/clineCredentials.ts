@@ -61,7 +61,7 @@ const ROUTES = 'Run `cline auth` and choose a provider with its API key (a Cline
 export function clineCredentials(deps: ClineCredentialDeps = {}): RunnerCredentials {
   const homedir = deps.homedir ?? osHomedir;
   const shared = deps.shared ?? sharedProviderCredentials;
-  return async ({ env }) => {
+  const hook: RunnerCredentials = async ({ env }) => {
     // The user's own route: Cline already starts under their variables, and the store is not Ordewell's to read then.
     if (env.CLINE_API_KEY) return null;
     // A key configured in Ordewell is the person's choice for every agent, so it comes before Cline's own store.
@@ -94,6 +94,9 @@ export function clineCredentials(deps: ClineCredentialDeps = {}): RunnerCredenti
       ...(model ? { CLINE_MODEL: model } : {}),
     };
   };
+  // Any vendor Cline has a provider for may be the one whose key it is handed.
+  hook.reachesVendor = (vendor) => CLINE_PROVIDERS[vendor] !== undefined;
+  return hook;
 }
 
 function refused(reason: string): RunnerCredentialRefusal {

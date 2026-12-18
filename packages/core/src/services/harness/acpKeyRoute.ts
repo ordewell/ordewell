@@ -195,6 +195,8 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
   if (route.standsIn) list.standsIn = true;
+  // The vendor's own endpoint is the one a route is pinned to, so its default stands in for "a start would hand this vendor's key".
+  list.reachesVendor = (vendor) => route.reaches(vendor, VENDORS[vendor].defaultBaseUrl);
   return list;
 }
 

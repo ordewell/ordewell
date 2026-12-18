@@ -21,7 +21,7 @@ import type { ChatViewProvider } from './providers/ChatViewProvider';
 import type { SettingsChange } from '@ordewell/ui/protocol';
 import { TaskLogRegistry } from './providers/TaskLogRegistry';
 import { SecretStore } from './adapters/SecretStore';
-import type { VsCodeConfig } from './adapters/VsCodeConfig';
+import { vendorsChangedBy, type VsCodeConfig } from './adapters/VsCodeConfig';
 import type { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
 import type { VsCodeNotification } from './adapters/VsCodeNotification';
 import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
@@ -278,9 +278,9 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     secretStore: services.secretStore,
     log,
     refreshPlannerState: () => planner.sendState(),
-    onApiKeySaved: async () => {
+    onApiKeySaved: async (vendors) => {
       managerDeps.session.plannerSettingsChanged();
-      services.modelResolver.invalidate();
+      services.modelResolver.invalidate(vendors ? { vendors } : undefined);
     },
   });
 
@@ -310,7 +310,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     }
   }
 
-  /** The Retry the webview offers, and a model dropdown opening: ask the host again. */
+  /** The Retry, Refresh and Detect again the webview offers: ask the host, and every agent, again. */
   function refreshAgentsAndModels(): void {
     void detectAgents()
       .then(() => discovery.refresh())
@@ -329,7 +329,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     settingsService: services.settingsService,
     secretStore: services.secretStore,
     handleStartPlanning: (text) => handleStartPlanning(text, managerDeps, state.pendingRunners),
-    sendRunnerAndModels: () => discovery.refresh(),
+    // A runner switched on or off changes which lists are drawn, not what any holds: no agent is asked again.
+    sendRunnerAndModels: () => discovery.show(),
     // The palette's key entry goes on to the planner model as /key-set does.
     runApiKeyWizard: (provider) => handleSlashCommand(provider ? `/key-set ${provider}` : '/key-set', slashDeps()),
     sendNextHeldPrompt: () => sendNextHeldPrompt(routerDeps),
@@ -368,7 +369,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     ...managerDeps,
     extension: {
       ready: onWebviewReady,
-      refreshModels: () => refreshAgentsAndModels(),
+      // A dropdown opening draws what is held and asks only for what is not; only a Retry, Refresh or Detect again asks every agent.
+      refreshModels: (rediscover) => {
+        if (rediscover) refreshAgentsAndModels();
+        else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      },
       runSlashCommand: (text) => handleSlashCommand(text, slashDeps()),
       setPlanner: async (provider, requestId) => {
         try {
@@ -412,7 +417,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
               // Not awaited: the pill waits on the answer sent below, and a cold
               // runner CLI can hold discovery up for tens of seconds.
               sendRunnerAndModels: async () => {
-                discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+                discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
               },
             },
             runnerId,
@@ -478,7 +483,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     const runners = JSON.stringify(enabled);
     if (runners === shownRunners) return;
     shownRunners = runners;
-    discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+    discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** What the Run block shows: the window's own session holds the copy, and the bare welcome shows the file (ADR-0030). */
@@ -664,7 +669,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
 
     refreshIsolationPreview();
 
-    services.context.subscriptions.push(services.config.onDidChange(() => {
+    services.context.subscriptions.push(services.config.onDidChange((change) => {
       checkPlannerSetting();
       // worktreeIsolation and workspaceRepos decide what the view says.
       refreshIsolationPreview();
@@ -675,10 +680,20 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       // A planner, model or effort picked writes these keys too: the session
       // lets the backend go only once the planner turn in flight has ended.
       managerDeps.session.plannerSettingsChanged();
-      services.modelResolver.invalidate();
       // The monitor drops what it read when the auth scope moved.
       accountLimits.refresh();
-      discovery.refresh().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      // Only a key or endpoint setting changes what a catalog holds, and only its vendor's: a pick
+      // writes settings too, and re-probing every agent for it would wipe every list.
+      // A planner, model or effort edited in Settings or settings.json is drawn from what is held: no agent is asked.
+      if (['aiProvider', 'orchestratorModel', 'plannerThinkingEffort'].some((setting) => change.affects(setting))) {
+        sendModelConfig(services.config, services.chatProvider, services.modelResolver);
+        void planner.sendState().catch((err) => log(`Planner state refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      }
+      const vendors = vendorsChangedBy(change);
+      if (vendors.length > 0) {
+        services.modelResolver.invalidate({ vendors });
+        discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
+      }
       log('Configuration changed, reset services');
     }));
 

@@ -73,7 +73,7 @@ describe('/api/settings while a runner is slow to list its models', () => {
       await gate;
       return { stdout: LISTINGS[runner] ?? '' };
     };
-    const registry = { getManifest: (id: string) => (id in LISTINGS ? harnessManifest(id) : undefined) } as unknown as RunnerRegistry;
+    const registry = { getManifest: (id: string) => (id in LISTINGS ? harnessManifest(id) : undefined), list: () => Object.keys(LISTINGS).map((id) => ({ manifest: harnessManifest(id) })) } as unknown as RunnerRegistry;
     const config = { getProviderBaseUrl: () => '', getProviderApiKey: () => '', setProviderModelLists: () => {} } as unknown as IConfig;
     // Every agent installed with its sign-in unread, which never refuses a
     // pick (ADR-0052): what these cases judge is the catalog, not this host's logins.

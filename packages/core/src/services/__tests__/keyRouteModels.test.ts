@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { RunnerManifest } from '../../plugins/types';
+import type { AiProvider } from '../../interfaces/IConfig';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
 import { GROK_BUILD_MANIFEST, GROK_SIGN_IN_CHECK } from '../../plugins/builtin/grok-build.manifest';
 import { DEEPSEEK_HARNESS_MANIFEST } from '../../plugins/builtin/deepseek-harness.manifest';
@@ -315,5 +316,22 @@ describe('goose\'s models', () => {
     expect(await discovery.discover('goose')).toEqual([]);
     expect(discovery.whyUnlisted().goose).toBe('no-answer');
     expect(discovery.failedCatalog('goose')).toEqual({ catalogFailed: 'OpenRouter', reason: 'HTTP 502' });
+  });
+});
+
+describe('which vendors a key route reaches, so a change to their key asks the agent again', () => {
+  const reached = (manifest: RunnerManifest, vendor: AiProvider) => manifest.modelDiscovery.acp?.keyRoute?.reachesVendor?.(vendor);
+
+  it('names the vendors each built-in route is handed a key of', () => {
+    // goose and Grok Build are pinned to OpenRouter; Kimi Code takes any key but Anthropic's; dsh only the routes it declares.
+    expect((['openrouter', 'openai', 'anthropic'] as const).map((vendor) => reached(GOOSE_MANIFEST, vendor))).toEqual([true, false, false]);
+    expect((['openrouter', 'openai', 'anthropic'] as const).map((vendor) => reached(GROK_BUILD_MANIFEST, vendor))).toEqual([true, false, false]);
+    expect((['openrouter', 'openai', 'anthropic'] as const).map((vendor) => reached(KIMI_CODE_MANIFEST, vendor))).toEqual([true, true, false]);
+    expect(reached(DEEPSEEK_HARNESS_MANIFEST, 'deepseek')).toBe(true);
+  });
+
+  it('reaches every vendor for Qwen, which takes any OpenAI-compatible endpoint', async () => {
+    const { QWEN_CODE_MANIFEST } = await import('../../plugins/builtin/qwen.manifest');
+    expect((['openrouter', 'openai', 'anthropic'] as const).map((vendor) => reached(QWEN_CODE_MANIFEST, vendor))).toEqual([true, true, true]);
   });
 });

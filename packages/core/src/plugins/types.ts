@@ -193,7 +193,14 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  * `model` are the start's, the model as the plan names it; both are absent
  * when model discovery asks.
  */
-export type RunnerCredentials = (context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>;
+export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>) & {
+  /**
+   * Whether the hook can hand an agent Ordewell's `vendor` key, so a change to
+   * that vendor's key or endpoint is one the agent's catalog must be asked
+   * again for; undefined for a hook no vendor's key reaches.
+   */
+  reachesVendor?(vendor: AiProvider): boolean;
+};
 
 /** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
 export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;
@@ -230,6 +237,12 @@ export interface RunnerKeyRouteModels {
   signInPlannerRefusal?(env: RunnerEnv): string | undefined;
   /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
   standsIn?: boolean;
+  /**
+   * Whether a start on Ordewell's `vendor` key can list models through this
+   * route, so a change to that vendor's key or endpoint is one its catalog
+   * must be asked again for; undefined for a route no vendor's key changes.
+   */
+  reachesVendor?(vendor: AiProvider): boolean;
   /**
    * The id the agent's own listing names one of the route's models by, where
    * the agent refuses the route's form of a model it already lists under that

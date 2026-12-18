@@ -93,20 +93,36 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('re-discovers every workspace\'s runner catalog, each under its own account, after a credential change', async () => {
+  it('re-discovers every workspace\'s runner catalog, each under its own account, after its vendor\'s credential changes', async () => {
     const lineup = (name: string, model: string) => fs.writeFileSync(
       path.join(root, `${name}-claude`, 'settings.json'), JSON.stringify({ modelPicker: { options: [{ model }] } }));
     lineup('workspace-a', 'gproxy/a-later');
     lineup('workspace-b', 'gproxy/b-later');
     expect(ids((await pool.getProviderModels(workspaceB)).modelsByRunner['claude-code'])).not.toContain('gproxy/b-later');
 
-    await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-synthetic' } });
+    // Claude Code lists with the Anthropic key, so that vendor's change reaches it in every workspace.
+    await pool.writeSettings({ env: { ANTHROPIC_API_KEY: 'sk-ant-synthetic' } });
 
     const [a, b] = await Promise.all([pool.getProviderModels(workspaceA), pool.getProviderModels(workspaceB)]);
     expect(ids(a.modelsByRunner['claude-code'])).toContain('gproxy/a-later');
     expect(ids(a.modelsByRunner['claude-code'])).not.toContain('gproxy/b-later');
     expect(ids(b.modelsByRunner['claude-code'])).toContain('gproxy/b-later');
     expect(ids(b.modelsByRunner['claude-code'])).not.toContain('gproxy/a-later');
+  });
+
+  it('leaves every workspace\'s runner catalog as it was when another vendor\'s credential changes', async () => {
+    const lineup = (name: string, model: string) => fs.writeFileSync(
+      path.join(root, `${name}-claude`, 'settings.json'), JSON.stringify({ modelPicker: { options: [{ model }] } }));
+    lineup('workspace-a', 'gproxy/a-later');
+    lineup('workspace-b', 'gproxy/b-later');
+
+    await pool.writeSettings({ env: { OPENROUTER_API_KEY: 'sk-or-synthetic' } });
+
+    const [a, b] = await Promise.all([pool.getProviderModels(workspaceA), pool.getProviderModels(workspaceB)]);
+    expect(ids(a.modelsByRunner['claude-code'])).toContain('gproxy/a-only');
+    expect(ids(a.modelsByRunner['claude-code'])).not.toContain('gproxy/a-later');
+    expect(ids(b.modelsByRunner['claude-code'])).toContain('gproxy/b-only');
+    expect(ids(b.modelsByRunner['claude-code'])).not.toContain('gproxy/b-later');
   });
 
   // A switch made in no session is the default's, which a new session starts

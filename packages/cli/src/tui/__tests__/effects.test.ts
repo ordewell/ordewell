@@ -3,7 +3,7 @@ import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { initialState, reduce, type Action } from '../reducer';
 import { pickerItemsFor } from '../reducers/pickers';
 import type { Effect } from '../reducer';
-import { fromTranscript, RUN_SETTINGS_DEFAULTS, type IsolationPreview, type SessionMessage } from '@ordewell/core';
+import { fromTranscript, RUN_SETTINGS_DEFAULTS, type IsolationPreview, type ModelsResponse, type SessionMessage } from '@ordewell/core';
 import { type SessionSocket, type SocketEnd } from '../../apiClient';
 import { DaemonRefusal } from '@ordewell/core';
 import type { TuiState } from '../state';
@@ -1483,6 +1483,109 @@ describe('settings', () => {
     }
   });
 
+  describe('a pick is made from the models the daemon holds, and the listing fills in behind it', () => {
+    /** A listing that is still being asked: it answers only when the test lets it. */
+    const listing = () => {
+      let answer!: (models: ModelsResponse) => void;
+      const pending = new Promise<ModelsResponse>((resolve) => { answer = resolve; });
+      return { pending, answer };
+    };
+    /** A catalog answer, in the fields a test cares about. */
+    const catalog = (fields: Partial<ModelsResponse>) => fields as ModelsResponse;
+    const heldVendor: Partial<ModelsResponse> = { models: [], modelsByRunner: {}, providers: ['openrouter'], orchestratorModels: [{ id: 'qwen/max', label: 'Qwen Max', provider: 'Qwen', apiProvider: 'openrouter' }] };
+    const keyed = { aiProvider: 'openrouter', orchestratorModel: '', plannerThinkingEffort: '', autonomousMode: false, maxParallel: 3, modelAllowlist: undefined, plannerModels: undefined, run: { ...RUN_SETTINGS_DEFAULTS } };
+
+    it('/key-set opens the planner model step on the held catalog while a full listing is still out', async () => {
+      const full = listing();
+      const h = harness({
+        updateSettings: vi.fn().mockResolvedValue(keyed),
+        getModels: vi.fn((options?: { cached?: boolean }) => options?.cached ? Promise.resolve(catalog(heldVendor)) : full.pending),
+      });
+
+      await Promise.race([
+        runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-1' }, h.deps),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('/key-set waited for the full listing')), 500)),
+      ]);
+
+      const kinds = h.actions.map((a) => a.type);
+      expect(h.api.getModels).toHaveBeenCalledWith({ cached: true });
+      expect(kinds.indexOf('modelsLoaded')).toBeGreaterThanOrEqual(0);
+      expect(kinds.indexOf('modelsLoaded')).toBeLessThan(kinds.indexOf('pickPlannerModel'));
+      expect(h.actions.find((a) => a.type === 'pickPlannerModel')).toEqual({ type: 'pickPlannerModel', provider: 'openrouter' });
+      full.answer(catalog(heldVendor));
+    });
+
+    it('/key-set reads the runners from what the daemon holds, since the key changes only the in-process runner and no agent need start', async () => {
+      const h = harness({ updateSettings: vi.fn().mockResolvedValue(keyed), getModels: vi.fn(async () => catalog(heldVendor)) });
+
+      await runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-1' }, h.deps);
+
+      expect(h.api.getRunners).toHaveBeenCalledWith(undefined, expect.objectContaining({ cached: true }));
+    });
+
+    it('/key-set opens the planner model step once the daemon holds the vendor\'s own list, not when the slowest agent has answered', async () => {
+      const full = listing();
+      let held: Partial<ModelsResponse> = { models: [], modelsByRunner: {}, providers: [], orchestratorModels: [] };
+      const h = harness({
+        updateSettings: vi.fn().mockResolvedValue(keyed),
+        // The vendor's list lands at the daemon a moment after the key; the agents' answers (the full read) come much later.
+        getModels: vi.fn((options?: { cached?: boolean }) => options?.cached ? Promise.resolve(catalog(held)) : full.pending),
+      });
+      setTimeout(() => { held = heldVendor; }, 100);
+
+      await Promise.race([
+        runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-1' }, h.deps),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('/key-set waited for the slowest agent')), 1500)),
+      ]);
+
+      const drawn = h.actions.filter((a): a is Extract<Action, { type: 'modelsLoaded' }> => a.type === 'modelsLoaded');
+      expect(drawn.at(-1)?.orchestratorModels?.map((option) => option.id)).toEqual(['qwen/max']);
+      expect(h.actions.some((a) => a.type === 'pickPlannerModel')).toBe(true);
+      full.answer(catalog(heldVendor));
+    });
+
+    it('/planner <agent> with nothing to recall says why from what the daemon holds, not from a full listing', async () => {
+      const reason = 'Kimi Code plans in Ordewell only on a provider key Ordewell holds. Save one with /key-set.';
+      const full = listing();
+      const h = harness({
+        getRunners: vi.fn().mockResolvedValue({ runners: [{ id: 'kimi-code', name: 'Kimi Code', enabled: true }], orchestratorModel: '' }),
+        updateSettings: vi.fn().mockResolvedValue({ orchestratorModel: '', switchRecall: { model: '', effort: '', source: 'none' } }),
+        getModels: vi.fn((options?: { cached?: boolean }) => options?.cached ? Promise.resolve(catalog({ models: [], modelsByRunner: {}, plannerErrors: { 'kimi-code': reason } })) : full.pending),
+      });
+
+      await Promise.race([
+        runEffect({ type: 'setPlanner', provider: 'kimi-code' }, h.deps),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('/planner waited for the full listing')), 500)),
+      ]);
+
+      const notice = h.actions.find((a) => a.type === 'notice') as Extract<Action, { type: 'notice' }>;
+      expect(notice.message).toContain(reason);
+      full.answer(catalog({ models: [] }));
+    });
+
+    it('draws the held models first, then what answers, then the runners that were still being asked', async () => {
+      vi.useFakeTimers();
+      try {
+        const answers = ([
+          { models: [], modelsByRunner: {}, orchestratorModels: [] },
+          { models: [{ modelId: 'a/one', modelLabel: 'One' }], modelsByRunner: { opencode: [{ modelId: 'a/one', modelLabel: 'One' }] }, pendingRunners: ['codex'] },
+          { models: [{ modelId: 'a/one', modelLabel: 'One' }, { modelId: 'gpt-5', modelLabel: 'GPT' }], modelsByRunner: { opencode: [{ modelId: 'a/one', modelLabel: 'One' }], codex: [{ modelId: 'gpt-5', modelLabel: 'GPT' }] } },
+        ] as Partial<ModelsResponse>[]).map(catalog);
+        const h = harness({ getModels: vi.fn(async () => answers.shift() ?? answers[0]) });
+
+        const done = runEffect({ type: 'loadModels' }, h.deps);
+        await vi.advanceTimersByTimeAsync(2000);
+        await done;
+
+        const drawn = h.actions.filter((a): a is Extract<Action, { type: 'modelsLoaded' }> => a.type === 'modelsLoaded');
+        expect(drawn.map((a) => a.models.map((m) => m.id))).toEqual([[], ['a/one'], ['a/one', 'gpt-5']]);
+        expect(h.api.getModels.mock.calls).toEqual([[{ cached: true }], [{ partial: true }], [{ partial: true }]]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('never puts an api key in a message the transcript would show', async () => {
     const h = harness();
     await runEffect({ type: 'setApiKey', provider: 'openrouter', key: 'sk-or-secret' }, h.deps);
@@ -1862,10 +1965,11 @@ describe('catalogs and sessions', () => {
   it('has the daemon ask every runner again only for the user\'s own /refresh', async () => {
     const asked = harness();
     await runEffect({ type: 'refresh', announce: true }, asked.deps);
-    expect(asked.api.getModels).toHaveBeenCalledWith({ refresh: true });
+    // The lists the daemon holds stay drawn until the answers replace them.
+    expect(asked.api.getModels.mock.calls).toEqual([[{ cached: true }], [{ partial: true, refresh: true }]]);
     const plain = harness();
     await runEffect({ type: 'refresh' }, plain.deps);
-    expect(plain.api.getModels).toHaveBeenCalledWith(undefined);
+    expect(plain.api.getModels).not.toHaveBeenCalledWith(expect.objectContaining({ refresh: true }));
   });
 
   it('refresh stays silent unless announced', async () => {

@@ -37,3 +37,5 @@ export const geminiCredentials: RunnerCredentials = async ({ env }) => {
   if (!key) return null;
   return { GEMINI_API_KEY: key };
 };
+// The Google key is the only one it hands over.
+geminiCredentials.reachesVendor = (vendor) => vendor === 'google';
