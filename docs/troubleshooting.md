@@ -708,6 +708,33 @@ ps -eo pid,pgid,command | awk '$2 == <group>'   # what is still running in that 
 kill -TERM -- -<group>
 ```
 
+## A session opened without its conversation
+
+Loading a session shows **Ordewell did not save this session on this machine,
+so it opened without its approval or its conversation**, and the plan is back
+to unapproved.
+
+### Cause
+
+Ordewell signs every session file it saves with a key kept in
+`~/.ordewell/session-seal.key`, and reads a file without that signature for its
+tasks only: a session file can arrive with a folder, and what it says you
+approved, said or chose (run settings, planner, runners) would then be someone
+else's words. Every session saved by a version before this check has no
+signature yet, so each one opens this way once, the first time a newer version
+loads it; saved again, it is signed and opens in full from then on. A home
+where Ordewell cannot write its key signs nothing, so every session opens this
+way there.
+
+### Fix
+
+Nothing is deleted. Before the session is saved again, the file as it was is
+kept beside it in `.ordewell/sessions/`, under the session's file name followed
+by `.unsealed-` and a short hash; the notice names it. Read the conversation
+there, then approve the plan again yourself (Execute plan) if it should run.
+Where Ordewell cannot write `~/.ordewell`, make it writable so the key can be
+kept.
+
 ## The desktop app will not open
 
 Official releases from 0.14.1 are signed with a Developer ID and notarized by

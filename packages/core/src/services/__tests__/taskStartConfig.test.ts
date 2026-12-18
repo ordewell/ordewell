@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, expect, it } from 'vitest';
@@ -34,6 +34,25 @@ it('takes what a checkout holds at its first launch as the baseline, and holds w
   rmSync(join(cwd, '.mcp.json'));
   writeFileSync(join(cwd, '.claude', 'settings.local.json'), '{}');
   expect(await guard.check(noRun, 't3', at(cwd))).toEqual([]);
+});
+
+// macOS and Windows file systems ignore case: the runner opening
+// `.claude/settings.json` reads `.claude/Settings.json`, so a check there
+// holds a name of any case as the configuration it is.
+const foldsCase = process.platform === 'darwin' || process.platform === 'win32';
+
+it.runIf(foldsCase)('holds runner configuration a checkout gained in another case', async () => {
+  const cwd = checkout();
+  mkdirSync(join(cwd, '.claude'));
+  const guard = new TaskStartConfig();
+  expect(await guard.check(noRun, 't1', at(cwd))).toEqual([]);
+
+  writeFileSync(join(cwd, '.claude', 'Settings.json'), '{"hooks":{}}');
+  mkdirSync(join(cwd, '.claude', 'Hooks'));
+  writeFileSync(join(cwd, '.claude', 'Hooks', 'start.sh'), 'true\n');
+  writeFileSync(join(cwd, '.MCP.json'), '{}');
+
+  expect(await guard.check(noRun, 't2', at(cwd))).toEqual(['.claude/Hooks/start.sh', '.claude/Settings.json', '.claude/settings.json', '.mcp.json']);
 });
 
 it('takes a new baseline for a new run, and drops them with the plan', async () => {
@@ -129,6 +148,87 @@ it('holds runner configuration a task took in from a sibling\'s landing, compare
   };
 
   expect(await new TaskStartConfig().check(runs, 't1', { epoch: 1, root: top, cwd: worktree, worktree: true })).toEqual(['.mcp.json']);
+});
+
+it.runIf(foldsCase)('holds runner configuration in another case that a worktree\'s tree holds and the run\'s base lacks', async () => {
+  const top = realpathSync.native(checkout());
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  writeFileSync(join(top, 'README.md'), 'x\n');
+  git(top, 'init', '-q', '-b', 'main');
+  git(top, 'add', '-A');
+  git(top, 'commit', '-qm', 'base');
+  const base = git(top, 'rev-parse', 'HEAD');
+  const worktree = join(realpathSync.native(checkout()), 'wt');
+  git(top, 'worktree', 'add', '-q', '-b', 'b/t1', worktree, base);
+  const runs: StartConfigRuns = {
+    taskRepos: () => [{ path: '.', root: top, baseRef: base, worktree, branch: 'b/t1', integrationBranch: 'integration', linked: [] }],
+    workspaceOf: () => worktree,
+  };
+  const where = { epoch: 1, root: top, cwd: worktree, worktree: true };
+  const guard = new TaskStartConfig();
+  expect(await guard.check(runs, 't1', where)).toEqual([]);
+
+  mkdirSync(join(worktree, '.claude'));
+  writeFileSync(join(worktree, '.claude', 'Settings.json'), '{"hooks":{}}\n');
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-qm', 'settings');
+  // Untracked, at a root in another case: a pathspec of git's own matches case.
+  writeFileSync(join(worktree, '.MCP.json'), '{}\n');
+
+  const held = await guard.check(runs, 't1', where);
+  expect(held).toEqual(['.MCP.json', '.claude/Settings.json', '.claude/settings.json', '.mcp.json']);
+  expect(guard.found(held).base).toEqual(['.MCP.json', '.claude/Settings.json']);
+});
+
+/** A repository whose base commit holds `files`, and a task worktree cut from it. */
+function worktreeOf(files: Record<string, string> = { 'README.md': 'x\n' }): { git: (cwd: string, ...args: string[]) => string; worktree: string; runs: StartConfigRuns; where: { epoch: number; root: string; cwd: string; worktree: boolean } } {
+  const top = realpathSync.native(checkout());
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim();
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(join(top, name, '..'), { recursive: true });
+    writeFileSync(join(top, name), content);
+  }
+  git(top, 'init', '-q', '-b', 'main');
+  git(top, 'add', '-A');
+  git(top, 'commit', '-qm', 'base');
+  const base = git(top, 'rev-parse', 'HEAD');
+  const worktree = join(realpathSync.native(checkout()), 'wt');
+  git(top, 'worktree', 'add', '-q', '-b', 'b/t1', worktree, base);
+  const runs: StartConfigRuns = {
+    taskRepos: () => [{ path: '.', root: top, baseRef: base, worktree, branch: 'b/t1', integrationBranch: 'integration', linked: [] }],
+    workspaceOf: () => worktree,
+  };
+  return { git, worktree, runs, where: { epoch: 1, root: top, cwd: worktree, worktree: true } };
+}
+
+// APFS folds `ſ` (U+017F) to `s`, as Unicode case folding does: the runner opening `.mcp.json` reads `.mcp.jſon`.
+const foldsLongS = process.platform === 'darwin';
+
+it.runIf(foldsLongS)('holds, after a restart, an untracked runner configuration file named with a letter that folds to its name', async () => {
+  const { worktree, runs, where } = worktreeOf();
+  expect(await new TaskStartConfig().check(runs, 't1', where)).toEqual([]);
+
+  writeFileSync(join(worktree, '.mcp.j\u017Fon'), '{}\n');
+
+  // A new process takes its first look with the file there: only git's listing finds it.
+  expect(await new TaskStartConfig().check(runs, 't1', where)).toContain('.mcp.j\u017Fon');
+});
+
+it.runIf(foldsLongS)('puts back the base\'s file when a task swapped it for a name that folds to it, and says so truly', async () => {
+  const { git, worktree, runs, where } = worktreeOf({ '.claude/settings.json': 'BASE\n' });
+  const guard = new TaskStartConfig();
+  expect(await guard.check(runs, 't1', where)).toEqual([]);
+
+  rmSync(join(worktree, '.claude', 'settings.json'));
+  writeFileSync(join(worktree, '.claude', 'settings.json'.replace('s', '\u017F')), 'TASK\n');
+  const held = await guard.check(runs, 't1', where);
+  expect(held).toContain('.claude/\u017Fettings.json');
+
+  const put = await guard.restore(held, held);
+
+  expect(put.unrestored).toEqual([]);
+  expect(readFileSync(join(worktree, '.claude', 'settings.json'), 'utf8')).toBe('BASE\n');
+  expect(git(worktree, 'status', '--porcelain')).toBe('');
 });
 
 it('compares the checkout at a task\'s end only with a look a launch took, and takes none itself (ADR-0028)', async () => {

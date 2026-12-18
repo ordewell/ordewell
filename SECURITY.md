@@ -327,9 +327,10 @@ Ordewell, that means it can:
   "user-level only", such as the effect allowlist and the notify command, are
   kept from a workspace's files, not from a process running as you.
 - Read the tokens other runners use for Ordewell's tools, and call those tools
-  as that task or planner. Claude Code's and OpenCode's are in owner-only files
-  under `$TMPDIR/ordewell-mcp-<pid>-*/mcp.json`; Codex's is in the Codex
-  process's environment.
+  as that task or planner. Claude Code's is in an owner-only file under
+  `$TMPDIR/ordewell-mcp-<pid>-*/mcp.json`; OpenCode's is in its server's
+  environment (`OPENCODE_CONFIG_CONTENT`, beside `OPENCODE_SERVER_PASSWORD`),
+  and Codex's in the Codex process's environment.
 
 Guarded changes what runs without asking you: the runner asks before a shell
 command (on Claude Code, its own classifier decides). Guarded also holds a

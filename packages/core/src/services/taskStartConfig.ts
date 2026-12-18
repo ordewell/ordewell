@@ -2,8 +2,9 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'fs';
 import type { IsolationRunController } from './IsolationRunController';
-import { defaultExecFile, tryGit } from './gitExec';
-import { repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
+import { asPlumbing, defaultExecFile, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
+import { readOnlyGitArgs } from './taskDiffRead';
+import { belowPrefix, foldsCase, namesOneFile, repositoryRunnerConfigPaths, RUNNER_CONFIG_ROOTS } from './repositoryRunnerConfig';
 import { augmentedPath } from '../utils/shellPath';
 import { realPathOf } from '../utils/realPath';
 import { throughLinks } from './callWrites';
@@ -498,7 +499,15 @@ export class TaskStartConfig {
     const unrestored: { path: string; why: string }[] = [];
     let displacedTo: string | undefined;
     const displaced = (): string | undefined => (displacedTo ??= this.copy.displaced(at));
+    // What a put-back removes goes before anything is written back: where the
+    // file system folds names, `.claude/ſettings.json` is the file a put-back
+    // of `.claude/settings.json` writes, and its removal after would take that.
+    const removals = new Set<string>();
     for (const name of names) {
+      const from = origins?.get(name) ?? [];
+      if (from.length > 0 && (await Promise.all(from.map((origin) => this.removes(origin)))).every(Boolean)) removals.add(name);
+    }
+    for (const name of [...names.filter((n) => removals.has(n)), ...names.filter((n) => !removals.has(n))]) {
       const from = origins?.get(name) ?? [];
       let why = from.length ? undefined : 'Ordewell cannot tell where it was found';
       let fromBranch = false;
@@ -511,7 +520,9 @@ export class TaskStartConfig {
       if (why) unrestored.push({ path: name, why });
       else (fromBranch ? landed : restored).push(name);
     }
-    return { restored, ...(landed.length ? { landed } : {}), unrestored, ...(displacedTo ? { displacedTo } : {}) };
+    const inOrder = (list: string[]): string[] => names.filter((name) => list.includes(name));
+    const unsaid = names.flatMap((name) => unrestored.filter((u) => u.path === name));
+    return { restored: inOrder(restored), ...(landed.length ? { landed: inOrder(landed) } : {}), unrestored: unsaid, ...(displacedTo ? { displacedTo } : {}) };
   }
 
   /**
@@ -661,6 +672,13 @@ export class TaskStartConfig {
     return changedFrom(before, liveConfig(dir));
   }
 
+  /** Whether putting `origin`'s file back means removing it: its baseline, or the run's base commit, lacks it. */
+  private async removes(origin: Origin): Promise<boolean> {
+    if (origin.kind === 'base') return baseLacks(origin);
+    const baseline = this.live.get(origin.key);
+    return baseline !== undefined && !baseline.has(origin.name);
+  }
+
   /**
    * Put one file of a directory with no base commit back from the baseline;
    * why not, where it cannot be. In the user's folder or checkout only a file
@@ -732,7 +750,7 @@ export class TaskStartConfig {
   }
 
   private async gitDifferences(epoch: string, runs: StartConfigRuns, taskId: string, from: (name: string, origin: Origin) => string): Promise<string[]> {
-    const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
+    const invoker = plumbing();
     const found: string[] = [];
     for (const repo of runs.taskRepos(taskId)) {
       const cwd = repo.worktree;
@@ -749,15 +767,23 @@ export class TaskStartConfig {
       const top = path.resolve(repo.root, ...prefix.split('/').filter(Boolean).map(() => '..'));
       const runnerRoots = prefix ? roots.filter((root) => root.startsWith(prefix)) : roots;
       const linked = runnerRoots.filter((root) => linksTo(path.join(cwd, root), path.join(top, root))).map((root) => `${root}/`);
-      const diff = await tryGit(invoker, cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '--diff-filter=ACMRTU', '-z', repo.baseRef, '--']);
-      const untracked = await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...roots]);
+      const common = await readOnlyGitArgs(invoker, cwd).catch(() => null);
       // Old restored runs and test doubles may have no reachable base or diff;
       // without evidence of a difference there is no reason to hold the start.
+      if (common === null) continue;
+      const diff = await tryGit(invoker, cwd, [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '--diff-filter=ACMRTU', '-z', repo.baseRef, '--']);
+      // Git's pathspec matches case, which a file system that ignores it does
+      // not: there `.Claude/` and `.MCP.json` are what the runner opens, and
+      // so is `.mcp.jſon` on APFS, whose folding git's `icase` does not share.
+      // So the names are read off the directory, folded as the runner's open
+      // folds them, and given to git as they are. None there, none listed.
+      const specs = foldsCase() ? rootsOnDisk(cwd, roots) : roots;
+      const untracked = specs.length ? await tryGit(invoker, cwd, ['ls-files', '--others', '-z', '--', ...specs]) : { ok: true, stdout: '', stderr: '' };
       if (!diff.ok || !untracked.ok) continue;
       const accepted = this.acceptedIn(epoch, repo.root);
       for (const name of [...diff.stdout.split('\0'), ...untracked.stdout.split('\0')]) {
         if (linked.some((root) => name.startsWith(root))) continue;
-        const here = prefix && name.startsWith(prefix) ? name.slice(prefix.length) : undefined;
+        const here = prefix ? belowPrefix(name, prefix) : undefined;
         if (repositoryRunnerConfigPaths([name]).length || (here !== undefined && repositoryRunnerConfigPaths([here]).length)) {
           // What a brief named is the run's now, as long as it stays as it was taken.
           if (accepted.has(name) && accepted.get(name) === hashAt(path.join(cwd, name))) continue;
@@ -855,6 +881,42 @@ function inRepository(root: string): boolean {
   }
 }
 
+/**
+ * Pathspecs, one `:(literal)` per entry in `cwd`, of each of `roots` as the
+ * directory names it: every entry a runner's open of the root would reach.
+ */
+function rootsOnDisk(cwd: string, roots: readonly string[]): string[] {
+  const listed = new Map<string, string[]>();
+  const entriesOf = (dir: string): string[] => {
+    let entries = listed.get(dir);
+    if (!entries) {
+      try {
+        entries = readdirSync(path.join(cwd, dir));
+      } catch {
+        entries = [];
+      }
+      listed.set(dir, entries);
+    }
+    return entries;
+  };
+  const specs = roots.flatMap((root) => {
+    const dir = root.slice(0, root.lastIndexOf('/') + 1);
+    const name = root.slice(dir.length);
+    return entriesOf(dir).filter((entry) => namesOneFile(entry, name)).map((entry) => `:(literal)${dir}${entry}`);
+  });
+  return [...new Set(specs)];
+}
+
+/** Git for a task's worktree, whose repository's own config may name hooks and an fsmonitor command: neither runs. */
+function plumbing(): GitInvoker {
+  return { exec: submodulesUnread(asPlumbing(defaultExecFile)), resolvePath: augmentedPath };
+}
+
+/** Whether the run's base commit lacks the file, which {@link restoreFromBase} then removes. */
+async function baseLacks(origin: BaseOrigin): Promise<boolean> {
+  return !(await tryGit(plumbing(), origin.cwd, ['cat-file', '-e', `${origin.baseRef}:${origin.name}`])).ok;
+}
+
 /** What {@link restoreFromBase} answers for a file the worktree's own branch holds as it is. */
 const LANDED = Symbol('landed');
 
@@ -864,12 +926,15 @@ const LANDED = Symbol('landed');
  * worktree holds it as its own HEAD does.
  */
 async function restoreFromBase(origin: BaseOrigin): Promise<string | undefined | typeof LANDED> {
-  const invoker = { exec: defaultExecFile, resolvePath: augmentedPath };
+  const invoker = plumbing();
+  // No filter the repository's own config names runs on the compare or the put-back: a runner's config file is put back byte for byte.
+  const common = await readOnlyGitArgs(invoker, origin.cwd).catch(() => null);
+  if (common === null) return 'git could not say which filters its config names';
   const inHead = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `HEAD:${origin.name}`]);
-  if (inHead.ok && (await tryGit(invoker, origin.cwd, ['diff', '--quiet', 'HEAD', '--', origin.name])).ok) return LANDED;
+  if (inHead.ok && (await tryGit(invoker, origin.cwd, [...common, 'diff', '--quiet', 'HEAD', '--', origin.name])).ok) return LANDED;
   const inBase = await tryGit(invoker, origin.cwd, ['cat-file', '-e', `${origin.baseRef}:${origin.name}`]);
   const put = inBase.ok
-    ? await tryGit(invoker, origin.cwd, ['restore', `--source=${origin.baseRef}`, '--staged', '--worktree', '--', origin.name])
+    ? await tryGit(invoker, origin.cwd, [...common, 'restore', `--source=${origin.baseRef}`, '--staged', '--worktree', '--', origin.name])
     : await tryGit(invoker, origin.cwd, ['rm', '-q', '-f', '--ignore-unmatch', '--', origin.name]);
   if (!put.ok) return `git could not put it back (${put.stderr.trim() || 'no reason given'})`;
   if (!inBase.ok) rmSync(path.join(origin.cwd, origin.name), { force: true });

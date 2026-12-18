@@ -67,8 +67,18 @@ function note(name: string, event: string): Note | undefined {
   return found?.dir === 'note' ? found : undefined;
 }
 
-/** The arguments Gemini was recorded running under. */
-const recordedArgs = (name: string): string[] => note(name, 'spawn')?.args ?? [];
+/**
+ * The arguments Gemini was recorded running under, as Ordewell launches them
+ * now: the model as one `--model=<id>` token, which yargs reads as the
+ * recording's `--model <id>` and never as an option of its own.
+ */
+const recordedArgs = (name: string): string[] => (note(name, 'spawn')?.args ?? []).flatMap((arg, i, args) => {
+  if (arg === '--model') return [`--model=${args[i + 1]}`];
+  return args[i - 1] === '--model' ? [] : [arg];
+});
+
+/** The model a launch names. */
+const modelIn = (args: readonly string[]): string | undefined => args.find((arg) => arg.startsWith('--model='))?.slice('--model='.length);
 
 /** What Ordewell sent, by method, as the recording shows it. */
 const recordedOut = (name: string, method: string) =>
@@ -86,7 +96,7 @@ const recordedAnswers = (name: string) =>
   });
 
 /** The model the recordings ran on, as `--model` took it. */
-const MODEL = recordedArgs('ordewell-tool')[recordedArgs('ordewell-tool').indexOf('--model') + 1];
+const MODEL = modelIn(recordedArgs('ordewell-tool')) ?? '';
 
 /**
  * The agent's side of a recording as a script: what Ordewell sent becomes what
@@ -206,7 +216,7 @@ describe('gemini-cli, replayed from Gemini CLI 0.66.0', () => {
 
     expect(spawned.lastCommand()).toBe('gemini');
     expect(spawned.lastArgs()).toEqual(recordedArgs('ordewell-tool'));
-    expect(spawned.lastArgs()).toEqual(['--acp', '--skip-trust', '--model', MODEL]);
+    expect(spawned.lastArgs()).toEqual(['--acp', '--skip-trust', `--model=${MODEL}`]);
     expect(agent.problems).toEqual([]);
   });
 
@@ -529,7 +539,7 @@ async function plannerToken() {
 const READ_ONLY_MODE = GEMINI_CLI_MANIFEST.modes?.find((mode) => mode.readOnly)?.id ?? 'none';
 
 /** The model a recording was made on, which its launch names. */
-const modelOf = (name: string): string => recordedArgs(name)[recordedArgs(name).indexOf('--model') + 1];
+const modelOf = (name: string): string => modelIn(recordedArgs(name)) ?? '';
 
 function readOnlyStart(mcp: McpClientConfig, model = MODEL): TaskStartOptions {
   return taskStart(mcp, READ_ONLY_MODE, { model, flags: resolveTaskRunnerFlags(GEMINI_CLI_MANIFEST, { mode: READ_ONLY_MODE, model }) });

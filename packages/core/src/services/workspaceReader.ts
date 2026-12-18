@@ -17,7 +17,7 @@ import { contentTypeOf } from './contentType';
 import { listSessions, readSession } from '../utils/sessionStore';
 import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
-import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { repoRootOf, SELF_REPO } from './isolationRecord';
 import { integratedIn, landingsIn } from './LandingLedger';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
@@ -228,9 +228,10 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   const maxPreviewBytes = deps.maxPreviewBytes ?? DEFAULT_MAX_PREVIEW_BYTES;
   const baseExec = deps.exec ?? defaultExecFile;
   // No hook runs, no optional lock is taken, nothing is fetched: a read leaves the repository as it found it (ADR-0064 R6).
+  // No submodule's files are compared either, under that submodule's own config.
   const invoker: GitInvoker = {
     resolvePath: deps.resolvePath ?? (() => augmentedPath()),
-    exec: (file, args, opts) => baseExec(file, [...NO_HOOKS, ...args], { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } }),
+    exec: submodulesUnread((file, args, opts) => baseExec(file, [...NO_HOOKS, ...args], { ...opts, env: { ...opts.env, GIT_OPTIONAL_LOCKS: '0' } })),
   };
 
   async function gitOut(cwd: string, args: string[]): Promise<string> {

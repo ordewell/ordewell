@@ -162,6 +162,8 @@ export interface Adr0013TaskRecord {
   worktree: string;
   status: IsolationTaskStatus;
   linked: string[];
+  /** As `IsolationTaskRecord.foreign`, set by a load before the record is migrated. */
+  foreign?: true;
 }
 
 /** A run as ADR-0013 persisted it (0.4.23): one repository, its refs on the run itself. */
@@ -195,6 +197,7 @@ function fromAdr0013Task(r: Adr0013TaskRecord): IsolationTaskRecord {
     // changed was never recorded, and landing is what `changed` stands for.
     repos: { [SELF_REPO]: { worktree: r.worktree, linked: r.linked ?? [], ...(r.status === 'merged' ? { changed: true } : {}) } },
     ...(r.status === 'conflict' ? { conflictRepo: SELF_REPO } : {}),
+    ...(r.foreign ? { foreign: true } : {}),
   };
 }
 

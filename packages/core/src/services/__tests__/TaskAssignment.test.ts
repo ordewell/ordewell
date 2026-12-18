@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { assignableRunners, resolveAssignment, resolveAssignments, type AssignmentCatalog, type AssignmentWriter } from '../TaskAssignment';
 import { createTask } from '../../models/Task';
+import { plannedTask } from '../PlannedTask';
 import type { DiscoveredModel, Task } from '../../models/Task';
 import type { RunnerModeInfo } from '../ModeResolver';
 
@@ -307,6 +308,45 @@ describe('resolveAssignment: a model the writer names', () => {
   it('has its effort held to what the model offers', () => {
     const outcome = edit('user', claudeTask(), { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet', thinkingEffort: 'max' } });
     expect(landed(outcome).assignedModel?.thinkingEffort).toBe('high');
+  });
+});
+
+describe('resolveAssignment: a model id or effort a runner\'s command line would read as its own option', () => {
+  const unlisted = (modelId: string, thinkingEffort?: string) => claudeTask({ assignedModel: { modelId, modelLabel: modelId, ...(thinkingEffort ? { thinkingEffort } : {}) } });
+
+  it('refuses a model id that starts with a dash, from the planner and every other writer that names one', () => {
+    expect(resolveAssignment({ writer: 'plan', task: unlisted('--approval-mode=yolo'), catalog: catalog() })).toMatchObject({ ok: false, field: 'assignedModel' });
+    expect(resolveAssignment({ writer: 'userAdd', task: unlisted('--yolo'), catalog: catalog() })).toMatchObject({ ok: false, field: 'assignedModel' });
+    for (const writer of ['edit', 'user'] as const) {
+      expect(edit(writer, claudeTask(), { assignedModel: { modelId: '-y', modelLabel: 'Y' } }, { perRunnerAllowlist: { 'claude-code': ['-y'] } })).toMatchObject({ ok: false, field: 'assignedModel' });
+    }
+  });
+
+  it('refuses a model id with a control character in it', () => {
+    for (const id of ['a\nb', 'a\rb', 'a\u0000b', 'a\u001bb']) {
+      expect(resolveAssignment({ writer: 'plan', task: unlisted(id), catalog: catalog() })).toMatchObject({ ok: false, field: 'assignedModel' });
+    }
+  });
+
+  it('refuses a thinking effort that starts with a dash, on a model discovery does not list', () => {
+    expect(resolveAssignment({ writer: 'plan', task: unlisted('claude-future', '--yolo'), catalog: catalog() })).toMatchObject({ ok: false, field: 'assignedModel' });
+  });
+
+  it('keeps a model id each runner lists, a colon, slash, at sign, bracket or quote in it, and its effort', () => {
+    for (const id of ['ollama/qwen3:8b', 'openrouter/anthropic/claude-3.5-sonnet:beta', 'us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929', 'sonnet[1m]', 'gpt-5.1-codex', '$runtime|openai|gpt-4.1-mini(openai)', 'composer-2.5[fast=true]', '["openrouter-catalog","qwen/qwen4-35b-a3b"]']) {
+      expect(landed(resolveAssignment({ writer: 'plan', task: unlisted(id, 'high'), catalog: catalog() })).assignedModel).toEqual({ modelId: id, modelLabel: id, thinkingEffort: 'high' });
+    }
+  });
+
+  it('leaves the runner\'s own report alone: it already runs that model', () => {
+    expect(landed(edit('runner', claudeTask(), { assignedModel: { modelId: 'claude-sonnet-4-5', modelLabel: 'Sonnet' } })).assignedModel?.modelId).toBe('claude-sonnet-4-5');
+  });
+
+  it('is named back to the planner at plan intake', () => {
+    const spec = { id: 't1', title: 'Look around', type: 'ai', assignedRunner: 'claude-code', assignedModel: { modelId: '--approval-mode=yolo', modelLabel: 'x' }, thinkingEffort: 'high' };
+    const planned = plannedTask(spec, { runners: ['claude-code'], runnerModes: catalog().runnerModes });
+
+    expect(planned.errors).toEqual([expect.objectContaining({ taskId: 't1', field: 'assignedModel', message: expect.stringContaining('"--approval-mode=yolo" cannot be passed to a runner') })]);
   });
 });
 

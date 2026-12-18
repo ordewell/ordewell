@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fsHelpers from '../fsHelpers';
 import { saveSession, listSessions, loadSession, loadSessionPlanState, getLatestSession, deleteSession, readSession } from '../sessionStore';
 import { canContinue } from '../../services/continuation';
+import { sealJson } from '../sessionSeal';
 import { createEmptyPlan, createTask, type ResearchLogEntry, type Task } from '../../models/Task';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -561,7 +562,8 @@ describe('sessionStore', () => {
       const sessionsDir = path.join(tmpDir, '.ordewell', 'sessions');
       fs.mkdirSync(sessionsDir, { recursive: true });
       const meta = { id: 'session-0123456789abcdef', goal: 'add a cache', runners: ['claude-code'], taskCount: 0, status: 'draft', createdAt: plan.generatedAt, updatedAt: plan.lastUpdated };
-      fs.writeFileSync(path.join(sessionsDir, 'older.json'), JSON.stringify({ meta, plan }));
+      // Sealed as this machine's Ordewell writes it: the older shape, not a file from elsewhere.
+      fs.writeFileSync(path.join(sessionsDir, 'older.json'), sealJson(JSON.stringify({ meta, plan })));
 
       expect(loadSession(meta.id, tmpDir)!.plan).toEqual(plan);
     });
@@ -610,13 +612,14 @@ describe('sessionStore', () => {
       const filePath = path.join(tmpDir, '.ordewell', 'sessions', file);
       const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
       raw.plan.isolation = legacyIsolation;
+      // Written back by hand, the file no longer carries this machine's seal: its record is marked as one this machine did not write.
       fs.writeFileSync(filePath, JSON.stringify(raw));
 
       expect(loadSession(meta.id, tmpDir)!.plan.isolation).toEqual({
         run: {
           id: 'r1', session: meta.id, workspaceRoot: app, shared: [], sharedRepos: [],
           repos: [{ path: '.', root: app, baseRef: 'abc', baseBranch: 'main', integrationBranch: 'ordewell/r1/integration' }],
-          tasks: { t1: { taskId: 't1', order: 1, title: 'T1', branch: 'ordewell/r1/1-t1', workspace: '/wt/1', status: 'kept', repos: { '.': { worktree: '/wt/1', linked: ['.env'] } } } },
+          tasks: { t1: { taskId: 't1', order: 1, title: 'T1', branch: 'ordewell/r1/1-t1', workspace: '/wt/1', status: 'kept', repos: { '.': { worktree: '/wt/1', linked: ['.env'] } }, foreign: true } },
         },
         resolvers: {},
       });

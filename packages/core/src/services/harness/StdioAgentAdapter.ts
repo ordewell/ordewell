@@ -2,6 +2,7 @@ import { ProcessLifecycle } from './ProcessLifecycle';
 import { LineBuffer, type AgentAdapter, type AgentEvent, type AgentProcessDeps, type AgentStartOptions } from './AgentAdapter';
 import type { UsageRecord } from '../../models/Usage';
 import type { TurnFile } from './turnFiles';
+import { runnerValuesRefusal } from '../runnerArgValue';
 
 /** An idle agent that chatters must not grow the between-turn buffer without bound. */
 const BETWEEN_TURN_EVENT_CAP = 50;
@@ -93,6 +94,9 @@ export abstract class StdioAgentAdapter extends ProcessLifecycle implements Agen
   protected async handshake(_opts: AgentStartOptions): Promise<void> {}
 
   async start(opts: AgentStartOptions): Promise<void> {
+    // Last before the command line, for a plan saved before intake held these, or one that came round it.
+    const unsafe = runnerValuesRefusal(opts.model, opts.kind === 'planner' ? opts.effort : opts.flags.effort);
+    if (unsafe) throw new Error(unsafe);
     this.role = opts.kind;
     await this.launch(opts.cwd, (workspace) => this.spawnSpec(opts, workspace), () => this.handshake(opts));
   }

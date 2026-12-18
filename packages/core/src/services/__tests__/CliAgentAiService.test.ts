@@ -310,6 +310,14 @@ describe('CliAgentAiService — Claude Code', () => {
     expect(spawned.lastArgs()).not.toContain('--effort');
   });
 
+  it('starts no planner on a model or effort its command line would read as more than the value', async () => {
+    for (const config of [{ orchestratorModel: '--dangerously-skip-permissions' }, { orchestratorModel: 'haiku', plannerThinkingEffort: 'low --verbose' }]) {
+      const { svc, spawned } = service('claude-code', [fixture('claude-code', 'prose')], config);
+      await expect(svc.startConversation(request())).rejects.toThrow('cannot be passed to a runner');
+      expect(spawned.launches()).toEqual([]);
+    }
+  });
+
   it('maps agent tools onto the research vocabulary, keeping unknown ones honest', async () => {
     const { svc } = service('claude-code', [fixture('claude-code', 'tools')]);
     const { events, onProgress } = collector();

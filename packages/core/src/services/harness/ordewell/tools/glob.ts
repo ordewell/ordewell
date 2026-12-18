@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
+import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
 import { applyHeadLimit, buildGlobArgs } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
@@ -36,7 +37,8 @@ export function globToRegExp(pattern: string): RegExp {
 function gitFiles(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[] | null> {
   return new Promise((resolve) => {
     try {
-      execFile('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd, env, signal, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', windowsHide: true }, (err, stdout) => {
+      // The checkout's own config may name an fsmonitor command, which `ls-files` would run outside the task's sandbox.
+      execFile('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd, env, signal, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', windowsHide: true }, (err, stdout) => {
         resolve(err ? null : stdout.split('\0').filter(Boolean));
       });
     } catch {

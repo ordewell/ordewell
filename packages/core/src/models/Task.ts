@@ -1259,6 +1259,13 @@ export interface LegacyPlanState {
   /** The planner's context could not fit its model's window: its turn's inputs wait for Retry compaction; absent otherwise. */
   plannerContextPause?: PlannerContextPause;
   /**
+   * Set by a load of a file this machine did not write (see `distrustPlan`),
+   * and kept through every save: the session's goal is the file's, not words
+   * the user typed, so a replay takes the user's first message since as the
+   * planner's goal instead.
+   */
+  goalFromFile?: true;
+  /**
    * The tasks the user approved to run: every task when they executed the
    * plan, and each one they started or retried themselves since. A command
    * from anyone else starts only these (ADR-0029); a task the planner added

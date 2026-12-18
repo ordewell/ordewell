@@ -235,6 +235,12 @@ export interface IsolationTaskRecord {
    */
   readOnly?: true;
   /**
+   * Read from a session file this machine did not write (see `distrustPlan`):
+   * no Execute of the user's checked its worktrees out, so git reads them as
+   * it does a read-only task's, with the repository's own filters emptied.
+   */
+  foreign?: true;
+  /**
    * Set once the task's landed work is merged into the user's branch in every
    * repo it landed in, by Merge all or by hand — never by a checkout that only
    * stands on the integration branch (ADR-0054) — or can no longer be merged

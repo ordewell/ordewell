@@ -1793,8 +1793,12 @@ export class PlannerConversation {
     const replayed = plannerTranscript(filesNamed(priorHistory, place));
     // The opening message as typed, unless a compaction has since condensed it
     // away. Its skill bodies replay with it in the transcript, not in the goal.
-    const opener = priorHistory[0] && isUserMessage(priorHistory[0]) ? priorHistory[0].content : undefined;
-    const goal = opener || this.host.goal() || message;
+    // A session opened from a file this machine did not write has the file's goal: the user's own first message since stands for it.
+    const fromFile = this.requirePlan().goalFromFile === true;
+    const opener = fromFile
+      ? priorHistory.find(isUserMessage)?.content
+      : priorHistory[0] && isUserMessage(priorHistory[0]) ? priorHistory[0].content : undefined;
+    const goal = opener || (fromFile ? '' : this.host.goal()) || message;
     return this.host.aiService().startConversation({
       ...opening,
       runners: this.requirePlan().runners,

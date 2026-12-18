@@ -48,8 +48,18 @@ function note(name: string, event: string): Extract<Recorded, { dir: 'note' }> |
   return found?.dir === 'note' ? found : undefined;
 }
 
-/** The arguments Qwen was recorded running under. */
-const recordedArgs = (name: string): string[] => note(name, 'spawn')?.args ?? [];
+/**
+ * The arguments Qwen was recorded running under, as Ordewell launches them
+ * now: the model as one `--model=<id>` token, which yargs reads as the
+ * recording's `--model <id>` and never as an option of its own.
+ */
+const recordedArgs = (name: string): string[] => (note(name, 'spawn')?.args ?? []).flatMap((arg, i, args) => {
+  if (arg === '--model') return [`--model=${args[i + 1]}`];
+  return args[i - 1] === '--model' ? [] : [arg];
+});
+
+/** The model a launch names. */
+const modelIn = (args: readonly string[]): string | undefined => args.find((arg) => arg.startsWith('--model='))?.slice('--model='.length);
 
 /**
  * Qwen's tools that start or steer another agent, withheld from a restricted
@@ -104,7 +114,7 @@ function recordedLaunch(name: string) {
 }
 
 /** The model the recordings ran on, as `session/new` named it and `--model` took it. */
-const MODEL = recordedArgs('ordewell-tool')[2];
+const MODEL = modelIn(recordedArgs('ordewell-tool')) ?? '';
 
 /**
  * The agent's side of a recording as a script: what Ordewell sent becomes what
@@ -627,8 +637,7 @@ function recordedReply(name: string, id: number): { result?: unknown; error?: { 
 
 /** The model Qwen 0.26.6 starts on with no settings of its own: `--model`'s, else the environment's. */
 function startedModel({ args, env }: FakeAcpAgent['launch']): string | undefined {
-  const at = args.indexOf('--model');
-  return (at >= 0 ? args[at + 1] : undefined) || env.OPENAI_MODEL || env.QWEN_MODEL || undefined;
+  return modelIn(args) || env.OPENAI_MODEL || env.QWEN_MODEL || undefined;
 }
 
 /** How Qwen 0.26.6 names a model it was started on by the environment, as its ACP session lists it. */

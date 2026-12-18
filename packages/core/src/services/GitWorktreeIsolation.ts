@@ -53,7 +53,7 @@ import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFaile
 import { refusedRunLine, runRecordFault } from './savedRunCheck';
 import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
 import { integrationGoneNotice } from './mergeResultNotice';
-import { cleanEnv, defaultExecFile, git, inEnglish, isAncestor, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
+import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
@@ -147,6 +147,8 @@ interface RemovalTarget extends LandingSubject {
   branch: string | null;
   /** The last segment of the branch it is kept on. */
   name: string;
+  /** A change task's this machine checked out, whose worktree is read with the repository's own filters, as it was checked out. */
+  changeTask?: boolean;
 }
 
 /**
@@ -466,6 +468,16 @@ function isLink(target: string): boolean {
   try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; }
 }
 
+/**
+ * Whether a record's worktrees were checked out with the repository's own
+ * filters, and are read with them: a change task's this machine made. Not a
+ * read-only task's, nor one read from a session file this machine did not
+ * write, whose worktree and `.git` a folder can ship, filters and all.
+ */
+function checkedOutWithFilters(record: IsolationTaskRecord): boolean {
+  return !record.readOnly && !record.foreign;
+}
+
 class GitWorktreeIsolation implements IWorktreeIsolation {
   private readonly resolvePath: () => Promise<string>;
   private readonly platform: NodeJS.Platform;
@@ -481,7 +493,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   constructor(private readonly deps: WorktreeIsolationDeps) {
     this.resolvePath = deps.resolvePath ?? (() => augmentedPath());
-    const exec = inEnglish(deps.execFileImpl ?? defaultExecFile);
+    // A folder may come with its own `.git`, whose config names commands: none of them runs for Ordewell's bookkeeping.
+    const exec = asPlumbing(inEnglish(deps.execFileImpl ?? defaultExecFile));
     this.gitInvoker = { exec: deps.noHooks ? withoutHooks(exec) : exec, resolvePath: this.resolvePath };
     this.platform = deps.platform ?? process.platform;
     this.unlink = deps.unlink ?? unlinkLink;
@@ -617,14 +630,40 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   /** Whether tracked files differ from HEAD; null when git cannot tell. Untracked and ignored files never count: the bootstrap step accounts for them. */
   private async trackedChanges(root: string, opts: { readOnly?: boolean } = {}): Promise<boolean | null> {
-    const status = await this.tryGit(root, [...(opts.readOnly ? READ_ONLY : []), 'status', '--porcelain', '--untracked-files=no']);
-    return status.ok ? status.stdout.trim() !== '' : null;
+    const status = await this.status(root, [...(opts.readOnly ? READ_ONLY : []), 'status', '--porcelain', '--untracked-files=no']);
+    return status?.ok ? status.stdout.trim() !== '' : null;
   }
 
   /** The tracked files with uncommitted changes, a rename's two paths each counted; null where git cannot say. */
   private async uncommittedPaths(root: string): Promise<string[] | null> {
-    const status = await this.tryGit(root, [...READ_ONLY, 'status', '--porcelain', '-z', '--untracked-files=no']);
-    return status.ok ? statusPaths(status.stdout) : null;
+    const status = await this.status(root, [...READ_ONLY, 'status', '--porcelain', '-z', '--untracked-files=no']);
+    return status?.ok ? statusPaths(status.stdout) : null;
+  }
+
+  /**
+   * A `status` Ordewell takes for itself, of the user's checkout (which may be
+   * a folder that came with its own `.git`, looked at before anyone agreed to
+   * run anything there) or of a task's worktree: the filters the repository's
+   * own config names are emptied, and its submodules' files, compared under
+   * their own config, are not looked into. Null where git cannot say which filters.
+   */
+  private async status(root: string, args: string[]): Promise<GitResult | null> {
+    const filters = await filtersOff(this.gitInvoker, root, 'repository').catch(() => null);
+    if (filters === null) return null;
+    return this.tryGit(root, [...filters, ...args, '--ignore-submodules=dirty']);
+  }
+
+  /**
+   * The global options of a checkout Ordewell makes in its own worktrees. A
+   * read-only task's has the filters the repository's own config names emptied,
+   * so it holds the files as committed and nothing the folder brought runs
+   * outside the task's sandbox; the user's own filters, such as Git LFS's,
+   * still apply. A change task's, which the user's Execute agreed to, keeps
+   * them: a git-crypt or `git lfs install --local` repository decodes its files
+   * there, as in the user's own checkout.
+   */
+  private async checkout(cwd: string, readOnly: boolean): Promise<string[]> {
+    return readOnly ? filtersOff(this.gitInvoker, cwd, 'repository') : [];
   }
 
   /**
@@ -883,7 +922,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           }
           const tip = (await this.git(repo.root, ['rev-parse', repo.integrationBranch])).trim();
           // -B stays for a branch with no work to lose: clearLeftovers kept and removed what a crashed attempt left, so nothing is reset here that was not kept.
-          await this.git(repo.root, ['worktree', 'add', '-q', '-B', branch, worktree, tip]);
+          await this.git(repo.root, [...await this.checkout(repo.root, record.readOnly === true), 'worktree', 'add', '-q', '-B', branch, worktree, tip]);
           record.repos[repo.path] = { worktree, linked: [], baseRef: tip };
         }
 
@@ -916,7 +955,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
             // not fit this repo must not stop the run, so the repo gets the
             // default links instead, from a checkout wiped of whatever the
             // command left half-done.
-            await this.git(entry.worktree, ['reset', '-q', '--hard']);
+            await this.git(entry.worktree, [...await this.checkout(entry.worktree, record.readOnly === true), 'reset', '-q', '--hard']);
             await this.git(entry.worktree, ['clean', '-ffdxq']);
             boot = await bootstrap(source, inRepo, options);
             setupFailed.push({ repo: repo.path, detail: err.detail });
@@ -1251,7 +1290,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const entry = record.repos[repo.path];
       if (!entry) continue;
       if ((await this.brings(repo, record.branch)) !== false) return true;
-      if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return true;
+      if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return true;
     }
     return false;
   }
@@ -1294,7 +1333,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (entry && fs.existsSync(entry.worktree)) {
         // Asked outside a worktree, git would answer for the repository around it.
         if (!hasGitEntry(entry.worktree)) return true;
-        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return true;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return true;
         const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
         if (!head.ok) return true;
         tips.add(head.stdout.trim());
@@ -1414,7 +1453,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           if (this.isDeferred(run, entry.worktree)) continue;
           return false;
         }
-        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo))) return false;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return false;
         const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
         if (!head.ok || (await this.isAncestor(repo.root, head.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
         const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
@@ -1438,10 +1477,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   /**
    * Whether merging `tip` into HEAD would leave HEAD's tree as it is: what a
    * squash merge, or a cherry-pick, of it leaves. False where the trial merge
-   * conflicts or git cannot run one (before 2.38).
+   * conflicts or git cannot run one (before 2.38). Nobody asked for this
+   * merge, so it runs no merge driver, nor filter, the repository's own
+   * config names: a file one would merge reads as a conflict, and is kept.
    */
   private async mergesAsNothing(repo: IsolationRepo, tip: string): Promise<boolean> {
-    const trial = await this.tryGit(repo.root, ['merge-tree', '--write-tree', '--no-messages', 'HEAD', tip]);
+    const off = await Promise.all([mergeDriversOff(this.gitInvoker, repo.root), filtersOff(this.gitInvoker, repo.root, 'repository')]).catch(() => null);
+    if (!off) return false;
+    const trial = await this.tryGit(repo.root, [...off.flat(), 'merge-tree', '--write-tree', '--no-messages', 'HEAD', tip]);
     const head = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', 'HEAD^{tree}']);
     if (!trial.ok || !head.ok) return false;
     return trial.stdout.split(/\r?\n/)[0].trim() === head.stdout.trim();
@@ -1454,11 +1497,14 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * relative to. A worktree git cannot read is treated as holding work: it is
    * out of sync, and deleting it is the one action that cannot be undone.
    */
-  private async worktreeHasChanges(entry: IsolationTaskRepo, prefix: string): Promise<boolean> {
+  private async worktreeHasChanges(entry: IsolationTaskRepo, prefix: string, changeTask = false): Promise<boolean> {
     if (!fs.existsSync(entry.worktree)) return false;
     // Asked for explicitly: the user's `status.showUntrackedFiles=no` would otherwise hide new files, and a worktree of nothing else would be deleted unkept.
-    const status = await this.tryGit(entry.worktree, ['status', '--porcelain', '-z', '--untracked-files=normal']);
-    if (!status.ok) return true;
+    const args = ['status', '--porcelain', '-z', '--untracked-files=normal'];
+    // A change task's is read with the filters it was checked out with, or every file they decode would look edited. Any
+    // other worktree, a read-only task's or one no record names, is looked at too: no filter of the repository's own config runs for that.
+    const status = changeTask ? await this.tryGit(entry.worktree, args) : await this.status(entry.worktree, args);
+    if (!status?.ok) return true;
     const linked = new Set(entry.linked);
     return statusPaths(status.stdout).some((p) => {
       const rel = (prefix && p.startsWith(prefix) ? p.slice(prefix.length) : p).replace(/\/+$/, '');
@@ -2890,7 +2936,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const removal = noRemoval();
     for (const repo of opts.preserve === false || record.readOnly ? [] : run.repos) {
       const entry = record.repos[repo.path];
-      const target: RemovalTarget = { worktree: entry?.worktree, linked: entry?.linked ?? [], branch: record.branch, name: path.basename(record.workspace), title: record.title, commit: record.commit };
+      const target: RemovalTarget = { worktree: entry?.worktree, linked: entry?.linked ?? [], branch: record.branch, name: path.basename(record.workspace), title: record.title, commit: record.commit, changeTask: checkedOutWithFilters(record) };
       // Its work was kept when Windows first held it, and what a partial delete left is no worktree git can read: only its removal is left.
       if (entry && fs.existsSync(entry.worktree) && !hasGitEntry(entry.worktree) && this.isDeferred(run, entry.worktree)) continue;
       try {
@@ -2968,7 +3014,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     if (worktree && fs.existsSync(worktree)) {
       // Asked outside a worktree, git would answer for the repository around it.
       if (!hasGitEntry(worktree)) throw new Error('it is not a git worktree any more');
-      if (await this.worktreeHasChanges({ worktree, linked: target.linked }, await this.prefixOf(repo))) {
+      if (await this.worktreeHasChanges({ worktree, linked: target.linked }, await this.prefixOf(repo), target.changeTask === true)) {
         await this.commitWorktree(repo, { worktree, linked: target.linked }, this.message('rescue', target), { rescue: true });
       }
       return (await this.git(worktree, ['rev-parse', '--verify', 'HEAD'])).trim();
