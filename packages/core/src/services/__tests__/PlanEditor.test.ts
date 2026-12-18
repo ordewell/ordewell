@@ -54,6 +54,7 @@ function setup(opts: { tasks?: Task[]; runners?: RunnerId[]; plan?: boolean; all
       ...(opts.live ? { liveRunner: opts.live } : {}),
     }),
     runner: vi.fn(async (runner: RunnerId) => catalogs[runner] ?? { models: [], modes: [] }),
+    cached: vi.fn((runner: RunnerId) => catalogs[runner] ?? { models: [], modes: [] }),
     admit: vi.fn((runner: RunnerId, models: DiscoveredModel[]) => { if (models.length > 0) remembered[runner] = models; }),
   };
   const mutate = vi.fn((op: () => boolean, notify?: () => void) => {
@@ -153,10 +154,10 @@ describe('PlanEditor.updateTask', () => {
     expect(events).toEqual(['saved', 'plan announced', 'tick']);
   });
 
-  it('refuses a move whose task started while its new runner was being discovered', async () => {
+  it('refuses a move whose task started while its new runner\'s catalog was read', async () => {
     let live = false;
     const { editor, catalog, task, mutate } = setup({ live: () => live });
-    vi.mocked(catalog.runner).mockImplementationOnce(async () => { live = true; return CATALOGS.codex; });
+    vi.mocked(catalog.cached).mockImplementationOnce(() => { live = true; return CATALOGS.codex; });
 
     await expect(editor.updateTask('t1', { assignedRunner: 'codex', title: 'Set up' })).rejects.toThrow('"Setup" has a live runner, so its runner cannot change now: stop the task first');
     expect(mutate).not.toHaveBeenCalled();
@@ -178,9 +179,9 @@ describe('PlanEditor.updateTask', () => {
     expect(task('t1')!.prompt).toBe('do it differently');
   });
 
-  it('refuses a card edit whose task started while its new runner was being discovered, changing nothing', async () => {
+  it('refuses a card edit whose task started while its new runner\'s catalog was read, changing nothing', async () => {
     const { editor, store, task, mutate, catalog } = setup();
-    vi.mocked(catalog.runner).mockImplementationOnce(async () => {
+    vi.mocked(catalog.cached).mockImplementationOnce(() => {
       store.update('t1', { status: 'in_progress' });
       return CATALOGS.codex;
     });
@@ -272,10 +273,13 @@ describe('PlanEditor.updateTask', () => {
     expect(task('t1')!.dependencies).toEqual([]);
   });
 
-  it('refuses a model the runner does not offer', async () => {
-    const { editor } = setup();
+  // ADR-0043: the user's own pick is never refused; the runner validates last.
+  it('keeps a model id the user typed that the runner does not list', async () => {
+    const { editor, task } = setup();
 
-    await expect(editor.updateTask('t1', { assignedModel: { modelId: 'gpt-9', modelLabel: 'GPT-9' } })).rejects.toThrow(/claude-code/);
+    await editor.updateTask('t1', { assignedModel: { modelId: 'gpt-9', modelLabel: 'gpt-9' } });
+
+    expect(task('t1')!.assignedModel).toEqual({ modelId: 'gpt-9', modelLabel: 'gpt-9' });
   });
 
   it('accepts a model the allowlist excludes for the user\'s edit, holding its effort to the model\'s variants', async () => {
@@ -299,6 +303,21 @@ describe('PlanEditor.updateTask', () => {
 
     expect(task('t1')).toMatchObject({ assignedRunner: 'codex', assignedModel: { modelId: 'gpt-5-codex' }, taskMode: 'fullAccess' });
     expect(plan!.runners).toEqual(['claude-code', 'codex']);
+  });
+
+  // A runner's discovery spawns its CLI (45 s, retried once): the switch reads what is cached and lands at once.
+  it('moves a runner without waiting on its discovery, from what is cached, and leaves no stale model on it', async () => {
+    const { editor, catalog, task } = setup({ catalogs: { codex: { models: [], modes: CATALOGS.codex.modes } } });
+    vi.mocked(catalog.runner).mockImplementation(() => new Promise(() => {}));
+
+    const landed = await Promise.race([
+      editor.updateTask('t1', { assignedRunner: 'codex' }).then(() => 'landed'),
+      new Promise((resolve) => setTimeout(() => resolve('waited on discovery'), 500)),
+    ]);
+
+    expect(landed).toBe('landed');
+    expect(catalog.cached).toHaveBeenCalledWith('codex');
+    expect(task('t1')).toMatchObject({ assignedRunner: 'codex', assignedModel: undefined, taskMode: 'fullAccess' });
   });
 
   it('lets a model named beside the runner win over the one the move derives, and lands the rest of the patch', async () => {

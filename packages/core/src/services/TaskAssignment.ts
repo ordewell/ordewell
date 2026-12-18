@@ -13,9 +13,9 @@ import { plannedMode, readOnlyMode, readOnlyRunners, taggedReadOnlyMode, unavail
  *   is replaced, and the planner is told what moved.
  * - `edit`: the planner's edit. Such a stray model is refused, which the
  *   planner answers in the same reply.
- * - `user`: a user's direct edit. A model the user names that the runner lists
- *   is kept even off the allowlist; one the runner does not offer is refused,
- *   with the reason.
+ * - `user`: a user's direct edit. A model the user names is kept whatever
+ *   the runner lists or the allowlist says, an id typed by hand too: the
+ *   runner validates last (ADR-0043).
  * - `userAdd`: a task the user adds. The model the user chose is kept even off
  *   the allowlist; only one that provably cannot run here (listed only by
  *   another runner) is replaced, and the user is told what moved.
@@ -189,15 +189,16 @@ function modeFor(write: AssignmentWrite, task: Task, moved: boolean): ModeResult
  *   the allowlist: the allowlist shapes what the planner writes, not a model
  *   the user chose or switched to (ADR-0043). A model the task carries from
  *   another runner — a move, or a part made from a task on another one — stays
- *   only where its new runner lists it, or nothing is known against it; the
- *   allowlist does not move it when the user moved it, and holds it when the
- *   planner did (`plan`, `edit`). A model the writer names is held to the runner
+ *   only where its new runner lists it; the planner's also where nothing is
+ *   known against it. The allowlist does not move it when the user moved it,
+ *   and holds it when the planner did (`plan`, `edit`). A model the writer names is held to the runner
  *   and the allowlist as its {@link AssignmentWriter} row says: the runner
- *   already runs it (`runner`); a user's pick the runner lists is kept
- *   (`user`, `userAdd`), off the allowlist too; the planner's is refused
+ *   already runs it (`runner`); a user's edit is never refused (`user`), an
+ *   unlisted or typed id too; an added task's pick the runner lists is kept
+ *   (`userAdd`), off the allowlist too; the planner's is refused
  *   (`edit`) or replaced (`plan`) when the allowlist excludes it; a model only
- *   another runner lists (it provably cannot run here) is refused for `edit`
- *   and `user`, and replaced for `plan` and `userAdd`. A model listed by no
+ *   another runner lists (it provably cannot run here) is refused for `edit`,
+ *   and replaced for `plan` and `userAdd`. A model listed by no
  *   runner is not one any runner disowns, so it stands, and the runner
  *   validates last.
  * - **Filling a model.** A missing, carried-off or replaced model is refilled
@@ -303,22 +304,26 @@ function modelFor(write: AssignmentWrite, moved: boolean): ModelResult {
 
   const listedElsewhere = Object.entries(models).some(([other, list]) => other !== runner && list?.some((m) => m.modelId === id));
   if (same) {
-    // Carried from a task on another runner, it was chosen for that one: it
-    // needs this one's listing, or nothing known against it. The user's move
-    // keeps it off the allowlist too; the planner's move, split or merge is
-    // held to the allowlist, as is a part made from a task on the same runner.
-    const fits = !moved || !!listing(id) || (own.length === 0 && !listedElsewhere);
+    // Carried from a task on another runner, it was chosen for that one. The
+    // user's move keeps it only where this runner lists it, off the allowlist
+    // too: the user picks or types this runner's model next (ADR-0043). The
+    // planner's move, split or merge needs this runner's listing, or nothing
+    // known against it, and is held to the allowlist, as is a part made from a
+    // task on the same runner.
     const usersMove = moved && (writer === 'user' || writer === 'userAdd');
+    const fits = !moved || !!listing(id) || (!usersMove && own.length === 0 && !listedElsewhere);
     return { ok: true, assignment: fits && (usersMove || allows(id)) ? settled(written) : refill(written.thinkingEffort) };
   }
 
-  if (writer === 'edit' || writer === 'user') {
+  // The user's own pick is never refused, off the allowlist or unlisted, an id
+  // typed by hand too: the runner validates last (ADR-0003, ADR-0043).
+  if (writer === 'user') return { ok: true, assignment: settled(written) };
+  if (writer === 'edit') {
     // Allowlisted ids are kept even unlisted (ADR-0003, R1); an empty list is
     // discovery that found nothing, so it disowns only what another runner lists.
     const offered = !!listing(id) || !!allowed?.includes(id) || (own.length === 0 && !listedElsewhere);
     if (!offered) return { ok: false, error: `Runner "${runner}" does not offer model "${id}"` };
-    // The allowlist binds what the planner writes, not the user's own pick (ADR-0003).
-    if (writer === 'edit' && !allows(id)) return { ok: false, error: `Model "${id}" is excluded by the allowlist for runner "${runner}"` };
+    if (!allows(id)) return { ok: false, error: `Model "${id}" is excluded by the allowlist for runner "${runner}"` };
     return { ok: true, assignment: settled(written) };
   }
   // Only another runner lists it: it provably cannot run here. The planner's

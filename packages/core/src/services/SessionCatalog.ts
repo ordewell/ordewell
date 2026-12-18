@@ -274,6 +274,20 @@ export class SessionCatalog {
   }
 
   /**
+   * What a runner offers a task moved to it, from what is cached now, without
+   * waiting on its CLI: a user's runner switch lands at once (ADR-0043). Where
+   * nothing is cached, its discovery is started and lands for the next read,
+   * the pickers' too. Null for a runner no manifest declares.
+   */
+  cached(runner: RunnerId): RunnerCatalog | null {
+    if (this.deps.registry.getManifest(runner) === undefined) return null;
+    const cached = this.deps.modelResolver.getCachedRunnerModels(runner);
+    const models = cached.length > 0 ? cached : this.discovered[runner] ?? [];
+    if (models.length === 0) void this.discoverOne(runner);
+    return { models, modes: this.modes([runner])[runner] };
+  }
+
+  /**
    * The one place planning discovers what it may draw from: the runners'
    * models and their modes. `filteredModels` is the allowlisted view a prompt
    * may show; `modelsByRunner` stays whole because coercion needs real labels

@@ -448,14 +448,17 @@ describe('Session.updateTask — model and task-mode validity', () => {
   // direct-edit path a real catalog to check against — the same rule the
   // planner's task-ops applier enforces (TaskOps.test.ts, "model and
   // task-mode validity"), applied to a surface's own field patch.
-  it('refuses a model the runner does not offer', async () => {
+  // ADR-0043: the user's own pick is never refused; the runner validates last.
+  it('keeps a model id the user typed that the runner does not offer', async () => {
     const session = makeSession({ modelResolver: resolverFor(CLAUDE_CATALOG) });
     session.loadPlan(planWith(), 'goal', testWorkspace, { persist: false });
     await session.addTask({ title: 'Docs', prompt: 'write docs' }); // seeds modelsCache
 
-    await expect(session.updateTask('t1', {
-      assignedModel: { modelId: 'gpt-9-imaginary', modelLabel: 'GPT-9' },
-    })).rejects.toThrow(/claude-code/);
+    const state = await session.updateTask('t1', {
+      assignedModel: { modelId: 'gpt-9-imaginary', modelLabel: 'gpt-9-imaginary' },
+    });
+
+    expect(state!.tasks.find((t) => t.id === 't1')!.assignedModel).toEqual({ modelId: 'gpt-9-imaginary', modelLabel: 'gpt-9-imaginary' });
   });
 
   it('accepts a model the runner offers', async () => {
@@ -577,25 +580,23 @@ describe('Session.updateTask — model of a task with a live runner', () => {
     expect(session.isExecuting).toBe(true);
   });
 
-  it('refuses a runner move whose discovery the task started during', async () => {
-    let listed: (models: typeof CLAUDE_CATALOG) => void = () => {};
-    const modelsForRunners = vi.fn()
-      .mockImplementationOnce(() => new Promise((resolve) => { listed = resolve; }))
-      .mockResolvedValue(CLAUDE_CATALOG);
+  // The runner's discovery spawns its CLI, which may hang: the move lands from what is cached, before any start.
+  it('moves a runner at once while its discovery hangs, and refuses the next move once the task runs', async () => {
+    const modelsForRunners = vi.fn(() => new Promise<never>(() => {}));
     const runner = {
       spawn: vi.fn(async ({ taskId }: { taskId: string }) => new FakeRunnerSession(`s-${taskId}`, taskId)),
       stop: vi.fn(), stopAll: vi.fn(), activeCount: 0,
     } as unknown as IRunner;
-    const session = makeSession({ runner, modelResolver: { modelsForRunners } as unknown as Pick<ModelResolver, 'modelsForRunners'> });
+    const session = makeSession({ runner, modelResolver: { modelsForRunners, getCachedRunnerModels: () => [] } as unknown as Pick<ModelResolver, 'modelsForRunners'> });
     session.loadPlan(soloPlan(), 'goal', testWorkspace, { persist: false });
 
-    const moving = session.setTaskRunner('only', 'codex');
+    await session.setTaskRunner('only', 'codex');
+    expect(taskOf(session, 'only')).toMatchObject({ assignedRunner: 'codex', assignedModel: undefined });
+
     await session.execute({ command: 'run_plan' }, { kind: 'user' });
     expect(taskOf(session, 'only')?.status).toBe('in_progress');
-    listed(CLAUDE_CATALOG);
-
-    await expect(moving).rejects.toThrow(/has a live runner, so its runner cannot change now/);
-    expect(taskOf(session, 'only')).toMatchObject({ assignedRunner: 'claude-code' });
+    await expect(session.setTaskRunner('only', 'claude-code')).rejects.toThrow(/has a live runner, so its runner cannot change now/);
+    expect(taskOf(session, 'only')).toMatchObject({ assignedRunner: 'codex' });
   });
 
   it('refuses clearing the model of a task that runs', async () => {

@@ -39,6 +39,7 @@ function editor(tasks = plan()) {
   const catalog: PlanEditCatalog = {
     edit: () => ({ modelsByRunner: {}, runnerModes: {} }),
     runner: async () => ({ models: [], modes: [] }),
+    cached: () => ({ models: [], modes: [] }),
     admit: () => undefined,
   };
   const edit = new PlanEditor({

@@ -24,7 +24,7 @@ import { isTaskType, unknownTypeRefusal } from '../models/TaskKind';
 import { resolveDefaultMode } from './ModeResolver';
 
 /** The catalogs an edit reads, as the session holds them at the moment of the edit. */
-export type PlanEditCatalog = Pick<SessionCatalog, 'edit' | 'runner' | 'admit'>;
+export type PlanEditCatalog = Pick<SessionCatalog, 'edit' | 'runner' | 'cached' | 'admit'>;
 
 /** What a client says of the plan it edited, and hears of the one its edit left. */
 export interface PlanEditRevision {
@@ -201,7 +201,9 @@ export class PlanEditor {
     // Listing models spawns the runner's own CLI: a move that could not be made anyway is refused first.
     if (changes.assignedRunner) this.refuseLiveRetarget(target);
     const becameAi = changes.type === 'ai' && target.type !== 'ai';
-    const discovered = changes.assignedRunner || becameAi ? await this.discover(runner) : undefined;
+    // From the cache: the user's switch never waits on the runner's CLI, whose
+    // discovery is started for the pickers instead (ADR-0043).
+    const discovered = changes.assignedRunner || becameAi ? this.cachedCatalog(runner) : undefined;
     const landed = this.landedEdit(taskId, changes, discovered, options);
     if (!landed) return null;
     const { edit, adjustments } = landed;
@@ -361,6 +363,13 @@ export class PlanEditor {
   /** What `runner` offers. One no manifest declares is refused, as every planner route refuses it. */
   private async discover(runner: RunnerId): Promise<RunnerCatalog> {
     const found = await this.catalog.runner(runner);
+    if (!found) throw new PlanEditError(`There is no runner "${runner}": no runner manifest declares it.`);
+    return found;
+  }
+
+  /** What `runner` offers as cached now, as {@link discover} refuses one no manifest declares. */
+  private cachedCatalog(runner: RunnerId): RunnerCatalog {
+    const found = this.catalog.cached(runner);
     if (!found) throw new PlanEditError(`There is no runner "${runner}": no runner manifest declares it.`);
     return found;
   }

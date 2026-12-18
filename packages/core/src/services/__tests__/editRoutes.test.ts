@@ -95,10 +95,11 @@ const CASES: EditCase[] = [
   { name: 'ops on a subtask is refused', taskId: 's1', changes: { ops: true }, expect: { refused: /subtask/ } },
   { name: 'a dependency cycle is refused', taskId: 't1', changes: { dependencies: ['t2'] }, expect: { refused: /cycle/i } },
   {
-    name: 'a model the runner does not offer is refused',
+    // The user's own pick is never refused, and the runner validates last (ADR-0043); the planner's is held to the runner's list.
+    name: 'a model the runner does not offer is the user\'s to type, never the planner\'s',
     taskId: 't1',
     changes: { assignedModel: { modelId: 'no-such-model', modelLabel: 'None' } },
-    expect: { refused: /no-such-model/ },
+    expect: { direct: { landed: { assignedModel: { modelId: 'no-such-model', modelLabel: 'None' } } }, planner: { refused: /no-such-model/ } },
   },
   {
     name: 'leaving the read-only profile ends the research',
@@ -159,6 +160,7 @@ function editor(tasks: Task[]): { editor: PlanEditor; store: PlanStore } {
   const catalog: PlanEditCatalog = {
     edit: () => CATALOG,
     runner: vi.fn(async (runner: RunnerId) => ({ models: CATALOG.modelsByRunner[runner] ?? [], modes: CATALOG.runnerModes[runner] ?? [] })),
+    cached: vi.fn((runner: RunnerId) => ({ models: CATALOG.modelsByRunner[runner] ?? [], modes: CATALOG.runnerModes[runner] ?? [] })),
     admit: vi.fn(),
   };
   return {
