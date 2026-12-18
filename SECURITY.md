@@ -437,14 +437,23 @@ pairing code and another user on your computer can and cannot do. In short:
   encrypted with Noise. The relay forwards ciphertext, stores no message, and
   holds only the phone keys each computer allows and push registrations.
 - Only a phone you paired by scanning a one-time code, valid five minutes, gets
-  in. **Remove** in the list of phones locks it out at once.
-- A paired phone controls your sessions but cannot add or remove keys or
-  runner accounts, pair or remove phones, stop the daemon or install updates.
+  in. **Remove** in the list of phones locks it out at once: your computer
+  drops the phone's sessions itself, whatever the relay does.
+- A paired phone controls your sessions, but the daemon refuses its requests
+  to add or remove keys or runner accounts, pair or remove phones, stop the
+  daemon or install updates. That refuses the phone's own requests, not what a
+  run does: a run it starts in Full or Guarded runs as you, and its agent can
+  do what [a task's agent](#what-a-tasks-agent-can-reach) can, reading your
+  keys or pairing another phone included. After removing a lost phone, check
+  the list for phones you did not pair.
 
 Once it ships, in scope: reading or changing a session or push without a
 paired phone's keys, pairing without the code, a phone keeping access after
-Remove, and a phone doing what it is refused. Not a vulnerability: the relay's
-operator seeing which keys connect, when and how much, or refusing service.
+Remove, and the daemon doing what a phone's own request asks when that request
+is refused from a phone. Not a vulnerability: the relay's operator seeing
+which keys connect, when and how much, or refusing service; what a run started
+from a phone does in Full or Guarded, which is what it would do if you started
+it.
 
 ## What is out of scope
 

@@ -32,16 +32,22 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 export function decodePairingUri(uri: string, nowSeconds: number): WireResult<PairingInvite> {
   if (!uri.startsWith(PAIRING_URI_PREFIX)) return refuse('malformed', 'not an ordewell://pair URI');
   const params = new Map<string, string>();
+  let last = -1;
   for (const part of uri.slice(PAIRING_URI_PREFIX.length).split('&')) {
     const at = part.indexOf('=');
     const name = at > 0 ? part.slice(0, at) : '';
-    if (!(PARAMS as readonly string[]).includes(name) || params.has(name)) return refuse('malformed', `unknown or repeated parameter ${JSON.stringify(name)}`);
+    const index = (PARAMS as readonly string[]).indexOf(name);
+    // In the computer's order, so a repeat or a reordering is refused too: one invite has one URI.
+    if (index <= last) return refuse('malformed', `unknown, repeated or reordered parameter ${JSON.stringify(name)}`);
+    last = index;
+    const raw = part.slice(at + 1);
     let value: string;
     try {
-      value = decodeURIComponent(part.slice(at + 1));
+      value = decodeURIComponent(raw);
     } catch {
       return refuse('malformed', `${name} is not percent-encoded`);
     }
+    if (encodeURIComponent(value) !== raw) return refuse('malformed', `${name} is not percent-encoded as encodeURIComponent writes it`);
     params.set(name, value);
   }
   const absent = PARAMS.find((name) => !params.has(name));

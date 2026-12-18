@@ -6,7 +6,7 @@
  */
 import {
   type WireResult, Fields, RELAY_LIMITS, encoded, fromBase64url, isBase64urlOf, isTrue, isUnixSeconds, oneOf, parseObject, refuse,
-  versioned,
+  utf8Length, versioned,
 } from './codec';
 
 /** The push endpoint is on the official relay, whichever relay carries the sessions. */
@@ -44,9 +44,9 @@ export const isPushCredential = isTrue((text) => /^[A-Za-z0-9_-]{16,256}$/.test(
 const isApnsToken = isTrue((text) => /^([0-9a-f]{2}){32,100}$/.test(text));
 const isCollapse = isTrue((text) => /^[A-Za-z0-9_-]{1,64}$/.test(text));
 const isCiphertext = isTrue((text) => (fromBase64url(text)?.length ?? 0) > 0);
-const isTitle = isTrue((text) => text.length > 0 && text.length <= 120);
-const isBody = isTrue((text) => text.length > 0 && text.length <= 400);
-const isSession = isTrue((text) => /^[\x21-\x7e]{1,128}$/.test(text));
+const isTitle = isTrue((text) => text.length > 0 && utf8Length(text) <= RELAY_LIMITS.maxTitleBytes);
+const isBody = isTrue((text) => text.length > 0 && utf8Length(text) <= RELAY_LIMITS.maxBodyBytes);
+const isSession = isTrue((text) => /^[\x21-\x7e]+$/.test(text) && text.length <= RELAY_LIMITS.maxSessionBytes);
 
 export function decodePushMessage(json: string): WireResult<PushMessage> {
   const parsed = parseObject(json);
@@ -86,6 +86,11 @@ export function encodePushMessage(message: PushMessage): string {
 }
 
 export function decodePushNotice(json: string): WireResult<PushNotice> {
+  // Within its own limits each field fits, but JSON escapes (a control
+  // character is six bytes) can take the whole past what seals into a push.
+  // The bucket divides the limit, so padding never crosses it.
+  const size = utf8Length(json);
+  if (size > RELAY_LIMITS.maxPushNoticeBytes) return refuse('too-large', `${size} bytes, over ${RELAY_LIMITS.maxPushNoticeBytes}`);
   const read = versioned(json);
   if (!read.ok) return read;
   const f = read.value;
@@ -101,7 +106,7 @@ export function decodePushNotice(json: string): WireResult<PushNotice> {
 /** The notice's plaintext, padded to {@link PUSH_NOTICE_BUCKET}; JSON allows the trailing spaces. */
 export function encodePushNotice(notice: PushNotice): string {
   const json = JSON.stringify(notice);
-  const length = new TextEncoder().encode(json).length;
+  const length = utf8Length(json);
   const padded = json + ' '.repeat((PUSH_NOTICE_BUCKET - (length % PUSH_NOTICE_BUCKET)) % PUSH_NOTICE_BUCKET);
   return encoded(padded, decodePushNotice(padded));
 }

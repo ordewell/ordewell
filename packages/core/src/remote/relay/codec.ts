@@ -53,11 +53,23 @@ export const RELAY_LIMITS = {
   maxControlBytes: 4096,
   maxPhones: 8,
   maxPushCiphertextBytes: 2048,
+  /**
+   * A padded push notice: Noise K adds a 32-byte ephemeral key and a 16-byte
+   * tag, and 2048 - 48 rounded down to the 256-byte bucket is 1792.
+   */
+  maxPushNoticeBytes: 1792,
   /** How far a signed timestamp may be from the verifier's clock, either way. */
   authWindowSeconds: 60,
   pairingTtlSeconds: 300,
-  maxNameLength: 64,
+  // Text limits count UTF-8 bytes, which every implementation counts alike;
+  // characters are UTF-16 units in JS and grapheme clusters in Swift.
+  maxNameBytes: 64,
+  maxTitleBytes: 120,
+  maxBodyBytes: 400,
+  maxSessionBytes: 128,
 } as const;
+
+export const utf8Length = (text: string): number => new TextEncoder().encode(text).length;
 
 /** WebSocket close codes. 4000-4999 are the application's (RFC 6455, 7.4.2). */
 export const RELAY_CLOSE = {
@@ -129,7 +141,7 @@ export const isUnixSeconds = (value: unknown): value is number =>
 
 /** A name a person gave a device: one line, no control or direction characters. */
 export function isDisplayName(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || [...value].length > RELAY_LIMITS.maxNameLength) return false;
+  if (typeof value !== 'string' || value.length === 0 || utf8Length(value) > RELAY_LIMITS.maxNameBytes) return false;
   return ![...value].some((char) => isHiddenCodePoint(char.codePointAt(0) ?? 0));
 }
 
@@ -149,7 +161,45 @@ export function parseObject(json: string): WireResult<JsonObject> {
     return refuse('malformed', 'not JSON');
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse('malformed', 'not a JSON object');
+  const repeated = firstDuplicateKey(json);
+  if (repeated !== undefined) return refuse('malformed', `key ${JSON.stringify(repeated)} twice in one object`);
   return accept(value as JsonObject);
+}
+
+/**
+ * The first key an object in `json`, already known to parse, names twice.
+ * JSON.parse keeps the last and other parsers the first, so the wire refuses
+ * both. Keys compare unescaped: `"a"` and `"\u0061"` are the same key.
+ */
+export function firstDuplicateKey(json: string): string | undefined {
+  // One entry per open object (its keys so far) or array (undefined).
+  const open: (Set<string> | undefined)[] = [];
+  let keyNext = false;
+  for (let at = 0; at < json.length; at++) {
+    const char = json[at];
+    if (char === '"') {
+      let end = at + 1;
+      while (json[end] !== '"') end += json[end] === '\\' ? 2 : 1;
+      const keys = open[open.length - 1];
+      if (keyNext && keys) {
+        const key = JSON.parse(json.slice(at, end + 1)) as string;
+        if (keys.has(key)) return key;
+        keys.add(key);
+      }
+      keyNext = false;
+      at = end;
+    } else if (char === '{') {
+      open.push(new Set());
+      keyNext = true;
+    } else if (char === '[') {
+      open.push(undefined);
+    } else if (char === '}' || char === ']') {
+      open.pop();
+    } else if (char === ',') {
+      keyNext = open[open.length - 1] !== undefined;
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -5,8 +5,8 @@
  * and the computer about the room itself.
  */
 import {
-  type JsonObject, type WireResult, Fields, RELAY_LIMITS, WireEncodeError, accept, firstDuplicate, fromBase64url,
-  isBase64urlOf, isBoolean, isKey, isTrue, isUnixSeconds, listOf, refuse, toBase64url,
+  type WireResult, Fields, RELAY_LIMITS, WireEncodeError, accept, firstDuplicate, fromBase64url,
+  isBase64urlOf, isBoolean, isKey, isTrue, isUnixSeconds, listOf, parseObject, refuse, toBase64url,
 } from './codec';
 
 export const FRAME_TAG = { data: 0x01, control: 0x02 } as const;
@@ -81,19 +81,21 @@ function decodeData(bytes: Uint8Array): WireResult<RelayFrame> {
 
 function decodeControl(body: Uint8Array, sender: RelaySender | undefined): WireResult<RelayFrame> {
   if (body.length > RELAY_LIMITS.maxControlBytes) return refuse('too-large', `${body.length} control bytes`);
-  let object: unknown;
+  let text: string;
   try {
-    object = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+    text = new TextDecoder('utf-8', { fatal: true }).decode(body);
   } catch {
-    return refuse('malformed', 'not UTF-8 JSON');
+    return refuse('malformed', 'not UTF-8');
   }
-  if (typeof object !== 'object' || object === null || Array.isArray(object)) return refuse('malformed', 'not a JSON object');
-  const { type } = object as JsonObject;
+  const parsed = parseObject(text);
+  if (!parsed.ok) return parsed;
+  const object = parsed.value;
+  const { type } = object;
   if (type === undefined) return refuse('missing-field', 'no type');
   if (typeof type !== 'string' || !Object.hasOwn(SENDERS, type)) return refuse('unknown-type', `control type ${String(type)}`);
   const known = type as ControlType;
   if (sender !== undefined && SENDERS[known] !== sender) return refuse('not-allowed-from-sender', `${sender} may not send ${known}`);
-  const message = readControl(known, new Fields(object as JsonObject));
+  const message = readControl(known, new Fields(object));
   return message.ok ? accept({ kind: 'control', message: message.value }) : message;
 }
 

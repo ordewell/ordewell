@@ -1,11 +1,11 @@
 /**
- * The files every daemon on a computer shares under `~/.ordewell/e2e/`, each
- * 0600 (ADR-0088): the computer's identity, its paired phones and a pending
+ * The files every daemon on a computer shares under `~/.ordewell/e2e/` (0700),
+ * each 0600 (ADR-0088): the computer's identity, its paired phones and a pending
  * pairing. Only their shape is here; reading, writing and locking them is the
  * daemon's.
  */
 import {
-  type WireResult, Fields, RELAY_LIMITS, encoded, firstDuplicate, isBase64urlOf, isDisplayName, isKey, isTrue, isUnixSeconds, refuse,
+  type WireResult, Fields, RELAY_LIMITS, accept, encoded, firstDuplicate, isBase64urlOf, isDisplayName, isKey, isTrue, isUnixSeconds, refuse,
   versioned,
 } from './codec';
 import { isPushCredential } from './push';
@@ -44,7 +44,10 @@ export interface PairedPhone {
   push?: string;
 }
 
-/** `devices.json`, re-read on every handshake so a Remove reaches every daemon at once. */
+/**
+ * `devices.json`, re-read on every handshake and watched by the daemon holding
+ * the relay link, so a Remove reaches every daemon and every live session at once.
+ */
 export interface PairedPhones {
   v: 1;
   phones: PairedPhone[];
@@ -125,6 +128,18 @@ export function decodePendingPairing(json: string): WireResult<PendingPairing> {
   const secret = f.get('secret', (value): value is string => isBase64urlOf(value, 32));
   const expires = f.get('expires', isUnixSeconds);
   return f.result(() => ({ v: 1, id, secret, expires }));
+}
+
+/**
+ * Refuses a pairing the computer must not pair under at `nowSeconds`, by its
+ * own clock: the relay may admit any phone, so the five minutes are kept here.
+ * One that expires further ahead than a pairing lives was not made now; the
+ * clock went back, and the computer refuses it too.
+ */
+export function checkPendingPairing(pairing: PendingPairing, nowSeconds: number): WireResult<PendingPairing> {
+  if (nowSeconds >= pairing.expires) return refuse('expired', `expired ${nowSeconds - pairing.expires} s ago`);
+  if (pairing.expires - nowSeconds > RELAY_LIMITS.pairingTtlSeconds) return refuse('expiry-too-far', `expires ${pairing.expires - nowSeconds} s from now`);
+  return accept(pairing);
 }
 
 export function encodePendingPairing(pairing: PendingPairing): string {

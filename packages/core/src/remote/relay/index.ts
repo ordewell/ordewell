@@ -15,7 +15,7 @@ export type { ControlMessage, ControlType, RelayFrame, RelaySender } from './fra
 export { OFFICIAL_RELAY_URL, PAIRING_URI_PREFIX, decodePairingUri, encodePairingUri, relayHostOf, relayUrlProblem } from './pairing';
 export type { PairingInvite } from './pairing';
 export {
-  DEVICES_FILE, E2E_DIR, IDENTITY_FILE, PAIRING_DIR, decodeComputerIdentity, decodePairedPhones, decodePendingPairing,
+  DEVICES_FILE, E2E_DIR, IDENTITY_FILE, PAIRING_DIR, checkPendingPairing, decodeComputerIdentity, decodePairedPhones, decodePendingPairing,
   encodeComputerIdentity, encodePairedPhones, encodePendingPairing,
 } from './records';
 export type { ComputerIdentity, KeyPair, PairedPhone, PairedPhones, PendingPairing } from './records';

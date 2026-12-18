@@ -20,7 +20,7 @@ ones every implementation must refuse:
 | `auth` | The `Ordewell-Relay-Auth` header: `header`, its `decoded` fields, the exact `signingString` and an Ed25519 signature by `signer` over it. `stale` holds headers to refuse at `now`. |
 | `frames` | WebSocket frames as `hex`, read as sent by `sender` (`computer`, `phone` or `relay`). |
 | `pairingUri` | The pairing QR code's URI, read at `now` (Unix seconds). |
-| `computerIdentity`, `pairedPhones`, `pendingPairing` | The files under `~/.ordewell/e2e/`. |
+| `computerIdentity`, `pairedPhones`, `pendingPairing` | The files under `~/.ordewell/e2e/`. `pendingPairing.stale` holds pairings the computer refuses at `now` by its own clock. |
 | `push` | The push endpoint's request and response bodies. |
 | `pushNotice` | The plaintext a computer seals to a phone. |
 
@@ -35,9 +35,11 @@ How to read an entry:
   `packages/core/src/remote/relay/codec.ts`. An implementation gives the same
   code.
 - A header, a binary frame and a pairing URI have one encoding: encoding the
-  decoded value gives the input back byte for byte. JSON (control frames,
-  files, push bodies) is compared as values, since key order and spacing are
-  each implementation's own. A field a reader does not know is ignored.
+  decoded value gives the input back byte for byte, and any other spelling is
+  refused. JSON (control frames, files, push bodies) is compared as values,
+  since key order and spacing are each implementation's own. A field a reader
+  does not know is ignored; a key twice in one object is refused.
+- Text limits count UTF-8 bytes, not characters.
 
 Adding a vector: edit the JSON by hand, and re-sign an `auth` entry with its
 `signer`'s seed from `keys` if you change its signed fields. Run core's tests

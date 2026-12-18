@@ -4,8 +4,10 @@
  *
  * The client signs a versioned string with its Ed25519 relay key and sends the
  * fields and the signature in one request header. The relay verifies it with
- * WebCrypto before it touches the room's Durable Object. A replay inside the
- * window gains a socket and nothing more, since everything in it is end to end.
+ * WebCrypto before it touches the room's Durable Object, and the room refuses
+ * a connect whose nonce it saw inside the window: a computer's socket carries
+ * CONTROL, which is not end to end, so a replay would take the room. The
+ * nonce store is the relay's; this module checks only the shape and the time.
  */
 import {
   type WireResult, RELAY_LIMITS, accept, encoded, isBase64urlOf, isKey, refuse,

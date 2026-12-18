@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   RELAY_LIMITS,
+  checkPendingPairing,
   checkRelayAuthTime,
   decodeComputerIdentity,
   decodePairedPhones,
@@ -26,6 +27,7 @@ import {
   type RelaySender,
   type WireResult,
 } from '../../..';
+import { firstDuplicateKey } from '../codec';
 
 // The same file the relay and the iOS app test against (protocol/README.md).
 const VECTORS = join(__dirname, '../../../../../../protocol/vectors/wire.json');
@@ -45,7 +47,7 @@ interface Vectors {
   pairingUri: { valid: (Named & { uri: string; now: number; decoded: unknown })[]; invalid: (Refused & { uri: string; now: number })[] };
   computerIdentity: { valid: JsonValid[]; invalid: JsonRefused[] };
   pairedPhones: { valid: JsonValid[]; invalid: JsonRefused[] };
-  pendingPairing: { valid: JsonValid[]; invalid: JsonRefused[] };
+  pendingPairing: { valid: JsonValid[]; invalid: JsonRefused[]; stale: (JsonRefused & { now: number })[] };
   push: { valid: JsonValid[]; invalid: JsonRefused[] };
   pushNotice: { valid: JsonValid[]; invalid: JsonRefused[] };
 }
@@ -177,5 +179,49 @@ describe.each(records)('%s', (_what, group, decode, encode) => {
 
   it.each(group.invalid.map((v) => [v.name, v] as const))('refuses %s', (_name, v) => {
     expect(refusal(decodeAny(v.json))).toBe(v.error);
+  });
+});
+
+describe('a key twice in one object', () => {
+  it('is found at any depth, its spelling unescaped', () => {
+    expect(firstDuplicateKey('{"a":{"b":1,"b":2}}')).toBe('b');
+    expect(firstDuplicateKey('{"a":[1,{"x":1}],"\\u0061":2}')).toBe('a');
+  });
+
+  it('is not seen in strings, arrays or sibling objects', () => {
+    expect(firstDuplicateKey('{"a":"x\\",\\"a\\":1","b":[{"a":1},{"a":2}],"c":{},"d":["a","a"]}')).toBeUndefined();
+    expect(firstDuplicateKey('{ "a" : 1 , "b" : { } , "e" : [ ] }')).toBeUndefined();
+  });
+});
+
+describe('a pending pairing on the computer', () => {
+  it.each(vectors.pendingPairing.stale.map((v) => [v.name, v] as const))('refuses %s by the computer\'s own clock', (_name, v) => {
+    expect(refusal(checkPendingPairing(ok(decodePendingPairing(v.json)), v.now))).toBe(v.error);
+  });
+
+  it('is live from when it was made until the second it expires', () => {
+    const pairing = ok(decodePendingPairing(vectors.pendingPairing.valid[0].json));
+    expect(ok(checkPendingPairing(pairing, pairing.expires - RELAY_LIMITS.pairingTtlSeconds))).toEqual(pairing);
+    expect(ok(checkPendingPairing(pairing, pairing.expires - 1))).toEqual(pairing);
+    expect(refusal(checkPendingPairing(pairing, pairing.expires))).toBe('expired');
+  });
+});
+
+describe('a push notice', () => {
+  // Noise K adds an ephemeral key and an AEAD tag to the notice it seals.
+  const sealed = (plaintext: string) => Buffer.byteLength(plaintext, 'utf8') + 32 + 16;
+
+  it('seals within the push limit at the largest every field allows', () => {
+    const notice = encodePushNotice({
+      v: 1, id: '0NHS09TV1tfY2drb3N3e3w', ts: 1797500000, kind: 'needs-you', title: 'x'.repeat(120), body: '"'.repeat(400), session: 's'.repeat(128),
+    });
+    expect(Buffer.byteLength(notice, 'utf8')).toBeLessThanOrEqual(RELAY_LIMITS.maxPushNoticeBytes);
+    expect(sealed(notice)).toBeLessThanOrEqual(RELAY_LIMITS.maxPushCiphertextBytes);
+  });
+
+  it('will not encode one that would seal past the push limit', () => {
+    expect(() => encodePushNotice({
+      v: 1, id: '0NHS09TV1tfY2drb3N3e3w', ts: 1797500000, kind: 'needs-you', title: '\u0000'.repeat(120), body: '\u0000'.repeat(400),
+    })).toThrow(/too-large/);
   });
 });

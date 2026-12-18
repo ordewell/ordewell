@@ -50,18 +50,23 @@ ciphertext and stores no message.**
   minutes, and one pairing is pending at a time. Scanning pairs at once, with
   no confirmation code. The computer then shows a notice and lists the phone
   with *Remove*, which takes effect at once in every daemon. The keys live in
-  `~/.ordewell/e2e/` (0600), shared by every daemon on the computer, Desktop's
-  and each TUI's private one. The device list is re-read on every handshake,
-  and a pending pairing is consumed atomically.
+  `~/.ordewell/e2e/` (0700, each file 0600), shared by every daemon on the
+  computer, Desktop's and each TUI's private one. The device list is re-read on
+  every handshake and watched by the daemon holding the relay link, which ends
+  a removed phone's live sessions itself; a pending pairing is consumed
+  atomically and checked against the computer's own clock.
 - **Access.** Every paired phone has full control of every session on that
   computer, run settings included: Autorun, Full or Guarded, Parallel tasks,
   the Supervisor level, *Merge automatically*, and the planner, runners and
   models. A phone is refused: adding or removing API keys and runner accounts,
   pairing or removing phones, shutting the daemon down, and installing
-  updates. Every `DAEMON_ROUTES` row carries a fail-closed *reachable from a
-  phone* mark, so a new route is refused from a phone until someone marks it
-  (another task builds the marks). Access levels per phone (#381) are not in
-  the first version.
+  updates. That refuses the phone's own requests, not what a run does: a run a
+  phone starts in Full or Guarded runs as you, as any run does, and its agent
+  can read keys or add a phone to `devices.json`; the phone answers Guarded's
+  approvals itself. Every `DAEMON_ROUTES` row carries a fail-closed *reachable
+  from a phone* mark, so a new route is refused from a phone until someone
+  marks it (another task builds the marks). Access levels per phone (#381)
+  are not in the first version.
 - **Push.** One official endpoint, on the Ordewell relay. A phone registers its
   APNs token there and gets back a push credential, which it hands, end to end,
   to its paired computers. A push needs that credential, is rate-limited and
@@ -103,7 +108,10 @@ validate functions, no I/O and no crypto. `protocol/vectors/wire.json` holds
 valid inputs with their decodes and invalid ones with the refusal code each
 implementation gives. Keys, nonces, ids and signatures are 32, 16 or 64 bytes
 written as unpadded base64url; a spelling with padding or stray low bits is
-refused, so a key compares equal as text.
+refused, so a key compares equal as text. Every length limit on text counts
+UTF-8 bytes, which every implementation counts alike. A JSON object that names
+a key twice is refused as `malformed`, at any depth and however the key is
+escaped, since parsers disagree on which one wins.
 
 ### Connect and push authentication
 
@@ -142,12 +150,17 @@ ordewell-relay-auth/1
 <body>
 ```
 
-The relay refuses a `ts` more than 60 seconds from its clock either way, and
-may refuse a nonce it saw in that window. Before the upgrade, refusals are
-HTTP: 400 for a malformed header, 401 for a bad signature or stale time, 403
-for a phone the room does not allow and no open pairing matches, 426 without
-an upgrade, 429 when rate-limited. A replay inside the window gains a socket
-and nothing else, since everything in it is end to end. The signed host keeps
+The relay refuses a `ts` more than 60 seconds from its clock either way. The
+room's Durable Object keeps the nonce of every connect it accepted for that
+window and refuses a connect whose nonce it has seen, from either role: a
+computer's socket carries CONTROL, which is not end to end, so a replayed
+computer connect would otherwise take the room's control channel and replace
+the real computer with 4001. The push endpoint may refuse a seen nonce too; a
+replayed push request repeats, within the minute, one the operator saw, and
+the phone drops a notice whose `id` it has seen. Before the upgrade, refusals
+are HTTP: 400 for a malformed header, 401 for a bad signature, a stale time or
+a seen nonce, 403 for a phone the room does not allow and no open pairing
+matches, 426 without an upgrade, 429 when rate-limited. The signed host keeps
 a signature for one relay from opening a room on another.
 
 ### Frames
@@ -164,8 +177,8 @@ relay rewrites the peer as it forwards, so the computer reads which phone sent
 a frame and a phone reads its room. The relay reads no DATA payload. A frame
 over 65568 bytes is closed with 1009.
 
-CONTROL is between the relay and the computer, about the room. A phone sends
-none.
+CONTROL is between the relay and the computer, about the room. It is not end
+to end: the relay reads it and acts on it. A phone sends none.
 
 | Type | From | Fields | Meaning |
 |---|---|---|---|
@@ -194,14 +207,20 @@ The protocol names are `Noise_IKpsk1_25519_AESGCM_SHA256` (pair),
 or `ordewell-push/1`, then the room key's 32 bytes, then the pairing id's 16
 bytes (pair) or the phone's relay key's 32 bytes (connect and push), so a
 handshake made for one room, pairing or phone fails in any other. The first
-handshake message carries the phone's relay key, and the computer refuses one
-whose key differs from the peer the relay named. What travels inside the
-session is the daemon's own contract, defined with the relay link.
+handshake message's payload is only the phone's relay key, and the computer
+refuses one whose key differs from the peer the relay named. A first message
+is not fresh: the operator can record one and replay it at any time. So the
+computer counts a phone as connected, and acts on nothing from it, until the
+phone's first transport message has decrypted, which a replay cannot make.
+What travels inside the session is the daemon's own contract, defined with the
+relay link.
 
 ### Pairing
 
-1. The computer writes `pairing/<id>.json` (`id`, `secret`, `expires`), sends
-   `pairing.open` and shows the QR code:
+1. The computer deletes every file in `pairing/`, so a new pairing replaces
+   the last on the computer whatever the relay does, then writes
+   `pairing/<id>.json` (`id`, `secret`, `expires`, five minutes from its
+   clock), sends `pairing.open` and shows the QR code:
 
    ```
    ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=<key>&noise=<key>&id=<16 bytes>&secret=<32 bytes>&exp=<unix s>
@@ -209,25 +228,44 @@ session is the daemon's own contract, defined with the relay link.
 
    `relay` is a `wss://` URL with a host and an optional path, with no
    credentials, query, fragment or trailing slash (`ws://` only to loopback,
-   for development). A phone refuses the code from the second `exp` names, and
-   one that expires more than five minutes and 60 seconds ahead.
+   for development). The parameters come in this order, each once, and each
+   value is written as JavaScript's `encodeURIComponent` writes it: every byte
+   but `A-Z a-z 0-9 - _ . ! ~ * ' ( )` as `%` and two upper-case hex digits,
+   so only `relay` has escapes. A phone refuses any other spelling, the code
+   from the second `exp` names, and one that expires more than five minutes
+   and 60 seconds ahead.
 2. The phone connects with `pairing` and sends the IKpsk1 first message. The
    relay never sees the secret: it travels only in the QR code.
-3. The computer that opens the message deletes the pairing file; whichever
-   daemon deletes it first pairs, and a wrong secret fails the AEAD check.
+3. The computer reads the pairing file and refuses, and deletes, one whose
+   `expires` is at or before its own clock or more than five minutes past it
+   (`checkPendingPairing`); the relay may admit any phone, so the five minutes
+   are kept here. Otherwise the computer that opens the message deletes the
+   file; whichever daemon deletes it first pairs, and a wrong secret fails the
+   AEAD check. A daemon that finds an expired pairing file deletes it.
 4. After the phone's first transport message, the computer adds it to
    `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
 
+### Removing a phone
+
+*Remove* deletes the phone from `devices.json`. The daemon holding the room's
+connection watches the file, and before it acts on a message from a phone it
+checks that phone is still listed, reading the file again when it has changed.
+For a phone no longer listed it discards the keys of every live session at
+once, drops its DATA frames unread, and sends `revoke`; the phone's next
+handshake is refused because it is not listed. None of this waits on the
+relay: one that ignores `revoke` keeps open a socket whose frames the computer
+no longer reads.
+
 ### The files
 
-Under `~/.ordewell/e2e/`, each 0600 and written whole:
+Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
 
 - `identity.json`: `{ v: 1, createdAt, noise: { public, private }, relay: {
   public, private } }`, made once. An Ed25519 private key is its 32-byte seed.
 - `devices.json`: `{ v: 1, phones: [{ id, name, noise, relay, pairedAt, push?
   }] }`. At most 8, with no `id`, Noise key or relay key twice; `name` is one
-  line of at most 64 characters; `push` is the phone's credential once it has
-  sent one.
+  line of at most 64 UTF-8 bytes, with no control or direction characters;
+  `push` is the phone's credential once it has sent one.
 - `pairing/<id>.json`: `{ v: 1, id, secret, expires }`.
 
 ### Push
@@ -240,21 +278,25 @@ with `Noise_K` and POSTs `{ type: "push.send", credential, ciphertext,
 collapse? }`, with at most 2048 bytes of ciphertext. The endpoint answers 202,
 410 for a credential it does not hold, 413 or 429. The notice is `{ v: 1, id,
 ts, kind, title, body, session? }`, `kind` one of `needs-you`, `failed`,
-`blocked` and `finished`, padded with spaces to a multiple of 256 bytes before
-it is sealed. The phone's notification extension drops a notice whose `id` it
-has seen or whose `ts` is a week old.
+`blocked` and `finished`, `title` 1 to 120 UTF-8 bytes, `body` 1 to 400, and
+`session` 1 to 128 printable ASCII characters. It is padded with spaces to a
+multiple of 256 bytes before it is sealed, and is at most 1792 bytes padded:
+Noise K adds 48 bytes, and 2048 less 48, rounded down to the bucket, is 1792.
+A notice whose escapes take it past that is refused (`too-large`). The phone's
+notification extension drops a notice whose `id` it has seen or whose `ts` is
+a week old.
 
 ## Threat model
 
 | Who | Can | Cannot |
 |---|---|---|
-| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs the QR secret or a Noise private key, which never reach it. Link a room to its Noise keys. |
+| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs the QR secret or a Noise private key, which never reach it. Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
-| A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. | Add or remove keys or runner accounts, pair phones, stop the daemon or install updates. Keep access once *Remove* is pressed on the computer: the next handshake is refused, and the relay closes its sockets. |
-| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it. Learn anything from the code once used. |
-| Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0600 in your home. | Read the keys, or list or pair phones. |
+| A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
+| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
+| Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
 | A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
 What stays safe against everyone but the two ends and a process running as
@@ -292,7 +334,8 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   see the Noise key it should not link a room to.
 - **A server-chosen nonce to sign instead of a timestamp.** Rejected: the
   relay would hold an unauthenticated socket and a timer per attempt, which
-  keeps the Durable Object awake. A replay gains only a socket.
+  keeps the Durable Object awake. The signed time and the room's record of
+  the last minute's nonces refuse a replay without one.
 - **Storing or buffering messages at the relay.** Rejected: ciphertext at rest,
   and per-message storage would be the relay's main cost. A phone reloads
   state on reconnect.
