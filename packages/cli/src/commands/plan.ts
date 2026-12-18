@@ -9,6 +9,7 @@ import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordew
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint } from './shared';
+import { shellEnvValue } from '../utils/env';
 
 // The one-shot endpoint answers with the stored plan state (`pendingTasks`),
 // the conversation with the wire plan (`tasks`); read as `tasks` alone, a
@@ -204,11 +205,14 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
  * a settings write: one with no session moves the default every new session
  * starts from, which only a pick or a message in a session moves (ADR-0085),
  * and a one-off in the shell must not replace the pick saved in
- * `~/.ordewell/.env`. With no planner named, the model and effort go as the
- * environment the daemon would have inherited. Either way they are only what
- * this process inherited — the shell, or `.env` — so they go marked as that:
- * sent as a pick, a model left from an old OpenRouter setup was saved as the
- * detected agent's own and then spawned with it.
+ * `~/.ordewell/.env`. Beside it go only the model and effort the shell
+ * names: `.env` is the saved default, whose model and effort belong to its
+ * own planner, not the one the shell names. With no planner named, the model
+ * and effort go as the environment the daemon would have inherited, the
+ * shell's or `.env`'s. Either way they are only what this process inherited,
+ * so they go marked as that: sent as a pick, a model left from an old
+ * OpenRouter setup was saved as the detected agent's own and then spawned
+ * with it.
  */
 const INHERITED_PLANNER_ENV = ['ORCHESTRATOR_MODEL', 'ORDEWELL_PLANNER_EFFORT'] as const;
 
@@ -225,15 +229,18 @@ async function forwardPlannerEnv(api: ApiClient, planner: StartingPlanner | unde
 }
 
 /**
- * The planner this shell's AI_PROVIDER names, with the model and effort it
- * names beside it, for the new session alone; an id that names none is left
- * out, as the daemon would refuse it.
+ * The planner this shell's AI_PROVIDER names, with the model and effort the
+ * shell names beside it, for the new session alone; an id that names none is
+ * left out, as the daemon would refuse it. A model or effort that only
+ * `.env` supplied is the saved default's, so the session recalls the named
+ * planner's own instead: sent, a default's OpenRouter slug went out beside
+ * the shell's Anthropic.
  */
 function inheritedPlanner(): StartingPlanner | undefined {
   const provider = process.env.AI_PROVIDER;
   if (!provider || !isPlannerBackend(provider)) return undefined;
-  const model = process.env.ORCHESTRATOR_MODEL;
-  const effort = process.env.ORDEWELL_PLANNER_EFFORT;
+  const model = shellEnvValue('ORCHESTRATOR_MODEL');
+  const effort = shellEnvValue('ORDEWELL_PLANNER_EFFORT');
   return { inherited: { provider, ...(model ? { model } : {}), ...(effort ? { effort } : {}) } };
 }
 

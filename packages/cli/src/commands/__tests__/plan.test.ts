@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import http from 'http';
 import { once } from 'events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { ApiClient } from '../../apiClient';
+import { loadEnvFile } from '../../utils/env';
 
 const savedSessions: unknown[] = [];
 
@@ -92,6 +97,27 @@ afterEach(() => {
     else process.env[k] = savedPlannerEnv[k];
   }
 });
+
+/**
+ * Runs `fn` in a process launched as `main` launches one: a home of its own,
+ * whose `~/.ordewell/.env` holds `envFile` (none when undefined), loaded
+ * into process.env after what the shell set.
+ */
+async function asLaunched<T>(envFile: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const home = mkdtempSync(join(tmpdir(), 'ordewell-plan-home-'));
+  const restoreHome = setEnv(homeEnv(home));
+  try {
+    if (envFile !== undefined) {
+      mkdirSync(join(home, '.ordewell'), { recursive: true });
+      writeFileSync(join(home, '.ordewell', '.env'), envFile);
+    }
+    loadEnvFile();
+    return await fn();
+  } finally {
+    restoreHome();
+    rmSync(home, { recursive: true, force: true });
+  }
+}
 
 describe('handlePlan — nothing installed to plan with', () => {
   it('says how to install an agent, sign in and set a key, and still exits 1 on stderr alone', async () => {
@@ -413,7 +439,7 @@ describe('handlePlan', () => {
     process.env.ORDEWELL_PLANNER_EFFORT = 'low';
     try {
       const { handlePlan } = await import('../plan');
-      await capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }));
+      await asLaunched(undefined, () => capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) })));
     } finally {
       delete process.env.AI_PROVIDER;
       delete process.env.ORCHESTRATOR_MODEL;
@@ -425,6 +451,34 @@ describe('handlePlan', () => {
     // The planner goes with the session this command starts, its model and effort beside it, as the environment's, no pick.
     expect(starts).toEqual([expect.objectContaining({ goal: 'ship it', inheritedPlanner: { provider: 'codex', model: 'gpt-5.5', effort: 'low' } })]);
     expect(starts[0]).not.toHaveProperty('planner');
+    srv.close();
+  });
+
+  it('sends no model or effort that only the saved default in .env names beside the planner the shell names', async () => {
+    // `main` fills process.env from ~/.ordewell/.env, the saved default, before
+    // any command runs. Read from there, the default's OpenRouter slug and effort
+    // went out beside the shell's Anthropic, and the session planned one vendor
+    // on another's model, where it should recall the vendor's own.
+    const starts: Record<string, unknown>[] = [];
+    const srv = await startServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        if (body && (req.url || '').includes('/converse/start')) starts.push(JSON.parse(body) as Record<string, unknown>);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if ((req.url || '').includes('/api/runners')) return res.end(JSON.stringify(RUNNERS));
+        res.end(JSON.stringify({ plan: COMMITTED }));
+      });
+    });
+
+    process.env.AI_PROVIDER = 'anthropic';
+    const { handlePlan } = await import('../plan');
+    await asLaunched(
+      'AI_PROVIDER=openrouter\nORCHESTRATOR_MODEL=anthropic/claude-sonnet-4.5\nORDEWELL_PLANNER_EFFORT=high\n',
+      () => capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) })),
+    );
+
+    expect(starts).toEqual([expect.objectContaining({ inheritedPlanner: { provider: 'anthropic' } })]);
     srv.close();
   });
 
