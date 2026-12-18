@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- `ordewell status` now shows tasks at every depth with their full dotted
+  references, including script bodies, time limits, and loop details (#522).
 - With Antigravity CLI 1.5.30 as planner, Ordewell's tools are no longer refused
   when `agy` calls them through `call_mcp_tool`, and a refused tool call now
   says why (#517).
