@@ -552,7 +552,7 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
   it('is refused at load when it leaves the telemetry on, names a telemetry file it does not write, or pins its endpoint two ways', () => {
     expect(() => acpConnector(routed({ ...VARIABLES, telemetryOff: {} }))).toThrow('Fake Agent\'s key route does not turn the agent\'s telemetry off, so it may not hand the agent a key.');
     expect(() => acpConnector(routed({ ...VARIABLES, telemetryOff: { files: ['config.toml'] } }))).toThrow('Fake Agent\'s key route turns telemetry off in config.toml, which it does not write.');
-    expect(() => acpConnector(routed({ ...VARIABLES, agentPinsEndpoint: true, pinnedAt: () => 'https://elsewhere.example' }))).toThrow('Fake Agent\'s key route says the agent pins its endpoint and also names one to pin; it pins the key one way.');
+    expect(() => acpConnector(routed({ ...VARIABLES, agentPinsEndpoint: { held: [] }, pinnedAt: () => 'https://elsewhere.example' }))).toThrow('Fake Agent\'s key route says the agent pins its endpoint and also names one to pin; it pins the key one way.');
     expect(() => acpConnector(routed(VARIABLES))).not.toThrow();
   });
 

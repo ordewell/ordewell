@@ -336,7 +336,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const homes = [...new Set([...((grant && keyRoute?.configDirs) || []), ...((this.restricted && restricted?.configDirs) || [])])];
     const dir = startsOutside || handed.length || homes.length || instructions.kind === 'file' || mcpConfig ? this.ownPrivateDir() : null;
     // Rendered before anything is written, so a key that would go unpinned stops the start with nothing on disk.
-    const rendered = dir ? handed.map((file) => ({ file, contents: grant ? file.render(dir.path, grant.endpoint) : file.render(dir.path) })) : [];
+    const routeEnv = { ...process.env, ...workspace };
+    const rendered = dir ? handed.map((file) => ({ file, contents: grant ? file.render(dir.path, grant.endpoint, routeEnv) : file.render(dir.path) })) : [];
     if (grant && !keyPinned(grant, rendered.map(({ contents }) => contents))) {
       throw new Error(`${this.name}'s profile would hand it Ordewell's ${grant.endpoint.vendor} key without naming the endpoint it is for, so the agent was not started.`);
     }
@@ -420,7 +421,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const route = this.profile.keyRoute;
     if (!route || this.deps.placement) return { credential: null, grant: null };
     const env = { ...process.env, ...workspace };
-    const start = await routeStart(route, { env, kind: started.kind, ...(this.planModel ? { model: this.planModel } : {}) });
+    // The worktree's own settings are read even where the session opens elsewhere: a restricted start's private directory holds none.
+    const start = await routeStart(route, { env, kind: started.kind, cwd: started.cwd, ...(this.planModel ? { model: this.planModel } : {}) });
     if (!start) return { credential: null, grant: null };
     if ('own' in start) return { credential: start.own, grant: null };
     this.runner.withhold(start.grant.key);

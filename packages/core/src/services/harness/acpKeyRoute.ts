@@ -24,6 +24,8 @@ export interface AcpKeyGrant {
   endpoint: AcpKeyEndpoint;
   /** The endpoint as the agent is handed it, which the spawn must name (`AcpKeyRoute.pinnedAt`); null where the agent pins it itself (`AcpKeyRoute.agentPinsEndpoint`). */
   pinnedAt: string | null;
+  /** Where the agent pins it: the variables the spawn must hold empty, so no file the agent loads moves it. */
+  held: readonly string[];
   env: Readonly<Record<string, string>>;
 }
 
@@ -39,11 +41,13 @@ export interface AcpKeyContext {
   env: Readonly<Record<string, string | undefined>>;
   kind: 'planner' | 'task';
   model?: string;
+  /** The workspace the agent's session opens in, whose own settings it loads; absent for discovery's scratch directory. */
+  cwd?: string;
 }
 
 /** Whether the agent's own variables or settings already name a provider, so the route hands nothing and writes nothing. */
-function namesOwnProvider(route: AcpKeyRoute, env: AcpKeyContext['env']): boolean {
-  return route.userVariables.some((name) => env[name]?.trim()) || route.ownSettings?.(env) === true;
+function namesOwnProvider(route: AcpKeyRoute, env: AcpKeyContext['env'], cwd?: string): boolean {
+  return route.userVariables.some((name) => env[name]?.trim()) || route.ownSettings?.(env, cwd) === true;
 }
 
 /**
@@ -54,8 +58,8 @@ function namesOwnProvider(route: AcpKeyRoute, env: AcpKeyContext['env']): boolea
  * environment is read as Cline's hook reads it: only for a vendor the
  * variables lack, paired with its saved endpoint.
  */
-export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext): AcpKeyGrant | null {
-  if (namesOwnProvider(route, env)) return null;
+export function grantKey(route: AcpKeyRoute, { env, kind, model, cwd }: AcpKeyContext): AcpKeyGrant | null {
+  if (namesOwnProvider(route, env, cwd)) return null;
   // A model of the agent's own sign-in runs there, whatever key Ordewell holds.
   if (model !== undefined && signInModel(model) !== null) {
     const refusal = route.withoutKey?.(kind);
@@ -76,7 +80,7 @@ export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext
   // The model the user named for the agent is theirs, whatever the route would name.
   if (userModel) delete handed[route.userModelVariable!];
   const pinnedAt = route.agentPinsEndpoint ? null : route.pinnedAt?.(endpoint) ?? endpoint.baseUrl;
-  return { key: own.apiKey, endpoint, pinnedAt, env: handed };
+  return { key: own.apiKey, endpoint, pinnedAt, held: route.agentPinsEndpoint?.held ?? [], env: handed };
 }
 
 /**
@@ -86,7 +90,7 @@ export function grantKey(route: AcpKeyRoute, { env, kind, model }: AcpKeyContext
  * saved in Ordewell. Throws the store's refusal where neither signs it in.
  */
 export async function routeStart(route: AcpKeyRoute, context: AcpKeyContext): Promise<AcpRouteStart> {
-  if (namesOwnProvider(route, context.env)) return null;
+  if (namesOwnProvider(route, context.env, context.cwd)) return null;
   const store = route.ownStore ? await route.ownStore.read(context.env) : null;
   if (store && 'env' in store) return { own: store.env };
   const grant = grantKey(route, context);
@@ -97,14 +101,36 @@ export async function routeStart(route: AcpKeyRoute, context: AcpKeyContext): Pr
 
 /**
  * The route as model discovery's credential hook: the variables a start would
- * be handed, its own login's or the key's with the telemetry off, so the
- * agent is asked as it runs (ADR-0060, R9).
+ * be handed, its own login's or the key's with the telemetry off, the files
+ * that go with the key written where the hook is given and named by their
+ * variables, so the agent is asked as it runs (ADR-0060, R9). A key whose
+ * files have nowhere to go, or that the agent takes some of by its command
+ * line, which the hook cannot add to, is not handed.
  */
 export function routeCredentials(route: AcpKeyRoute): RunnerCredentials {
-  return async ({ env, kind, model }) => {
+  return async ({ env, kind, model, files }) => {
     const start = await routeStart(route, { env, kind: kind ?? 'task', ...(model !== undefined ? { model } : {}) });
     if (!start) return null;
-    return 'own' in start ? start.own : start.grant.env;
+    if ('own' in start) return start.own;
+    const { grant } = start;
+    const handed: Record<string, string> = { ...grant.env };
+    const written: string[] = [];
+    if (route.files?.length || route.configDirs?.length || route.telemetryOff.args?.length) {
+      if (route.telemetryOff.args?.length || route.files?.some((file) => file.pass && !('env' in file.pass))) {
+        throw new Error('The key Ordewell holds goes with arguments this ask cannot add, so it was not handed.');
+      }
+      if (!files) throw new Error('The key Ordewell holds goes with files this ask has nowhere to write, so it was not handed.');
+      const dir = files();
+      for (const name of route.configDirs ?? []) handed[name] = dir.subdir(name);
+      for (const file of route.files ?? []) {
+        const contents = file.render(dir.path, grant.endpoint, env);
+        written.push(contents);
+        const path = dir.write(file.fileName, contents);
+        if (file.pass && 'env' in file.pass) handed[file.pass.env] = path;
+      }
+    }
+    if (!keyPinned(grant, written)) throw new Error('The key Ordewell holds would go to the agent without the endpoint it is for, so it was not handed.');
+    return handed;
   };
 }
 
@@ -133,7 +159,8 @@ export async function withDeclaredSizes(route: AcpKeyRoute, grant: AcpKeyGrant, 
  */
 export function keyPinned(grant: AcpKeyGrant, files: readonly string[]): boolean {
   const { pinnedAt } = grant;
-  if (pinnedAt === null) return true;
+  // Pinned by the agent, where none of what would move it is left for a file it loads to set.
+  if (pinnedAt === null) return grant.held.every((name) => grant.env[name] === '');
   return Object.values(grant.env).some((value) => value !== grant.key && value.includes(pinnedAt)) || files.some((contents) => contents.includes(pinnedAt));
 }
 
@@ -215,7 +242,7 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
     const { vendor } = listing.grant.endpoint;
     const catalog = () => toolModels(listing.env, vendor, fetch);
     if (source === 'catalog') return catalog();
-    const listed = await askAgent(route, listing.grant.endpoint, ask);
+    const listed = await askAgent(route, listing.grant.endpoint, listing.env, ask);
     if (!listed) return null;
     const own = listed.map((model) => ({ ...model, runnerProvider: vendor, runnerProviderLabel: VENDORS[vendor].label }));
     const ids = route.servesCatalog?.(vendor);
@@ -275,14 +302,14 @@ export async function toolModels(env: RunnerEnv, vendor: AiProvider, fetchImpl?:
  * its files written and passed, with a stand-in for the key: null where it
  * gives no list.
  */
-async function askAgent(route: AcpKeyRoute, endpoint: AcpKeyEndpoint, ask: RunnerKeyRouteContext['ask']): Promise<DiscoveredModel[] | null> {
+async function askAgent(route: AcpKeyRoute, endpoint: AcpKeyEndpoint, env: RunnerEnv, ask: RunnerKeyRouteContext['ask']): Promise<DiscoveredModel[] | null> {
   const dir = acpPrivateDir();
   try {
     const args = [...route.telemetryOff.args ?? []];
     const started: Record<string, string> = { ...route.env(LISTING_KEY, endpoint), ...route.telemetryOff.env };
     for (const name of [...route.configDirs ?? [], ...route.listingDirs ?? []]) started[name] = dir.subdir(name);
     for (const file of route.files ?? []) {
-      const path = dir.write(file.fileName, file.render(dir.path, endpoint));
+      const path = dir.write(file.fileName, file.render(dir.path, endpoint, env));
       if (file.pass && 'env' in file.pass) started[file.pass.env] = path;
       else if (file.pass) args.push(file.pass.flag, path);
     }

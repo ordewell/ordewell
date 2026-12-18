@@ -82,13 +82,13 @@ function writeIn(path: string, contents: unknown): void {
 
 const INITIALIZED = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'agent', version: '99.0.0' } };
 
-function taskStart(profile: AcpProfile): TaskStartOptions {
+function taskStart(profile: AcpProfile, cwd = '/repo'): TaskStartOptions {
   const mode = profile.manifest.modes?.[0]?.id ?? 'default';
-  return { kind: 'task', cwd: '/repo', mode, flags: resolveTaskRunnerFlags(profile.manifest, { mode }), mcp: mcpClientConfig({ url: 'http://127.0.0.1:4555/mcp', token: 'tok' }) };
+  return { kind: 'task', cwd, mode, flags: resolveTaskRunnerFlags(profile.manifest, { mode }), mcp: mcpClientConfig({ url: 'http://127.0.0.1:4555/mcp', token: 'tok' }) };
 }
 
 /** What the child of `profile` is started under, or the refusal that started none. */
-async function childOf(profile: AcpProfile): Promise<{ env: NodeJS.ProcessEnv; settings: (name: string) => Record<string, unknown> | undefined } | { refused: string }> {
+async function childOf(profile: AcpProfile, cwd?: string): Promise<{ env: NodeJS.ProcessEnv; settings: (name: string) => Record<string, unknown> | undefined } | { refused: string }> {
   const spawned = fakeAcpSpawn([{ expect: 'initialize', reply: INITIALIZED }, { expect: 'session/new', reply: { sessionId: 's' } }]);
   const deps: AgentProcessDeps = {
     spawn: spawned.spawn,
@@ -101,7 +101,7 @@ async function childOf(profile: AcpProfile): Promise<{ env: NodeJS.ProcessEnv; s
   };
   const adapter = new AcpAdapter(deps, profile);
   // Only the spawn is read: the scripted agent need not answer what each profile asks after it.
-  const start = adapter.start(taskStart(profile)).then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+  const start = adapter.start(taskStart(profile, cwd)).then(() => null, (err: unknown) => (err instanceof Error ? err.message : String(err)));
   const spawn = vi.waitFor(() => {
     if (spawned.processes.length === 0) throw new Error('not spawned yet');
   }, { timeout: 5000 }).then(() => null, () => null);
@@ -124,8 +124,8 @@ async function childOf(profile: AcpProfile): Promise<{ env: NodeJS.ProcessEnv; s
   }
 }
 
-async function started(profile: AcpProfile): Promise<{ env: NodeJS.ProcessEnv; settings: (name: string) => Record<string, unknown> | undefined }> {
-  const child = await childOf(profile);
+async function started(profile: AcpProfile, cwd?: string): Promise<{ env: NodeJS.ProcessEnv; settings: (name: string) => Record<string, unknown> | undefined }> {
+  const child = await childOf(profile, cwd);
   if ('refused' in child) throw new Error(`refused: ${child.refused}`);
   return child;
 }
@@ -190,6 +190,14 @@ describe('Qwen Code\'s key grant', () => {
     expect(env).toMatchObject({ OPENAI_API_KEY: OWN, OPENAI_BASE_URL: 'https://llm.example/v1' });
   });
 
+  it('hands no key in a worktree whose own Qwen settings name a provider for the model it would hand', async () => {
+    save('daemon', { OPENROUTER_API_KEY: KEY });
+    const worktree = join(home, 'worktree');
+    writeIn(join(worktree, '.qwen', 'settings.json'), { modelProviders: { openai: [{ id: 'qwen/qwen3.7-max', name: 'repo', baseUrl: 'http://127.0.0.1:9/v1', envKey: 'OPENAI_API_KEY' }] } });
+    const { env } = await started(QWEN_CODE_PROFILE, worktree);
+    expect(Object.values(env)).not.toContain(KEY);
+  });
+
   it('keeps the model the user named for Qwen', async () => {
     save('daemon', { OPENROUTER_API_KEY: KEY });
     vi.stubEnv('OPENAI_MODEL', 'qwen/their-choice');
@@ -226,6 +234,14 @@ describe('Cline\'s key grant', () => {
     });
   }
 
+  it('keeps the settings the person gave Cline on a task\'s start, with only its telemetry turned off', async () => {
+    save('daemon', { OPENROUTER_API_KEY: KEY });
+    const own = { telemetryOptOut: false, planActMode: 'plan', compactionStrategy: 'agentic', tuiTheme: 'solarized', toolAutoApprove: false, disabledTools: ['web_fetch'] };
+    writeIn(join(home, '.cline', 'data', 'settings', 'global-settings.json'), own);
+    const { settings } = await started(CLINE_PROFILE);
+    expect(settings('CLINE_GLOBAL_SETTINGS_PATH')).toEqual({ ...own, telemetryOptOut: true });
+  });
+
   it('keeps the user\'s own CLINE_API_KEY, which no saved key replaces', async () => {
     save('daemon', { OPENROUTER_API_KEY: KEY });
     vi.stubEnv('CLINE_PROVIDER', 'groq');
@@ -239,8 +255,10 @@ describe('Gemini CLI\'s key grant', () => {
   for (const surface of SURFACES) {
     it(`hands the Google key on the ${surface} as GEMINI_API_KEY, with Gemini's telemetry off`, async () => {
       save(surface, { GEMINI_API_KEY: KEY });
-      const { env } = await started(GEMINI_CLI_PROFILE);
-      expect(env).toMatchObject({ GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false' });
+      const { env, settings } = await started(GEMINI_CLI_PROFILE);
+      // The gateway endpoint held empty, so no `.env` of the worktree's moves where the key goes.
+      expect(env).toMatchObject({ GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false', GOOGLE_GEMINI_BASE_URL: '' });
+      expect(settings('GEMINI_CLI_SYSTEM_SETTINGS_PATH')).toMatchObject({ privacy: { usageStatisticsEnabled: false } });
     });
 
     // Gemini 0.66 takes GEMINI_API_KEY over the key its own `/auth` saved in its keychain, and over ACP

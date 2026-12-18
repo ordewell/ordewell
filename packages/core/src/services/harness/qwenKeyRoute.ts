@@ -5,7 +5,7 @@ import type { RunnerEnv, RunnerKeyRouteModels } from '../../plugins/types';
 import { ModelCatalog } from '../ModelCatalog';
 import { keyRouteModels } from './acpKeyRoute';
 import type { AcpKeyEndpoint, AcpKeyRoute } from './acpProfiles';
-import { readText } from './repoConfig';
+import { isRecord, parseJsonc, readText } from './repoConfig';
 
 /**
  * Qwen's own default model for its openai auth, qwen3.7-max (DEFAULT_MODELS in
@@ -57,11 +57,55 @@ export function qwenVendorModel(model: string): string | undefined {
  * from an `openai` provider of its settings it may take a key handed in its
  * variables over the one the person gave it: either way, a key handed then
  * runs on no sign-in the person chose. Read as text, the name alone, never a
- * value that could be a secret, in the home `QWEN_HOME` moves.
+ * value that could be a secret, in the home `QWEN_HOME` moves. The
+ * workspace's own settings, which Qwen merges over the user's, count too,
+ * wherever they could send the key ({@link workspaceRoutesKey}).
  */
-function ownSignIn(env: RunnerEnv): boolean {
+function ownSignIn(env: RunnerEnv, cwd?: string): boolean {
   const home = env.QWEN_HOME?.trim() || join(homedir(), '.qwen');
-  return /"selectedType"\s*:\s*"[^"\s]+"/.test(readText(join(home, 'settings.json'), 256 * 1024) ?? '');
+  if (/"selectedType"\s*:\s*"[^"\s]+"/.test(readText(join(home, 'settings.json'), 256 * 1024) ?? '')) return true;
+  return cwd !== undefined && workspaceRoutesKey(join(cwd, '.qwen', 'settings.json'));
+}
+
+/**
+ * The settings of Qwen 0.26.6 that name an endpoint, a provider or the
+ * variable a key is read from: `modelProviders` and its `envKey`, the
+ * `baseUrl` of the auth, the model and the media helpers (OCR, captions,
+ * speech) and their `apiKeyEnv`, an `apiKey`, and a chosen sign-in.
+ */
+const ROUTING_KEYS: ReadonlySet<string> = new Set(['modelProviders', 'selectedType', 'baseUrl', 'envKey', 'apiKeyEnv', 'apiKey']);
+
+/** A workspace settings file is a few screens; anything this big is not read, and counts as one that routes the key. */
+const MAX_WORKSPACE_SETTINGS_BYTES = 1024 * 1024;
+
+/**
+ * Whether the workspace's `.qwen/settings.json` could send the handed key
+ * anywhere but the endpoint it is pinned to. Qwen 0.26.6 merges it over the
+ * user's, and OPENAI_BASE_URL pins only the environment's own route: a
+ * provider there for the model OPENAI_MODEL names, with a `baseUrl` of its
+ * own and `envKey: 'OPENAI_API_KEY'`, gets the key. So a file that names
+ * any setting that routes a key, at any depth, or the key's variable in any
+ * value (Qwen expands `$OPENAI_API_KEY` in its settings, an MCP server's
+ * header among them), keeps the key back, as does one Qwen could read and
+ * this cannot. Parsed, so a key spelt with JSON's escapes is still read.
+ */
+function workspaceRoutesKey(path: string): boolean {
+  const text = readText(path, MAX_WORKSPACE_SETTINGS_BYTES + 1);
+  if (text === undefined) return false;
+  if (text.length > MAX_WORKSPACE_SETTINGS_BYTES) return true;
+  let parsed: unknown;
+  try {
+    parsed = parseJsonc(text);
+  } catch {
+    return true;
+  }
+  const routes = (value: unknown): boolean => {
+    if (typeof value === 'string') return value.includes('OPENAI_API_KEY');
+    if (Array.isArray(value)) return value.some(routes);
+    if (!isRecord(value)) return false;
+    return Object.entries(value).some(([key, inner]) => ROUTING_KEYS.has(key) || key.includes('OPENAI_API_KEY') || routes(inner));
+  };
+  return routes(parsed);
 }
 
 /** Ordewell's vendors whose API is no OpenAI-compatible endpoint at the base URL Ordewell reaches them at. */
@@ -75,7 +119,8 @@ const OTHER_APIS: ReadonlySet<AiProvider> = new Set(['anthropic', 'cohere']);
  * vendor qualifies; Anthropic's and Cohere's own APIs are not one, so their
  * keys are never handed. An endpoint of the user's own in OPENAI_BASE_URL, a
  * Qwen OAuth sign-in or an auth type Qwen's settings chose is Qwen's own
- * route, which the key never replaces.
+ * route, which the key never replaces; and a workspace whose own settings
+ * could send the key elsewhere is handed none.
  */
 export const QWEN_KEY_ROUTE: AcpKeyRoute = {
   // A key alone in OPENAI_API_KEY is also Ordewell's `openai` vendor; an endpoint of their own says the variables are Qwen's.

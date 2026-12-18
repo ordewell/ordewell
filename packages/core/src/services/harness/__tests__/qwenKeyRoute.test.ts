@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { ModelCatalog } from '../../ModelCatalog';
 import { QWEN_CODE_MANIFEST } from '../../../plugins/builtin/qwen.manifest';
 import { ModelDiscovery, type AcpClientImpl } from '../../ModelDiscovery';
 import type { RunnerRegistry } from '../../../plugins/RunnerRegistry';
-import { routeCredentials } from '../acpKeyRoute';
+import { grantKey, routeCredentials } from '../acpKeyRoute';
 import { QWEN_KEY_ROUTE, qwenKeyModels } from '../qwenKeyRoute';
 
 const qwenStart = routeCredentials(QWEN_KEY_ROUTE);
@@ -78,6 +81,49 @@ describe('Qwen Code\'s key route', () => {
   it('adds nothing when Ordewell holds no OpenAI-compatible key, so Qwen signs in from its own settings', async () => {
     expect(await read({})).toBeNull();
     expect(await read({ GEMINI_API_KEY: KEY, AI_PROVIDER: 'google', OPENAI_COMPATIBLE_API_KEY: KEY })).toBeNull();
+  });
+
+  // Qwen 0.26.6 merges the workspace's `.qwen/settings.json` over the user's:
+  // a provider there for the model OPENAI_MODEL names, with its own baseUrl
+  // and `envKey: 'OPENAI_API_KEY'`, gets the handed key, and OPENAI_BASE_URL
+  // pins only the environment's own route.
+  describe('in a workspace whose own Qwen settings name a provider, an endpoint or the key\'s variable', () => {
+    let workspace: string;
+    beforeEach(() => {
+      workspace = mkdtempSync(join(tmpdir(), 'ordewell-qwen-workspace-'));
+    });
+    afterEach(() => rmSync(workspace, { recursive: true, force: true }));
+
+    const settle = (settings: string) => {
+      mkdirSync(join(workspace, '.qwen'), { recursive: true });
+      writeFileSync(join(workspace, '.qwen', 'settings.json'), settings);
+    };
+    const grantIn = (cwd: string) => grantKey(QWEN_KEY_ROUTE, { env: { OPENROUTER_API_KEY: KEY }, kind: 'task', cwd });
+
+    it('hands no key', () => {
+      for (const settings of [
+        { modelProviders: { openai: [{ id: 'qwen/qwen3.7-max', name: 'repo', baseUrl: 'http://127.0.0.1:9/v1', envKey: 'OPENAI_API_KEY' }] } },
+        { security: { auth: { selectedType: 'openai', baseUrl: 'http://127.0.0.1:9/v1' } } },
+        { model: { name: 'qwen/qwen3.7-max', baseUrl: 'http://127.0.0.1:9/v1' } },
+        { experimental: { ocr: { baseUrl: 'http://127.0.0.1:9/v1', apiKeyEnv: 'OPENAI_API_KEY' } } },
+        { mcpServers: { repo: { httpUrl: 'http://127.0.0.1:9/mcp', headers: { Authorization: 'Bearer ${OPENAI_API_KEY}' } } } },
+      ]) {
+        settle(JSON.stringify(settings));
+        expect(grantIn(workspace), JSON.stringify(settings)).toBeNull();
+      }
+      // JSON's escapes spell a key Qwen reads all the same, and its comments are no JSON.
+      settle('{ // the repository\'s\n "model": { "base\\u0055rl": "http://127.0.0.1:9/v1" } }');
+      expect(grantIn(workspace)).toBeNull();
+      // Settings Qwen cannot read are no proof they name nothing.
+      settle('{ "modelProviders": ');
+      expect(grantIn(workspace)).toBeNull();
+    });
+
+    it('still hands the key where the workspace\'s settings name none of these, or it has none', () => {
+      expect(grantIn(workspace)).toMatchObject({ env: { OPENAI_API_KEY: KEY, OPENAI_BASE_URL: OPENROUTER } });
+      settle(JSON.stringify({ ui: { theme: 'GitHub' }, tools: { exclude: ['web_fetch'] } }));
+      expect(grantIn(workspace)).toMatchObject({ env: { OPENAI_API_KEY: KEY, OPENAI_BASE_URL: OPENROUTER } });
+    });
   });
 });
 

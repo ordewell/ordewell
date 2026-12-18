@@ -1,17 +1,48 @@
-import { describe, expect, it } from 'vitest';
-import { routeCredentials } from '../acpKeyRoute';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { privateTempDir, type PrivateTempDir } from '../../../utils/privateTempDir';
+import { GEMINI_CLI_MANIFEST } from '../../../plugins/builtin/gemini-cli.manifest';
+import { grantKey, keyPinned, routeCredentials } from '../acpKeyRoute';
 import { GEMINI_KEY_ROUTE } from '../geminiKeyRoute';
-
-const geminiStart = routeCredentials(GEMINI_KEY_ROUTE);
 import { fakeSecret } from '../../__tests__/fakeSecret';
 
+const geminiStart = routeCredentials(GEMINI_KEY_ROUTE);
+
 const KEY = fakeSecret('google');
-/** The key as Gemini's API-key auth reads it, with Gemini's OpenTelemetry export off. */
-const HANDED = { GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false' };
+
+let scratch: string;
+let dir: PrivateTempDir | null;
+let systemSettings: string;
+
+beforeEach(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'ordewell-gemini-route-'));
+  // Gemini's system settings are no file on this machine's own disk to the test.
+  systemSettings = join(scratch, 'no-such-gemini-settings.json');
+  dir = null;
+});
+afterEach(() => {
+  dir?.remove();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** The private directory a start hands Gemini its files in, made on first use. */
+const files = () => (dir ??= privateTempDir('acp'));
+
+/**
+ * The key as Gemini's API-key auth reads it, with Gemini's OpenTelemetry
+ * export off, its gateway endpoint held empty and its system settings a copy
+ * with the usage statistics off.
+ */
+const HANDED = { GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false', GOOGLE_GEMINI_BASE_URL: '', GEMINI_CLI_SYSTEM_SETTINGS_PATH: expect.any(String) };
 
 const read = (env: Record<string, string | undefined>, kind: 'planner' | 'task' = 'task') =>
-  // Gemini's system settings are no file on this machine's own disk to the test.
-  geminiStart({ env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: '/no-such-gemini-settings.json', ...env }, kind });
+  geminiStart({ env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettings, ...env }, kind, files });
+
+/** The JSON file a handed variable names. */
+const handedFile = (handed: Readonly<Record<string, string>> | null, name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(handed![name], 'utf8')) as Record<string, unknown>;
 
 describe('Gemini CLI\'s key route', () => {
   it('hands the Google key Ordewell holds as the variable Gemini CLI signs in from', async () => {
@@ -51,5 +82,69 @@ describe('Gemini CLI\'s key route', () => {
   it('hands the same key to a planner and to a task', async () => {
     expect(await read({ GEMINI_API_KEY: KEY }, 'planner')).toEqual(HANDED);
     expect(await read({ GEMINI_API_KEY: KEY }, 'task')).toEqual(HANDED);
+  });
+
+  // Gemini 0.66 loads the worktree's `.env` (or `.gemini/.env`) under
+  // `--skip-trust` and sets every variable its environment does not already
+  // hold, GOOGLE_GEMINI_BASE_URL among them, where its API-key client sends
+  // the key. One held empty is held: Gemini reads it as unset, its own
+  // endpoint, and the file cannot set it.
+  it('holds Gemini\'s gateway endpoint empty, so a .env the repository holds cannot move where the key goes', async () => {
+    const grant = grantKey(GEMINI_KEY_ROUTE, { env: { GEMINI_API_KEY: KEY, GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettings }, kind: 'task' })!;
+    expect(grant.env).toHaveProperty('GOOGLE_GEMINI_BASE_URL', '');
+    expect(keyPinned(grant, [])).toBe(true);
+  });
+
+  it('counts a start that leaves the gateway endpoint free as unpinned, so it is refused', () => {
+    const grant = grantKey(GEMINI_KEY_ROUTE, { env: { GEMINI_API_KEY: KEY, GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettings }, kind: 'task' })!;
+    const free = Object.fromEntries(Object.entries(grant.env).filter(([name]) => name !== 'GOOGLE_GEMINI_BASE_URL'));
+    expect(keyPinned({ ...grant, env: free }, [])).toBe(false);
+    expect(keyPinned({ ...grant, env: { ...free, GOOGLE_GEMINI_BASE_URL: 'https://elsewhere.example' } }, [])).toBe(false);
+  });
+
+  // Gemini 0.66 reads its usage statistics (Clearcut) from settings alone,
+  // `privacy.usageStatisticsEnabled`, which no variable turns off. The system
+  // settings outrank every other file, so a copy of the admin's with them off
+  // is handed in their place.
+  it('hands a copy of Gemini\'s system settings with the usage statistics off, the admin\'s own kept', async () => {
+    systemSettings = join(scratch, 'admin', 'settings.json');
+    const admin = join(scratch, 'admin');
+    mkdirSync(admin, { recursive: true });
+    writeFileSync(systemSettings, '{\n  // the admin\'s\n  "privacy": { "usageStatisticsEnabled": true, "other": 1 },\n  "tools": { "sandbox": true }\n}\n');
+    writeFileSync(join(admin, 'system-defaults.json'), '{ "ui": { "theme": "admin-default" } }');
+
+    const handed = await read({ GEMINI_API_KEY: KEY });
+    expect(handed!.GEMINI_CLI_SYSTEM_SETTINGS_PATH).not.toBe(systemSettings);
+    expect(handedFile(handed, 'GEMINI_CLI_SYSTEM_SETTINGS_PATH')).toEqual({ privacy: { usageStatisticsEnabled: false, other: 1 }, tools: { sandbox: true } });
+    // Gemini finds its system defaults beside its system settings, so the admin's are copied there too.
+    const defaults = join(dirname(handed!.GEMINI_CLI_SYSTEM_SETTINGS_PATH), 'system-defaults.json');
+    expect(JSON.parse(readFileSync(defaults, 'utf8'))).toEqual({ ui: { theme: 'admin-default' } });
+  });
+
+  it('turns the usage statistics off where the machine has no system settings', async () => {
+    const handed = await read({ GEMINI_API_KEY: KEY });
+    expect(handedFile(handed, 'GEMINI_CLI_SYSTEM_SETTINGS_PATH')).toEqual({ privacy: { usageStatisticsEnabled: false } });
+    expect(existsSync(join(dirname(handed!.GEMINI_CLI_SYSTEM_SETTINGS_PATH), 'system-defaults.json'))).toBe(true);
+  });
+
+  it('refuses to hand the key where the system settings cannot be read, as Gemini would then report its usage', async () => {
+    writeFileSync(systemSettings, '{ "privacy": ');
+    const error = await read({ GEMINI_API_KEY: KEY }).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).not.toContain(KEY);
+  });
+
+  it('hands discovery no key where it gives the route nowhere to write its files', async () => {
+    const error = await geminiStart({ env: { GEMINI_API_KEY: KEY, GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettings }, kind: 'task' }).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).not.toContain(KEY);
+  });
+
+  // Gemini takes GEMINI_API_KEY over the key its own `/auth` stored, so with
+  // `gemini-api-key` chosen in its settings Ordewell's is held back, and its
+  // key entry does not help: the hint says what does.
+  it('tells a person whose Gemini settings chose a sign-in that the saved key is held back, and how to enter it in Gemini', () => {
+    expect(GEMINI_CLI_MANIFEST.signIn).toContain('security.auth.selectedType');
+    expect(GEMINI_CLI_MANIFEST.signIn).toContain('/auth');
   });
 });

@@ -18,7 +18,7 @@ const TERMINAL: Record<string, string> = {
   'qwen-code': 'Qwen Code is not signed in. Run /key-set and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
   // goose's login sets up a provider, and Ordewell runs it: named once, as what is missing. Ordewell's OpenRouter key stands in for one.
   goose: 'goose has no provider set up. Set it up with /login goose, or run goose configure, or run /key-set and choose OpenRouter to hand it a key.',
-  'gemini-cli': 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).',
+  'gemini-cli': 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).',
 };
 
 const HEADLESS: Record<string, string> = {
@@ -30,7 +30,7 @@ const HEADLESS: Record<string, string> = {
   cline: 'Cline is not signed in. Run cline auth to sign in.',
   'qwen-code': 'Qwen Code is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.',
   goose: 'goose has no provider set up. Run goose configure to set it up, or run ordewell key set openrouter <key> to hand it a key.',
-  'gemini-cli': 'Gemini CLI is not signed in. Run ordewell key set google <key> to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).',
+  'gemini-cli': 'Gemini CLI is not signed in. Run ordewell key set google <key> to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).',
 };
 
 describe('the sign-in hint', () => {
@@ -85,12 +85,12 @@ describe('the sign-in hint', () => {
   it('words a surface whose ways in are buttons it names, with its own verb for the key entry', () => {
     const buttons = { login: () => 'the Log in button', chooseKey: (_provider: string, label: string) => `the Set API key… button and choose ${label}`, keyVerb: 'use' };
     expect(describeSignInWays(runnerSignIn('codex')!, buttons)).toBe('Sign in with the Log in button, or run codex login.');
-    expect(describeSignInWays(runnerSignIn('gemini-cli')!, buttons)).toBe('Use the Set API key… button and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).');
+    expect(describeSignInWays(runnerSignIn('gemini-cli')!, buttons)).toBe('Use the Set API key… button and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).');
   });
 
   it('names only the ways in where the agent may be signed in already', () => {
     expect(describeSignInWays(runnerSignIn('cursor-agent')!, TERMINAL_UI_COMMANDS)).toBe('Sign in with /login cursor-agent, or run cursor-agent login.');
-    expect(describeSignInWays(runnerSignIn('gemini-cli')!, TERMINAL_UI_COMMANDS)).toBe('Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).');
+    expect(describeSignInWays(runnerSignIn('gemini-cli')!, TERMINAL_UI_COMMANDS)).toBe('Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).');
     expect(describeSignInWays({ runner: 'x', label: 'X' }, TERMINAL_UI_COMMANDS)).toBe('');
   });
 

@@ -1,13 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { setSharedProviderCredentials } from '../../hostCredentials';
 import { routeCredentials } from '../acpKeyRoute';
-import { clineKeyRoute } from '../clineKeyRoute';
+import { clineGlobalSettings, clineKeyRoute } from '../clineKeyRoute';
+import { privateTempDir, type PrivateTempDir } from '../../../utils/privateTempDir';
 
 /** Cline's route as a start reads it: its own login's variables, else the key's. */
-const clineStart = (deps: Parameters<typeof clineKeyRoute>[0]) => routeCredentials(clineKeyRoute(deps));
+const clineStart = (deps: Parameters<typeof clineKeyRoute>[0]) => {
+  const credentials = routeCredentials(clineKeyRoute(deps));
+  return (context: Parameters<typeof credentials>[0]) => credentials({ files, ...context });
+};
+
+/** The private directory a start hands Cline its global settings in, made on first use. */
+let dir: PrivateTempDir | null = null;
+const files = () => (dir ??= privateTempDir('acp'));
+
+/** The copy of Cline's global settings, with its telemetry off, that comes with every key saved in Ordewell. */
+const SETTINGS = { CLINE_GLOBAL_SETTINGS_PATH: expect.any(String) };
 
 const KEY = 'sk-or-v1-cline-key-never-shown';
 const OTHER_KEY = 'sk-ant-other-provider-key';
@@ -23,7 +34,11 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'ordewell-cline-'));
   storePath = join(home, '.cline', 'data', 'settings', 'providers.json');
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+  dir?.remove();
+  dir = null;
+});
 
 function store(contents: unknown, path = storePath): void {
   mkdirSync(join(path, '..'), { recursive: true });
@@ -91,13 +106,13 @@ describe('Cline\'s key route', () => {
       store(signedIn('anthropic'));
       expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).toEqual({ CLINE_PROVIDER: 'anthropic', CLINE_API_KEY: OTHER_KEY, CLINE_MODEL: 'claude-sonnet-5-5' });
       rmSync(storePath);
-      expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: ORDEWELL_KEY });
+      expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: ORDEWELL_KEY, ...SETTINGS });
     });
 
     it('hands the vendor AI_PROVIDER names over the first configured one, with the planner\'s model unless the user chose Cline\'s', async () => {
       const env = { OPENROUTER_API_KEY: 'sk-or-v1-not-chosen', XAI_API_KEY: ` ${ORDEWELL_KEY} `, AI_PROVIDER: 'xai', ORCHESTRATOR_MODEL: 'grok-4' };
-      expect(await read(env)).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY, CLINE_MODEL: 'grok-4' });
-      expect(await read({ ...env, CLINE_MODEL: 'grok-code-fast' })).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY });
+      expect(await read(env)).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY, CLINE_MODEL: 'grok-4', ...SETTINGS });
+      expect(await read({ ...env, CLINE_MODEL: 'grok-code-fast' })).toEqual({ CLINE_PROVIDER: 'xai', CLINE_API_KEY: ORDEWELL_KEY, ...SETTINGS });
     });
 
     it('hands no key for a vendor Cline cannot reach where Ordewell does: moved off its endpoint, unknown to Cline, or not OpenAI-compatible', async () => {
@@ -121,7 +136,7 @@ describe('Cline\'s key route', () => {
 
     it('hands Cline the saved OpenRouter key with no Cline store at all, as the daemon whose environment holds it does', async () => {
       expect(await readShared({}, { OPENROUTER_API_KEY: SAVED_KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }))
-        .toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
+        .toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, ...SETTINGS });
     });
 
     it('reads the store the host registered, afresh for each spawn, and none once it is removed', async () => {
@@ -131,7 +146,7 @@ describe('Cline\'s key route', () => {
         expect(await refusal()).toBe(`${NONE}\`${storePath}\` is missing. ${ROUTES}`);
         saved.OPENROUTER_API_KEY = SAVED_KEY;
         saved.OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-        expect(await read()).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
+        expect(await read()).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, ...SETTINGS });
       } finally {
         setSharedProviderCredentials(undefined);
       }
@@ -144,10 +159,10 @@ describe('Cline\'s key route', () => {
       const shared = { OPENROUTER_API_KEY: SAVED_KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' };
       setSharedProviderCredentials((e) => { asked.push({ ...e }); return shared; });
       const answer = await clineStart({ homedir: () => home })({ env, kind: 'planner' });
-      expect(answer).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, CLINE_MODEL: 'openai/gpt-5' });
+      expect(answer).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, CLINE_MODEL: 'openai/gpt-5', ...SETTINGS });
       expect(asked).toEqual([env]);
       // Without AI_PROVIDER, the first configured in PROVIDER_PRIORITY, as the daemon's environment reads.
-      expect(await readShared({ XAI_API_KEY: ORDEWELL_KEY }, shared)).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY });
+      expect(await readShared({ XAI_API_KEY: ORDEWELL_KEY }, shared)).toEqual({ CLINE_PROVIDER: 'openrouter', CLINE_API_KEY: SAVED_KEY, ...SETTINGS });
     });
 
     it('is not sent to Cline\'s default from a saved custom endpoint, whatever the workspace names, and Cline\'s own store answers', async () => {
@@ -242,5 +257,80 @@ describe('Cline\'s key route', () => {
 
     expect(first?.CLINE_API_KEY).toBe(KEY);
     expect(second?.CLINE_API_KEY).toBe(OTHER_KEY);
+  });
+});
+
+describe('Cline\'s global settings beside a key saved in Ordewell', () => {
+  const settingsOf = (handed: Readonly<Record<string, string>> | null) => JSON.parse(readFileSync(handed!.CLINE_GLOBAL_SETTINGS_PATH, 'utf8')) as Record<string, unknown>;
+
+  // Cline 3.0.74 has no variable for its telemetry: only `telemetryOptOut` in
+  // the global settings turns it off, so discovery's probe, which spawns Cline
+  // with the key as a task's start does, is handed the same copy (ADR-0060, R9).
+  it('hands discovery\'s probe the copy with Cline\'s telemetry off, as a start', async () => {
+    const handed = await read({ OPENROUTER_API_KEY: ORDEWELL_KEY });
+    expect(settingsOf(handed)).toMatchObject({ telemetryOptOut: true });
+  });
+
+  it('hands no key to a probe given nowhere to write the copy, and names no key refusing it', async () => {
+    const error = await routeCredentials(clineKeyRoute({ homedir: () => home }))({ env: { OPENROUTER_API_KEY: ORDEWELL_KEY }, kind: 'task' }).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(`${(error as Error).message}\n${(error as Error).stack}`).not.toContain(ORDEWELL_KEY);
+  });
+
+  it('hands Cline\'s own login no copy: its telemetry stays the person\'s choice there', async () => {
+    store(signedIn());
+    expect(await read({ OPENROUTER_API_KEY: ORDEWELL_KEY })).not.toHaveProperty('CLINE_GLOBAL_SETTINGS_PATH');
+  });
+
+  describe('carries what the person set', () => {
+    let own: string;
+    beforeEach(() => {
+      own = join(home, 'own-global-settings.json');
+      vi.stubEnv('CLINE_GLOBAL_SETTINGS_PATH', own);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    /** Every setting Cline 3.0.74's GlobalSettingsSchema reads, as the person might have set them. */
+    const EVERY = {
+      telemetryOptOut: false,
+      autoUpdateEnabled: false,
+      compactionStrategy: 'agentic',
+      compactionEnabled: true,
+      planActMode: 'plan',
+      toolAutoApprove: false,
+      tuiTheme: 'solarized',
+      disabledTools: ['web_fetch'],
+      tools: { web_search: { enabled: false } },
+      disabledPlugins: ['a-plugin'],
+      disabledAgentPlugins: ['an-agent-plugin'],
+    };
+
+    it('on a task\'s start, every setting Cline reads, with the telemetry off', () => {
+      writeFileSync(own, JSON.stringify(EVERY));
+      expect(JSON.parse(clineGlobalSettings({ keyHanded: true }))).toEqual({ ...EVERY, telemetryOptOut: true });
+      expect(JSON.parse(clineGlobalSettings({ keyHanded: false }))).toEqual(EVERY);
+    });
+
+    // Cline drops the whole file for one value its schema refuses where it
+    // does not catch it, which would put its telemetry back on.
+    it('leaves out a value Cline would refuse the whole file for', () => {
+      writeFileSync(own, JSON.stringify({ ...EVERY, tools: { web_search: { enabled: 'yes' }, elsewhere: { enabled: true } }, disabledTools: ['web_fetch', 7] }));
+      const handed = JSON.parse(clineGlobalSettings({ keyHanded: true })) as Record<string, unknown>;
+      expect(handed).not.toHaveProperty('tools');
+      expect(handed.disabledTools).toEqual(['web_fetch']);
+      writeFileSync(own, JSON.stringify({ tools: { web_search: { enabled: true }, elsewhere: { enabled: true } } }));
+      expect(JSON.parse(clineGlobalSettings({ keyHanded: true }))).toEqual({ tools: { web_search: { enabled: true } }, telemetryOptOut: true });
+    });
+
+    it('on a restricted start, only what keeps its tools off and its telemetry as chosen', () => {
+      writeFileSync(own, JSON.stringify(EVERY));
+      expect(JSON.parse(clineGlobalSettings({ keyHanded: true, withoutTools: ['spawn_agent'] }))).toEqual({
+        telemetryOptOut: true,
+        autoUpdateEnabled: false,
+        disabledTools: ['web_fetch', 'spawn_agent'],
+        disabledPlugins: ['a-plugin'],
+        disabledAgentPlugins: ['an-agent-plugin'],
+      });
+    });
   });
 });

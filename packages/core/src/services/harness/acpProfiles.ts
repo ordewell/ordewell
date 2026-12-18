@@ -127,13 +127,16 @@ export interface AcpRestrictedFile {
   /**
    * The whole file, from the private directory's path, so one file can name
    * another there: a hook's settings name its script; and, on a start a key
-   * route hands a key, from where that key was pinned. Nothing of the attempt
-   * reaches it, neither the provider credential nor the token, and what it
-   * copies of the agent's own settings is no secret (goose's provider name), so
-   * the file never holds one; Ordewell's server reaches the agent by
-   * `session/new` or {@link AcpProfile.mcpConfig}.
+   * route hands a key, from where that key was pinned and the variables the
+   * start would have without the route (where the agent's own settings are
+   * found). Nothing of the attempt reaches it, neither the provider
+   * credential nor the token, and what it copies of the agent's own settings
+   * is no secret (goose's provider name, Gemini's system settings), so the
+   * file never holds one; Ordewell's server reaches the agent by
+   * `session/new` or {@link AcpProfile.mcpConfig}. A key route's may throw,
+   * where it cannot write the file it must: the key is then not handed.
    */
-  render(dir: string, endpoint?: AcpKeyEndpoint): string;
+  render(dir: string, endpoint?: AcpKeyEndpoint, env?: Readonly<Record<string, string | undefined>>): string;
   /** Absent: the agent finds it by another file's naming it. */
   pass?: { env: string } | { flag: string };
 }
@@ -177,8 +180,13 @@ export interface AcpOwnStore {
 export interface AcpKeyRoute {
   /** The agent's own variables that already name its provider: where any is set, the route hands nothing and writes nothing. */
   userVariables: readonly string[];
-  /** Whether the agent's own settings files already name its provider or its sign-in, so the route hands nothing, as for {@link userVariables}. */
-  ownSettings?(env: Readonly<Record<string, string | undefined>>): boolean;
+  /**
+   * Whether the agent's own settings files already name its provider or its
+   * sign-in, so the route hands nothing, as for {@link userVariables}; `cwd`
+   * is the workspace its session opens in, whose own settings the agent
+   * loads too, absent where it opens in none of the person's (discovery).
+   */
+  ownSettings?(env: Readonly<Record<string, string | undefined>>, cwd?: string): boolean;
   /** Ahead of the key, the agent's own login from its own store, which wins over it. */
   ownStore?: AcpOwnStore;
   /** The API the agent speaks to the key's vendor; an OpenAI-compatible endpoint when absent. */
@@ -190,9 +198,13 @@ export interface AcpKeyRoute {
    * no variable the route hands moves, and one that would is among
    * {@link userVariables} (Gemini CLI's, Cline's per provider): the route
    * pins it by {@link reaches} accepting a vendor only where Ordewell reaches
-   * it at that same endpoint, and names none in the spawn.
+   * it at that same endpoint, and names none in the spawn. `held` are the
+   * variables that would still move it from a file the agent loads as it
+   * starts (the `.env` Gemini reads from its workspace, which sets only what
+   * its environment lacks): the route's {@link env} hands each empty, which
+   * the agent reads as unset, and a spawn that does not is refused.
    */
-  agentPinsEndpoint?: boolean;
+  agentPinsEndpoint?: { held: readonly string[] };
   /**
    * The plan's model as the key's vendor names it, for an agent that lists
    * the route's models in a form of its own (Qwen's runtime ids): undefined

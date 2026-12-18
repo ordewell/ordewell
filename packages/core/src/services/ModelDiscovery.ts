@@ -15,6 +15,7 @@ import { providerRunnerUnconfigured } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
+import { privateTempDir, type PrivateTempDir } from '../utils/privateTempDir';
 import { keyCatalogFailed, signInListed } from './harness/acpKeyRoute';
 
 export type { AppServerModel } from './harness/appServerModels';
@@ -123,18 +124,28 @@ type AcpOutcome =
  * credential hook reads for this one start (ADR-0060, R9), which is often the
  * very key no child inherits (#511). A refusal when the hook finds no key, so
  * nothing is spawned, carrying the hook's own words only when it refused in
- * the shared type: any other throw could quote what it read.
+ * the shared type: any other throw could quote what it read. The files the
+ * key goes with are written to a private directory of the ask's own, which
+ * `release` removes once the ask is done.
  */
 type AcpDiscovery = NonNullable<RunnerManifest['modelDiscovery']['acp']>;
 
-async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: RunnerEnv; grant?: Readonly<Record<string, string>> } | { refused: string | null }> {
+type AcpStarted = { env: RunnerEnv; grant?: Readonly<Record<string, string>>; release(): void };
+
+async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<AcpStarted | { refused: string | null }> {
   const started = { ...env, ...acp.env };
-  if (!acp.credentials) return { env: started };
+  if (!acp.credentials) return { env: started, release: () => {} };
+  let dir: PrivateTempDir | null = null;
+  const release = () => {
+    dir?.remove();
+    dir = null;
+  };
   try {
     // The hook reads the variables the agent would have without the profile's, as at a task's start.
-    const credential = await acp.credentials({ env });
-    return credential ? { env: started, grant: credential } : { env: started };
+    const credential = await acp.credentials({ env, files: () => (dir ??= privateTempDir('acp')) });
+    return credential ? { env: started, grant: credential, release } : { env: started, release };
   } catch (err) {
+    release();
     return { refused: err instanceof RunnerCredentialRefusal ? err.message : null };
   }
 }
@@ -706,7 +717,12 @@ export class ModelDiscovery {
     const started = await acpStartEnv(acp, env);
     const command = runnerCommand(manifest);
     const check = acp.signInCheck ? { signInCheck: acp.signInCheck } : {};
-    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    let asked: AcpModelsAnswer = null;
+    try {
+      asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    } finally {
+      if ('release' in started) started.release();
+    }
     const placeholders = acp.placeholders ?? [];
     const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
     const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
@@ -750,21 +766,26 @@ export class ModelDiscovery {
   private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
-    if (!command || !('env' in started)) return 'unknown';
-    const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
-    const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
-    let unanswered = false;
-    for (let at = 0, round = 0; at < ids.length; round += 1) {
-      if (this.abort.signal.aborted) return 'unknown';
-      const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
-      at += batch.length;
-      const answers = await Promise.all(batch.map((id) =>
-        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
-      const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
-      if (opened) return opened;
-      if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+    if (!('env' in started)) return 'unknown';
+    try {
+      if (!command) return 'unknown';
+      const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
+      const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
+      let unanswered = false;
+      for (let at = 0, round = 0; at < ids.length; round += 1) {
+        if (this.abort.signal.aborted) return 'unknown';
+        const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
+        at += batch.length;
+        const answers = await Promise.all(batch.map((id) =>
+          this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
+        const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
+        if (opened) return opened;
+        if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+      }
+      return unanswered ? 'unknown' : 'none';
+    } finally {
+      started.release();
     }
-    return unanswered ? 'unknown' : 'none';
   }
 
   /**

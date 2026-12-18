@@ -40,7 +40,9 @@ export const GEMINI_CLI_MANIFEST: RunnerManifest = {
   // Google stopped serving personal accounts, so no route named here is one.
   // Gemini reads a saved `security.auth.selectedType` before `GEMINI_API_KEY`,
   // so a saved personal sign-in is switched inside Gemini or it overrides the key.
-  signIn: 'run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key)',
+  // With any sign-in saved there, `gemini-api-key` included, Ordewell hands no
+  // key, so Gemini's own `/auth` is the way in, not Ordewell's key entry.
+  signIn: 'run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there)',
   // Gemini's own session mode ids, set with `session/set_mode`. Its default
   // mode runs a command it deems safe (`echo`) without asking, as recorded, so
   // the description does not promise that every command waits. The read-only

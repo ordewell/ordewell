@@ -1,7 +1,7 @@
 import { homedir } from 'os';
 import { dirname, join } from 'path';
 import type { AcpKeyRoute } from './acpProfiles';
-import { readText } from './repoConfig';
+import { isRecord, parseJsonc, readText } from './repoConfig';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -24,16 +24,62 @@ function systemSettings(env: Env): string {
   return process.platform === 'win32' ? 'C:\\ProgramData\\gemini-cli\\settings.json' : '/etc/gemini-cli/settings.json';
 }
 
+/** Where Gemini 0.66 keeps its system defaults, as `getSystemDefaultsPath` has it: beside the system settings unless named. */
+function systemDefaults(env: Env): string {
+  return env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH?.trim() || join(dirname(systemSettings(env)), SYSTEM_DEFAULTS);
+}
+
+const SYSTEM_DEFAULTS = 'system-defaults.json';
+
 /**
  * The settings files Gemini 0.66 merges for every folder, but a workspace's
  * own: its system defaults, the user's (under `GEMINI_CLI_HOME` where one is
  * set), and the system's.
  */
 function geminiSettingsFiles(env: Env): string[] {
-  const system = systemSettings(env);
-  const defaults = env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH?.trim() || join(dirname(system), 'system-defaults.json');
   const home = env.GEMINI_CLI_HOME?.trim() || homedir();
-  return [defaults, join(home, '.gemini', 'settings.json'), system];
+  return [systemDefaults(env), join(home, '.gemini', 'settings.json'), systemSettings(env)];
+}
+
+/** A settings file is a few hundred lines; anything this big is not one Gemini's admin wrote. */
+const MAX_SETTINGS_BYTES = 1024 * 1024;
+
+/** The copy of Gemini's system settings a start that hands the key passes it in their place. */
+export const GEMINI_SYSTEM_SETTINGS = 'gemini-system-settings.json';
+
+/**
+ * Gemini's system settings with its usage statistics off. Gemini 0.66 reads
+ * `privacy.usageStatisticsEnabled` from its settings alone (no variable turns
+ * it off), and the system's outrank the user's and the workspace's, so a
+ * copy of the admin's with that one value changed holds whatever the person
+ * set. Settings that are there but cannot be read refuse the key: Gemini
+ * would report usage under it otherwise.
+ */
+function quietSystemSettings(env: Env): string {
+  const path = systemSettings(env);
+  const text = readText(path, MAX_SETTINGS_BYTES + 1);
+  let settings: Record<string, unknown> = {};
+  if (text !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = text.length > MAX_SETTINGS_BYTES ? undefined : parseJsonc(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (!isRecord(parsed)) throw new Error(`Gemini CLI's system settings at ${path} could not be read, so its usage statistics could not be turned off: the Google key Ordewell holds was not handed to it.`);
+    settings = parsed;
+  }
+  const privacy = isRecord(settings.privacy) ? settings.privacy : {};
+  return JSON.stringify({ ...settings, privacy: { ...privacy, usageStatisticsEnabled: false } }, null, 2);
+}
+
+/**
+ * Gemini's system defaults as it would read them: it looks for them beside
+ * the system settings unless a variable names them, so moving those moves
+ * these, and the copy goes beside the copy. None, where it has none.
+ */
+function systemDefaultsCopy(env: Env): string {
+  return readText(systemDefaults(env), MAX_SETTINGS_BYTES) ?? '{}';
 }
 
 /**
@@ -60,17 +106,25 @@ function ownChoice(env: Env): boolean {
 /**
  * The Google key saved in Ordewell (`/key-set google`), handed to Gemini CLI
  * as the `GEMINI_API_KEY` its API-key auth reads, with its OpenTelemetry
- * export off (ADR-0060, R9), only where the person has not chosen how Gemini
- * signs in. Gemini sends the key to Google's own Gemini API alone, which no
- * variable the route hands moves, so a key Ordewell reaches Google with at an
- * endpoint of its own is not handed.
+ * export and its usage statistics off (ADR-0060, R9), only where the person
+ * has not chosen how Gemini signs in. Gemini sends the key to Google's own
+ * Gemini API alone, so a key Ordewell reaches Google with at an endpoint of
+ * its own is not handed. `GOOGLE_GEMINI_BASE_URL` would move it, and
+ * Gemini 0.66, trusting the worktree, sets it from the worktree's `.env` or
+ * `.gemini/.env` unless its environment already holds it: it is held empty,
+ * which Gemini reads as unset, so a repository's file cannot send the key
+ * elsewhere.
  */
 export const GEMINI_KEY_ROUTE: AcpKeyRoute = {
   userVariables: USER_VARIABLES,
   ownSettings: ownChoice,
   api: 'gemini',
   reaches: (vendor, baseUrl) => vendor === 'google' && baseUrl === '',
-  agentPinsEndpoint: true,
-  env: (key) => ({ GEMINI_API_KEY: key }),
-  telemetryOff: { env: { GEMINI_TELEMETRY_ENABLED: 'false' } },
+  agentPinsEndpoint: { held: ['GOOGLE_GEMINI_BASE_URL'] },
+  env: (key) => ({ GEMINI_API_KEY: key, GOOGLE_GEMINI_BASE_URL: '' }),
+  files: [
+    { fileName: GEMINI_SYSTEM_SETTINGS, render: (_dir, _endpoint, env = process.env) => quietSystemSettings(env), pass: { env: 'GEMINI_CLI_SYSTEM_SETTINGS_PATH' } },
+    { fileName: SYSTEM_DEFAULTS, render: (_dir, _endpoint, env = process.env) => systemDefaultsCopy(env) },
+  ],
+  telemetryOff: { env: { GEMINI_TELEMETRY_ENABLED: 'false' }, files: [GEMINI_SYSTEM_SETTINGS] },
 };

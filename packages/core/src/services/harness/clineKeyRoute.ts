@@ -93,7 +93,8 @@ export function clineKeyRoute(deps: ClineKeyRouteDeps = {}): AcpKeyRoute {
     userVariables: ['CLINE_API_KEY'],
     ownStore: clineOwnStore(deps.homedir ?? osHomedir),
     reaches: (vendor, baseUrl) => CLINE_PROVIDERS[vendor]?.baseUrl === baseUrl,
-    agentPinsEndpoint: true,
+    // No variable moves Cline's endpoint, so none is held.
+    agentPinsEndpoint: { held: [] },
     // Cline's model is set in its session; only Ordewell's planner model, where it is this vendor's, names one at the start.
     vendorModel: () => undefined,
     userModelVariable: 'CLINE_MODEL',
@@ -118,19 +119,34 @@ function readOwnSettings(env: NodeJS.ProcessEnv = process.env): Record<string, u
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
 
 /**
+ * Settings of Cline 3.0.74's GlobalSettingsSchema it reads leniently, a value
+ * it refuses read as unset, so the person's are carried as they wrote them.
+ */
+const LENIENT = ['compactionStrategy', 'compactionEnabled', 'planActMode', 'toolAutoApprove', 'tuiTheme'];
+
+/**
  * The global settings a start hands Cline in place of the user's: the
  * telemetry, update and plugin choices they made and the tools they disabled,
  * plus `withoutTools`; with the telemetry off wherever a key saved in
- * Ordewell is handed. Nothing else is carried: Cline drops the whole file for
- * one value its schema refuses, and these are the keys it reads leniently.
+ * Ordewell is handed. Cline drops the whole file for one value its schema
+ * refuses, which would put its telemetry back on, so each setting it reads
+ * strictly is carried only in a form it accepts. An unrestricted start (no
+ * `withoutTools`) is handed every other setting it reads too, as its own
+ * file would give it; a restricted one only what it reads leniently, so
+ * none of the person's choices weighs against the tools it takes away.
  * The file holds no credential: Cline keeps those in `providers.json`.
  */
-export function clineGlobalSettings({ keyHanded, withoutTools = [] }: { keyHanded: boolean; withoutTools?: readonly string[] }): string {
+export function clineGlobalSettings({ keyHanded, withoutTools }: { keyHanded: boolean; withoutTools?: readonly string[] }): string {
   const own = readOwnSettings();
   const kept: Record<string, unknown> = {};
   for (const key of ['telemetryOptOut', 'autoUpdateEnabled']) if (typeof own[key] === 'boolean') kept[key] = own[key];
+  if (!withoutTools) {
+    for (const key of LENIENT) if (own[key] !== undefined) kept[key] = own[key];
+    const webSearch = isRecord(own.tools) && isRecord(own.tools.web_search) ? own.tools.web_search.enabled : undefined;
+    if (typeof webSearch === 'boolean') kept.tools = { web_search: { enabled: webSearch } };
+  }
   for (const key of ['disabledPlugins', 'disabledAgentPlugins']) if (strings(own[key]).length) kept[key] = strings(own[key]);
-  const disabled = [...new Set([...strings(own.disabledTools), ...withoutTools])];
+  const disabled = [...new Set([...strings(own.disabledTools), ...withoutTools ?? []])];
   if (disabled.length) kept.disabledTools = disabled;
   if (keyHanded) kept.telemetryOptOut = true;
   return JSON.stringify(kept, null, 2);

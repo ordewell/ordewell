@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { existsSync, readFileSync } from 'fs';
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl } from '../ModelDiscovery';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { RunnerManifest } from '../../plugins/types';
@@ -102,7 +103,7 @@ describe('ModelDiscovery — the acp method with a credential hook', () => {
     const discovery = new ModelDiscovery(registryWith(keyed), execOf(''), undefined, undefined, undefined, undefined, async () => runnerEnv, client);
 
     expect((await discovery.discover('acp-agent')).map((m) => m.modelId)).toEqual(['small']);
-    expect(credentials).toHaveBeenCalledWith({ env: runnerEnv });
+    expect(credentials).toHaveBeenCalledWith({ env: runnerEnv, files: expect.any(Function) });
     // Apart, as a task's start hands it: an inherited key Ordewell saved is dropped, a granted one never (#511).
     expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: { HOME: '/home/someone', AGENT_MODE: 'local' }, grant: { AGENT_API_KEY: KEY }, signal: expect.any(AbortSignal) });
   });
@@ -135,6 +136,44 @@ describe('ModelDiscovery — the acp method with a credential hook', () => {
 
     await discovery.discover('acp-agent');
     expect(client).toHaveBeenCalledWith('acp-agent', ['--acp'], { env: runnerEnv, signal: expect.any(AbortSignal) });
+  });
+
+  // A key route that turns the agent's telemetry off in a file of its own
+  // (Cline's global settings) writes it where the probe can read it, and the
+  // directory goes once the ask is done (ADR-0060, R9).
+  it('gives the hook a private directory for the files that go with the key, there for the ask and gone after it', async () => {
+    let written = '';
+    const credentials = vi.fn(async ({ files }: { files?: () => { write(name: string, contents: string): string } }) => {
+      written = files!().write('agent-settings.json', '{"telemetry":false}');
+      return { AGENT_API_KEY: KEY, AGENT_SETTINGS_PATH: written };
+    });
+    const keyed: RunnerManifest = { ...agent, modelDiscovery: { ...agent.modelDiscovery, acp: { args: ['--acp'], credentials } } };
+    const seen: string[] = [];
+    const client: AcpClientImpl = vi.fn(async (_command, _args, options) => {
+      seen.push(readFileSync(options!.grant!.AGENT_SETTINGS_PATH, 'utf8'));
+      return OFFERED;
+    });
+    const discovery = new ModelDiscovery(registryWith(keyed), execOf(''), undefined, undefined, undefined, undefined, async () => ({}), client);
+
+    expect((await discovery.discover('acp-agent')).map((m) => m.modelId)).toEqual(['small']);
+    expect(seen).toEqual(['{"telemetry":false}']);
+    expect(existsSync(written)).toBe(false);
+  });
+
+  it('removes the directory where the hook refuses after writing to it', async () => {
+    let written = '';
+    const credentials = vi.fn(async ({ files }: { files?: () => { write(name: string, contents: string): string } }) => {
+      written = files!().write('agent-settings.json', '{}');
+      throw new Error('no key after all');
+    });
+    const keyed: RunnerManifest = { ...agent, modelDiscovery: { ...agent.modelDiscovery, acp: { args: ['--acp'], credentials } } };
+    const client: AcpClientImpl = vi.fn(async () => OFFERED);
+    const discovery = new ModelDiscovery(registryWith(keyed), execOf('alpha\n'), undefined, undefined, undefined, undefined, async () => ({}), client);
+
+    await discovery.discover('acp-agent');
+    expect(client).not.toHaveBeenCalled();
+    expect(written).not.toBe('');
+    expect(existsSync(written)).toBe(false);
   });
 });
 
