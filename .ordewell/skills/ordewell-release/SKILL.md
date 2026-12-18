@@ -23,7 +23,12 @@ says what each publish job does. Do only the stages your brief asks for.
 
 1. `git fetch origin --tags`, then work on a `release/X.Y.Z` branch in a separate
    worktree from `origin/main`. Never use the user's checkout.
-2. Confirm that tag `vX.Y.Z` and that version on npm do not exist yet.
+2. Confirm with the maintainer which version they want. Releases stay on the
+   current minor line unless they say otherwise. Confirm that tag `vX.Y.Z` and
+   that version on npm do not exist yet, and that no newer tag or GitHub Release
+   exists. Check when each publish token was last updated (`NPM_TOKEN`,
+   `VSCE_PAT`, `OVSX_PAT`: the `updated` date in `gh secret list`), since an
+   expired one fails the run after other channels have published.
 3. Set every `package.json` to X.Y.Z, `packages/cli-alias` included. Every internal
    `@ordewell/*` dependency pins `X.Y.Z` exactly, with no `^`.
    Update `package-lock.json` and the old version's mentions in READMEs and
@@ -39,21 +44,29 @@ says what each publish job does. Do only the stages your brief asks for.
 ## Merge and tag
 
 1. Open the PR. Required checks must pass on its exact head SHA.
-2. Merge it, then wait for main's push CI to pass on the merge SHA.
-3. Check that the secrets CONTRIBUTING.md lists exist, by name only
+2. Merge it, then wait for main's push CI to pass on the merge SHA. The CLI
+   build and the Desktop build must be green on that SHA too. Run the CLI
+   build's signing rehearsal on main and wait for it (`gh workflow run
+   cli-build.yml --ref main -f rehearse_signing=true`). A macOS job cancelled with no runner
+   and no steps gets a 20-minute wait and one rerun; a second cancel is a
+   failure. Other known flakes are in AGENTS.md.
+3. Keep waiting on CI in your own turn: sleep, then poll. Do not pause to ask
+   whether to keep waiting.
+4. Check that the secrets CONTRIBUTING.md lists exist, by name only
    (`gh secret list`). A missing `OVSX_PAT` fails the run after npm and the
    Marketplace have published.
-4. Create an annotated tag `vX.Y.Z` on that merge SHA, as prior releases did
+5. Create an annotated tag `vX.Y.Z` on that merge SHA, as prior releases did
    (`git cat-file -p <previous tag>`). Its message is the version's changelog
    notes, which become the GitHub Release notes. Pass `--cleanup=verbatim` so
    Markdown headings survive. Push only that tag.
-5. Watch the `release.yml` run to its end. Read the job notices too: a skipped
+6. Watch the `release.yml` run to its end. Read the job notices too: a skipped
    publish can leave the run green.
 
 ## Verify each channel
 
 - **npm**: `npm view <name>@X.Y.Z version` for `@ordewell/core`,
-  `@ordewell/web`, `@ordewell/cli` and `ordewell`.
+  `@ordewell/web`, `@ordewell/cli` and `ordewell`. npm can take about 30 minutes
+  to show all four. Keep polling; a slow listing is not a failure.
 - **GitHub Release** (`gh release view vX.Y.Z`): CLI archives, `install.sh` and
   `SHA256SUMS` are attached; desktop installers too when the repository variable
   `ORDEWELL_RELEASE_DESKTOP` is `true`. The highest version is marked latest.
@@ -64,6 +77,16 @@ says what each publish job does. Do only the stages your brief asks for.
   publish failed, report it and name the `homebrew-publish.yml` workflow.
 - **winget**: only with the desktop app and `WINGET_TOKEN`. Report the pull
   request on `microsoft/winget-pkgs` and its state. Submitted is not approved.
+  The job skips while an older Ordewell submission is still open there: report
+  that and do not retry.
 
 Report every channel as verified, pending, skipped (with the job's reason) or
 failed. Never report one as published from a green job alone.
+
+## Security advisories fixed in the release
+
+- Post any comment on the advisory before you publish it. Comments close once
+  it is published.
+- Publish it with this release as the patched version, once the release is
+  verified.
+- Request CVEs for it. They are assigned later, so report them as requested.

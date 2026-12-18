@@ -39,6 +39,14 @@ npm run test:containers # every harness's real binary in a real Docker engine; a
 node scripts/shellcheck.mjs # fetch the pinned shellcheck the installer tests lint with
 ```
 
+Run npm only inside the repo. `cd` to the repo root, then check `pwd` and
+`ls package.json` before any `npm` command. From a folder without a
+`package.json`, `npm run` walks up to an outer one (it can rewrite a home
+folder's `node_modules`), and `npm ci --prefix <dir>` fails with a misleading
+lockfile error.
+
+Edit files with your editor or file tools, not `sed -i` or here-documents.
+
 `test:changed` is the inner loop. From your uncommitted changes it selects what
 a pull request owes, at the same tiers, and runs the checks this host can
 prove: a full-tier workspace runs `test:coverage`, its per-file floors
@@ -130,6 +138,24 @@ CI, `npm run ci`, `test:changed` and the other harnesses start the mock on
 `--port 0` and read the port from its ready line (`bench/live/start-mock.mjs`),
 so two worktrees' runs never collide on 3799.
 
+### Known CI flakes
+
+Rerun the failed job once before you dig. These fail on load, not on a change:
+
+- `firstRun.signedOutRunners` and `firstRun.defaultPlanner` journey tests, on a
+  timeout.
+- `heldConfigStart.rules.e2e`, F1(a).
+- The desktop build's daemon smoke, on an `EBUSY` `rmdir`.
+- A job cancelled at the 12-minute limit.
+- `desktop-tour` with its first task stuck.
+- The VS Code integration test `interactiveLoginKeepsItsTty`.
+- Windows `codexAccountLimits.test.ts`, where `afterEach`'s `rmSync` fails with
+  `ENOTEMPTY`.
+- A macOS job cancelled with no runner and no steps: wait about 20 minutes, then
+  rerun it.
+
+A second failure is real. Fix it.
+
 ## Layout
 
 | Path | What lives there |
@@ -153,6 +179,8 @@ Patch by default; never publish, tag or bump minor or major unless asked.
 
 ## Conventions
 
+- **One `CHANGELOG.md` entry per contributor PR**, under Unreleased. When `main`
+  moves, merge or rebase onto it and keep both sides' Unreleased entries.
 - **No `any`.** The codebase was deliberately swept clean of it. Use `unknown`
   and narrow.
 - **Comment *why*, never *what*.** Match the comment density of the file you're
