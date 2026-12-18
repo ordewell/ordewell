@@ -788,6 +788,10 @@ export class StructuredSession extends AbstractRunnerSession {
     return this.adapter?.nativeSessionId() ?? this.lastSessionId;
   }
 
+  spawnedEnv(): NodeJS.ProcessEnv | undefined {
+    return this.adapter?.spawnedEnv?.();
+  }
+
   sessionCost(): RunnerSessionCost | null {
     return this.adapter?.sessionCost?.() ?? this.lastSessionCost;
   }

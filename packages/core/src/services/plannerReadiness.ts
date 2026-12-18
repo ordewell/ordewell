@@ -128,7 +128,7 @@ export const CHAT_COMMANDS: PlannerCommandSyntax = { ...TERMINAL_UI_COMMANDS };
 
 export const HEADLESS_CLI_COMMANDS: PlannerCommandSyntax = {
   pickPlanner: 'ordewell planner <id>',
-  setKey: (provider) => `ordewell key set ${provider} <key>`,
+  setKey: (provider) => `ordewell key set ${provider}`,
   setModel: 'ordewell model set <id>',
   listModels: 'ordewell models',
   ...HEADLESS_CLI_SIGN_IN,

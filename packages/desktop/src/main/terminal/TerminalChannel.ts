@@ -1,4 +1,4 @@
-import { accountEnv, isAccountRunnerId, planDirectLaunch, remoteLoginArgv, runnerSignIn, sshTerminalArgs, workspaceEnvOf, type RemoteLogin, type RemoteShell } from '@ordewell/core';
+import { accountEnv, childEnv, isAccountRunnerId, planDirectLaunch, remoteLoginArgv, runnerSignIn, sshTerminalArgs, workspaceEnvOf, type RemoteLogin, type RemoteShell } from '@ordewell/core';
 import type { TerminalEvent, TerminalOpenResult } from '../../shared/bridge';
 import type { RouteId, RouteParams } from '../../shared/routes';
 import { TerminalHost, validSize, type WordChannel } from './TerminalHost';
@@ -206,7 +206,8 @@ export class TerminalChannel {
         file: plan.file,
         args: plan.args,
         cwd,
-        env: terminalEnv({ ...(await this.deps.env()), ...workspaceEnv, ...account }),
+        // What any sign-in Ordewell starts gets of this app's environment, then the terminal's own.
+        env: terminalEnv(childEnv('login terminal', { host: await this.deps.env(), workspace: workspaceEnv, launch: account, platform: this.deps.platform })),
         ...size,
         send: caller.send,
       });

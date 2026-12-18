@@ -56,6 +56,13 @@ describe('ordewell --help', () => {
     expect(line).toContain(option);
   });
 
+  // Bug (#519): it had the key typed as an argument, which leaves it in the shell's history.
+  it('does not tell anyone to type an API key as an argument', () => {
+    const text = help();
+    expect(text).toContain('ordewell key [set <p>]');
+    expect(text).not.toContain('<key>');
+  });
+
   it('lists ordewell update, and that --dry-run only prints what it would run', () => {
     const line = help().split('\n').find((l) => l.includes('ordewell update'));
 

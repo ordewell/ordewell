@@ -38,6 +38,7 @@ import type { SeaModule } from './utils/seaRuntime';
 import { glued } from './conversation/promptHold';
 
 export { homeEnv, patient, pathWithFake, removeDir, setEnv, writeStandIn } from './testEnv';
+export { forgetOrdewellEnv } from './utils/ordewellEnv';
 export { InMemoryPlannerChoiceStore } from './services/inMemoryPlannerChoice';
 
 /**
@@ -272,6 +273,8 @@ export class FakeRunnerSession implements IRunnerSession {
     if (this.state === 'working') this.emitTurnEnd('interrupted');
   }
   nativeSessionId(): string | null { return this.sessionId; }
+  /** The environment its process was spawned with, for a sign-in failure to be judged under; none by default. */
+  spawnedEnv?: () => NodeJS.ProcessEnv | undefined;
   /** What `sessionCost()` reports: the runner's running cost as counted, null while unknown. */
   cost: RunnerSessionCost | null = null;
   sessionCost(): RunnerSessionCost | null { return this.cost; }

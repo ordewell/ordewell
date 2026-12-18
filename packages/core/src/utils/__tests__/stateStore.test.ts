@@ -119,3 +119,14 @@ describe('loadState', () => {
     expect(loadState(tmpDir)!.plan.status).toBe('running');
   });
 });
+
+describe('loadState: the planner session', () => {
+  let tmpDir: string;
+  beforeEach(() => { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-state-')); });
+  afterEach(() => { fs.rmSync(tmpDir, { recursive: true, force: true }); });
+
+  it('drops one whose id is no runner\'s', () => {
+    saveState({ tasks: [], runners: ['claude-code'], status: 'approved', generatedAt: '', lastUpdated: '', plannerSession: { runner: 'claude', sessionId: '-r', cwd: tmpDir, heard: 1 } }, tmpDir);
+    expect(loadState(tmpDir)!.plan).not.toHaveProperty('plannerSession');
+  });
+});

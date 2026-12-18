@@ -1,5 +1,5 @@
 import { execFile } from 'child_process';
-import { withoutSavedProviderKeys } from '@ordewell/core';
+import { childEnv } from '@ordewell/core';
 
 export interface ExecResult {
   stdout: string;
@@ -50,8 +50,8 @@ export function run(
         maxBuffer: MAX_OUTPUT_BYTES,
         encoding: 'utf8',
         shell: opts.shell,
-        // The host's, or the one handed, never with a provider key Ordewell saved (#511).
-        env: withoutSavedProviderKeys(opts.env ?? process.env),
+        // The host's, or the one handed, as any shell Ordewell starts gets it: never with a provider key Ordewell saved (#511).
+        env: childEnv('research shell', { host: opts.env ?? process.env }),
         // A sealed run's wall-time limit is a kill, not a request it may trap
         // (ADR-0036 S1); the sandbox takes the processes it started down with it.
         ...(opts.sealed ? { killSignal: 'SIGKILL' as const } : {}),

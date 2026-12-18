@@ -344,6 +344,13 @@ describe('Pi\'s command line', () => {
     }
   });
 
+  // Pi reads each flag by its exact name, so the id goes as its own token: one that reads as a flag would be Pi's own option.
+  it.each(['--fork', '-e', 'sess 1'])('refuses to take up a session saved as %j, spawning nothing', async (resumeSessionId) => {
+    const kit = holding(4);
+    await expect(started(kit, taskStart('agent', { resumeSessionId }))).rejects.toThrow(/session id/i);
+    expect(kit.processes).toHaveLength(0);
+  });
+
   it('takes a session up again by the id it was started with, once Pi says the session holds its messages (ADR-0018, K1)', async () => {
     const kit = holding(4);
     const adapter = await started(kit, taskStart('agent', { resumeSessionId: 'sess-1' }));

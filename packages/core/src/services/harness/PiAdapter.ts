@@ -17,7 +17,7 @@ import { UsageRecordBuilder } from './usageBuilder';
 import { settleWithin } from './settleWithin';
 import { TurnOutcome } from './turnOutcome';
 import { taskCompactAtOf } from '../taskCompactWindow';
-import { commandLineValue } from '../runnerArgValue';
+import { commandLineSessionId, commandLineValue } from '../runnerArgValue';
 import { escapeRegex } from '../symbolPatterns';
 import { privateTempDir } from '../../utils/privateTempDir';
 import { stripAnsi } from '../../utils/shell';
@@ -157,7 +157,8 @@ export class PiAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter
     }
     this.started = { ...opts, mcp: opts.mcp };
     this.toolRole = opts.kind === 'planner' ? 'planner' : readOnlyTask(opts) ? 'readOnlyTask' : 'task';
-    this.sessionId = opts.resumeSessionId ?? randomUUID();
+    // Pi reads each flag by its exact name, so the id goes as `--session-id`'s own token: checked, it can be no flag.
+    this.sessionId = opts.resumeSessionId !== undefined ? commandLineSessionId(opts.resumeSessionId) : randomUUID();
     // The token reaches Pi in a file, not its environment, so the process is told to keep it out of its messages too.
     this.runner.withhold(...Object.values(opts.mcp.headers).flatMap((value) => [value, value.replace(/^Bearer\s+/i, '')]));
     await super.start(opts);

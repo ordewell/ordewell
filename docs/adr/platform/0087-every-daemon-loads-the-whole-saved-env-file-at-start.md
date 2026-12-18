@@ -37,6 +37,16 @@ over the file's.** It reads the file with core's one parser (`readEnvFile`,
   line (`loadSavedSettings`), which leaves the keys those two own to them.
 - **Read once.** A change to the file reaches a daemon started after it, as in
   the CLI.
+- **What was loaded is known as Ordewell's.** Each variable the CLI or the
+  daemon takes from the file into its own environment, and each one a key save
+  sets there, is recorded as set by Ordewell, with the value the process was
+  launched with beside it (`setOrdewellEnv`). A provider key so set reaches no
+  coding agent, probe, sign-in, research command or daemon Ordewell starts
+  (`childEnv`, #511): the child gets the launch value in its place, or none. A
+  key the process was launched with is the user's and is handed on, even when
+  the same value is saved; a key held only after a save that failed is still
+  Ordewell's. The CLI starts its daemon without the keys it loaded, so the
+  daemon loads them itself and knows them for its own.
 - **Nothing more is written.** Loading writes nothing to the file but the
   autonomy move. A settings write saves the keys it saved before
   (`saveCredentials`, `saveChoices`), never a value the daemon only loaded or
@@ -76,3 +86,5 @@ over the file's.** It reads the file with core's one parser (`readEnvFile`,
 ## History
 
 - 2026-12-14 — accepted.
+- 2026-12-18 — what was loaded or saved is recorded as Ordewell's, and that, not
+  a value equal to the saved one, keeps a provider key from the agents it starts.

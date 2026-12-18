@@ -77,6 +77,8 @@ export interface AcpModelsOptions {
   signal?: AbortSignal;
   /** The environment the agent is launched with, which can name its account and home. */
   env?: RunnerEnv;
+  /** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
+  workspace?: Readonly<Record<string, string>>;
   /** What the agent is handed on purpose over `env` (its credential hook's key), never taken away as an inherited saved key is. */
   grant?: Readonly<Record<string, string>>;
   /**
@@ -87,10 +89,6 @@ export interface AcpModelsOptions {
   signedOut?: RegExp;
   /** Asked after `initialize`: where it says signed out, the answer is `'signed-out'` and no session is opened. */
   signInCheck?: AcpSignInCheck;
-}
-
-function definedOnly(env: RunnerEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 }
 
 /**
@@ -123,7 +121,8 @@ export async function discoverAcpModels(command: string, args: string[], options
     onMessage: (message) => {
       if (message.method && message.id !== undefined) agent?.rpc.respondError(message.id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
     },
-    deps: env ? { workspaceEnv: async () => definedOnly(env) } : {},
+    ...(env ? { host: env } : {}),
+    ...(options.workspace ? { workspace: options.workspace } : {}),
     ...(options.grant ? { grant: options.grant } : {}),
   });
   const cancel = () => agent?.dispose();
