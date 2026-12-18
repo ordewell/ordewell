@@ -1217,7 +1217,7 @@ export class DaemonHost {
       newSession: () => this.newSession(),
       removeAttachments: () => this.removeAttachments(),
       setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
-      setPlannerModel: (modelId, effort) => this.setPlannerModel(modelId, effort),
+      setPlannerModel: (modelId, effort, provider) => this.setPlannerModel(modelId, effort, provider),
       setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
       changeSettings: (change) => this.changeSettings(change),
       loginPlanner: (runner) => this.loginPlanner(runner),
@@ -1803,10 +1803,10 @@ export class DaemonHost {
     }
   }
 
-  /** The planner's own model and effort, a pair so neither outlives the other. */
-  private async setPlannerModel(modelId: string, effort: string | undefined): Promise<void> {
+  /** The planner's own model and effort, a pair so neither outlives the other, saved with the planner it was listed for (ADR-0009). */
+  private async setPlannerModel(modelId: string, effort: string | undefined, provider: string | undefined): Promise<void> {
     // An effort is a variant of this model; the default is the empty string, never the last model's.
-    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { model: modelId, effort: effort ?? '' });
+    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { ...(provider ? { provider } : {}), model: modelId, effort: effort ?? '' });
     await this.rereadCatalog({ planner: true });
   }
 

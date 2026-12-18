@@ -26,8 +26,8 @@ import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
-import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel, AiProvider } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, NO_PLANNER_MODEL, plannerModelRefusal, plannerModels, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -865,42 +865,33 @@ export default function App({ layout = 'chat', selection, goal }: {
       : undefined;
   };
 
-  const vendorModels = useMemo<DiscoveredModel[]>(() =>
-    // Carry the serving apiProvider through as runnerProvider (grouping key)
-    // plus its display label, so the dropdown groups and labels each model by
-    // its real provider (OpenAI, OpenRouter, Gemini, …) instead of guessing
-    // from the id prefix.
-    modelOptions.map((opt) => ({
+  /**
+   * The planner's own models alone (ADR-0009): a coding agent's are its own
+   * catalog's, carrying the variants that make the effort dropdown appear, and
+   * a vendor's are its own options, never another configured vendor's, which
+   * a pick would pair with this one.
+   */
+  const plannerOwn = useMemo(
+    () => plannerCandidates(planner.provider, { modelsByRunner, vendorOptions: modelOptions }),
+    [planner.provider, modelsByRunner, modelOptions],
+  );
+  const listedPlannerModels = useMemo<DiscoveredModel[]>(() => {
+    if (plannerOwn.kind === 'agent') return plannerOwn.listed;
+    // The vendor named beside each model, so the trigger reads "Opus · Anthropic" rather than guessing from the id.
+    return plannerOwn.listed.map((opt) => ({
       modelId: opt.id,
       modelLabel: opt.label,
       runnerProvider: opt.apiProvider,
       runnerProviderLabel: opt.apiProvider ? API_PROVIDER_LABELS[opt.apiProvider] : undefined,
       variants: [],
       ...(opt.readsImages !== undefined ? { readsImages: opt.readsImages } : {}),
-    })),
-    [modelOptions],
-  );
-
-  /**
-   * A harness planner runs a coding agent, so the only models it can serve are
-   * that agent's own — and those carry the variants that make the effort
-   * dropdown appear (ADR-0009). Offering it the vendor catalog would list
-   * models it cannot run.
-   */
-  const listedPlannerModels = useMemo<DiscoveredModel[]>(
-    () => (planner.runner ? modelsByRunner[planner.runner as RunnerId] ?? [] : vendorModels),
-    [planner.runner, modelsByRunner, vendorModels],
-  );
+    }));
+  }, [plannerOwn]);
   // Of those the runner lists, only what its planner can start: its tasks keep the rest.
-  const orchestratorModels = useMemo(() => plannerModels(listedPlannerModels), [listedPlannerModels]);
-
-  const orchestratorModelApiMapping = useMemo<Record<string, AiProvider[]>>(() => {
-    const mapping: Record<string, AiProvider[]> = {};
-    for (const opt of modelOptions) {
-      mapping[opt.id] = opt.apiProvider ? [opt.apiProvider] : [];
-    }
-    return mapping;
-  }, [modelOptions]);
+  const orchestratorModels = useMemo(
+    () => (plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels),
+    [plannerOwn, listedPlannerModels],
+  );
 
   const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
     if (!modelConfig?.orchestrator) return undefined;
@@ -924,9 +915,10 @@ export default function App({ layout = 'chat', selection, goal }: {
     return saved && refusal ? describeRefusedPlannerModel(saved, refusal) : null;
   }, [planner.runner, modelConfig, listedPlannerModels]);
 
+  // The planner the list was drawn for goes with the pick, so a host never pairs one vendor with another's model.
   const handleOrchestratorModelChange = useCallback((assignment: TaskModelAssignment) => {
-    bridge.post({ type: 'setPlannerModel', modelId: assignment.modelId, effort: assignment.thinkingEffort });
-  }, []);
+    bridge.post({ type: 'setPlannerModel', provider: planner.provider, modelId: assignment.modelId, effort: assignment.thinkingEffort });
+  }, [planner.provider]);
 
   const handleSettingsChange = useCallback((change: SettingsChange) => {
     bridge.post({ type: 'changeSettings', change });
@@ -1524,14 +1516,10 @@ export default function App({ layout = 'chat', selection, goal }: {
                   );
                 })}
               </div>
-              {/* A harness planner has no API provider to filter by, and its models
-                  are never in the vendor mapping — passing either would empty the
-                  list behind a pill bar that cannot apply to it. */}
+              {/* The list is the planner pill's own models alone, so there is no vendor left to filter by. */}
               <ModelSelector
                 models={orchestratorModels}
                 currentModel={orchestratorCurrentModel}
-                configuredProviders={planner.runner ? [] : configuredProviders}
-                modelApiMapping={planner.runner ? {} : orchestratorModelApiMapping}
                 onChange={handleOrchestratorModelChange}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { isApiProvider, listSessions, readSession } from '@ordewell/core';
+import { isApiProvider, listSessions, plannerCandidates, readSession } from '@ordewell/core';
 import type { AiProvider, PlannerBackendId, RunnerInstallation, RunnerRegistry, ModelResolver, SettingsService, DiscoveredModel, PlannerModelRecall } from '@ordewell/core';
 import type { ApiProvider } from '../adapters/SecretStore';
 import { requireWorkspaceFolder } from '../adapters/workspaceFolder';
@@ -54,7 +54,10 @@ function wizardDeps(deps: SlashDeps): PlannerWizardDeps {
     plannerBackends: deps.plannerBackends,
     modelsForRunner: async (runner) => (await deps.modelResolver.modelsForRunners([runner]))[runner] ?? [],
     plannerError: (runner) => deps.modelResolver.getPlannerDiscoveryErrors()[runner],
-    vendorModels: async (provider) => (await deps.modelResolver.pickerOptions()).filter((o) => o.apiProvider === provider),
+    vendorModels: async (provider) => {
+      const own = plannerCandidates(provider, { vendorOptions: await deps.modelResolver.pickerOptions() });
+      return own.kind === 'vendor' ? own.offered : [];
+    },
     recall: deps.recallPlannerModel,
     applyChoice: deps.applyPlannerChoice,
   };

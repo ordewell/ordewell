@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerModelRefusal, plannerModels, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerCandidates, plannerModelRefusal, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 
@@ -216,7 +216,8 @@ async function loadCatalog(
 ): Promise<Catalog> {
   if (backend.kind === 'harness' && backend.runner) {
     const listed = await deps.modelsForRunner(backend.runner);
-    const models = plannerModels(listed);
+    const own = plannerCandidates(backend.id, { modelsByRunner: { [backend.id]: listed } });
+    const models = own.kind === 'agent' ? own.offered : [];
     const recall = deps.recall(backend.id, listed, undefined);
     const empty = models.length === 0 ? deps.plannerError?.(backend.runner) : undefined;
     if (empty) return { candidates: [], recall, listed, empty };

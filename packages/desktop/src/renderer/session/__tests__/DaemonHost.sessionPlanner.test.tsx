@@ -71,8 +71,11 @@ function plannerDaemon() {
       await waitFor('update', body.sessionId);
       const was = choiceOf(body.sessionId);
       const provider = body.env?.AI_PROVIDER;
+      // A planner with a model of its own takes it; one with none recalls its last.
       const next: Choice = provider
-        ? { provider, model: REMEMBERED[provider as keyof typeof REMEMBERED]?.model ?? '', effort: REMEMBERED[provider as keyof typeof REMEMBERED]?.effort ?? '' }
+        ? body.orchestratorModel !== undefined
+          ? { provider, model: body.orchestratorModel, effort: body.plannerThinkingEffort ?? '' }
+          : { provider, model: REMEMBERED[provider as keyof typeof REMEMBERED]?.model ?? '', effort: REMEMBERED[provider as keyof typeof REMEMBERED]?.effort ?? '' }
         : { ...was, ...(body.orchestratorModel !== undefined ? { model: body.orchestratorModel } : {}), ...(body.plannerThinkingEffort !== undefined ? { effort: body.plannerThinkingEffort } : {}) };
       if (body.sessionId && sessions.has(body.sessionId)) sessions.set(body.sessionId, next);
       fallback = next;
@@ -246,6 +249,19 @@ describe('a new session\'s planner pick (ADR-0085)', () => {
 
     expect(planner(world)).toEqual([]);
     expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'claude-code', model: 'sonnet', effort: 'high' } });
+  });
+
+  it('pairs a model with the planner it was listed for, never the one shown (ADR-0009)', async () => {
+    const world = plannerDaemon();
+    const { host, shown } = await window_();
+
+    await act(() => host.handle({ type: 'setPlannerModel', provider: 'codex', modelId: 'gpt-5-codex', effort: 'minimal' }));
+    expect(shown()).toEqual({ provider: 'codex', model: 'gpt-5-codex', effort: 'minimal' });
+    await act(() => host.handle({ type: 'sendMessage', text: 'Add a parser', typed: true }));
+    expect(world.daemon.calls('plans.converseStart')[0]?.[1]).toMatchObject({ planner: { provider: 'codex', model: 'gpt-5-codex', effort: 'minimal' } });
+
+    await act(() => host.handle({ type: 'setPlannerModel', provider: 'claude-code', modelId: 'opus', effort: 'high' }));
+    expect(world.sessions.get(host.sessionId)).toEqual({ provider: 'claude-code', model: 'opus', effort: 'high' });
   });
 
   it('sends no planner when none was picked, so the session takes the default', async () => {
