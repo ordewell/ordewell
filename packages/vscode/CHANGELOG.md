@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [0.17.8] - 2026-12-18
+
+### Changed
+
+- Choosing a planner or runner applies immediately, and providers stay in the
+  picker while the model list refreshes (#509).
+
+### Fixed
+
+- A provider key saved in Ordewell or `~/.ordewell/.env` no longer reaches
+  Claude Code, Codex and other CLI runners, so a runner signed in with its own
+  subscription keeps using that sign-in (#513, fixes #511).
+- After you switch a task's runner, the model picker lists only the new
+  runner's models and loads them quickly. You can type any model id (#515).
+
+### Security
+
+- A folder's `.vscode/settings.json` can no longer set the worktree setup
+  command, worktree isolation, provider endpoints or API keys; these come from
+  your user settings only (#514, GHSA-6cgq-f44m-5mgm).
+- Session files not saved on this machine open with their approval and planner
+  inputs cleared, and saved sessions are checked against the open workspace
+  before cleanup (#514, #516, GHSA-8f54-p4wm-4j5x).
+- A workspace's `.ordewell/env` can no longer redirect a runner's
+  configuration or home folder, and a runner configuration change can no
+  longer hide behind an incomplete scan (#514, #516, GHSA-j33r-95qr-3rq4,
+  GHSA-3gmw-rwp9-rcxh).
+- Workspace files opened from the Ordewell webview are refused when a link
+  leads outside the workspace (#516).
+
 ## [0.17.7] - 2026-12-18
 
 ### Added
