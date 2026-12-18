@@ -476,3 +476,108 @@ describe('ModelSelector with a runner\'s own model ids', () => {
     expect(document.querySelector('.model-picker-label')?.textContent).toBe('Qwen3 Coder');
   });
 });
+
+describe('ModelSelector after its task\'s runner changes', () => {
+  const DEEPSEEK: DiscoveredModel = { modelId: 'deepseek/deepseek-chat', modelLabel: 'DeepSeek Chat', runnerId: 'opencode', runnerLabel: 'OpenCode', variants: [] };
+  const KIMI: DiscoveredModel = { modelId: 'zen/kimi', modelLabel: 'Kimi', runnerId: 'opencode', runnerLabel: 'OpenCode', variants: [] };
+  const SONNET: DiscoveredModel = { modelId: 'sonnet', modelLabel: 'Claude Sonnet', runnerId: 'claude-code', runnerLabel: 'Claude Code', variants: [] };
+  const assigned = { modelId: DEEPSEEK.modelId, modelLabel: DEEPSEEK.modelLabel };
+  const rows = () => [...document.querySelectorAll('.model-picker-item')].map((el) => el.textContent);
+  const trigger = () => document.querySelector('.model-picker-label')?.textContent;
+  type Props = { runner: string; models: DiscoveredModel[]; currentModel?: React.ComponentProps<typeof ModelSelector>['currentModel']; state?: 'loading' | 'ready' };
+  const picker = ({ runner, models, currentModel = assigned, state = 'ready' }: Props) => (
+    <ModelDiscoveryContext.Provider value={{ state }}>
+      <ModelSelector runner={runner} models={models} currentModel={currentModel} onChange={vi.fn()} />
+    </ModelDiscoveryContext.Provider>
+  );
+
+  it('shows the new runner\'s loading state while its list loads, never the old runner\'s model as the selection', () => {
+    const { rerender } = render(picker({ runner: 'opencode', models: [DEEPSEEK, KIMI] }));
+    expect(trigger()).toBe('DeepSeek Chat');
+
+    // The echo moves the runner first; the model is still the old runner's until the host answers.
+    rerender(picker({ runner: 'claude-code', models: [], state: 'loading' }));
+    expect(trigger()).toBe('Loading models…');
+    expect(screen.queryByText(/DeepSeek/)).toBeNull();
+
+    rerender(picker({ runner: 'claude-code', models: [] }));
+    expect(screen.queryByText(/DeepSeek/)).toBeNull();
+    expect(trigger()).toBe('Select model...');
+    expect(screen.getByText('No models listed for this agent.')).toBeInTheDocument();
+
+    rerender(picker({ runner: 'claude-code', models: [SONNET] }));
+    expect(screen.queryByText(/DeepSeek/)).toBeNull();
+    fireEvent.click(screen.getByText('Select model...'));
+    expect(rows()).toEqual(['Claude Sonnet']);
+    expect(document.querySelector('.model-picker-item.selected')).toBeNull();
+  });
+
+  it('shows the model the host settles on for the new runner once it arrives', () => {
+    const { rerender } = render(picker({ runner: 'opencode', models: [DEEPSEEK] }));
+    rerender(picker({ runner: 'claude-code', models: [SONNET] }));
+    expect(trigger()).toBe('Select model...');
+
+    rerender(picker({ runner: 'claude-code', models: [SONNET], currentModel: { modelId: 'sonnet', modelLabel: 'Claude Sonnet' } }));
+    expect(trigger()).toBe('Claude Sonnet');
+  });
+
+  it('drops a list opened on the old runner, so none of its models stays pickable', () => {
+    const onChange = vi.fn();
+    const shown = (runner: string, models: DiscoveredModel[]) => (
+      <ModelDiscoveryContext.Provider value={{ state: 'ready' }}>
+        <ModelSelector runner={runner} models={models} currentModel={assigned} onChange={onChange} />
+      </ModelDiscoveryContext.Provider>
+    );
+    const { rerender } = render(shown('opencode', [DEEPSEEK, KIMI]));
+    fireEvent.click(screen.getByText('DeepSeek Chat'));
+    expect(rows()).toEqual(['DeepSeek Chat', 'Kimi']);
+
+    rerender(shown('claude-code', [SONNET]));
+    expect(screen.queryByText('Kimi')).toBeNull();
+
+    fireEvent.click(screen.getByText('Select model...'));
+    expect(rows()).toEqual(['Claude Sonnet']);
+    fireEvent.click(screen.getByText('Claude Sonnet'));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'sonnet' }));
+  });
+});
+
+describe('ModelSelector with a model id typed for its runner', () => {
+  const SONNET: DiscoveredModel = { modelId: 'sonnet', modelLabel: 'Claude Sonnet', runnerId: 'claude-code', runnerLabel: 'Claude Code', variants: [{ id: 'high', label: 'high' }] };
+
+  it('offers the typed id as the task\'s model, which the runner validates last', () => {
+    const onChange = vi.fn();
+    render(<ModelSelector runner="claude-code" models={[SONNET]} currentModel={{ modelId: 'sonnet', modelLabel: 'Claude Sonnet', thinkingEffort: 'high' }} onChange={onChange} />);
+    fireEvent.click(screen.getByText('Claude Sonnet'));
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: ' claude-opus-4-9 ' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use model "claude-opus-4-9"' }));
+
+    expect(onChange).toHaveBeenCalledWith({ modelId: 'claude-opus-4-9', modelLabel: 'claude-opus-4-9' });
+  });
+
+  it('takes it with Enter too, where the runner lists nothing', () => {
+    const onChange = vi.fn();
+    render(<ModelDiscoveryContext.Provider value={{ state: 'ready' }}><ModelSelector runner="claude-code" models={[]} currentModel={undefined} onChange={onChange} /></ModelDiscoveryContext.Provider>);
+    fireEvent.click(screen.getByText('Select model...'));
+    const search = screen.getByPlaceholderText('Search models...');
+    fireEvent.change(search, { target: { value: 'my-model' } });
+
+    fireEvent.keyDown(search, { key: 'Enter' });
+
+    expect(onChange).toHaveBeenCalledWith({ modelId: 'my-model', modelLabel: 'my-model' });
+  });
+
+  it('offers no typed id where the id is listed, or for a picker with no runner', () => {
+    const { unmount } = render(<ModelSelector runner="claude-code" models={[SONNET]} currentModel={undefined} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByText('Select model...'));
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: 'sonnet' } });
+    expect(screen.queryByRole('button', { name: /Use model/ })).toBeNull();
+    unmount();
+
+    render(<ModelSelector models={[SONNET]} currentModel={undefined} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByText('Select model...'));
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: 'anything' } });
+    expect(screen.queryByRole('button', { name: /Use model/ })).toBeNull();
+  });
+});

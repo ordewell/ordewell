@@ -4213,6 +4213,17 @@ body.vscode-high-contrast-light .task-card.expanded {
   background: var(--accent-glow);
 }
 
+/* An id the user typed, offered as a row of the list. */
+.model-picker-typed {
+  width: 100%;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
 .model-picker-item-label {
   font-weight: 500;
 }
