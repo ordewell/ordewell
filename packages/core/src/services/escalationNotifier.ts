@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import * as os from 'os';
 import { killTree, onHostTeardown } from '../utils/processTree';
 import { augmentedPath } from '../utils/shellPath';
-import { runnerEnv } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 import type { Escalation } from './escalations';
 
 /** Runs the command with `env` added to its environment; rejects when it fails. */
@@ -211,7 +211,8 @@ export async function runNotifyCommand(command: readonly string[], env: Record<s
   const [file, ...args] = command;
   const proc = spawn(file, args, {
     cwd: os.homedir(),
-    env: runnerEnv(await augmentedPath(), {}, env),
+    // The user's command, run as a task's script is: under the run's marker, with nothing of an agent's session.
+    env: childEnv('task runner', { host: process.env, launch: env, path: await augmentedPath() }),
     stdio: 'ignore',
     detached: process.platform !== 'win32',
     windowsHide: true,

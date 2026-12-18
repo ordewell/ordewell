@@ -120,8 +120,13 @@ describe('describePlannerNotReady', () => {
   it('spells the same message with the headless CLI commands', () => {
     expect(describePlannerNotReady(noKey, HEADLESS_CLI_COMMANDS)).toBe(
       'No planner is ready. Pick one with ordewell planner <id>: Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose and Antigravity CLI plan with no API key, and DeepSeek Harness on a DeepSeek or OpenRouter key, Grok Build on an OpenRouter key and Kimi Code on an OpenAI-compatible provider key. ' +
-      'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter <key>.',
+      'To plan with OpenRouter instead, add OPENROUTER_API_KEY with ordewell key set openrouter.',
     );
+  });
+
+  // Bug: the hint had the key typed as an argument, which leaves it in the shell's history.
+  it('never tells the shell to type the key as an argument', () => {
+    expect(HEADLESS_CLI_COMMANDS.setKey('openrouter')).not.toContain('<key>');
   });
 
   it('points a missing base URL at the same escape hatch', () => {

@@ -25,12 +25,10 @@ export interface AppServerModelsOptions {
   signal?: AbortSignal;
   /** The environment the runner is launched with, which can name its account and home; this process's when absent. */
   env?: RunnerEnv;
+  /** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
+  workspace?: Readonly<Record<string, string>>;
   /** Tests inject the process boundary; the real call stays on the defaults. */
   deps?: Partial<AgentProcessDeps>;
-}
-
-function definedOnly(env: RunnerEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 }
 
 /** A protocol line, or null for the banners some CLIs print beside their JSON. */
@@ -62,9 +60,13 @@ export interface AppServerLaunch {
   deps?: Partial<AgentProcessDeps>;
   /**
    * What the server is handed on purpose, such as the key a credential hook
-   * read: launch variables, which no rule of `runnerEnv` takes away.
+   * read: launch variables, which no rule of `childEnv` takes away.
    */
   grant?: Readonly<Record<string, string>>;
+  /** The environment a caller holds as one, the host's merged with the workspace's: inherited as the host's is. */
+  host?: RunnerEnv;
+  /** The workspace's own variables within `host`, inherited as a workspace's are: a key it sets on purpose is kept. */
+  workspace?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -82,7 +84,7 @@ export async function openAppServer(command: string, args: string[], launch: App
     // The cwd is no workspace, so it pays no direnv round trip before a spawn
     // with a deadline. Discovery and the account monitor pass the workspace's
     // environment themselves, since that can choose whose account is read.
-    workspaceEnv: async () => ({}),
+    workspaceEnv: async () => ({ ...launch.workspace }),
     ...launch.deps,
   });
 
@@ -108,7 +110,13 @@ export async function openAppServer(command: string, args: string[], launch: App
   const broken = new Promise<void>((resolve) => { inputBroken = resolve; });
 
   try {
-    await runner.start(launch.cwd, () => ({ command, args, ...(launch.grant ? { env: () => ({ ...launch.grant }) } : {}) }), (started) => {
+    await runner.start(launch.cwd, () => ({
+      command,
+      args,
+      purpose: 'discovery probe' as const,
+      ...(launch.host ? { host: launch.host } : {}),
+      ...(launch.grant ? { env: () => ({ ...launch.grant }) } : {}),
+    }), (started) => {
       child = started;
       started.stdin?.on('error', () => inputBroken());
       runner.readStdout(
@@ -157,10 +165,11 @@ export async function discoverAppServerModels(
   options: AppServerModelsOptions = {},
 ): Promise<AppServerModel[] | null> {
   if (options.signal?.aborted) return null;
-  const env = options.env;
   const server = await openAppServer(command, args, {
     cwd: process.cwd(),
-    deps: { ...(env ? { workspaceEnv: async () => definedOnly(env) } : {}), ...options.deps },
+    ...(options.env ? { host: options.env } : {}),
+    ...(options.workspace ? { workspace: options.workspace } : {}),
+    deps: options.deps,
   });
   if (!server) return null;
   if (options.signal?.aborted) { server.dispose(); return null; }

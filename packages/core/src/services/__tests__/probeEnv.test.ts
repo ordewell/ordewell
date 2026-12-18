@@ -4,7 +4,8 @@ import { defaultExec as discoveryExec } from '../ModelDiscovery';
 import { readRunnerAuth } from '../runnerAuth';
 import { CLAUDE_CODE_MANIFEST } from '../../plugins/builtin/claude-code.manifest';
 import { setEnv } from '../../testEnv';
-import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 
 /**
  * A probe of an agent (`--version`, its sign-in status, its model list) starts
@@ -32,6 +33,12 @@ describe.skipIf(process.platform === 'win32')('the environment an agent is probe
     expect(stdout.trim()).toBe('k= t= h=/accounts/work');
   });
 
+  it('holds no marker of a run it was started inside, for its model list', async () => {
+    const env = { ...process.env, ORDEWELL_RUNNER: '4242' };
+    const { stdout } = await discoveryExec(`sh -c 'echo "r=$ORDEWELL_RUNNER"'`, { timeout: 5000, env });
+    expect(stdout.trim()).toBe('r=');
+  });
+
   it('holds neither for its sign-in status, the account folder kept', async () => {
     let seen: NodeJS.ProcessEnv | undefined;
     await readRunnerAuth(CLAUDE_CODE_MANIFEST, {
@@ -57,9 +64,11 @@ describe.skipIf(process.platform === 'win32')('a provider key Ordewell saved, in
   beforeEach(() => {
     // Saved for the Anthropic planner and loaded at the start; the OpenAI key exported in the shell alone.
     writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
-    restoreKeys = setEnv({ ANTHROPIC_API_KEY: SAVED, OPENAI_API_KEY: EXPORTED });
+    restoreKeys = setEnv({ ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: EXPORTED });
+    loadEnvFileInto(process.env, globalEnvFile());
   });
   afterEach(() => {
+    forgetOrdewellEnv();
     restoreKeys();
     writeEnvFileVars(globalEnvFile(), { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined });
   });
@@ -70,6 +79,11 @@ describe.skipIf(process.platform === 'win32')('a provider key Ordewell saved, in
 
   it('is not there for its model list', async () => {
     expect((await discoveryExec(keys, { timeout: 5000, env: { ...process.env } })).stdout.trim()).toBe(`a= o=${EXPORTED}`);
+  });
+
+  it('is there for its model list where the workspace sets it, as a task runner has it (ADR-0016)', async () => {
+    const workspace = { ANTHROPIC_API_KEY: SAVED };
+    expect((await discoveryExec(keys, { timeout: 5000, env: { ...process.env, ...workspace }, workspace })).stdout.trim()).toBe(`a=${SAVED} o=${EXPORTED}`);
   });
 
   it('is not there for its sign-in status, so Claude Code answers for its own login', async () => {

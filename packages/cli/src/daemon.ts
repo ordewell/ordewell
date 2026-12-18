@@ -18,7 +18,7 @@ import {
   resolveDaemonPort,
   stopDaemonAt,
   type DaemonProbe,
-  withoutParentSession,
+  childEnv,
 } from '@ordewell/core';
 import { flag } from './utils/args';
 import { cliVersion } from './version';
@@ -123,7 +123,9 @@ export async function startDaemon(port: number = DEFAULT_PORT, opts?: StartOptio
   const child = spawn(command.file, command.args, {
     detached: outlives,
     stdio: ['ignore', logFd, logFd],
-    env: withoutParentSession(process.env),
+    // Without the keys this process loaded from ~/.ordewell/.env: the daemon loads them itself,
+    // and only so knows them for Ordewell's own, which no agent it starts inherits (ADR-0087).
+    env: childEnv('daemon', { host: process.env }),
     // A daemon owned by a workspace client must ask that workspace's account
     // about a login (ADR-0016), not the directory the client was launched from.
     ...(opts?.cwd ? { cwd: opts.cwd } : {}),

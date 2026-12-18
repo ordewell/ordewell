@@ -128,7 +128,7 @@ describe('a Claude Code task that hits its 5-hour limit', () => {
     await vi.advanceTimersByTimeAsync(1000);
     await until(() => env.prompts(1).length > 0);
     expect(env.spawns[1].cwd).toBe(worktree);
-    expect(env.spawns[1].args).toEqual(expect.arrayContaining(['--resume', SESSION]));
+    expect(env.spawns[1].args).toEqual(expect.arrayContaining([`--resume=${SESSION}`]));
     expect(env.prompts(1)[0]).toContain('usage limit has reset');
     expect(env.task()).toMatchObject({ status: 'in_progress' });
     expect(env.task().resumeAt).toBeUndefined();
@@ -155,7 +155,7 @@ describe('a Claude Code task that hits its 5-hour limit', () => {
 
     await vi.advanceTimersByTimeAsync(Date.parse(resumeAt) - Date.now());
     await until(() => env.prompts(1).length > 0);
-    expect(env.spawns[1].args).toEqual(expect.arrayContaining(['--resume', SESSION]));
+    expect(env.spawns[1].args).toEqual(expect.arrayContaining([`--resume=${SESSION}`]));
   });
 
   it('waits for a retry when its limit says no reset time', async () => {

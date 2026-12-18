@@ -80,7 +80,7 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--append-system-prompt-file', '<system-prompt.md>',
       '--model', 'sonnet',
       '--effort', 'high',
-      '--resume', 'sess-1',
+      '--resume=sess-1',
     ]);
     expect(files).toEqual({
       'settings.json': '{"disableAllHooks":true,"permissions":{"ask":["WebFetch","WebFetch(domain:*)","WebSearch","mcp__*","Read","Grep","Glob","LS","LSP"]}}',
@@ -136,7 +136,7 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'max',
       '--model', 'opus',
-      '--resume', 'sess-9',
+      '--resume=sess-9',
     ]);
     adapter.dispose();
   });
@@ -1664,6 +1664,29 @@ describe('ClaudeCodeAdapter — an interrupt and the turn it is for', () => {
 
     expect(events.at(-1)).toEqual({ type: 'turn_end', interrupted: true });
     expect(spawned.processes[0].killed).toBe(false);
+    adapter.dispose();
+  });
+});
+
+describe('ClaudeCodeAdapter: the session it resumes', () => {
+  // A saved id reaches the command line; one that reads as a flag would be
+  // Claude Code's own option, past the ones Ordewell set.
+  it.each(['--dangerously-skip-permissions', '-p', 'sess 1', 'sess"1'])('refuses to start a planner or a task on %j, spawning nothing', async (resumeSessionId) => {
+    for (const start of [{ kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', resumeSessionId } as AgentStartOptions, taskStart({ resumeSessionId })]) {
+      const { spawned, processDeps } = deps([]);
+      const adapter = new ClaudeCodeAdapter(processDeps);
+      await expect(adapter.start(start)).rejects.toThrow(/session id/i);
+      expect(spawned.processes).toHaveLength(0);
+      adapter.dispose();
+    }
+  });
+
+  it('passes the id as one token, so nothing in it can be read as a flag of its own', async () => {
+    const { spawned, processDeps } = deps([]);
+    const adapter = new ClaudeCodeAdapter(processDeps);
+    await adapter.start(taskStart({ resumeSessionId: '0d6c1a52-3b7e-4f7e-9d1a-5b0c2e4f8a11' }));
+    expect(spawned.lastArgs()).toContain('--resume=0d6c1a52-3b7e-4f7e-9d1a-5b0c2e4f8a11');
+    expect(spawned.lastArgs()).not.toContain('--resume');
     adapter.dispose();
   });
 });

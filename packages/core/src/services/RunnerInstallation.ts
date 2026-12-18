@@ -12,7 +12,7 @@ import { vendorConfiguredIn } from './apiProviders';
 import { withHostCredentials } from './hostCredentials';
 import { unregisteredRunnerMessage, withAccountEnv } from './RunnerAccounts';
 import { providerRunnerUnconfigured } from './providerRunners';
-import { runnerEnv } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 
 
 // Installation checks must find `claude`/`opencode` wherever the user installed
@@ -21,7 +21,7 @@ import { runnerEnv } from './harness/runnerEnv';
 // as ModelDiscovery's. Exported for its test.
 export const defaultExec: ExecImpl = async (command, options) => {
   const PATH = await augmentedPath();
-  const { stdout } = await discoveryExec(command, { ...options, env: runnerEnv(PATH) });
+  const { stdout } = await discoveryExec(command, { ...options, env: childEnv('discovery probe', { host: process.env, path: PATH }) });
   return { stdout: String(stdout) };
 };
 

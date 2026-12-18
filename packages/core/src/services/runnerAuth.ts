@@ -7,7 +7,7 @@ import { planDirectLaunch, type LaunchDeps } from '../utils/launch';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { builtinManifestOf } from './RunnerAccounts';
 import { connectorFor } from './harness/connectors';
-import { runnerEnv } from './harness/runnerEnv';
+import { childEnv } from './harness/childEnv';
 import { describeSignIn, signInOf, type RunnerSignIn, type SignInSyntax } from './signInHint';
 
 /**
@@ -128,7 +128,7 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
   let env: NodeJS.ProcessEnv;
   if (options.signal?.aborted) return { state: 'unknown' };
   try {
-    env = runnerEnv(await augmentedPath(), options.env ?? {});
+    env = childEnv('sign-out check', { host: process.env, workspace: options.env ?? {}, path: await augmentedPath() });
     // Started the way the planner starts it (ADR-0010): a bare execFile finds
     // only a native .exe on Windows, so an npm-installed agent's .cmd shim was
     // ENOENT here and its login always read unknown, never signed out.

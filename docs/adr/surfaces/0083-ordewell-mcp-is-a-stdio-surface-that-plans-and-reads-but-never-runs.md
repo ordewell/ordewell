@@ -122,7 +122,7 @@ to tell the person.
   remembers, which sends nothing.
 - **A daemon it starts is clean (S6).** A daemon first started by `ordewell mcp`
   is shared by every later surface, so it must not keep the MCP client's
-  session variables. `PARENT_SESSION_VARIABLES`, which `withoutParentSession`
+  session variables. `PARENT_SESSION_VARIABLES`, which `childEnv('daemon')`
   drops before the daemon starts, gains the variables Claude Code, Cursor, VS
   Code Copilot, Cline, Zed, Windsurf and Claude Desktop set for the servers
   they start.

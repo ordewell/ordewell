@@ -1,6 +1,6 @@
 import { ORDEWELL_MCP_SERVER_NAME, TASK_COMPLETE_TOOL, taskCompletionContract, type McpClientConfig } from '../mcp';
 import { MCP_CLIENT_TOOL_NAMES, listed, ordewellToolNames, type OrdewellToolBinding } from './ordewellBinding';
-import { MCP_TOKEN_VARIABLE_PREFIX } from './runnerEnv';
+import { MCP_TOKEN_VARIABLE_PREFIX } from './childEnv';
 
 /** A server→client request, as far as telling one for an Ordewell tool needs it. */
 export interface CodexAsk {

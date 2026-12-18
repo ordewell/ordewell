@@ -1078,10 +1078,27 @@ three can drift apart.
 *Avoid:* conflating it with `RunnerRegistry`, which holds *manifests* (identity
 and mode/discovery settings for the built-in runners); "adapter table".
 
+**Child environment** (`childEnv(purpose, { host, workspace, launch })`,
+`harness/childEnv.ts`) — the environment every process Ordewell starts is
+spawned under, built in one place by what the process is for: a task runner, a
+planner, a discovery probe, a sign-out check, a research shell, a login
+terminal or the daemon. The host layer is always named and always filtered:
+host-only variables (a parent agent session's, a debugged host's Node flags), an
+MCP token, a parent run's marker, the web-search key and URL, and a provider key
+Ordewell set itself never pass, the daemon keeping its own search key and flags.
+Whether a provider key is Ordewell's is decided by where its value came from,
+never by the value (`setOrdewellEnv`, ADR-0087): loaded from
+`~/.ordewell/.env` or written by a key save, it is Ordewell's, and the child
+gets the value Ordewell was launched with in its place, or none. The workspace
+layer may set a host-only variable or a key on purpose; only the launch layer
+hands an MCP token; only a task runner or planner gets the marker.
+*Avoid:* building a spawn's environment from `process.env` at the call site;
+"saved key" for a value that merely equals the saved one.
+
 **Runner process** (`RunnerProcess`, `harness/runnerProcess.ts`) — the one OS
 process a connector's adapter drives, whatever its protocol (the built-in runner
-has none: it runs in the host's process and its adapter spawns nothing): launched under the
-cleaned runner environment in its own process group, its output decoded as
+has none: it runs in the host's process and its adapter spawns nothing): launched under its
+**Child environment** in its own process group, its output decoded as
 UTF-8, its stderr tail kept for the failure message, its end observable, and
 its whole tree killed on dispose (**Kill tree**). Its end is the process's
 `close`, after stdout has drained — acting on `exit` reported a runner's last
@@ -3370,9 +3387,9 @@ OpenAI, Anthropic and a custom OpenAI-compatible endpoint among them. One is
 provider is a planner (the API planner) and, under the same id and name, a
 runner (the **Built-in runner**), unless its models cannot be listed
 (Perplexity), when it is a planner only. A key is set with `/key-set` (`/key` still
-opens it), or `ordewell key set <provider> <key>` headless (`ordewell key set
-openai_compatible <base-url> [<key>]` for a custom endpoint). Distinct from
-*runner*, the coding agent.
+opens it), or `ordewell key set <provider>` headless (`ordewell key set
+openai_compatible <base-url> [-]` for a custom endpoint), which asks for it at a
+hidden prompt or reads it from stdin. Distinct from *runner*, the coding agent.
 *Avoid:* "provider" for a coding agent; "backend".
 
 **Provider listing** (`ProviderListing`, a registration's `listing` and

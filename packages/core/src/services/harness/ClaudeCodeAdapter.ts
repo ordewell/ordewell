@@ -24,7 +24,7 @@ import { claudeLocalServers } from './claudeRepoConfig';
 import { readOnlyTaskPolicy, readOnlyTask } from './plannerPermissions';
 import { isCredentialVariable } from './credentialEnv';
 import { claudeCompactWindowOf } from '../taskCompactWindow';
-import { commandLineValue } from '../runnerArgValue';
+import { commandLineSessionId, commandLineValue } from '../runnerArgValue';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
@@ -786,7 +786,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     // stderr.
     if (opts.effort && opts.effort !== 'adaptive') args.push('--effort', commandLineValue('thinking effort', opts.effort));
     if (opts.resumeSessionId) {
-      args.push('--resume', opts.resumeSessionId);
+      // One token: Claude Code's parser takes `--flag=value` (as `--setting-sources=` here), so the id can be no flag of its own.
+      args.push(`--resume=${commandLineSessionId(opts.resumeSessionId)}`);
       this.countFrom(opts.resumeSessionId, opts.resumeCost);
       this.pendingResume = opts.resumeSessionId;
     }
@@ -888,7 +889,8 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     ];
     if (opts.model) args.push('--model', commandLineValue('model', opts.model));
     if (opts.resumeSessionId) {
-      args.push('--resume', opts.resumeSessionId);
+      // One token: Claude Code's parser takes `--flag=value` (as `--setting-sources=` here), so the id can be no flag of its own.
+      args.push(`--resume=${commandLineSessionId(opts.resumeSessionId)}`);
       this.countFrom(opts.resumeSessionId, opts.resumeCost);
       this.pendingResume = opts.resumeSessionId;
     }

@@ -38,3 +38,25 @@ export function commandLineValue(kind: RunnerArgKind, value: string): string {
   throw new Error(`${named(kind, value)} cannot be passed to a runner on its command line: `
     + 'use letters, digits and . _ : / @ + ~ [ ] ( ) $ | -, not starting with "-", at most 256 characters');
 }
+
+/**
+ * A runner's own session id, as Claude Code, Codex, OpenCode, Pi and the ACP
+ * agents name theirs (a UUID, `ses_…`, `thread-…`): saved with a task and
+ * handed back on the runner's command line to resume it (`--resume`,
+ * `--session-id`). A plan file can come with the repository, so one that
+ * starts with `-`, or holds anything an id does not, would be read as an
+ * option of the runner's own.
+ */
+const SESSION_ID = /^[A-Za-z0-9_][A-Za-z0-9._:-]{0,255}$/;
+
+/** Whether `value` is a plain session id: letters, digits and `. _ : -`, not starting with `-`, at most 256 characters. */
+export function isRunnerSessionId(value: unknown): value is string {
+  return typeof value === 'string' && SESSION_ID.test(value);
+}
+
+/** `value` as a session id on a runner's command line, or a throw naming why it cannot be one. */
+export function commandLineSessionId(value: string): string {
+  if (isRunnerSessionId(value)) return value;
+  throw new Error(`Session id ${JSON.stringify(value)} cannot be passed to a runner on its command line: `
+    + 'use letters, digits and . _ : -, not starting with "-", at most 256 characters');
+}

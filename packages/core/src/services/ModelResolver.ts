@@ -1,4 +1,4 @@
-import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason } from './ModelDiscovery';
+import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason, type WorkspaceLayer } from './ModelDiscovery';
 import { ModelCatalog } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type { RunnerEnv, RunnerKeyCatalogFailure } from '../plugins/types';
@@ -18,6 +18,8 @@ export interface ModelResolverDeps {
   execImpl?: ExecImpl;
   /** The environment runners are launched with, which can move a runner's own files (`CLAUDE_CONFIG_DIR`). Defaults to this process's. */
   env?: () => Promise<RunnerEnv>;
+  /** The workspace's own variables, over `env`: a probe inherits them as a task's start does, so a key the workspace sets on purpose is kept (ADR-0016). */
+  workspaceEnv?: () => Promise<WorkspaceLayer>;
   acpClient?: AcpClientImpl;
   /** The workspace whose account `env` is: an ACP answer discovery hears is recorded under it as the sign-in verdict (ADR-0052). */
   workspace?: () => string | undefined;
@@ -59,7 +61,7 @@ export class ModelResolver {
     private config: IConfig,
     deps: ModelResolverDeps = {}
   ) {
-    this.discovery = new ModelDiscovery(registry, deps.execImpl, deps.fetchImpl, undefined, undefined, undefined, deps.env, deps.acpClient, deps.workspace);
+    this.discovery = new ModelDiscovery(registry, deps.execImpl, deps.fetchImpl, undefined, undefined, undefined, deps.env, deps.acpClient, deps.workspace, deps.workspaceEnv);
     this.fetchImpl = deps.fetchImpl;
     this.execImpl = deps.execImpl;
     this.acpClient = deps.acpClient;
@@ -83,10 +85,10 @@ export class ModelResolver {
    * its first ask: a later ask with the same key gets that view, whatever
    * `env` it passes.
    */
-  withRunnerEnv(key: string, env: () => Promise<RunnerEnv>, workspace: () => string | undefined = () => key): ModelResolver {
+  withRunnerEnv(key: string, env: () => Promise<RunnerEnv>, workspace: () => string | undefined = () => key, workspaceEnv?: () => Promise<WorkspaceLayer>): ModelResolver {
     let view = this.shared.views.get(key);
     if (!view) {
-      view = new ModelResolver(this.registry, this.config, { fetchImpl: this.fetchImpl, execImpl: this.execImpl, acpClient: this.acpClient, env, workspace });
+      view = new ModelResolver(this.registry, this.config, { fetchImpl: this.fetchImpl, execImpl: this.execImpl, acpClient: this.acpClient, env, workspace, ...(workspaceEnv ? { workspaceEnv } : {}) });
       view.shared = this.shared;
       if (this.shared.disposed) view.discovery.dispose();
       this.shared.views.set(key, view);
@@ -99,10 +101,10 @@ export class ModelResolver {
    * is let go, its discovery stopped, once every ask that holds it has let go.
    * A view made before, by a plain ask, is the host's and stays.
    */
-  holdRunnerEnv(key: string, env: () => Promise<RunnerEnv>): { resolver: ModelResolver; release: () => void } {
+  holdRunnerEnv(key: string, env: () => Promise<RunnerEnv>, workspaceEnv?: () => Promise<WorkspaceLayer>): { resolver: ModelResolver; release: () => void } {
     const held = this.shared.holds.get(key);
-    if (held === undefined && this.shared.views.has(key)) return { resolver: this.withRunnerEnv(key, env), release: () => {} };
-    const resolver = this.withRunnerEnv(key, env);
+    if (held === undefined && this.shared.views.has(key)) return { resolver: this.withRunnerEnv(key, env, undefined, workspaceEnv), release: () => {} };
+    const resolver = this.withRunnerEnv(key, env, undefined, workspaceEnv);
     this.shared.holds.set(key, (held ?? 0) + 1);
     let released = false;
     return {

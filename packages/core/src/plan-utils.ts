@@ -102,7 +102,7 @@ export { ReconnectBackoff } from './utils/reconnectBackoff';
 // The Sessions list's order with the pins laid over it, the same on every surface.
 export { pinnedFirst } from './utils/pinnedFirst';
 // The daemon's routes, from which the desktop derives the allowlist its renderer calls through (ADR-0063 H4).
-export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
+export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type PhoneAccess, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.

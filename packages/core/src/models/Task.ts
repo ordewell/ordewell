@@ -1,4 +1,5 @@
 import { isTaskType, TASK_KINDS } from './TaskKind';
+import { isRunnerSessionId } from '../services/runnerArgValue';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
 import type { PlannerBackendId } from '../interfaces/IConfig';
@@ -185,7 +186,8 @@ function isParked(value: unknown): value is Parked {
  */
 export function migrateLoadedTasks(tasks: readonly Task[]): void {
   for (const task of tasks) {
-    if (typeof task.runnerSessionId !== 'string') delete task.runnerSessionId;
+    // It goes back on the runner's command line, and the plan may have come with the repository.
+    if (!isRunnerSessionId(task.runnerSessionId)) delete task.runnerSessionId;
     if (typeof task.carriedFrom !== 'string') delete task.carriedFrom;
     if (!isParked(task.parked)) delete task.parked;
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;
@@ -194,7 +196,7 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     // Read as anything but a literal true on a script, the mark would let a task run beside a merge (ADR-0020).
     if (task.outsideCheckout !== true || task.type !== 'script') delete task.outsideCheckout;
     const legacy = task as Task & { transport?: { kind?: unknown; nativeSessionId?: unknown } };
-    if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && typeof legacy.transport.nativeSessionId === 'string') {
+    if (!task.runnerSessionId && legacy.transport?.kind === 'structured' && isRunnerSessionId(legacy.transport.nativeSessionId)) {
       task.runnerSessionId = legacy.transport.nativeSessionId;
     }
     delete legacy.transport;
@@ -290,6 +292,15 @@ export function dropRetiredPlanFields(plan: LegacyPlanState): void {
   }
   for (const turn of plan.pendingTurns ?? []) delete (turn as unknown as Record<string, unknown>).budgetStarted;
   for (const task of flattenTasks(plan.tasks)) delete (task as unknown as Record<string, unknown>).researchWait;
+}
+
+/**
+ * A subplanner's saved session as a load keeps it: one whose id is no
+ * runner's goes, since a Continue puts it on the command line and the plan may
+ * have come with the repository. The next turn replays instead (ADR-0055 D17).
+ */
+export function dropInvalidPlannerSession(plan: LegacyPlanState): void {
+  if (plan.plannerSession && !isRunnerSessionId(plan.plannerSession.sessionId)) delete plan.plannerSession;
 }
 
 /**

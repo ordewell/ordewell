@@ -22,7 +22,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homeEnv, setEnv } from '../../testEnv';
 import { addRunnerAccount } from '../RunnerAccounts';
-import { globalEnvFile, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
+import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 
 const LIMIT = "You've hit your session limit · resets 8:10pm (UTC)";
 const admitted = { current: () => true };
@@ -425,7 +426,8 @@ describe('Attempts: a runner that is not signed in', () => {
     const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-attempt-saved-key-'))));
     try {
       writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-saved-synthetic' });
-      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-saved-synthetic');
+      vi.stubEnv('OPENAI_API_KEY', undefined);
+      loadEnvFileInto(process.env, globalEnvFile());
       const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it', assignedRunner: 'codex' })], runners: ['codex'] });
       await env.start();
 
@@ -436,8 +438,53 @@ describe('Attempts: a runner that is not signed in', () => {
       expect(env.ended[0]).toMatchObject({ kind: 'failed', signedOut: expect.stringMatching(/^Codex is not signed in\./) });
       expect(recordedRunnerAuth('codex', '/repo')?.state).toBe('signed-out');
     } finally {
+      forgetOrdewellEnv();
       vi.unstubAllEnvs();
       restore();
+    }
+  });
+
+  // Bug: judged by value, a key the user exported was taken for the saved one
+  // when both held the same value, and Codex's answer under it for a sign-out.
+  it('leaves Codex unjudged when the user exported the OPENAI_API_KEY that is also saved', async () => {
+    resetRunnerAuth();
+    const restore = setEnv(homeEnv(mkdtempSync(join(tmpdir(), 'ordewell-attempt-saved-key-'))));
+    try {
+      writeEnvFileVars(globalEnvFile(), { OPENAI_API_KEY: 'sk-openai-same-synthetic' });
+      vi.stubEnv('OPENAI_API_KEY', 'sk-openai-same-synthetic');
+      loadEnvFileInto(process.env, globalEnvFile());
+      const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it', assignedRunner: 'codex' })], runners: ['codex'] });
+      await env.start();
+
+      env.sessions[0].emitOutput('Not logged in\n');
+      env.sessions[0].emitExit(1);
+
+      await vi.waitFor(() => expect(env.ended).toHaveLength(1));
+      expect(env.ended[0]).toMatchObject({ kind: 'failed', signedOut: null });
+      expect(recordedRunnerAuth('codex', '/repo')).toBeUndefined();
+    } finally {
+      forgetOrdewellEnv();
+      vi.unstubAllEnvs();
+      restore();
+    }
+  });
+
+  it('judges the sign-out under the environment the runner was spawned with', async () => {
+    resetRunnerAuth();
+    vi.stubEnv('OPENAI_API_KEY', undefined);
+    try {
+      const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it', assignedRunner: 'codex' })], runners: ['codex'] });
+      await env.start();
+      env.sessions[0].spawnedEnv = () => ({ OPENAI_API_KEY: 'sk-openai-granted-synthetic' });
+
+      env.sessions[0].emitOutput('Not logged in\n');
+      env.sessions[0].emitExit(1);
+
+      await vi.waitFor(() => expect(env.ended).toHaveLength(1));
+      expect(env.ended[0]).toMatchObject({ kind: 'failed', signedOut: null });
+      expect(recordedRunnerAuth('codex', '/repo')).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

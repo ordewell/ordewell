@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { utilityProcess } from 'electron';
+import { childEnv } from '@ordewell/core';
 import { daemonLogPath, daemonPidFilePath, ensureSealKey } from '@ordewell/core/daemon-client';
 import type { OwnedProcess } from './DaemonManager';
 
@@ -65,8 +66,10 @@ export function forkBundledDaemon(port: number): OwnedProcess {
     serviceName: 'Ordewell daemon',
     stdio: 'pipe',
     // main has already widened PATH with the login shell's (index.ts): a GUI
-    // launch inherits launchd's, which finds none of the runners.
-    env: { ...process.env },
+    // launch inherits launchd's, which finds none of the runners. A launch
+    // from a Claude Code or VS Code shell leaves that session behind, as the
+    // CLI's daemon does.
+    env: childEnv('daemon', { host: process.env }),
     // A daemon asks the runners about logins from its cwd (ADR-0016); the
     // app's own directory is inside its bundle, the home folder is neutral.
     cwd: homedir(),

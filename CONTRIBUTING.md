@@ -289,6 +289,24 @@ When you change CI itself:
 - A test that spawns `node --test` and parses its output must clear
   `NODE_OPTIONS`, since CI's bench steps load a reporter there.
 
+### Known CI flakes
+
+Rerun the failed job once before you dig. These fail on load, not on a change:
+
+- `firstRun.signedOutRunners` and `firstRun.defaultPlanner` journey tests, on a
+  timeout.
+- `heldConfigStart.rules.e2e`, F1(a).
+- The desktop build's daemon smoke, on an `EBUSY` `rmdir`.
+- A job cancelled at the 12-minute limit.
+- `desktop-tour` with its first task stuck.
+- The VS Code integration test `interactiveLoginKeepsItsTty`.
+- Windows `codexAccountLimits.test.ts`, where `afterEach`'s `rmSync` fails with
+  `ENOTEMPTY`.
+- A macOS job cancelled with no runner and no steps: wait about 20 minutes, then
+  rerun it.
+
+A second failure is real. Fix it.
+
 ### Walking one desktop-tour leg
 
 The tour launches the desktop app from its build, so build first

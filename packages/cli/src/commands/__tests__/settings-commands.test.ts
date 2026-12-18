@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { rmSync } from 'fs';
 import http from 'http';
+import { PassThrough, Readable } from 'stream';
 import { ApiClient } from '../../apiClient';
 import { findEnvFile, loadEnvFile, writeEnvVar } from '../../utils/env';
 
@@ -306,7 +307,7 @@ describe('ordewell model', () => {
     const { handleModel } = await import('../model');
     const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
     expect(stdout).toContain('The saved planner model sign-in:kimi-code/gone cannot plan.');
-    expect(stdout).toContain('save one with `ordewell key set openrouter <key>`');
+    expect(stdout).toContain('save one with `ordewell key set openrouter`');
     d.close();
   });
 
@@ -370,7 +371,7 @@ describe('ordewell model', () => {
     });
     const { handleModel } = await import('../model');
     const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
-    expect(stdout).toContain('  No qwen-code models discovered: Qwen Code is not signed in. Run ordewell key set openrouter <key> (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.');
+    expect(stdout).toContain('  No qwen-code models discovered: Qwen Code is not signed in. Run ordewell key set openrouter (or any OpenAI-compatible provider) to hand it a key, or run qwen and sign in there.');
     expect(stdout).not.toContain('/key');
     expect(stdout).not.toContain('ordewell refresh');
     d.close();
@@ -402,7 +403,7 @@ describe('a coding-agent planner that plans only on a key', () => {
     expect(stdout).toContain('    moonshotai/kimi-k3');
     expect(stdout).not.toContain('  * sign-in:kimi-code/k2');
     expect(stdout).toContain('The saved planner model sign-in:kimi-code/k2 cannot plan. Kimi Code plans');
-    expect(stdout).toContain('ordewell key set openrouter <key>');
+    expect(stdout).toContain('ordewell key set openrouter');
     expect(stdout).not.toContain('/key-set');
     d.close();
   });
@@ -648,6 +649,32 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
 });
 
 describe('ordewell key', () => {
+  /** Puts `input` where the command reads stdin, for this test only. */
+  function stdinFrom(input: NodeJS.ReadableStream): void {
+    vi.spyOn(process, 'stdin', 'get').mockReturnValue(input as typeof process.stdin);
+  }
+
+  /** A terminal the person types `keys` into, raw mode and all. */
+  function terminal(keys: string) {
+    const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: vi.fn() });
+    input.write(keys);
+    return input;
+  }
+
+  /** Everything written to stderr while `fn` runs; console.error is captured apart. */
+  async function stderrOf(fn: () => Promise<unknown>): Promise<string> {
+    const written: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return written.join('');
+  }
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
   it('stores the key under the provider env var and never prints it', async () => {
     const d = await fakeDaemon({ models: CATALOG });
     const { handleKey } = await import('../key');
@@ -669,6 +696,8 @@ describe('ordewell key', () => {
     expect(d.sent.at(-1)?.body.env).toEqual({ OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:8000/v1', OPENAI_COMPATIBLE_API_KEY: 'sk-local' });
     expect(withKey.stdout).toBe('Custom endpoint and key saved to OPENAI_COMPATIBLE_BASE_URL and OPENAI_COMPATIBLE_API_KEY.');
 
+    // Bug: it read stdin to its end here, so a script that leaves the pipe open hung.
+    stdinFrom(new PassThrough());
     const keyless = await capture(() => handleKey(['set', 'openai_compatible', 'http://localhost:11434/v1'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body.env).toEqual({ OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1', OPENAI_COMPATIBLE_API_KEY: '' });
     expect(keyless.stdout).toBe("Custom endpoint saved to OPENAI_COMPATIBLE_BASE_URL, with no key: the OPENAI_COMPATIBLE_API_KEY Ordewell saved is cleared (one set in your shell or the workspace's env still applies).");
@@ -680,7 +709,123 @@ describe('ordewell key', () => {
     const sent = d.sent.length;
     const refused = await capture(() => handleKey(['set', 'openai_compatible', 'sk-local'], new ApiClient(d.port)));
     expect(refused.exitCode).toBe(1);
-    expect(refused.stderr).toContain('Usage: ordewell key set openai_compatible <base-url> [<key>]');
+    expect(refused.stderr).toContain('Usage: ordewell key set openai_compatible <base-url>');
+    expect(d.sent).toHaveLength(sent);
+    d.close();
+  });
+
+  // Bug: the key could only be an argument, so it stayed in the shell's history and showed in the process list.
+  it('reads a key piped in on stdin, and never prints it', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    stdinFrom(Readable.from(['sk-or-piped\n']));
+    const { stdout, exitCode } = await capture(() => handleKey(['set', 'openrouter'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body.env).toEqual({ OPENROUTER_API_KEY: 'sk-or-piped' });
+    expect(stdout).not.toContain('sk-or-piped');
+    d.close();
+  });
+
+  it('asks for the key on a terminal without echoing it', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    const input = terminal('sk-or-typed\r');
+    stdinFrom(input);
+    let result: Awaited<ReturnType<typeof capture>> | undefined;
+    const prompted = await stderrOf(async () => { result = await capture(() => handleKey(['set', 'openrouter'], new ApiClient(d.port))); });
+    expect(prompted).toContain('OpenRouter key: ');
+    expect(prompted).not.toContain('sk-or-typed');
+    expect(result?.stdout).not.toContain('sk-or-typed');
+    expect(input.setRawMode).toHaveBeenCalledWith(true);
+    expect(input.setRawMode).toHaveBeenLastCalledWith(false);
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body.env).toEqual({ OPENROUTER_API_KEY: 'sk-or-typed' });
+    d.close();
+  });
+
+  it('refuses an empty answer with the usage line and saves nothing', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    stdinFrom(Readable.from(['  \n']));
+    const refused = await capture(() => handleKey(['set', 'openrouter'], new ApiClient(d.port)));
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain('Usage: ordewell key set openrouter');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  // Bug: Ctrl+D left the prompt unanswered, and the process exited 0 with nothing saved.
+  it('fails when Ctrl+D ends the prompt, and saves nothing', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    for (const [args, said] of [
+      [['openrouter'], 'Usage: ordewell key set openrouter'],
+      [['openai_compatible', 'http://localhost:11434/v1'], 'Cancelled'],
+      [['openai_compatible', 'http://localhost:11434/v1', '-'], 'Usage: ordewell key set openai_compatible'],
+    ] as const) {
+      const input = terminal('\x04');
+      stdinFrom(input);
+      let result: Awaited<ReturnType<typeof capture>> | undefined;
+      const prompted = await stderrOf(async () => { result = await capture(() => handleKey(['set', ...args], new ApiClient(d.port))); });
+      expect(result?.exitCode).toBe(1);
+      expect(result?.stderr).toContain(said);
+      expect(prompted.endsWith('\n')).toBe(true);
+      expect(input.setRawMode).toHaveBeenLastCalledWith(false);
+    }
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  // Bug: the daemon was sent the value before `writeEnv` refused it, and was left holding it.
+  it('refuses a key with a line break in it before anything is sent', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    const refuse = async (args: string[], piped: string) => {
+      stdinFrom(Readable.from([piped]));
+      const refused = await capture(() => handleKey(['set', ...args], new ApiClient(d.port)));
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr).toContain('line break');
+      expect(refused.stderr).toContain(`Usage: ordewell key set ${args[0]}`);
+      expect(refused.stderr).not.toContain('sk-line');
+    };
+    await refuse(['openrouter'], 'sk-line1\nsk-line2\n');
+    await refuse(['openrouter', 'sk-line1\nsk-line2'], '');
+    await refuse(['openai_compatible', 'http://localhost:8000/v1', '-'], 'sk-line1\r\nsk-line2');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('stops reading a pipe far too long to be a key', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+    // Never ended, so only the cap can finish it.
+    const input = new PassThrough();
+    input.write('x'.repeat(64 * 1024 + 1));
+    stdinFrom(input);
+    const refused = await capture(() => handleKey(['set', 'openrouter'], new ApiClient(d.port)));
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain('too long');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('keeps Custom keyless when Enter is pressed at its prompt, and reads a piped key only when given -', async () => {
+    const d = await fakeDaemon({ models: CATALOG });
+    const { handleKey } = await import('../key');
+
+    stdinFrom(terminal('\r'));
+    await stderrOf(() => capture(() => handleKey(['set', 'openai_compatible', 'http://localhost:11434/v1'], new ApiClient(d.port))));
+    expect(d.sent.at(-1)?.body.env).toEqual({ OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1', OPENAI_COMPATIBLE_API_KEY: '' });
+
+    stdinFrom(Readable.from(['sk-local\r\n']));
+    const piped = await capture(() => handleKey(['set', 'openai_compatible', 'http://localhost:8000/v1', '-'], new ApiClient(d.port)));
+    expect(piped.stderr).toBe('Reading key from stdin...');
+    expect(d.sent.at(-1)?.body.env).toEqual({ OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:8000/v1', OPENAI_COMPATIBLE_API_KEY: 'sk-local' });
+
+    // An empty pipe after `-` is a mistake, such as an unset variable, and must not clear the saved key.
+    const sent = d.sent.length;
+    stdinFrom(Readable.from([]));
+    const empty = await capture(() => handleKey(['set', 'openai_compatible', 'http://localhost:8000/v1', '-'], new ApiClient(d.port)));
+    expect(empty.exitCode).toBe(1);
     expect(d.sent).toHaveLength(sent);
     d.close();
   });

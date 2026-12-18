@@ -57,7 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Read from the account the runners use, as the login probe below is: a
     // workspace's CLAUDE_CONFIG_DIR moves Claude's picker lineup with it.
     modelResolver = new ModelResolver(runnerRegistry, config, {
-      env: async () => ({ ...process.env, ...(await workspaceEnvOf(fsAdapter.getWorkspaceRoot(), { root: fsAdapter.getWorkspaceRoot() })) }),
+      workspaceEnv: () => workspaceEnvOf(fsAdapter.getWorkspaceRoot(), { root: fsAdapter.getWorkspaceRoot() }),
       // What its ACP handshake hears is the sign-in verdict for this workspace's account (ADR-0052).
       workspace: () => fsAdapter.getWorkspaceRoot(),
     });
