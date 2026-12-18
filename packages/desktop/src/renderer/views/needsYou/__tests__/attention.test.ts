@@ -392,4 +392,145 @@ describe('startAttention', () => {
       expect(reveal).not.toHaveBeenCalled();
     });
   });
+
+  describe('background sessions', () => {
+    const listedSession = (id: string, goal: string, needsYou?: { count: number; failed?: true }) => ({
+      id,
+      goal,
+      status: 'running',
+      taskCount: 1,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      ...(needsYou ? { needsYou } : {}),
+    });
+
+    it('includes background session waits in the title count and badge without double-counting the open session', async () => {
+      const daemon = fakeDaemon({
+        'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Open session' }),
+        'sessions.list': () => ok([
+          listedSession('s1', 'Open session', { count: 1 }),
+          listedSession('s2', 'Background billing', { count: 2 }),
+        ]),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+
+      await host.open('s1');
+      daemon.push(
+        's1',
+        { type: 'connected', sessionId: 's1' },
+        { type: 'run_snapshot', sessionId: 's1', view: WAITING_RUN, stream: 'd1', seq: 0 },
+      );
+      await tick();
+
+      offs.push(startAttention(store.api, host, { pollMs: 20 }));
+
+      await vi.waitFor(() => {
+        expect(store.getSnapshot().needsYou).toBe(3);
+      });
+      expect(notify.setBadge).toHaveBeenLastCalledWith(3);
+      // Baseline waits already present at startup do not spam notifications.
+      expect(notify.show).not.toHaveBeenCalled();
+    });
+
+    it('notifies once when a background session newly needs you, stays quiet on later polls, and opens it on click', async () => {
+      const bg: { needsYou?: { count: number; failed?: true } } = {};
+      fakeDaemon({
+        'sessions.load': (params) => ok({
+          ok: true,
+          plan: RUNNING_PLAN,
+          goal: params?.id === 's2' ? 'Background billing' : 'Open session',
+        }),
+        'sessions.list': () => ok([
+          listedSession('s1', 'Open session'),
+          listedSession('s2', 'Background billing', bg.needsYou),
+        ]),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+
+      await host.open('s1');
+      offs.push(startAttention(store.api, host, { pollMs: 15 }));
+      await tick();
+      expect(store.getSnapshot().needsYou).toBe(0);
+      expect(notify.show).not.toHaveBeenCalled();
+
+      bg.needsYou = { count: 1 };
+      await vi.waitFor(() => {
+        expect(store.getSnapshot().needsYou).toBe(1);
+        expect(notify.show).toHaveBeenCalledTimes(1);
+      });
+      expect(notify.setBadge).toHaveBeenLastCalledWith(1);
+      expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Background billing needs you',
+        sessionId: 's2',
+      }));
+
+      // Subsequent polls with the same count do not raise duplicate notifications.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(notify.show).toHaveBeenCalledTimes(1);
+
+      // Clicking the notification opens the background session and avoids double-counting it.
+      const [[click]] = notify.onClick.mock.calls as unknown as [[(click: { sessionId?: string; taskId?: string }) => void]];
+      const [shown] = notify.show.mock.calls[0] as unknown as [{ sessionId?: string }];
+      click({ sessionId: shown.sessionId });
+
+      await vi.waitFor(() => expect(host.sessionId).toBe('s2'));
+      expect(store.getSnapshot().needsYou).toBe(0);
+    });
+
+    it('does not notify when switching away from a session whose wait was already open, and re-notifies after clearing', async () => {
+      let rows = [
+        listedSession('s1', 'First session', { count: 1 }),
+        listedSession('s2', 'Second session'),
+      ];
+      const daemon = fakeDaemon({
+        'sessions.load': (params) => ok({
+          ok: true,
+          plan: RUNNING_PLAN,
+          goal: params?.id === 's1' ? 'First session' : 'Second session',
+        }),
+        'sessions.list': () => ok(rows),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+
+      await host.open('s1');
+      daemon.push(
+        's1',
+        { type: 'connected', sessionId: 's1' },
+        { type: 'run_snapshot', sessionId: 's1', view: WAITING_RUN, stream: 'd1', seq: 0 },
+      );
+      await tick();
+
+      offs.push(startAttention(store.api, host, { pollMs: 15 }));
+      await tick();
+      notify.show.mockClear();
+
+      // Switch to s2: s1's already-seen wait stays in the count but does not fire a new notification.
+      await host.open('s2');
+      await new Promise((resolve) => setTimeout(resolve, 45));
+      expect(store.getSnapshot().needsYou).toBe(1);
+      expect(notify.show).not.toHaveBeenCalled();
+
+      // Once s1 clears and later gets a fresh wait, it raises one new notification.
+      rows = [
+        listedSession('s1', 'First session'),
+        listedSession('s2', 'Second session'),
+      ];
+      await vi.waitFor(() => expect(store.getSnapshot().needsYou).toBe(0));
+
+      rows = [
+        listedSession('s1', 'First session', { count: 1 }),
+        listedSession('s2', 'Second session'),
+      ];
+      await vi.waitFor(() => expect(notify.show).toHaveBeenCalledTimes(1));
+      expect(notify.show).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'First session needs you',
+        sessionId: 's1',
+      }));
+    });
+  });
 });
