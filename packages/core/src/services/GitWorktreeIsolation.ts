@@ -147,7 +147,7 @@ interface RemovalTarget extends LandingSubject {
   branch: string | null;
   /** The last segment of the branch it is kept on. */
   name: string;
-  /** A change task's, whose worktree is read with the repository's own filters, as it was checked out. */
+  /** A change task's this machine checked out, whose worktree is read with the repository's own filters, as it was checked out. */
   changeTask?: boolean;
 }
 
@@ -466,6 +466,16 @@ function leftoverLinks(dir: string): string[] {
 
 function isLink(target: string): boolean {
   try { return fs.lstatSync(target).isSymbolicLink(); } catch { return false; }
+}
+
+/**
+ * Whether a record's worktrees were checked out with the repository's own
+ * filters, and are read with them: a change task's this machine made. Not a
+ * read-only task's, nor one read from a session file this machine did not
+ * write, whose worktree and `.git` a folder can ship, filters and all.
+ */
+function checkedOutWithFilters(record: IsolationTaskRecord): boolean {
+  return !record.readOnly && !record.foreign;
 }
 
 class GitWorktreeIsolation implements IWorktreeIsolation {
@@ -1280,7 +1290,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       const entry = record.repos[repo.path];
       if (!entry) continue;
       if ((await this.brings(repo, record.branch)) !== false) return true;
-      if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), !record.readOnly)) return true;
+      if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return true;
     }
     return false;
   }
@@ -1323,7 +1333,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (entry && fs.existsSync(entry.worktree)) {
         // Asked outside a worktree, git would answer for the repository around it.
         if (!hasGitEntry(entry.worktree)) return true;
-        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), !record.readOnly)) return true;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return true;
         const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
         if (!head.ok) return true;
         tips.add(head.stdout.trim());
@@ -1443,7 +1453,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           if (this.isDeferred(run, entry.worktree)) continue;
           return false;
         }
-        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), !record.readOnly)) return false;
+        if (await this.worktreeHasChanges(entry, await this.prefixOf(repo), checkedOutWithFilters(record))) return false;
         const head = await this.tryGit(entry.worktree, ['rev-parse', '--verify', 'HEAD']);
         if (!head.ok || (await this.isAncestor(repo.root, head.stdout.trim(), repo.integrationBranch)) !== 'yes') return false;
         const branch = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${record.branch}`]);
@@ -2922,7 +2932,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const removal = noRemoval();
     for (const repo of opts.preserve === false || record.readOnly ? [] : run.repos) {
       const entry = record.repos[repo.path];
-      const target: RemovalTarget = { worktree: entry?.worktree, linked: entry?.linked ?? [], branch: record.branch, name: path.basename(record.workspace), title: record.title, commit: record.commit, changeTask: true };
+      const target: RemovalTarget = { worktree: entry?.worktree, linked: entry?.linked ?? [], branch: record.branch, name: path.basename(record.workspace), title: record.title, commit: record.commit, changeTask: checkedOutWithFilters(record) };
       // Its work was kept when Windows first held it, and what a partial delete left is no worktree git can read: only its removal is left.
       if (entry && fs.existsSync(entry.worktree) && !hasGitEntry(entry.worktree) && this.isDeferred(run, entry.worktree)) continue;
       try {

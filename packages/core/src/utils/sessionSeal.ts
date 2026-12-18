@@ -137,8 +137,20 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   delete plan.decisionRecord;
   // Its wake-ups are re-armed on load and reach the planner as reports.
   delete plan.supervision;
+  // Its run's worktrees are a folder's to ship, `.git` and all: no git of Ordewell's runs the filters their config names.
+  markForeign(plan);
+  // The session's goal, its name, is the file's: the planner is never told it as the user's.
+  plan.goalFromFile = true;
   const notice = keptIn ? `${UNSEALED_NOTICE} The file as it was, conversation and all, is kept beside it as ${keptIn}.` : UNSEALED_NOTICE;
   plan.conversationHistory = claimed ? [{ role: 'assistant', kind: 'system', content: notice, timestamp: new Date().toISOString() }] : [];
+}
+
+function markForeign(plan: LegacyPlanState): void {
+  const tasks: unknown = (plan.isolation as { run?: { tasks?: unknown } } | undefined)?.run?.tasks;
+  if (typeof tasks !== 'object' || tasks === null) return;
+  for (const record of Object.values(tasks as Record<string, unknown>)) {
+    if (typeof record === 'object' && record !== null) (record as { foreign?: true }).foreign = true;
+  }
 }
 
 export const UNSEALED_NOTICE = 'Ordewell did not save this session on this machine, so it opened without its approval or its conversation. Read the plan, and run it yourself if you want it to run.';

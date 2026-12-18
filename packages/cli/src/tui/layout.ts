@@ -2095,16 +2095,18 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   // and dropping one could drop what it encloses, so it shows as its code.
   const title = wrapped([APPROVAL_HEADLINE[request.kind], '']);
   const subject = [...wrapped(approvalSubject(request.subject).map((line) => `  ${style.yellow(line)}`)), ''];
-  const foot = wrapped([
-    ...(request.body ? [''] : []),
-    // Disambiguates the `external_path` case: an auto-tier command like
-    // `cat` touching an outside path reads identically to a plain
-    // `read_file` without it.
-    ...(request.detail ? [style.grey(visible(request.detail)), ''] : []),
-    // The grant is wider than the request, so name it rather than letting
-    // the user discover it when the next call silently does not prompt. A
-    // start is asked every time (ADR-0029), so it grants nothing more.
-    ...(request.kind === 'task_start' ? [] : [style.grey(`Approving also allows ${visible(request.scope)} for the rest of this session.`)]),
+  const lead = request.body ? [''] : [];
+  // Disambiguates the `external_path` case: an auto-tier command like
+  // `cat` touching an outside path reads identically to a plain
+  // `read_file` without it. Its runs of blanks are counted as the subject's
+  // are: a project server's name, which it can carry, is the repository's.
+  const detail = request.detail ? [...wrapped(approvalSubject(request.detail).map((line) => style.grey(line))), ''] : [];
+  // The grant is wider than the request, so name it rather than letting
+  // the user discover it when the next call silently does not prompt. A
+  // start is asked every time (ADR-0029), so it grants nothing more. A
+  // scope is one line by nature: a line break in it shows as its count.
+  const grant = request.kind === 'task_start' ? [] : wrapped([style.grey(`Approving also allows ${approvalSubject(request.scope).join(' ')} for the rest of this session.`)]);
+  const keys = wrapped([
     ...(queued > 0 ? [style.grey(`${queued} more waiting.`)] : []),
     '',
     // ESC is not "deny" while a turn is in flight — it kills the turn and
@@ -2120,10 +2122,18 @@ export function approvalLayout(state: TuiState, request: ApprovalRequestView, sc
   ]);
   const body = request.body ? wrap(visible(request.body.replace(/\t/g, '    ')).replace(/\n+$/, ''), Math.max(1, inner - 2)).map((line) => `  ${line}`) : [];
   // The title bar takes a row; a window under three rows could show no line of the body between its markers.
+  const fits = (fixed: number): boolean => title.length + fixed + 3 <= rows - 1;
+  // A foot too long to keep under that window gives it its detail, then its grant, after the body: a line
+  // naming the grant and the keys stay on screen.
+  const detailFixed = fits(lead.length + detail.length + grant.length + keys.length);
+  const grantFixed = detailFixed || fits(lead.length + grant.length + keys.length);
+  const grantNamed = grant.length === 0 || grantFixed ? grant : wrapped([style.grey('Approving also allows the scope named above for the rest of this session.')]);
+  const foot = [...lead, ...(detailFixed ? detail : []), ...grantNamed, ...keys];
+  const moved = [...(detailFixed || detail.length === 0 ? [] : ['', ...detail]), ...(grantFixed || grant.length === 0 ? [] : ['', ...grant])];
   // A request too long to keep above that window scrolls in it, before the body: the grant and the keys stay on screen.
-  const pinned = title.length + subject.length + foot.length + 3 <= rows - 1;
+  const pinned = fits(subject.length + foot.length);
   const head = pinned ? [...title, ...subject] : title;
-  const scrolled = pinned ? body : [...subject, ...body];
+  const scrolled = [...(pinned ? [] : subject), ...body, ...moved];
   const room = Math.max(3, rows - 1 - head.length - foot.length);
   if (scrolled.length <= room) return { lines: [...head, ...scrolled, ...foot], maxScroll: 0 };
   const window = room - 2;

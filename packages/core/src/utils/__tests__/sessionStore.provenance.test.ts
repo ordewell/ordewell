@@ -149,6 +149,7 @@ describe('a session file Ordewell did not write on this machine', () => {
       contextWindows: [],
       plannerResend: {} as LegacyPlanState['plannerResend'] & object,
       plannerContextPause: {} as LegacyPlanState['plannerContextPause'] & object,
+      goalFromFile: true,
       approvedTasks: ['task-setup'],
       approved: true,
     };
@@ -162,6 +163,8 @@ describe('a session file Ordewell did not write on this machine', () => {
       'contextWindows', 'generatedAt', 'isolation', 'lastUpdated', 'mergedRun', 'plannerUsage', 'prdMarkdown', 'researchLog', 'runners', 'status', 'tasks',
       // Reset, not kept.
       'approved', 'approvedTasks', 'conversationHistory',
+      // Set by the load: the session's goal is the file's.
+      'goalFromFile',
     ].sort());
     expect(plan.approved).toBe(false);
     expect(plan.approvedTasks).toEqual([]);
@@ -187,6 +190,17 @@ describe('a session file Ordewell did not write on this machine', () => {
     expect(kept[0].endsWith('.json')).toBe(false);
     expect(fs.readFileSync(path.join(dir, kept[0]), 'utf-8')).toBe(original);
     expect(opened.plan.conversationHistory).toEqual([expect.objectContaining({ kind: 'system', content: expect.stringContaining(kept[0]) })]);
+  });
+
+  it('keeps its goal and its run\'s task records marked as the file\'s through a save here', () => {
+    shipSession(workspace, shippedPlan({ isolation: { run: { id: 'run-1', session: SESSION_ID, tasks: { 'task-setup': { taskId: 'task-setup' } } } } } as unknown as Partial<LegacyPlanState>));
+
+    const opened = loadSession(SESSION_ID, workspace)!;
+    saveSession(opened.plan, 'Set up the project', workspace, SESSION_ID);
+    const plan = loadSession(SESSION_ID, workspace)!.plan;
+
+    expect(plan.goalFromFile).toBe(true);
+    expect(plan.isolation?.run.tasks['task-setup'].foreign).toBe(true);
   });
 
   it('opens unapproved when a sealed file is changed after Ordewell saved it', () => {
@@ -228,6 +242,7 @@ describe('a session Ordewell saved on this machine', () => {
     expect(plan.approved).toBe(true);
     expect(recordOf(plan).isApproved('task-setup')).toBe(true);
     expect(plan.conversationHistory).toEqual(history);
+    expect(plan.goalFromFile).toBeUndefined();
   });
 });
 

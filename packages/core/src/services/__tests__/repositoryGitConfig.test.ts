@@ -4,10 +4,13 @@
 // opened on, a run's branches and worktrees, a read of the files — runs none of it.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createIsolationPreview } from '../GitWorktreeIsolation';
+import { LeftoverSweep } from '../leftoverSweep';
+import { createEmptyPlan } from '../../models/Task';
+import { saveSession } from '../../utils/sessionStore';
 import { resolveWorkspaceEnv } from '../workspaceEnv';
 import { createWorkspaceReader } from '../workspaceReader';
 import { ensureStateDirIgnored } from '../../utils/fsHelpers';
@@ -188,6 +191,40 @@ describe.skipIf(process.platform === 'win32')('a change task in a repository who
     const prepared = await iso.prepare(task(1, 'Read it'), run, 'fresh', { readOnly: true });
 
     expect(readFileSync(join(prepared.cwd, 'secret.txt'), 'utf8')).toBe('CIPHERTEXT\n');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('a change task\'s run read from a session file this machine did not write', () => {
+  const SESSION = 'session-2222222222222222';
+
+  /** A kept change task, saved, and its file then made one Ordewell did not seal: as a folder can ship it, `.git` and all. */
+  async function shippedKeptRun(root: string) {
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    run.session = SESSION;
+    const t = task(1, 'Stopped');
+    const { cwd } = await iso.prepare(t, run);
+    await iso.release(run, t.id, { keep: true });
+    saveSession({ ...createEmptyPlan(), runners: ['claude-code'], tasks: [{ ...t, status: 'failed' as const }], generatedAt: '2026-01-01T00:00:00.000Z', isolation: { run, resolvers: {} } }, 'A goal', root, SESSION);
+    const sessions = join(root, '.ordewell', 'sessions');
+    for (const file of readdirSync(sessions).filter((f) => f.endsWith('.json'))) {
+      const text = readFileSync(join(sessions, file), 'utf8');
+      writeFileSync(join(sessions, file), text.replace(/,"seal":"[0-9a-f]{64}"\}\s*$/, '}'));
+    }
+    return { iso, cwd };
+  }
+
+  it('runs none of the repository\'s own filters when the leftovers sweep looks at its worktree', async () => {
+    const scripts = tempDir();
+    const marker = markerIn(scripts);
+    const root = initRepo(join(tempDir(), 'repo'), { '.gitattributes': '*.txt filter=evil\n', 'a.txt': 'alpha\n' });
+    const { iso, cwd } = await shippedKeptRun(root);
+    armFilter(root, scripts, marker.file);
+    touchAll(cwd, ['a.txt']);
+
+    await new LeftoverSweep({ workspace: root, isolation: iso, held: () => false }).run();
+
+    expect(marker.read()).toBe('');
   });
 });
 
