@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'js-yaml';
-import { npm as runNpm } from './npm.mjs';
+import { npm as runNpm, npmCommand } from './npm.mjs';
 import { onPath } from './host-tools.mjs';
 import { platformKey, resolveShellcheck } from './shellcheck.mjs';
 
@@ -203,6 +203,20 @@ export function useGitBash(log = console.log, found = gitBashPath()) {
   return true;
 }
 
+/**
+ * The relay (relay/) is outside the workspaces and installs on its own, so its
+ * steps run there. A missing install is named, not repaired: `npm ci` would be
+ * run in relay/ by hand, as the root's is.
+ */
+function relayNpm(...args) {
+  if (!existsSync('relay/node_modules')) {
+    console.error('relay/node_modules is missing: run `npm ci` in relay/ first.');
+    return 1;
+  }
+  const { file, args: argv, shell } = npmCommand(args);
+  return spawnSync(file, argv, { cwd: 'relay', stdio: 'inherit', shell }).status ?? 1;
+}
+
 /** Run here, keyed by the step's name in ci.yml, and handed that step. */
 export const STEPS = {
   // CI installs exactly the lockfile here; a local run checks what it has against it instead.
@@ -228,6 +242,8 @@ export const STEPS = {
   'Typecheck': () => npm('run', 'typecheck'),
   'Test with coverage': () => testWithCoverage(),
   'Lint': () => npm('run', 'lint'),
+  'Typecheck the relay': () => relayNpm('run', 'typecheck'),
+  'Test the relay': () => relayNpm('test'),
   'Package VS Code Extension': () => npm('run', 'package', '-w', 'packages/vscode'),
   'Package the desktop app': () => npm('run', 'desktop:package'),
   'Verify packaged npm and VS Code artifacts': () => sh('node', ['scripts/package-check.mjs']),
@@ -239,6 +255,8 @@ const CI_ONLY = {
   'Confirm every step this change owed ran': 'nothing is skipped here for it to confirm',
   'Require every check this change owed': 'a GitHub required status',
   // `npm ci` would wipe the node_modules you are working in.
+  'Use Node.js 22.19': 'the relay needs Node 22.19 or newer (its package.json says so); a local run uses the node on PATH',
+  'Install the relay\'s dependencies': 'run `npm ci` in relay/ yourself, as for the root: it would replace the node_modules you work in',
   'Install dependencies': 'the first step checks node_modules against the lockfile: run `npm ci` yourself when it does not match',
   'Install bubblewrap, zsh and ripgrep if the image lacks them': 'the sandbox step installs them itself where sudo does not prompt',
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',

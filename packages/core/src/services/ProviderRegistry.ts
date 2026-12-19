@@ -31,7 +31,6 @@ const HARNESS_PLANNERS: readonly ProviderRegistration[] = BUILTIN_MANIFESTS
     defaultBaseUrl: '',
     apiKeyEnvVar: '',
     detectEnvVars: [],
-    discoversModels: false,
   }));
 
 export const ALL_PROVIDERS: ByPlannerBackend<ProviderRegistration> = {

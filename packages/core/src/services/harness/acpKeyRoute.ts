@@ -2,7 +2,7 @@ import type { AiProvider } from '../../interfaces/IConfig';
 import type { DiscoveredModel } from '../../models/Task';
 import { SIGN_IN_MODEL_PREFIX } from '../plannerModels';
 import type { RunnerEnv, RunnerKeyCatalogFailure, RunnerKeyRouteContext, RunnerKeyRouteModels } from '../../plugins/types';
-import { VENDORS } from '../apiProviders';
+import { VENDORS, hasModelList } from '../apiProviders';
 import { sharedProviderCredentials } from '../hostCredentials';
 import { RunnerCredentialRefusal } from '../signInHint';
 import type { AcpKeyEndpoint, AcpKeyRoute, AcpProfile } from './acpProfiles';
@@ -194,6 +194,15 @@ export function keyRouteModels(route: AcpKeyRoute, source: 'catalog' | 'agent'):
   };
   // What `grantKey` would answer a planner on a `sign-in:` model: the user's own variables take the route out of it.
   list.signInPlannerRefusal = (env) => (namesOwnProvider(route, env) ? undefined : route.withoutKey?.('planner'));
+  list.noModelList = (env) => {
+    // A route with no key to hand throws its refusal, which the listing reports itself.
+    try {
+      const vendor = listingGrant(route, env)?.grant.endpoint.vendor;
+      return vendor && !hasModelList(vendor) ? VENDORS[vendor].label : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   if (route.standsIn) list.standsIn = true;
   // The vendor's own endpoint is the one a route is pinned to, so its default stands in for "a start would hand this vendor's key".
   list.reachesVendor = (vendor) => route.reaches(vendor, VENDORS[vendor].defaultBaseUrl);

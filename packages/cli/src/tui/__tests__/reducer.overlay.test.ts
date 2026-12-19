@@ -273,6 +273,15 @@ describe('allowlist picker chain', () => {
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: `No models discovered for Qwen Code: ${reason}` });
   });
 
+  it('says plainly that a provider whose API has no model list has none, not that discovery failed', () => {
+    const picking = withPicker(
+      { action: { kind: 'choose-allowlist-runner' }, items: [{ id: 'hunyuan', label: 'Tencent Hunyuan' }] },
+      { models: [], runnerErrors: { hunyuan: 'Tencent Hunyuan lists no model it can run. Set one up in Tencent Hunyuan, then refresh the models.' } },
+    );
+    const { state } = press(picking, 'enter');
+    expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: 'Tencent Hunyuan has no model list.' });
+  });
+
   it('pre-selects the models already on that runner allowlist', () => {
     const s = press(chooser(), 'enter').state;
     expect(pickerOf(s).chosen).toEqual(['b/2']);

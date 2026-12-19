@@ -83,37 +83,37 @@ describe('a change inside workspaces', () => {
     const scope = selected('packages/core/src/services/createSession.ts');
     assert.equal(scope.mode, 'selected');
     assert.deepEqual(scope.suites, { [CORE]: 'full', [UI]: 'quick', [VSCODE]: 'quick', [CLI]: 'quick', [WEB]: 'quick', [DESKTOP]: 'quick' });
-    assert.deepEqual(offChecks(scope), ['tour']);
+    assert.deepEqual(offChecks(scope), ['relay', 'tour']);
   });
 
   it('takes the cli and desktop with web, drives the app on the daemon, and leaves core, vscode and what only they prove', () => {
     const scope = selected('packages/web/server/routes/settings.ts');
     assert.deepEqual([...scope.workspaces].sort(), [CLI, DESKTOP, WEB]);
-    assert.deepEqual(offChecks(scope), ['engine', 'integration', 'merge', 'planner', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('keeps a cli change to the cli', () => {
     const scope = selected('packages/cli/src/tui/view.ts');
     assert.deepEqual(scope.workspaces, [CLI]);
-    assert.deepEqual(offChecks(scope), ['desktop', 'engine', 'integration', 'merge', 'planner', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['desktop', 'engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('takes vscode and desktop with ui, and runs the real VS Code and the app for it: both draw from ui\'s dist', () => {
     const scope = selected('packages/ui/src/chat/App.tsx');
     assert.deepEqual(scope.workspaces, [UI, VSCODE, DESKTOP]);
-    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'merge', 'planner', 'sandbox']);
+    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'merge', 'planner', 'relay', 'sandbox']);
   });
 
   it('runs the real VS Code for a vscode change, and no container or app', () => {
     const scope = selected('packages/vscode/src/extension.ts');
     assert.deepEqual(scope.workspaces, [VSCODE]);
-    assert.deepEqual(offChecks(scope), ['binary', 'desktop', 'engine', 'merge', 'planner', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['binary', 'desktop', 'engine', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('keeps a desktop change to desktop and drives the app for it: nothing is built on it, and no container or VS Code proves it', () => {
     const scope = selected('packages/desktop/src/main/daemon/DaemonManager.ts');
     assert.deepEqual(scope.workspaces, [DESKTOP]);
-    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'integration', 'merge', 'planner', 'sandbox', 'windows']);
+    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'windows']);
     assert.equal(scope.checks.desktop, true);
     assert.equal(scope.checks.tour, true);
   });
@@ -235,7 +235,7 @@ describe('what a pull request owes, diff by diff', () => {
     const tiers = (suites) => Object.fromEntries(Object.entries(suites).map(([dir, tier]) => [dir.split('/').at(-1), tier]));
     return { mode: scope.mode, linux: tiers(scope.suites), windows: tiers(scope.windowsSuites), off: offChecks(scope) };
   };
-  const ALL_OFF = ['bench', 'binary', 'desktop', 'engine', 'harness', 'integration', 'lint', 'merge', 'package', 'planner', 'sandbox', 'suites', 'tour', 'typecheck', 'windows'];
+  const ALL_OFF = ['bench', 'binary', 'desktop', 'engine', 'harness', 'integration', 'lint', 'merge', 'package', 'planner', 'relay', 'sandbox', 'suites', 'tour', 'typecheck', 'windows'];
   const nothing = { mode: 'docs', linux: {}, windows: {}, off: ALL_OFF };
   const everything = (mode) => ({
     mode,
@@ -261,7 +261,7 @@ describe('what a pull request owes, diff by diff', () => {
       mode: 'selected',
       linux: { core: 'full', ui: 'quick', vscode: 'quick', cli: 'full', web: 'quick', desktop: 'quick' },
       windows: { core: 'full', vscode: 'quick', cli: 'full', web: 'quick' },
-      off: ['tour'],
+      off: ['relay', 'tour'],
     }],
     ['a README alone: nothing past the checks every change owes', ['README.md'], nothing],
     ['translated READMEs alone: docs, as README.md is', ['README.zh-CN.md', 'README.ja.md', 'README.ko.md'], nothing],
@@ -270,30 +270,30 @@ describe('what a pull request owes, diff by diff', () => {
       mode: 'selected', linux: { ui: 'quick' }, windows: {}, off: ALL_OFF.filter((c) => !['lint', 'suites'].includes(c)),
     }],
     ['vitest.setup.ts: every suite in full, everywhere vitest runs', ['vitest.setup.ts'], {
-      mode: 'selected', ...everything('selected'), off: ['bench', 'binary', 'desktop', 'harness', 'integration', 'package', 'planner', 'tour', 'typecheck'],
+      mode: 'selected', ...everything('selected'), off: ['bench', 'binary', 'desktop', 'harness', 'integration', 'package', 'planner', 'relay', 'tour', 'typecheck'],
     }],
     ['.gitattributes: the Windows suites and harness, whose checkouts it changes', ['.gitattributes'], {
       mode: 'selected', linux: {}, windows: { core: 'full', vscode: 'full', cli: 'full', web: 'full' },
       off: ALL_OFF.filter((c) => !['windows', 'harness'].includes(c)),
     }],
     ['a desktop change: desktop in full, its drive and tour, no Windows suite', ['packages/desktop/src/main/index.ts'], {
-      mode: 'selected', linux: { desktop: 'full' }, windows: {}, off: ['binary', 'engine', 'integration', 'merge', 'planner', 'sandbox', 'windows'],
+      mode: 'selected', linux: { desktop: 'full' }, windows: {}, off: ['binary', 'engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'windows'],
     }],
     ['a ui change: ui in full, vscode and desktop quick, the tour', ['packages/ui/src/chat/App.tsx'], {
       mode: 'selected', linux: { ui: 'full', vscode: 'quick', desktop: 'quick' }, windows: { vscode: 'quick' },
-      off: ['binary', 'engine', 'merge', 'planner', 'sandbox'],
+      off: ['binary', 'engine', 'merge', 'planner', 'relay', 'sandbox'],
     }],
     ['a web change: web in full, cli and desktop quick, no tour', ['packages/web/server/routes/settings.ts'], {
       mode: 'selected', linux: { cli: 'quick', web: 'full', desktop: 'quick' }, windows: { cli: 'quick', web: 'full' },
-      off: ['engine', 'integration', 'merge', 'planner', 'sandbox', 'tour'],
+      off: ['engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'tour'],
     }],
     ['a core-internal change: core in full, its dependents quick, the app\'s drive but no tour', ['packages/core/src/services/PlanPrompts.ts'], {
       mode: 'selected',
       linux: { core: 'full', ui: 'quick', vscode: 'quick', cli: 'quick', web: 'quick', desktop: 'quick' },
       windows: { core: 'full', vscode: 'quick', cli: 'quick', web: 'quick' },
-      off: ['tour'],
+      off: ['relay', 'tour'],
     }],
-    ['a change to core\'s exports: every dependent in full, still no tour', ['packages/core/src/index.ts'], { ...everything('selected'), off: ['tour'] }],
+    ['a change to core\'s exports: every dependent in full, still no tour', ['packages/core/src/index.ts'], { ...everything('selected'), off: ['relay', 'tour'] }],
     ['package-lock.json: everything', ['package-lock.json'], everything('full')],
     ['the CLI installer and its docs: the bench step, here and on Windows, and no suite or tour', [
       'scripts/install/cli.sh', 'scripts/install/cli.test.mjs', 'docs/troubleshooting.md', 'CHANGELOG.md',
@@ -303,7 +303,7 @@ describe('what a pull request owes, diff by diff', () => {
       'packages/cli/src/main.ts', 'packages/cli/src/utils/longDash.ts', 'packages/cli/src/utils/__tests__/longDash.test.ts',
     ], {
       mode: 'selected', linux: { cli: 'full' }, windows: { cli: 'full' },
-      off: ['desktop', 'engine', 'integration', 'merge', 'planner', 'sandbox', 'tour'],
+      off: ['desktop', 'engine', 'integration', 'merge', 'planner', 'relay', 'sandbox', 'tour'],
     }],
   ]) {
     it(title, () => assert.deepEqual(owed(selected(...paths)), expected));
@@ -1679,6 +1679,20 @@ describe('ci.yml', () => {
     }
   });
 
+  it('installs the relay on its own: Node 22.19 or newer, its own lockfile, no root install', () => {
+    const relay = jobBlock('relay');
+    assert.match(relay, jobGate('relay'));
+    assert.match(relay, /uses: actions\/setup-node@v\d+\n\s+with:\n\s+node-version: 22\.(19|[2-9]\d)\./);
+    assert.match(relay, /cache-dependency-path: relay\/package-lock\.json/);
+    assert.doesNotMatch(relay, /\.github\/actions\/setup/);
+    for (const id of STEPS_BY_JOB.relay.relay) assert.match(stepIn('relay', id), /working-directory: relay\n/, id);
+    assert.match(stepIn('relay', 'relay-tests'), /run: npm test/);
+    const lock = JSON.parse(readFileSync('relay/package-lock.json', 'utf8'));
+    assert.equal(lock.name, JSON.parse(readFileSync('relay/package.json', 'utf8')).name);
+    assert.match(JSON.parse(readFileSync('relay/package.json', 'utf8')).engines.node, />=22\.19/);
+    assert.ok(!JSON.parse(readFileSync('package.json', 'utf8')).workspaces.some((dir) => dir.startsWith('relay')), 'relay is outside the workspaces');
+  });
+
   it('has a required status over every job, standing down only for a cancelled pull-request run', () => {
     const gate = jobBlock('required-checks');
     assert.match(gate, /name: Required checks\n/);
@@ -2391,8 +2405,10 @@ describe('every CI job', () => {
   });
 
   it('sets Node up through the setup action, straight after checkout', () => {
-    assert.doesNotMatch(workflow, /actions\/setup-node|run: npm ci/);
-    for (const job of nodeJobs) {
+    // The relay installs relay/ itself, on the Node 22.19 wrangler needs, and not the root's workspaces.
+    const others = jobs.filter((job) => !job.startsWith('relay:\n')).join('');
+    assert.doesNotMatch(others, /actions\/setup-node|run: npm ci/);
+    for (const job of nodeJobs.filter((name) => name !== 'relay')) {
       const block = jobs.find((j) => j.startsWith(`${job}:\n`));
       assert.ok(block, job);
       const jobSteps = block.split(/^ {6}- /m).slice(1);

@@ -12,6 +12,8 @@
 #   coverage merge (...)   after coverage: each sharded workspace's blobs
 #                    merged, its floors judged over the whole
 #   typecheck, lint, package
+#   relay            the relay Worker in relay/, outside the workspaces: its own
+#                    install, typecheck and tests, on Node 22.19 or newer
 #   real-engine      the container suites on a real engine
 #   windows (n/12), windows-harness
 #                    the Windows suites packed by measured file time, and the
@@ -21,7 +23,7 @@
 #                    only on a push to main the merge queue proved: the
 #                    caches the jobs above would have saved there
 #
-# Every job but `scope` and `Required checks` sets up through
+# Every job but `scope`, `relay` and `Required checks` sets up through
 # `.github/actions/setup`, which restores node_modules (on Linux; Windows runs
 # `npm ci`), the workspace builds the job asks for and, where a job needs it,
 # Electron's binary from a cache before it installs, builds or downloads one.
@@ -127,6 +129,7 @@ jobs:
       tour: ${{ steps.select.outputs.tour }}
       engine: ${{ steps.select.outputs.engine }}
       binary: ${{ steps.select.outputs.binary }}
+      relay: ${{ steps.select.outputs.relay }}
       merge: ${{ steps.select.outputs.merge }}
       coverage: ${{ steps.select.outputs.coverage }}
       merges: ${{ steps.select.outputs.merges }}
@@ -702,6 +705,55 @@ jobs:
           STEPS: ${{ toJSON(steps) }}
         run: node scripts/ci-scope.mjs confirm
 
+  # The relay Worker (relay/, ADR-0088) is not a workspace: it has its own
+  # lockfile, so the root install never pulls wrangler, and so this job does not
+  # use the setup action, which would install the root's node_modules for
+  # nothing. wrangler needs Node 22.19 or newer, which the setup action's 22.x
+  # leaves to the day's release; this job names the floor. It reads
+  # protocol/vectors/wire.json, so a change there owes it (change-scope.mjs).
+  relay:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.relay != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      confirmed: ${{ steps.confirm.outputs.confirmed }}
+
+    env:
+      ORDEWELL_NO_VERSION_CHECK: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use Node.js 22.19
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.x
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Install the relay's dependencies
+        working-directory: relay
+        run: npm ci
+
+      - name: Typecheck the relay
+        id: relay-typecheck
+        working-directory: relay
+        run: npm run typecheck
+
+      - name: Test the relay
+        id: relay-tests
+        working-directory: relay
+        run: npm test
+
+      - name: Confirm every step this change owed ran
+        id: confirm
+        env:
+          JOB: ${{ github.job }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          STEPS: ${{ toJSON(steps) }}
+        run: node scripts/ci-scope.mjs confirm
+
   # What a user installs, built from this commit: the npm tarballs, the VSIX and
   # the desktop app's Linux installers, each checked as it would ship.
   package:
@@ -1080,7 +1132,7 @@ jobs:
   required-checks:
     name: Required checks
     if: ${{ !cancelled() || github.event_name != 'pull_request' }}
-    needs: [scope, build-and-test, desktop-tour, typecheck, coverage, coverage-merge, lint, package, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
+    needs: [scope, build-and-test, desktop-tour, typecheck, coverage, coverage-merge, lint, package, relay, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 

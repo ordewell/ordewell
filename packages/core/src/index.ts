@@ -141,7 +141,7 @@ export { Planner } from './services/Planner';
 export type { PlanRequest } from './services/Planner';
 export { ContextCollector } from './services/ContextCollector';
 export type { ExecImpl, UnlistedReason } from './services/ModelDiscovery';
-export { unlistedRunnerMessage } from './services/runnerChoice';
+export { noModelListMessage, unlistedRunnerMessage } from './services/runnerChoice';
 export { ModelResolver } from './services/ModelResolver';
 export type { ModelResolverDeps } from './services/ModelResolver';
 export { RunnerInstallation } from './services/RunnerInstallation';
@@ -172,7 +172,7 @@ export type { ProviderModelLists, FetchAllProviderModelsOptions, AllProviderMode
 export { ALL_PROVIDERS, getProviderMeta, isApiProvider, isPlannerBackend, prefixModelId, stripModelPrefix, resolveProviderFromPrefix, isOpenAiProvider, isCliProvider, runnerForProvider, providerForRunner, plannerBackendEntries, configuredProviders, PROVIDER_LABEL, PROVIDER_SHORT_LABEL, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, plannerKeyNeeded, PROVIDER_PRIORITY, PROVIDER_DETECT_PRIORITY, CLI_PROVIDERS, type ByPlannerBackend } from './services/ProviderRegistry';
 export type { ProviderRegistration, PlannerUsability, PlannerBackendEntry } from './services/ProviderRegistry';
 export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
-export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable, vendorsOfEnvKeys } from './services/apiProviders';
+export { endpointUrlProblem, hasModelList, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable, vendorsOfEnvKeys } from './services/apiProviders';
 export {
   admitSettingsEnv,
   SETTINGS_ENV_ALLOWLIST,
@@ -192,7 +192,7 @@ export type { CliAgentAiServiceDeps } from './services/harness/CliAgentAiService
 export { LineBuffer, TaskModeUnsupportedError } from './services/harness/AgentAdapter';
 export type { SpawnFn, AgentAdapter, AgentEvent, AgentStartOptions, PlannerStartOptions, TaskStartOptions, TaskRunnerFlags, TaskRunnerConfig, TaskModeAgentAdapter, AgentProcessDeps, AgentAdapterFactory } from './services/harness/AgentAdapter';
 export { supportsTaskMode, createTaskAdapter, runnerPlans } from './services/harness/connectors';
-export { PROVIDER_RUNNER_IDS, isProviderRunner, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
+export { PROVIDER_RUNNER_IDS, isProviderRunner, runnerHasNoModelList, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
 export { setHostCredentials, setSharedProviderCredentials, withHostCredentials, type HostCredentialReader } from './services/hostCredentials';
 export { StdioAgentAdapter } from './services/harness/StdioAgentAdapter';
 export type { SpawnSpec } from './services/harness/StdioAgentAdapter';

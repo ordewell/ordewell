@@ -3,7 +3,7 @@ import { dirname, join } from 'path';
 import type { AiProvider } from '../interfaces/IConfig';
 import type { CatalogModel } from './ModelCatalog';
 import { listedInputs } from './providerListing';
-import { VENDORS, type ModelsDevEntry } from './apiProviders';
+import { VENDORS, hasModelList, type ModelsDevEntry } from './apiProviders';
 import { globalDataDir } from '../utils/globalDataDir';
 import snapshotJson from './modelDetailsSnapshot.json';
 
@@ -28,6 +28,8 @@ import snapshotJson from './modelDetailsSnapshot.json';
 export const MODELS_DEV_URL = 'https://models.dev/api.json';
 
 export interface ModelDetails {
+  /** The id models.dev states for the model, the one its API takes; the table's keys also hold a lowercased and an undated spelling of it. */
+  id?: string;
   name?: string;
   contextWindow?: number;
   /** The largest prompt, where models.dev states one below the window (OpenAI's GPT-5 models): what OpenCode measures a context against. */
@@ -41,6 +43,8 @@ export interface ModelDetails {
   efforts?: string[];
   /** What the model reads (`text`, `image`, `pdf`, `audio`, ...), when models.dev lists it. */
   inputs?: string[];
+  /** What the model writes, when models.dev lists it. */
+  outputs?: string[];
 }
 
 /** A snapshot or cache body: our provider id, then the model's normalized key. */
@@ -121,7 +125,7 @@ interface RawModel {
   reasoning_options?: unknown;
   limit?: { context?: unknown; input?: unknown; output?: unknown };
   cost?: { input?: unknown; output?: unknown; cache_read?: unknown; cache_write?: unknown };
-  modalities?: { input?: unknown };
+  modalities?: { input?: unknown; output?: unknown };
 }
 
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined);
@@ -129,6 +133,7 @@ const price = (value: unknown): number | undefined => (typeof value === 'number'
 
 function detailsFromRaw(raw: RawModel): ModelDetails {
   const out: ModelDetails = {};
+  if (typeof raw.id === 'string' && raw.id !== '') out.id = raw.id;
   if (typeof raw.name === 'string' && raw.name !== '') out.name = raw.name;
   const context = positive(raw.limit?.context);
   if (context !== undefined) out.contextWindow = context;
@@ -149,6 +154,8 @@ function detailsFromRaw(raw: RawModel): ModelDetails {
   if (typeof raw.reasoning === 'boolean') out.reasoning = raw.reasoning;
   const inputs = listedInputs(raw.modalities?.input);
   if (inputs) out.inputs = inputs;
+  const outputs = listedInputs(raw.modalities?.output);
+  if (outputs) out.outputs = outputs;
   if (Array.isArray(raw.reasoning_options)) {
     for (const option of raw.reasoning_options as { type?: unknown; values?: unknown }[]) {
       if (option?.type === 'effort' && Array.isArray(option.values)) {
@@ -183,7 +190,8 @@ export function trimModelsDev(raw: unknown): DetailsTable {
     for (const [key, model] of Object.entries(models)) {
       if (typeof model !== 'object' || model === null) continue;
       const id = (typeof model.id === 'string' ? model.id : key).toLowerCase();
-      const details = detailsFromRaw(model);
+      // The model's own id is canonical even where its key is not: the key it is listed under may be a spelling of it.
+      const details = detailsFromRaw({ ...model, id: typeof model.id === 'string' ? model.id : key });
       entries[id] = details;
       // An undated alias never overwrites a model of that exact id.
       entries[normalizeModelKey(id)] ??= details;
@@ -200,11 +208,11 @@ const CACHE_FILE = 'models-dev.json';
 interface CacheFile {
   fetchedAt: number;
   table: DetailsTable;
-  /** Raised when the table's keys change meaning: format 2 added the China entries, so an older cache's `kimi` was China's. */
+  /** Raised when the table's keys change meaning: format 2 added the China entries, so an older cache's `kimi` was China's; format 3 added each entry's canonical id, which suggestions list by. */
   format: number;
 }
 
-const CACHE_FORMAT = 2;
+const CACHE_FORMAT = 3;
 
 export interface ModelDetailsOptions {
   /** The bundled snapshot; replaceable so a test controls the offline answer. */
@@ -271,6 +279,39 @@ export class ModelDetailsStore {
   lookupKey(key: string, model: string): ModelDetails | undefined {
     this.refreshInBackground();
     return lookupIn(this.loadCache()?.table, key, model) ?? lookupIn(this.snapshot, key, model);
+  }
+
+  /**
+   * The models of a provider whose API lists none, from what is held for it
+   * (cache first when it holds the provider, else the snapshot): one per
+   * canonical id, text chat models that take tools. A model whose tool calling
+   * models.dev does not state is left out, since the planner and the runner
+   * need it. Empty for a provider that lists its models, which is never
+   * described by another source's idea of them, and for one models.dev does
+   * not know. Synchronous, and never waits on the network.
+   */
+  suggestions(provider: AiProvider, baseUrl?: string): CatalogModel[] {
+    if (hasModelList(provider)) return [];
+    const key = detailsKey(provider, baseUrl);
+    if (!key) return [];
+    this.refreshInBackground();
+    const held = this.loadCache()?.table[key] ?? this.snapshot[key];
+    if (!held) return [];
+    const seen = new Set<string>();
+    const out: CatalogModel[] = [];
+    for (const details of Object.values(held)) {
+      const id = details.id;
+      if (!id || seen.has(id) || details.tools !== true) continue;
+      // Text in and text out where models.dev says: speech and OCR models take tools: false there too, but not every one.
+      if (details.inputs && !details.inputs.includes('text')) continue;
+      if (details.outputs && !details.outputs.includes('text')) continue;
+      seen.add(id);
+      out.push({
+        id, name: details.name ?? id, description: '', pricing: { prompt: '?', completion: '?' }, contextLength: 0, suggested: true,
+        tools: true,
+      });
+    }
+    return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((model) => enrichCatalogModel(provider, model, this, baseUrl));
   }
 
   /** Which source {@link lookupKey} answers from for a model, or none when neither holds it. */

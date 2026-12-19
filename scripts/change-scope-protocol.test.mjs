@@ -1,6 +1,6 @@
 // protocol/ holds the wire vectors core's relay codec tests read (ADR-0088).
-// The relay and the iOS app will read them too, but neither is a workspace, so
-// a change there owes core's suites and no more, never the full run.
+// The relay and the iOS app read them too, but neither is a workspace, so a
+// change there owes core's suites and the relay job (relay/), never the full run.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readWorkspaces, selectScope } from './change-scope.mjs';
@@ -14,7 +14,8 @@ describe('protocol/', () => {
     assert.equal(scope.mode, 'selected');
     assert.deepEqual(scope.suites, { 'packages/core': 'full' });
     assert.deepEqual(scope.windowsSuites, { 'packages/core': 'full' });
-    assert.deepEqual(onChecks(scope), ['merge', 'suites', 'windows']);
+    // The relay's tests read the vectors too (ADR-0088).
+    assert.deepEqual(onChecks(scope), ['merge', 'relay', 'suites', 'windows']);
   });
 
   it('runs the desktop check too for a Noise vector file, which Electron runs', () => {

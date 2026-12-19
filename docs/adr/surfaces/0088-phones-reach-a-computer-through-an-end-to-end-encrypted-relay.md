@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise). Not built: the relay Worker (#375), the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app (#376)."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise). Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app (#376)."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -394,5 +394,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 ## History
 
 - 2026-12-18 — accepted; the wire format's codec and vectors built.
+- 2026-12-19 — the relay Worker built in `relay/`: connect authentication, one room per computer, allow list and pairing, forwarding and close codes; the push endpoint is not.
 - 2026-12-19 — the Noise layer, the e2e files and their vectors built; the
   transport frame kinds and the pairing confirmation defined.

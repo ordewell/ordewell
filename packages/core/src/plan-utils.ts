@@ -70,16 +70,16 @@ export { describeLoginStillBlocked, describeRunnerSignIn, describeSignIn, descri
 // The one sign-in wait and its words, which the desktop renderer runs as the other hosts do (ADR-0052).
 export { describeSignInOutcome, loginEndOf, SIGN_IN_POLL_MS, SIGN_IN_TIMEOUT_MS, waitForSignIn, type LoginEnd, type SignInOutcome, type SignInVerdict, type SignInWaitPort, type SignInWords } from './services/signInWait';
 // The one readiness-to-choice rule (ADR-0052), for a webview's planner and runner pickers.
-export { orderByChoice, runnerChoice, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerRecoveryKind } from './services/runnerChoice';
+export { noModelListMessage, orderByChoice, runnerChoice, runnerChoiceRefusal, runnerEntryChoice, runnerEntryReadiness, runnerReadiness, type RunnerChoice, type RunnerReadiness, type RunnerReadinessFields, type RunnerRecoveryKind } from './services/runnerChoice';
 export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL } from './services/startupWait';
 // A catalog still being listed is read again until its slow runners answer: the one reader of it for every surface.
 export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
 // The vendors' labels and key variables, pure data a webview may hold: the key entry names the vendor it is for.
-export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, type ProviderRegistration } from './services/apiProviders';
+export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, hasModelList, type ProviderRegistration } from './services/apiProviders';
 export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
 // The built-in runner is one runner per provider, under the provider's id and name (ADR-0070): a surface
 // tells such a runner from a coding agent here, and never offers it as a harness planner or a Log in.
-export { PROVIDER_RUNNER_IDS, isProviderRunner, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
+export { PROVIDER_RUNNER_IDS, isProviderRunner, runnerHasNoModelList, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
 // The run view is pure too: a surface seeds its state from the one empty run
 // rather than re-declaring the shape, and a host in a renderer folds it the same way.
 export { EMPTY_RUN, reduceRun } from './services/runView';
