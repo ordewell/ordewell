@@ -75,7 +75,7 @@ export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECT
 // A catalog still being listed is read again until its slow runners answer: the one reader of it for every surface.
 export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
 // The vendors' labels and key variables, pure data a webview may hold: the key entry names the vendor it is for.
-export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, hasModelList, type ProviderRegistration } from './services/apiProviders';
+export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, hasModelList, vendorHasNoModelList, type ProviderRegistration } from './services/apiProviders';
 export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
 // The built-in runner is one runner per provider, under the provider's id and name (ADR-0070): a surface
 // tells such a runner from a coding agent here, and never offers it as a harness planner or a Log in.

@@ -312,6 +312,18 @@ describe('ordewell model', () => {
     d.close();
   });
 
+  // ADR-0089: Perplexity's key is set and its API has no list; it is never told to configure a key.
+  it('says a vendor planner with no model list has none, and that an id can be typed', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'perplexity', orchestratorModel: '' }, models: {
+      models: [], modelsByRunner: {}, providers: ['perplexity'], orchestratorModels: [],
+    } });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+    expect(stdout).not.toContain('No models discovered');
+    expect(stdout).toContain('Perplexity has no model list: type a model id to use one.');
+    d.close();
+  });
+
   it('says a vendor list it shows is stale, since when, and how to retry (#310 F5)', async () => {
     const loadedAt = new Date(2026, 11, 19, 14, 5).getTime();
     const d = await fakeDaemon({ settings: { aiProvider: 'openrouter', orchestratorModel: 'deepseek/v4' }, models: {

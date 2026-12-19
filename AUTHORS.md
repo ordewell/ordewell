@@ -74,6 +74,21 @@ record of who built what, rather than `git log`.
   worktree on Windows could follow a junction into the user's own folders and
   empty their `node_modules` (discussion #115).
 
+- [@kanalia7355](https://github.com/kanalia7355) — made `ordewell --help` list
+  the options commands already accepted (#524).
+- [@Friessein](https://github.com/Friessein) — made Ordewell's tools work with
+  Antigravity CLI's lazy `call_mcp_tool` (#526).
+- **Supreet Kaur** ([@supreeetkaur](https://github.com/supreeetkaur)) — made
+  `ordewell key set` read the key from a hidden prompt or from stdin (#529).
+- [@himanshujain112](https://github.com/himanshujain112) — made `ordewell
+  status` show nested task details (#531).
+- [@webinstudio-plugins](https://github.com/webinstudio-plugins) — made the
+  desktop app's Needs you count, badge and notifications cover background
+  sessions (#540) and added the read-only `ordewell leftovers` command (#550).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — kept a split
+  character out of the tail of cut tool output (#546) and ordered prerelease
+  versions by their numbers (#547).
+
 - [@mappygrid](https://github.com/mappygrid) — reported four security issues
   fixed in 0.17.8: GHSA-8f54-p4wm-4j5x, GHSA-j33r-95qr-3rq4,
   GHSA-6cgq-f44m-5mgm and GHSA-3gmw-rwp9-rcxh.

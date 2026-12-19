@@ -1,4 +1,4 @@
-import { describeRefusedPlannerModel, HEADLESS_CLI_COMMANDS, runnerForProvider, typedPlannerModelId } from '@ordewell/core';
+import { describeRefusedPlannerModel, getProviderMeta, HEADLESS_CLI_COMMANDS, noModelListMessage, runnerForProvider, typedPlannerModelId, vendorHasNoModelList } from '@ordewell/core';
 import { findEnvFile, writeEnvVar } from '../utils/env';
 import { plannerModelsFor, plannerRefusalOf, vendorModelRefusal } from '../plannerModelSwitch';
 import type { ApiClient } from '../apiClient';
@@ -79,6 +79,9 @@ async function showModels(api: ApiClient): Promise<void> {
   const noPlannerModel = runner ? catalog.plannerErrors[runner] : undefined;
   if (options.length === 0 && noPlannerModel) {
     console.log(`  No ${runner} planner model to choose: ${headlessPlannerModelRefusal(noPlannerModel)}`);
+  } else if (options.length === 0 && !runner && vendorHasNoModelList(provider)) {
+    // Its API has no list: no key or refresh would fill one (ADR-0089).
+    console.log(`  ${noModelListMessage(getProviderMeta(provider)?.label ?? provider)}`);
   } else if (options.length === 0) {
     // A signed-out agent's list stays empty after any refresh, so its reason
     // replaces the refresh hint.
