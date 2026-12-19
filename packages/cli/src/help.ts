@@ -91,6 +91,7 @@ Planning:
   ordewell resend cancel          Keep a planner turn waiting on its usage limit from going at the reset
   ordewell decisions [all]        Print the planner's decision record: what stands, by kind (all: with what was superseded)
   ordewell merge [action]         Merge an isolated run (or: review, discard, cleanup); handoff is the deprecated name
+  ordewell leftovers [--json]     List earlier runs holding unmerged work and folders git can no longer read (read-only)
 
 Tasks (<id> is an order number or a task ID):
   ordewell add-task --title "..."  Add a task to the current plan
@@ -211,6 +212,10 @@ Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)
   --json              Output the list as JSON
   --discard-unmerged  delete: give up work the session's run holds that your branch lacks
+
+Leftovers options:
+  --workspace /path   Workspace to inspect (default: cwd)
+  --json              Output the daemon's response as JSON
 
 Skills options:
   --workspace /path   Workspace to read skills from (default: cwd)

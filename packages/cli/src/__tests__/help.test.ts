@@ -68,4 +68,12 @@ describe('ordewell --help', () => {
 
     expect(line).toContain('--dry-run');
   });
+
+  it('lists ordewell leftovers and its --json option', () => {
+    const text = help();
+    const line = text.split('\n').find((l) => l.includes('ordewell leftovers'));
+
+    expect(line).toContain('--json');
+    expect(text).toContain('Leftovers options:');
+  });
 });

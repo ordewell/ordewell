@@ -16,6 +16,7 @@ import { handleRemoveTask } from './remove-task';
 import { handleSessions } from './sessions';
 import { handleCompact, handleFork, handleResend, handleRewind } from './conversation';
 import { handleHandoff } from './handoff';
+import { handleLeftovers } from './leftovers';
 import { handleMerge } from './merge';
 import { handleDecisions } from './decisions';
 import { handlePlanner, handlePlannerEffort } from './planner';
@@ -105,6 +106,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   resend: handleResend,
   merge: handleMerge,
   handoff: handleHandoff,
+  leftovers: handleLeftovers,
   update: handleUpdate,
   demo: handleDemo,
   mcp: handleMcp,
