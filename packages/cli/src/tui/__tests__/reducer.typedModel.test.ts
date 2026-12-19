@@ -128,3 +128,34 @@ describe('an id typed for a built-in provider runner', () => {
     })]);
   });
 });
+
+describe('the /planner model step, once an id was typed for the planner', () => {
+  const runners = [{ id: 'codex', name: 'Codex', enabled: true }];
+  const models = [{ id: 'gpt-5', label: 'GPT-5', provider: 'openai', runners: ['codex'], variants: [] }];
+
+  it('lists the saved id after the catalog\'s models and opens on it, so Enter keeps it', () => {
+    const state = initialState({ runners, models, plannerProvider: 'codex', orchestratorModel: 'gpt-9-typed', plannerModels: { codex: { model: 'gpt-9-typed' } } });
+    const { items, index } = stepperOf(reduce(state, { type: 'pickPlannerModel', provider: 'codex' }).state);
+    expect(items.map((i) => i.id)).toEqual(['gpt-5', 'gpt-9-typed']);
+    expect(items[index].id).toBe('gpt-9-typed');
+  });
+
+  it('lists the id remembered for a planner that was left, once, beside the catalog\'s', () => {
+    const state = initialState({ runners, models, plannerProvider: 'claude-code', orchestratorModel: 'sonnet', plannerModels: { codex: { model: 'gpt-9-typed' } } });
+    const { items, index } = stepperOf(reduce(state, { type: 'pickPlannerModel', provider: 'codex' }).state);
+    expect(items.map((i) => i.id)).toEqual(['gpt-5', 'gpt-9-typed']);
+    expect(items[index].id).toBe('gpt-9-typed');
+  });
+
+  it('lists it for a provider with no model list, under the name a person typed, and Enter keeps it', () => {
+    const state = initialState({ runners: [], orchestratorModels: [], configuredProviders: ['doubao'], plannerProvider: 'doubao', orchestratorModel: 'doubao:ep-1' });
+    const opened = reduce(state, { type: 'pickPlannerModel', provider: 'doubao' }).state;
+    const { items, index } = stepperOf(opened);
+    expect(items.filter((i) => !i.disabled)).toEqual([expect.objectContaining({ id: 'doubao:ep-1', label: 'ep-1' })]);
+    expect(items[index].id).toBe('doubao:ep-1');
+    // Kept as it is: Enter on the saved row writes nothing, and no other model is written over it.
+    const { state: closed, effects } = press(opened, 'enter');
+    expect(effects).toEqual([]);
+    expect(closed.orchestratorModel).toBe('doubao:ep-1');
+  });
+});
