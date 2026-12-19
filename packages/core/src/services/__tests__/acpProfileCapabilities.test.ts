@@ -10,7 +10,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { AcpAdapter } from '../harness/AcpAdapter';
 import { acpConnector, type AcpKeyEndpoint, type AcpKeyRoute, type AcpProfile } from '../harness/acpProfiles';
-import { keyRouteModels } from '../harness/acpKeyRoute';
+import { keyRouteModels, routeCredentials } from '../harness/acpKeyRoute';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskStartOptions } from '../harness/AgentAdapter';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
@@ -643,6 +643,17 @@ describe('a key route: Ordewell\'s key handed with its endpoint pinned and the a
     it('throws the route\'s refusal where it starts nothing without a key', async () => {
       const ask = vi.fn(async () => null);
       await expect(keyRouteModels({ ...VARIABLES, withoutKey: () => 'needs a key' }, 'catalog')({ env: {}, ask })).rejects.toThrow('needs a key');
+    });
+
+    it('refuses a key for a route that needs arguments this ask cannot add, with the key in no error', async () => {
+      const byTelemetryArgs = routeCredentials(PATCH)({ env: { OPENROUTER_API_KEY: KEY }, kind: 'task' }).then(() => null, (e: unknown) => e as Error);
+      const byFlag = { ...PATCH, telemetryOff: { env: { FAKE_TELEMETRY_MODE: 'DISABLED' } } };
+      const byFileFlag = routeCredentials(byFlag)({ env: { OPENROUTER_API_KEY: KEY }, kind: 'task' }).then(() => null, (e: unknown) => e as Error);
+
+      for (const error of [await byTelemetryArgs, await byFileFlag]) {
+        expect(error?.message).toBe('The key Ordewell holds goes with arguments this ask cannot add, so it was not handed.');
+        expect(String(error?.stack)).not.toContain(KEY);
+      }
     });
   });
 });
