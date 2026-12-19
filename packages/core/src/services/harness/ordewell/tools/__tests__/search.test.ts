@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { globTool, globToRegExp } from '../glob';
+import { globToRegExp } from '../../../../ripgrepArgs';
+import { globTool } from '../glob';
 import { grepTool } from '../grep';
 import { runTool } from '../run';
 import type { ToolContext } from '../types';
@@ -81,6 +82,9 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
     const s = project();
     const anchored = await runTool(grepTool, { pattern: 'needle', glob: 'src/*.ts' }, withoutRg(s));
     expect(anchored.text).toBe('src/a.ts:1: const needle = 1;');
+    // `**/` may stand for no directory, as it does for rg.
+    const globstar = await runTool(grepTool, { pattern: 'needle', glob: 'src/**/*.ts' }, withoutRg(s));
+    expect(globstar.text).toBe('src/a.ts:1: const needle = 1;');
     const inPath = await runTool(grepTool, { pattern: 'needle', path: 'src/deep' }, withoutRg(s));
     expect(inPath.text).toBe('src/deep/c.md:1: needle in prose');
   });
