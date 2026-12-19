@@ -101,3 +101,24 @@ describe('the planner picker\'s empty-list alert, for a planner with a model sav
     expect(alerts()).toEqual(["Couldn't load models for Pi. Retry"]);
   });
 });
+
+describe('the planner picker while the model catalog is pending, for a planner with an unlisted model saved', () => {
+  it('shows the saved model and the loading progress, and keeps the saved model once the catalog answers without it', () => {
+    render(<App />);
+    act(() => {
+      post({ type: 'modelDiscovery', state: 'loading' });
+      post({ type: 'setConfiguredProviders', providers: ['doubao'] });
+      post({ type: 'setModelOptions', modelOptions: [] });
+      post({ type: 'setModelConfig', modelConfig: { orchestrator: 'doubao:ep-20260101-abcde' } });
+      post({ type: 'setPlannerBackends', backends: BACKENDS, provider: 'doubao' });
+    });
+
+    expect(screen.getByText('Loading models…')).toBeInTheDocument();
+    expect(trigger().textContent).toContain('ep-20260101-abcde');
+
+    act(() => { post({ type: 'modelDiscovery', state: 'ready' }); });
+
+    expect(screen.queryByText('Loading models…')).toBeNull();
+    expect(trigger().textContent).toContain('ep-20260101-abcde');
+  });
+});

@@ -1537,6 +1537,7 @@ export default function App({ layout = 'chat', selection, goal }: {
                 typedModelId={typedPlannerModel}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
+                savedOnlyIds={savedUnlisted}
                 unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
               />
               {!switchingTo && modelDiscovery?.state === 'failed' && (

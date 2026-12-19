@@ -38,6 +38,12 @@ interface ModelSelectorProps {
    * than asking for a model as though one were missing.
    */
   unassigned?: string;
+  /**
+   * Ids among `models` that are rows only because the assignment saved them,
+   * not because discovery listed them: they do not count as an answer, so a
+   * catalog still pending reads as loading beside them.
+   */
+  savedOnlyIds?: readonly string[];
 }
 
 export const API_PROVIDER_LABELS: Record<ApiProvider, string> = {
@@ -148,6 +154,7 @@ export default function ModelSelector({
   typedModelId,
   unavailable: unavailableReason,
   unassigned,
+  savedOnlyIds,
 }: ModelSelectorProps) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
@@ -459,7 +466,9 @@ export default function ModelSelector({
         )}
       </div>
       {emptyNote !== undefined && <p className="model-picker-note">{emptyNote}</p>}
-      {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && <LoadingState inline label="Refreshing models…" />}
+      {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && (
+        <LoadingState inline label={models.every((m) => savedOnlyIds?.includes(m.modelId)) ? 'Loading models…' : 'Refreshing models…'} />
+      )}
       {failed && onOpen && <button type="button" className="btn-secondary" onClick={onOpen}>Retry models</button>}
     </div>
   );
