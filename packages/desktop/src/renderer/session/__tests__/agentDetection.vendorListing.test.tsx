@@ -66,4 +66,32 @@ describe('the desktop\'s planner picker when the catalog cannot be read', () => 
     expect(daemon.calls('models.list').length).toBeGreaterThan(1);
     expect(providerErrors(emitted).at(-1)).toEqual({});
   });
+
+  it('reads the catalog again when the window comes to the front after a vendor\'s list failed, and passes on since when a stale list is from', async () => {
+    const loadedAt = Date.UTC(2026, 11, 19, 1, 0);
+    const answers = [
+      ok({ ...(catalog({ openrouter: 'could not reach openrouter.ai (ENOTFOUND)' }) as { data: object }).data, providerStale: { openrouter: loadedAt } }),
+      catalog({}),
+    ];
+    const daemon = fakeDaemon({
+      'runners.list': claude,
+      'settings.get': openrouterPlans,
+      'models.list': () => (answers.length > 1 ? answers.shift()! : answers[0]!),
+    });
+    const emitted: HostToWebview[] = [];
+    const detection = new AgentDetection('/work', (msg) => { emitted.push(msg); }, 5_000, undefined, 1);
+    await detection.detect();
+    const stale = emitted.flatMap((msg) => (msg.type === 'setModelDiscoveryErrors' ? [msg.stale] : []));
+    expect(stale.at(-1)).toEqual({ openrouter: loadedAt });
+
+    detection.windowFocused();
+    await vi.waitFor(() => expect(providerErrors(emitted).at(-1)).toEqual({}));
+
+    expect(daemon.calls('models.list').length).toBe(2);
+    // Every list loaded: focus reads nothing more.
+    detection.windowFocused();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(daemon.calls('models.list').length).toBe(2);
+    detection.dispose();
+  });
 });

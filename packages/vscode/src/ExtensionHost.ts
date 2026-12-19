@@ -283,6 +283,16 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       services.modelResolver.invalidate(vendors ? { vendors } : undefined);
     },
   });
+  // A vendor list that failed is asked again on its own by the resolver, and
+  // read again when the window comes to the front; either way it is drawn
+  // without a click (ADR-0040).
+  const offVendorRetry = services.modelResolver.onVendorRetry(() => { void discovery.show(); });
+  services.context.subscriptions.push(
+    { dispose: offVendorRetry },
+    vscodeApi.window.onDidChangeWindowState((state) => {
+      if (state.focused && Object.keys(services.modelResolver.getDiscoveryErrors()).length > 0) void discovery.show();
+    }),
+  );
 
   /**
    * Detect the agents behind the planner list, telling the webview that it is

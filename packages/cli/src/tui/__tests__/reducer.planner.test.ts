@@ -376,6 +376,24 @@ describe('/planner', () => {
     expect(stepperOf(modelStep).items.map((i) => i.id)).toContain('deepseek/v4');
   });
 
+  it('says why the planner\'s own vendor did not list, never blaming the key for a network that was down, and keeps the saved model', () => {
+    const state = run('/planner', {
+      ...ready,
+      plannerProvider: 'openrouter',
+      orchestratorModel: 'deepseek/v4',
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+    }).state;
+    const modelStep = press(state, 'enter').state;
+
+    expect(stepperOf(modelStep).items[0]).toMatchObject({
+      label: 'Couldn\'t load models for OpenRouter',
+      detail: '⚠ OpenRouter: could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)',
+      disabled: true,
+    });
+    expect(stepperOf(modelStep).items[0]?.detail).not.toMatch(/key/i);
+    expect(stepperOf(modelStep).items.map((i) => i.id)).toContain('deepseek/v4');
+  });
+
   it('/planner <id> switches directly, leaving the model to the daemon', () => {
     const { state, effects } = run('/planner opencode', installedAll);
     expect(effects).toEqual([{ type: 'setPlanner', provider: 'opencode' }]);

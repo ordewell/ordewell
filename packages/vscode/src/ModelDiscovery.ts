@@ -152,7 +152,7 @@ export class ModelDiscovery {
     // catalogs came back may still say it is being asked.
     const sendDiscoveryErrors = (): Record<string, string> => {
       const errors = d.modelResolver.getDiscoveryErrors();
-      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors());
+      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors(), d.modelResolver.getStaleListings() ?? {});
       return errors;
     };
     if (showLoading) d.chatProvider.setModelDiscovery('loading');
@@ -257,7 +257,8 @@ export class ModelDiscovery {
       said.push(`Ordewell discovered no models for installed runner${cliRunners.length > 1 ? 's' : ''}: ${cliRunners.join(', ')}. ${why.join(' ')}`);
     }
     if (providerRunners.length > 0) {
-      said.push(`Ordewell could not list the models of the built-in runner on ${providerRunners.join(', ')}: check the API key and base URL.`);
+      // Why is the provider's own warning's to say: the key is checked only where it was refused.
+      said.push(`Ordewell could not list the models of the built-in runner on ${providerRunners.join(', ')}.`);
     }
     vscodeApi.window.showWarningMessage(`${said.join(' ')} The model picker will be incomplete until discovery succeeds.`);
   }
@@ -268,12 +269,15 @@ export class ModelDiscovery {
     if (failed.length === 0) return;
     if (Date.now() - this.lastProviderErrorWarnAt < DEGRADED_WARN_COOLDOWN_MS) return;
     this.lastProviderErrorWarnAt = Date.now();
+    // Each cause in core's words, which carry the advice to check the key or
+    // base URL only where those are the likely cause (a refusal, a 404, a
+    // malformed URL), never for a network that was down.
     const detail = failed
-      .map((p) => `${PROVIDER_SHORT_LABEL[p as ApiProvider] ?? p} (${errors[p]})`)
+      .map((p) => `${PROVIDER_SHORT_LABEL[p as ApiProvider] ?? p}: ${errors[p]}`)
       .join('; ');
     vscodeApi.window.showWarningMessage(
-      `Ordewell could not load the model catalog for ${failed.length > 1 ? 'these providers' : 'this provider'}: ${detail}. ` +
-      `Check the API key and base URL. Their models are omitted from the picker.`,
+      `Ordewell could not load the model catalog for ${failed.length > 1 ? 'these providers' : 'this provider'}. ${detail}. ` +
+      `It is asked again on its own; Refresh asks now.`,
     );
   }
 

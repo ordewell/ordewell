@@ -91,7 +91,7 @@ export async function handleModels(subArgs: string[]): Promise<void> {
       console.error(`⚠ ${providerLabel(p)}: ${errors[p]}`);
     }
     for (const p of empty) {
-      console.error(`⚠ ${providerLabel(p)}: no models returned (check the API key or base URL).`);
+      console.error(`⚠ ${providerLabel(p)}: the provider listed no models.`);
     }
     for (const p of unlisted) {
       console.error(noModelListMessage(providerLabel(p)));

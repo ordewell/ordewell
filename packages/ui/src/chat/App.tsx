@@ -43,6 +43,7 @@ import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../sh
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
 import { RunnerNamesContext } from '../design/runners';
+import { vendorListingFailures, vendorListingWarning } from './vendorListing';
 
 const STOP_ARM_MS = 2_000;
 
@@ -155,7 +156,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
-    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors,
+    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
@@ -1125,7 +1126,15 @@ export default function App({ layout = 'chat', selection, goal }: {
    * says nothing is wrong.
    */
   const emptyModelsSay = useMemo<React.ReactNode>(() => {
-    if (!planner.runner) return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
+    if (!planner.runner) {
+      // A saved key whose list failed is never told to add one: the vendor's own warning says why, with a Retry.
+      if (modelDiscoveryErrors[planner.provider]) return null;
+      if (configuredProviders.length === 0 && !planner.backends.some((b) => b.usable)) {
+        return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
+      }
+      const vendor = API_PROVIDER_LABELS[planner.provider as keyof typeof API_PROVIDER_LABELS] ?? activeBackend?.label ?? planner.provider;
+      return <>No models listed for {vendor} yet.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
+    }
     const runner = planner.runner;
     const label = activeBackend?.label ?? runner;
     // A key the planner lacks is said whatever its tasks' sign-in reads as: signing in would not fill this list.
@@ -1143,7 +1152,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       default:
         return runnerDiscoveryErrors[runner] ?? <>No models discovered for this agent yet: run <code>/refresh</code>.</>;
     }
-  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
+  }, [planner.runner, planner.provider, planner.backends, configuredProviders, modelDiscoveryErrors, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
 
   /**
    * A task card's Runner options: the choosable first, and a blocked runner
@@ -1539,15 +1548,12 @@ export default function App({ layout = 'chat', selection, goal }: {
               {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
                 <div className="model-discovery-error" role="alert">{emptyModelsSay}</div>
               )}
-              {!switchingTo && modelDiscovery?.state !== 'loading' && Object.keys(modelDiscoveryErrors).length > 0 && !planner.runner && (
-                <div className="model-discovery-error" role="alert">
-                  ⚠ Couldn't load models for{' '}
-                  {Object.entries(modelDiscoveryErrors)
-                    .map(([p, msg]) => `${API_PROVIDER_LABELS[p as keyof typeof API_PROVIDER_LABELS] ?? p} (${msg})`)
-                    .join('; ')}
-                  . Check the API key / base URL: those models are omitted.
+              {!switchingTo && modelDiscovery?.state !== 'loading' && !planner.runner && vendorListingFailures(modelDiscoveryErrors, planner.provider).map(([p, msg]) => (
+                <div key={p} className="model-discovery-error" role="alert" data-provider={p}>
+                  {vendorListingWarning(API_PROVIDER_LABELS[p as keyof typeof API_PROVIDER_LABELS] ?? p, msg, modelDiscoveryStale[p])}{' '}
+                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
                 </div>
-              )}
+              ))}
             </>
           ) : (
             <span className="setup-block-empty">

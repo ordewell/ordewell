@@ -98,13 +98,16 @@ export function refusedSavedModel(state: TuiState, provider: string): string | u
 export function plannerModelItems(state: TuiState, provider: string, selectedId: string): PickerItem[] {
   const runner = runnerForProvider(provider);
   if (!runner) {
-    const failed = Object.entries(state.providerErrors ?? {});
+    // The planner's own vendor first. Each cause in core's words, which ask the
+    // user to check the key or base URL only where those are the likely cause.
+    const failed = Object.entries(state.providerErrors ?? {}).sort(([a], [b]) => Number(b === provider) - Number(a === provider));
+    const own = failed.some(([id]) => id === provider);
     const unavailable: PickerItem[] = failed.length === 0
       ? []
       : [{
         id: '',
-        label: 'Some providers are unavailable',
-        detail: `⚠ ${failed.map(([id]) => getProviderMeta(id)?.label ?? id).join(', ')}: key or fetch failed`,
+        label: own ? `Couldn't load models for ${getProviderMeta(provider)?.label ?? provider}` : 'Some providers are unavailable',
+        detail: `⚠ ${failed.map(([id, why]) => `${getProviderMeta(id)?.label ?? id}: ${why}`).join('; ')}`,
         disabled: true,
       }];
     return [
