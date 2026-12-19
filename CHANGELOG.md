@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The README is now also in Indonesian (`README.id.md`). The English README
+  stays the one to trust when they differ.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added
