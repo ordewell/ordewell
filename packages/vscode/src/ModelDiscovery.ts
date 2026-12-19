@@ -152,7 +152,7 @@ export class ModelDiscovery {
     // catalogs came back may still say it is being asked.
     const sendDiscoveryErrors = (): Record<string, string> => {
       const errors = d.modelResolver.getDiscoveryErrors();
-      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors(), d.modelResolver.getStaleListings() ?? {});
+      d.chatProvider.setModelDiscoveryErrors(errors, d.modelResolver.getRunnerDiscoveryErrors(), d.modelResolver.getPlannerDiscoveryErrors(), d.modelResolver.getStaleListings());
       return errors;
     };
     if (showLoading) d.chatProvider.setModelDiscovery('loading');
