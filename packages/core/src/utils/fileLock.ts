@@ -58,8 +58,10 @@ function retryRefused<T>(op: () => T): T {
  * {@link LOCK_TIMEOUT_MS}, and one that cannot be removed is raised at once,
  * rather than retried for ever. On Windows a lock whose open is refused for a
  * moment ({@link refusedForAMoment}) is waited for like a held one, within the
- * same bound, and that refusal is raised when the bound runs out; a removal
- * refused so is tried a few more times. What that leaves is the known window of a
+ * same bound, and that refusal is raised when the bound runs out; a holder's
+ * removal of its own lock refused so is tried a few more times, while a
+ * waiter's removal of a stale lock refused so is waited for and the lock
+ * judged again, never retried blind. What that leaves is the known window of a
  * holder that neither dies nor finishes: one stalled past the stale age can
  * still be taken over, and the swaps then overlap.
  */
@@ -117,7 +119,19 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
     }
     const stale = Date.now() - mtimeMs > LOCK_STALE_MS;
     if (last && last.token === holder && last.mtimeMs === mtimeMs && stale) {
-      unlinkLock(lock);
+      try {
+        fs.unlinkSync(lock);
+      } catch (err) {
+        if (refusedForAMoment(err)) {
+          // Another waiter removed this stale lock first, its removal still
+          // pending, and may take a fresh lock the moment that clears: a
+          // retry here would remove that one. Wait, and judge again.
+          last = null;
+          wait();
+          continue;
+        }
+        if (!gone(err)) throw err;
+      }
       last = null;
       continue;
     }
@@ -171,7 +185,7 @@ function releaseLock(lock: string, token: string): void {
 }
 
 /**
- * Removes a lock, tolerating the race that removed it first; a refusal
+ * Removes this caller's own lock, tolerating the race that removed it first; a refusal
  * Windows takes back is tried a few more times, and any other is raised.
  */
 function unlinkLock(lock: string): void {

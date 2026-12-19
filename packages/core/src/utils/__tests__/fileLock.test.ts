@@ -6,10 +6,13 @@ import { withFileLock } from '../fileLock';
 
 /**
  * How the lock file misbehaves, as Windows makes it: an exclusive open, or a
- * removal, refused with `code` for the next `times` calls (Infinity: always).
- * Reset after each test.
+ * removal, refused with `code` for the next `times` calls (Infinity: always);
+ * a refused removal first runs `meanwhile`, what another process does then.
+ * `beforeOpen` runs before each exclusive open of the lock, once `opens` counts
+ * it. Reset after each test.
  */
-let refuse: { open?: { code: string; times: number }; unlink?: { code: string; times: number }; write?: string } = {};
+let refuse: { open?: { code: string; times: number }; unlink?: { code: string; times: number; meanwhile?: () => void }; write?: string } = {};
+let beforeOpen: (() => void) | undefined;
 let opens = 0;
 let unlinks = 0;
 
@@ -27,6 +30,7 @@ vi.mock('fs', async (importOriginal) => {
     openSync: ((p: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
       if (isLock(p)) {
         opens++;
+        beforeOpen?.();
         if (refuse.open && refuse.open.times > 0) {
           refuse.open.times--;
           throw errno(refuse.open.code, 'open', p);
@@ -43,6 +47,7 @@ vi.mock('fs', async (importOriginal) => {
         unlinks++;
         if (refuse.unlink && refuse.unlink.times > 0) {
           refuse.unlink.times--;
+          refuse.unlink.meanwhile?.();
           throw errno(refuse.unlink.code, 'unlink', p);
         }
       }
@@ -69,6 +74,7 @@ describe('withFileLock — Windows refusing a lock whose removal is still pendin
     Object.defineProperty(process, 'platform', { value: realPlatform });
     vi.restoreAllMocks();
     refuse = {};
+    beforeOpen = undefined;
     opens = 0;
     unlinks = 0;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -129,6 +135,48 @@ describe('withFileLock — Windows refusing a lock whose removal is still pendin
 
     expect(withFileLock(file, () => 'swapped', 'save the devices')).toBe('swapped');
     expect(unlinks).toBe(3);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('leaves the lock another waiter took while its own removal of a stale lock was refused on win32', () => {
+    onPlatform('win32');
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, 'dead:1');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    // Waiter W1 judged the dead holder's lock stale too and removed it first:
+    // our removal meets its pending delete, which then clears, and W1 takes
+    // the lock. W1 lets go at the fourth open, noting whether its lock lasted.
+    let w1Holds = false;
+    let w1LockLasted = false;
+    refuse = {
+      unlink: {
+        code: 'EPERM',
+        times: 1,
+        meanwhile: () => {
+          fs.rmSync(lock);
+          fs.writeFileSync(lock, 'w1:2');
+          w1Holds = true;
+        },
+      },
+    };
+    beforeOpen = () => {
+      if (!w1Holds || opens < 4) return;
+      w1LockLasted = fs.existsSync(lock) && fs.readFileSync(lock, 'utf8') === 'w1:2';
+      fs.rmSync(lock, { force: true });
+      w1Holds = false;
+    };
+    let swapsWhileW1Held = 0;
+    let seen = '';
+
+    withFileLock(file, () => {
+      if (w1Holds) swapsWhileW1Held++;
+      seen = fs.readFileSync(lock, 'utf8');
+    }, 'save the devices');
+
+    expect(swapsWhileW1Held).toBe(0);
+    expect(w1LockLasted).toBe(true);
+    expect(seen.startsWith(`${process.pid}:`)).toBe(true);
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
