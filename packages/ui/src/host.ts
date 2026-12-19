@@ -16,3 +16,4 @@ export { TaskLogViewHost, type TaskLogListing, type TaskLogRead, type TaskLogSub
 export { DaemonSessionStream, type DaemonSessionHooks, type DaemonSessionState } from './host/DaemonStream';
 export type { ConnectedFrame, DaemonFrame } from '@ordewell/core/plan-utils';
 export * from './host/confirmations';
+export { vendorListingWarning } from './chat/vendorListing';

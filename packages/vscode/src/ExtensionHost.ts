@@ -467,6 +467,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         refreshRunnerModels: () => services.modelResolver.refreshRunnerModels(),
         modelsForRunners: (runners: string[]) => services.modelResolver.modelsForRunners(runners),
         getPlannerDiscoveryErrors: () => services.modelResolver.getPlannerDiscoveryErrors(),
+        getDiscoveryErrors: () => services.modelResolver.getDiscoveryErrors(),
+        getStaleListings: () => services.modelResolver.getStaleListings(),
       },
       runnerRegistry: {
         list: () => services.runnerRegistry.list(),
