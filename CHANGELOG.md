@@ -25,6 +25,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
+- A runner's prerelease version is now ordered as semver orders it, so
+  `0.2.2-rc.10` counts as newer than the `0.2.2-rc.5` DeepSeek Harness needs,
+  not too old.
 
 ## [0.17.8] - 2026-12-18
 
