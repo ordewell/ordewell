@@ -422,3 +422,56 @@ describe('the review\'s round 1 probes', () => {
     expect(asked).toEqual([`${OPENROUTER}/models/user`]);
   });
 });
+
+/*
+ * What the review of this branch (#310, round 2) reproduced: a refused key's
+ * list, dropped from memory, came back from its file on disk at the next
+ * network failure, and the warning then named the network, not the key.
+ */
+describe('the review\'s round 2 probe', () => {
+  const config = {
+    getProviderApiKey: (p: unknown) => (p === 'openrouter' ? KEY : ''),
+    getProviderBaseUrl: (p: unknown) => (p === 'openrouter' ? OPENROUTER : ''),
+    openaiCompatibleBaseUrl: '',
+    setProviderModelLists: () => {},
+  } as unknown as IConfig;
+  const noRunners = { getManifest: () => undefined, list: () => [] } as unknown as RunnerRegistry;
+  const openrouterIds = (resolver: ModelResolver) => resolver.getCachedPickerOptions().filter((o) => o.apiProvider === 'openrouter').map((o) => o.id);
+
+  it('does not offer a refused key\'s list from disk at a later network failure (F1)', async () => {
+    vi.stubGlobal('fetch', scripted(listed));
+    await ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    vi.stubGlobal('fetch', scripted(status(401, 'Unauthorized')));
+    await expect(ModelCatalog.listing('openrouter', { apiKey: KEY, baseUrl: OPENROUTER, policy: quick })).rejects.toThrow(/key was rejected/);
+    vi.stubGlobal('fetch', scripted(fail(refused('ENOTFOUND'))));
+
+    await expect(ModelCatalog.listing('openrouter', { apiKey: KEY, baseUrl: OPENROUTER, policy: quick })).rejects.toThrow(/ENOTFOUND/);
+    expect(ModelCatalog.held('openrouter', OPENROUTER, KEY)).toBeNull();
+  });
+
+  it('keeps the resolver from offering it again after 401 then a network failure (F1)', async () => {
+    vi.stubGlobal('fetch', scripted(listed));
+    await ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    vi.stubGlobal('fetch', scripted(fail(refused('ENOTFOUND'))));
+    const resolver = new ModelResolver(noRunners, config, { listingPolicy: quick });
+    await resolver.pickerOptions();
+    expect(openrouterIds(resolver)).toEqual(['deepseek/deepseek-chat']);
+
+    vi.stubGlobal('fetch', scripted(status(401, 'Unauthorized')));
+    resolver.refreshRunnerModels();
+    await resolver.pickerOptions();
+    expect(resolver.getDiscoveryErrors().openrouter).toMatch(/key was rejected/);
+
+    vi.stubGlobal('fetch', scripted(fail(refused('ENOTFOUND'))));
+    resolver.refreshRunnerModels();
+    await resolver.pickerOptions();
+
+    expect(openrouterIds(resolver)).toEqual([]);
+    expect(resolver.getStaleListings()).toEqual({});
+    resolver.dispose();
+  });
+});

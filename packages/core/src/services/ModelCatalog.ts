@@ -360,7 +360,23 @@ export class ModelCatalog {
     }
   }
 
+  /**
+   * Every page, written to `file`. A refused key or a wrong endpoint
+   * ({@link ListingError.misconfigured}) deletes the file: the list in it is no
+   * longer this account's, so no later failure may offer it again (#310 round 2 F1).
+   */
   private static async fetchAll(provider: AiProvider, request: ListingRequest, file: string | undefined): Promise<CatalogModel[]> {
+    try {
+      return await ModelCatalog.fetchPages(provider, request, file);
+    } catch (err) {
+      if (file && err instanceof ListingError && err.misconfigured) {
+        try { fs.rmSync(file, { force: true }); } catch { /* empty */ }
+      }
+      throw err;
+    }
+  }
+
+  private static async fetchPages(provider: AiProvider, request: ListingRequest, file: string | undefined): Promise<CatalogModel[]> {
     const { listing, defaultBaseUrl } = listingOf(provider);
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
     const policy: ListingPolicy = { ...LISTING_POLICY, ...request.policy };
