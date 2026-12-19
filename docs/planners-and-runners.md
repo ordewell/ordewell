@@ -673,11 +673,14 @@ its models is never answered from models.dev when its listing fails.
 **Typing a model id.** Wherever a model is chosen, an id you type is yours: type it in
 the picker's search box (chat and the VS Code chat, the TUI's `/planner`, the task
 and allowlist pickers, VS Code's planner and allowlist pickers) or in Settings'
-"Other model id" field, and one row, `Use "<id>"`, offers it. It works for every
+"Other model id" field (shown when a planner lists nothing, or on asking), and one
+row, `Use "<id>"`, offers it. It works for every
 runner and provider, listed or not: a Hunyuan, Baichuan or Yi model, a Doubao `ep-`
 endpoint id, or a model newer than the list. A planner's typed id is saved for that
-session and offered again in its list; one typed into an allowlist is allowed as
-typed. From a shell: `ordewell model set <id>`, `ordewell allowlist set <runner> <id,…>`
+session and offered again in its list, and kept in its per-planner memory for when
+you switch back; one typed into an allowlist or for a task is allowed as typed, except
+on a built-in provider runner (Doubao, Hunyuan, OpenRouter and the like), which starts
+only `<provider>:<model>`: a bare id there is saved as `doubao:ep-…`. From a shell: `ordewell model set <id>`, `ordewell allowlist set <runner> <id,…>`
 and `ordewell task-model <task> <id>` take any id. The allowlist and the enabled
 runners limit only what the planner writes; the runner or provider checks a typed id
 when it starts.
