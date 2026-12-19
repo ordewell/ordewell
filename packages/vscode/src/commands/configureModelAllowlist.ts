@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { RunnerRegistry, RunnerInstallation, ModelResolver, SettingsService, DiscoveredModel } from '@ordewell/core';
+import { noModelListMessage, runnerHasNoModelList, type RunnerRegistry, type RunnerInstallation, type ModelResolver, type SettingsService, type DiscoveredModel } from '@ordewell/core';
 
 // Show the provider exactly as the runner CLI lists it (the prefix before
 // the first `/`) — no renaming, no title-casing.
@@ -57,6 +57,10 @@ export async function configureModelAllowlist(
 
   if (discovered.length === 0) {
     const reason = modelResolver.getRunnerDiscoveryErrors?.()[runnerName];
+    if (runnerHasNoModelList(runnerName)) {
+      await win.showWarningMessage(noModelListMessage(runnerDisplay));
+      return;
+    }
     await win.showWarningMessage(
       `No models discovered for ${runnerDisplay}. ${reason ?? 'Is it installed and configured?'}`,
     );

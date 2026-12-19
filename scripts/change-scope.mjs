@@ -248,6 +248,14 @@ const ROOT_OWNERS = [
   // .cmd and .bat shims that only Windows runs.
   [/^\.gitattributes$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['harness'] })],
 
+  // protocol/: the wire vectors (ADR-0088). Core's relay codec tests read
+  // them; the relay and the iOS app, which will too, are not workspaces.
+  [/^protocol\/(.+\/)?README\.md$/, owes()],
+  [/^protocol\//, () => {
+    const suites = allFull(['packages/core']);
+    return { suites, windows: onWindows(suites) };
+  }],
+
   // bench/ (offline harnesses): each path owes what reads it.
   [/^bench\/.*\.md$|^bench\/(live|scale|planner-eval)\/\.gitignore$/, owes()],
   // The fake Claude Code: core's and cli's tests spawn it, as do the VS Code
@@ -345,7 +353,7 @@ const ROOT_OWNERS = [
   // The local proof's tests and portability guard run in bench. Selection
   // itself, ci-scope.mjs and the rest of
   // what decides what CI runs are not here: they mean the full run.
-  [/^scripts\/(change-scope|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
+  [/^scripts\/(change-scope(-protocol)?|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
   // npm run test:floors: run by hand, read by its own test alone.
   [/^scripts\/floor-check(\.test)?\.mjs$/, owes('bench')],
   // build-and-test's verify-scripts step runs each on every change, so only

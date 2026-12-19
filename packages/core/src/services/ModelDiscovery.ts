@@ -10,8 +10,8 @@ import { sharedProviderCredentials, withHostCredentials } from './hostCredential
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
-import { vendorConfiguredIn } from './apiProviders';
-import { providerRunnerUnconfigured } from './providerRunners';
+import { hasModelList, vendorConfiguredIn } from './apiProviders';
+import { providerRunnerUnconfigured, runnerHasNoModelList } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
@@ -99,7 +99,7 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
  * the sign-in. `no-models` is a discovery that finished and listed nothing,
  * from a runner with no default of its own to run on.
  */
-export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models';
+export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models' | 'no-list';
 
 /**
  * Why a runner's planner has no model to choose, with the route's own refusal
@@ -110,6 +110,8 @@ export interface PlannerUnlisted {
   why: Exclude<UnlistedReason, 'pending'>;
   refused?: string;
   catalog?: RunnerKeyCatalogFailure;
+  /** The vendor whose API has no model list, for `no-list` on a key route: the key's vendor, not the agent, is what lists none. */
+  vendor?: string;
 }
 
 /** What one ACP ask said, before the manifest's other methods answer. */
@@ -603,7 +605,7 @@ export class ModelDiscovery {
     } else if (found.catalogFailed) {
       this.unlisted.set(runner, 'no-answer');
       this.failedCatalogs.set(runner, found.catalogFailed);
-    } else if (!found.acp) this.unlisted.set(runner, found.cacheable ? 'no-models' : 'no-answer');
+    } else if (!found.acp) this.unlisted.set(runner, !found.cacheable ? 'no-answer' : runnerHasNoModelList(runner) ? 'no-list' : 'no-models');
     else {
       this.unlisted.set(runner, found.acp.kind);
       if (found.acp.kind === 'no-credential' && found.acp.refused) this.refusals.set(runner, found.acp.refused);
@@ -646,7 +648,8 @@ export class ModelDiscovery {
       if (!provider) return { models: [], cacheable: false };
       try {
         const models = await discoverProviderModels(keyed, provider, this.fetchImpl);
-        return { models, cacheable: models.length > 0 };
+        // A provider whose API has no list answered nothing wrong: its empty list is its complete one.
+        return { models, cacheable: models.length > 0 || !hasModelList(provider) };
       } catch (err) {
         // The provider's listing, not the runner, failed: named with its cause, so a surface shows the HTTP status rather than an empty list.
         return { models: [], cacheable: false, catalogFailed: keyCatalogFailed(provider, err) };
@@ -810,6 +813,7 @@ export class ModelDiscovery {
     ]);
     const label = manifest.displayName || manifest.name;
     const refused = acp.keyRoute!.signInPlannerRefusal?.(env);
+    const noList = acp.keyRoute!.noModelList?.(env);
     // A route that only stands in for a missing sign-in is never listed beside it, so the sign-in's ids stay bare.
     const ownModels = Array.isArray(own?.answer)
       ? own.answer.map((model) => ({ ...(acp.keyRoute!.standsIn ? model : signInListed(model, label)), ...(refused ? { plannerRefusal: refused } : {}) }))
@@ -834,7 +838,7 @@ export class ModelDiscovery {
     // A planner the sign-in cannot serve has only the key's models: what became of them is why it has none.
     const planner: PlannerUnlisted | undefined = !refused || keyModels.length > 0 ? undefined
       : keyFailed ? { why: 'no-answer', ...catalog }
-        : 'answer' in key && Array.isArray(key.answer) ? { why: 'no-models' }
+        : 'answer' in key && Array.isArray(key.answer) ? noList ? { why: 'no-list', vendor: noList } : { why: 'no-models' }
           : { why: 'no-credential', refused };
     return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome, ...(planner ? { planner } : {}) };
   }

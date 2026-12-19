@@ -324,7 +324,7 @@ function setKey(state: TuiState, args: string[]): Step {
     return step(state, [{ type: 'setApiKey', provider, key: key.join(' ') }]);
   }
 
-  // Marked where a key adds no built-in runner: that provider lists no models to run tasks on.
+  // Marked where a key adds no built-in runner: that provider has no model that takes tools to run tasks on.
   const items: PickerItem[] = PROVIDER_PRIORITY.map((id) => {
     const meta = getProviderMeta(id);
     return {

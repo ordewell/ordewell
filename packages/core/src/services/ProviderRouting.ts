@@ -1,5 +1,6 @@
 import type { AiProvider } from '../interfaces/IConfig';
 import { PROVIDER_PRIORITY, getProviderMeta, prefixModelId } from './ProviderRegistry';
+import { hasModelList } from './apiProviders';
 
 export type ProviderModelLists = Record<string, string[]>;
 
@@ -16,19 +17,24 @@ export interface OrchestratorOption {
   maxOutputTokens?: number;
   /** Whether the model reads images, where the catalog lists its inputs; absent when unknown. */
   readsImages?: boolean;
+  /** Offered from models.dev for a provider whose API lists none, so a surface can say so; absent on a model the provider listed. */
+  suggested?: true;
 }
 
 import type { CatalogModel } from './ModelCatalog';
 import type { ModelShortcut } from './ModelShortcuts';
 import { extractProvider } from './ModelShortcuts';
 import { ModelCatalog } from './ModelCatalog';
-import { enrichCatalogModel } from './ModelDetails';
+import { enrichCatalogModel, modelDetails } from './ModelDetails';
 
 export interface FetchAllProviderModelsOptions {
   apiKeys: Record<string, string>;
   baseUrls: Record<string, string>;
   fetchImpl?: typeof fetch;
 }
+
+/** What a suggested model says it is where no other description does: it is read from models.dev, not asked of the provider. */
+const SUGGESTED_NOTE = 'Suggested from models.dev: this provider has no model list';
 
 export type AllProviderModels = Record<string, CatalogModel[]>;
 
@@ -97,11 +103,15 @@ function asked(provider: AiProvider, opts: FetchAllProviderModelsOptions): boole
  * Every configured vendor's catalog, each through its listing record
  * (`ModelCatalog.list`), merged with models.dev for the region its endpoint
  * is in. A vendor whose listing failed lists nothing and says why in `errors`.
+ * A vendor whose API has no list is never asked and never fails: where models.dev
+ * describes it, its tool-capable chat models are offered as suggestions
+ * (ADR-0070), never in place of a list that failed.
  */
 export async function fetchAllProviderModels(
   opts: FetchAllProviderModelsOptions,
 ): Promise<ProviderModelsResult> {
-  const providers = PROVIDER_PRIORITY.filter((provider) => getProviderMeta(provider)?.discoversModels && asked(provider, opts));
+  const keyed = PROVIDER_PRIORITY.filter((provider) => asked(provider, opts));
+  const providers = keyed.filter((provider) => hasModelList(provider));
   const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.list(provider, {
     apiKey: opts.apiKeys[provider] ?? '',
     baseUrl: opts.baseUrls[provider] || undefined,
@@ -109,6 +119,11 @@ export async function fetchAllProviderModels(
   })));
   const models: AllProviderModels = {};
   const errors: Record<string, string> = {};
+  for (const provider of keyed) {
+    if (hasModelList(provider)) continue;
+    const suggested = modelDetails().suggestions(provider, opts.baseUrls[provider] || undefined);
+    if (suggested.length > 0) models[provider] = suggested;
+  }
 
   providers.forEach((provider, i) => {
     const result = results[i];
@@ -191,11 +206,12 @@ export function toOrchestratorOptions(
         label: s?.label || m.name || m.id,
         provider: providerLabel,
         apiProvider: provider,
-        description: s?.description || m.description || undefined,
+        description: s?.description || m.description || (m.suggested ? SUGGESTED_NOTE : undefined),
         pricing,
         ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
         ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
         ...(m.inputs ? { readsImages: m.inputs.includes('image') } : {}),
+        ...(m.suggested ? { suggested: true as const } : {}),
       });
     }
   }

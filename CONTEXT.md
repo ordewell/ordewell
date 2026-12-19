@@ -969,8 +969,8 @@ itself (the login is the agent's command that signs it in).
 ADR-0070) — the runner that ships with Ordewell: a coding-agent loop in the
 Ordewell process (the daemon or the extension host) that calls a provider's API
 through the **ModelClient** with the key Ordewell holds for it. It is one runner
-per **Provider** whose models can be listed (every one but Perplexity, whose key
-only plans), each under that provider's id and name (`openrouter`,
+per **Provider** with a built-in runner (every one but Perplexity, whose key
+only plans, whether or not its API lists models), each under that provider's id and name (`openrouter`,
 "OpenRouter"), so the same name in the runner and planner selectors means
 Ordewell's own loop on that provider; none is called "Ordewell". Each is a
 task-mode adapter behind a `CONNECTORS` entry, driven by `StructuredSession`
@@ -3396,11 +3396,11 @@ the 26 Ordewell reaches through the **ModelClient**, OpenRouter, Google Gemini,
 OpenAI, Anthropic and a custom OpenAI-compatible endpoint among them. One is
 *configured* by its key, or the custom endpoint by its URL alone; a configured
 provider is a planner (the API planner) and, under the same id and name, a
-runner (the **Built-in runner**), unless its models cannot be listed
-(Perplexity), when it is a planner only. A key is set with `/key-set` (`/key` still
-opens it), or `ordewell key set <provider>` headless (`ordewell key set
-openai_compatible <base-url> [-]` for a custom endpoint), which asks for it at a
-hidden prompt or reads it from stdin. Distinct from *runner*, the coding agent.
+runner (the **Built-in runner**), unless it is Perplexity, a planner only. A key
+is set with `/key-set` (`/key` still opens it), or `ordewell key set <provider>`
+headless (`ordewell key set openai_compatible <base-url> [-]` for a custom
+endpoint), which asks for it at a hidden prompt or reads it from stdin. Distinct
+from *runner*, the coding agent.
 *Avoid:* "provider" for a coding agent; "backend".
 
 **Provider listing** (`ProviderListing`, a registration's `listing` and
@@ -3412,8 +3412,20 @@ endpoint in China where its default is abroad (Kimi, MiniMax). Its picker
 catalog, its key check (the listing's first request) and its **Built-in
 runner** all read it through one fetch, which pages, fails with a typed
 `ListingError` naming the HTTP status, and caches per vendor, endpoint and a
-hash of the key. A provider with no list (Perplexity) has none.
+hash of the key. A provider whose API has no list endpoint (Zhipu, Qwen, Hunyuan,
+Doubao, Baichuan, Yi, Perplexity) has none, and is never asked for one
+(`hasModelList`): its picker shows **Model suggestions** where models.dev
+describes it, else says it has no model list.
 *Avoid:* "model fetcher", "discovery" (discovery asks a runner).
+
+**Model suggestion** (`ModelDetailsStore.suggestions`, `suggested` on a catalog
+model and a picker option; ADR-0070) — a model offered for a keyed **Provider**
+whose API has no list (Zhipu, Qwen, Doubao), read from models.dev's cache or the
+bundled snapshot rather than asked of the provider: one per canonical id, only
+tool-capable text models. Labelled as a suggestion wherever it is shown, and
+never a stand-in for a listing that failed. Hunyuan, Baichuan, Yi and
+Perplexity have none.
+*Avoid:* "default models", "curated list" (nothing is kept by hand).
 
 ---
 

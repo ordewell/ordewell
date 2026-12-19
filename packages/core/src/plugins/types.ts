@@ -248,6 +248,8 @@ export interface RunnerKeyRouteModels {
    * refuses one.
    */
   signInPlannerRefusal?(env: RunnerEnv): string | undefined;
+  /** The label of the vendor the route's key is for where that vendor's API has no model list, so an empty list is its plain fact, not the agent's; undefined otherwise. */
+  noModelList?(env: RunnerEnv): string | undefined;
   /** The route stands in only where the agent has no sign-in of its own, so that sign-in's models keep their bare ids (`AcpKeyRoute.standsIn`). */
   standsIn?: boolean;
   /**
