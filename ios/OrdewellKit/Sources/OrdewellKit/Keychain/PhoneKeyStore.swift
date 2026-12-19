@@ -8,6 +8,10 @@
 //   access group the extension can share.
 // - The relay key signs every connect, so it gates the connection. It stays in
 //   the app's own group, readable only while unlocked, and can be Face ID-gated.
+//   It is stored with no access group, so it goes to the app's default group:
+//   the first one its keychain-access-groups lists, which ios/project.yml keeps
+//   as the app's own ($(AppIdentifierPrefix)ai.ordewell.app), ahead of the
+//   shared one.
 import Foundation
 import LocalAuthentication
 import Security
@@ -21,7 +25,7 @@ public enum KeyAccessibility: Equatable, Sendable {
 public struct KeychainItem: Equatable, Sendable {
     public var service: String
     public var account: String
-    /// nil for the app's default group.
+    /// nil for the app's default group: the first in its keychain-access-groups.
     public var accessGroup: String?
     public var accessibility: KeyAccessibility
     /// Reading it asks for Face ID (or Touch ID) on the current enrolment.

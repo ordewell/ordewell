@@ -70,6 +70,21 @@ struct KeyStoreTests {
         #expect(keychain.items[PhoneKeyStore.relayAccount]?.item.requiresBiometry == false)
     }
 
+    /// The relay key is stored with no access group, and an item stored with
+    /// none goes to the first group the app's keychain-access-groups lists
+    /// (Apple, "Sharing access to keychain items among a collection of apps").
+    /// So the app's own group must come first, ahead of the extension's shared
+    /// one. Read in place from ios/project.yml, which makes the entitlements.
+    @Test func theAppsOwnGroupIsItsDefaultKeychainGroup() throws {
+        let yaml = String(decoding: try Fixtures.data("ios/project.yml"), as: UTF8.self)
+        let lines = yaml.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let start = try #require(lines.firstIndex(of: "keychain-access-groups:"))
+        let groups = lines[(start + 1)...].prefix { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
+        #expect(groups.first == "$(AppIdentifierPrefix)ai.ordewell.app")
+        #expect(groups.contains("$(AppIdentifierPrefix)ai.ordewell.shared"))
+        #expect(yaml.contains("PRODUCT_BUNDLE_IDENTIFIER: ai.ordewell.app\n"))
+    }
+
     @Test func forgettingTheIdentityDeletesBothKeys() throws {
         let keychain = MockKeychain()
         let store = PhoneKeyStore(backend: keychain, sharedAccessGroup: group)

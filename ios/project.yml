@@ -31,9 +31,12 @@ targets:
     entitlements:
       path: App/Ordewell.entitlements
       properties:
-        # Shared with the Notification Service Extension (a later task), which
-        # reads the push-decryption key (PhoneKeyStore).
+        # The first group is where an item stored with no access group goes, so
+        # the app's own comes first: the relay key lands there (PhoneKeyStore).
+        # The second is shared with the Notification Service Extension (a later
+        # task), which reads the push-decryption key.
         keychain-access-groups:
+          - $(AppIdentifierPrefix)ai.ordewell.app
           - $(AppIdentifierPrefix)ai.ordewell.shared
     info:
       path: App/Info.plist

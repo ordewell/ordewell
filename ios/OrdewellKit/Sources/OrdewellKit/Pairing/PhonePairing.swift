@@ -6,7 +6,7 @@ import Foundation
 
 /// The phone's two key pairs (ADR-0088, "Keys"): the X25519 Noise static key,
 /// its end-to-end identity, and the Ed25519 relay key, its routing identity.
-/// One of each for every computer the phone pairs with.
+/// The phone has one of each for all the computers it pairs with.
 public struct PhoneIdentity: Sendable {
     /// The X25519 private scalar. A push is sealed to its public key, so the
     /// Notification Service Extension needs it too (PhoneKeyStore).

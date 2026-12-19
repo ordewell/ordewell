@@ -139,10 +139,12 @@ public final class RelayConnection: ObservableObject {
         while !Task.isCancelled {
             state = .connecting
             let healthy = Healthy()
+            var opened: RelaySocket?
             do {
                 let nonce = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
                 let request = try endpoint.connectRequest(signer: signer, now: Date(), nonce: nonce)
                 let socket = sockets.open(request)
+                opened = socket
                 self.socket = socket
                 state = .connected
                 try await withThrowingTaskGroup(of: Void.self) { group in
@@ -159,10 +161,15 @@ public final class RelayConnection: ObservableObject {
             } catch {
                 // A dropped socket, a failed ping or a refused upgrade: retry after a backoff.
             }
-            socket?.close(code: RelayClose.goingAway)
-            socket = nil
+            // Only this loop's own socket. A loop cancelled by going to the
+            // background can resume after a quick return to the foreground has
+            // started the next loop, whose socket `self.socket` now is.
+            opened?.close(code: RelayClose.goingAway)
             if Task.isCancelled { return }
+            socket = nil
             attempt = await healthy.value ? 0 : attempt
+            // Cancelled while it awaited: the next loop's state is not this one's to set.
+            if Task.isCancelled { return }
             let delay = backoff.delay(attempt: attempt)
             attempt += 1
             state = .waiting(delay)

@@ -189,6 +189,28 @@ struct RelayConnectionTests {
         #expect(await sleeps.reconnectDelays.isEmpty)
     }
 
+    @MainActor @Test func aQuickReturnToTheForegroundKeepsTheNewSocket() async throws {
+        let sockets = FakeSockets()
+        let sleeps = Sleeps()
+        let connection = RelayConnection(
+            endpoint: endpoint(), signer: signer, sockets: sockets, sleep: { try await sleeps.sleep($0, $1) }
+        )
+        connection.setForeground(true)
+        await waitUntil { sockets.all.count == 1 }
+        // Back to the foreground before the cancelled loop has wound down.
+        connection.setForeground(false)
+        connection.setForeground(true)
+        await waitUntil { sockets.all.count == 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(sockets.all.count == 2)
+        #expect(sockets.all[0].closedWith == RelayClose.goingAway)
+        #expect(sockets.all[1].closedWith == nil)
+        #expect(await sleeps.reconnectDelays.isEmpty)
+        #expect(connection.state == .connected)
+        connection.setForeground(false)
+        #expect(sockets.all[1].closedWith == RelayClose.goingAway)
+    }
+
     @MainActor @Test func aDroppedSocketReconnectsAfterABackoffWithAFreshSignature() async throws {
         let sockets = FakeSockets()
         let sleeps = Sleeps()

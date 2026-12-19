@@ -27,7 +27,10 @@ OrdewellKit holds:
 - `Keychain/`: the phone's keys. The Noise static key also decrypts pushes, so
   it is readable after first unlock, never biometry-gated, and stored in an
   access group the Notification Service Extension will share; the relay key
-  signs connects, stays in the app, and can be Face ID-gated.
+  signs connects, stays in the app, and can be Face ID-gated. It is stored in
+  the app's default group, the first `keychain-access-groups` lists, so
+  `project.yml` keeps the app's own group (`ai.ordewell.app`) ahead of the
+  shared one (`ai.ordewell.shared`).
 - `Relay/`: the relay WebSocket on `URLSessionWebSocketTask`: a fresh signed
   connect for every attempt, only while the app is in the foreground,
   WebSocket pings, and a jittered reconnect.
