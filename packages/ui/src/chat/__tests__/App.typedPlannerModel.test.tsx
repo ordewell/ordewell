@@ -83,3 +83,21 @@ describe('the planner picker, given an id typed in its search box', () => {
     expect(screen.queryByText('No models found')).toBeNull();
   });
 });
+
+describe('the planner picker\'s empty-list alert, for a planner with a model saved', () => {
+  const claude: PlannerBackend = { id: 'claude-code', label: 'Claude Code', kind: 'harness', runner: 'claude-code', usable: true, auth: { state: 'signed-in' }, readiness: { kind: 'ready' } };
+  const pi: PlannerBackend = { id: 'pi', label: 'Pi', kind: 'harness', runner: 'pi', usable: true, auth: { state: 'unknown' }, readiness: { kind: 'discovery-failed' } };
+  const alerts = () => [...document.querySelectorAll<HTMLElement>('.model-discovery-error')].map((a) => a.textContent);
+
+  // The saved model is a row of the picker, but it is no model the list holds: a list that failed to load still says so.
+  it('still says the list did not load, though the model picked from it earlier is a row', () => {
+    render(<App />);
+    act(() => {
+      post({ type: 'setConfiguredProviders', providers: [] });
+      post({ type: 'setModelsByRunner', modelsByRunner: {} });
+      post({ type: 'setModelConfig', modelConfig: { orchestrator: 'pi-model-picked-before' } });
+      post({ type: 'setPlannerBackends', backends: [claude, pi], provider: 'pi', runner: 'pi' });
+    });
+    expect(alerts()).toEqual(["Couldn't load models for Pi. Retry"]);
+  });
+});

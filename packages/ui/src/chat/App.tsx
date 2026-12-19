@@ -893,14 +893,15 @@ export default function App({ layout = 'chat', selection, goal }: {
     && !(planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner))
     ? unlistedPicks(listedPlannerModels.map((m) => m.modelId), [modelConfig.orchestrator])
     : [];
+  const offeredPlannerModels = plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels;
   const orchestratorModels = useMemo<DiscoveredModel[]>(() => {
-    const offered = plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels;
+    const offered = offeredPlannerModels;
     return [...savedUnlisted.map((id): DiscoveredModel => ({
       modelId: id,
       modelLabel: plannerModelName(planner.provider, id),
       variants: [],
     })), ...offered];
-  }, [plannerOwn, listedPlannerModels, savedUnlisted.join('\n'), planner.provider]);
+  }, [offeredPlannerModels, savedUnlisted.join('\n'), planner.provider]);
   const typedPlannerModel = useCallback((typed: string) => typedPlannerModelId(planner.provider, typed), [planner.provider]);
 
   const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
@@ -1547,7 +1548,7 @@ export default function App({ layout = 'chat', selection, goal }: {
               {!switchingTo && refusedPlannerModel && (
                 <div className="model-discovery-error" role="alert">{refusedPlannerModel}</div>
               )}
-              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
+              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && offeredPlannerModels.length === 0 && emptyModelsSay !== null && (
                 <div className="model-discovery-error" role="alert">{emptyModelsSay}</div>
               )}
               {!switchingTo && modelDiscovery?.state !== 'loading' && Object.keys(modelDiscoveryErrors).length > 0 && !planner.runner && (
