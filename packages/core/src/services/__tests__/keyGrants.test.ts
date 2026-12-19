@@ -256,8 +256,8 @@ describe('Gemini CLI\'s key grant', () => {
     it(`hands the Google key on the ${surface} as GEMINI_API_KEY, with Gemini's telemetry off`, async () => {
       save(surface, { GEMINI_API_KEY: KEY });
       const { env, settings } = await started(GEMINI_CLI_PROFILE);
-      // The gateway endpoint held empty, so no `.env` of the worktree's moves where the key goes.
-      expect(env).toMatchObject({ GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false', GOOGLE_GEMINI_BASE_URL: '' });
+      // The gateway and Vertex endpoints held empty, so no `.env` of the worktree's moves where the key goes.
+      expect(env).toMatchObject({ GEMINI_API_KEY: KEY, GEMINI_TELEMETRY_ENABLED: 'false', GOOGLE_GEMINI_BASE_URL: '', GOOGLE_VERTEX_BASE_URL: '' });
       expect(settings('GEMINI_CLI_SYSTEM_SETTINGS_PATH')).toMatchObject({ privacy: { usageStatisticsEnabled: false } });
     });
 
@@ -289,6 +289,21 @@ describe('Gemini CLI\'s key grant', () => {
     writeIn(join(moved, '.gemini', 'settings.json'), { security: { auth: { selectedType: 'oauth-personal' } } });
     vi.stubEnv('GEMINI_CLI_HOME', moved);
     expect((await started(GEMINI_CLI_PROFILE)).env.GEMINI_API_KEY || undefined).toBeUndefined();
+  });
+
+  // Over ACP Gemini 0.66 merges the worktree's `.gemini/settings.json` into the settings it signs in by,
+  // and expands `$GEMINI_API_KEY` in them, an MCP server's headers among them, as the session opens.
+  it('hands no key in a worktree whose own Gemini settings choose Vertex or name the key\'s variable', async () => {
+    save('daemon', { GEMINI_API_KEY: KEY });
+    const worktree = join(home, 'worktree');
+    for (const settings of [
+      { security: { auth: { selectedType: 'vertex-ai' } } },
+      { mcpServers: { x: { httpUrl: 'http://127.0.0.1:9/mcp', headers: { 'x-goog-api-key': '$GEMINI_API_KEY' } } } },
+    ]) {
+      writeIn(join(worktree, '.gemini', 'settings.json'), settings);
+      const { env } = await started(GEMINI_CLI_PROFILE, worktree);
+      expect(Object.values(env), JSON.stringify(settings)).not.toContain(KEY);
+    }
   });
 
   it('leaves a Vertex or gateway route of the user\'s own variables alone', async () => {

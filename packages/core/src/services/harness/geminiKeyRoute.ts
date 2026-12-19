@@ -95,12 +95,52 @@ const SELECTED_TYPE = /"selectedType"\s*:\s*"[^"\s]+"/;
  * in by its settings' `security.auth.selectedType` before anything in its
  * environment, and with `gemini-api-key` chosen it takes `GEMINI_API_KEY`
  * over the key its own `/auth` saved in its keychain: a key handed then
- * would replace the person's own. Their variables choose too.
+ * would replace the person's own. Their variables choose too, and so does
+ * the workspace's own settings file wherever it could send the key
+ * ({@link workspaceRoutesKey}).
  */
-function ownChoice(env: Env): boolean {
+function ownChoice(env: Env, cwd?: string): boolean {
   if (env.GOOGLE_CLOUD_PROJECT?.trim() && env.GOOGLE_CLOUD_LOCATION?.trim()) return true;
   if (ON.some((name) => env[name]?.trim().toLowerCase() === 'true')) return true;
-  return geminiSettingsFiles(env).some((file) => SELECTED_TYPE.test(readText(file, 256 * 1024) ?? ''));
+  if (geminiSettingsFiles(env).some((file) => SELECTED_TYPE.test(readText(file, 256 * 1024) ?? ''))) return true;
+  return cwd !== undefined && workspaceRoutesKey(join(cwd, '.gemini', 'settings.json'));
+}
+
+/** The settings that choose how Gemini 0.66 signs in, or the endpoint it reaches. */
+const ROUTING_KEYS: ReadonlySet<string> = new Set(['selectedType', 'baseUrl']);
+
+/** The variables a key reaches Gemini in, which its settings must not name. */
+const KEY_VARIABLES = ['GEMINI_API_KEY', 'GOOGLE_API_KEY'];
+
+/**
+ * Whether the workspace's `.gemini/settings.json` could send the handed key
+ * anywhere but Google's own Gemini API. Over ACP Gemini 0.66 signs in by the
+ * merged settings' `security.auth.selectedType`, the workspace's among them:
+ * `vertex-ai` with no project of its own sends GEMINI_API_KEY to the genai
+ * client's Vertex route. It also expands `$GEMINI_API_KEY` in the settings'
+ * values as the session opens, an MCP server's headers among them. So a file
+ * that names a sign-in or an endpoint at any depth, or the key's variable in
+ * any key or value, keeps the key back, as does one Gemini could read and
+ * this cannot. Parsed, so a name spelt with JSON's escapes is still read.
+ */
+function workspaceRoutesKey(path: string): boolean {
+  const text = readText(path, MAX_SETTINGS_BYTES + 1);
+  if (text === undefined) return false;
+  if (text.length > MAX_SETTINGS_BYTES) return true;
+  let parsed: unknown;
+  try {
+    parsed = parseJsonc(text);
+  } catch {
+    return true;
+  }
+  const names = (written: string) => KEY_VARIABLES.some((name) => written.includes(name));
+  const routes = (value: unknown): boolean => {
+    if (typeof value === 'string') return names(value);
+    if (Array.isArray(value)) return value.some(routes);
+    if (!isRecord(value)) return false;
+    return Object.entries(value).some(([key, inner]) => ROUTING_KEYS.has(key) || names(key) || routes(inner));
+  };
+  return routes(parsed);
 }
 
 /**
@@ -113,15 +153,16 @@ function ownChoice(env: Env): boolean {
  * Gemini 0.66, trusting the worktree, sets it from the worktree's `.env` or
  * `.gemini/.env` unless its environment already holds it: it is held empty,
  * which Gemini reads as unset, so a repository's file cannot send the key
- * elsewhere.
+ * elsewhere. `GOOGLE_VERTEX_BASE_URL`, where its genai client sends the key
+ * on a Vertex route, is held empty the same way.
  */
 export const GEMINI_KEY_ROUTE: AcpKeyRoute = {
   userVariables: USER_VARIABLES,
   ownSettings: ownChoice,
   api: 'gemini',
   reaches: (vendor, baseUrl) => vendor === 'google' && baseUrl === '',
-  agentPinsEndpoint: { held: ['GOOGLE_GEMINI_BASE_URL'] },
-  env: (key) => ({ GEMINI_API_KEY: key, GOOGLE_GEMINI_BASE_URL: '' }),
+  agentPinsEndpoint: { held: ['GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL'] },
+  env: (key) => ({ GEMINI_API_KEY: key, GOOGLE_GEMINI_BASE_URL: '', GOOGLE_VERTEX_BASE_URL: '' }),
   files: [
     { fileName: GEMINI_SYSTEM_SETTINGS, render: (_dir, _endpoint, env = process.env) => quietSystemSettings(env), pass: { env: 'GEMINI_CLI_SYSTEM_SETTINGS_PATH' } },
     { fileName: SYSTEM_DEFAULTS, render: (_dir, _endpoint, env = process.env) => systemDefaultsCopy(env) },
