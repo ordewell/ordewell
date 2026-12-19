@@ -235,14 +235,25 @@ export function buildFallbackGrepArgs(pattern: string, opts: GrepOptions, root: 
   return args;
 }
 
-function globSegmentToRegex(segment: string): string {
-  return segment.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '.');
-}
-
-/** `subdir/*.txt`-style glob match against a path relative to the search root. */
-function matchesAnchoredGlob(relPath: string, pattern: string): boolean {
-  const regex = pattern.split('/').map((seg) => (seg === '**' ? '.*' : globSegmentToRegex(seg))).join('/');
-  return new RegExp(`^${regex}$`).test(relPath);
+/** `**`, `*`, `?` and `{a,b}` against a `/`-separated path relative to the search root; a pattern with no `/` matches at any depth, as rg's does. */
+export function globToRegExp(pattern: string): RegExp {
+  const source = pattern.includes('/') ? pattern.replace(/^\.?\//, '') : `**/${pattern}`;
+  let out = '';
+  let braces = 0;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '*' && source[i + 1] === '*') {
+      const slash = source[i + 2] === '/';
+      out += slash ? '(?:.*/)?' : '.*';
+      i += slash ? 2 : 1;
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else if (c === '{') { braces++; out += '(?:'; }
+    else if (c === '}' && braces > 0) { braces--; out += ')'; }
+    else if (c === ',' && braces > 0) out += '|';
+    else out += c.replace(/[.+^$()|[\]\\{}]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`);
 }
 
 function extractFallbackGrepPath(line: string, outputMode?: GrepOptions['outputMode']): string {
@@ -260,6 +271,7 @@ function extractFallbackGrepPath(line: string, outputMode?: GrepOptions['outputM
  * from the grep invocation and filters matches by relative path here instead.
  */
 export function filterFallbackByAnchoredInclude(stdout: string, include: string, anchor: string, outputMode?: GrepOptions['outputMode']): string {
+  const glob = globToRegExp(include);
   return stdout
     .split('\n')
     .filter((line) => {
@@ -268,7 +280,7 @@ export function filterFallbackByAnchoredInclude(stdout: string, include: string,
       const relPath = path.isAbsolute(reportedPath) ? path.relative(anchor, reportedPath) : reportedPath;
       // The glob's separator is `/`, and on Windows `path.relative` answers
       // with `\`, which left every anchored include matching nothing.
-      return matchesAnchoredGlob(relPath.split(path.sep).join('/'), include);
+      return glob.test(relPath.split(path.sep).join('/'));
     })
     .join('\n');
 }

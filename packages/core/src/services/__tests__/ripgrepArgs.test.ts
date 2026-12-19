@@ -264,6 +264,13 @@ describe('filterFallbackByAnchoredInclude', () => {
     expect(filtered).toBe('/repo/a/b/nested.txt:1:hit');
   });
 
+  // As rg reads it: `**/` may match no directory at all, and `{a,b}` is a choice.
+  it('matches **/ across no directory, and {a,b} alternatives', () => {
+    const stdout = ['/repo/top.tsx:1:hit', '/repo/src/App.tsx:1:hit', '/repo/src/ui/Button.ts:1:hit', '/repo/src/ui/notes.md:1:hit'].join('\n');
+    expect(filterFallbackByAnchoredInclude(stdout, '**/*.tsx', '/repo', 'content')).toBe('/repo/top.tsx:1:hit\n/repo/src/App.tsx:1:hit');
+    expect(filterFallbackByAnchoredInclude(stdout, 'src/**/*.{ts,tsx}', '/repo', 'content')).toBe('/repo/src/App.tsx:1:hit\n/repo/src/ui/Button.ts:1:hit');
+  });
+
   // On Windows grep reports `C:\repo\subdir\nested.txt`, and the glob still says `subdir/*.txt`.
   it('matches a path reported with the host separator', () => {
     const anchor = path.resolve('/repo');
