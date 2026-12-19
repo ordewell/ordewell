@@ -76,21 +76,21 @@ describe('handleAllowlist', () => {
     srv.close();
   });
 
-  it('refuses ids discovered for a different runner instead of persisting them', async () => {
-    const seen: unknown[] = [];
+  // #483: the allowlist binds what the planner writes, never the user's own word, so an id the runner does not list is allowed as typed.
+  it('allows an id the runner does not list, one another runner lists or none does, as typed', async () => {
+    const seen: Array<{ body: { modelAllowlist: Record<string, string[]> } }> = [];
     const srv = await settingsServer(seen, {
       'claude-code': [{ modelId: 'claude-sonnet-4-5' }],
       opencode: [{ modelId: 'gpt-5.6-sol' }],
     });
     const api = new ApiClient(srv.port);
     const { handleAllowlist } = await import('../allowlist');
-    const { stderr, exitCode } = await capture(() =>
-      handleAllowlist(['set', 'claude-code', 'claude-sonnet-4-5,gpt-5.6-sol'], api),
+    const { exitCode } = await capture(() =>
+      handleAllowlist(['set', 'claude-code', 'claude-sonnet-4-5,gpt-5.6-sol,ep-20260101-abcde'], api),
     );
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain('gpt-5.6-sol');
-    expect(stderr).not.toContain('claude-sonnet-4-5');
-    expect(seen).toHaveLength(0);
+    expect(exitCode).toBeNull();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].body.modelAllowlist).toEqual({ 'claude-code': ['claude-sonnet-4-5', 'gpt-5.6-sol', 'ep-20260101-abcde'] });
     srv.close();
   });
 

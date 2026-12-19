@@ -311,13 +311,23 @@ describe('ordewell model', () => {
     d.close();
   });
 
-  it('refuses a model the harness planner runner was not discovered with', async () => {
+  // #483: the user's own pick is never refused for a list; the agent validates last (ADR-0043).
+  it('takes a model the harness planner runner does not list, as typed', async () => {
     const d = await fakeDaemon({ settings: { aiProvider: 'claude-code' }, models: CATALOG });
     const { handleModel } = await import('../model');
-    const { stderr, exitCode } = await capture(() => handleModel(['set', 'gpt-5-codex'], new ApiClient(d.port)));
-    expect(stderr).toContain('was not discovered for claude-code');
-    expect(exitCode).toBe(1);
-    expect(d.sent).toEqual([]);
+    const { stdout, exitCode } = await capture(() => handleModel(['set', 'gpt-5-codex'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(stdout).toContain('Planner model set to gpt-5-codex.');
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body).toMatchObject({ orchestratorModel: 'gpt-5-codex' });
+    d.close();
+  });
+
+  it('sends a typed id for a vendor planner under that vendor\'s prefix, a Doubao endpoint id included', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'doubao' }, models: CATALOG });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['set', 'ep-20260101-abcde'], new ApiClient(d.port)));
+    expect(stdout).toContain('Planner model set to doubao:ep-20260101-abcde.');
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body).toMatchObject({ orchestratorModel: 'doubao:ep-20260101-abcde' });
     d.close();
   });
 

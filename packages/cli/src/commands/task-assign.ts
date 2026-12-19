@@ -94,13 +94,13 @@ export async function handleTaskModel(subArgs: string[], injectedApi?: ApiClient
       return;
     }
 
-    // An unknown id is only refused when the task's runner demonstrably does not
-    // serve it; a model absent from a cold catalog is passed through unchanged.
-    const model = catalog.models.find((m) => m.id === modelId)
-      ?? { id: modelId, label: modelId, provider: '', variants: [] };
-    if (!runnerAccepts(task, model)) {
-      fail(`${model.label} was not discovered for ${task.assignedRunner}.`);
-    }
+    // The user's own id is never refused for a list (#483, ADR-0043): one the
+    // task's runner lists carries its variants, any other is assigned as typed
+    // and the runner validates it when the task starts.
+    const listed = catalog.models.find((m) => m.id === modelId);
+    const model = listed && runnerAccepts(task, listed)
+      ? listed
+      : { id: modelId, label: modelId, provider: '', variants: [] };
 
     const assignedModel = assignedModelFor(model, task.assignedModel?.thinkingEffort);
     await api.updateTask(sessionId, task.id, { assignedModel });
