@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest';
+import { initialState, reduce, type Step } from '../reducer';
+import type { StepperState } from '../reducers/stepper';
+import type { PickerState, TaskView, TuiState } from '../state';
+import { visibleItems } from '../state';
+
+/**
+ * A model id typed into a TUI picker's filter (#483): the one row 'Use "<id>"'
+ * after whatever matches, for every planner, runner and allowlist, a provider
+ * with no model list (Doubao's `ep-` ids) first of all. The runner validates last.
+ */
+const press = (state: TuiState, name: string, char?: string): Step => reduce(state, { type: 'key', key: { name, char } });
+const typeText = (state: TuiState, text: string): TuiState => [...text].reduce((s, c) => press(s, 'char', c).state, state);
+
+const stepperOf = (state: TuiState): StepperState => {
+  if (state.overlay?.kind !== 'stepper') throw new Error('expected a stepper');
+  return state.overlay.stepper;
+};
+const pickerOf = (state: TuiState): PickerState => {
+  if (state.overlay?.kind !== 'picker') throw new Error('expected a picker');
+  return state.overlay.picker;
+};
+
+describe('the /planner model step, given an id typed in its filter', () => {
+  const doubao = initialState({ runners: [], orchestratorModels: [], configuredProviders: ['doubao'], plannerProvider: 'doubao', orchestratorModel: '' });
+  const codex = initialState({
+    runners: [{ id: 'codex', name: 'Codex', enabled: true }],
+    models: [{ id: 'gpt-5', label: 'GPT-5', provider: 'openai', runners: ['codex'], variants: [] }],
+    plannerProvider: 'codex',
+    orchestratorModel: 'gpt-5',
+  });
+
+  it('saves it for a provider with no model list under that provider\'s prefix', () => {
+    const opened = reduce(doubao, { type: 'pickPlannerModel', provider: 'doubao' }).state;
+    const filtered = typeText(opened, 'ep-20260101-abcde');
+    expect(stepperOf(filtered).filter).toBe('ep-20260101-abcde');
+
+    const { state, effects } = press(filtered, 'enter');
+    expect(effects).toEqual([{ type: 'setPlannerChoice', provider: 'doubao', modelId: 'doubao:ep-20260101-abcde', effort: '', notice: 'Planner: ByteDance / Doubao · ep-20260101-abcde' }]);
+    expect(state.orchestratorModel).toBe('doubao:ep-20260101-abcde');
+    expect(state.plannerModels.doubao).toEqual({ model: 'doubao:ep-20260101-abcde' });
+  });
+
+  it('saves it for a coding agent as typed, after the rows that match', () => {
+    const opened = reduce(codex, { type: 'pickPlannerModel', provider: 'codex' }).state;
+    // The typed row follows the listed match, so Enter on the first row is still the listed model.
+    expect(stepperOf(typeText(opened, 'gpt')).items.map((i) => i.id)).toEqual(['gpt-5']);
+
+    const { effects } = press(typeText(opened, 'gpt-9'), 'enter');
+    expect(effects).toEqual([{ type: 'setPlannerChoice', provider: 'codex', modelId: 'gpt-9', effort: '', notice: 'Planner: Codex · gpt-9' }]);
+  });
+});
+
+describe('the allowlist picker, given an id typed in its filter', () => {
+  const noList = initialState({ runners: [{ id: 'hunyuan', name: 'Tencent Hunyuan', enabled: true }], models: [] });
+
+  it('opens for a runner whose provider has no model list, and allows the typed id', () => {
+    const chooser = initialState({
+      runners: [{ id: 'hunyuan', name: 'Tencent Hunyuan', enabled: true }],
+      models: [],
+      overlay: { kind: 'picker', picker: { title: 'Runner', items: [{ id: 'hunyuan', label: 'Tencent Hunyuan' }], filter: '', index: 0, multi: false, chosen: [], filterable: false, action: { kind: 'choose-allowlist-runner' } } },
+    });
+    const opened = press(chooser, 'enter').state;
+    expect(pickerOf(opened)).toMatchObject({ title: 'Models allowed for Tencent Hunyuan', action: { kind: 'set-allowlist', runner: 'hunyuan' }, items: [] });
+
+    const typed = typeText(opened, 'hunyuan-turbos-latest');
+    expect(visibleItems(pickerOf(typed)).map((i) => i.id)).toEqual(['hunyuan-turbos-latest']);
+    const { effects, state } = press(typed, 'enter');
+    expect(effects).toEqual([{ type: 'setAllowlist', runner: 'hunyuan', modelIds: ['hunyuan-turbos-latest'] }]);
+    expect(state.overlay).toBeNull();
+  });
+
+  it('ticks a typed id with space beside the ticks already made, as a row of its own', () => {
+    const picking = initialState({
+      ...noList,
+      overlay: { kind: 'picker', picker: { title: 'Allowed', items: [{ id: 'a', label: 'A' }], filter: '', index: 0, multi: true, chosen: ['a'], filterable: true, typed: true, action: { kind: 'set-allowlist', runner: 'hunyuan' } } },
+    });
+    const typed = typeText(picking, 'zzz');
+    expect(visibleItems(pickerOf(typed)).map((i) => i.id)).toEqual(['zzz']);
+
+    const ticked = press(typed, 'char', ' ').state;
+    expect(pickerOf(ticked)).toMatchObject({ filter: '', chosen: ['a', 'zzz'], items: [{ id: 'a' }, { id: 'zzz' }] });
+    expect(press(ticked, 'enter').effects).toEqual([{ type: 'setAllowlist', runner: 'hunyuan', modelIds: ['a', 'zzz'] }]);
+
+    // Enter on the typed row allows it as well.
+    expect(press(typed, 'enter').effects).toEqual([{ type: 'setAllowlist', runner: 'hunyuan', modelIds: ['a', 'zzz'] }]);
+  });
+});
+
+describe('a task\'s model picker, given an id typed in its filter', () => {
+  const task: TaskView = { id: 'a', order: 1, title: 'First', type: 'ai', status: 'pending', dependencies: [], assignedRunner: 'codex' };
+
+  it('assigns the typed id to the task, which the runner checks when it starts', () => {
+    const state = initialState({
+      sessionId: 's1', focus: 'plan', tasks: [task],
+      models: [{ id: 'gpt-5', label: 'GPT-5', provider: 'OpenAI', runners: ['codex'], variants: [] }],
+    });
+    const opened = press(state, 'char', 'o').state;
+    const { effects } = press(typeText(opened, 'gpt-9'), 'enter');
+    expect(effects).toEqual([expect.objectContaining({
+      type: 'updateTask', sessionId: 's1', taskId: 'a',
+      changes: { assignedModel: expect.objectContaining({ modelId: 'gpt-9', modelLabel: 'gpt-9' }) },
+    })]);
+  });
+});

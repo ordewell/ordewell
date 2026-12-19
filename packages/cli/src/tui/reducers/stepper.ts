@@ -27,6 +27,12 @@ export interface ListStep extends StepBase {
   filterable?: boolean;
   /** The rows, given what the steps before this one chose — the current value marked `selected`. */
   items(state: TuiState, choices: StepChoices): PickerItem[];
+  /**
+   * What an id typed in the filter becomes, where the step takes one: the row
+   * 'Use "<id>"' follows the matches, and the choice is kept though no list
+   * holds it (#483). A step with no such list still opens when this says so.
+   */
+  typed?(state: TuiState, choices: StepChoices): { id(text: string): string; opensEmpty: boolean };
   number?: undefined;
 }
 
@@ -37,6 +43,7 @@ export interface NumberStep extends StepBase {
     /** The value to pre-fill; null leaves the box empty, for a setting whose number only the user can say. */
     current(state: TuiState, choices: StepChoices): number | null;
   };
+  typed?: undefined;
 }
 
 export type StepDefinition = ListStep | NumberStep;
@@ -83,6 +90,8 @@ export interface StepperState {
   choices: Record<string, string>;
   /** The step on screen as a list — rows, highlight and filter, the way a picker keeps them. */
   items: PickerItem[];
+  /** The typed row's id for what the filter holds, on a step that takes one. */
+  typed?: (text: string) => string;
   index: number;
   filter: string;
   /**
@@ -113,7 +122,8 @@ export function openStepperAt(state: TuiState, definition: StepperDefinition, pr
   const { choices, lists } = settle(state, definition, preset);
   const list = lists[at];
   const presetKept = Object.entries(preset).every(([id, value]) => choices[id] === value);
-  if (at === -1 || !list || !presetKept || !list.some((item) => !item.disabled)) return null;
+  const opens = list?.some((item) => !item.disabled) || definition.steps[at]?.typed?.(state, choices)?.opensEmpty;
+  if (at === -1 || !list || !presetKept || !opens) return null;
   return step({ ...state, overlay: { kind: 'stepper', stepper: show(state, definition, choices, at) } });
 }
 
@@ -131,8 +141,8 @@ export function refreshStepper(state: TuiState): TuiState {
   if (settle(state, definition, choices).lists[current] === null) return state;
   const fresh = show(state, definition, choices, current);
   if (entry) return { ...state, overlay: { kind: 'stepper', stepper: { ...fresh, entry } } };
-  const highlighted = matchingItems(items, filter)[index]?.id;
-  const at = matchingItems(fresh.items, filter).findIndex((item) => item.id === highlighted);
+  const highlighted = matchingItems(items, filter, overlay.stepper.typed)[index]?.id;
+  const at = matchingItems(fresh.items, filter, fresh.typed).findIndex((item) => item.id === highlighted);
   const stepper = { ...fresh, filter, index: at !== -1 ? at : filter ? 0 : fresh.index };
   return { ...state, overlay: { kind: 'stepper', stepper } };
 }
@@ -143,7 +153,7 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   const def = definition.steps[current];
   const typed = def.number && entry ? parseCount(entry.text, def.number.min) : null;
   const { lists } = settle(state, definition, choices);
-  const items = matchingItems(stepper.items, stepper.filter);
+  const items = matchingItems(stepper.items, stepper.filter, stepper.typed);
   const before = lastIndexBefore(lists, current);
   const after = lists.findIndex((list, i) => i > current && list !== null);
 
@@ -270,7 +280,9 @@ function settle(
     }
     const items = def.items(state, { ...choices });
     const open = items.filter((item) => !item.disabled);
-    const kept = open.find((item) => item.id === wanted[def.id]) ?? open.find((item) => item.selected) ?? open[0];
+    const asked = wanted[def.id];
+    // An id the user typed is the step's value though no row lists it.
+    const kept = open.find((item) => item.id === asked) ?? (def.typed && asked ? { id: asked } : undefined) ?? open.find((item) => item.selected) ?? open[0];
     if (kept) choices[def.id] = kept.id;
     return items;
   });
@@ -296,6 +308,7 @@ function show(state: TuiState, definition: StepperDefinition, wanted: StepChoice
     items,
     index: Math.max(0, items.findIndex((item) => item.id === id)),
     filter: '',
+    ...(def.typed ? { typed: def.typed(state, choices).id } : {}),
     trail,
     ...(def.number ? { entry: { text: id, pristine: true } } : {}),
   };

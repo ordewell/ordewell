@@ -186,6 +186,11 @@ function handlePickerKey(state: TuiState, picker: PickerState, key: Key): Step {
   const toggle = (next: PickerState, item: PickerItem): Step => {
     if (next.chosen.includes(item.id)) return reopen({ ...next, chosen: next.chosen.filter((id) => id !== item.id) });
     if (item.refusal) return step({ ...say(state, 'error', item.refusal), overlay: { kind: 'picker', picker: next } });
+    // A typed id becomes a row of its own, so it stays on screen once the filter is cleared.
+    if (item.typed) {
+      const row = { id: item.id, label: item.id, detail: 'typed by hand' };
+      return reopen({ ...next, items: [...next.items, row], filter: '', index: next.items.length, chosen: [...next.chosen, item.id] });
+    }
     return reopen({ ...next, chosen: [...next.chosen, item.id] });
   };
   if (picker.multi && key.name === 'char' && key.char === ' ') {
@@ -220,7 +225,9 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
 
   if (picker.action.kind === 'isolation-blocked') return chooseBlocked(state, (item?.id ?? 'cancel') as BlockedChoice);
   if (picker.action.kind === 'set-allowlist') {
-    return step(closed, [{ type: 'setAllowlist', runner: picker.action.runner, modelIds: picker.chosen }]);
+    // Enter on the row an id typed in the filter becomes allows it with the ticks (#483).
+    const modelIds = item?.typed && !picker.chosen.includes(item.id) ? [...picker.chosen, item.id] : picker.chosen;
+    return step(closed, [{ type: 'setAllowlist', runner: picker.action.runner, modelIds }]);
   }
   // Multi-select pickers commit `chosen` on enter, so they resolve before the
   // "nothing highlighted" guard: clearing every dependency is a real edit.
@@ -296,16 +303,18 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return isApiProvider(item.id) ? step({ ...state, overlay: keyPrompt(item.id, state.customEndpoint) }) : step(closed);
     case 'choose-allowlist-runner': {
       const action = { kind: 'set-allowlist' as const, runner: item.id };
-      const items = pickerItemsFor(state, action);
+      const listed = pickerItemsFor(state, action);
+      // An id allowed by hand stays a row of its own, ticked, though no list holds it (#483).
+      const saved = state.allowlist[item.id] ?? [];
+      const items = [...listed, ...saved.filter((id) => !listed.some((i) => i.id === id)).map((id) => ({ id, label: id, detail: 'typed by hand' }))];
       // An empty catalog is not an empty allowlist. Confirming a picker with no
       // rows would store `[]` — "no restriction" — so refuse to open it rather
       // than let a cold discovery quietly lift the user's limit. A runner that
       // said why it lists nothing is not helped by a refresh, so it is told why.
-      if (items.length === 0) {
+      if (listed.length === 0) {
         const reason = state.runnerErrors[item.id];
-        // A provider whose API has no list has none to allow: said plainly, not as a failed discovery.
-        if (runnerHasNoModelList(item.id)) return step(say(state, 'error', noModelListMessage(item.label)));
-        return step(say(state, 'error', reason
+        // A provider whose API has no list has none to pick from: its picker opens for an id typed by hand (#483).
+        if (!runnerHasNoModelList(item.id)) return step(say(state, 'error', reason
           ? `No models discovered for ${item.label}: ${reason}`
           : `No models discovered for ${item.label}. Run /refresh, then try again.`));
       }
@@ -315,16 +324,17 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
           kind: 'picker',
           picker: {
             title: `Models allowed for ${item.label}`,
-            hint: 'An empty selection lifts the restriction.',
+            hint: runnerHasNoModelList(item.id) && listed.length === 0
+              ? `${noModelListMessage(item.label)} An empty selection lifts the restriction.`
+              : 'An empty selection lifts the restriction. Type a model id to allow one the list lacks.',
             items,
             filter: '',
             index: 0,
             multi: true,
             filterable: true,
-            // Ids this runner doesn't serve can be sitting in a settings file
-            // written before the list was scoped; dropping them here means
-            // confirming the picker also repairs the stored allowlist.
-            chosen: (state.allowlist[item.id] ?? []).filter((id) => items.some((i) => i.id === id)),
+            typed: true,
+            // An id the user allowed by hand is theirs, listed or not (#483).
+            chosen: saved,
             action,
           },
         },
@@ -345,7 +355,8 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
     case 'set-task-model': {
       const taskId = picker.action.taskId;
       const task = findTask(state.tasks, taskId);
-      const model = state.models.find((candidate) => candidate.id === item.id);
+      // An id typed in the filter is no model of the catalog: it is the task's as typed, and the runner checks it when the task starts (#483).
+      const model = state.models.find((candidate) => candidate.id === item.id) ?? (item.typed ? { id: item.id, label: item.id, provider: '' } : undefined);
       if (!task || !model || !state.sessionId) return step(closed);
       return assignTaskModel(closed, state.sessionId, task, model);
     }

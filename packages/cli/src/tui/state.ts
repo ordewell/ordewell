@@ -221,6 +221,8 @@ export interface PickerItem {
   label: string;
   detail?: string;
   selected?: boolean;
+  /** The row an id typed in the filter becomes: no list holds it, and the runner checks it when it starts (#483). */
+  typed?: true;
   /**
    * Shown but not choosable — a coding agent whose CLI isn't installed, say.
    * Listing it with the reason beats hiding it: "why isn't Codex here?" is a
@@ -289,6 +291,8 @@ export interface PickerState {
    * because model names contain digits.
    */
   filterable: boolean;
+  /** What is typed in the filter is offered as a model id of its own, after the rows it matches. */
+  typed?: boolean;
   action: PickerAction;
 }
 
@@ -299,21 +303,26 @@ export interface PickerState {
  * layer back at the layer that drives it.
  */
 export function visibleItems(picker: PickerState): PickerItem[] {
-  return matchingItems(picker.items, picker.filter);
+  return matchingItems(picker.items, picker.filter, picker.typed ? (text) => text : undefined);
 }
 
 /** `items` narrowed to what `filter` matches — the rule every filterable list shares. */
-export function matchingItems(items: PickerItem[], text: string): PickerItem[] {
+export function matchingItems(items: PickerItem[], text: string, typed?: (text: string) => string): PickerItem[] {
   const filter = text.trim().toLowerCase();
   if (!filter) return items;
   // `detail` carries the provider name, so typing e.g. "openrouter" narrows to
   // that provider's models alongside id/label matches.
-  return items.filter(
+  const matching = items.filter(
     (i) =>
       i.id.toLowerCase().includes(filter) ||
       i.label.toLowerCase().includes(filter) ||
       (i.detail ?? '').toLowerCase().includes(filter),
   );
+  // Last, so Enter on the first match still picks the listed model, and the only row where nothing matches.
+  const id = typed?.(text.trim());
+  return id && !items.some((i) => i.id === id)
+    ? [...matching, { id, label: `Use "${text.trim()}"`, detail: 'typed by hand: the runner checks it when it starts', typed: true }]
+    : matching;
 }
 
 /** A planner approval prompt awaiting a yes/no. Mirrors the daemon's SessionMessage. */
