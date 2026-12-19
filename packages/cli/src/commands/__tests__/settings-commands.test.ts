@@ -4,6 +4,7 @@ import http from 'http';
 import { PassThrough, Readable } from 'stream';
 import { ApiClient } from '../../apiClient';
 import { findEnvFile, loadEnvFile, writeEnvVar } from '../../utils/env';
+import { loadedWhen } from '../../vendorListing';
 
 interface RecordedBody {
   env?: Record<string, string>;
@@ -308,6 +309,21 @@ describe('ordewell model', () => {
     const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
     expect(stdout).toContain('The saved planner model sign-in:kimi-code/gone cannot plan.');
     expect(stdout).toContain('save one with `ordewell key set openrouter`');
+    d.close();
+  });
+
+  it('says a vendor list it shows is stale, since when, and how to retry (#310 F5)', async () => {
+    const loadedAt = new Date(2026, 11, 19, 14, 5).getTime();
+    const d = await fakeDaemon({ settings: { aiProvider: 'openrouter', orchestratorModel: 'deepseek/v4' }, models: {
+      models: [], modelsByRunner: {}, providers: ['openrouter'],
+      orchestratorModels: [{ id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'deepseek', apiProvider: 'openrouter' }],
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+      providerStale: { openrouter: loadedAt },
+    } });
+    const { handleModel } = await import('../model');
+    const { stdout, stderr } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+    expect(stdout).toContain('deepseek/v4');
+    expect(stderr.split('\n')).toContain(`⚠ openrouter: showing its model list from ${loadedWhen(loadedAt)}: reloading it failed: could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready). Run the command again to retry.`);
     d.close();
   });
 
@@ -857,6 +873,19 @@ describe('ordewell runners', () => {
     expect(stdout).toContain('claude-code    Claude Code\n');
     expect(stdout).toContain('copilot-cli    GitHub Copilot CLI\n      Run copilot login to sign in.\n');
     expect(stdout).not.toContain('Qwen Code is not signed in');
+    d.close();
+  });
+
+  it('ordewell refresh says a vendor list it counts is stale, and since when (#310 F5)', async () => {
+    const d = await fakeDaemon({ runners, models: {
+      models: [], modelsByRunner: {}, providers: ['openrouter'],
+      orchestratorModels: [{ id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'deepseek', apiProvider: 'openrouter' }],
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+      providerStale: { openrouter: new Date(2026, 11, 19, 14, 5).getTime() },
+    } });
+    const { handleRefresh } = await import('../runners');
+    const { stderr } = await capture(() => handleRefresh([], new ApiClient(d.port)));
+    expect(stderr).toContain(`⚠ openrouter: showing its model list from ${loadedWhen(new Date(2026, 11, 19, 14, 5).getTime())}: reloading it failed: could not reach openrouter.ai`);
     d.close();
   });
 

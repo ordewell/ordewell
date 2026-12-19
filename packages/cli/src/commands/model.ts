@@ -4,6 +4,7 @@ import { plannerModelsFor, plannerRefusalOf, vendorModelRefusal } from '../plann
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
 import { connect, fail, fetchCatalog, headlessPlannerModelRefusal, headlessSignedOut } from './shared';
+import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
 
 const USAGE = 'Usage: ordewell model [show | set <model-id>]';
 
@@ -101,7 +102,7 @@ async function showModels(api: ApiClient): Promise<void> {
 
   const failed = Object.entries(catalog.providerErrors);
   for (const [id, message] of failed) {
-    console.error(`⚠ ${id}: ${message}`);
+    console.error(providerListingLine(id, message, catalog.providerStale[id], RERUN_TO_RETRY));
   }
 
   console.log(`\n  ${USAGE}`);

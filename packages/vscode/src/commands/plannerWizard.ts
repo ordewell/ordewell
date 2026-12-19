@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerCandidates, plannerModelName, plannerModelRefusal, runnerHasNoModelList, typedPlannerModelId, unlistedPicks, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
+import { vendorListingWarning } from '@ordewell/ui/host';
 import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 
 export interface PlannerVendorModel extends VendorModelOption {
@@ -18,6 +19,8 @@ export interface PlannerWizardDeps {
   /** Why that runner's planner has no model to choose, once its models were read; undefined where it has some. */
   plannerError?(runner: string): string | undefined;
   vendorModels(provider: PlannerBackendId): Promise<PlannerVendorModel[]>;
+  /** Why that vendor's model list did not load, read once its models were, and since when the list offered meanwhile is (ms since the epoch); undefined where it loaded. */
+  vendorListing?(provider: PlannerBackendId): { error: string; staleSince?: number } | undefined;
   recall(provider: PlannerBackendId, harnessModels: DiscoveredModel[] | undefined, vendorOptions: VendorModelOption[] | undefined): PlannerModelRecall;
   /** Writes provider, model and effort together and tells the webview once. */
   applyChoice(provider: PlannerBackendId, modelId: string, effort: string): Promise<void>;
@@ -53,6 +56,8 @@ interface Catalog {
   listed: readonly DiscoveredModel[];
   /** Why there is nothing to choose, where the agent's own default would be refused too. */
   empty?: string;
+  /** A vendor's list that did not load: why, and whether the one offered is the last good one, since when. */
+  listing?: string;
 }
 
 const RUNNER_DEFAULT = '';
@@ -107,7 +112,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
     const start = options.start ? backends.find((b) => b.id === options.start) : undefined;
     if (start) {
       const opened = await loadCatalog(start, deps);
-      if (opened.candidates.length > 0) {
+      if (opened.candidates.length > 0 || opened.listing) {
         backend = start;
         catalog = opened;
         candidates = opened.candidates;
@@ -143,7 +148,8 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         backend = picked;
         // A vendor can have nothing to offer, and so can an agent that plans only on a key Ordewell lacks.
         // A provider whose API has no model list offers nothing by design: an id typed by hand is its pick.
-        if (candidates.length === 0 && !(picked.kind === 'vendor' && runnerHasNoModelList(picked.id))) {
+        // So does one whose list did not load: its step says why, and keeps the saved model and a typed id.
+        if (candidates.length === 0 && !(picked.kind === 'vendor' && (runnerHasNoModelList(picked.id) || catalog?.listing))) {
           vscode.window.showWarningMessage(catalog?.empty ?? `No ${picked.label} models discovered yet. Run /refresh.`);
           return;
         }
@@ -170,7 +176,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
-          placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : `Pick the planner model for ${backend.label}`,
+          placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : catalog?.listing ?? `Pick the planner model for ${backend.label}`,
           items: [...kept, ...[...candidates, ...typedBefore].map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail }))],
           active: modelId ?? (saved ? KEEP_SAVED : active),
           back: true,
@@ -244,7 +250,10 @@ async function loadCatalog(
     };
   }
   const options = await deps.vendorModels(backend.id);
+  // Read after the models, since asking for them is what finds a list that did not load.
+  const failed = deps.vendorListing?.(backend.id);
   return {
+    ...(failed ? { listing: `${vendorListingWarning(backend.label, failed.error, failed.staleSince)} Run /refresh to retry, or type a model id.` } : {}),
     listed: [],
     candidates: options.map((o) => ({
       id: o.id,

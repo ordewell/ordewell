@@ -14,6 +14,20 @@ import { plannerBackendsFor, plannerRunnerFor } from './plannerBackends';
  */
 export const DETECTION_TIMEOUT_MS = 20_000;
 
+/**
+ * While the catalog names a vendor whose list failed, or could not be read at
+ * all, it is read again on its own after this long, doubling each time up to
+ * {@link VENDOR_REREAD_CAP_MS}: the daemon asks the vendor again on that read,
+ * so a list that failed before the network was up fills without a click.
+ */
+export const VENDOR_REREAD_MS = 15_000;
+export const VENDOR_REREAD_CAP_MS = 5 * 60_000;
+
+/** Whether `id` is an API vendor, which a planner in effect can be. */
+function isVendor(id: string | undefined): id is keyof typeof VENDORS {
+  return id !== undefined && Object.hasOwn(VENDORS, id);
+}
+
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
@@ -98,6 +112,10 @@ export class AgentDetection {
   private blockedProviders = new Set<string>();
   /** A key-change hold also publishes its filtered provider list when no runner is usable. */
   private keysMoved = false;
+  /** The read again a vendor list that failed is owed, and how long the next one waits. */
+  private vendorReread: { timer: ReturnType<typeof setTimeout> | null; delay: number } = { timer: null, delay: VENDOR_REREAD_MS };
+  /** Whether the catalog last drawn named a vendor whose list failed, or could not be read: focus reads it again then. */
+  private vendorListingFailed = false;
 
   /** The open session's settings as the last read answered, null before one has. */
   get lastSettings(): SettingsResponse | null {
@@ -140,6 +158,40 @@ export class AgentDetection {
     return this.settings ? held.shownOn(this.settings).orchestratorModel : held.current.model ?? catalogModel;
   }
 
+  /**
+   * Read the catalog again on its own while it names a vendor whose list
+   * failed (or could not be read), backing off to {@link VENDOR_REREAD_CAP_MS};
+   * a catalog with every list loaded ends it and resets the wait.
+   */
+  private vendorListing(failed: boolean): void {
+    this.vendorListingFailed = failed;
+    const reread = this.vendorReread;
+    if (reread.timer) clearTimeout(reread.timer);
+    reread.timer = null;
+    if (!failed) {
+      reread.delay = VENDOR_REREAD_MS;
+      return;
+    }
+    const delay = reread.delay;
+    reread.delay = Math.min(delay * 2, VENDOR_REREAD_CAP_MS);
+    reread.timer = setTimeout(() => {
+      reread.timer = null;
+      void this.reread().catch(() => undefined);
+    }, delay);
+  }
+
+  /** The window came to the front: a vendor list that failed is read again at once, as a picker opening would. */
+  windowFocused(): void {
+    if (!this.vendorListingFailed) return;
+    void this.reread().catch(() => undefined);
+  }
+
+  /** Stop reading on its own: the window is closing. */
+  dispose(): void {
+    if (this.vendorReread.timer) clearTimeout(this.vendorReread.timer);
+    this.vendorReread.timer = null;
+  }
+
   /** Draw a catalog the daemon answered, here or to another reader of this window's. */
   showCatalog(models: ModelsResponse): void {
     // A daemon that answers without the field names no vendor, rather than breaking every later draw.
@@ -150,9 +202,11 @@ export class AgentDetection {
     this.emit({ type: 'setModesByRunner', modesByRunner: models.modesByRunner });
     this.emit({ type: 'setModelOptions', modelOptions: models.orchestratorModels ?? [] });
     this.emit({ type: 'setModelConfig', modelConfig: { orchestrator: this.plannerModel(models.orchestratorModel) } });
+    this.vendorListing(Object.keys(models.providerErrors ?? {}).length > 0);
     this.emit({
       type: 'setModelDiscoveryErrors',
       errors: models.providerErrors ?? {},
+      stale: models.providerStale ?? {},
       runnerErrors: models.runnerErrors ?? {},
       plannerErrors: models.plannerErrors ?? {},
     });
@@ -306,10 +360,15 @@ export class AgentDetection {
     const publish = () => {
       if (!runners || !current()) return;
       if (!settings && awaitingSettings && !settingsSettled) return;
-      const backends = plannerBackendsFor(runners.runners, providers);
+      // Until a catalog has named the vendors, the planner in effect stays
+      // drawn when it is one: the daemon plans with it on its saved key, and a
+      // catalog still loading or failed must not take its pill away (#304 F5).
+      const inEffect = this.knownProviders === null && isVendor(settings?.aiProvider) && !this.blockedProviders.has(settings.aiProvider) ? [settings.aiProvider] : [];
+      const shownProviders = [...new Set([...providers, ...inEffect])];
+      const backends = plannerBackendsFor(runners.runners, shownProviders);
       if (!catalogSettled && !keyChangePending && !backends.some((b) => b.usable)) {
         // A quiet settings reread must not clear its known vendors before the catalog answers.
-        if (quiet) this.emit({ type: 'setConfiguredProviders', providers });
+        if (quiet) this.emit({ type: 'setConfiguredProviders', providers: shownProviders });
         return;
       }
       const held = this.held?.();
@@ -318,7 +377,7 @@ export class AgentDetection {
       // A harness planner's models come from its own runner's catalog, so the
       // chat needs the runner, not only the provider id (ADR-0009).
       const runner = plannerRunnerFor(provider, backends);
-      this.emit({ type: 'setConfiguredProviders', providers });
+      this.emit({ type: 'setConfiguredProviders', providers: shownProviders });
       this.emit({
         type: 'setPlannerBackends',
         backends,
@@ -382,7 +441,10 @@ export class AgentDetection {
       providers = this.knownProviders ?? [];
     };
     const catalogFailed = (error: unknown) => {
-      if (current() && !quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
+      if (!current()) return;
+      // Read again on its own, as a vendor list that failed is: a daemon still starting answers later.
+      this.vendorListing(true);
+      if (!quiet) this.emit({ type: 'modelDiscovery', state: 'failed', error: messageOf(error) });
       // On a failed key-change read, keep unaffected providers and keep affected
       // ones withheld; a later current catalog is the only thing that clears the hold.
     };

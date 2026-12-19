@@ -1,5 +1,5 @@
 import { ModelDiscovery, type AcpClientImpl, type ExecImpl, type UnlistedReason, type WorkspaceLayer } from './ModelDiscovery';
-import { ModelCatalog } from './ModelCatalog';
+import { ModelCatalog, type CatalogModel, type ListingPolicy } from './ModelCatalog';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { inProcessProvider, type RunnerEnv, type RunnerKeyCatalogFailure, type RunnerManifest } from '../plugins/types';
 import type { AiProvider, IConfig, PlannerBackendId } from '../interfaces/IConfig';
@@ -24,19 +24,52 @@ export interface ModelResolverDeps {
   acpClient?: AcpClientImpl;
   /** The workspace whose account `env` is: an ACP answer discovery hears is recorded under it as the sign-in verdict (ADR-0052). */
   workspace?: () => string | undefined;
+  /** How hard each vendor listing tries (`LISTING_POLICY` where absent); tests shorten its waits. */
+  listingPolicy?: Partial<ListingPolicy>;
+  /** Where a vendor listing that failed is said, with its cause: the daemon's log. None where absent. */
+  warn?: (message: string) => void;
+}
+
+/**
+ * A vendor whose list failed is asked again by the next read once this long
+ * has passed since it failed (a picker opened, a window focused), so reads in
+ * a burst do not each wait on a network that is down.
+ */
+export const LISTING_READ_RETRY_MS = 10_000;
+/** The first wait before a failed vendor is asked again on its own, doubled after each failure in a row… */
+export const LISTING_RETRY_BASE_MS = 30_000;
+/** …up to this. */
+export const LISTING_RETRY_CAP_MS = 5 * 60_000;
+
+/**
+ * A vendor whose last listing failed. It is owed again: by a read once
+ * {@link LISTING_READ_RETRY_MS} has passed, by the user's Retry at once, and
+ * by a timer on its own, until a listing succeeds and the entry goes.
+ */
+interface FailedListing {
+  /** Why, in the words every surface shows after the vendor's name. */
+  error: string;
+  /** When it last failed, in ms since the epoch; 0 once a Retry makes it due now. */
+  at: number;
+  /** Listings failed in a row: the timer waits longer after each. */
+  tries: number;
+  /** The last list this key was served, offered meanwhile, and when it was fetched. */
+  stale?: { models: CatalogModel[]; loadedAt: number };
 }
 
 /** The vendor catalogs, which no runner environment changes. */
 interface VendorCatalog {
-  /** Each vendor's list as it last answered, kept apart so one vendor's change asks for that vendor alone. */
+  /** Each vendor's list as it last answered, kept apart so one vendor's change asks for that vendor alone. A vendor whose listing failed is never here: it is in `failed`, owed again. */
   lists: AllProviderModels;
+  failed: Record<string, FailedListing>;
+  /** The timer that asks a failed vendor again with no one reading. */
+  retry: ReturnType<typeof setTimeout> | null;
   /** What `lists` offer; held while a vendor's own list is being asked again, so a picker never blanks. */
   options: OrchestratorOption[] | null;
   /** Whether every configured vendor has answered since the last invalidate: false owes a load. */
   settled: boolean;
   /** A catalog load under way: a second ask, or a warm-up, shares it rather than fetching again. */
   load: Promise<OrchestratorOption[]> | null;
-  errors: Record<string, string>;
   /** Bumped by every invalidate: a load begun before one answers its own askers but fills no cache. */
   generation: number;
 }
@@ -53,6 +86,8 @@ interface SharedCatalogs {
   /** How many asks hold each view {@link ModelResolver.holdRunnerEnv} made, which goes when the last lets go. */
   holds: Map<string, number>;
   disposed: boolean;
+  /** Told when a load the timer began changed what the vendor catalogs hold, so an in-process surface draws it. */
+  listeners: Set<() => void>;
 }
 
 export class ModelResolver {
@@ -60,6 +95,8 @@ export class ModelResolver {
   private fetchImpl?: typeof fetch;
   private execImpl?: ExecImpl;
   private acpClient?: AcpClientImpl;
+  private listingPolicy?: Partial<ListingPolicy>;
+  private warn?: (message: string) => void;
   private shared: SharedCatalogs;
 
   constructor(
@@ -71,11 +108,15 @@ export class ModelResolver {
     this.fetchImpl = deps.fetchImpl;
     this.execImpl = deps.execImpl;
     this.acpClient = deps.acpClient;
-    this.shared = { vendor: { lists: {}, options: null, settled: false, load: null, errors: {}, generation: 0 }, root: this, views: new Map(), holds: new Map(), disposed: false };
+    this.listingPolicy = deps.listingPolicy;
+    this.warn = deps.warn;
+    this.shared = { vendor: { lists: {}, failed: {}, retry: null, options: null, settled: false, load: null, generation: 0 }, root: this, views: new Map(), holds: new Map(), disposed: false, listeners: new Set() };
   }
 
   dispose(): void {
     this.shared.disposed = true;
+    this.stopRetry();
+    this.shared.listeners.clear();
     for (const catalog of this.runnerCatalogs()) catalog.dispose();
   }
 
@@ -94,7 +135,7 @@ export class ModelResolver {
   withRunnerEnv(key: string, env: () => Promise<RunnerEnv>, workspace: () => string | undefined = () => key, workspaceEnv?: () => Promise<WorkspaceLayer>): ModelResolver {
     let view = this.shared.views.get(key);
     if (!view) {
-      view = new ModelResolver(this.registry, this.config, { fetchImpl: this.fetchImpl, execImpl: this.execImpl, acpClient: this.acpClient, env, workspace, ...(workspaceEnv ? { workspaceEnv } : {}) });
+      view = new ModelResolver(this.registry, this.config, { fetchImpl: this.fetchImpl, execImpl: this.execImpl, acpClient: this.acpClient, env, workspace, ...(workspaceEnv ? { workspaceEnv } : {}), ...(this.listingPolicy ? { listingPolicy: this.listingPolicy } : {}), ...(this.warn ? { warn: this.warn } : {}) });
       view.shared = this.shared;
       if (this.shared.disposed) view.discovery.dispose();
       this.shared.views.set(key, view);
@@ -157,7 +198,7 @@ export class ModelResolver {
   }
 
   async pickerOptions(): Promise<OrchestratorOption[]> {
-    if (this.vendor.settled && this.vendor.options) return this.vendor.options;
+    if (this.vendor.settled && this.vendor.options && !this.failedDue()) return this.vendor.options;
     if (!this.vendor.load) {
       const load = this.loadPickerOptions();
       this.vendor.load = load;
@@ -187,22 +228,95 @@ export class ModelResolver {
     // A vendor that answered and was not invalidated since is not asked again.
     const held = vendor.lists;
     const owed = <T>(byVendor: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(byVendor).filter(([provider]) => !(provider in held)));
-    const { models, errors } = await fetchAllProviderModels({
+    // A vendor whose listing failed is not held, so it is asked again here.
+    const { models, errors, stale, misconfigured } = await fetchAllProviderModels({
       apiKeys: owed(apiKeys),
       baseUrls: owed(baseUrls),
       fetchImpl: this.fetchImpl,
+      ...(this.listingPolicy ? { policy: this.listingPolicy } : {}),
     });
-    const lists = { ...held, ...models };
-    const options = toOrchestratorOptions(lists, ORCHESTRATOR_SHORTCUTS);
     // Begun before an invalidate, so asked with what may be old credentials:
     // its askers get it, and the cache waits for the load asked after.
-    if (vendor.generation === generation) {
-      vendor.lists = lists;
-      vendor.errors = { ...vendor.errors, ...errors };
-      vendor.options = options;
-      vendor.settled = true;
+    if (vendor.generation !== generation) return toOrchestratorOptions({ ...held, ...models }, ORCHESTRATOR_SHORTCUTS);
+    const now = Date.now();
+    for (const provider of new Set([...Object.keys(models), ...Object.keys(errors)])) {
+      const error = errors[provider];
+      if (error === undefined) {
+        // A success replaces the warning, never merges with it (#304 F1).
+        vendor.lists[provider] = models[provider] ?? [];
+        delete vendor.failed[provider];
+        continue;
+      }
+      const before = vendor.failed[provider];
+      // A refused key or a wrong endpoint ends the list an earlier failure kept, as it ends the one on disk (#310 F1).
+      const held = stale[provider] !== undefined ? { models: models[provider] ?? [], loadedAt: stale[provider] } : misconfigured?.[provider] ? undefined : before?.stale;
+      vendor.failed[provider] = { error, at: now, tries: (before?.tries ?? 0) + 1, ...(held ? { stale: held } : {}) };
+      this.warn?.(`[models] ${VENDORS[provider as AiProvider]?.label ?? provider}'s model list did not load: ${error}${held ? ` (offering its list from ${new Date(held.loadedAt).toISOString()})` : ''}`);
     }
-    return options;
+    vendor.options = this.vendorOptions();
+    vendor.settled = true;
+    this.scheduleRetry();
+    return vendor.options;
+  }
+
+  /** What the vendor lists offer: each one held, and for a vendor whose listing failed, the last list it was served. */
+  private vendorOptions(): OrchestratorOption[] {
+    const vendor = this.vendor;
+    const stale = Object.fromEntries(Object.entries(vendor.failed).flatMap(([provider, failed]) => (failed.stale ? [[provider, failed.stale.models]] : [])));
+    return toOrchestratorOptions({ ...stale, ...vendor.lists }, ORCHESTRATOR_SHORTCUTS);
+  }
+
+  /** Whether a vendor whose listing failed is owed by a read now. */
+  private failedDue(): boolean {
+    const now = Date.now();
+    return Object.values(this.vendor.failed).some((failed) => now - failed.at >= LISTING_READ_RETRY_MS);
+  }
+
+  /**
+   * Ask the failed vendors again on a timer while any is failing, with no one
+   * reading: 30 s after the first failure, doubling to 5 min. A load it
+   * begins tells the listeners, so a surface draws the list without a click.
+   */
+  private scheduleRetry(): void {
+    this.stopRetry();
+    const vendor = this.vendor;
+    const failed = Object.values(vendor.failed);
+    if (failed.length === 0 || this.shared.disposed) return;
+    const tries = Math.min(...failed.map((entry) => entry.tries));
+    const delay = Math.min(LISTING_RETRY_BASE_MS * 2 ** Math.max(0, tries - 1), LISTING_RETRY_CAP_MS);
+    const timer = setTimeout(() => {
+      if (vendor.retry !== timer) return;
+      vendor.retry = null;
+      if (this.shared.disposed) return;
+      this.retryFailedListings();
+      const root = this.shared.root;
+      root.pickerOptions().then(() => {
+        for (const listener of this.shared.listeners) listener();
+      }, () => {});
+    }, delay);
+    (timer as { unref?: () => void }).unref?.();
+    vendor.retry = timer;
+  }
+
+  private stopRetry(): void {
+    if (this.vendor.retry) clearTimeout(this.vendor.retry);
+    this.vendor.retry = null;
+  }
+
+  /** Make every vendor whose listing failed owed by the next read, at once. */
+  private retryFailedListings(): void {
+    for (const failed of Object.values(this.vendor.failed)) failed.at = 0;
+  }
+
+  /**
+   * Be told when the timer asked a failed vendor again and the catalogs
+   * changed, so a surface that runs this resolver in its own process draws it
+   * without a click; a daemon's clients read again on their own. Returns the
+   * unsubscribe.
+   */
+  onVendorRetry(listener: () => void): () => void {
+    this.shared.listeners.add(listener);
+    return () => { this.shared.listeners.delete(listener); };
   }
 
   /**
@@ -212,7 +326,16 @@ export class ModelResolver {
    * key/endpoint is set but whose catalog could not be reached.
    */
   getDiscoveryErrors(): Record<string, string> {
-    return this.vendor.errors;
+    return Object.fromEntries(Object.entries(this.vendor.failed).map(([provider, failed]) => [provider, failed.error]));
+  }
+
+  /**
+   * For each vendor in {@link getDiscoveryErrors} whose last list is offered
+   * meanwhile, when that list was fetched (ms since the epoch), so a surface
+   * says the list is stale and since when.
+   */
+  getStaleListings(): Record<string, number> {
+    return Object.fromEntries(Object.entries(this.vendor.failed).flatMap(([provider, failed]) => (failed.stale ? [[provider, failed.stale.loadedAt]] : [])));
   }
 
   /**
@@ -291,9 +414,15 @@ export class ModelResolver {
     for (const discovery of this.runnerCatalogs()) discovery.forget(runner);
   }
 
-  /** Forget every runner catalog, each workspace's included; the vendor catalogs stay. */
+  /**
+   * The user's Retry or Refresh: forget every runner catalog, each
+   * workspace's included, and make every vendor whose listing failed owed at
+   * once, so the next read asks it again (#304 F1). A vendor list that loaded
+   * stays.
+   */
   refreshRunnerModels(): void {
     for (const discovery of this.runnerCatalogs()) discovery.clear();
+    this.retryFailedListings();
   }
 
   /**
@@ -372,18 +501,21 @@ export class ModelResolver {
     if (!changed) {
       this.refreshRunnerModels();
       vendor.lists = {};
+      vendor.failed = {};
       vendor.options = null;
-      vendor.errors = {};
-      if (!this.fetchImpl) ModelCatalog.clearCache();
+      this.stopRetry();
+      // Owed again, not deleted: a refresh while offline still offers the last list (#310 F3).
+      if (!this.fetchImpl) ModelCatalog.expire();
       return;
     }
     const { vendors } = changed;
     for (const provider of vendors) {
       delete vendor.lists[provider];
-      delete vendor.errors[provider];
+      delete vendor.failed[provider];
       if (!this.fetchImpl) ModelCatalog.clearCache(provider);
     }
-    vendor.options = Object.keys(vendor.lists).length > 0 ? toOrchestratorOptions(vendor.lists, ORCHESTRATOR_SHORTCUTS) : null;
+    if (Object.keys(vendor.failed).length === 0) this.stopRetry();
+    vendor.options = Object.keys(vendor.lists).length + Object.keys(vendor.failed).length > 0 ? this.vendorOptions() : null;
     const reached = this.registry.list().map((entry) => entry.manifest).filter((manifest) => vendors.some((provider) => listsFromVendor(manifest, provider)));
     for (const discovery of this.runnerCatalogs()) for (const manifest of reached) discovery.forget(manifest.name);
   }

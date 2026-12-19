@@ -392,6 +392,8 @@ export class OrchestratorPool {
       workspaceEnv: () => workspaceEnvOf(process.cwd(), { root: process.cwd() }),
       // What its ACP handshake hears is recorded for the account it asked (ADR-0052).
       workspace: () => process.cwd(),
+      // A vendor list that failed is logged with its cause, which the picker alone would not keep (#304 F3).
+      warn: (message) => console.warn(message),
     });
     this.codexSandbox = deps.codexSandbox
       ?? new CodexSandboxAvailability(this.registry, { spawn: nodeSpawn, fetch: globalThis.fetch }, { cwd: process.cwd(), env: process.env });
@@ -1636,6 +1638,7 @@ export class OrchestratorPool {
       ? { runnerModels: Object.fromEntries(runnerIds.map((id) => [id, resolver.getCachedRunnerModels(id)])), orchestratorModels: resolver.getCachedPickerOptions(), pending: [] as RunnerId[] }
       : await this.discoverProviderModels(resolver, runnerIds, withinMs);
     const providerErrors = resolver.getDiscoveryErrors();
+    const providerStale = resolver.getStaleListings();
     const runnerErrors = resolver.getRunnerDiscoveryErrors();
     const plannerErrors = resolver.getPlannerDiscoveryErrors();
 
@@ -1663,6 +1666,7 @@ export class OrchestratorPool {
       providers,
       orchestratorModels,
       providerErrors,
+      ...(Object.keys(providerStale).length > 0 ? { providerStale } : {}),
       runnerErrors: {
         ...runnerErrors,
         // A runner not asked yet, the vendor catalogs still loading ahead of it, has said nothing of itself.

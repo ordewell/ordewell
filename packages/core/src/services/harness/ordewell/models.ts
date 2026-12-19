@@ -189,12 +189,13 @@ export async function fetchProviderModels(env: RunnerEnv, provider: AiProvider, 
   if (!credentials) return [];
   // A provider whose API has no list is never asked for one: what models.dev suggests for it stands in, and none where it describes none.
   const listed = hasModelList(provider)
-    // The vendor's one listing record, as its picker catalog and key check read it.
-    ? await ModelCatalog.list(provider, {
+    // The vendor's one listing record, as its picker catalog and key check read it:
+    // the last list this key was served where the vendor cannot be had for now.
+    ? (await ModelCatalog.listing(provider, {
       apiKey: credentials.apiKey,
       baseUrl: credentials.baseUrl || undefined,
       ...(fetchImpl ? { fetchImpl } : {}),
-    })
+    })).models
     : modelDetails().suggestions(provider, credentials.baseUrl || undefined);
   return listed.map((entry) => modelInfoFromCatalog(provider, enrichCatalogModel(provider, entry, undefined, credentials.baseUrl || undefined)));
 }

@@ -190,7 +190,7 @@ function discoveryOver(empty: string[], errors: Record<string, string> = {}, unl
       modelsForRunners: async (runners: string[]) => Object.fromEntries(runners.map((r) => [r, empty.includes(r) ? [] : models])),
       pickerOptions: async () => [],
       refresh: async () => {},
-      getDiscoveryErrors: () => ({}),
+      getDiscoveryErrors: () => ({}), getStaleListings: () => ({}),
       getRunnerDiscoveryErrors: () => errors,
       getPlannerDiscoveryErrors: () => ({}),
       getRunnerUnlisted: () => unlisted,
@@ -205,14 +205,15 @@ function discoveryOver(empty: string[], errors: Record<string, string> = {}, unl
 
 describe('the empty-catalog warning', () => {
   // Bug: a provider runner whose catalog came back empty was told its CLI might be cold, and to rebuild core.
-  it('words an empty provider runner catalog as a key or endpoint failure, not a cold CLI', async () => {
+  it('words an empty provider runner catalog as its listing that failed, not a cold CLI, and leaves the cause to the provider\'s own warning', async () => {
     const { discovery, showWarningMessage } = discoveryOver(['openrouter']);
 
     await discovery.refresh();
 
     expect(showWarningMessage).toHaveBeenCalledTimes(1);
     const [said] = showWarningMessage.mock.calls[0] as [string];
-    expect(said).toContain('Ordewell could not list the models of the built-in runner on OpenRouter: check the API key and base URL.');
+    expect(said).toContain('Ordewell could not list the models of the built-in runner on OpenRouter.');
+    expect(said).not.toMatch(/check the API key/i);
     expect(said).not.toContain('CLI');
     expect(said).not.toContain('build:core');
   });
@@ -269,7 +270,7 @@ describe('reading the runners again after a change', () => {
       config: { configuredProviders: [], reloadSavedCredentials: () => false },
       runnerInstallation: { filterInstalled, refresh: () => {}, isInstalled: async () => false },
       runnerRegistry: { list: () => [] },
-      modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getRunnerDiscoveryErrors: () => ({}), getPlannerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [], getCachedRunnerModels: () => [] },
+      modelResolver: { refreshRunnerModels: () => {}, modelsForRunners: async () => ({}), getRunnerUnlisted: () => ({}), pickerOptions: async () => [], refresh: async () => {}, getDiscoveryErrors: () => ({}), getStaleListings: () => ({}), getRunnerDiscoveryErrors: () => ({}), getPlannerDiscoveryErrors: () => ({}), getCachedPickerOptions: () => [], getCachedRunnerModels: () => [] },
       chatProvider: anything(),
       refreshPlannerState: async () => {},
       modelAllowlist: () => ({}),
@@ -316,7 +317,7 @@ describe('a catalog with one slow runner', () => {
         },
         pickerOptions: async () => [],
         refresh: async () => {},
-        getDiscoveryErrors: () => ({}),
+        getDiscoveryErrors: () => ({}), getStaleListings: () => ({}),
         getRunnerDiscoveryErrors: () => ({}),
         getPlannerDiscoveryErrors: () => ({}),
         getRunnerUnlisted: () => ({}),
@@ -374,7 +375,7 @@ describe('the discovery reasons of a slow runner', () => {
         },
         pickerOptions: async () => [],
         refresh: async () => {},
-        getDiscoveryErrors: () => ({}),
+        getDiscoveryErrors: () => ({}), getStaleListings: () => ({}),
         getRunnerDiscoveryErrors: () => (answered ? {} : { 'kimi-code': 'Kimi Code is still being asked for its models.' }),
         getPlannerDiscoveryErrors: () => (answered ? { 'kimi-code': 'Kimi Code plans only on a key.' } : {}),
         getRunnerUnlisted: () => ({}),
@@ -418,7 +419,7 @@ describe('drawing the lists again after a pick, a key or a Refresh', () => {
       refreshRunnerModels: wiped,
       pickerOptions: picker.load ?? (async () => []),
       refresh: async () => {},
-      getDiscoveryErrors: () => ({}),
+      getDiscoveryErrors: () => ({}), getStaleListings: () => ({}),
       getRunnerDiscoveryErrors: () => ({}),
       getPlannerDiscoveryErrors: () => ({}),
       getRunnerUnlisted: () => ({}),

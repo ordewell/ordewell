@@ -101,6 +101,8 @@ export interface HostState {
   detectionError: string | null;
   isReady: boolean;
   modelDiscoveryErrors: Record<string, string>;
+  /** For a provider in {@link modelDiscoveryErrors} whose last good list is offered meanwhile, when that list was loaded. */
+  modelDiscoveryStale: Record<string, number>;
   /** Absent for hosts that have not reported a catalog read's progress. */
   modelDiscovery: { state: 'loading' | 'ready' | 'failed'; error?: string } | null;
   /** Why a runner's catalog lists nothing, keyed by runner id: a signed-out agent names its sign-in, not a refresh. */
@@ -207,6 +209,7 @@ export const INITIAL_HOST_STATE: HostState = {
   detectionError: null,
   isReady: false,
   modelDiscoveryErrors: {},
+  modelDiscoveryStale: {},
   modelDiscovery: null,
   runnerDiscoveryErrors: {},
   plannerDiscoveryErrors: {},
@@ -541,6 +544,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
       return {
         ...state,
         modelDiscoveryErrors: action.errors ?? {},
+        modelDiscoveryStale: action.stale ?? {},
         runnerDiscoveryErrors: action.runnerErrors ?? {},
         plannerDiscoveryErrors: action.plannerErrors ?? {},
       };

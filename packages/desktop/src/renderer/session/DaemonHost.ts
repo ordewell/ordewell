@@ -387,6 +387,8 @@ export class DaemonHost {
   /** Counts isolation preview reads: only the latest one shows or waits. */
   private isolationReads = 0;
   private readonly agents: AgentDetection;
+  /** Stops reading the catalog again on window focus. */
+  private readonly offFocus: () => void;
   /** What each chat instance keeps across a remount, by the place it is drawn in. */
   private readonly savedStates = new Map<string, unknown>();
   private rejoin: (() => void) | null = null;
@@ -502,6 +504,10 @@ export class DaemonHost {
     }, this.chatHostPort());
     this.chat = this.router.chat;
     this.agents = new AgentDetection(workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
+    // A vendor list that failed is read again when the window comes to the front (ADR-0040).
+    const focused = () => this.agents.windowFocused();
+    window.addEventListener('focus', focused);
+    this.offFocus = () => window.removeEventListener('focus', focused);
     const sessionId = mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
@@ -1183,6 +1189,13 @@ export class DaemonHost {
       return;
     }
     await this.router.route(msg);
+  }
+
+  /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
+  release(): void {
+    this.dispose();
+    this.offFocus();
+    this.agents.dispose();
   }
 
   dispose(): void {
@@ -2723,6 +2736,6 @@ export function daemonHost(workspace: string): DaemonHost {
 
 /** Tests start from no host. */
 export function resetDaemonHosts(): void {
-  for (const host of hosts.values()) host.dispose();
+  for (const host of hosts.values()) host.release();
   hosts.clear();
 }

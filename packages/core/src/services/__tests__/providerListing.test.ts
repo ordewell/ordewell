@@ -77,7 +77,11 @@ const ROWS: Row[] = [
     ids: ['claude-opus-test'],
   },
   openAiList('openai', 'sk-openai', ['gpt-test', 'o-test']),
-  openAiList('openrouter', 'sk-or', ['openai/gpt-test', 'anthropic/claude-test']),
+  // Asked of /models/user, which refuses a key it does not know, where the public /models answers any (#310 F4).
+  {
+    ...openAiList('openrouter', 'sk-or', ['openai/gpt-test', 'anthropic/claude-test']),
+    pages: [{ url: `${VENDORS.openrouter.defaultBaseUrl}/models/user`, headers: bearer('sk-or'), body: { object: 'list', data: [{ id: 'openai/gpt-test', object: 'model' }, { id: 'anthropic/claude-test', object: 'model' }] } }],
+  },
   {
     name: 'Gemini, the key in x-goog-api-key, nextPageToken pages, generateContent models only, pro first',
     provider: 'google',

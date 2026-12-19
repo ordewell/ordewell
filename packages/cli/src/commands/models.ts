@@ -12,6 +12,7 @@ import {
   type OrchestratorOption,
 } from '@ordewell/core';
 import { handleModel } from './model';
+import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
 
 const PER_PROVIDER_LIMIT = 50;
 
@@ -42,10 +43,12 @@ export async function handleModels(subArgs: string[]): Promise<void> {
 
   let models: OrchestratorOption[];
   let errors: Record<string, string>;
+  let stale: Record<string, number>;
   try {
     const result = await fetchAllProviderModels({ apiKeys, baseUrls });
     models = toOrchestratorOptions(result.models, ORCHESTRATOR_SHORTCUTS);
     errors = result.errors;
+    stale = result.stale;
   } catch (err) {
     // A hard throw here means the whole fan-out failed (not a single provider);
     // surface it and stop rather than printing an empty list.
@@ -88,10 +91,10 @@ export async function handleModels(subArgs: string[]): Promise<void> {
   if (failed.length > 0 || empty.length > 0 || unlisted.length > 0) {
     console.error('');
     for (const p of failed) {
-      console.error(`⚠ ${providerLabel(p)}: ${errors[p]}`);
+      console.error(providerListingLine(providerLabel(p), errors[p]!, stale[p], RERUN_TO_RETRY));
     }
     for (const p of empty) {
-      console.error(`⚠ ${providerLabel(p)}: no models returned (check the API key or base URL).`);
+      console.error(`⚠ ${providerLabel(p)}: the provider listed no models.`);
     }
     for (const p of unlisted) {
       console.error(noModelListMessage(providerLabel(p)));

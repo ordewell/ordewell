@@ -246,6 +246,8 @@ function fakeResolver(modelsByRunner: Partial<Record<string, DiscoveredModel[]>>
   return {
     dispose: vi.fn(),
     refreshRunnerModels: vi.fn(),
+    onVendorRetry: vi.fn(() => () => {}),
+    getStaleListings: vi.fn(() => ({})),
     forgetRunnerModels: vi.fn(),
     modelsForRunners: vi.fn(async (runners: string[]) => {
       const out: Partial<Record<string, DiscoveredModel[]>> = {};

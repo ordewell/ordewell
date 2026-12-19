@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PlannerModelMemory, type DiscoveredModel, type PlannerModelStore } from '@ordewell/core';
+import { PlannerModelMemory, plannerModelName, type DiscoveredModel, type PlannerModelStore } from '@ordewell/core';
 import { __quickPicks, __resetQuickPicks, window, type FakeQuickPick } from '../../test/vscode.mock';
 import { runPlannerWizard, type PlannerWizardDeps } from '../plannerWizard';
 import { recallPlannerModel } from '../../plan/PlannerModelSwitch';
@@ -146,6 +146,80 @@ describe('/planner wizard: vendor path', () => {
     expect(deps.applyChoice).toHaveBeenCalledOnce();
     expect(deps.applyChoice).toHaveBeenCalledWith('openrouter', 'deepseek/v4', '');
     expect(info).toHaveBeenCalledWith('Planner: OpenRouter · DeepSeek V4');
+  });
+});
+
+// A vendor whose list did not load is still a planner: the step says why, keeps
+// the saved model and takes a typed id, as the chat and terminal pickers do (#549 review F1, F2).
+describe('/planner wizard: a vendor whose model list did not load', () => {
+  const SAVED = '~deepseek/deepseek-flash-latest';
+  const failed = (overrides: Partial<PlannerWizardDeps> = {}) => makeDeps({
+    plannerBackends: async () => [CLAUDE, OPENROUTER],
+    current: () => ({ provider: 'openrouter', model: SAVED, effort: '' }),
+    vendorModels: async () => [],
+    vendorListing: () => ({ error: 'getaddrinfo ENOTFOUND openrouter.ai' }),
+    ...overrides,
+  });
+
+  it('goes on to the model step, keeping the saved model and naming the cause, instead of ending', async () => {
+    const deps = failed();
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(1);
+    const qp = await step();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(qp.step).toBe(2);
+    expect(qp.items.map((i) => i.description)).toEqual([SAVED]);
+    expect((qp.activeItems[0] as { description?: string }).description).toBe(SAVED);
+    expect(qp.placeholder).toContain("Couldn't load models for OpenRouter: getaddrinfo ENOTFOUND openrouter.ai.");
+    qp.__accept();
+    await done;
+
+    expect(deps.applyChoice).toHaveBeenCalledWith('openrouter', SAVED, '');
+  });
+
+  it('opens there when started on that vendor, and takes an id typed in the box', async () => {
+    const deps = failed({ current: () => ({ provider: 'openrouter', model: '', effort: '' }) });
+    const done = runPlannerWizard(deps, { start: 'openrouter' });
+    const qp = await step();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(qp.step).toBe(2);
+    expect(labels(qp)).toEqual([]);
+    qp.__type('z-ai/glm-4.6');
+    expect(labels(qp)).toEqual(['Use "z-ai/glm-4.6"']);
+    qp.__accept(0);
+    await done;
+
+    expect(deps.applyChoice).toHaveBeenCalledWith('openrouter', 'z-ai/glm-4.6', '');
+  });
+
+  it('says a list offered from before the failure is that list, since when, and why reloading it failed', async () => {
+    const loadedAt = new Date();
+    loadedAt.setHours(9, 5, 0, 0);
+    const deps = failed({
+      vendorModels: async () => [{ id: 'z-ai/glm-4.6', label: 'GLM 4.6' }],
+      vendorListing: () => ({ error: 'HTTP 503', staleSince: loadedAt.getTime() }),
+    });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(1);
+    const qp = await step();
+
+    expect(labels(qp)).toEqual(['GLM 4.6', plannerModelName('openrouter', SAVED)]);
+    expect(qp.placeholder).toMatch(/^⚠ Showing OpenRouter's model list from .+: reloading it failed: HTTP 503\./);
+    qp.__escape();
+    await done;
+  });
+
+  it('says nothing of a list that loaded', async () => {
+    const deps = makeDeps({ vendorListing: () => undefined });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(1);
+    const qp = await step();
+
+    expect(qp.placeholder).toBe('Pick the planner model for OpenRouter');
+    qp.__escape();
+    await done;
   });
 });
 

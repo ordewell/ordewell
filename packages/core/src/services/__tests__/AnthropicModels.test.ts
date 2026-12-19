@@ -138,20 +138,20 @@ describe('Anthropic model catalog', () => {
     expect(calls).toBe(1);
   });
 
-  it('records a 400 or 401 as the same message the other providers give', async () => {
+  it('records a 400 or 401 as the same message the other providers give, the advice to check the key on the refusal alone', async () => {
     const answer = (status: number, statusText: string) => (async () => new Response('{}', { status, statusText })) as unknown as typeof fetch;
     for (const [status, text] of [[400, 'Bad Request'], [401, 'Unauthorized']] as const) {
       const { models, errors } = await fetchAllProviderModels({ apiKeys: { anthropic: 'bad' }, baseUrls: { anthropic: BASE }, fetchImpl: answer(status, text) });
       expect(models.anthropic).toEqual([]);
-      expect(errors.anthropic).toBe(`Failed to fetch models: ${status} ${text}`);
+      expect(errors.anthropic).toBe(status === 401 ? 'the key was rejected (HTTP 401 Unauthorized). Check the API key / base URL' : 'the provider answered HTTP 400 Bad Request');
     }
   });
 
   it('records a network error', async () => {
     const down = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
-    const { models, errors } = await fetchAllProviderModels({ apiKeys: { anthropic: 'k' }, baseUrls: { anthropic: BASE }, fetchImpl: down });
+    const { models, errors } = await fetchAllProviderModels({ apiKeys: { anthropic: 'k' }, baseUrls: { anthropic: BASE }, fetchImpl: down, policy: { backoffMs: 0 } });
     expect(models.anthropic).toEqual([]);
-    expect(errors.anthropic).toBe('fetch failed');
+    expect(errors.anthropic).toBe(`could not reach ${new URL(BASE).host} (fetch failed)`);
   });
 
   it('fails a malformed 200 body instead of treating it as an empty catalog', async () => {

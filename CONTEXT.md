@@ -3410,13 +3410,31 @@ key goes in, the page parser (a body to models and the next page's cursor), and
 the models.dev entry its models are described by, the China entry for an
 endpoint in China where its default is abroad (Kimi, MiniMax). Its picker
 catalog, its key check (the listing's first request) and its **Built-in
-runner** all read it through one fetch, which pages, fails with a typed
-`ListingError` naming the HTTP status, and caches per vendor, endpoint and a
-hash of the key. A provider whose API has no list endpoint (Zhipu, Qwen, Hunyuan,
+runner** all read it through one fetch, which pages, gives each request a
+timeout and the whole listing a deadline, asks again with backoff on a
+transient failure (no route, a timeout, 408, 429 honouring `Retry-After`,
+5xx; never 401/403), fails with a typed `ListingError` whose message names
+the cause in plain words (the host and undici's code, a timeout, a refused key,
+a rate limit, the provider's own error; "Check the API key / base URL" only
+for 401/403/404 or a malformed URL), and caches per vendor, endpoint and a
+hash of the key, owner-only (0600). A provider whose API has no list endpoint (Zhipu, Qwen, Hunyuan,
 Doubao, Baichuan, Yi, Perplexity) has none, and is never asked for one
 (`hasModelList`): its picker shows **Model suggestions** where models.dev
 describes it, else says it has no model list.
 *Avoid:* "model fetcher", "discovery" (discovery asks a runner).
+
+**Stale listing** (`ModelCatalog.listing`'s `stale`, `ModelResolver.getStaleListings`,
+`providerStale` on `/api/models`; ADR-0040) — the last list a **Provider**
+served this key at this endpoint, however old, offered from its cache while
+the provider cannot be had (a network that is down, a timeout, 429, 5xx), with
+the failure beside it. Never offered for a refused key or a wrong endpoint,
+nor kept in memory from an earlier failure once one is. A full refresh asks
+the provider again but keeps the file, so it is still offered while offline.
+Surfaces say it is stale and since when, with a Retry. The provider stays
+owed: the next read asks it again once 10 s have passed, the user's Retry at
+once, and a timer on its own (30 s doubling to 5 min), and a success replaces
+the warning.
+*Avoid:* "cached list" (a fresh list is cached too), "offline mode".
 
 **Model suggestion** (`ModelDetailsStore.suggestions`, `suggested` on a catalog
 model and a picker option; ADR-0070) — a model offered for a keyed **Provider**

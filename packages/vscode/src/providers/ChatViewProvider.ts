@@ -199,11 +199,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this._modelDiscovery = state;
     this.postMessage({ type: 'modelDiscovery', state });
   }
-  setModelDiscoveryErrors(errors: Record<string, string>, runnerErrors: Record<string, string> = {}, plannerErrors: Record<string, string> = {}): void {
+  setModelDiscoveryErrors(errors: Record<string, string>, runnerErrors: Record<string, string> = {}, plannerErrors: Record<string, string> = {}, stale: Record<string, number> = {}): void {
     this._modelDiscoveryErrors = errors;
     this._runnerDiscoveryErrors = runnerErrors;
     this._plannerDiscoveryErrors = plannerErrors;
-    this.postMessage({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors });
+    this._modelDiscoveryStale = stale;
+    this.postMessage({ type: 'setModelDiscoveryErrors', errors, stale, runnerErrors, plannerErrors });
   }
   /** Every runner account's limits as the host's monitor last published them; kept to replay to a webview that loads later. */
   setAccountLimits(limits: readonly AccountLimitSnapshot[]): void {
@@ -233,6 +234,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private _modelOptions: ModelOption[] = [];
   private _configuredProviders: ApiProvider[] = [];
   private _modelDiscoveryErrors: Record<string, string> = {};
+  private _modelDiscoveryStale: Record<string, number> = {};
   private _modelDiscovery: 'loading' | 'ready' | null = null;
   private _runnerDiscoveryErrors: Record<string, string> = {};
   private _plannerDiscoveryErrors: Record<string, string> = {};
@@ -270,7 +272,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       this.postMessage({ type: 'setConfiguredProviders', providers: this._configuredProviders });
     }
     if ([this._modelDiscoveryErrors, this._runnerDiscoveryErrors, this._plannerDiscoveryErrors].some((e) => Object.keys(e).length > 0)) {
-      this.postMessage({ type: 'setModelDiscoveryErrors', errors: this._modelDiscoveryErrors, runnerErrors: this._runnerDiscoveryErrors, plannerErrors: this._plannerDiscoveryErrors });
+      this.postMessage({ type: 'setModelDiscoveryErrors', errors: this._modelDiscoveryErrors, stale: this._modelDiscoveryStale, runnerErrors: this._runnerDiscoveryErrors, plannerErrors: this._plannerDiscoveryErrors });
     }
     if (this._modelDiscovery) this.postMessage({ type: 'modelDiscovery', state: this._modelDiscovery });
     if (this._modesByRunner && Object.keys(this._modesByRunner).length > 0) {
