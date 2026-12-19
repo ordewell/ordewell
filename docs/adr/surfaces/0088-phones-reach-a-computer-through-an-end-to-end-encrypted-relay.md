@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise). Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app (#376)."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, and demo mode. Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's pairing with a daemon, its sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -397,3 +397,7 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-19 — the relay Worker built in `relay/`: connect authentication, one room per computer, allow list and pairing, forwarding and close codes; the push endpoint is not.
 - 2026-12-19 — the Noise layer, the e2e files and their vectors built; the
   transport frame kinds and the pairing confirmation defined.
+- 2026-12-19 — the iOS app's foundation built in `ios/`: OrdewellKit ports the
+  phone's half of the codec and the Noise layer to Swift and CryptoKit and runs
+  both vector files; the app opens in demo mode and checks a scanned pairing
+  code, and the `ios` CI job builds and tests it on macOS.
