@@ -1,0 +1,327 @@
+{
+  "about": "Ordewell's own Noise transcripts (ADR-0088), made by this implementation from the test keys in ../wire.json and fixed ephemerals. See protocol/README.md.",
+  "transcripts": [
+    {
+      "name": "pair",
+      "use": "pair",
+      "protocol_name": "Noise_IKpsk1_25519_AESGCM_SHA256",
+      "room": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+      "bound": "101112131415161718191a1b1c1d1e1f",
+      "prologue": "6f72646577656c6c2d706169722f3179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664101112131415161718191a1b1c1d1e1f",
+      "psks": [
+        "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f"
+      ],
+      "init_static": "c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0",
+      "init_ephemeral": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "init_remote_static": "883186b800b41d5cf0429695da9b3cc4f328ebcd184a6e482fa578c103f06c77",
+      "resp_static": "8182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+      "resp_ephemeral": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "handshake_hash": "5eda894ffea24e0102939d585b8d38661032b9292c25b1b51ec0174333a73586",
+      "messages": [
+        {
+          "sender": "initiator",
+          "payload": "adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+          "ciphertext": "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66698f056f64c49f397dc40e47cda65ff7ca89929de41b5291795d775386e08c93d22a6dc6523614f0ccc79d9207bd52aae05c3a7544625bbc7d51485e75968c5cc9aebc1a2d03bd7e3034c4202f583e7c9cdf502778c9d2ed7840fc6a34b30306"
+        },
+        {
+          "sender": "responder",
+          "payload": "",
+          "ciphertext": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f29364d8056289e1c34ff975991476544"
+        },
+        {
+          "sender": "initiator",
+          "payload": "017b2276223a312c226e616d65223a22416c6578e2809973206950686f6e65227d",
+          "ciphertext": "a27bfc4b2a2bd754cf5f239ef53a194111399251c7f60fdea3f9a4795b5b9666f58b78af19fabb749f130ba3bf8fa77ab5"
+        },
+        {
+          "sender": "responder",
+          "payload": "01706169726564",
+          "ciphertext": "4bbdc5053a76e9c37b18fc7558d19e4caef2d73b0ca18c"
+        }
+      ]
+    },
+    {
+      "name": "connect",
+      "use": "connect",
+      "protocol_name": "Noise_IK_25519_AESGCM_SHA256",
+      "room": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+      "bound": "adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+      "prologue": "6f72646577656c6c2d636f6e6e2f3179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+      "psks": [],
+      "init_static": "c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0",
+      "init_ephemeral": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "init_remote_static": "883186b800b41d5cf0429695da9b3cc4f328ebcd184a6e482fa578c103f06c77",
+      "resp_static": "8182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+      "resp_ephemeral": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+      "handshake_hash": "7400c7d06779d8b7702c1a1edf574b7d8bfd57581a17d8963f98d8ef58088ce7",
+      "messages": [
+        {
+          "sender": "initiator",
+          "payload": "adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+          "ciphertext": "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab"
+        },
+        {
+          "sender": "responder",
+          "payload": "",
+          "ciphertext": "23b7bb8c91ae008711fb12846780bcdf1e065f821bdfec49f57e7c7dcd4c482341be6c4db5c60c8a7e0cf498dc46038e"
+        },
+        {
+          "sender": "initiator",
+          "payload": "016669727374",
+          "ciphertext": "65182a32e2623c71ca2d687dcf40989dde999c5a1c07"
+        },
+        {
+          "sender": "initiator",
+          "payload": "017365636f6e64",
+          "ciphertext": "344185a315ae995934205d2113c1f43f4c638a660c0c59"
+        },
+        {
+          "sender": "initiator",
+          "payload": "026f6e65206d6573736167652c20",
+          "ciphertext": "d7a99781ab42bcb99dc988ede1c70040b0dab0f2a7bd3f4ffca04cdc1406"
+        },
+        {
+          "sender": "initiator",
+          "payload": "01696e2074776f206672616d6573",
+          "ciphertext": "e4b720811b665bb60374a6b26b6aa1bb92b548c7759437821708c5aae3fc"
+        },
+        {
+          "sender": "responder",
+          "payload": "017265706c79",
+          "ciphertext": "d2fd14d01f4a398757fbc9621b56ad4dc263e96fbbee"
+        },
+        {
+          "sender": "initiator",
+          "payload": "03",
+          "ciphertext": "ea42c5b50a107891cb3048ea0393cf18c8"
+        },
+        {
+          "sender": "initiator",
+          "payload": "016166746572207468652070686f6e652072656b65796564",
+          "ciphertext": "16ce80be71f32f57dd57651582c1115f22bb7b0d09abba6ed12aac7f0982693395a0f2a359aa27ba"
+        },
+        {
+          "sender": "responder",
+          "payload": "03",
+          "ciphertext": "a310e9ddf5de5e460f591a8f3b2f1084be"
+        },
+        {
+          "sender": "responder",
+          "payload": "0161667465722074686520636f6d70757465722072656b65796564",
+          "ciphertext": "2a8082cc11fcfda59a3adc800d472435450ce20403a5848195a4384c6484d753c7670fe8648ff77eb626de"
+        },
+        {
+          "sender": "initiator",
+          "payload": "01",
+          "ciphertext": "c45d1cc8fa59d724b5a85b233bdec0e9c8"
+        }
+      ]
+    },
+    {
+      "name": "push",
+      "use": "push",
+      "protocol_name": "Noise_K_25519_AESGCM_SHA256",
+      "room": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+      "bound": "adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+      "prologue": "6f72646577656c6c2d707573682f3179b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664adc14011f82d1c56d956aa4f9d73d8858361a606048525e0d08c638dc75dd8c7",
+      "psks": [],
+      "init_static": "8182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+      "init_ephemeral": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "init_remote_static": "3a553d74792d727efa9b9a4cde3da1ad93f1a2d0c09cb639b1a3c0fda14cbe24",
+      "resp_static": "c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0",
+      "resp_remote_static": "883186b800b41d5cf0429695da9b3cc4f328ebcd184a6e482fa578c103f06c77",
+      "handshake_hash": "37b89ac9b14112e11e0ad0538a70c4487b72349f72d0d993ebeaffadc4889a84",
+      "messages": [
+        {
+          "sender": "initiator",
+          "payload": "7b2276223a312c226964223a22304e4853303954563174665932647262334e33653377222c227473223a313739373530303030302c226b696e64223a226e656564732d796f75222c227469746c65223a224f72646577656c6c222c22626f6479223a2241207461736b207761697473206f6e20796f752e227d202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020",
+          "ciphertext": "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c29ef02d168005972bb7c90e6f493530f3e81bb190bb0d52cf013f46ef652528cf4736fd67928fa96a3a48466edcaec9ee3599a9404291e8f57867c6fd2ab6664f70abf86461cb328af6686cb1abe4290144b3823f50adee2b9b35948678d5b63f2d312cd8e7f3b058cd392d1ac4dc02adb4d86f9037082d815e31b96327f8cbe00ec4b9e9303dbe57644705e58cdb6fd9832f047ed87413702dd34c470b3d383055625b670c99dd9da81685078ba859091e373ffdd325afc16aadde4ff4eb56a3ebf3ad590d9023224de4989f6aa2f920ddac78cdc92df0428ce36d230a04c8386782fc9ab8d2d024711f619f35114937ae31152aeef04327e7ccf03efd8ee75b7cbbb7b53a3b1d06726c5508e3e674a"
+        }
+      ]
+    }
+  ],
+  "refusals": [
+    {
+      "name": "a pairing message made with another secret",
+      "transcript": "pair",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66698f056f64c49f397dc40e47cda65ff7ca89929de41b5291795d775386e08c93d22a6dc6523614f0ccc79d9207bd52aa8b1ef8a7ca5db70b035fbb9e2bf75779a3b9d0b3788e45ef5b897708d3fabd25fbdc195b7b8fc9aef3602395229d4918"
+      ]
+    },
+    {
+      "name": "a pairing message made for another pairing id",
+      "transcript": "pair",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "d89e3bad79437dbed9f843418304f460ff05c7fe81fe4a9577a804cb9367ff66698f056f64c49f397dc40e47cda65ff7ca89929de41b5291795d775386e08c93bcdb5f2a45ca102a5e4c047f8dc2ddd0e05c3a7544625bbc7d51485e75968c5cc9aebc1a2d03bd7e3034c4202f583e7cbadf193b788a0a09fd4ae5b1797a7167"
+      ]
+    },
+    {
+      "name": "a pairing reply the phone did not expect",
+      "transcript": "pair",
+      "party": "initiator",
+      "error": "decrypt",
+      "received": [
+        "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f29364d8056289e1c34ff975991476545"
+      ]
+    },
+    {
+      "name": "a first message made for another computer's static key",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cead765d1287f2f316f67e7d106b7dbef69fb77d1c925d06a12045b550b436b63bb21b3ffc8c513994765d8dc1f05aa91cc2feff6e7655f6fbbf1eb8055049f250e710cc0e90d1069bbb7b707eebd71a8aa22ec25ea718fe7e332775866abd88c"
+      ]
+    },
+    {
+      "name": "a first message made for another room",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a379801f3695117eb868ebb082ca78ac5e781edbc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a070217c5dac2f080a61c9c0d848871944f508"
+      ]
+    },
+    {
+      "name": "a first message whose ephemeral key is all zeros",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "low-order",
+      "received": [
+        "0000000000000000000000000000000000000000000000000000000000000000edd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab"
+      ]
+    },
+    {
+      "name": "a first message whose ephemeral key is a point of order 8",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "low-order",
+      "received": [
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800edd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab"
+      ]
+    },
+    {
+      "name": "a first message cut short inside the static key",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "short",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a"
+      ]
+    },
+    {
+      "name": "a first message with its last byte changed",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09aa"
+      ]
+    },
+    {
+      "name": "a reply with its last byte changed",
+      "transcript": "connect",
+      "party": "initiator",
+      "error": "decrypt",
+      "received": [
+        "23b7bb8c91ae008711fb12846780bcdf1e065f821bdfec49f57e7c7dcd4c482341be6c4db5c60c8a7e0cf498dc46038f"
+      ]
+    },
+    {
+      "name": "a replayed frame",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "65182a32e2623c71ca2d687dcf40989dde999c5a1c07",
+        "65182a32e2623c71ca2d687dcf40989dde999c5a1c07"
+      ]
+    },
+    {
+      "name": "frames out of order",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "344185a315ae995934205d2113c1f43f4c638a660c0c59"
+      ]
+    },
+    {
+      "name": "a frame missing its last byte",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "65182a32e2623c71ca2d687dcf40989dde999c5a1c"
+      ]
+    },
+    {
+      "name": "a frame of 16 bytes, too short for a kind and a tag",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "short",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "65182a32e2623c71ca2d687dcf40989d"
+      ]
+    },
+    {
+      "name": "a frame after a REKEY frame that was dropped",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "65182a32e2623c71ca2d687dcf40989dde999c5a1c07",
+        "344185a315ae995934205d2113c1f43f4c638a660c0c59",
+        "d7a99781ab42bcb99dc988ede1c70040b0dab0f2a7bd3f4ffca04cdc1406",
+        "e4b720811b665bb60374a6b26b6aa1bb92b548c7759437821708c5aae3fc",
+        "16ce80be71f32f57dd57651582c1115f22bb7b0d09abba6ed12aac7f0982693395a0f2a359aa27ba"
+      ]
+    },
+    {
+      "name": "a frame of an unknown kind",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "bad-frame",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "63092b21e536c770c506210254f2a44f453c02022a91cc4d155e539cd6"
+      ]
+    },
+    {
+      "name": "a push sealed for another phone",
+      "transcript": "push",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c7b33af94bd03914606a6a3397a300987b52c7e58abced35e65bfba445cf42ae4d7c93cf7cf1b59655a997682d72f82d301a068b1fea46743f85e7e2b7a066104cacedb55f8a55ab5874539f7ea221f0155a8eecd67398f0a12b345cb9d906b2c74f618e2f4501e624cd6dd19493ccd51fef0dd1344a28a80940606da5df742ee585b72d30b48acdf9186bafc19c1c7816d13c33fd25214856ff2d15d176449abbd8c20e5f894a8f44d836bcfe1042651710a9f73157be920f7f62db268a71037a6d0974728cdc62d06c3ac9ce966a472f1c45cccf0a6e3ac29ac844d10a6914fcd2deb5ed358251c649df68043bf6e01245a061f0da3ea20fd7769447c2a5da994f86c60d8089c62fabd6381ac6eb4bf"
+      ]
+    },
+    {
+      "name": "a push sealed by another computer",
+      "transcript": "push",
+      "party": "responder",
+      "error": "decrypt",
+      "received": [
+        "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23cef84f0f1dc27b6cd36c2ecd16be4186804f8e5883e6c8c209ab857dbd31aa09af718127acc88b8f02632987a659b7801eb15d56491e7ae995b40409644526a20611fb21031698c137c307089234409652674474027444e64ed4e7c381f679e0a3a82d362be11e7369d43bb19ce50a6e00222765abf90f7ace1a5980af8bb3780d7b5f00de88bc95c23f37f2bc95534fd6625f34b8439d1c9921e7fdf25e78789bf8c414f079ad344c8f67b4d2d54f4106bcd9eddb9d0a6d9c0b16294cc8680a350ea8d8f827ecab85e228af61f7e4d3caa46872b8cc71308404c4c7e3ae2f732c6437f539b7a09e6afee113225ecdad7fdea42794ab7502ee25b9505b32bfa8924bb1158f6d3820ff19c629c590270b7"
+      ]
+    },
+    {
+      "name": "a push whose ephemeral key is all zeros",
+      "transcript": "push",
+      "party": "responder",
+      "error": "low-order",
+      "received": [
+        "000000000000000000000000000000000000000000000000000000000000000029ef02d168005972bb7c90e6f493530f3e81bb190bb0d52cf013f46ef652528cf4736fd67928fa96a3a48466edcaec9ee3599a9404291e8f57867c6fd2ab6664f70abf86461cb328af6686cb1abe4290144b3823f50adee2b9b35948678d5b63f2d312cd8e7f3b058cd392d1ac4dc02adb4d86f9037082d815e31b96327f8cbe00ec4b9e9303dbe57644705e58cdb6fd9832f047ed87413702dd34c470b3d383055625b670c99dd9da81685078ba859091e373ffdd325afc16aadde4ff4eb56a3ebf3ad590d9023224de4989f6aa2f920ddac78cdc92df0428ce36d230a04c8386782fc9ab8d2d024711f619f35114937ae31152aeef04327e7ccf03efd8ee75b7cbbb7b53a3b1d06726c5508e3e674a"
+      ]
+    }
+  ]
+}

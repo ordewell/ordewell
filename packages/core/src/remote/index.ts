@@ -26,5 +26,7 @@ export type {
 } from './connect';
 // The relay's wire format (ADR-0088), pure, which phones reach a computer through.
 export * from './relay';
+// The end-to-end Noise layer inside the relay's DATA frames (ADR-0088).
+export * from './noise';
 export { SSH_OSES, folderWord, otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf } from './controlGuide';
 export type { GuideLine, GuideSection, RemoteGuideInput, SshOs } from './controlGuide';

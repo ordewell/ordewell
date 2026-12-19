@@ -234,6 +234,7 @@ export const STEPS = {
   'CLI binary — offline e2e, no Node on PATH': seaStep(() => sh(SEA_BINARY, ['--version']) || sh('node', ['bench/live/drive-binary.mjs', '--bin', SEA_BINARY])),
   'Bench harness tests (offline, against the built core)': benchStep,
   'Build (ui, vscode, cli, web & desktop)': () => npm('run', 'build', '-w', 'packages/ui', '-w', 'packages/vscode', '-w', 'packages/cli', '-w', 'packages/web', '-w', 'packages/desktop', '--if-present'),
+  'Noise vectors under Electron': () => sh('node', ['scripts/noise-vectors.mjs', '--electron']),
   'VS Code integration test (synthetic runner — no API key)': integrationTest,
   'Desktop app — offline e2e (mock planner, fake runner)': () => withDisplay('the desktop e2e', ['run', 'test:desktop-e2e']),
   // ci.yml splits the tour into legs by TOUR_LEG; with none set, this one walk shoots every leg's share.
