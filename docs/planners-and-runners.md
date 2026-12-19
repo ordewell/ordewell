@@ -666,9 +666,21 @@ for them never ends in "Couldn't load models". For Zhipu, Qwen and Doubao the pi
 and the provider's runner offer *suggestions* from the models.dev data above (the
 cache, else the snapshot): one entry per model, only those that take tools and read
 and write text, each marked as a suggestion. Hunyuan, Baichuan, Yi and Perplexity have
-none, and their picker says the provider has no model list. Their runners exist all
-the same, except Perplexity's, whose models take no tools. A provider that does list
+none, and their picker says the provider has no model list and that an id can be typed.
+Their runners exist all the same, except Perplexity's, whose models take no tools. A provider that does list
 its models is never answered from models.dev when its listing fails.
+
+**Typing a model id.** Wherever a model is chosen, an id you type is yours: type it in
+the picker's search box (chat and the VS Code chat, the TUI's `/planner`, the task
+and allowlist pickers, VS Code's planner and allowlist pickers) or in Settings'
+"Other model id" field, and one row, `Use "<id>"`, offers it. It works for every
+runner and provider, listed or not: a Hunyuan, Baichuan or Yi model, a Doubao `ep-`
+endpoint id, or a model newer than the list. A planner's typed id is saved for that
+session and offered again in its list; one typed into an allowlist is allowed as
+typed. From a shell: `ordewell model set <id>`, `ordewell allowlist set <runner> <id,…>`
+and `ordewell task-model <task> <id>` take any id. The allowlist and the enabled
+runners limit only what the planner writes; the runner or provider checks a typed id
+when it starts.
 
 **Modes.**
 
