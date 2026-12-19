@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- `ordewell status` now shows tasks at every depth with their full dotted
+  references, including script bodies, time limits, and loop details (#522).
 - `ordewell key set <provider>` asks for the key at a prompt that does not echo
   it, or reads it piped in (`printenv OPENROUTER_API_KEY | ordewell key set
   openrouter`), so the key no longer has to be typed as an argument, where it
