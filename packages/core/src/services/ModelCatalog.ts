@@ -29,6 +29,8 @@ export interface CatalogModel {
    * names), when a source lists it. Absent: unknown, never text alone.
    */
   inputs?: string[];
+  /** Set on a model offered from models.dev for a provider whose API lists none: a suggestion, not the provider's own list. */
+  suggested?: boolean;
 }
 
 /** What a listing is asked with: the key (empty for a keyless local endpoint), the configured endpoint, and the route. */

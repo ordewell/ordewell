@@ -1,0 +1,23 @@
+{
+  "name": "@ordewell/relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Ordewell relay: a Cloudflare Worker that lets a computer and its paired phones meet and pass end-to-end encrypted frames (ADR-0088).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.176.0"
+  }
+}

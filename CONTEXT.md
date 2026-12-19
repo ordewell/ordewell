@@ -969,8 +969,8 @@ itself (the login is the agent's command that signs it in).
 ADR-0070) — the runner that ships with Ordewell: a coding-agent loop in the
 Ordewell process (the daemon or the extension host) that calls a provider's API
 through the **ModelClient** with the key Ordewell holds for it. It is one runner
-per **Provider** whose models can be listed (every one but Perplexity, whose key
-only plans), each under that provider's id and name (`openrouter`,
+per **Provider** with a built-in runner (every one but Perplexity, whose key
+only plans, whether or not its API lists models), each under that provider's id and name (`openrouter`,
 "OpenRouter"), so the same name in the runner and planner selectors means
 Ordewell's own loop on that provider; none is called "Ordewell". Each is a
 task-mode adapter behind a `CONNECTORS` entry, driven by `StructuredSession`
@@ -1210,7 +1210,7 @@ file that hands it Ordewell's MCP server when it takes none over HTTP in
 (`attach`: by the time its session opens, or only on its first turn, a task's
 prompt or a planner's goal, which is then the attach check, ADR-0060 R5), what it loads
 from a repository, the roles it claims, the controls that restrict it, how
-Ordewell's provider key reaches it (a credential hook or a *key route*), and the
+Ordewell's provider key reaches it (its *key route*, if any), and the
 answers it gives to the agent's own client-bound requests (any other, and any
 in ACP's `session/`, `fs/` or `terminal/` namespaces, is "method not found").
 `acpConnector(profile)` turns it into the runner's connector, so admitting an
@@ -1221,14 +1221,25 @@ writable tasks only.
 against recordings, not a user setting); branching on a runner id inside
 `AcpAdapter` instead of adding a profile field.
 
+**Key grant** (`KeyGrant`, `harness/connectors.ts`) — what every connector
+declares of a key saved in Ordewell: `never` (the agent signs in on its own:
+Claude Code, Codex, OpenCode, Pi and every ACP agent without a route),
+`in-process` (the built-in runner, the key's own), or `route`, its *key route*
+and nothing else. A saved key never replaces an agent's own login or bills an
+account the person did not choose for it (ADR-0060 R9).
+*Avoid:* "key sharing", "credential passthrough" (nothing passes through by
+default: a child inherits no key Ordewell set itself, #511).
+
 **Key route** (`AcpKeyRoute`, `harness/acpKeyRoute.ts`) — an ACP profile's
 data for handing the provider key configured in Ordewell to one spawn: the
-variables, files and config homes that carry it, always with the endpoint the
-key is for pinned beside it and the agent's own telemetry and trace upload
-turned off, or nothing at all; nothing either where the agent's own variables
-already choose its provider (ADR-0060 R9).
-*Avoid:* "credentials hook" for it (a hook is code that answers variables; a
-route is data the adapter checks), "API key config".
+vendors the agent really speaks, the variables, files and config homes that
+carry the key, always with the endpoint the key is for pinned and the agent's
+own telemetry and trace upload turned off, or nothing at all; nothing either
+where the agent's own variables or settings already choose its provider or
+sign-in, and, where it reads the agent's own store (Cline's), that store's
+login ahead of the key (ADR-0060 R9).
+*Avoid:* "credentials hook" for it (there is none: a route is data the adapter
+checks), "API key config".
 
 **Transport** — how Ordewell drives a task's runner: its programmatic
 protocol, with structured events in and messages out. Every `IRunnerSession`
@@ -3385,11 +3396,11 @@ the 26 Ordewell reaches through the **ModelClient**, OpenRouter, Google Gemini,
 OpenAI, Anthropic and a custom OpenAI-compatible endpoint among them. One is
 *configured* by its key, or the custom endpoint by its URL alone; a configured
 provider is a planner (the API planner) and, under the same id and name, a
-runner (the **Built-in runner**), unless its models cannot be listed
-(Perplexity), when it is a planner only. A key is set with `/key-set` (`/key` still
-opens it), or `ordewell key set <provider>` headless (`ordewell key set
-openai_compatible <base-url> [-]` for a custom endpoint), which asks for it at a
-hidden prompt or reads it from stdin. Distinct from *runner*, the coding agent.
+runner (the **Built-in runner**), unless it is Perplexity, a planner only. A key
+is set with `/key-set` (`/key` still opens it), or `ordewell key set <provider>`
+headless (`ordewell key set openai_compatible <base-url> [-]` for a custom
+endpoint), which asks for it at a hidden prompt or reads it from stdin. Distinct
+from *runner*, the coding agent.
 *Avoid:* "provider" for a coding agent; "backend".
 
 **Provider listing** (`ProviderListing`, a registration's `listing` and
@@ -3401,8 +3412,20 @@ endpoint in China where its default is abroad (Kimi, MiniMax). Its picker
 catalog, its key check (the listing's first request) and its **Built-in
 runner** all read it through one fetch, which pages, fails with a typed
 `ListingError` naming the HTTP status, and caches per vendor, endpoint and a
-hash of the key. A provider with no list (Perplexity) has none.
+hash of the key. A provider whose API has no list endpoint (Zhipu, Qwen, Hunyuan,
+Doubao, Baichuan, Yi, Perplexity) has none, and is never asked for one
+(`hasModelList`): its picker shows **Model suggestions** where models.dev
+describes it, else says it has no model list.
 *Avoid:* "model fetcher", "discovery" (discovery asks a runner).
+
+**Model suggestion** (`ModelDetailsStore.suggestions`, `suggested` on a catalog
+model and a picker option; ADR-0070) — a model offered for a keyed **Provider**
+whose API has no list (Zhipu, Qwen, Doubao), read from models.dev's cache or the
+bundled snapshot rather than asked of the provider: one per canonical id, only
+tool-capable text models. Labelled as a suggestion wherever it is shown, and
+never a stand-in for a listing that failed. Hunyuan, Baichuan, Yi and
+Perplexity have none.
+*Avoid:* "default models", "curated list" (nothing is kept by hand).
 
 ---
 

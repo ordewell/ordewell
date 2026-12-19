@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- Desktop's Needs you count, OS Dock/taskbar badge, and desktop notifications
+  now cover background sessions in the workspace instead of only the open
+  session, without double-counting the open session or repeating notifications
+  on later polls (#521).
 - `ordewell status` now shows tasks at every depth with their full dotted
   references, including script bodies, time limits, and loop details (#522).
 - `ordewell key set <provider>` asks for the key at a prompt that does not echo
@@ -28,6 +32,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - A runner's prerelease version is now ordered as semver orders it, so
   `0.2.2-rc.10` counts as newer than the `0.2.2-rc.5` DeepSeek Harness needs,
   not too old.
+- When the built-in runner's shell tool cuts a long last line of output to fit,
+  the part it shows no longer starts with a stray `�` where the cut split a
+  character such as `世` or an emoji.
 
 ## [0.17.8] - 2026-12-18
 

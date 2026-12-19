@@ -1,7 +1,7 @@
 import type { AiProvider } from '../../../interfaces/IConfig';
 import type { DiscoveredModel } from '../../../models/Task';
 import type { RunnerEnv } from '../../../plugins/types';
-import { VENDORS, vendorApiKeyIn, vendorBaseUrlIn, vendorConfiguredIn } from '../../apiProviders';
+import { VENDORS, hasModelList, vendorApiKeyIn, vendorBaseUrlIn, vendorConfiguredIn } from '../../apiProviders';
 import { ModelCatalog, type CatalogModel } from '../../ModelCatalog';
 import { enrichCatalogModel, modelDetails, type ModelDetailsStore } from '../../ModelDetails';
 import type { EffortLevel } from '../../model';
@@ -186,13 +186,16 @@ export function resetModelListings(): void {
  */
 export async function fetchProviderModels(env: RunnerEnv, provider: AiProvider, fetchImpl?: typeof fetch): Promise<ModelInfo[]> {
   const credentials = providerCredentials(env, provider);
-  if (!credentials || !VENDORS[provider].discoversModels) return [];
-  // The vendor's one listing record, as its picker catalog and key check read it.
-  const listed = await ModelCatalog.list(provider, {
-    apiKey: credentials.apiKey,
-    baseUrl: credentials.baseUrl || undefined,
-    ...(fetchImpl ? { fetchImpl } : {}),
-  });
+  if (!credentials) return [];
+  // A provider whose API has no list is never asked for one: what models.dev suggests for it stands in, and none where it describes none.
+  const listed = hasModelList(provider)
+    // The vendor's one listing record, as its picker catalog and key check read it.
+    ? await ModelCatalog.list(provider, {
+      apiKey: credentials.apiKey,
+      baseUrl: credentials.baseUrl || undefined,
+      ...(fetchImpl ? { fetchImpl } : {}),
+    })
+    : modelDetails().suggestions(provider, credentials.baseUrl || undefined);
   return listed.map((entry) => modelInfoFromCatalog(provider, enrichCatalogModel(provider, entry, undefined, credentials.baseUrl || undefined)));
 }
 

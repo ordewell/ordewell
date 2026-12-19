@@ -6,6 +6,7 @@ import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
 import { mcpClientConfig } from '../mcp';
 import { fakeAcpSpawn, type FakeAcpStep } from './fakeAcpAgent';
+import { handingRoute } from './keyRouteTestKit';
 
 /**
  * Task #76: the two sinks agent text reaches at start, the stderr tail of a
@@ -35,7 +36,7 @@ const MANIFEST = {
 } as RunnerManifest;
 const PROFILE: AcpProfile = {
   manifest: MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' },
-  credentials: async () => ({ OPENAI_BASE_URL: 'https://openrouter.ai/api/v1' }),
+  keyRoute: handingRoute({ OPENAI_BASE_URL: 'https://openrouter.ai/api/v1' }),
 };
 const INITIALIZED = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' } };
 const adapters: AcpAdapter[] = [];

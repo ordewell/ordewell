@@ -6,6 +6,7 @@ import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
 import { mcpClientConfig } from '../mcp';
 import { fakeAcpSpawn, type FakeAcpStep } from './fakeAcpAgent';
+import { handingRoute } from './keyRouteTestKit';
 
 // Fake keys, never real ones. The second has no shape a pattern knows, so
 // only this spawn's own values can catch it.
@@ -23,7 +24,7 @@ const MANIFEST = {
 } as RunnerManifest;
 const PROFILE: AcpProfile = {
   manifest: MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' },
-  credentials: async () => ({ OPENAI_API_KEY: FAKE_KEY, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1', CLINE_API_KEY: SHAPELESS_KEY }),
+  keyRoute: handingRoute({ OPENAI_API_KEY: FAKE_KEY, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1', CLINE_API_KEY: SHAPELESS_KEY }),
 };
 const INITIALIZED = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' } };
 const adapters: AcpAdapter[] = [];

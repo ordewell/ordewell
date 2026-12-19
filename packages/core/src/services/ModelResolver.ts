@@ -12,7 +12,7 @@ import { PROVIDER_PRIORITY, isApiProvider, prefixModelId, runnerForProvider, str
 import { plannerCatalogOf } from './plannerModels';
 import { runnerSignIn } from './runnerAuth';
 import { describeSignIn, TERMINAL_UI_SIGN_IN } from './signInHint';
-import { keyCatalogFailedMessage, unlistedRunnerMessage } from './runnerChoice';
+import { keyCatalogFailedMessage, noModelListMessage, unlistedRunnerMessage } from './runnerChoice';
 
 export interface ModelResolverDeps {
   fetchImpl?: typeof fetch;
@@ -235,8 +235,8 @@ export class ModelResolver {
    * first, then the runner's own.
    */
   getPlannerDiscoveryErrors(): Record<string, string> {
-    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused, catalog }]) => (
-      [runner, this.wordUnlisted(runner, why, refused, catalog)]
+    return Object.fromEntries(Object.entries(this.discovery.whyPlannerUnlisted()).map(([runner, { why, refused, catalog, vendor }]) => (
+      [runner, why === 'no-list' && vendor ? noModelListMessage(vendor) : this.wordUnlisted(runner, why, refused, catalog)]
     )));
   }
 

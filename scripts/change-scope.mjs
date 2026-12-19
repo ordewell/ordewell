@@ -22,7 +22,7 @@ const DOCS = /^(docs\/.+|(README(\.[^/]+)?|CHANGELOG|CONTEXT|CONTRIBUTING|AGENTS
  */
 export const CHECKS = [
   'suites', 'merge', 'typecheck', 'lint', 'package', 'bench', 'windows', 'harness',
-  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary',
+  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary', 'relay',
 ];
 
 /**
@@ -56,6 +56,8 @@ export const STEPS_BY_JOB = {
   'coverage-merge': { merge: ['merge-coverage'] },
   lint: { lint: ['lint'] },
   package: { package: ['package-vscode', 'package-desktop', 'verify-artifacts', 'upload-vsix'] },
+  // The relay Worker (relay/): its own install and lockfile, outside the workspaces.
+  relay: { relay: ['relay-typecheck', 'relay-tests'] },
 };
 
 /** Step ids that every change owes, all in build-and-test. */
@@ -249,12 +251,19 @@ const ROOT_OWNERS = [
   [/^\.gitattributes$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['harness'] })],
 
   // protocol/: the wire vectors (ADR-0088). Core's relay codec tests read
-  // them; the relay and the iOS app, which will too, are not workspaces.
+  // them, and so do the relay's; the iOS app, which will too, is not a workspace.
   [/^protocol\/(.+\/)?README\.md$/, owes()],
   [/^protocol\//, () => {
     const suites = allFull(['packages/core']);
-    return { suites, windows: onWindows(suites) };
+    return { suites, windows: onWindows(suites), checks: ['relay'] };
   }],
+
+  // relay/: the relay Worker (ADR-0088). Not a workspace: it has its own
+  // package.json and lockfile, and only the relay job installs it. Root lint
+  // reads its sources, and nothing else reads it.
+  [/^relay\/README\.md$/, owes()],
+  [/^relay\/.+\.tsx?$/, owes('relay', 'lint')],
+  [/^relay\//, owes('relay')],
 
   // bench/ (offline harnesses): each path owes what reads it.
   [/^bench\/.*\.md$|^bench\/(live|scale|planner-eval)\/\.gitignore$/, owes()],
@@ -353,7 +362,7 @@ const ROOT_OWNERS = [
   // The local proof's tests and portability guard run in bench. Selection
   // itself, ci-scope.mjs and the rest of
   // what decides what CI runs are not here: they mean the full run.
-  [/^scripts\/(change-scope(-protocol)?|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
+  [/^scripts\/(change-scope(-protocol|-relay)?|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
   // npm run test:floors: run by hand, read by its own test alone.
   [/^scripts\/floor-check(\.test)?\.mjs$/, owes('bench')],
   // build-and-test's verify-scripts step runs each on every change, so only

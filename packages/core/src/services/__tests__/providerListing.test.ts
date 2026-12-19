@@ -170,13 +170,7 @@ const ROWS: Row[] = [
     pages: [{ url: 'http://localhost:11434/v1/models', headers: {}, absent: ['authorization'], body: { data: [{ id: 'llama3' }, { id: 'qwen3:8b' }] } }],
     ids: ['llama3', 'qwen3:8b'],
   },
-  // No documented list endpoint: asked as today until #482 changes them.
-  openAiList('zhipu', 'zp-key', ['glm-test']),
-  openAiList('qwen', 'qw-key', ['qwen-test']),
-  openAiList('hunyuan', 'hy-key', ['hunyuan-test']),
-  openAiList('doubao', 'db-key', ['doubao-test']),
-  openAiList('baichuan', 'bc-key', ['baichuan-test']),
-  openAiList('yi', 'yi-key', ['yi-test']),
+  // Zhipu, Qwen, Hunyuan, Doubao, Baichuan and Yi have no list endpoint: none is asked (noListProviders.test.ts).
 ];
 
 function headersOf(init?: RequestInit): Record<string, string> {

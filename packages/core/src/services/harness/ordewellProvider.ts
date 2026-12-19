@@ -20,19 +20,25 @@ export interface OrdewellProvider {
 }
 
 /**
- * The vendor whose key an agent is handed: the one AI_PROVIDER names, else the
- * first configured in PROVIDER_PRIORITY. Only an OpenAI-compatible vendor
- * with a key qualifies, and only one the agent can reach at the endpoint
- * Ordewell reaches it at, which `reaches` judges per agent. Null when none
- * does.
+ * The API an agent speaks to the vendor it is handed a key for: an
+ * OpenAI-compatible endpoint, or Google's own Gemini API, which no other
+ * vendor serves and which is no OpenAI-compatible endpoint.
  */
-export function ordewellProvider(env: VendorEnv, reaches: (vendor: AiProvider, baseUrl: string) => boolean): OrdewellProvider | null {
+export type ProviderApi = 'openai-compatible' | 'gemini';
+
+/**
+ * The vendor whose key an agent is handed: the one AI_PROVIDER names, else the
+ * first configured in PROVIDER_PRIORITY. Only a vendor of the API the agent
+ * speaks with a key qualifies, and only one the agent can reach at the
+ * endpoint Ordewell reaches it at, which `reaches` judges per agent. Null
+ * when none does.
+ */
+export function ordewellProvider(env: VendorEnv, reaches: (vendor: AiProvider, baseUrl: string) => boolean, api: ProviderApi = 'openai-compatible'): OrdewellProvider | null {
   const named = env.AI_PROVIDER?.trim() ?? '';
   const explicit = Object.hasOwn(VENDORS, named) ? (named as AiProvider) : null;
   for (const vendor of explicit ? [explicit, ...PROVIDER_PRIORITY] : PROVIDER_PRIORITY) {
     const meta = VENDORS[vendor];
-    // An agent is handed an OpenAI-compatible endpoint, which Gemini's own API is not.
-    if (vendor === 'google') continue;
+    if ((vendor === 'google') !== (api === 'gemini')) continue;
     const apiKey = vendorApiKeyIn(env, vendor);
     if (!apiKey) continue;
     // A custom endpoint is configured only by naming it; its default is a guess at a local server.

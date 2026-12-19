@@ -7,6 +7,7 @@ import { addRunnerAccount } from '../RunnerAccounts';
 import { homeEnv, setEnv } from '../../testEnv';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
+import { QWEN_KEY_ROUTE } from '../harness/qwenKeyRoute';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { decideRestricted } from '../harness/acpRoles';
 import type { AcpToolCall } from '../harness/acpSchema';
@@ -390,9 +391,9 @@ describe('qwen-code, replayed from Qwen Code 0.26.6', () => {
     expect(spawned.lastEnv()?.OPENAI_API_KEY || undefined).toBeUndefined();
   });
 
-  it('asks Qwen\'s model list with the same hook its tasks use', () => {
-    expect(QWEN_CODE_PROFILE.credentials).toBeDefined();
-    expect(QWEN_CODE_PROFILE.credentials).toBe(QWEN_CODE_MANIFEST.modelDiscovery.acp?.credentials);
+  it('asks Qwen\'s model list on the same key route its tasks use', () => {
+    expect(QWEN_CODE_PROFILE.keyRoute).toBe(QWEN_KEY_ROUTE);
+    expect(QWEN_CODE_MANIFEST.modelDiscovery.acp?.credentials).toEqual(expect.any(Function));
   });
 });
 
