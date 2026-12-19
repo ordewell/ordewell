@@ -1,0 +1,11 @@
+# XcodeGen writes the project from project.yml: it is never committed.
+*.xcodeproj
+*.xcworkspace
+# SwiftPM and Xcode build output.
+.build
+.swiftpm
+DerivedData
+xcuserdata
+*.xcresult
+# XcodeGen downloaded by hand, as ios/README.md suggests.
+.tools
