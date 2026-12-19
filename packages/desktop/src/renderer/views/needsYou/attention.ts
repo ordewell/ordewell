@@ -1,16 +1,20 @@
 import type { Escalation } from '@ordewell/core';
 import { EMPTY_RUN } from '@ordewell/core/plan-utils';
 import type { HostState } from '@ordewell/ui';
-import type { DaemonCallResult, NotificationClick } from '../../../shared/bridge';
+import type { NotificationClick } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
 import type { DaemonHost } from '../../session/DaemonHost';
-import { parseSessions, type SessionRow } from '../../sessions';
-import { IDLE_LIST_MS, LIVE_LIST_MS } from '../plan/useSessionList';
+import type { SessionRow } from '../../sessions';
+import {
+  subscribeSessionList,
+  type SessionListSnapshot,
+  type SessionListSubscription,
+} from '../plan/useSessionList';
 import { showEscalatedTask } from './escalationView';
 
 export interface AttentionOptions {
-  /** Poll interval for other sessions' waits; defaults to LIVE_LIST_MS / IDLE_LIST_MS. */
+  /** Poll interval override for tests; defaults to the shared session-list poller cadence. */
   pollMs?: number;
 }
 
@@ -37,21 +41,32 @@ function titleOf(escalation: Escalation): string {
   return `${escalation.task.ref} ${escalation.task.title} needs you`;
 }
 
-function backgroundNotification(row: SessionRow, count: number, seq: number) {
+let riseFallbackSeq = 0;
+
+function uniqueRiseToken(): string {
+  // Main's AttentionNotifier remembers ids for the app's lifetime, so each rise needs an id that survives renderer reloads.
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${Date.now()}-${globalThis.crypto.randomUUID()}`;
+  }
+  riseFallbackSeq += 1;
+  return `${Date.now()}-${riseFallbackSeq}`;
+}
+
+function backgroundNotification(row: SessionRow, count: number) {
   const goal = row.goal.trim();
   const title = row.needsYou?.failed
     ? (goal ? `${goal} failed` : 'Session failed')
     : (goal ? `${goal} needs you` : 'Session needs you');
   const body = count === 1 ? '1 item needs your attention.' : `${count} items need your attention.`;
-  return { id: `session-needs-you:${row.id}:${seq}`, title, body, sessionId: row.id };
+  return { id: `session-needs-you:${row.id}:${uniqueRiseToken()}`, title, body, sessionId: row.id };
 }
 
 /**
  * Keeps the title bar's count, the OS badge and the desktop notifications in
  * step with core's one derived list (ADR-0053) plus every other listed session
- * in the workspace. It lives outside React because a wait matters while every
- * pane of the window is closed or on another activity; the list itself is drawn
- * by {@link NeedsYouList}.
+ * in the workspace via the shared session-list poller. It lives outside React
+ * because a wait matters while every pane of the window is closed or on another
+ * activity; the list itself is drawn by {@link NeedsYouList}.
  */
 export function startAttention(api: FrameApi, host: DaemonHost, options?: AttentionOptions): Unregister {
   const notify = (): Window['ordewell']['notify'] | undefined => window.ordewell.notify;
@@ -64,14 +79,11 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
   let listed: SessionRow[] = [];
   let bgSeen = new Map<string, number>();
   let bgBaseline = true;
-  let bgNotified = 0;
   let lastBadge: number | undefined;
   let lastRevision = host.getSnapshot().sessionsRevision;
   let disposed = false;
-  let inFlight = false;
-  let again = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let otherLive = false;
+  let statusPushed = false;
+  let listSub: SessionListSubscription | undefined;
 
   const syncCount = (openId: string, escalationsCount: number): void => {
     let otherCount = 0;
@@ -87,39 +99,28 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     }
   };
 
-  const schedulePoll = (): void => {
-    clearTimeout(timer);
+  const applyList = (listSnapshot: SessionListSnapshot): void => {
     if (disposed) return;
-    const delay = options?.pollMs ?? (otherLive ? LIVE_LIST_MS : IDLE_LIST_MS);
-    timer = setTimeout(poll, delay);
-  };
+    // A transient failed poll keeps the last known background rows so the count and badge do not flicker to zero.
+    if (!listSnapshot.ok || !listSnapshot.rows) return;
 
-  const applyList = (rows: SessionRow[] | undefined): void => {
     const snapshot = host.getSnapshot();
     const openId = snapshot.sessionId;
     const escalationsCount = (snapshot.state.run.escalations ?? []).length;
-
-    if (!rows) {
-      listed = [];
-      otherLive = false;
-      syncCount(openId, escalationsCount);
-      return;
-    }
-
+    const rows = listSnapshot.rows;
     listed = rows;
-    otherLive = rows.some((row) => (row.run || row.planner || row.needsYou) && row.id !== openId);
 
     const nextSeen = new Map<string, number>();
     for (const row of rows) {
       const count = row.needsYou?.count ?? 0;
       if (row.id === openId) {
-        if (escalationsCount > 0) nextSeen.set(row.id, escalationsCount);
+        const seenOpen = Math.max(escalationsCount, count);
+        if (seenOpen > 0) nextSeen.set(row.id, seenOpen);
         continue;
       }
       if (count > 0) nextSeen.set(row.id, count);
       if (!bgBaseline && count > (bgSeen.get(row.id) ?? 0)) {
-        bgNotified += 1;
-        void notify()?.show(backgroundNotification(row, count, bgNotified));
+        void notify()?.show(backgroundNotification(row, count));
       }
     }
     bgSeen = nextSeen;
@@ -128,24 +129,26 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     syncCount(openId, escalationsCount);
   };
 
-  function poll(): void {
-    clearTimeout(timer);
-    if (disposed) return;
-    const daemon = window.ordewell?.daemon;
-    if (!daemon?.call) return;
-    if (inFlight) { again = true; return; }
-    inFlight = true;
-    const settle = (rows: SessionRow[] | undefined): void => {
-      inFlight = false;
-      if (disposed) return;
-      applyList(rows);
-      if (again) { again = false; poll(); } else schedulePoll();
-    };
-    void daemon.call('sessions.list', { workspace: host.workspace }).then(
-      (result: DaemonCallResult) => settle(result.ok ? parseSessions(result.data) : undefined),
-      () => settle(undefined),
-    );
-  }
+  const attachList = (): void => {
+    if (disposed || listSub) return;
+    const current = host.getSnapshot();
+    listSub = subscribeSessionList(host.workspace, {
+      ownId: current.readOnly ? undefined : current.sessionId,
+      pollWhenHidden: true,
+      ...(options?.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+      onChange: applyList,
+    });
+  };
+
+  const detachList = (clearRows: boolean): void => {
+    listSub?.unsubscribe();
+    listSub = undefined;
+    if (clearRows) {
+      listed = [];
+      const snapshot = host.getSnapshot();
+      syncCount(snapshot.sessionId, (snapshot.state.run.escalations ?? []).length);
+    }
+  };
 
   const update = (): void => {
     const snapshot = host.getSnapshot();
@@ -155,8 +158,10 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     lastRevision = snapshot.sessionsRevision;
 
     if (sessionChanged && sessionId) {
-      // Carry the outgoing session's visible wait count into bgSeen so leaving it does not fire a background notification.
-      if (openCount > 0) bgSeen.set(sessionId, openCount);
+      // Keep the larger of openCount and the list row's count so switching away before a live snapshot arrives does not re-notify.
+      const listedCount = listed.find((row) => row.id === sessionId)?.needsYou?.count ?? 0;
+      const outgoingCount = Math.max(openCount, listedCount);
+      if (outgoingCount > 0) bgSeen.set(sessionId, outgoingCount);
       else bgSeen.delete(sessionId);
     }
 
@@ -204,12 +209,15 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     }
     live = nowLive;
 
-    if (sessionChanged || revisionChanged) poll();
+    listSub?.setOwnId(snapshot.readOnly ? undefined : snapshot.sessionId);
+    if (sessionChanged || revisionChanged) listSub?.refresh();
   };
 
   const offHost = host.subscribe(update);
   const offStatus = window.ordewell?.daemon?.onStatus?.((status) => {
-    if (status.state === 'connected') poll();
+    statusPushed = true;
+    if (status.state === 'connected') attachList();
+    else detachList(true);
   });
   const showClicked = async (click: NotificationClick): Promise<void> => {
     if (click.sessionId && click.sessionId !== host.sessionId) {
@@ -227,11 +235,15 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
   };
   const offClick = notify()?.onClick((click) => { void showClicked(click); });
   update();
-  poll();
+  attachList();
+  void window.ordewell?.daemon?.status?.().then((status) => {
+    if (disposed || statusPushed) return;
+    if (status.state !== 'connected') detachList(true);
+  });
 
   return () => {
     disposed = true;
-    clearTimeout(timer);
+    detachList(false);
     offHost();
     offStatus?.();
     offClick?.();

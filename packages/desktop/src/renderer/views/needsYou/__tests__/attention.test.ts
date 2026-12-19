@@ -7,6 +7,7 @@ import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/Daemo
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
 import { checkAgain } from '../../../session/holder';
 import { PLANNER_TAB } from '../../../frame/layout';
+import { IDLE_LIST_MS, LIVE_LIST_MS, subscribeSessionList } from '../../plan/useSessionList';
 import { startAttention } from '../attention';
 
 const WORKSPACE = '/work/acme';
@@ -88,6 +89,8 @@ let offs: Array<() => void> = [];
 afterEach(() => {
   for (const off of offs) off();
   offs = [];
+  vi.useRealTimers();
+  delete (document as { visibilityState?: unknown }).visibilityState;
   resetDaemonHosts();
 });
 
@@ -531,6 +534,145 @@ describe('startAttention', () => {
         title: 'First session needs you',
         sessionId: 's1',
       }));
+    });
+
+    it('shares one sessions.list poller with the sidebar and polls at the idle cadence while hidden', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let visibility: DocumentVisibilityState = 'visible';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+
+      const daemon = fakeDaemon({
+        'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Open session' }),
+        'sessions.list': () => ok([
+          listedSession('s1', 'Open session'),
+          listedSession('s2', 'Background billing', { count: 1 }),
+        ]),
+      });
+      attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+      await host.open('s1');
+
+      const sidebarSnapshots: number[] = [];
+      const sidebarSub = subscribeSessionList(WORKSPACE, {
+        ownId: 's1',
+        onChange: (snap) => { if (Array.isArray(snap.sidebar)) sidebarSnapshots.push(snap.sidebar.length); },
+      });
+      offs.push(() => sidebarSub.unsubscribe());
+      offs.push(startAttention(store.api, host));
+
+      await vi.waitFor(() => expect(store.getSnapshot().needsYou).toBe(1));
+      expect(sidebarSnapshots.length).toBeGreaterThanOrEqual(1);
+
+      // With both attention and the sidebar subscribed, one live interval issues one read, not two.
+      const beforeVisible = daemon.calls('sessions.list').length;
+      await vi.advanceTimersByTimeAsync(LIVE_LIST_MS);
+      expect(daemon.calls('sessions.list').length - beforeVisible).toBe(1);
+
+      // Even after the sidebar unmounts, attention keeps polling while hidden at IDLE_LIST_MS (not LIVE_LIST_MS).
+      sidebarSub.unsubscribe();
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      const beforeHidden = daemon.calls('sessions.list').length;
+      await vi.advanceTimersByTimeAsync(LIVE_LIST_MS);
+      expect(daemon.calls('sessions.list').length - beforeHidden).toBe(0);
+      await vi.advanceTimersByTimeAsync(IDLE_LIST_MS - LIVE_LIST_MS);
+      expect(daemon.calls('sessions.list').length - beforeHidden).toBe(1);
+    });
+
+    it('keeps the last background count across a failed poll and clears it on a real disconnect', async () => {
+      const state = { fail: false };
+      const daemon = fakeDaemon({
+        'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Open session' }),
+        'sessions.list': () => (state.fail
+          ? { ok: false, status: 500, error: 'transient failure' }
+          : ok([
+            listedSession('s1', 'Open session'),
+            listedSession('s2', 'Background billing', { count: 2 }),
+          ])),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+      await host.open('s1');
+
+      offs.push(startAttention(store.api, host, { pollMs: 15 }));
+      await vi.waitFor(() => expect(store.getSnapshot().needsYou).toBe(2));
+      notify.setBadge.mockClear();
+
+      // A transient poll failure must not drop the title count or OS badge to zero.
+      state.fail = true;
+      await new Promise((resolve) => setTimeout(resolve, 45));
+      expect(store.getSnapshot().needsYou).toBe(2);
+      expect(notify.setBadge).not.toHaveBeenCalledWith(0);
+
+      // A real disconnect clears background counts until the daemon reconnects.
+      daemon.setStatus({ state: 'reconnecting', port: 3700, attempt: 1, canStart: false });
+      expect(store.getSnapshot().needsYou).toBe(0);
+      expect(notify.setBadge).toHaveBeenLastCalledWith(0);
+    });
+
+    it('uses unique notification ids across renderer reloads so rises are not dropped', async () => {
+      const bg: { needsYou?: { count: number; failed?: true } } = {};
+      fakeDaemon({
+        'sessions.load': ok({ ok: true, plan: RUNNING_PLAN, goal: 'Open session' }),
+        'sessions.list': () => ok([
+          listedSession('s1', 'Open session'),
+          listedSession('s2', 'Background billing', bg.needsYou),
+        ]),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+      await host.open('s1');
+
+      const offFirst = startAttention(store.api, host, { pollMs: 15 });
+      await tick();
+      bg.needsYou = { count: 1 };
+      await vi.waitFor(() => expect(notify.show).toHaveBeenCalledTimes(1));
+      const [first] = notify.show.mock.calls[0] as unknown as [{ id: string }];
+      offFirst();
+
+      // Simulate a renderer reload starting from no wait, then rising again on the same session.
+      bg.needsYou = undefined;
+      notify.show.mockClear();
+      offs.push(startAttention(store.api, host, { pollMs: 15 }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      bg.needsYou = { count: 1 };
+      await vi.waitFor(() => expect(notify.show).toHaveBeenCalledTimes(1));
+      const [second] = notify.show.mock.calls[0] as unknown as [{ id: string }];
+
+      expect(second.id).not.toBe(first.id);
+    });
+
+    it('does not re-notify when switching away from a waiting session before its live run snapshot arrives', async () => {
+      fakeDaemon({
+        'sessions.load': (params) => ok({
+          ok: true,
+          plan: RUNNING_PLAN,
+          goal: params?.id === 's2' ? 'Waiting session' : 'First session',
+        }),
+        'sessions.list': () => ok([
+          listedSession('s1', 'First session'),
+          listedSession('s2', 'Waiting session', { count: 1 }),
+        ]),
+      });
+      const notify = attachNotify();
+      const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+      const host = daemonHost(WORKSPACE);
+      await host.open('s1');
+
+      offs.push(startAttention(store.api, host, { pollMs: 15 }));
+      await vi.waitFor(() => expect(store.getSnapshot().needsYou).toBe(1));
+      notify.show.mockClear();
+
+      // Switch to s2 without pushing a live run_snapshot (so openCount stays 0), then switch right back to s1.
+      await host.open('s2');
+      await host.open('s1');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(store.getSnapshot().needsYou).toBe(1);
+      expect(notify.show).not.toHaveBeenCalled();
     });
   });
 });
