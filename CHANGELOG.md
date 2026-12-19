@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The README is now also in Indonesian (`README.id.md`). The English README
+  stays the one to trust when they differ.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added
@@ -57,10 +62,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   a workspace setting can no longer redirect the key (#542).
 - `AGENTS.md` now says the `CHANGELOG.md` entry rule is for community PRs, and
   that maintainers' changes are written at release (#536).
-### Added
-
-- The README is now also in Indonesian (`README.id.md`). The English README
-  stays the one to trust when they differ.
 
 ### Fixed
 
