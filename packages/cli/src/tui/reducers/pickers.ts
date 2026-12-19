@@ -1,4 +1,4 @@
-import { bytesWord, controlledFrom, pinnedFirst } from '@ordewell/core';
+import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, runnerHasNoModelList, unlistedPicks } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
@@ -107,10 +107,12 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
         detail: `⚠ ${failed.map(([id]) => getProviderMeta(id)?.label ?? id).join(', ')}: key or fetch failed`,
         disabled: true,
       }];
-    return [
-      ...unavailable,
-      ...plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId })),
-    ];
+    const listed = plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId }));
+    // A provider whose API has no model list says so, and that an id can be typed (#483).
+    const none: PickerItem[] = listed.length === 0 && runnerHasNoModelList(provider)
+      ? [{ id: '', label: noModelListMessage(getProviderMeta(provider)?.label ?? provider), disabled: true }]
+      : [];
+    return [...unavailable, ...none, ...listed, ...typedPlannerRows(state, provider, listed.map((m) => m.id), selectedId)];
   }
 
   const items = plannerModelsFor(state, provider)
@@ -127,10 +129,25 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
   // row's selection, and is a row of its own to keep: Enter on it writes nothing.
   const saved = refusedSavedModel(state, provider);
   const refused: PickerItem[] = saved ? [{ id: state.orchestratorModel, label: `Saved: ${state.orchestratorModel} cannot plan`, detail: saved, selected: state.orchestratorModel === selectedId }] : [];
+  const typed = typedPlannerRows(state, provider, [...items.map((m) => m.id), ...refused.map((m) => m.id)], selectedId);
+  if (items.length > 0) return [...refused, ...items, ...typed];
   // A blank picker with no explanation reads as a broken command.
-  if (items.length > 0) return [...refused, ...items];
   const why = state.plannerErrors[runner];
-  return [...refused, why ? { id: '', label: `No ${runner} model can plan`, detail: why, disabled: true } : noModelsRow(state, runner)];
+  return [...refused, why ? { id: '', label: `No ${runner} model can plan`, detail: why, disabled: true } : noModelsRow(state, runner), ...typed];
+}
+
+/**
+ * What was saved for `provider`'s planner, or is in effect on it, that its list
+ * does not hold: a model typed by hand (#483), a row of its own again so that
+ * Enter on the step keeps it. One its planner cannot start is not a row: that
+ * is the saved-and-refused row's.
+ */
+function typedPlannerRows(state: TuiState, provider: string, listed: string[], selectedId: string): PickerItem[] {
+  const runner = runnerForProvider(provider) ?? undefined;
+  const inEffect = provider === state.plannerProvider ? state.orchestratorModel : undefined;
+  return unlistedPicks(listed, [state.plannerModels[provider]?.model, inEffect])
+    .filter((id) => !plannerRefusalOf(state.models, runner, id))
+    .map((id) => ({ id, label: plannerModelName(provider, id), detail: 'typed by hand', selected: id === selectedId }));
 }
 
 /** `provider`'s harness model `modelId`, when that agent lists it; a vendor planner has none. */

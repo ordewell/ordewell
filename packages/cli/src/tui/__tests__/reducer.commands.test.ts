@@ -341,6 +341,21 @@ describe('model allowlist', () => {
     ]);
   });
 
+  // #483: the allowlist binds what the planner writes, not the user's own word: an id no runner lists is allowed as typed.
+  it('/allowlist set allows an id the runner does not list', () => {
+    const models = [{ id: 'a/b', label: 'A', provider: 'x', runners: ['opencode'] }];
+    expect(run('/allowlist set opencode a/b, ep-1', { models, runners: [{ id: 'opencode', name: 'OpenCode', enabled: true }] }).effects).toEqual([
+      { type: 'setAllowlist', runner: 'opencode', modelIds: ['a/b', 'ep-1'] },
+    ]);
+  });
+
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to its runner's.
+  it('/allowlist set allows an id for a provider runner under its prefix', () => {
+    expect(run('/allowlist set doubao ep-1, doubao:ep-2').effects).toEqual([
+      { type: 'setAllowlist', runner: 'doubao', modelIds: ['doubao:ep-1', 'doubao:ep-2'] },
+    ]);
+  });
+
   it('/allowlist clear lifts the restriction', () => {
     expect(run('/allowlist clear opencode').effects).toEqual([
       { type: 'setAllowlist', runner: 'opencode', modelIds: [] },

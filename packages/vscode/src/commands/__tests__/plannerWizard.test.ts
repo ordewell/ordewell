@@ -342,3 +342,68 @@ describe('/planner wizard: a planner that plans only on a key', () => {
     await done;
   });
 });
+
+describe('/planner wizard: a model id typed in the search box (#483)', () => {
+  const DOUBAO: PlannerBackend = { id: 'doubao', label: 'Doubao', kind: 'vendor', usable: true };
+
+  it('is a row of its own after the matches, and saved for a coding agent as typed', async () => {
+    const deps = makeDeps();
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+
+    qp.__type('claude-opus-9');
+    expect(labels(qp)).toEqual(['Agent default', 'Claude Opus 5.5', 'Claude Haiku 5.5', 'Use "claude-opus-9"']);
+    expect((qp.items.at(-1) as { alwaysShow?: boolean }).alwaysShow).toBe(true);
+    qp.__accept(3);
+    await done;
+
+    expect(deps.applyChoice).toHaveBeenCalledWith('claude-code', 'claude-opus-9', '');
+    expect(info).toHaveBeenCalledWith('Planner: Claude Code · claude-opus-9');
+  });
+
+  it('is offered for a provider with no model list, which opens on that alone, under the provider\'s prefix', async () => {
+    const deps = makeDeps({ plannerBackends: async () => [DOUBAO], vendorModels: async () => [] });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(qp.step).toBe(2);
+    expect(labels(qp)).toEqual([]);
+    qp.__type('ep-20260101-abcde');
+    expect(labels(qp)).toEqual(['Use "ep-20260101-abcde"']);
+    qp.__accept(0);
+    await done;
+
+    expect(deps.applyChoice).toHaveBeenCalledWith('doubao', 'doubao:ep-20260101-abcde', '');
+    expect(info).toHaveBeenCalledWith('Planner: Doubao · ep-20260101-abcde');
+  });
+
+  it('is offered again, and opened on, once remembered for a planner that was left, where the list does not hold it', async () => {
+    const memory = memoryOf({ 'claude-code': { model: 'claude-opus-9' } });
+    const deps = makeDeps({
+      current: () => ({ provider: 'openrouter', model: 'z-ai/glm-4.6', effort: '' }),
+      recall: (provider, harness, vendor) => recallPlannerModel(memory, provider, harness, vendor),
+    });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+
+    expect(labels(qp)).toEqual(['Agent default', 'Claude Opus 5.5', 'Claude Haiku 5.5', 'claude-opus-9']);
+    expect((qp.activeItems[0] as { label: string }).label).toBe('claude-opus-9');
+    qp.__escape();
+    await done;
+  });
+
+  it('is offered again beside the listed models once saved, where the list does not hold it', async () => {
+    const deps = makeDeps({ current: () => ({ provider: 'claude-code', model: 'claude-opus-9', effort: '' }) });
+    const done = runPlannerWizard(deps);
+    (await step()).__accept(0);
+    const qp = await step();
+
+    expect(labels(qp)).toEqual(['Agent default', 'Claude Opus 5.5', 'Claude Haiku 5.5', 'claude-opus-9']);
+    qp.__escape();
+    await done;
+  });
+});

@@ -1,3 +1,4 @@
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { workspaceOf } from '../utils';
@@ -30,6 +31,12 @@ export async function handleAllowlist(subArgs: string[], _api?: ApiClient): Prom
   process.exit(1);
 }
 
+/**
+ * Any id may be allowed, one the runner lists or not (#483): the allowlist
+ * binds what the planner writes, never what the user picks, and the runner
+ * validates a typed id last (ADR-0043). A Doubao `ep-` endpoint id is one;
+ * a provider runner starts only `<provider>:<model>`, so a bare id is joined to its runner's.
+ */
 async function handleSet(args: string[], api: ApiClient): Promise<void> {
   const runner = args[0];
   const idsRaw = args[1];
@@ -37,42 +44,14 @@ async function handleSet(args: string[], api: ApiClient): Promise<void> {
     console.error('Usage: ordewell allowlist set <runner> <id1,id2,…>');
     process.exit(1);
   }
-  const ids = idsRaw.split(',').map((s) => s.trim()).filter(Boolean);
+  const ids = idsRaw.split(',').map((s) => typedRunnerModelId(runner, s)).filter(Boolean);
   if (ids.length === 0) {
     console.error('Usage: ordewell allowlist set <runner> <id1,id2,…>');
     process.exit(1);
   }
-  await rejectStrayIds(runner, ids, api);
   const result = await api.updateSettings({ modelAllowlist: { [runner]: ids } });
   const allowlist = (result.modelAllowlist as Record<string, string[] | undefined>)?.[runner];
   console.log(`Allowlist set for ${runner}: ${(allowlist ?? ids).join(', ')}`);
-}
-
-/**
- * Refuse ids the runner was never discovered with. Model ids are scoped to the
- * agent that lists them, so allowlisting an OpenRouter slug for Claude Code
- * limits it to a model it cannot spawn — and the failure only surfaces once a
- * task is already running. A runner with no discovered models says nothing
- * about the ids, so it is left alone (discovery may simply be cold).
- *
- * Stricter than the planner-side rule in `effectiveAllowlist`, deliberately:
- * there the user is absent and a tolerated id costs one unfiltered catalog,
- * here they are present and can be told which id was wrong.
- */
-async function rejectStrayIds(runner: string, ids: string[], api: ApiClient): Promise<void> {
-  let discovered: string[] = [];
-  try {
-    const { modelsByRunner } = await api.getModels();
-    discovered = (modelsByRunner?.[runner] ?? []).map((m) => String(m.modelId));
-  } catch {
-    return;
-  }
-  if (discovered.length === 0) return;
-  const stray = ids.filter((id) => !discovered.includes(id));
-  if (stray.length === 0) return;
-  console.error(`Not discovered for ${runner}: ${stray.join(', ')}`);
-  console.error('Run "ordewell models" to see what each runner offers.');
-  process.exit(1);
 }
 
 async function handleClear(args: string[], api: ApiClient): Promise<void> {

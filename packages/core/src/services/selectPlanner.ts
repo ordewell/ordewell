@@ -46,7 +46,12 @@ export function recallPlannerChoice(remembered: PlannerModelChoice | undefined, 
     // A saved pick the planner now refuses is restored all the same, to be shown as refused rather than swapped unsaid.
     return { model: match.id, effort: survives ? level : '', source: 'remembered', ...(match.refused ? { refused: match.refused } : {}) };
   }
-  // A planner switch should land on something runnable, so an unusable memory
+  // The memory only ever holds the user's own pick, so one the catalog does not
+  // list is one typed by hand (#483): restored as it was saved, not swapped for
+  // a listed model, and with its effort as saved since no list can refute it.
+  // The planner (or the provider) validates it last (ADR-0043).
+  if (remembered?.model) return { model: remembered.model, effort: remembered.effort ?? '', source: 'remembered' };
+  // A planner switch should land on something runnable, so an empty memory
   // falls to the first model the planner can start. A catalog with none means
   // discovery is cold or the planner serves nothing, and an invented id would
   // only fail later, at spawn.
