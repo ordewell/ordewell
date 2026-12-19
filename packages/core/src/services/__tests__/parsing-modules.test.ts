@@ -206,6 +206,13 @@ describe('parsePlanJson', () => {
     expect(tasks[0].id).toBe('t1');
   });
 
+  it('keeps code fences and commas before a bracket inside a fenced reply\'s strings', () => {
+    const prompt = 'Run:\n```bash\nnpm test\n```\nThen return [a, b,] and {x: 1,}.';
+    const raw = '```json\n{"tasks":[{"id":"t1","order":1,"title":"T","description":"d","type":"ai","dependencies":[],"sliceType":"AFK","autonomy":"AFK",'
+      + `"prompt":${JSON.stringify(prompt)},},],}\n\`\`\``;
+    expect(parsePlanJson(raw, RUNNERS)[0].prompt).toBe(prompt);
+  });
+
   // Read as "ai" once, while submit_plan's schema refused it: the routes now agree, as an edit's type already did.
   it('refuses a task type no kind owns, never reading it as "ai"', () => {
     const raw = JSON.stringify({
@@ -461,6 +468,10 @@ describe('looksLikePlanAttempt', () => {
 describe('extractJsonObject', () => {
   it('strips json code fences', () => {
     expect(extractJsonObject('```json\n{"a":1}\n```')).toBe('{"a":1}');
+  });
+
+  it('keeps a fence inside a string, raw line breaks and all', () => {
+    expect(extractJsonObject('```json\n{"a":"```sh\nls\n```"}\n```')).toBe('{"a":"```sh\nls\n```"}');
   });
 
   it('extracts a balanced object from surrounding prose', () => {

@@ -29,6 +29,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
+- A plan, task edit or detail request the planner writes as text keeps the
+  code fences and the commas before `]` or `}` inside its strings, so a task's
+  prompt with a fenced command no longer loses its backticks.
 
 ## [0.17.8] - 2026-12-18
 
