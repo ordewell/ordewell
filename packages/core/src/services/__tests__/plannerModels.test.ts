@@ -100,6 +100,34 @@ describe('a saved model of the agent\'s own sign-in that is no longer listed', (
   });
 });
 
+describe('a planner model id the user typed, switching away and back', () => {
+  const store = () => {
+    const saved = new Map<string, { model: string; effort?: string }>();
+    return { getPlannerModel: (provider: string) => saved.get(provider), setPlannerModel: (provider: string, entry?: { model: string; effort?: string }) => void (entry ? saved.set(provider, entry) : saved.delete(provider)) };
+  };
+  const openai = [{ id: 'openai:gpt-4o' }];
+  const codex = [{ id: 'gpt-5' }];
+  const at = (provider: string, model: string) => ({ provider, model, effort: '' });
+
+  it('comes back as typed for a vendor that lists models, not as its first listed one', () => {
+    const memory = store();
+    const typed = typedPlannerModelId('openai', 'ft:gpt-4o:my-org');
+    const first = selectPlanner(at('codex', 'gpt-5'), { provider: 'openai', model: typed }, memory, openai);
+    memory.setPlannerModel('openai', first.remember);
+    const away = selectPlanner(first.next, { provider: 'codex' }, memory, codex);
+    expect(away.next.model).toBe('gpt-5');
+    expect(selectPlanner(away.next, { provider: 'openai' }, memory, openai).next.model).toBe('openai:ft:gpt-4o:my-org');
+  });
+
+  it('comes back for a provider with no model list, which has no catalog to hold it', () => {
+    const memory = store();
+    memory.setPlannerModel('doubao', { model: 'doubao:ep-20260101-abc' });
+    const back = selectPlanner(at('codex', 'gpt-5'), { provider: 'doubao' }, memory, []);
+    expect(back.next.model).toBe('doubao:ep-20260101-abc');
+    expect(back.recall?.source).toBe('remembered');
+  });
+});
+
 describe('a model id the user types for a runner', () => {
   it('goes to a provider runner as <provider>:<model>, the only form it starts', () => {
     expect(typedRunnerModelId('doubao', ' ep-20260101-abcde ')).toBe('doubao:ep-20260101-abcde');
