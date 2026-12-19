@@ -200,7 +200,7 @@ describe('the last list held on disk', () => {
 
     const [file] = cacheFiles();
     expect(file).toMatch(/^model-listing-openrouter-[0-9a-f]{32}\.json$/);
-    expect(fs.statSync(path.join(cacheHome.dir, file!)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(cacheHome.dir, file!)).mode & 0o777).toBe(0o600);
     expect(fs.readFileSync(path.join(cacheHome.dir, file!), 'utf8')).not.toContain(KEY);
   });
 
