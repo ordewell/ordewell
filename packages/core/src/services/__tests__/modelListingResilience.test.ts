@@ -5,6 +5,8 @@ import * as path from 'path';
 import { LISTING_POLICY, ModelCatalog } from '../ModelCatalog';
 import { ModelResolver } from '../ModelResolver';
 import { ListingError } from '../providerListing';
+import { PlannerChangeApplier } from '../PlannerChangeApplier';
+import { InMemoryPlannerChoiceStore } from '../inMemoryPlannerChoice';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { IConfig } from '../../interfaces/IConfig';
 
@@ -81,7 +83,7 @@ describe('a listing that fails at the network level', () => {
   it('names the cause undici gives (ENOTFOUND), not only "fetch failed"', async () => {
     const fetchImpl = (async () => { throw fetchFailed('ENOTFOUND', 'getaddrinfo ENOTFOUND openrouter.ai'); }) as typeof fetch;
 
-    const failure = await ModelCatalog.list('openrouter', { apiKey: 'sk-or-test', baseUrl: OPENROUTER, fetchImpl }).catch((err: unknown) => err);
+    const failure = await ModelCatalog.list('openrouter', { apiKey: 'sk-or-test', baseUrl: OPENROUTER, fetchImpl, policy: { backoffMs: 0 } }).catch((err: unknown) => err);
 
     expect(failure).toBeInstanceOf(ListingError);
     expect((failure as ListingError).failure).toBe('network');
@@ -91,7 +93,7 @@ describe('a listing that fails at the network level', () => {
   it('names a certificate failure by its code too', async () => {
     const fetchImpl = (async () => { throw fetchFailed('UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'unable to get local issuer certificate'); }) as typeof fetch;
 
-    const failure = await ModelCatalog.list('openrouter', { apiKey: 'sk-or-test', baseUrl: OPENROUTER, fetchImpl }).catch((err: unknown) => err);
+    const failure = await ModelCatalog.list('openrouter', { apiKey: 'sk-or-test', baseUrl: OPENROUTER, fetchImpl, policy: { backoffMs: 0 } }).catch((err: unknown) => err);
 
     expect((failure as Error).message).toMatch(/UNABLE_TO_GET_ISSUER_CERT_LOCALLY|certificate/);
   });
@@ -171,3 +173,23 @@ describe('a vendor whose listing failed', () => {
     expect(resolver.getDiscoveryErrors().openrouter).toBeUndefined();
   });
 });
+
+describe('the saved planner model while no list is available at all', () => {
+  const down = (async () => { throw fetchFailed('ENOTFOUND', 'getaddrinfo ENOTFOUND openrouter.ai'); }) as typeof fetch;
+
+  it('is restored by a switch to the vendor, and a pick of it is saved, with the vendor\'s list failed', async () => {
+    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl: down, ...quick });
+    await resolver.pickerOptions();
+    expect(openrouterIds(resolver)).toEqual([]);
+    const store = new InMemoryPlannerChoiceStore({ provider: 'codex', model: 'gpt-5-codex', effort: '' });
+    store.memory.remember('openrouter', 'deepseek/deepseek-chat');
+
+    const switched = await new PlannerChangeApplier().apply({ provider: 'openrouter' }, { store, catalogs: resolver });
+    expect(switched.next).toEqual({ provider: 'openrouter', model: 'deepseek/deepseek-chat', effort: '' });
+
+    await new PlannerChangeApplier().apply({ model: 'deepseek/deepseek-chat' }, { store, catalogs: resolver });
+    expect(store.current()).toMatchObject({ provider: 'openrouter', model: 'deepseek/deepseek-chat' });
+    resolver.dispose();
+  });
+});
+
