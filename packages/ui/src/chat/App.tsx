@@ -27,7 +27,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -1144,6 +1144,8 @@ export default function App({ layout = 'chat', selection, goal }: {
         return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
       }
       const vendor = API_PROVIDER_LABELS[planner.provider as keyof typeof API_PROVIDER_LABELS] ?? activeBackend?.label ?? planner.provider;
+      // A provider whose API has no list is not failing to list: it has none, and no Retry would fill it (ADR-0089).
+      if (vendorHasNoModelList(planner.provider)) return noModelListMessage(vendor);
       return <>No models listed for {vendor} yet.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
     }
     const runner = planner.runner;

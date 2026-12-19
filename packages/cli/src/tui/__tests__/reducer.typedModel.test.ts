@@ -41,6 +41,16 @@ describe('the /planner model step, given an id typed in its filter', () => {
     expect(state.plannerModels.doubao).toEqual({ model: 'doubao:ep-20260101-abcde' });
   });
 
+  // Perplexity has no model list and no runner: its step still opens on the typed id alone, and says it has no list (ADR-0089).
+  it('opens for a vendor with no model list and no runner, saying it has no list, and saves a typed id', () => {
+    const perplexity = initialState({ runners: [], orchestratorModels: [], configuredProviders: ['perplexity'], plannerProvider: 'perplexity', orchestratorModel: '' });
+    const opened = reduce(perplexity, { type: 'pickPlannerModel', provider: 'perplexity' }).state;
+    expect(stepperOf(opened).items).toEqual([expect.objectContaining({ label: 'Perplexity has no model list: type a model id to use one.', disabled: true })]);
+
+    const { effects } = press(typeText(opened, 'sonar-pro'), 'enter');
+    expect(effects).toEqual([expect.objectContaining({ type: 'setPlannerChoice', provider: 'perplexity', modelId: 'perplexity:sonar-pro' })]);
+  });
+
   it('saves it for a coding agent as typed, after the rows that match', () => {
     const opened = reduce(codex, { type: 'pickPlannerModel', provider: 'codex' }).state;
     // The typed row follows the listed match, so Enter on the first row is still the listed model.

@@ -46,6 +46,15 @@ export function hasModelList(provider: string): boolean {
   return Object.hasOwn(VENDORS, provider) && VENDORS[provider as AiProvider].listing !== undefined;
 }
 
+/**
+ * Whether `provider` is an API vendor whose API has no model list, runner or
+ * not (Perplexity has none): an empty list from it is a plain fact, worded
+ * as `noModelListMessage`, never a load to retry (ADR-0089).
+ */
+export function vendorHasNoModelList(provider: string): boolean {
+  return Object.hasOwn(VENDORS, provider) && !hasModelList(provider);
+}
+
 /** Every API vendor's registration. */
 export const VENDORS: Readonly<Record<AiProvider, ProviderRegistration>> = {
   openrouter: {

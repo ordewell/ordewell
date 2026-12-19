@@ -1,4 +1,4 @@
-import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, runnerHasNoModelList, unlistedPicks } from '@ordewell/core';
+import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
@@ -118,7 +118,7 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
       }];
     const listed = plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId }));
     // A provider whose API has no model list says so, and that an id can be typed (#483).
-    const none: PickerItem[] = listed.length === 0 && runnerHasNoModelList(provider)
+    const none: PickerItem[] = listed.length === 0 && vendorHasNoModelList(provider)
       ? [{ id: '', label: noModelListMessage(getProviderMeta(provider)?.label ?? provider), disabled: true }]
       : [];
     return [...unavailable, ...none, ...listed, ...typedPlannerRows(state, provider, listed.map((m) => m.id), selectedId)];

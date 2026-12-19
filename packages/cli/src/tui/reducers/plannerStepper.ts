@@ -1,4 +1,4 @@
-import { getProviderMeta, plannerModelName, runnerForProvider, runnerHasNoModelList, typedPlannerModelId } from '@ordewell/core';
+import { getProviderMeta, plannerModelName, runnerForProvider, typedPlannerModelId, vendorHasNoModelList } from '@ordewell/core';
 import { plannerSwitchOverrideNotice } from '../../plannerModelSwitch';
 import { signedOutWithWayIn, type PickerItem, type TuiState } from '../state';
 import { DEFAULT_EFFORT, plannerEffortItems, plannerHarnessModel, plannerItems, plannerModelItems, refusedSavedModel } from './pickers';
@@ -62,7 +62,7 @@ export const plannerStepper: StepperDefinition = {
       filterable: true,
       items: (state, choices) => plannerModelItems(state, choices.harness, preferredModel(state, choices.harness)),
       // Every planner takes an id typed in the filter, as a vendor's own prefix joins it (#483); a provider with no list opens on that alone.
-      typed: (_state, choices) => ({ id: (text) => typedPlannerModelId(choices.harness, text), opensEmpty: runnerHasNoModelList(choices.harness) }),
+      typed: (_state, choices) => ({ id: (text) => typedPlannerModelId(choices.harness, text), opensEmpty: vendorHasNoModelList(choices.harness) }),
     },
     {
       id: 'effort',
