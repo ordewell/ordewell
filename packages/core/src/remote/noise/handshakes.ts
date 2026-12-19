@@ -13,6 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { RELAY_LIMITS, isDisplayName, parseObject, toBase64url } from '../relay/codec';
 import { NOISE_PROLOGUE_LABELS, NOISE_PROTOCOLS } from '../relay/noise';
+import { PUSH_NOTICE_BUCKET } from '../relay/push';
 import type { PairedPhone } from '../relay/records';
 import { NoiseError, fromKey, sameBytes } from './crypto';
 import { type SessionOptions, NoiseSession } from './session';
@@ -148,6 +149,10 @@ export function acceptPairing(side: ComputerSide & { nowSeconds?: number }): Acc
   const { handshake, remoteStatic } = respondAsComputer(
     side, NOISE_PROTOCOLS.pair, noisePrologue('pair', room, fromKey(pending.id, 16)), [fromKey(pending.secret)],
   );
+  // Eight phones already: refused before the pairing is taken, so it is left for after a Remove.
+  if (!side.store.hasRoomFor({ noise: toBase64url(remoteStatic), relay: toBase64url(side.peer) })) {
+    throw new NoiseError('too-many-phones', `a computer pairs at most ${RELAY_LIMITS.maxPhones} phones`);
+  }
   if (!side.store.consumePairing(pending.id)) throw new NoiseError('no-pairing', 'another daemon took the pairing');
   const reply = handshake.writeMessage(EMPTY);
   const session = new NoiseSession(handshake.finish(), side);
@@ -163,7 +168,6 @@ export function acceptPairing(side: ComputerSide & { nowSeconds?: number }): Acc
         session.close();
         throw new NoiseError('bad-confirm', 'the first transport message is not a pairing confirmation');
       }
-      confirmed = true;
       const phone: PairedPhone = {
         id: toBase64url(randomBytes(16)),
         name,
@@ -171,7 +175,15 @@ export function acceptPairing(side: ComputerSide & { nowSeconds?: number }): Acc
         relay: toBase64url(side.peer),
         pairedAt: new Date().toISOString(),
       };
-      side.store.addPhone(phone);
+      try {
+        side.store.addPhone(phone);
+      } catch (err) {
+        // Another daemon paired an eighth phone meanwhile, or devices.json is damaged.
+        session.close();
+        if (err instanceof NoiseError) throw err;
+        throw new NoiseError('store', 'devices.json could not be updated');
+      }
+      confirmed = true;
       return phone;
     },
   };
@@ -189,10 +201,19 @@ interface PushParties {
   phoneRelay: Uint8Array;
 }
 
-/** Seals a padded push notice for one phone: `e` and the ciphertext, which the push endpoint carries as is. */
+/**
+ * Seals a padded push notice for one phone: `e` and the ciphertext, which the
+ * push endpoint carries as is. A notice over the 1792 bytes the phone reads is
+ * refused, as is one not padded to {@link PUSH_NOTICE_BUCKET}, whose length
+ * would show to Apple and the endpoint (ADR-0088).
+ */
 export function sealPush(push: PushParties & { computerNoise: Uint8Array; phoneNoise: Uint8Array; notice: Uint8Array; ephemeral?: Uint8Array }): Buffer {
-  if (push.notice.length + PUSH_OVERHEAD > RELAY_LIMITS.maxPushCiphertextBytes) {
-    throw new NoiseError('too-large', `a notice of ${push.notice.length} bytes`);
+  const length = push.notice.length;
+  if (length > RELAY_LIMITS.maxPushNoticeBytes || length + PUSH_OVERHEAD > RELAY_LIMITS.maxPushCiphertextBytes) {
+    throw new NoiseError('too-large', `a notice of ${length} bytes`);
+  }
+  if (length === 0 || length % PUSH_NOTICE_BUCKET !== 0) {
+    throw new NoiseError('unpadded', `a notice of ${length} bytes, not a multiple of ${PUSH_NOTICE_BUCKET}`);
   }
   const handshake = new HandshakeState({
     protocolName: NOISE_PROTOCOLS.push, initiator: true, prologue: noisePrologue('push', push.room, push.phoneRelay),

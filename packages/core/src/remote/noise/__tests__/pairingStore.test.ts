@@ -103,3 +103,34 @@ describe('a pending pairing', () => {
     expect(readdirSync(pairingDir())).toEqual([]);
   }, patient(30_000));
 });
+
+describe('devices.json across daemons', () => {
+  it('never brings back a phone one daemon removed while another wrote the list', async () => {
+    const bundle = join(home, 'store.cjs');
+    await build({ entryPoints: [join(__dirname, '../store.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, logLevel: 'silent' });
+    // Each racer pairs a phone of its own and removes it, over and over, both
+    // from the same instant. A write made from a list read before the other's
+    // Remove would list that removed phone again, and nothing removes it after.
+    const startAt = Date.now() + 750;
+    const rounds = 500;
+    const racer = (who: number) => new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', `
+        const { E2eStore } = require(process.argv[1]);
+        const [who, startAt, rounds] = process.argv.slice(2).map(Number);
+        // Bytes unique to this racer, round and field.
+        const tag = (length, field, i) => Buffer.concat([Buffer.from([field, who, i >> 8, i & 255]), Buffer.alloc(length - 4, 7)]).toString('base64url');
+        while (Date.now() < startAt) { /* spin to the start */ }
+        const store = new E2eStore();
+        for (let i = 0; i < rounds; i++) {
+          const id = tag(16, 0, i);
+          store.addPhone({ id, name: 'Racer', noise: tag(32, 1, i), relay: tag(32, 2, i), pairedAt: '2026-12-19T10:00:00.000Z' });
+          store.removePhone(id);
+        }
+      `, bundle, String(who), String(startAt), String(rounds)], { env: { ...process.env, ...homeEnv(home) }, stdio: ['ignore', 'ignore', 'inherit'] });
+      child.on('error', reject);
+      child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`racer exited ${code}`))));
+    });
+    await Promise.all([racer(1), racer(2)]);
+    expect(new E2eStore().phones()).toEqual([]);
+  }, patient(60_000));
+});

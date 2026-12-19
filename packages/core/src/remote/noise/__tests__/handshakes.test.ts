@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, removeDir, setEnv } from '../../../testEnv';
-import { fromBase64url, toBase64url } from '../../relay';
+import { PUSH_NOTICE_BUCKET, RELAY_LIMITS, encodePushNotice, fromBase64url, toBase64url } from '../../relay';
 import { NoiseError, generateX25519 } from '../crypto';
 import { acceptConnect, acceptPairing, openPush, sealPush, startConnect, startPairing } from '../handshakes';
 import { E2eStore } from '../store';
@@ -154,6 +154,50 @@ describe('pairing (Noise_IKpsk1)', () => {
     const phoneSession = started.finish(accepted.reply);
     expect(refusal(() => accepted.confirm(phoneSession.send(Buffer.from(JSON.stringify({ v: 1, name: 'a\nb' })))[0]))).toBe('bad-confirm');
     expect(store.phones()).toEqual([]);
+  });
+
+  /** Starts a pairing for `phone` and answers it, stopping before the confirmation. */
+  function acceptOnly(store: E2eStore, phone = makePhone()) {
+    const identity = store.identity();
+    const pending = store.openPairing(NOW);
+    const started = startPairing({
+      phoneNoise: phone.noise.privateKey, phoneRelay: phone.relay, room: bytes(identity.relay.public), computerNoise: bytes(identity.noise.public),
+      pairing: bytes(pending.id), secret: bytes(pending.secret),
+    });
+    return { pending, started, accept: () => acceptPairing({ store, peer: phone.relay, message: started.message, nowSeconds: NOW }) };
+  }
+  const confirmation = Buffer.from(JSON.stringify({ v: 1, name: 'Ninth' }));
+
+  it('refuses a ninth phone before taking the pairing, which stays for after a Remove', () => {
+    const store = new E2eStore();
+    for (let n = 0; n < 8; n++) pair(store);
+    const { pending, accept } = acceptOnly(store);
+    expect(refusal(accept)).toBe('too-many-phones');
+    expect(store.pendingPairing(NOW)).toEqual(pending);
+    expect(store.phones()).toHaveLength(8);
+  });
+
+  it('refuses a confirmation the phone list has no room for any more, closing the session', () => {
+    const store = new E2eStore();
+    for (let n = 0; n < 7; n++) pair(store);
+    const { started, accept } = acceptOnly(store);
+    const accepted = accept();
+    const phoneSession = started.finish(accepted.reply);
+    pair(store); // another daemon pairs the eighth meanwhile
+    expect(refusal(() => accepted.confirm(phoneSession.send(confirmation)[0]))).toBe('too-many-phones');
+    expect(refusal(() => accepted.session.send(Buffer.from('late')))).toBe('state');
+    expect(refusal(() => accepted.confirm(phoneSession.send(confirmation)[0]))).toBe('state');
+    expect(store.phones()).toHaveLength(8);
+  });
+
+  it('refuses a confirmation when devices.json cannot be updated, closing the session', () => {
+    const store = new E2eStore();
+    const { started, accept } = acceptOnly(store);
+    const accepted = accept();
+    const phoneSession = started.finish(accepted.reply);
+    writeFileSync(join(home, '.ordewell', 'e2e', 'devices.json'), '{"v":1,"phones":[{"id":"x"}]}');
+    expect(refusal(() => accepted.confirm(phoneSession.send(confirmation)[0]))).toBe('store');
+    expect(refusal(() => accepted.session.send(Buffer.from('late')))).toBe('state');
   });
 });
 
@@ -320,7 +364,7 @@ describe('push (Noise_K)', () => {
   it('refuses a push from another computer, or for another phone or room', () => {
     const computer = generateX25519();
     const phone = { noise: generateX25519(), relay: randomBytes(32) };
-    const sealed = sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.noise.publicKey, room, phoneRelay: phone.relay, notice: Buffer.from('hi') });
+    const sealed = sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.noise.publicKey, room, phoneRelay: phone.relay, notice: Buffer.alloc(PUSH_NOTICE_BUCKET, 0x20) });
     const open = (overrides: Partial<Parameters<typeof openPush>[0]>) => refusal(() => openPush({
       phoneNoise: phone.noise.privateKey, computerNoise: computer.publicKey, room, phoneRelay: phone.relay, message: sealed, ...overrides,
     }));
@@ -330,9 +374,29 @@ describe('push (Noise_K)', () => {
     expect(open({ phoneRelay: randomBytes(32) })).toBe('decrypt');
   });
 
-  it('refuses a notice too large for the push endpoint', () => {
+  it('refuses a notice over the 1792 bytes the phone reads, and seals one of exactly that', () => {
     const computer = generateX25519();
     const phone = generateX25519();
-    expect(refusal(() => sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice: Buffer.alloc(2001) }))).toBe('too-large');
+    const seal = (notice: Buffer) => sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice });
+    expect(seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes, 0x20))).toHaveLength(RELAY_LIMITS.maxPushNoticeBytes + 48);
+    expect(refusal(() => seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes + PUSH_NOTICE_BUCKET, 0x20)))).toBe('too-large');
+    expect(refusal(() => seal(Buffer.alloc(RELAY_LIMITS.maxPushNoticeBytes + 8, 0x20)))).toBe('too-large');
+    expect(refusal(() => seal(Buffer.alloc(2001)))).toBe('too-large');
+  });
+
+  it('refuses a notice not padded to the bucket, whose length would show', () => {
+    const computer = generateX25519();
+    const phone = generateX25519();
+    const seal = (notice: Buffer) => sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice });
+    expect(refusal(() => seal(Buffer.alloc(5)))).toBe('unpadded');
+    expect(refusal(() => seal(Buffer.alloc(0)))).toBe('unpadded');
+    expect(refusal(() => seal(Buffer.alloc(PUSH_NOTICE_BUCKET + 1)))).toBe('unpadded');
+  });
+
+  it('seals what encodePushNotice makes', () => {
+    const computer = generateX25519();
+    const phone = generateX25519();
+    const notice = Buffer.from(encodePushNotice({ v: 1, id: toBase64url(randomBytes(16)), ts: NOW, kind: 'needs-you', title: 'Ordewell', body: 'A question' }));
+    expect(sealPush({ computerNoise: computer.privateKey, phoneNoise: phone.publicKey, room, phoneRelay: room, notice })).toHaveLength(notice.length + 48);
   });
 });

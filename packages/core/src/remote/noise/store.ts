@@ -9,6 +9,7 @@
 import { closeSync, linkSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { withFileLock } from '../../utils/fileLock';
 import { globalDataDir } from '../../utils/globalDataDir';
 import { ensurePrivateDir, writePrivateFile } from '../../utils/privateFile';
 import { RELAY_LIMITS, fromBase64url, toBase64url } from '../relay/codec';
@@ -16,7 +17,7 @@ import {
   type ComputerIdentity, type PairedPhone, type PendingPairing, DEVICES_FILE, E2E_DIR, IDENTITY_FILE, PAIRING_DIR, checkPendingPairing,
   decodeComputerIdentity, decodePairedPhones, decodePendingPairing, encodeComputerIdentity, encodePairedPhones, encodePendingPairing,
 } from '../relay/records';
-import { generateEd25519, generateX25519, sameBytes } from './crypto';
+import { NoiseError, generateEd25519, generateX25519, sameBytes } from './crypto';
 
 const PAIRING_SUFFIX = '.json';
 
@@ -66,20 +67,33 @@ export class E2eStore {
     return found;
   }
 
-  /** Adds `phone`, replacing one with the same id, Noise key or relay key. */
+  /**
+   * Whether a phone with these keys could be added now: fewer than eight
+   * other phones are listed. Another daemon may pair one meanwhile, so
+   * {@link addPhone} checks again.
+   */
+  hasRoomFor(phone: Pick<PairedPhone, 'noise' | 'relay'>): boolean {
+    return otherPhones(this.phones(), { id: '', ...phone }).length < RELAY_LIMITS.maxPhones;
+  }
+
+  /** Adds `phone`, replacing one with the same id, Noise key or relay key. Refused, as too-many-phones, past eight. */
   addPhone(phone: PairedPhone): void {
-    const others = this.phones().filter((p) => p.id !== phone.id && p.noise !== phone.noise && p.relay !== phone.relay);
-    if (others.length >= RELAY_LIMITS.maxPhones) throw new Error(`a computer pairs at most ${RELAY_LIMITS.maxPhones} phones`);
-    this.writePhones([...others, phone]);
+    this.changePhones('pair a phone', (phones) => {
+      const others = otherPhones(phones, phone);
+      if (others.length >= RELAY_LIMITS.maxPhones) throw new NoiseError('too-many-phones', `a computer pairs at most ${RELAY_LIMITS.maxPhones} phones`);
+      return [...others, phone];
+    });
   }
 
   /** Removes the phone with this id; false when none was paired. */
   removePhone(id: string): boolean {
-    const phones = this.phones();
-    const kept = phones.filter((phone) => phone.id !== id);
-    if (kept.length === phones.length) return false;
-    this.writePhones(kept);
-    return true;
+    let removed = false;
+    this.changePhones('remove a phone', (phones) => {
+      const kept = phones.filter((phone) => phone.id !== id);
+      removed = kept.length !== phones.length;
+      return removed ? kept : undefined;
+    });
+    return removed;
   }
 
   /**
@@ -146,10 +160,25 @@ export class E2eStore {
     return dir;
   }
 
-  private writePhones(phones: PairedPhone[]): void {
+  /**
+   * Reads devices.json, hands the list to `change` and writes what it returns
+   * (nothing, for undefined), all under devices.json.lock, which every daemon
+   * takes for its change. Without it, a write made from a list read before
+   * another daemon's Remove would list the removed phone again.
+   */
+  private changePhones(doing: string, change: (phones: PairedPhone[]) => PairedPhone[] | undefined): void {
     ensurePrivateDir(this.dir);
-    writePrivateFile(join(this.dir, DEVICES_FILE), encodePairedPhones({ v: 1, phones }));
+    const file = join(this.dir, DEVICES_FILE);
+    withFileLock(file, () => {
+      const phones = change(this.phones());
+      if (phones) writePrivateFile(file, encodePairedPhones({ v: 1, phones }));
+    }, doing);
   }
+}
+
+/** The phones `phone` would not replace: those with another id, Noise key and relay key. */
+function otherPhones(phones: PairedPhone[], phone: Pick<PairedPhone, 'id' | 'noise' | 'relay'>): PairedPhone[] {
+  return phones.filter((p) => p.id !== phone.id && p.noise !== phone.noise && p.relay !== phone.relay);
 }
 
 function makeIdentity(): string {

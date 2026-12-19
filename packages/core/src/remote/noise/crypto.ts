@@ -31,7 +31,10 @@ export type NoiseErrorCode =
   | 'wrong-peer' // a first message whose relay key is not the peer the relay named
   | 'unknown-device' // a phone not in devices.json
   | 'no-pairing' // no pending pairing, or it expired, or another daemon took it
-  | 'bad-confirm'; // a pairing's first transport message that is not a confirmation
+  | 'bad-confirm' // a pairing's first transport message that is not a confirmation
+  | 'too-many-phones' // a pairing past the eight phones a computer pairs
+  | 'store' // devices.json could not be read or written
+  | 'unpadded'; // a push notice not padded to its bucket, whose length would show
 
 export class NoiseError extends Error {
   constructor(readonly code: NoiseErrorCode, detail: string) {
