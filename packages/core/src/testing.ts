@@ -38,6 +38,9 @@ import type { SeaModule } from './utils/seaRuntime';
 import { glued } from './conversation/promptHold';
 
 export { homeEnv, patient, pathWithFake, removeDir, setEnv, writeStandIn } from './testEnv';
+// The Noise vector checker, which scripts/noise-vectors.mjs runs under Electron too.
+export { checkOrdewellNoiseRefusal, checkOrdewellNoiseTranscript, checkPublishedNoiseVector } from './remote/noise/vectors';
+export type { OrdewellNoiseRefusal, OrdewellNoiseTranscript, PublishedNoiseVector } from './remote/noise/vectors';
 export { forgetOrdewellEnv } from './utils/ordewellEnv';
 export { InMemoryPlannerChoiceStore } from './services/inMemoryPlannerChoice';
 

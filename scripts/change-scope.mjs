@@ -43,7 +43,7 @@ export const STEPS_BY_JOB = {
     sandbox: ['sandbox'],
     planner: ['planner-loop'],
     integration: ['vscode-integration'],
-    desktop: ['desktop-e2e'],
+    desktop: ['electron-noise', 'desktop-e2e'],
     binary: ['build-binary', 'drive-binary'],
   },
   // The visual tour is one long walk, so it has a job of its own, a matrix of
@@ -251,6 +251,11 @@ const ROOT_OWNERS = [
   // protocol/: the wire vectors (ADR-0088). Core's relay codec tests read
   // them; the relay and the iOS app, which will too, are not workspaces.
   [/^protocol\/(.+\/)?README\.md$/, owes()],
+  // The Noise vectors run under Electron too (scripts/noise-vectors.mjs), in the desktop check.
+  [/^protocol\/vectors\/noise\//, () => {
+    const suites = allFull(['packages/core']);
+    return { suites, windows: onWindows(suites), checks: ['desktop'] };
+  }],
   [/^protocol\//, () => {
     const suites = allFull(['packages/core']);
     return { suites, windows: onWindows(suites) };
@@ -371,6 +376,8 @@ const ROOT_OWNERS = [
   // electron-builder through it and the container script its docker build;
   // the bench step runs its test and both callers'.
   [/^scripts\/network-retry\.mjs$/, owes('package', 'engine', 'bench')],
+  // The Noise vectors under Electron: build-and-test runs it in the desktop check.
+  [/^scripts\/noise-vectors\.mjs$/, owes('desktop')],
   // The bench steps' annotations: only test:bench, through NODE_OPTIONS in
   // ci.yml, loads the reporter, and its test runs there too.
   [/^scripts\/(network-retry\.test|node-test-annotations(\.test)?)\.mjs$/, owes('bench')],

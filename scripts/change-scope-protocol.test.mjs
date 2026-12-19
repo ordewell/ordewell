@@ -17,6 +17,19 @@ describe('protocol/', () => {
     assert.deepEqual(onChecks(scope), ['merge', 'suites', 'windows']);
   });
 
+  it('runs the desktop check too for a Noise vector file, which Electron runs', () => {
+    const scope = selectScope(['protocol/vectors/noise/ordewell.json'], workspaces);
+    assert.equal(scope.mode, 'selected');
+    assert.deepEqual(scope.suites, { 'packages/core': 'full' });
+    assert.deepEqual(onChecks(scope), ['desktop', 'merge', 'suites', 'windows']);
+  });
+
+  it('owes the desktop check alone for the script that runs the Noise vectors under Electron', () => {
+    const scope = selectScope(['scripts/noise-vectors.mjs'], workspaces);
+    assert.deepEqual(scope.suites, {});
+    assert.deepEqual(onChecks(scope), ['desktop']);
+  });
+
   it('owes nothing for its README, which no test reads', () => {
     const scope = selectScope(['protocol/README.md'], workspaces);
     assert.equal(scope.mode, 'docs');

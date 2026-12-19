@@ -313,6 +313,14 @@ jobs:
           build: ui vscode cli web desktop
           electron: ${{ needs.scope.outputs.desktop != 'false' }}
 
+      # The Noise vectors (ADR-0088) in Electron's own Node, ELECTRON_RUN_AS_NODE=1:
+      # the daemon runs in Electron's utility process, whose crypto is BoringSSL,
+      # which lacks some of OpenSSL's ciphers. It needs no display.
+      - name: Noise vectors under Electron
+        id: electron-noise
+        if: needs.scope.outputs.desktop != 'false'
+        run: node scripts/noise-vectors.mjs --electron
+
       # The extension integration test drives a real VS Code instance. Cache the
       # ~320 MB download so only the first run on a new VS Code version pays for
       # it; `test:integration` builds its own bundle (tsup.integration.config.ts).
