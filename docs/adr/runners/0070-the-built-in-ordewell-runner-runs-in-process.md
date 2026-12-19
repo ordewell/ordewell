@@ -101,7 +101,7 @@ is one runner per API provider, under the provider's own id and name.**
   a failed fetch is a failure, never answered from models.dev (a 404 can be a
   wrong key or URL). Hunyuan, Baichuan and Yi have no models.dev entry and
   Perplexity's take no tools: none is suggested, no list is kept by hand, and
-  naming a model by typing its id is #483's. The rule is [ADR-0088](0088-a-provider-with-no-model-list-is-never-asked-for-one.md); such a runner's empty list is `no-list`, never a blocker.
+  naming a model by typing its id is #483's. The rule is [ADR-0089](0089-a-provider-with-no-model-list-is-never-asked-for-one.md); such a runner's empty list is `no-list`, never a blocker.
 - **A model's context window** comes from, in order: the settings file's
   `ordewellContextWindows`, which maps a `<provider>:<model>` id to its window
   in tokens and wins over any other source; the catalog (models.dev or the

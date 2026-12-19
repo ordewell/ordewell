@@ -3,7 +3,7 @@ status: accepted
 amends: ["0070"]
 ---
 
-# 0088 — A provider with no model list is never asked for one, and suggests models from models.dev
+# 0089 — A provider with no model list is never asked for one, and suggests models from models.dev
 
 ## Problem
 
