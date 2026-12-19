@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import { selectPlanner } from '../selectPlanner';
-import { describeRefusedPlannerModel, plannerModelRefusal, plannerModels } from '../plannerModels';
+import { describeRefusedPlannerModel, plannerModelName, plannerModelRefusal, plannerModels, typedPlannerModelId, unlistedPicks } from '../plannerModels';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { IConfig } from '../../interfaces/IConfig';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
@@ -96,5 +96,37 @@ describe('a saved model of the agent\'s own sign-in that is no longer listed', (
     expect(plannerModelRefusal([], 'moonshotai/kimi-k3', 'kimi-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything', 'claude-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything')).toBeUndefined();
+  });
+});
+
+describe('a model id the user types for a planner', () => {
+  it('goes to a vendor planner under that vendor\'s own prefix, as its listed ids do', () => {
+    expect(typedPlannerModelId('doubao', ' ep-20260101-abcde ')).toBe('doubao:ep-20260101-abcde');
+    expect(typedPlannerModelId('hunyuan', 'hunyuan-turbos-latest')).toBe('hunyuan:hunyuan-turbos-latest');
+    // A listed vendor takes the id too: the user's pick is never refused (ADR-0043).
+    expect(typedPlannerModelId('anthropic', 'claude-opus-9')).toBe('anthropic:claude-opus-9');
+  });
+
+  it('is not prefixed twice, nor where the vendor\'s ids carry none', () => {
+    expect(typedPlannerModelId('doubao', 'doubao:ep-1')).toBe('doubao:ep-1');
+    expect(typedPlannerModelId('openrouter', 'acme/model-x')).toBe('acme/model-x');
+  });
+
+  it('stays the agent\'s own id for a coding-agent planner', () => {
+    expect(typedPlannerModelId('claude-code', ' claude-opus-9 ')).toBe('claude-opus-9');
+  });
+
+  it('is nothing when blank', () => {
+    expect(typedPlannerModelId('doubao', '   ')).toBe('');
+  });
+
+  it('reads back without the prefix it was sent under', () => {
+    expect(plannerModelName('doubao', 'doubao:ep-1')).toBe('ep-1');
+    expect(plannerModelName('claude-code', 'doubao:ep-1')).toBe('doubao:ep-1');
+  });
+
+  it('is offered again beside the listed ones: what the catalog does not list of what was picked, once each', () => {
+    expect(unlistedPicks(['a', 'b'], ['b', ' c ', undefined, '', 'c', 'a'])).toEqual(['c']);
+    expect(unlistedPicks([], ['ep-1'])).toEqual(['ep-1']);
   });
 });

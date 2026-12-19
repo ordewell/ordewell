@@ -253,7 +253,7 @@ describe('a key route handed a no-list vendor\'s key', () => {
     const registry = { getManifest: (id: string) => (id === 'kimi-code' ? KIMI_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
     const kimi = new ModelResolver(registry, {} as IConfig, { execImpl: noCommands, fetchImpl: recorded.fetchImpl, acpClient: signedOut, env: async () => ({ HUNYUAN_API_KEY: 'k' }) });
     await kimi.modelsForRunners(['kimi-code']);
-    expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toBe('Tencent Hunyuan has no model list.');
+    expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toBe('Tencent Hunyuan has no model list: type a model id to use one.');
     expect(recorded.asked).toEqual([]);
   });
 });

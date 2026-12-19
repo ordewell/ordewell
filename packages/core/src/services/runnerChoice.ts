@@ -158,7 +158,7 @@ export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason
 
 /** What a surface says where a provider's API has no model list and models.dev suggests none: a plain fact, never a failed load. */
 export function noModelListMessage(label: string): string {
-  return `${label} has no model list.`;
+  return `${label} has no model list: type a model id to use one.`;
 }
 
 /**
