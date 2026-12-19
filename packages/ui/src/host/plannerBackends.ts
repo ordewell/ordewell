@@ -2,7 +2,7 @@ import type { AiProvider, RunnerAccountEntry, RunnersResponse } from '@ordewell/
 import {
   HARNESS_PLANNER_UNAVAILABLE_REASON, RUNNER_CATALOG, RUNNER_LABELS, builtinPlannerBackends, type PlannerUsability, type RunnerAccountRef,
 } from '@ordewell/core/plan-utils';
-import type { PlannerBackend } from '@ordewell/ui/protocol';
+import type { PlannerBackend } from '../protocol';
 
 type RunnerEntry = RunnersResponse['runners'][number];
 

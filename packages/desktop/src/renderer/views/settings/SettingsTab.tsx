@@ -11,7 +11,7 @@ import {
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
-import { plannerRunnerFor } from '../../session/plannerBackends';
+import { plannerRunnerFor } from '@ordewell/ui/host';
 import { useSession } from '../../session/useSession';
 import { all } from '../Stub';
 import { AgentAccounts } from './Accounts';
