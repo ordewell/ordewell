@@ -5,7 +5,7 @@ import type { Action } from '../reducer';
 
 /*
  * The daemon's sweep of what earlier runs left: the TUI says what it freed and
- * counts what waits for the user, whose Merge, Discard and Remove are the
+ * counts what waits for the user, pointing to `ordewell leftovers` and the
  * desktop's Left over list.
  */
 
@@ -21,7 +21,7 @@ describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
       type: 'notice',
       level: 'info',
       sessionId: 's1',
-      message: 'Freed 5.0 MB from 3 earlier runs. Left for you: 2 earlier runs with unmerged work and 1 folder git can no longer read (the desktop\'s Left over list).',
+      message: 'Freed 5.0 MB from 3 earlier runs. Left for you: 2 earlier runs with unmerged work and 1 folder git can no longer read (run `ordewell leftovers`, or see the desktop\'s Left over list).',
     }]);
   });
 
@@ -30,7 +30,7 @@ describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
       type: 'notice',
       level: 'info',
       sessionId: 's1',
-      message: 'Freed 2.0 MB from 1 landed task\'s worktree. Left for you: 1 earlier run with unmerged work (the desktop\'s Left over list).',
+      message: 'Freed 2.0 MB from 1 landed task\'s worktree. Left for you: 1 earlier run with unmerged work (run `ordewell leftovers`, or see the desktop\'s Left over list).',
     }]);
     expect(heard({ freed: { bytes: 7 * 1024 * 1024, runs: 3, worktrees: 2 }, unmerged: 0, unreadable: 0 })[0]).toMatchObject({
       message: 'Freed 7.0 MB from 3 earlier runs and 2 landed tasks\' worktrees.',

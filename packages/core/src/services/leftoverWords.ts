@@ -41,7 +41,7 @@ export function leftoversNotice(frame: { freed: { bytes: number; runs: number; w
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',
   ].filter(Boolean);
-  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (the desktop's Left over list).` : null;
+  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (run \`ordewell leftovers\`, or see the desktop's Left over list).` : null;
   const said = [freedWords(frame.freed), trimmedWords(frame.trimmed), left].filter(Boolean).join(' ');
   return said || null;
 }

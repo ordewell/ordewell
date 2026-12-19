@@ -8,6 +8,15 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `ordewell leftovers` lists earlier runs holding unmerged work (session id,
+  goal, landed tasks your branch lacks, tasks that did not land, and checks
+  blocking a merge) and folders git can no longer read, without changing
+  anything; `--json` prints the daemon's response, and the terminal UI's sweep
+  notice now points to `ordewell leftovers` alongside the desktop's Left over
+  list (#520).
+
 ### Fixed
 
 - Desktop's Needs you count, OS Dock/taskbar badge, and desktop notifications

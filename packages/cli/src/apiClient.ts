@@ -21,6 +21,7 @@ import type {
   SessionOpenedResponse,
   SessionPinsResponse,
   SessionsChangedFrame,
+  LeftoversResponse,
   LeftoversSweptFrame,
   UnqueueMessageResponse,
   AccountsResponse,
@@ -900,6 +901,15 @@ export class ApiClient {
    */
   getIsolationPreview(workspace?: string): Promise<IsolationPreviewResponse> {
     return this.call('workspaces.isolationPreview', 'Failed to read the repositories', { query: { workspace: workspace || undefined } });
+  }
+
+  /**
+   * What earlier runs left in `workspace` that waits for the user: runs
+   * holding work the checked-out branch lacks, and folders git can no longer
+   * read. Read-only: removes nothing.
+   */
+  getLeftovers(workspace?: string): Promise<LeftoversResponse> {
+    return this.call('workspaces.leftovers', 'Failed to read leftovers', { query: { workspace: workspace || this.workspace } });
   }
 
   getSessions(workspace?: string): Promise<SessionListResponse> {
