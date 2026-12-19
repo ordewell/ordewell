@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- Desktop's Needs you count, OS Dock/taskbar badge, and desktop notifications
+  now cover background sessions in the workspace instead of only the open
+  session, without double-counting the open session or repeating notifications
+  on later polls (#521).
 - `ordewell status` now shows tasks at every depth with their full dotted
   references, including script bodies, time limits, and loop details (#522).
 - `ordewell key set <provider>` asks for the key at a prompt that does not echo
