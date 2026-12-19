@@ -127,6 +127,17 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
     timer.current = setTimeout(flush, ALLOWLIST_DEBOUNCE_MS);
   };
 
+  // An id typed in the search box is allowed as typed, listed or not: the allowlist binds what the planner writes, never what the user picks (#483).
+  const typedId = query.trim();
+  const offerTyped = typedId !== '' && !rows.some((row) => row.id === typedId);
+  const allowTyped = (): void => {
+    if (!offerTyped || disabled) return;
+    if (!selectedSet.has(typedId)) change([...selected, typedId]);
+    setActiveId(typedId);
+    setQuery('');
+    searchRef.current?.focus();
+  };
+
   const toggle = (id: string): void => {
     change(selectedSet.has(id) ? selected.filter((candidate) => candidate !== id) : [...selected, id]);
   };
@@ -217,6 +228,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown') { event.preventDefault(); listRef.current?.focus(); }
+                else if (event.key === 'Enter' && offerTyped) { event.preventDefault(); allowTyped(); }
               }}
             />
             {query && (
@@ -229,6 +241,12 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
             <span className="allowlist-count" role="status">{count}</span>
             <button type="button" className="allowlist-all" disabled={disabled || selected.length === 0} onClick={allowAll}>Allow all models</button>
           </div>
+          {offerTyped && (
+            <button type="button" className="allowlist-typed" disabled={disabled} aria-label={`Allow model "${typedId}"`}
+              title="Allow this id: the runner checks it when a task starts" onClick={allowTyped}>
+              Allow “{typedId}”
+            </button>
+          )}
           {visible.length === 0 ? (
             <p className={`settings-hint allowlist-empty${rows.length === 0 && error ? ' allowlist-error' : ''}`}>
               {rows.length === 0 && error && <CircleAlert size={16} aria-hidden="true" />}
@@ -237,6 +255,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
                   ? (error ?? `${runnerName} lists no models.`)
                   : `No model matches “${query.trim()}”.`}
               </span>
+              {rows.length === 0 && !error && <span>Type a model id above to allow one.</span>}
             </p>
           ) : (
             <div

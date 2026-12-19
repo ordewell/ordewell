@@ -310,3 +310,43 @@ describe('a disabled runner', () => {
     expect(screen.getByRole('button', { name: 'Edit Claude Code models' })).toBeDisabled();
   });
 });
+
+describe('a model id typed in the search box (#483)', () => {
+  const typeIn = (text: string): void => { fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } }); };
+
+  it('is allowed by one row, saved with the ticks and shown as not listed by the runner', async () => {
+    const { onCommit } = setup({ ids: ['claude-opus-4-1'] });
+    openPicker();
+    typeIn('  claude-opus-9  ');
+    fireEvent.click(screen.getByRole('button', { name: 'Allow model "claude-opus-9"' }));
+
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('status')).toHaveTextContent('2 of 5 allowed');
+    expect(within(option(/claude-opus-9/)).getByText('Not listed by this runner')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
+    expect(onCommit).toHaveBeenCalledWith(['claude-opus-4-1', 'claude-opus-9']);
+  });
+
+  it('is allowed with Enter in the box, and never offered for an id the list already holds', () => {
+    const { onCommit } = setup();
+    openPicker();
+    typeIn('claude-haiku-4-5');
+    expect(screen.queryByRole('button', { name: /Allow model/ })).not.toBeInTheDocument();
+
+    typeIn('ep-20260101-abcde');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
+    expect(onCommit).toHaveBeenCalledWith(['ep-20260101-abcde']);
+  });
+
+  it('can be the only entry of a runner that lists nothing, whose empty state says so', () => {
+    const { onCommit } = setup({ models: [] });
+    openPicker();
+    expect(screen.getByText('Type a model id above to allow one.')).toBeInTheDocument();
+
+    typeIn('ep-20260101-abcde');
+    fireEvent.click(screen.getByRole('button', { name: 'Allow model "ep-20260101-abcde"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
+    expect(onCommit).toHaveBeenCalledWith(['ep-20260101-abcde']);
+  });
+});
