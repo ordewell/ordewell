@@ -26,6 +26,7 @@ import type { ModelShortcut } from './ModelShortcuts';
 import { extractProvider } from './ModelShortcuts';
 import { ModelCatalog, type ListingPolicy } from './ModelCatalog';
 import { enrichCatalogModel, modelDetails } from './ModelDetails';
+import { ListingError } from './providerListing';
 
 export interface FetchAllProviderModelsOptions {
   apiKeys: Record<string, string>;
@@ -56,6 +57,12 @@ export interface ProviderModelsResult {
    * failure is in `errors` all the same.
    */
   stale: Record<string, number>;
+  /**
+   * The vendors in `errors` whose key or endpoint is what failed (a refusal,
+   * 401/403/404, or a URL that is none: `ListingError.misconfigured`), so a
+   * list an earlier failure kept is no longer to be offered either.
+   */
+  misconfigured?: Record<string, true>;
 }
 
 /** The provider config fields the discovery fan-out needs. */
@@ -130,6 +137,7 @@ export async function fetchAllProviderModels(
   const models: AllProviderModels = {};
   const errors: Record<string, string> = {};
   const stale: Record<string, number> = {};
+  const misconfigured: Record<string, true> = {};
   for (const provider of keyed) {
     if (hasModelList(provider)) continue;
     const suggested = modelDetails().suggestions(provider, opts.baseUrls[provider] || undefined);
@@ -150,10 +158,11 @@ export async function fetchAllProviderModels(
       models[provider] = [];
       const reason = result.reason;
       errors[provider] = reason instanceof Error ? reason.message : String(reason);
+      if (reason instanceof ListingError && reason.misconfigured) misconfigured[provider] = true;
     }
   });
 
-  return { models, errors, stale };
+  return { models, errors, stale, misconfigured };
 }
 
 export function resolveProvider(

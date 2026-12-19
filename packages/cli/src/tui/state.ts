@@ -610,6 +610,8 @@ export interface TuiState {
   orchestratorModels: ModelView[];
   /** Per-provider catalog-fetch failures, keyed by provider id. */
   providerErrors: Record<string, string>;
+  /** For a provider in {@link providerErrors} whose last good list is offered meanwhile, when that list was loaded (ms since the epoch). */
+  providerStale: Record<string, number>;
   /** Why a runner with an empty catalog lists nothing, keyed by runner id: what its empty picker says in place of a refresh. */
   runnerErrors: Record<string, string>;
   /** Why a runner's planner has no model to choose, where {@link runnerErrors} does not say it: its tasks may still have some. */
@@ -1006,6 +1008,7 @@ export const STATE_SCOPE = {
   taskSkills: 'workspace',
   orchestratorModels: 'workspace',
   providerErrors: 'workspace',
+  providerStale: 'workspace',
   runnerErrors: 'workspace',
   plannerErrors: 'workspace',
   orchestratorModel: 'workspace',
@@ -1131,6 +1134,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     taskSkills: [],
     orchestratorModels: [],
     providerErrors: {},
+    providerStale: {},
     runnerErrors: {},
     plannerErrors: {},
     orchestratorModel: '',

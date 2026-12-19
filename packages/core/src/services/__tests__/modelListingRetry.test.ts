@@ -304,3 +304,121 @@ describe('the resolver while a vendor stays failed', () => {
     resolver.dispose();
   });
 });
+
+/*
+ * What the review of this branch (#310, round 1) reproduced: a stale list kept
+ * after a refused key, a connection dropped mid-answer read as a bad body, a
+ * full refresh that deleted the list it should fall back to, and a wrong
+ * OpenRouter key that listed the public catalog without complaint.
+ */
+describe('the review\'s round 1 probes', () => {
+  const config = {
+    getProviderApiKey: (p: unknown) => (p === 'openrouter' ? KEY : ''),
+    getProviderBaseUrl: (p: unknown) => (p === 'openrouter' ? OPENROUTER : ''),
+    openaiCompatibleBaseUrl: '',
+    setProviderModelLists: () => {},
+  } as unknown as IConfig;
+  const noRunners = { getManifest: () => undefined, list: () => [] } as unknown as RunnerRegistry;
+  const openrouterIds = (resolver: ModelResolver) => resolver.getCachedPickerOptions().filter((o) => o.apiProvider === 'openrouter').map((o) => o.id);
+
+  /** A resolver offering the list on disk, three hours old, while the network is down. */
+  async function offeringStale(): Promise<ModelResolver> {
+    vi.stubGlobal('fetch', scripted(listed));
+    await ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    vi.stubGlobal('fetch', scripted(fail(refused('ENOTFOUND'))));
+    const resolver = new ModelResolver(noRunners, config, { listingPolicy: quick });
+    await resolver.pickerOptions();
+    expect(openrouterIds(resolver)).toEqual(['deepseek/deepseek-chat']);
+    expect(resolver.getStaleListings().openrouter).toBeDefined();
+    return resolver;
+  }
+
+  it('drops the stale list once the key is refused after a network failure (F1)', async () => {
+    const resolver = await offeringStale();
+    vi.stubGlobal('fetch', scripted(status(401, 'Unauthorized', JSON.stringify({ error: { message: 'User not found.' } }))));
+
+    resolver.refreshRunnerModels();
+    await resolver.pickerOptions();
+
+    expect(resolver.getDiscoveryErrors().openrouter).toMatch(/key was rejected/);
+    expect(openrouterIds(resolver)).toEqual([]);
+    expect(resolver.getStaleListings()).toEqual({});
+    resolver.dispose();
+  });
+
+  it('asks again when the connection drops mid-answer, and says the connection closed (F2)', async () => {
+    // undici's shape for a socket that closed while the body was read.
+    const terminated = new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+    const dropped = () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"data":[{"'));
+        controller.error(terminated);
+      },
+    }), { status: 200 });
+    const fetchImpl = scripted(dropped);
+
+    const failure = await failureOf(ModelCatalog.listing('openrouter', { apiKey: KEY, baseUrl: OPENROUTER, fetchImpl, policy: quick }));
+
+    expect(fetchImpl.calls).toBe(3);
+    expect(failure.failure).toBe('network');
+    expect(failure.transient).toBe(true);
+    expect(failure.message).toMatch(/UND_ERR_SOCKET: the connection closed/);
+    expect(failure.message).not.toMatch(/invalid response body/);
+
+    const recovers = scripted(dropped, listed);
+    const models = await ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER, fetchImpl: recovers, policy: quick });
+    expect(recovers.calls).toBe(2);
+    expect(models.map((m) => m.id)).toEqual(['deepseek/deepseek-chat']);
+  });
+
+  it('still calls a body that is no JSON a bad answer, not asked again', async () => {
+    const fetchImpl = scripted(() => new Response('<html>gateway</html>', { status: 200 }));
+
+    const failure = await failureOf(ModelCatalog.list('openrouter', { apiKey: KEY, baseUrl: OPENROUTER, fetchImpl, policy: quick }));
+
+    expect(fetchImpl.calls).toBe(1);
+    expect(failure.failure).toBe('shape');
+  });
+
+  it('keeps the list on disk through a full refresh while offline (F3)', async () => {
+    const resolver = await offeringStale();
+
+    resolver.invalidate();
+    await resolver.pickerOptions();
+
+    expect(openrouterIds(resolver)).toEqual(['deepseek/deepseek-chat']);
+    expect(resolver.getStaleListings().openrouter).toBeDefined();
+    resolver.dispose();
+  });
+
+  it('still asks the vendor again on a full refresh, rather than serving the hour\'s cache', async () => {
+    vi.stubGlobal('fetch', scripted(listed));
+    const resolver = new ModelResolver(noRunners, config, { listingPolicy: quick });
+    await resolver.pickerOptions();
+    const fetchImpl = scripted(listed);
+    vi.stubGlobal('fetch', fetchImpl);
+
+    resolver.invalidate();
+    await resolver.pickerOptions();
+
+    expect(fetchImpl.calls).toBe(1);
+    resolver.dispose();
+  });
+
+  it('lists OpenRouter from an endpoint that checks the key, so a wrong key is said to be rejected (F4)', async () => {
+    const asked: string[] = [];
+    // OpenRouter's public /models answers any key; /models/user refuses one it does not know.
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      asked.push(url);
+      return url.endsWith('/models') ? listed() : new Response(JSON.stringify({ error: { message: 'Unauthorized', code: 401 } }), { status: 401, statusText: 'Unauthorized' });
+    }) as typeof fetch;
+
+    const failure = await failureOf(ModelCatalog.list('openrouter', { apiKey: 'sk-or-v1-wrong', baseUrl: OPENROUTER, fetchImpl, policy: quick }));
+
+    expect(failure.message).toMatch(/^the key was rejected \(HTTP 401 Unauthorized: Unauthorized\)\. Check the API key/);
+    expect(asked).toEqual([`${OPENROUTER}/models/user`]);
+  });
+});

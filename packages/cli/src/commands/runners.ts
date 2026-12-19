@@ -2,6 +2,7 @@ import { HEADLESS_CLI_SIGN_IN, SettingsService, autonomyLevelLabel, codexSandbox
 import type { ApiClient } from '../apiClient';
 import { expandSessionId, flag, flagGiven, positionals, workspaceOf } from '../utils';
 import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
+import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
 
 const USAGE = 'Usage: ordewell runners [<runner-id> on|off] [--session-id <id>]';
 
@@ -106,6 +107,6 @@ export async function handleRefresh(subArgs: string[], injectedApi?: ApiClient):
     if (reason) console.error(`⚠ ${id}: ${headlessSignedOut(reason)}`);
   }
   for (const [id, message] of Object.entries(catalog.providerErrors)) {
-    console.error(`⚠ ${id}: ${message}`);
+    console.error(providerListingLine(id, message, catalog.providerStale[id], RERUN_TO_RETRY));
   }
 }

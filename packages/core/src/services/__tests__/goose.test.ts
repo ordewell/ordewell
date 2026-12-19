@@ -791,7 +791,7 @@ describe('goose model discovery on Ordewell\'s OpenRouter key (ADR-0060, R9)', (
 
     const models = await discovery.discover('goose');
     expect(models.map((m) => [m.modelId, m.runnerProvider])).toEqual([['openai/gpt-4.1', 'openrouter']]);
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user']);
     expect(discovery.whyUnlisted().goose).toBeUndefined();
   });
 

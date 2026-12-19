@@ -229,7 +229,7 @@ export class ModelResolver {
     const held = vendor.lists;
     const owed = <T>(byVendor: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(byVendor).filter(([provider]) => !(provider in held)));
     // A vendor whose listing failed is not held, so it is asked again here.
-    const { models, errors, stale } = await fetchAllProviderModels({
+    const { models, errors, stale, misconfigured } = await fetchAllProviderModels({
       apiKeys: owed(apiKeys),
       baseUrls: owed(baseUrls),
       fetchImpl: this.fetchImpl,
@@ -248,7 +248,8 @@ export class ModelResolver {
         continue;
       }
       const before = vendor.failed[provider];
-      const held = stale[provider] !== undefined ? { models: models[provider] ?? [], loadedAt: stale[provider] } : before?.stale;
+      // A refused key or a wrong endpoint ends the list an earlier failure kept, as it ends the one on disk (#310 F1).
+      const held = stale[provider] !== undefined ? { models: models[provider] ?? [], loadedAt: stale[provider] } : misconfigured?.[provider] ? undefined : before?.stale;
       vendor.failed[provider] = { error, at: now, tries: (before?.tries ?? 0) + 1, ...(held ? { stale: held } : {}) };
       this.warn?.(`[models] ${VENDORS[provider as AiProvider]?.label ?? provider}'s model list did not load: ${error}${held ? ` (offering its list from ${new Date(held.loadedAt).toISOString()})` : ''}`);
     }
@@ -503,7 +504,8 @@ export class ModelResolver {
       vendor.failed = {};
       vendor.options = null;
       this.stopRetry();
-      if (!this.fetchImpl) ModelCatalog.clearCache();
+      // Owed again, not deleted: a refresh while offline still offers the last list (#310 F3).
+      if (!this.fetchImpl) ModelCatalog.expire();
       return;
     }
     const { vendors } = changed;

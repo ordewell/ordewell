@@ -7,6 +7,7 @@ import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
 import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type SessionView, type TuiState } from '../state';
 import { effortsForTask, listedBy, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
+import { loadedWhen } from '../../vendorListing';
 
 /** The picker id meaning "the runner's own default", as opposed to a model variant. */
 export const DEFAULT_EFFORT = '__runner_default__';
@@ -102,12 +103,17 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
     // user to check the key or base URL only where those are the likely cause.
     const failed = Object.entries(state.providerErrors ?? {}).sort(([a], [b]) => Number(b === provider) - Number(a === provider));
     const own = failed.some(([id]) => id === provider);
+    const label = getProviderMeta(provider)?.label ?? provider;
+    // A list the daemon offers from before the failure is shown as that, since when, with the way to ask again (#310 F5).
+    const staleSince = (id: string) => state.providerStale?.[id];
+    const ownStale = own ? staleSince(provider) : undefined;
+    const causes = `⚠ ${failed.map(([id, why]) => `${getProviderMeta(id)?.label ?? id}: ${staleSince(id) !== undefined ? 'reloading it failed: ' : ''}${why}`).join('; ')}`;
     const unavailable: PickerItem[] = failed.length === 0
       ? []
       : [{
         id: '',
-        label: own ? `Couldn't load models for ${getProviderMeta(provider)?.label ?? provider}` : 'Some providers are unavailable',
-        detail: `⚠ ${failed.map(([id, why]) => `${getProviderMeta(id)?.label ?? id}: ${why}`).join('; ')}`,
+        label: ownStale !== undefined ? `Showing ${label}'s model list from ${loadedWhen(ownStale)}` : own ? `Couldn't load models for ${label}` : 'Some providers are unavailable',
+        detail: failed.some(([id]) => staleSince(id) !== undefined) ? `${causes.replace(/[.!?]?$/, '.')} Run /refresh to retry.` : causes,
         disabled: true,
       }];
     return [

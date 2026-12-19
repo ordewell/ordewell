@@ -13,14 +13,14 @@ import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeS
 /** The planner model appEnv saves for the e2e (ORCHESTRATOR_MODEL). */
 const SAVED_MODEL = 'mock/desktop-e2e';
 
-/** A stub of OpenRouter's `GET /models` on `port`, once it is started: until then the port refuses connections. */
+/** A stub of OpenRouter's `GET /models/user` (the list a key is served) on `port`, once it is started: until then the port refuses connections. */
 function openRouterStub(port: number): { start: () => Promise<void>; stop: () => Promise<void>; asked: () => number } {
   let server: Server | undefined;
   let asked = 0;
   return {
     start: () => new Promise<void>((resolve, reject) => {
       server = createServer((request, response) => {
-        if (new URL(request.url ?? '/', 'http://localhost').pathname !== '/v1/models') {
+        if (new URL(request.url ?? '/', 'http://localhost').pathname !== '/v1/models/user') {
           response.writeHead(404).end();
           return;
         }

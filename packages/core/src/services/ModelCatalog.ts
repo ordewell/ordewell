@@ -95,6 +95,13 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
  */
 const CACHE_FORMAT = 3;
 
+/**
+ * When {@link ModelCatalog.expire} last made each vendor's cached lists owed
+ * (`*` for every vendor), in ms since the epoch: a list cached before it is
+ * no longer served as fresh, though it is still the last list held.
+ */
+const expiredAt = new Map<string, number>();
+
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 function listingOf(provider: AiProvider): { listing: ProviderListing; defaultBaseUrl: string } {
@@ -115,11 +122,13 @@ function cacheFile(provider: AiProvider, firstPage: string, apiKey: string): str
   return path.join(globalDataDir(), `${CACHE_PREFIX}-${provider}-${id}.json`);
 }
 
-function readCache(file: string, ttlMs: number): { models: CatalogModel[]; cachedAt: number } | null {
+/** Read with a finite `ttlMs`, `provider`'s list is fresh only if cached after its last {@link ModelCatalog.expire}; with `Infinity` it is the last list held, however old. */
+function readCache(file: string, ttlMs: number, provider?: AiProvider): { models: CatalogModel[]; cachedAt: number } | null {
   try {
     if (!fs.existsSync(file)) return null;
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown; cachedAt?: unknown; models?: unknown };
     if (data.format !== CACHE_FORMAT || typeof data.cachedAt !== 'number' || Date.now() - data.cachedAt > ttlMs) return null;
+    if (ttlMs !== Infinity && provider && data.cachedAt <= Math.max(expiredAt.get('*') ?? 0, expiredAt.get(provider) ?? 0)) return null;
     return Array.isArray(data.models) ? { models: data.models as CatalogModel[], cachedAt: data.cachedAt } : null;
   } catch {
     return null;
@@ -220,7 +229,7 @@ function hostOf(url: string): string {
  * cannot send as a header value before any request, and quotes the value,
  * which is the key: that is worded as the cause instead.
  */
-function networkFailure(provider: AiProvider, url: string, err: unknown, apiKey: string, timedOut: boolean, timeoutMs: number): ListingError {
+function networkFailure(provider: AiProvider, url: string, err: unknown, apiKey: string, timedOut: boolean, timeoutMs: number, midAnswer = false): ListingError {
   const message = err instanceof Error ? err.message : String(err);
   const fail = (text: string, code?: string) => Object.assign(new ListingError(provider, 'network', text), code ? { code } : {});
   if (/invalid header value/i.test(message)) return fail(`the key is not a valid header value. ${CHECK_KEY_ADVICE}`, 'INVALID_HEADER');
@@ -229,7 +238,7 @@ function networkFailure(provider: AiProvider, url: string, err: unknown, apiKey:
   if (code === 'ERR_INVALID_URL' || /invalid url|failed to parse url/i.test(message)) return fail(`the base URL is not a valid URL. ${CHECK_KEY_ADVICE}`, 'ERR_INVALID_URL');
   const means = code ? CODE_MEANS[code] : undefined;
   const why = code ? (means ? `${code}: ${means}` : code) : scrub(message, apiKey);
-  return fail(`could not reach ${hostOf(url)} (${why})`, code);
+  return fail(midAnswer ? `the connection to ${hostOf(url)} dropped mid-answer (${why})` : `could not reach ${hostOf(url)} (${why})`, code);
 }
 
 /** `Retry-After` in ms: seconds, or an HTTP date; undefined where absent or unreadable. */
@@ -267,8 +276,9 @@ async function ask(provider: AiProvider, url: string, headers: Record<string, st
           try {
             return await read(response);
           } catch (err) {
-            if (!controller.signal.aborted) throw err;
-            failure = networkFailure(provider, url, err, apiKey, true, timeoutMs);
+            // A body that is no list is the vendor's answer; one cut off (undici's `terminated`) is the network's, and asked again.
+            if (err instanceof ListingError) throw err;
+            failure = networkFailure(provider, url, err, apiKey, controller.signal.aborted, timeoutMs, true);
           }
         } else {
           failure = refusedListing(provider, response.status, response.statusText ?? '', await refusalOf(response));
@@ -288,13 +298,25 @@ async function ask(provider: AiProvider, url: string, headers: Record<string, st
   }
 }
 
+/**
+ * The body as JSON. Refused with a 'shape' {@link ListingError} where it was
+ * read whole and is no JSON; a read the connection cut short (a timeout's
+ * abort, undici's `terminated`) is thrown as it came, for {@link ask} to word
+ * as the network failure it is (#310 F2).
+ */
 async function jsonBody(provider: AiProvider, response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch (err) {
-    if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) throw err;
+    if (cutShort(err)) throw err;
     throw new ListingError(provider, 'shape', 'Failed to fetch models: invalid response body');
   }
+}
+
+/** Whether a body read failed on the connection rather than on what it held: an abort, undici's `terminated`, or any error with a code on its cause chain. */
+function cutShort(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return err.name === 'AbortError' || err.name === 'TimeoutError' || err.message === 'terminated' || codeOf(err) !== undefined;
 }
 
 export class ModelCatalog {
@@ -307,7 +329,7 @@ export class ModelCatalog {
     const { listing, defaultBaseUrl } = listingOf(provider);
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
     const file = request.fetchImpl ? undefined : cacheFile(provider, listing.url(base), request.apiKey);
-    const cached = file ? readCache(file, CACHE_TTL_MS) : null;
+    const cached = file ? readCache(file, CACHE_TTL_MS, provider) : null;
     if (cached) return cached.models;
     return ModelCatalog.fetchAll(provider, request, file);
   }
@@ -325,7 +347,7 @@ export class ModelCatalog {
     const { listing, defaultBaseUrl } = listingOf(provider);
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
     const file = request.fetchImpl ? undefined : cacheFile(provider, listing.url(base), request.apiKey);
-    const cached = file ? readCache(file, CACHE_TTL_MS) : null;
+    const cached = file ? readCache(file, CACHE_TTL_MS, provider) : null;
     if (cached) return { models: cached.models, loadedAt: cached.cachedAt };
     try {
       const models = await ModelCatalog.fetchAll(provider, request, file);
@@ -397,6 +419,26 @@ export class ModelCatalog {
     if (!meta?.listing) return null;
     const base = listingBase(meta.listing, meta.defaultBaseUrl, baseUrl);
     return readCache(cacheFile(provider, meta.listing.url(base), apiKey), Infinity)?.models ?? null;
+  }
+
+  /**
+   * Make every cached list of `provider`, or of every vendor when none is
+   * named, owed: the next listing asks the vendor rather than serve the
+   * hour's cache, yet the files stay, so a listing that then fails still
+   * offers the last list (#310 F3). The user's full refresh; a key or endpoint
+   * change, whose old list is no longer the account's, is {@link clearCache}.
+   * Lists older Ordewells cached under the base URL alone go, as no reader
+   * falls back to them.
+   */
+  static expire(provider?: AiProvider): void {
+    expiredAt.set(provider ?? '*', Date.now());
+    if (provider) return;
+    try {
+      const dir = globalDataDir();
+      for (const name of fs.readdirSync(dir)) {
+        if ((name.startsWith('model-catalog_') || name.startsWith('gemini_models_')) && name.endsWith('.json')) fs.rmSync(path.join(dir, name), { force: true });
+      }
+    } catch { /* empty */ }
   }
 
   /**

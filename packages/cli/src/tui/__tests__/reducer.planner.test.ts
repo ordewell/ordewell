@@ -6,6 +6,7 @@ import type { TuiState } from '../state';
 import { lastMessage, messagesOf } from './chat';
 import { plannerEffortItems, plannerItems, plannerModelItems } from '../reducers/pickers';
 import { normalizeCatalog } from '../../catalog';
+import { loadedWhen } from '../../vendorListing';
 
 /**
  * The `/planner` picker (ADR-0009): who researches the goal and writes the
@@ -391,6 +392,32 @@ describe('/planner', () => {
       disabled: true,
     });
     expect(stepperOf(modelStep).items[0]?.detail).not.toMatch(/key/i);
+    expect(stepperOf(modelStep).items.map((i) => i.id)).toContain('deepseek/v4');
+  });
+
+  it('says the planner\'s own vendor list is the last one held, since when, and how to retry, where the daemon says it is stale (#310 F5)', () => {
+    const loadedAt = new Date(2026, 11, 19, 14, 5).getTime();
+    const catalog = normalizeCatalog({
+      models: [],
+      orchestratorModels: [{ id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'deepseek', apiProvider: 'openrouter' }],
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+      providerStale: { openrouter: loadedAt },
+    });
+    expect(catalog.providerStale).toEqual({ openrouter: loadedAt });
+    expect(reduce(initialState(), { type: 'modelsLoaded', ...catalog }).state.providerStale).toEqual({ openrouter: loadedAt });
+    const state = run('/planner', {
+      ...ready,
+      plannerProvider: 'openrouter',
+      orchestratorModel: 'deepseek/v4',
+      providerErrors: catalog.providerErrors,
+      providerStale: catalog.providerStale,
+    }).state;
+    const modelStep = press(state, 'enter').state;
+
+    const [head] = stepperOf(modelStep).items;
+    expect(head?.label).toBe(`Showing OpenRouter's model list from ${loadedWhen(loadedAt)}`);
+    expect(head?.label).not.toMatch(/Couldn't load/);
+    expect(head?.detail).toBe('⚠ OpenRouter: reloading it failed: could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready). Run /refresh to retry.');
     expect(stepperOf(modelStep).items.map((i) => i.id)).toContain('deepseek/v4');
   });
 

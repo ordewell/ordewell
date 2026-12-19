@@ -67,7 +67,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models', 'https://generativelanguage.googleapis.com/v1beta/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user', 'https://generativelanguage.googleapis.com/v1beta/models']);
     expect(result.models.openrouter?.map((m) => m.id)).toEqual(['openai/gpt-4o']);
     expect(result.models.google).toHaveLength(1);
     expect(result.models.google![0].id).toBe('gemini-2.5-pro');
@@ -98,7 +98,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user']);
     expect(result.models.openrouter).toHaveLength(1);
     expect(result.models.google).toBeUndefined();
   });
@@ -126,7 +126,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://custom.openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://custom.openrouter.ai/api/v1/models/user']);
   });
 
   it('asks Gemini at its configured base URL', async () => {

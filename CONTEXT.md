@@ -3416,7 +3416,9 @@ describes it, else says it has no model list.
 `providerStale` on `/api/models`; ADR-0040) — the last list a **Provider**
 served this key at this endpoint, however old, offered from its cache while
 the provider cannot be had (a network that is down, a timeout, 429, 5xx), with
-the failure beside it. Never offered for a refused key or a wrong endpoint.
+the failure beside it. Never offered for a refused key or a wrong endpoint,
+nor kept in memory from an earlier failure once one is. A full refresh asks
+the provider again but keeps the file, so it is still offered while offline.
 Surfaces say it is stale and since when, with a Retry. The provider stays
 owed: the next read asks it again once 10 s have passed, the user's Retry at
 once, and a timer on its own (30 s doubling to 5 min), and a success replaces

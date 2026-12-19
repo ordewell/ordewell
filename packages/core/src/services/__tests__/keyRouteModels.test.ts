@@ -58,7 +58,7 @@ describe('Kimi Code\'s models', () => {
       ['amazon/nova-micro-v1', 'openrouter', 'OpenRouter'],
       ['moonshotai/kimi-k3', 'openrouter', 'OpenRouter'],
     ]);
-    expect(asked).toEqual([{ url: `${OPENROUTER}/models`, auth: `Bearer ${KEY}` }]);
+    expect(asked).toEqual([{ url: `${OPENROUTER}/models/user`, auth: `Bearer ${KEY}` }]);
     // Kimi's own route is asked as a `kimi login` start would be: no variable of Kimi's hands it the key.
     const env = vi.mocked(client).mock.calls[0][2]?.env ?? {};
     expect(Object.keys(env).filter((name) => name.startsWith('KIMI_MODEL_'))).toEqual([]);
@@ -198,7 +198,7 @@ describe('DeepSeek Harness\'s models', () => {
       ['["openrouter","amazon/nova-micro-v1"]', 'Amazon: Nova Micro 1.0', ['high']],
       ['["openrouter-catalog","moonshotai/kimi-k3"]', 'MoonshotAI: Kimi K3', []],
     ]);
-    expect(asked).toEqual([{ url: `${OPENROUTER}/models`, auth: `Bearer ${KEY}` }]);
+    expect(asked).toEqual([{ url: `${OPENROUTER}/models/user`, auth: `Bearer ${KEY}` }]);
   });
 
   it('gives a model dsh names itself the window the key\'s catalog states, as one it lacks has (#13 F3)', async () => {

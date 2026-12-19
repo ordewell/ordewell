@@ -239,9 +239,16 @@ export const OPENAI_STYLE_LISTING: ProviderListing = {
   page: openAiStylePage,
 };
 
-/** OpenRouter's list is public, so a key is checked at `/key`, which refuses one it does not know. */
+/**
+ * OpenRouter's `/models` is public and answers any key, a wrong one with
+ * the whole catalog, so the list is asked of `/models/user`: the same list
+ * that account is served, in the same shape, refused (401) for a key
+ * OpenRouter does not know, which then reads as rejected on every surface
+ * (#310 F4). A key is checked at `/key`, which refuses one as well.
+ */
 export const OPENROUTER_LISTING: ProviderListing = {
   ...OPENAI_STYLE_LISTING,
+  url: (base) => `${base}/models/user`,
   keyCheckUrl: (base) => `${base}/key`,
 };
 
