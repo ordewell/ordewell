@@ -7,7 +7,7 @@ import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
 import { daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
-import { CATALOG_POLL_MS } from '../../../session/modelCatalog';
+import { CATALOG_POLL_MS } from '@ordewell/ui/host';
 import { register } from '../SettingsTab';
 import { SETTINGS_TIMEOUT_MS } from '../useSettings';
 

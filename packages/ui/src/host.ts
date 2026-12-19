@@ -17,3 +17,22 @@ export { DaemonSessionStream, type DaemonSessionHooks, type DaemonSessionState }
 export type { ConnectedFrame, DaemonFrame } from '@ordewell/core/plan-utils';
 export * from './host/confirmations';
 export { vendorListingWarning } from './chat/vendorListing';
+// One workspace's session over a daemon, the same in every host that supplies these two seams.
+export {
+  DaemonSessionHost, type DaemonSessionHostOptions, type HeldLink, type Reviewer, type SessionNavigator, type SessionSnapshotView, type TakeOverOutcome,
+} from './host/DaemonSessionHost';
+export {
+  daemonCall, messageOf,
+  type DaemonCallResult, type DaemonConnection, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult, type StreamEvent,
+} from './host/daemonTransport';
+export type { Confirm, HostEnv, HostStorage, LoginSession } from './host/hostEnv';
+export { AgentDetection, DETECTION_TIMEOUT_MS, VENDOR_REREAD_CAP_MS, VENDOR_REREAD_MS } from './host/AgentDetection';
+export { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './host/plannerChoice';
+export { HeldRunnerList, type RunnerSwitch } from './host/runnerChoice';
+export { plannerBackendsFor, plannerRunnerFor, type PlannerAccount } from './host/plannerBackends';
+export { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './host/modelCatalog';
+export {
+  keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest,
+} from './host/keyEntry';
+export { takeOverRefusal } from './host/holding';
+export { parseMachines } from './host/presence';

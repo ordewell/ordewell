@@ -1,4 +1,5 @@
 import type { ConnectedMachine, SessionHolder, SessionNeedsYou, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
+import { parseMachines } from '@ordewell/ui/host';
 
 export interface SessionRow {
   id: string;
@@ -49,13 +50,8 @@ function parseHolder(value: unknown): SessionHolder | undefined {
   return { pid };
 }
 
-/** The connected machines of a row or a frame; an entry that is not one is left out. */
-export function parseMachines(value: unknown): ConnectedMachine[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((m: unknown) => (isRecord(m) && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.since === 'string'
-    ? [{ id: m.id, name: m.name, since: m.since }]
-    : []));
-}
+// A row's machines read as a `presence` frame's do: the session host reads those.
+export { parseMachines };
 
 /** GET /api/sessions's `SessionListEntry[]`, newest first and one per id; undefined when the answer is not that list. */
 export function parseSessions(data: unknown): SessionRow[] | undefined {
