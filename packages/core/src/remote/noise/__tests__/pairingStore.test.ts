@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeEnv, patient, removeDir, setEnv } from '../../../testEnv';
-import { decodePendingPairing } from '../../relay';
+import { decodePendingPairing, encodePendingPairing, toBase64url } from '../../relay';
 import { E2eStore } from '../store';
 
 let home: string;
@@ -77,29 +78,43 @@ describe('a pending pairing', () => {
     expect(statSync(join(pairingDir(), `${pairing.id}.json`)).mode & 0o777).toBe(0o600);
   });
 
-  it('is won by exactly one of two processes racing to consume it, and both agree on one identity', async () => {
-    const pairing = new E2eStore().openPairing(NOW);
+  it('is won by exactly one of two processes racing to consume it, round after round, and both agree on one identity', async () => {
+    // One pending pairing per round, written up front: the racers take one a round.
+    const rounds = 50;
+    mkdirSync(pairingDir(), { recursive: true });
+    const ids = Array.from({ length: rounds }, () => toBase64url(randomBytes(16)));
+    for (const id of ids) {
+      writeFileSync(join(pairingDir(), `${id}.json`), encodePendingPairing({ v: 1, id, secret: toBase64url(randomBytes(32)), expires: NOW + 300 }));
+    }
     const bundle = join(home, 'store.cjs');
     await build({ entryPoints: [join(__dirname, '../store.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, logLevel: 'silent' });
-    // Both wait for the same instant, so neither has finished before the other starts.
+    // Both wait for the same instant before every round, so neither has
+    // finished a round before the other starts it; the first round also
+    // makes the computer identity, from the same instant.
     const startAt = Date.now() + 750;
+    const roundMs = 40;
     const racer = () => new Promise<string>((resolve, reject) => {
       const child = spawn(process.execPath, ['-e', `
         const { E2eStore } = require(process.argv[1]);
-        const [id, startAt] = [process.argv[2], Number(process.argv[3])];
+        const [ids, startAt, roundMs] = [process.argv[2].split(','), Number(process.argv[3]), Number(process.argv[4])];
         while (Date.now() < startAt) { /* spin to the start */ }
         const store = new E2eStore();
         const identity = store.identity().noise.public;
-        process.stdout.write(JSON.stringify({ won: store.consumePairing(id), identity }));
-      `, bundle, pairing.id, String(startAt)], { env: { ...process.env, ...homeEnv(home) }, stdio: ['ignore', 'pipe', 'inherit'] });
+        const won = ids.map((id, round) => {
+          while (Date.now() < startAt + round * roundMs) { /* spin to the round */ }
+          return new E2eStore().consumePairing(id);
+        });
+        process.stdout.write(JSON.stringify({ won, identity }));
+      `, bundle, ids.join(','), String(startAt), String(roundMs)], { env: { ...process.env, ...homeEnv(home) }, stdio: ['ignore', 'pipe', 'inherit'] });
       let out = '';
       child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString(); });
       child.on('error', reject);
       child.on('exit', (code) => (code === 0 ? resolve(out) : reject(new Error(`racer exited ${code}`))));
     });
-    const results = (await Promise.all([racer(), racer()])).map((out) => JSON.parse(out) as { won: boolean; identity: string });
-    expect(results.map((result) => result.won).sort()).toEqual([false, true]);
-    expect(results[0].identity).toBe(results[1].identity);
+    const [first, second] = (await Promise.all([racer(), racer()])).map((out) => JSON.parse(out) as { won: boolean[]; identity: string });
+    const winners = ids.map((_, round) => [first.won[round], second.won[round]].filter(Boolean).length);
+    expect(winners).toEqual(ids.map(() => 1));
+    expect(first.identity).toBe(second.identity);
     expect(readdirSync(pairingDir())).toEqual([]);
   }, patient(30_000));
 });

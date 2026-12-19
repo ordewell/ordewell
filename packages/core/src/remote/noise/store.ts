@@ -9,7 +9,7 @@
 import { closeSync, linkSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { withFileLock } from '../../utils/fileLock';
+import { retryRefused, withFileLock } from '../../utils/fileLock';
 import { globalDataDir } from '../../utils/globalDataDir';
 import { ensurePrivateDir, writePrivateFile } from '../../utils/privateFile';
 import { RELAY_LIMITS, fromBase64url, toBase64url } from '../relay/codec';
@@ -99,19 +99,20 @@ export class E2eStore {
   /**
    * Starts a pairing valid five minutes from `nowSeconds`, deleting every
    * pending one first, so a new pairing replaces the last whatever the relay
-   * does.
+   * does. Two daemons opening one at once leave one pairing, the last.
    */
   openPairing(nowSeconds: number): PendingPairing {
-    const dir = this.pairingDir();
-    for (const name of listIfThere(dir)) removeIfThere(join(dir, name));
-    const pairing: PendingPairing = {
-      v: 1,
-      id: toBase64url(randomBytes(16)),
-      secret: toBase64url(randomBytes(32)),
-      expires: nowSeconds + RELAY_LIMITS.pairingTtlSeconds,
-    };
-    writePrivateFile(join(dir, `${pairing.id}${PAIRING_SUFFIX}`), encodePendingPairing(pairing));
-    return pairing;
+    return this.changePairings('open a pairing', (dir) => {
+      for (const name of listIfThere(dir)) removeIfThere(join(dir, name));
+      const pairing: PendingPairing = {
+        v: 1,
+        id: toBase64url(randomBytes(16)),
+        secret: toBase64url(randomBytes(32)),
+        expires: nowSeconds + RELAY_LIMITS.pairingTtlSeconds,
+      };
+      writePrivateFile(join(dir, `${pairing.id}${PAIRING_SUFFIX}`), encodePendingPairing(pairing));
+      return pairing;
+    });
   }
 
   /**
@@ -120,44 +121,53 @@ export class E2eStore {
    * pairing lives, or does not decode, is deleted on the way.
    */
   pendingPairing(nowSeconds: number): PendingPairing | undefined {
-    const dir = this.pairingDir();
-    let found: PendingPairing | undefined;
-    for (const name of listIfThere(dir)) {
-      if (!name.endsWith(PAIRING_SUFFIX) || name.startsWith('.')) continue;
-      const file = join(dir, name);
-      const text = readIfThere(file);
-      if (text === undefined) continue;
-      const decoded = decodePendingPairing(text);
-      const usable = decoded.ok && `${decoded.value.id}${PAIRING_SUFFIX}` === name ? checkPendingPairing(decoded.value, nowSeconds) : undefined;
-      if (usable?.ok && !found) found = usable.value;
-      else removeIfThere(file);
-    }
-    return found;
+    return this.changePairings('read the pending pairing', (dir) => {
+      let found: PendingPairing | undefined;
+      for (const name of listIfThere(dir)) {
+        if (!name.endsWith(PAIRING_SUFFIX) || name.startsWith('.')) continue;
+        const file = join(dir, name);
+        const text = retryRefused(() => readIfThere(file));
+        if (text === undefined) continue;
+        const decoded = decodePendingPairing(text);
+        const usable = decoded.ok && `${decoded.value.id}${PAIRING_SUFFIX}` === name ? checkPendingPairing(decoded.value, nowSeconds) : undefined;
+        if (usable?.ok && !found) found = usable.value;
+        else removeIfThere(file);
+      }
+      return found;
+    });
   }
 
   /**
    * Takes the pending pairing `id` for this process: true for exactly one
-   * caller across every daemon on the computer, since a rename of one file
-   * succeeds once. The file is gone either way.
+   * caller across every daemon on the computer, so one QR code pairs one
+   * phone. The file is removed holding pairing.lock, and only the caller
+   * whose removal finds it there wins. A rename or removal alone is no claim
+   * on Windows: two processes that opened the file before either moved it
+   * both see their own move succeed. The file is gone either way.
    */
   consumePairing(id: string): boolean {
-    const dir = this.pairingDir();
-    const taken = join(dir, `.${id}.${randomBytes(8).toString('hex')}.taken`);
-    try {
-      renameSync(join(dir, `${id}${PAIRING_SUFFIX}`), taken);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
-      throw err;
-    }
-    removeIfThere(taken);
-    return true;
+    return this.changePairings('take the pending pairing', (dir) => {
+      try {
+        // A file whose removal is still pending is refused for a moment, then gone: no win.
+        retryRefused(() => unlinkSync(join(dir, `${id}${PAIRING_SUFFIX}`)));
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw err;
+      }
+    });
   }
 
-  private pairingDir(): string {
+  /**
+   * Runs `change` on the pairing directory holding pairing.lock, beside it,
+   * which every daemon takes to look at or change a pairing: a pairing is
+   * opened, judged, removed and taken by one process at a time.
+   */
+  private changePairings<T>(doing: string, change: (dir: string) => T): T {
     const dir = join(this.dir, PAIRING_DIR);
     ensurePrivateDir(this.dir);
     ensurePrivateDir(dir);
-    return dir;
+    return withFileLock(dir, () => change(dir), doing);
   }
 
   /**
@@ -207,8 +217,14 @@ function makeOnce(file: string, content: string): void {
     linkSync(temp, file);
   } catch (err) {
     // EEXIST: another daemon made it first. Anything else is a file system
-    // without hard links, where only a file not there yet may be replaced.
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST' && readIfThere(file) === undefined) renameSync(temp, file);
+    // without hard links, where only a file not there yet may be replaced:
+    // looked for and renamed into place holding `<file>.lock`, or two daemons
+    // could both find none and the second rename replace the first's keys.
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+      withFileLock(file, () => {
+        if (readIfThere(file) === undefined) renameSync(temp, file);
+      }, 'make the computer identity');
+    }
   } finally {
     removeIfThere(temp);
   }
@@ -232,9 +248,10 @@ function listIfThere(dir: string): string[] {
   }
 }
 
+/** Removes `file` if it is there, waiting out a moment's refusal on Windows. */
 function removeIfThere(file: string): void {
   try {
-    unlinkSync(file);
+    retryRefused(() => unlinkSync(file));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }

@@ -31,8 +31,12 @@ function refusedForAMoment(err: unknown): boolean {
   return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
 }
 
-/** Runs `op`, trying it again a few bounded times while Windows refuses it for a moment; the last refusal is raised. */
-function retryRefused<T>(op: () => T): T {
+/**
+ * Runs `op`, trying it again a few bounded times while Windows refuses it for a
+ * moment (EPERM, EACCES, EBUSY: a removal still pending, a scanner holding the
+ * file); the last refusal is raised. Off Windows a refusal is raised at once.
+ */
+export function retryRefused<T>(op: () => T): T {
   for (let tries = 1, wait = LOCK_POLL_MS; ; tries++, wait = Math.min(wait * 2, LOCK_POLL_MAX_MS)) {
     try {
       return op();
