@@ -54,6 +54,38 @@ export class ListingError extends Error {
     this.name = 'ListingError';
   }
 
+  /**
+   * A network failure's code, where the platform gave one: undici's cause
+   * (`ENOTFOUND`, `ECONNREFUSED`, a certificate's), `TIMEOUT` for a request
+   * given up on, `ERR_INVALID_URL` for a base URL that is none.
+   */
+  code?: string;
+
+  /** How long a 429 or 503 asked to be left alone (`Retry-After`), in ms, where it said. */
+  retryAfterMs?: number;
+
+  /**
+   * Whether the same request may well succeed a moment later: a network
+   * failure other than a malformed URL or key or an untrusted certificate, a
+   * timeout, 408, 429 or a 5xx. A refused key (401/403) or a wrong endpoint
+   * (404) never is.
+   */
+  get transient(): boolean {
+    if (this.failure === 'network') return !this.misconfigured && !/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(this.code ?? '');
+    if (this.failure === 'http') return this.status === 408 || this.status === 429 || (this.status ?? 0) >= 500;
+    return false;
+  }
+
+  /**
+   * Whether the key or the endpoint is what failed: refused (401/403), no
+   * list at that URL (404), a URL that is none, or a key that cannot be sent.
+   * The last list that key was served is then no longer to be offered.
+   */
+  get misconfigured(): boolean {
+    if (this.failure === 'network') return this.code === 'ERR_INVALID_URL' || this.code === 'INVALID_HEADER';
+    return this.failure === 'http' && (this.status === 401 || this.status === 403 || this.status === 404);
+  }
+
   /** The cause in a few words, for a sentence that already names the vendor: `HTTP 401 Unauthorized`. */
   get reason(): string {
     if (this.failure === 'http') return `HTTP ${this.status}${this.statusText ? ` ${this.statusText}` : ''}`;
@@ -356,7 +388,25 @@ export function listingBase(listing: ProviderListing, defaultBaseUrl: string, ba
   return trimmed(baseUrl?.trim() || defaultBaseUrl || listing.defaultBaseUrl || '');
 }
 
-/** The failure of a request that got an answer other than 2xx, the vendor's own words kept apart from the message. */
+/**
+ * The advice a failure owes the user only where the key or the endpoint is
+ * the likely cause: a refusal (401/403), a missing route (404) or a malformed
+ * URL. Never for a network that is down, a timeout, a rate limit or a vendor's
+ * own outage, where the key is fine.
+ */
+export const CHECK_KEY_ADVICE = 'Check the API key / base URL';
+
+/**
+ * The failure of a request that got an answer other than 2xx, in plain words
+ * for a sentence that already names the vendor ("Couldn't load models for
+ * OpenRouter: …"), the vendor's own words kept apart in `detail` as well.
+ */
 export function refusedListing(vendor: AiProvider, status: number, statusText: string, detail?: string): ListingError {
-  return new ListingError(vendor, 'http', `Failed to fetch models: ${status} ${statusText}`.trimEnd(), status, statusText, detail);
+  const http = `HTTP ${status}${statusText ? ` ${statusText}` : ''}`;
+  const own = detail ? `: ${detail}` : '';
+  const message = status === 401 || status === 403 ? `the key was rejected (${http}${own}). ${CHECK_KEY_ADVICE}`
+    : status === 404 ? `no model list at this base URL (${http}${own}). ${CHECK_KEY_ADVICE}`
+      : status === 429 ? `rate limited (${http}${own})`
+        : `the provider answered ${http}${own}`;
+  return new ListingError(vendor, 'http', message, status, statusText, detail);
 }

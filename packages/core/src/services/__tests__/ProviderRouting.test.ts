@@ -109,11 +109,12 @@ describe('fetchAllProviderModels', () => {
       apiKeys: { openrouter: 'sk-or-test', google: 'sk-gem-test' },
       baseUrls: {},
       fetchImpl,
+      policy: { backoffMs: 0 },
     });
 
     expect(result.models.openrouter).toEqual([]);
     expect(result.models.google).toHaveLength(1);
-    expect(result.errors.openrouter).toBe('Network error');
+    expect(result.errors.openrouter).toBe('could not reach openrouter.ai (Network error)');
     expect(result.errors.google).toBeUndefined();
   });
 

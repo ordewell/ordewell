@@ -243,8 +243,18 @@ export interface ModelsResponse {
   providers: AiProvider[];
   /** Full cross-provider catalog for the orchestrator (planner) model picker. */
   orchestratorModels: OrchestratorOption[];
-  /** Per-provider catalog-fetch failures, keyed by provider id. */
+  /**
+   * Per-provider catalog-fetch failures, keyed by provider id, each in plain
+   * words for a sentence that names the provider: its cause, and the advice to
+   * check the key or base URL only where they are the likely cause.
+   */
   providerErrors: Record<string, string>;
+  /**
+   * For a provider in `providerErrors` whose last good list is offered in
+   * `orchestratorModels` meanwhile, when that list was fetched (ms since the
+   * epoch), so a surface says it is stale and since when. Absent when none is.
+   */
+  providerStale?: Record<string, number>;
   /**
    * Why a runner whose catalog is empty lists nothing, keyed by runner id, as
    * its resolver words it: a signed-out runner names its sign-in routes, which

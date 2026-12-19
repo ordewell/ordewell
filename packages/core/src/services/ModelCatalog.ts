@@ -4,7 +4,7 @@ import * as path from "path";
 import type { AiProvider } from "../interfaces/IConfig";
 import { globalDataDir } from "../utils/globalDataDir";
 import { VENDORS } from "./apiProviders";
-import { ListingError, ListingShapeError, listingBase, refusedListing, type ProviderListing } from "./providerListing";
+import { CHECK_KEY_ADVICE, ListingError, ListingShapeError, listingBase, refusedListing, type ProviderListing } from "./providerListing";
 
 export { listedInputs } from "./providerListing";
 
@@ -40,6 +40,48 @@ export interface ListingRequest {
   baseUrl?: string;
   /** An injected fetch is the caller's route, and the caller's cache: the file cache is bypassed. */
   fetchImpl?: typeof fetch;
+  /** How hard a listing tries before it fails, over {@link LISTING_POLICY}; tests shorten the waits. */
+  policy?: Partial<ListingPolicy>;
+}
+
+/**
+ * How a listing meets a network that is down, slow or busy (ADR-0040):
+ * each request is given up on after `timeoutMs`, a transient failure (no
+ * route, a timeout, 408, 429, 5xx) is asked again up to `attempts` times in
+ * all, waiting `backoffMs` doubled each time up to `maxBackoffMs`, or what a
+ * `Retry-After` asks where that is no longer than `maxRetryAfterMs`; and the
+ * whole listing, every page and retry, ends by `deadlineMs`, so a picker never
+ * waits on a hung connection. A refused key (401/403) is never asked again.
+ */
+export interface ListingPolicy {
+  attempts: number;
+  backoffMs: number;
+  maxBackoffMs: number;
+  timeoutMs: number;
+  deadlineMs: number;
+  maxRetryAfterMs: number;
+}
+
+export const LISTING_POLICY: Readonly<ListingPolicy> = {
+  attempts: 3,
+  backoffMs: 500,
+  maxBackoffMs: 4_000,
+  timeoutMs: 10_000,
+  deadlineMs: 15_000,
+  maxRetryAfterMs: 10_000,
+};
+
+/**
+ * A vendor's list as a listing answered it: fresh from the vendor or its
+ * cache within the hour, or, where the vendor could not be had, the last
+ * list this key was served, however old, with the failure in `stale`.
+ */
+export interface Listing {
+  models: CatalogModel[];
+  /** When the list was fetched from the vendor, in ms since the epoch. */
+  loadedAt: number;
+  /** Set when the vendor could not be asked: why, while the list offered is the last one held. */
+  stale?: ListingError;
 }
 
 /** With page sizes of 1000 where a vendor takes one, ten pages is far more than any catalog holds: only a runaway reaches it. */
@@ -73,22 +115,33 @@ function cacheFile(provider: AiProvider, firstPage: string, apiKey: string): str
   return path.join(globalDataDir(), `${CACHE_PREFIX}-${provider}-${id}.json`);
 }
 
-function readCache(file: string, ttlMs: number): CatalogModel[] | null {
+function readCache(file: string, ttlMs: number): { models: CatalogModel[]; cachedAt: number } | null {
   try {
     if (!fs.existsSync(file)) return null;
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { format?: unknown; cachedAt?: unknown; models?: unknown };
     if (data.format !== CACHE_FORMAT || typeof data.cachedAt !== 'number' || Date.now() - data.cachedAt > ttlMs) return null;
-    return Array.isArray(data.models) ? (data.models as CatalogModel[]) : null;
+    return Array.isArray(data.models) ? { models: data.models as CatalogModel[], cachedAt: data.cachedAt } : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Written whole or not at all (a file beside it, renamed over it), readable
+ * by its owner alone: it names no key, but says which models an account is
+ * served.
+ */
 function writeCache(file: string, models: CatalogModel[]): void {
+  const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ models, cachedAt: Date.now(), format: CACHE_FORMAT }, null, 2));
-  } catch { /* a cache that cannot be written is only a slower next start */ }
+    fs.writeFileSync(temp, JSON.stringify({ models, cachedAt: Date.now(), format: CACHE_FORMAT }, null, 2), { mode: 0o600 });
+    fs.chmodSync(temp, 0o600);
+    fs.renameSync(temp, file);
+  } catch {
+    // A cache that cannot be written is only a slower next start.
+    try { fs.rmSync(temp, { force: true }); } catch { /* empty */ }
+  }
 }
 
 /** The longest refusal message kept: a sentence or two, never a page. */
@@ -112,15 +165,8 @@ async function refusalOf(response: Response): Promise<string | undefined> {
   }
 }
 
-/**
- * What a failed request says, without the key. The platform's fetch refuses a
- * key it cannot send as a header value before any request, and quotes the
- * value, which is the key (or `Bearer <key>`): that is worded as the cause,
- * and any other message has every occurrence of the key taken out.
- */
-function networkMessage(err: unknown, apiKey: string): string {
-  const message = err instanceof Error ? err.message : String(err);
-  if (/invalid header value/i.test(message)) return 'the key is not a valid header value';
+/** `message` with every occurrence of the key taken out. */
+function scrub(message: string, apiKey: string): string {
   let scrubbed = message;
   for (const secret of new Set([apiKey, apiKey.trim()])) {
     if (secret) scrubbed = scrubbed.split(secret).join('…');
@@ -128,15 +174,127 @@ function networkMessage(err: unknown, apiKey: string): string {
   return scrubbed;
 }
 
-async function ask(provider: AiProvider, url: string, headers: Record<string, string>, fetchImpl: typeof fetch, apiKey: string): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetchImpl(url, { headers });
-  } catch (err) {
-    throw new ListingError(provider, 'network', networkMessage(err, apiKey));
+/** What a code undici or the platform gives means, for a person: none where the code says it well enough. */
+const CODE_MEANS: Readonly<Record<string, string>> = {
+  ENOTFOUND: 'the name did not resolve: offline, or DNS not ready',
+  EAI_AGAIN: 'the name did not resolve yet: offline, or DNS not ready',
+  ECONNREFUSED: 'the connection was refused',
+  ECONNRESET: 'the connection was reset',
+  ETIMEDOUT: 'the connection timed out',
+  EHOSTUNREACH: 'no route to the host',
+  ENETUNREACH: 'no network',
+  ENETDOWN: 'no network',
+  UND_ERR_CONNECT_TIMEOUT: 'the connection timed out',
+  UND_ERR_SOCKET: 'the connection closed',
+  CERT_HAS_EXPIRED: 'its certificate has expired',
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'its certificate is not trusted: a proxy\'s CA needs NODE_EXTRA_CA_CERTS',
+  SELF_SIGNED_CERT_IN_CHAIN: 'its certificate is not trusted: a proxy\'s CA needs NODE_EXTRA_CA_CERTS',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'its certificate is not trusted: a proxy\'s CA needs NODE_EXTRA_CA_CERTS',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'its certificate is not trusted: a proxy\'s CA needs NODE_EXTRA_CA_CERTS',
+};
+
+/** The deepest code on an error's `cause` chain (undici puts it there), or on an AggregateError's first error. */
+function codeOf(err: unknown): string | undefined {
+  let found: string | undefined;
+  for (let at: unknown = err, depth = 0; at && typeof at === 'object' && depth < 5; depth++) {
+    const code = Reflect.get(at, 'code');
+    if (typeof code === 'string' && code) found = code;
+    const errors = Reflect.get(at, 'errors');
+    at = Reflect.get(at, 'cause') ?? (Array.isArray(errors) ? errors[0] : undefined);
   }
-  if (!response.ok) throw refusedListing(provider, response.status, response.statusText ?? '', await refusalOf(response));
-  return response;
+  return found;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * What a failed request says, in plain words and without the key: the host
+ * that could not be reached and the code undici keeps on `cause` (#304 F3),
+ * which `fetch failed` alone hides. The platform's fetch refuses a key it
+ * cannot send as a header value before any request, and quotes the value,
+ * which is the key: that is worded as the cause instead.
+ */
+function networkFailure(provider: AiProvider, url: string, err: unknown, apiKey: string, timedOut: boolean, timeoutMs: number): ListingError {
+  const message = err instanceof Error ? err.message : String(err);
+  const fail = (text: string, code?: string) => Object.assign(new ListingError(provider, 'network', text), code ? { code } : {});
+  if (/invalid header value/i.test(message)) return fail(`the key is not a valid header value. ${CHECK_KEY_ADVICE}`, 'INVALID_HEADER');
+  if (timedOut) return fail(`timed out after ${Math.round(timeoutMs / 1000)} s waiting for ${hostOf(url)}`, 'TIMEOUT');
+  const code = codeOf(err);
+  if (code === 'ERR_INVALID_URL' || /invalid url|failed to parse url/i.test(message)) return fail(`the base URL is not a valid URL. ${CHECK_KEY_ADVICE}`, 'ERR_INVALID_URL');
+  const means = code ? CODE_MEANS[code] : undefined;
+  const why = code ? (means ? `${code}: ${means}` : code) : scrub(message, apiKey);
+  return fail(`could not reach ${hostOf(url)} (${why})`, code);
+}
+
+/** `Retry-After` in ms: seconds, or an HTTP date; undefined where absent or unreadable. */
+function retryAfterOf(response: Response): number | undefined {
+  const value = response.headers?.get?.('retry-after')?.trim();
+  if (!value) return undefined;
+  if (/^\d+(\.\d+)?$/.test(value)) return Math.round(Number(value) * 1000);
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+}
+
+const sleep = (ms: number) => (ms > 0 ? new Promise<void>((resolve) => { setTimeout(resolve, ms); }) : Promise.resolve());
+
+/**
+ * One request of a listing, its body read, under {@link ListingPolicy}: given
+ * up on after the policy's timeout, asked again on a transient failure with
+ * backoff, never past `deadline`. Refused with the last failure.
+ */
+async function ask(provider: AiProvider, url: string, headers: Record<string, string>, fetchImpl: typeof fetch, apiKey: string, policy: ListingPolicy, deadline: number, read: (response: Response) => Promise<unknown>): Promise<unknown> {
+  for (let attempt = 1; ; attempt++) {
+    const timeoutMs = Math.max(1, Math.min(policy.timeoutMs, deadline - Date.now()));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException('The listing timed out', 'TimeoutError')), timeoutMs);
+    (timer as { unref?: () => void }).unref?.();
+    let failure: ListingError;
+    try {
+      let response: Response | undefined;
+      try {
+        response = await fetchImpl(url, { headers, signal: controller.signal });
+      } catch (err) {
+        failure = networkFailure(provider, url, err, apiKey, controller.signal.aborted, timeoutMs);
+      }
+      if (response) {
+        if (response.ok) {
+          try {
+            return await read(response);
+          } catch (err) {
+            if (!controller.signal.aborted) throw err;
+            failure = networkFailure(provider, url, err, apiKey, true, timeoutMs);
+          }
+        } else {
+          failure = refusedListing(provider, response.status, response.statusText ?? '', await refusalOf(response));
+          const after = retryAfterOf(response);
+          if (after !== undefined) failure.retryAfterMs = after;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    failure = failure!;
+    if (!failure.transient || attempt >= policy.attempts) throw failure;
+    const wait = failure.retryAfterMs ?? Math.min(policy.backoffMs * 2 ** (attempt - 1), policy.maxBackoffMs);
+    // A wait longer than asked for, or past the listing's end, fails now: the picker is told rather than held.
+    if (wait > policy.maxRetryAfterMs || Date.now() + wait >= deadline) throw failure;
+    await sleep(wait);
+  }
+}
+
+async function jsonBody(provider: AiProvider, response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')) throw err;
+    throw new ListingError(provider, 'shape', 'Failed to fetch models: invalid response body');
+  }
 }
 
 export class ModelCatalog {
@@ -150,21 +308,48 @@ export class ModelCatalog {
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
     const file = request.fetchImpl ? undefined : cacheFile(provider, listing.url(base), request.apiKey);
     const cached = file ? readCache(file, CACHE_TTL_MS) : null;
-    if (cached) return cached;
+    if (cached) return cached.models;
+    return ModelCatalog.fetchAll(provider, request, file);
+  }
 
+  /**
+   * {@link list}, or where the vendor cannot be had (a network that is down,
+   * a timeout, 429, 5xx, an answer with no list) the last list this vendor,
+   * endpoint and key were served, however old, with the failure kept in
+   * `stale`. Refused as `list` is where nothing is held, and always for a
+   * refused key or a wrong endpoint ({@link ListingError.misconfigured}),
+   * whose old list is no longer to be trusted. An injected fetch has no file
+   * cache, so nothing is held.
+   */
+  static async listing(provider: AiProvider, request: ListingRequest): Promise<Listing> {
+    const { listing, defaultBaseUrl } = listingOf(provider);
+    const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
+    const file = request.fetchImpl ? undefined : cacheFile(provider, listing.url(base), request.apiKey);
+    const cached = file ? readCache(file, CACHE_TTL_MS) : null;
+    if (cached) return { models: cached.models, loadedAt: cached.cachedAt };
+    try {
+      const models = await ModelCatalog.fetchAll(provider, request, file);
+      return { models, loadedAt: Date.now() };
+    } catch (err) {
+      const fallsBack = err instanceof ListingError && !err.misconfigured;
+      const held = fallsBack && file ? readCache(file, Infinity) : null;
+      if (!held) throw err;
+      return { models: held.models, loadedAt: held.cachedAt, stale: err as ListingError };
+    }
+  }
+
+  private static async fetchAll(provider: AiProvider, request: ListingRequest, file: string | undefined): Promise<CatalogModel[]> {
+    const { listing, defaultBaseUrl } = listingOf(provider);
+    const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
+    const policy: ListingPolicy = { ...LISTING_POLICY, ...request.policy };
+    const deadline = Date.now() + policy.deadlineMs;
     const headers = listing.headers(request.apiKey);
     const models: CatalogModel[] = [];
     const seenIds = new Set<string>();
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const response = await ask(provider, listing.url(base, cursor), headers, request.fetchImpl ?? fetch, request.apiKey);
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        throw new ListingError(provider, 'shape', 'Failed to fetch models: invalid response body');
-      }
+      const body = await ask(provider, listing.url(base, cursor), headers, request.fetchImpl ?? fetch, request.apiKey, policy, deadline, (response) => jsonBody(provider, response));
       let parsed;
       try {
         parsed = listing.page(body);
@@ -196,7 +381,9 @@ export class ModelCatalog {
   static async checkKey(provider: AiProvider, request: ListingRequest): Promise<void> {
     const { listing, defaultBaseUrl } = listingOf(provider);
     const base = listingBase(listing, defaultBaseUrl, request.baseUrl);
-    await ask(provider, listing.keyCheckUrl?.(base) ?? listing.url(base), listing.headers(request.apiKey), request.fetchImpl ?? fetch, request.apiKey);
+    const policy: ListingPolicy = { ...LISTING_POLICY, ...request.policy };
+    // Only the answer's status is read: its body is left to be collected.
+    await ask(provider, listing.keyCheckUrl?.(base) ?? listing.url(base), listing.headers(request.apiKey), request.fetchImpl ?? fetch, request.apiKey, policy, Date.now() + policy.deadlineMs, async () => undefined);
   }
 
   /**
@@ -209,7 +396,7 @@ export class ModelCatalog {
     const meta = Object.hasOwn(VENDORS, provider) ? VENDORS[provider] : undefined;
     if (!meta?.listing) return null;
     const base = listingBase(meta.listing, meta.defaultBaseUrl, baseUrl);
-    return readCache(cacheFile(provider, meta.listing.url(base), apiKey), Infinity);
+    return readCache(cacheFile(provider, meta.listing.url(base), apiKey), Infinity)?.models ?? null;
   }
 
   /**

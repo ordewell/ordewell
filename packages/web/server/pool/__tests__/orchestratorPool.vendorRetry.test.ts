@@ -36,11 +36,13 @@ describe('OrchestratorPool.getProviderModels after a vendor\'s listing failed', 
 
   it('asks that vendor again on the user\'s Retry (refresh), and drops its error once it lists', async () => {
     let calls = 0;
+    // Down for the whole first listing, each of its retries included; back by the Retry.
+    let down = true;
     const fetchImpl = (async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input);
       if (!url.startsWith(OPENROUTER)) return new Response('not found', { status: 404 });
       calls++;
-      if (calls === 1) throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND openrouter.ai'), { code: 'ENOTFOUND' }) });
+      if (down) throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND openrouter.ai'), { code: 'ENOTFOUND' }) });
       return new Response(JSON.stringify({ data: [{ id: 'deepseek/deepseek-chat', name: 'DeepSeek Chat' }] }), { status: 200 });
     }) as typeof fetch;
     const resolver = new ModelResolver(
@@ -51,7 +53,7 @@ describe('OrchestratorPool.getProviderModels after a vendor\'s listing failed', 
         openaiCompatibleBaseUrl: '',
         setProviderModelLists: () => {},
       } as never,
-      { fetchImpl },
+      { fetchImpl, listingPolicy: { backoffMs: 0 } },
     );
     vi.spyOn(resolver, 'modelsForRunners').mockResolvedValue({});
     const pool = new OrchestratorPool({ modelResolver: resolver, codexSandbox: { ensure: async () => undefined, refresh: async () => undefined } as never });
@@ -60,9 +62,11 @@ describe('OrchestratorPool.getProviderModels after a vendor\'s listing failed', 
     expect(first.providerErrors.openrouter).toBeDefined();
     expect(first.providers).toContain('openrouter');
 
+    down = false;
+    const asked = calls;
     const retried = await pool.getProviderModels(undefined, { refresh: true, withinMs: 5_000 });
 
-    expect(calls).toBe(2);
+    expect(calls).toBe(asked + 1);
     expect(retried.providerErrors.openrouter).toBeUndefined();
     expect(retried.orchestratorModels.map((o) => o.id)).toContain('deepseek/deepseek-chat');
     pool.destroyAll();

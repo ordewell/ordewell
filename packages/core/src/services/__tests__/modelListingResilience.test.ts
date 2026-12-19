@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { ModelCatalog } from '../ModelCatalog';
+import { LISTING_POLICY, ModelCatalog } from '../ModelCatalog';
 import { ModelResolver } from '../ModelResolver';
 import { ListingError } from '../providerListing';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
@@ -37,19 +37,33 @@ function openrouterConfig(): IConfig {
 
 const noRunners = { getManifest: () => undefined, list: () => [] } as unknown as RunnerRegistry;
 
-/** A fetch that fails at the network level `failures` times, then serves the list. */
-function flakyFetch(failures: number): typeof fetch & { calls: () => number } {
+/**
+ * A fetch that fails at the network level for the first `failures` listings,
+ * each of its retries included, then serves the list. A listing makes up to
+ * `LISTING_POLICY.attempts` requests, so a listing is counted by its first.
+ */
+function flakyFetch(failures: number): typeof fetch & { calls: () => number; listings: () => number } {
   let calls = 0;
+  let listings = 0;
+  let down = 0;
   const impl = (async (input: Parameters<typeof fetch>[0]) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith(OPENROUTER)) return new Response('not found', { status: 404 });
     calls++;
-    if (calls <= failures) throw fetchFailed('ENOTFOUND', 'getaddrinfo ENOTFOUND openrouter.ai');
+    if (down === 0) listings++;
+    if (listings <= failures) {
+      down = (down + 1) % LISTING_POLICY.attempts;
+      throw fetchFailed('ENOTFOUND', 'getaddrinfo ENOTFOUND openrouter.ai');
+    }
     return new Response(JSON.stringify(MODELS), { status: 200 });
-  }) as typeof fetch & { calls: () => number };
+  }) as typeof fetch & { calls: () => number; listings: () => number };
   impl.calls = () => calls;
+  impl.listings = () => listings;
   return impl;
 }
+
+/** No waits between a listing's retries, so the tests run at once. */
+const quick = { listingPolicy: { backoffMs: 0 } };
 
 const openrouterIds = (resolver: ModelResolver) => resolver.getCachedPickerOptions().filter((o) => o.apiProvider === 'openrouter').map((o) => o.id);
 
@@ -104,7 +118,7 @@ describe('the last list held when a listing fails', () => {
     vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
     vi.stubGlobal('fetch', flakyFetch(Infinity));
 
-    const resolver = new ModelResolver(noRunners, openrouterConfig());
+    const resolver = new ModelResolver(noRunners, openrouterConfig(), quick);
     await resolver.pickerOptions();
 
     expect(openrouterIds(resolver)).toEqual(expect.arrayContaining(['deepseek/deepseek-chat', 'anthropic/claude-sonnet-4.5']));
@@ -114,7 +128,7 @@ describe('the last list held when a listing fails', () => {
 describe('a vendor whose listing failed', () => {
   it('is asked again on the user\'s Retry, which the daemon and VS Code both make as refreshRunnerModels() then refresh()', async () => {
     const fetchImpl = flakyFetch(1);
-    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl });
+    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl, ...quick });
     await resolver.refresh();
     expect(resolver.getDiscoveryErrors().openrouter).toBeDefined();
 
@@ -122,7 +136,7 @@ describe('a vendor whose listing failed', () => {
     resolver.refreshRunnerModels();
     await resolver.refresh();
 
-    expect(fetchImpl.calls()).toBe(2);
+    expect(fetchImpl.listings()).toBe(2);
     expect(openrouterIds(resolver)).toContain('deepseek/deepseek-chat');
     expect(resolver.getDiscoveryErrors().openrouter).toBeUndefined();
   });
@@ -130,21 +144,21 @@ describe('a vendor whose listing failed', () => {
   it('is asked again on its own a few minutes later, with no click: a read after that finds the list', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     const fetchImpl = flakyFetch(1);
-    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl });
+    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl, ...quick });
     await resolver.pickerOptions();
     expect(resolver.getDiscoveryErrors().openrouter).toBeDefined();
 
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     await resolver.pickerOptions();
 
-    expect(fetchImpl.calls()).toBeGreaterThanOrEqual(2);
+    expect(fetchImpl.listings()).toBeGreaterThanOrEqual(2);
     expect(openrouterIds(resolver)).toContain('deepseek/deepseek-chat');
     expect(resolver.getDiscoveryErrors().openrouter).toBeUndefined();
   });
 
   it('loses its warning once a later listing succeeds, as one re-asked after another vendor\'s key change is', async () => {
     const fetchImpl = flakyFetch(1);
-    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl });
+    const resolver = new ModelResolver(noRunners, openrouterConfig(), { fetchImpl, ...quick });
     await resolver.pickerOptions();
     expect(resolver.getDiscoveryErrors().openrouter).toBeDefined();
 
@@ -152,7 +166,7 @@ describe('a vendor whose listing failed', () => {
     resolver.invalidate({ vendors: ['google'] });
     await resolver.pickerOptions();
 
-    expect(fetchImpl.calls()).toBe(2);
+    expect(fetchImpl.listings()).toBe(2);
     expect(openrouterIds(resolver)).toContain('deepseek/deepseek-chat');
     expect(resolver.getDiscoveryErrors().openrouter).toBeUndefined();
   });

@@ -24,13 +24,15 @@ export interface OrchestratorOption {
 import type { CatalogModel } from './ModelCatalog';
 import type { ModelShortcut } from './ModelShortcuts';
 import { extractProvider } from './ModelShortcuts';
-import { ModelCatalog } from './ModelCatalog';
+import { ModelCatalog, type ListingPolicy } from './ModelCatalog';
 import { enrichCatalogModel, modelDetails } from './ModelDetails';
 
 export interface FetchAllProviderModelsOptions {
   apiKeys: Record<string, string>;
   baseUrls: Record<string, string>;
   fetchImpl?: typeof fetch;
+  /** How hard each listing tries (`ModelCatalog`'s `LISTING_POLICY` where absent). */
+  policy?: Partial<ListingPolicy>;
 }
 
 /** What a suggested model says it is where no other description does: it is read from models.dev, not asked of the provider. */
@@ -48,6 +50,12 @@ export type AllProviderModels = Record<string, CatalogModel[]>;
 export interface ProviderModelsResult {
   models: AllProviderModels;
   errors: Record<string, string>;
+  /**
+   * For a vendor whose listing failed but whose last list is offered in
+   * `models` instead, when that list was fetched (ms since the epoch); its
+   * failure is in `errors` all the same.
+   */
+  stale: Record<string, number>;
 }
 
 /** The provider config fields the discovery fan-out needs. */
@@ -101,8 +109,9 @@ function asked(provider: AiProvider, opts: FetchAllProviderModelsOptions): boole
 
 /**
  * Every configured vendor's catalog, each through its listing record
- * (`ModelCatalog.list`), merged with models.dev for the region its endpoint
- * is in. A vendor whose listing failed lists nothing and says why in `errors`.
+ * (`ModelCatalog.listing`), merged with models.dev for the region its endpoint
+ * is in. A vendor whose listing failed says why in `errors`, and lists the
+ * last list its key was served where one is held (named in `stale`), else nothing.
  * A vendor whose API has no list is never asked and never fails: where models.dev
  * describes it, its tool-capable chat models are offered as suggestions
  * (ADR-0070), never in place of a list that failed.
@@ -112,13 +121,15 @@ export async function fetchAllProviderModels(
 ): Promise<ProviderModelsResult> {
   const keyed = PROVIDER_PRIORITY.filter((provider) => asked(provider, opts));
   const providers = keyed.filter((provider) => hasModelList(provider));
-  const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.list(provider, {
+  const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.listing(provider, {
     apiKey: opts.apiKeys[provider] ?? '',
     baseUrl: opts.baseUrls[provider] || undefined,
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+    ...(opts.policy ? { policy: opts.policy } : {}),
   })));
   const models: AllProviderModels = {};
   const errors: Record<string, string> = {};
+  const stale: Record<string, number> = {};
   for (const provider of keyed) {
     if (hasModelList(provider)) continue;
     const suggested = modelDetails().suggestions(provider, opts.baseUrls[provider] || undefined);
@@ -130,7 +141,11 @@ export async function fetchAllProviderModels(
     if (result.status === 'fulfilled') {
       // After the fetch and its file cache, so a fresher models.dev applies to
       // a catalog fetched an hour ago without clearing anything.
-      models[provider] = result.value.map((m) => enrichCatalogModel(provider, m, undefined, opts.baseUrls[provider] || undefined));
+      models[provider] = result.value.models.map((m) => enrichCatalogModel(provider, m, undefined, opts.baseUrls[provider] || undefined));
+      if (result.value.stale) {
+        errors[provider] = result.value.stale.message;
+        stale[provider] = result.value.loadedAt;
+      }
     } else {
       models[provider] = [];
       const reason = result.reason;
@@ -138,7 +153,7 @@ export async function fetchAllProviderModels(
     }
   });
 
-  return { models, errors };
+  return { models, errors, stale };
 }
 
 export function resolveProvider(
