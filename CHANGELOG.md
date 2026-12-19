@@ -25,6 +25,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
+- When the built-in runner's shell tool cuts a long last line of output to fit,
+  the part it shows no longer starts with a stray `�` where the cut split a
+  character such as `世` or an emoji.
 
 ## [0.17.8] - 2026-12-18
 
