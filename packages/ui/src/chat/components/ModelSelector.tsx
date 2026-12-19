@@ -22,6 +22,11 @@ interface ModelSelectorProps {
    */
   runner?: string;
   /**
+   * A picker with no runner (the planner's) takes a typed id too: what is typed
+   * becomes the id saved, so a vendor's own prefix can be joined to it.
+   */
+  typedModelId?: (typed: string) => string;
+  /**
    * Why no model can be picked right now, shown in place of one: the models
    * and assignment on hand belong to something being replaced, so neither the
    * list nor the effort is offered until this is cleared.
@@ -140,6 +145,7 @@ export default function ModelSelector({
   label = 'Model',
   onOpen,
   runner,
+  typedModelId,
   unavailable: unavailableReason,
   unassigned,
 }: ModelSelectorProps) {
@@ -311,9 +317,10 @@ export default function ModelSelector({
   // An id the user types is offered as this runner's model, listed or not: the
   // user's own pick is never refused, and the runner validates last (ADR-0043).
   const typedId = search.trim();
-  const offerTyped = runner !== undefined && typedId !== '' && !viewModels.some((m) => m.modelId === typedId);
+  const typedSaved = typedModelId ? typedModelId(typedId) : typedId;
+  const offerTyped = (runner !== undefined || typedModelId !== undefined) && typedId !== '' && !viewModels.some((m) => m.modelId === typedSaved);
   const handleTyped = () => {
-    onChange({ modelId: typedId, modelLabel: typedId });
+    onChange({ modelId: typedSaved, modelLabel: typedId });
     setSearch('');
     closeDropdown();
   };

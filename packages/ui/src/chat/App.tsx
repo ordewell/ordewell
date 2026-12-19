@@ -27,7 +27,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -888,10 +888,20 @@ export default function App({ layout = 'chat', selection, goal }: {
     }));
   }, [plannerOwn]);
   // Of those the runner lists, only what its planner can start: its tasks keep the rest.
-  const orchestratorModels = useMemo(
-    () => (plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels),
-    [plannerOwn, listedPlannerModels],
-  );
+  // The model saved for this planner that its list does not hold, one the user typed, is a row of its own again.
+  const savedUnlisted = modelConfig?.orchestrator
+    && !(planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner))
+    ? unlistedPicks(listedPlannerModels.map((m) => m.modelId), [modelConfig.orchestrator])
+    : [];
+  const orchestratorModels = useMemo<DiscoveredModel[]>(() => {
+    const offered = plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels;
+    return [...savedUnlisted.map((id): DiscoveredModel => ({
+      modelId: id,
+      modelLabel: plannerModelName(planner.provider, id),
+      variants: [],
+    })), ...offered];
+  }, [plannerOwn, listedPlannerModels, savedUnlisted.join('\n'), planner.provider]);
+  const typedPlannerModel = useCallback((typed: string) => typedPlannerModelId(planner.provider, typed), [planner.provider]);
 
   const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
     if (!modelConfig?.orchestrator) return undefined;
@@ -1523,6 +1533,7 @@ export default function App({ layout = 'chat', selection, goal }: {
                 models={orchestratorModels}
                 currentModel={orchestratorCurrentModel}
                 onChange={handleOrchestratorModelChange}
+                typedModelId={typedPlannerModel}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
                 unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
