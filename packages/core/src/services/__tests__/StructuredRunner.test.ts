@@ -173,7 +173,7 @@ describe('StructuredRunner spawn', () => {
     const args = spawned.lastArgs();
     expect(args[args.indexOf('--permission-mode') + 1]).toBe(expected);
     // Only the question tool: a task keeps every other tool its mode allows.
-    expect(args[args.indexOf('--disallowedTools') + 1]).toBe(mode === 'plan' ? 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,mcp__ordewell-plans');
+    expect(args[args.indexOf('--disallowedTools') + 1]).toBe(mode === 'plan' ? 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans');
     // The one system prompt a task has: how it ends, which the CLI's compaction cannot summarise away.
     expect(flagFile(spawned.lastLaunch(), '--append-system-prompt-file')).toContain('call the `task_complete` tool with status `done`');
     expect(args).not.toContain('--dangerously-skip-permissions');
@@ -221,7 +221,7 @@ describe('StructuredRunner spawn', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'acceptEdits',
-      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
+      '--disallowedTools', 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'high',
       '--model', 'sonnet',
       '--resume=sess-prev',
