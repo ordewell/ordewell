@@ -257,6 +257,11 @@ const CI_ONLY = {
   // `npm ci` would wipe the node_modules you are working in.
   'Use Node.js 22.19': 'the relay needs Node 22.19 or newer (its package.json says so); a local run uses the node on PATH',
   'Install the relay\'s dependencies': 'run `npm ci` in relay/ yourself, as for the root: it would replace the node_modules you work in',
+  // The iOS app's steps need macOS and Xcode; ios/README.md runs the same ones by hand.
+  'Show the Xcode and simulators in use': 'the ios job\'s log only',
+  'Generate the Xcode project': 'needs XcodeGen on macOS: ios/README.md',
+  'Test OrdewellKit on a simulator': 'needs macOS with Xcode: `swift test` in ios/OrdewellKit (ios/README.md)',
+  'Build the app for the simulator': 'needs macOS with Xcode: ios/README.md',
   'Install dependencies': 'the first step checks node_modules against the lockfile: run `npm ci` yourself when it does not match',
   'Install bubblewrap, zsh and ripgrep if the image lacks them': 'the sandbox step installs them itself where sudo does not prompt',
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',

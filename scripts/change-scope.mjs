@@ -22,7 +22,7 @@ const DOCS = /^(docs\/.+|(README(\.[^/]+)?|CHANGELOG|CONTEXT|CONTRIBUTING|AGENTS
  */
 export const CHECKS = [
   'suites', 'merge', 'typecheck', 'lint', 'package', 'bench', 'windows', 'harness',
-  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary', 'relay',
+  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary', 'relay', 'ios',
 ];
 
 /**
@@ -58,6 +58,9 @@ export const STEPS_BY_JOB = {
   package: { package: ['package-vscode', 'package-desktop', 'verify-artifacts', 'upload-vsix'] },
   // The relay Worker (relay/): its own install and lockfile, outside the workspaces.
   relay: { relay: ['relay-typecheck', 'relay-tests'] },
+  // The iOS app (ios/), on a macOS runner: the generated Xcode project,
+  // OrdewellKit's tests on a simulator, and a simulator build of the app.
+  ios: { ios: ['ios-project', 'ios-kit-tests', 'ios-app-build'] },
 };
 
 /** Step ids that every change owes, all in build-and-test. */
@@ -251,17 +254,22 @@ const ROOT_OWNERS = [
   [/^\.gitattributes$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['harness'] })],
 
   // protocol/: the wire vectors (ADR-0088). Core's relay codec tests read
-  // them, and so do the relay's; the iOS app, which will too, is not a workspace.
+  // them, and so do the relay's and the iOS app's, neither of them a workspace.
   [/^protocol\/(.+\/)?README\.md$/, owes()],
   // The Noise vectors run under Electron too (scripts/noise-vectors.mjs), in the desktop check.
   [/^protocol\/vectors\/noise\//, () => {
     const suites = allFull(['packages/core']);
-    return { suites, windows: onWindows(suites), checks: ['desktop'] };
+    return { suites, windows: onWindows(suites), checks: ['desktop', 'ios'] };
   }],
   [/^protocol\//, () => {
     const suites = allFull(['packages/core']);
-    return { suites, windows: onWindows(suites), checks: ['relay'] };
+    return { suites, windows: onWindows(suites), checks: ['relay', 'ios'] };
   }],
+
+  // ios/: the iOS app (#376), an XcodeGen project and a SwiftPM package. Not a
+  // workspace and no TypeScript: only the ios job, on macOS, builds and tests it.
+  [/^ios\/README\.md$/, owes()],
+  [/^ios\//, owes('ios')],
 
   // relay/: the relay Worker (ADR-0088). Not a workspace: it has its own
   // package.json and lockfile, and only the relay job installs it. Root lint
@@ -367,7 +375,7 @@ const ROOT_OWNERS = [
   // The local proof's tests and portability guard run in bench. Selection
   // itself, ci-scope.mjs and the rest of
   // what decides what CI runs are not here: they mean the full run.
-  [/^scripts\/(change-scope(-protocol|-relay)?|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
+  [/^scripts\/(change-scope(-protocol|-relay|-ios)?|test-changed)\.test\.mjs$|^scripts\/test-path-portability(\.test)?\.mjs$/, owes('bench')],
   // npm run test:floors: run by hand, read by its own test alone.
   [/^scripts\/floor-check(\.test)?\.mjs$/, owes('bench')],
   // build-and-test's verify-scripts step runs each on every change, so only

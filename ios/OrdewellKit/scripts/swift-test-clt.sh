@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs `swift test` on a Mac with only the Command Line Tools, whose
+# swift-testing lives outside the default search paths. With Xcode installed,
+# plain `swift test` works and this script is not needed (ios/README.md).
+set -eu
+CLT=/Library/Developer/CommandLineTools/Library/Developer
+cd "$(dirname "$0")/.."
+exec swift test \
+  -Xswiftc -F -Xswiftc "$CLT/Frameworks" \
+  -Xlinker -F -Xlinker "$CLT/Frameworks" \
+  -Xlinker -rpath -Xlinker "$CLT/Frameworks" \
+  -Xlinker -rpath -Xlinker "$CLT/usr/lib" \
+  "$@"

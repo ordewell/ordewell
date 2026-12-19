@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "computer": { "name": "Demo MacBook Pro" },
+  "sessions": [
+    {
+      "id": "demo-rate-limit",
+      "title": "Rate-limit the public API",
+      "goal": "Add per-key rate limiting to the public API, with a 429 and a Retry-After header, and document it.",
+      "workspace": "~/code/acme-api",
+      "tasks": [
+        { "order": 1, "title": "Find where requests are authenticated", "runner": "Claude Code", "status": "todo" },
+        { "order": 2, "title": "Add a token-bucket limiter keyed by API key", "runner": "Codex", "status": "todo" },
+        { "order": 3, "title": "Return 429 with Retry-After", "runner": "Claude Code", "status": "todo" },
+        { "order": 4, "title": "Document the limits in docs/api.md", "runner": "OpenCode", "status": "todo" }
+      ],
+      "events": [
+        { "at": 0, "kind": "user", "text": "Add per-key rate limiting to the public API, with a 429 and a Retry-After header, and document it." },
+        { "at": 2, "kind": "planner", "text": "I'll find the auth middleware first, then add a limiter behind it, then the 429 path, then the docs. Four tasks." },
+        { "at": 4, "kind": "task", "task": 1, "status": "running", "text": "Task 1 started on Claude Code." },
+        { "at": 8, "kind": "task", "task": 1, "status": "done", "text": "Auth happens in src/middleware/apiKey.ts; the key id is on req.apiKey." },
+        { "at": 9, "kind": "task", "task": 2, "status": "running", "text": "Task 2 started on Codex." },
+        { "at": 14, "kind": "task", "task": 2, "status": "done", "text": "Added src/middleware/rateLimit.ts: 60 requests a minute per key, burst 20. 12 tests pass." },
+        { "at": 15, "kind": "task", "task": 3, "status": "running", "text": "Task 3 started on Claude Code." },
+        { "at": 18, "kind": "needs-you", "task": 3, "status": "awaiting", "text": "Should a request with no API key share one anonymous bucket, or be refused before the limiter?" },
+        { "at": 22, "kind": "user", "text": "Refuse it before the limiter, with 401." },
+        { "at": 23, "kind": "task", "task": 3, "status": "running", "text": "Carrying on with your answer." },
+        { "at": 27, "kind": "task", "task": 3, "status": "done", "text": "429 responses carry Retry-After in seconds; keyless requests get 401 first." },
+        { "at": 28, "kind": "task", "task": 4, "status": "running", "text": "Task 4 started on OpenCode." },
+        { "at": 31, "kind": "task", "task": 4, "status": "done", "text": "docs/api.md has a Rate limits section with the numbers and an example." },
+        { "at": 32, "kind": "planner", "text": "All four tasks passed their checks. The branch is ready to review." }
+      ]
+    },
+    {
+      "id": "demo-flaky-test",
+      "title": "Fix the flaky checkout test",
+      "goal": "Find why checkout.e2e fails one run in ten on CI and fix the cause, not the symptom.",
+      "workspace": "~/code/storefront",
+      "tasks": [
+        { "order": 1, "title": "Reproduce the failure locally", "runner": "Claude Code", "status": "todo" },
+        { "order": 2, "title": "Fix the race in the cart store", "runner": "Claude Code", "status": "todo" }
+      ],
+      "events": [
+        { "at": 0, "kind": "user", "text": "Find why checkout.e2e fails one run in ten on CI and fix the cause, not the symptom." },
+        { "at": 2, "kind": "planner", "text": "Two tasks: reproduce it under load, then fix what the reproduction shows." },
+        { "at": 3, "kind": "task", "task": 1, "status": "running", "text": "Task 1 started on Claude Code." },
+        { "at": 9, "kind": "task", "task": 1, "status": "done", "text": "Reproduced 7 times in 50 runs with CPU throttled: the cart total is read before the discount request resolves." },
+        { "at": 10, "kind": "task", "task": 2, "status": "running", "text": "Task 2 started on Claude Code." },
+        { "at": 15, "kind": "task", "task": 2, "status": "failed", "text": "The fix passed 50 runs, but the verifier found an unrelated lint error it introduced." },
+        { "at": 16, "kind": "planner", "text": "Task 2 failed verification. It can retry with the lint error in its brief." }
+      ]
+    }
+  ]
+}
