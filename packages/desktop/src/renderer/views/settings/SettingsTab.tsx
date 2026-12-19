@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import { Button, EmptyState, Icon, LoadingState } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
@@ -120,12 +120,17 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
   const efforts = model?.variants ?? [];
   const plannerId = useId();
   const [typed, setTyped] = useState('');
+  // The box is on demand: a planner with a list shows only its select until the user asks to type an id; one with none has nothing else.
+  const [typing, setTyping] = useState(false);
+  const typedBox = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (typing) typedBox.current?.focus(); }, [typing]);
   // An id typed here is the planner's whatever it lists: the user's own pick is never refused, and the provider validates last (ADR-0043).
   const useTyped = (): void => {
     const id = typedPlannerModelId(settings.aiProvider, typed);
     if (!id || busy) return;
     onModel(id);
     setTyped('');
+    setTyping(false);
   };
   const modelFieldId = useId();
   const effortId = useId();
@@ -163,6 +168,12 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
         </select>
         {refusal && <span className="settings-hint">{describeRefusedPlannerModel(settings.orchestratorModel, refusal)}</span>}
       </label>
+      {current.length > 0 && !typing && (
+        <span className="settings-field settings-typed-open">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTyping(true)}>Other model id…</Button>
+        </span>
+      )}
+      {(current.length === 0 || typing) && (
       <div className="settings-field settings-typed-model">
         <span className="settings-label">Other model id</span>
         <span className="settings-typed-row">
@@ -170,7 +181,8 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
             className="ow-input"
             type="text"
             aria-label="Planner model id"
-            placeholder={choices.length === 0 ? 'No model listed: type a model id' : 'Type a model id to use it'}
+            placeholder={current.length === 0 ? 'No model listed: type a model id' : 'Type a model id to use it'}
+            ref={typedBox}
             value={typed}
             disabled={busy}
             onChange={(event) => setTyped(event.target.value)}
@@ -179,6 +191,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
           <Button size="sm" aria-label="Use model id" disabled={busy || typed.trim() === ''} onClick={useTyped}>Use</Button>
         </span>
       </div>
+      )}
       {efforts.length > 0 && (
         <label className="settings-field" htmlFor={effortId}>
           <span className="settings-label">Thinking effort</span>

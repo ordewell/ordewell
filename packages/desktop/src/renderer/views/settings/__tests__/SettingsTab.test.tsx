@@ -300,7 +300,11 @@ describe('the Settings view', () => {
       await screen.findByRole('combobox', { name: 'Planner model' });
       await act(() => daemonHost(WORKSPACE).open('s1'));
 
+      // A planner with a list shows only its select until the user asks to type an id.
+      expect(screen.queryByRole('textbox', { name: 'Planner model id' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Other model id…' }));
       const box = screen.getByRole('textbox', { name: 'Planner model id' });
+      expect(box).toHaveFocus();
       fireEvent.change(box, { target: { value: 'claude-opus-9' } });
       fireEvent.keyDown(box, { key: 'Enter' });
 
@@ -310,6 +314,7 @@ describe('the Settings view', () => {
     it('writes nothing for a blank box', async () => {
       const { w } = await mount();
       await screen.findByRole('combobox', { name: 'Planner model' });
+      fireEvent.click(screen.getByRole('button', { name: 'Other model id…' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Planner model id' }), { target: { value: '   ' } });
       expect(screen.getByRole('button', { name: 'Use model id' })).toBeDisabled();
       expect(modelWrites(w)).toEqual([]);
