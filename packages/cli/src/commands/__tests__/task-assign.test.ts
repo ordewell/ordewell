@@ -133,6 +133,17 @@ describe('ordewell task-model', () => {
     d.close();
   });
 
+  // A provider runner starts only <provider>:<model>; a bare `ep-` id would be refused when the task starts.
+  it('joins a bare id to the provider runner of the task', async () => {
+    const plan = { tasks: [{ ...PLAN.tasks[1], assignedRunner: 'doubao', assignedModel: null }] };
+    const d = await fakeDaemon(plan);
+    const { handleTaskModel } = await import('../task-assign');
+    const { exitCode } = await capture(() => handleTaskModel([...SESSION, '2', 'ep-20260101-abc'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(updates(d.sent)[0].body.assignedModel).toMatchObject({ modelId: 'doubao:ep-20260101-abc' });
+    d.close();
+  });
+
   it('carries a still-supported effort across a model change', async () => {
     const d = await fakeDaemon();
     const { handleTaskModel } = await import('../task-assign');

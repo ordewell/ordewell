@@ -94,6 +94,17 @@ describe('handleAllowlist', () => {
     srv.close();
   });
 
+  // A provider runner starts only <provider>:<model>; a bare `ep-` id would be refused when a task starts.
+  it('joins a bare id to a provider runner\'s own prefix', async () => {
+    const seen: Array<{ body: { modelAllowlist: Record<string, string[]> } }> = [];
+    const srv = await settingsServer(seen, {});
+    const api = new ApiClient(srv.port);
+    const { handleAllowlist } = await import('../allowlist');
+    await handleAllowlist(['set', 'doubao', 'ep-20260101-abcde,doubao:ep-2'], api);
+    expect(seen[0].body.modelAllowlist).toEqual({ doubao: ['doubao:ep-20260101-abcde', 'doubao:ep-2'] });
+    srv.close();
+  });
+
   it('writes anyway when the runner has no discovered models to check against', async () => {
     const seen: unknown[] = [];
     const srv = await settingsServer(seen, { opencode: [{ modelId: 'kimi-2.6' }] });

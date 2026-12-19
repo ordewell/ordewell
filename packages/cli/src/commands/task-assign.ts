@@ -1,5 +1,5 @@
 import { codexSandboxNotice, createSkillsService, EnvConfig } from '@ordewell/core';
-import { canSetDependencies, dependencyCandidates, noExecutorRefusal, resolveTaskRef, resolveUserTaskRef, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf } from '@ordewell/core/plan-utils';
+import { canSetDependencies, typedRunnerModelId, dependencyCandidates, noExecutorRefusal, resolveTaskRef, resolveUserTaskRef, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf } from '@ordewell/core/plan-utils';
 import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAccepts } from '../tui/taskAssignment';
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
@@ -97,10 +97,12 @@ export async function handleTaskModel(subArgs: string[], injectedApi?: ApiClient
     // The user's own id is never refused for a list (#483, ADR-0043): one the
     // task's runner lists carries its variants, any other is assigned as typed
     // and the runner validates it when the task starts.
-    const listed = catalog.models.find((m) => m.id === modelId);
+    // A provider runner starts only <provider>:<model>: a bare id is joined to the task's runner.
+    const id = typedRunnerModelId(task.assignedRunner ?? '', modelId);
+    const listed = catalog.models.find((m) => m.id === id);
     const model = listed && runnerAccepts(task, listed)
       ? listed
-      : { id: modelId, label: modelId, provider: '', variants: [] };
+      : { id, label: id, provider: '', variants: [] };
 
     const assignedModel = assignedModelFor(model, task.assignedModel?.thinkingEffort);
     await api.updateTask(sessionId, task.id, { assignedModel });

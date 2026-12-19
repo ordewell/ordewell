@@ -1,5 +1,5 @@
 import type { ConnectedMachine, SessionRunActivity } from '@ordewell/core';
-import { taskPlacement } from '@ordewell/core/plan-utils';
+import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
@@ -293,6 +293,8 @@ export interface PickerState {
   filterable: boolean;
   /** What is typed in the filter is offered as a model id of its own, after the rows it matches. */
   typed?: boolean;
+  /** The runner an id typed there is for: a provider runner starts only `<provider>:<model>`, so the id is joined to its own. */
+  typedRunner?: string;
   action: PickerAction;
 }
 
@@ -303,7 +305,7 @@ export interface PickerState {
  * layer back at the layer that drives it.
  */
 export function visibleItems(picker: PickerState): PickerItem[] {
-  return matchingItems(picker.items, picker.filter, picker.typed ? (text) => text : undefined);
+  return matchingItems(picker.items, picker.filter, picker.typed ? (text) => typedRunnerModelId(picker.typedRunner ?? '', text) : undefined);
 }
 
 /** `items` narrowed to what `filter` matches — the rule every filterable list shares. */

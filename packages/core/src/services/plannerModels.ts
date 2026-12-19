@@ -3,6 +3,7 @@ import type { DiscoveredModel } from '../models/Task';
 import { VENDORS } from './apiProviders';
 import type { PlannerModelCandidate } from './PlannerModelMemory';
 import { plannerKeyNeeded } from './plannerBackends';
+import { isProviderRunner } from './providerRunners';
 import { baseRunnerOf } from './runnerAccountIds';
 import { RUNNER_LABELS } from './runnerCatalog';
 
@@ -121,6 +122,18 @@ export function typedPlannerModelId(planner: string, typed: string): string {
   if (!id || !Object.hasOwn(VENDORS, planner)) return id;
   const prefix = VENDORS[planner as AiProvider].modelPrefix;
   return prefix && !id.startsWith(prefix) ? `${prefix}${id}` : id;
+}
+
+/**
+ * The id `runner` is given for a model the user typed: a built-in provider
+ * runner starts only `<provider>:<model>` (a Doubao `ep-` endpoint id is a
+ * bare one), so the runner's own id is joined to it unless it is there; any
+ * other runner takes the id as typed. Blank stays blank. Every allowlist and
+ * task-model path that takes typed text goes through it (#483).
+ */
+export function typedRunnerModelId(runner: string, typed: string): string {
+  const id = typed.trim();
+  return id && isProviderRunner(runner) && !id.startsWith(`${runner}:`) ? `${runner}:${id}` : id;
 }
 
 /** A vendor planner's model id as a person reads it, without the prefix {@link typedPlannerModelId} joined; any other id as it is. */

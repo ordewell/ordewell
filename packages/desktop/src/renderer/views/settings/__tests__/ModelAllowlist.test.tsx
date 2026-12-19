@@ -10,10 +10,10 @@ const MODELS: DiscoveredModel[] = [
   { modelId: 'anthropic.very-long-model-identifier-that-would-overflow-a-narrow-column-v1:0', modelLabel: 'Bedrock Long', variants: [] },
 ];
 
-function setup(props: { ids?: string[]; models?: DiscoveredModel[]; disabled?: boolean; error?: string; onCommit?: (ids: string[] | null) => Promise<void> | void } = {}) {
+function setup(props: { runnerId?: string; ids?: string[]; models?: DiscoveredModel[]; disabled?: boolean; error?: string; onCommit?: (ids: string[] | null) => Promise<void> | void } = {}) {
   const onCommit = props.onCommit ?? vi.fn(async () => undefined);
   const view = (ids: string[] | undefined) => (
-    <ModelAllowlist runnerName="Claude Code" models={props.models ?? MODELS} ids={ids} disabled={props.disabled ?? false} error={props.error} onCommit={onCommit} />
+    <ModelAllowlist runnerId={props.runnerId} runnerName="Claude Code" models={props.models ?? MODELS} ids={ids} disabled={props.disabled ?? false} error={props.error} onCommit={onCommit} />
   );
   const utils = render(view(props.ids));
   return { onCommit: onCommit as ReturnType<typeof vi.fn>, rerender: (ids: string[] | undefined) => utils.rerender(view(ids)) };
@@ -348,5 +348,19 @@ describe('a model id typed in the search box (#483)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Allow model "ep-20260101-abcde"' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
     expect(onCommit).toHaveBeenCalledWith(['ep-20260101-abcde']);
+  });
+});
+
+describe('an id typed for a built-in provider runner (#483)', () => {
+  // The provider runners start only <provider>:<model>: a bare `ep-` id would be refused when a task starts.
+  it('is allowed under the runner\'s own prefix, and once under it', () => {
+    const { onCommit } = setup({ runnerId: 'doubao', models: [] });
+    openPicker();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ep-20260101-abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Allow model "doubao:ep-20260101-abc"' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'doubao:ep-2' } });
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing Claude Code models' }));
+    expect(onCommit).toHaveBeenCalledWith(['doubao:ep-20260101-abc', 'doubao:ep-2']);
   });
 });

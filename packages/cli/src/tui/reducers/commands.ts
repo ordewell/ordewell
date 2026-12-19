@@ -1,4 +1,5 @@
 import { DISCONNECT_NOTE } from '@ordewell/core';
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import {
   DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
@@ -406,10 +407,11 @@ function allowlist(state: TuiState, args: string[]): Step {
     if (state.runners.length > 0 && !state.runners.some((r) => r.id === runner)) {
       return fail(state, `Unknown runner "${runner}".`);
     }
-    const modelIds = rest.join(' ').split(',').map((s) => s.trim()).filter(Boolean);
+    const modelIds = rest.join(' ').split(',').map((s) => typedRunnerModelId(runner, s)).filter(Boolean);
     if (modelIds.length === 0) return fail(state, 'Usage: /allowlist set <runner> <id1,id2,…>');
     // Any id may be allowed, listed or not: the allowlist binds what the planner
     // writes, never what the user picks, and the runner validates last (#483, ADR-0043).
+    // A provider runner starts only <provider>:<model>, so a bare id is joined to its runner's.
     return step(state, [{ type: 'setAllowlist', runner, modelIds }]);
   }
 

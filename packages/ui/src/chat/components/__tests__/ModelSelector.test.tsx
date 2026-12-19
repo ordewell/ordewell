@@ -565,6 +565,18 @@ describe('ModelSelector with a model id typed for its runner', () => {
     expect(onChange).toHaveBeenCalledWith({ modelId: 'claude-opus-4-9', modelLabel: 'claude-opus-4-9' });
   });
 
+  // A provider runner starts only <provider>:<model>: a bare `ep-` id would be refused when the task starts.
+  it('joins the id to a provider runner as <provider>:<model>', () => {
+    const onChange = vi.fn();
+    render(<ModelDiscoveryContext.Provider value={{ state: 'ready' }}><ModelSelector runner="doubao" models={[]} currentModel={undefined} onChange={onChange} /></ModelDiscoveryContext.Provider>);
+    fireEvent.click(screen.getByText('Select model...'));
+    fireEvent.change(screen.getByPlaceholderText('Search models...'), { target: { value: 'ep-20260101-abc' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Use model/ }));
+
+    expect(onChange).toHaveBeenCalledWith({ modelId: 'doubao:ep-20260101-abc', modelLabel: 'ep-20260101-abc' });
+  });
+
   it('takes it with Enter too, where the runner lists nothing', () => {
     const onChange = vi.fn();
     render(<ModelDiscoveryContext.Provider value={{ state: 'ready' }}><ModelSelector runner="claude-code" models={[]} currentModel={undefined} onChange={onChange} /></ModelDiscoveryContext.Provider>);

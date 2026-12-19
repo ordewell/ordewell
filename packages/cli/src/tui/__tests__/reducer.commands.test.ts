@@ -349,6 +349,13 @@ describe('model allowlist', () => {
     ]);
   });
 
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to its runner's.
+  it('/allowlist set allows an id for a provider runner under its prefix', () => {
+    expect(run('/allowlist set doubao ep-1, doubao:ep-2').effects).toEqual([
+      { type: 'setAllowlist', runner: 'doubao', modelIds: ['doubao:ep-1', 'doubao:ep-2'] },
+    ]);
+  });
+
   it('/allowlist clear lifts the restriction', () => {
     expect(run('/allowlist clear opencode').effects).toEqual([
       { type: 'setAllowlist', runner: 'opencode', modelIds: [] },

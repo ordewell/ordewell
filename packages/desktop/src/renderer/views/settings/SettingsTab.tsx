@@ -349,6 +349,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
                 />
                 {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
+                    runnerId={row.id}
                     runnerName={row.name}
                     models={models?.modelsByRunner[row.id] ?? []}
                     ids={settings.modelAllowlist?.[row.id]}

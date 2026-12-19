@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { noModelListMessage, runnerHasNoModelList, type RunnerRegistry, type RunnerInstallation, type ModelResolver, type SettingsService, type DiscoveredModel } from '@ordewell/core';
+import { noModelListMessage, runnerHasNoModelList, typedRunnerModelId, type RunnerRegistry, type RunnerInstallation, type ModelResolver, type SettingsService, type DiscoveredModel } from '@ordewell/core';
 
 // Show the provider exactly as the runner CLI lists it (the prefix before
 // the first `/`) — no renaming, no title-casing.
@@ -91,7 +91,7 @@ export async function configureModelAllowlist(
   // An id allowed by hand is the user's own, listed or not: a row of its own, ticked (#483).
   for (const id of currentAllowlist) if (!listed.has(id)) base.push({ label: id, description: 'typed by hand', picked: true, modelId: id });
 
-  const chosen = await pickModels(win, base, noList ? `${noModelListMessage(runnerDisplay)} Select models to allow for ${runnerDisplay}.` : `Select models to allow for ${runnerDisplay}`);
+  const chosen = await pickModels(win, runnerName, base, noList ? `${noModelListMessage(runnerDisplay)} Select models to allow for ${runnerDisplay}.` : `Select models to allow for ${runnerDisplay}`);
   if (!chosen) return;
 
   settingsService.setModelAllowlist(runnerName, chosen);
@@ -106,6 +106,7 @@ export async function configureModelAllowlist(
  */
 function pickModels(
   win: Pick<typeof vscode.window, 'createQuickPick'>,
+  runner: string,
   base: (vscode.QuickPickItem & { modelId?: string })[],
   placeholder: string,
 ): Promise<string[] | undefined> {
@@ -137,7 +138,8 @@ function pickModels(
       remember();
       // A typed row that was ticked becomes a row of its own, so it stays once the box is cleared.
       rows = [...rows, ...qp.items.filter((row) => row.typed && row.modelId && ticked.has(row.modelId) && !rows.some((r) => r.modelId === row.modelId)).map((row) => ({ label: row.modelId!, description: 'typed by hand', picked: true, modelId: row.modelId }))];
-      const id = value.trim();
+      // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+      const id = typedRunnerModelId(runner, value);
       show(id && !rows.some((row) => row.modelId === id)
         ? [...rows, { label: `Use "${id}"`, description: 'typed by hand', alwaysShow: true, modelId: id, typed: true }]
         : rows);

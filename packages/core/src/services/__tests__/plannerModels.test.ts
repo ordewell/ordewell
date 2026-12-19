@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import { selectPlanner } from '../selectPlanner';
-import { describeRefusedPlannerModel, plannerModelName, plannerModelRefusal, plannerModels, typedPlannerModelId, unlistedPicks } from '../plannerModels';
+import { describeRefusedPlannerModel, plannerModelName, plannerModelRefusal, plannerModels, typedPlannerModelId, typedRunnerModelId, unlistedPicks } from '../plannerModels';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { IConfig } from '../../interfaces/IConfig';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
+import { parseModelId } from '../harness/ordewell/models';
 
 /*
  * Every planner model choice offers only what the runner's planner can start
@@ -96,6 +97,25 @@ describe('a saved model of the agent\'s own sign-in that is no longer listed', (
     expect(plannerModelRefusal([], 'moonshotai/kimi-k3', 'kimi-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything', 'claude-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything')).toBeUndefined();
+  });
+});
+
+describe('a model id the user types for a runner', () => {
+  it('goes to a provider runner as <provider>:<model>, the only form it starts', () => {
+    expect(typedRunnerModelId('doubao', ' ep-20260101-abcde ')).toBe('doubao:ep-20260101-abcde');
+    expect(typedRunnerModelId('openrouter', 'acme/model-x')).toBe('openrouter:acme/model-x');
+    expect(typedRunnerModelId('openai_compatible', 'qwen3:8b')).toBe('openai_compatible:qwen3:8b');
+    expect(parseModelId(typedRunnerModelId('doubao', 'ep-20260101-abc'))).toEqual({ provider: 'doubao', model: 'ep-20260101-abc' });
+  });
+
+  it('is not prefixed twice', () => {
+    expect(typedRunnerModelId('doubao', 'doubao:ep-1')).toBe('doubao:ep-1');
+  });
+
+  it('stays as typed for a coding agent, an account of one included, and when blank', () => {
+    expect(typedRunnerModelId('codex', ' gpt-9 ')).toBe('gpt-9');
+    expect(typedRunnerModelId('claude-code', 'sign-in:x')).toBe('sign-in:x');
+    expect(typedRunnerModelId('doubao', '   ')).toBe('');
   });
 });
 

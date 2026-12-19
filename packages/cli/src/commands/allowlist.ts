@@ -1,3 +1,4 @@
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { workspaceOf } from '../utils';
@@ -33,7 +34,8 @@ export async function handleAllowlist(subArgs: string[], _api?: ApiClient): Prom
 /**
  * Any id may be allowed, one the runner lists or not (#483): the allowlist
  * binds what the planner writes, never what the user picks, and the runner
- * validates a typed id last (ADR-0043). A Doubao `ep-` endpoint id is one.
+ * validates a typed id last (ADR-0043). A Doubao `ep-` endpoint id is one;
+ * a provider runner starts only `<provider>:<model>`, so a bare id is joined to its runner's.
  */
 async function handleSet(args: string[], api: ApiClient): Promise<void> {
   const runner = args[0];
@@ -42,7 +44,7 @@ async function handleSet(args: string[], api: ApiClient): Promise<void> {
     console.error('Usage: ordewell allowlist set <runner> <id1,id2,…>');
     process.exit(1);
   }
-  const ids = idsRaw.split(',').map((s) => s.trim()).filter(Boolean);
+  const ids = idsRaw.split(',').map((s) => typedRunnerModelId(runner, s)).filter(Boolean);
   if (ids.length === 0) {
     console.error('Usage: ordewell allowlist set <runner> <id1,id2,…>');
     process.exit(1);

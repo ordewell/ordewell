@@ -197,7 +197,7 @@ describe('configureModelAllowlist', () => {
       expect(settingsService.setModelAllowlist).toHaveBeenCalledWith(runnerName, ['ep-1']);
     });
 
-    it('is offered for a runner whose provider has no model list, which says so rather than ending in a warning', async () => {
+    it('is offered for a runner whose provider has no model list, which says so rather than ending in a warning, and is saved under the runner prefix it starts with', async () => {
       const { qp, done, runnerDisplay } = await openModels([], 'hunyuan');
       expect(mockWin.showWarningMessage).not.toHaveBeenCalled();
       expect(qp.placeholder).toContain(`${runnerDisplay} has no model list: type a model id to use one.`);
@@ -206,7 +206,7 @@ describe('configureModelAllowlist', () => {
       qp.__accept(0);
       await done;
 
-      expect(settingsService.setModelAllowlist).toHaveBeenCalledWith('hunyuan', ['hunyuan-turbos-latest']);
+      expect(settingsService.setModelAllowlist).toHaveBeenCalledWith('hunyuan', ['hunyuan:hunyuan-turbos-latest']);
     });
 
     it('is offered again, ticked, once allowed, where the runner does not list it', async () => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleAlert, X } from 'lucide-react';
 import type { DiscoveredModel } from '@ordewell/core';
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import './allowlist.css';
 
 /** Ticking several models sends one write, this long after the last tick. */
@@ -59,7 +60,9 @@ const distinguishingLength = (id: string, peers: readonly Row[]): number => {
  * unfiltered catalog from `/api/models`; the allowlist only narrows what the
  * planner may assign, never the user's own picks.
  */
-export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCommit }: {
+export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, error, onCommit }: {
+  /** The runner's id, which an id typed by hand is joined to where the runner starts only `<id>:<model>`. */
+  runnerId?: string;
   runnerName: string;
   models: readonly DiscoveredModel[];
   /** The allowlist the host holds. */
@@ -128,7 +131,8 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
   };
 
   // An id typed in the search box is allowed as typed, listed or not: the allowlist binds what the planner writes, never what the user picks (#483).
-  const typedId = query.trim();
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+  const typedId = typedRunnerModelId(runnerId ?? '', query);
   const offerTyped = typedId !== '' && !rows.some((row) => row.id === typedId);
   const allowTyped = (): void => {
     if (!offerTyped || disabled) return;

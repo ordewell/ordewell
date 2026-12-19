@@ -54,7 +54,7 @@ describe('the /planner model step, given an id typed in its filter', () => {
 describe('the allowlist picker, given an id typed in its filter', () => {
   const noList = initialState({ runners: [{ id: 'hunyuan', name: 'Tencent Hunyuan', enabled: true }], models: [] });
 
-  it('opens for a runner whose provider has no model list, and allows the typed id', () => {
+    it('opens for a runner whose provider has no model list, and allows the typed id under the runner prefix, the one form it starts', () => {
     const chooser = initialState({
       runners: [{ id: 'hunyuan', name: 'Tencent Hunyuan', enabled: true }],
       models: [],
@@ -64,9 +64,9 @@ describe('the allowlist picker, given an id typed in its filter', () => {
     expect(pickerOf(opened)).toMatchObject({ title: 'Models allowed for Tencent Hunyuan', action: { kind: 'set-allowlist', runner: 'hunyuan' }, items: [] });
 
     const typed = typeText(opened, 'hunyuan-turbos-latest');
-    expect(visibleItems(pickerOf(typed)).map((i) => i.id)).toEqual(['hunyuan-turbos-latest']);
+    expect(visibleItems(pickerOf(typed)).map((i) => i.id)).toEqual(['hunyuan:hunyuan-turbos-latest']);
     const { effects, state } = press(typed, 'enter');
-    expect(effects).toEqual([{ type: 'setAllowlist', runner: 'hunyuan', modelIds: ['hunyuan-turbos-latest'] }]);
+    expect(effects).toEqual([{ type: 'setAllowlist', runner: 'hunyuan', modelIds: ['hunyuan:hunyuan-turbos-latest'] }]);
     expect(state.overlay).toBeNull();
   });
 
@@ -100,6 +100,31 @@ describe('a task\'s model picker, given an id typed in its filter', () => {
     expect(effects).toEqual([expect.objectContaining({
       type: 'updateTask', sessionId: 's1', taskId: 'a',
       changes: { assignedModel: expect.objectContaining({ modelId: 'gpt-9', modelLabel: 'gpt-9' }) },
+    })]);
+  });
+});
+
+describe('an id typed for a built-in provider runner', () => {
+  // The provider runners start only <provider>:<model>: a bare `ep-` id would be refused at spawn.
+  it('is allowed under the runner\'s prefix in the picker', () => {
+    const chooser = initialState({
+      runners: [{ id: 'doubao', name: 'ByteDance / Doubao', enabled: true }],
+      models: [],
+      overlay: { kind: 'picker', picker: { title: 'Runner', items: [{ id: 'doubao', label: 'ByteDance / Doubao' }], filter: '', index: 0, multi: false, chosen: [], filterable: false, action: { kind: 'choose-allowlist-runner' } } },
+    });
+    const opened = press(chooser, 'enter').state;
+    expect(press(typeText(opened, 'ep-20260101-abc'), 'enter').effects).toEqual([{ type: 'setAllowlist', runner: 'doubao', modelIds: ['doubao:ep-20260101-abc'] }]);
+
+  });
+
+  it('is assigned to a task of that runner under the runner\'s prefix', () => {
+    const task: TaskView = { id: 'a', order: 1, title: 'First', type: 'ai', status: 'pending', dependencies: [], assignedRunner: 'doubao' };
+    const state = initialState({ sessionId: 's1', focus: 'plan', tasks: [task], runners: [{ id: 'doubao', name: 'ByteDance / Doubao', enabled: true }], models: [] });
+    const opened = press(state, 'char', 'o').state;
+    const { effects } = press(typeText(opened, 'ep-20260101-abc'), 'enter');
+    expect(effects).toEqual([expect.objectContaining({
+      type: 'updateTask',
+      changes: { assignedModel: expect.objectContaining({ modelId: 'doubao:ep-20260101-abc' }) },
     })]);
   });
 });

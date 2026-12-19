@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
-import { clampThinkingEffort } from '@ordewell/core/plan-utils';
+import { clampThinkingEffort, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from '../modelLoading';
 import { LoadingState } from '../../design/LoadingState';
 
@@ -317,7 +317,8 @@ export default function ModelSelector({
   // An id the user types is offered as this runner's model, listed or not: the
   // user's own pick is never refused, and the runner validates last (ADR-0043).
   const typedId = search.trim();
-  const typedSaved = typedModelId ? typedModelId(typedId) : typedId;
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+  const typedSaved = typedModelId ? typedModelId(typedId) : runner !== undefined ? typedRunnerModelId(runner, typedId) : typedId;
   const offerTyped = (runner !== undefined || typedModelId !== undefined) && typedId !== '' && !viewModels.some((m) => m.modelId === typedSaved);
   const handleTyped = () => {
     onChange({ modelId: typedSaved, modelLabel: typedId });

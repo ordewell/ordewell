@@ -333,6 +333,7 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
             multi: true,
             filterable: true,
             typed: true,
+            typedRunner: item.id,
             // An id the user allowed by hand is theirs, listed or not (#483).
             chosen: saved,
             action,
