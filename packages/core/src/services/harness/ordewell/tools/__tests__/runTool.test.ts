@@ -55,6 +55,19 @@ describe('runTool output cap', () => {
     expect(result.text).toContain('line 3000');
     expect(result.text).not.toContain('line 1\n');
   });
+
+  // The pads move the cut through every byte of a 3- and a 4-byte character.
+  it('cuts a long last line from its start without splitting a character', async () => {
+    const { context } = scratch();
+    for (const char of ['世', '😀']) {
+      for (const pad of ['', 'a', 'ab', 'abc']) {
+        const result = await runTool(fake(char.repeat(30_000) + pad, { keep: 'tail' }), {}, context);
+        const kept = result.text.split('\n\n')[1];
+        expect(kept.endsWith(`${char}${pad}`)).toBe(true);
+        expect(kept).not.toContain('�');
+      }
+    }
+  });
 });
 
 describe('runTool gate and arguments', () => {

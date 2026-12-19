@@ -1,4 +1,5 @@
-import { geminiCredentials } from '../../services/harness/geminiCredentials';
+import { routeCredentials } from '../../services/harness/acpKeyRoute';
+import { GEMINI_KEY_ROUTE } from '../../services/harness/geminiKeyRoute';
 import type { RunnerManifest } from '../types';
 
 /** How Gemini CLI is started as an ACP agent, the words discovery asks it with. */
@@ -24,7 +25,7 @@ export const GEMINI_CLI_MANIFEST: RunnerManifest = {
     // as it was recorded doing; the task's start adds the trust (the profile).
     method: 'acp',
     // The key Ordewell holds lets discovery list the models a task would get (ADR-0060, R9).
-    acp: { args: GEMINI_ACP_ARGS, credentials: geminiCredentials },
+    acp: { args: GEMINI_ACP_ARGS, credentials: routeCredentials(GEMINI_KEY_ROUTE) },
     discoveryCommands: [],
   },
 
@@ -39,7 +40,9 @@ export const GEMINI_CLI_MANIFEST: RunnerManifest = {
   // Google stopped serving personal accounts, so no route named here is one.
   // Gemini reads a saved `security.auth.selectedType` before `GEMINI_API_KEY`,
   // so a saved personal sign-in is switched inside Gemini or it overrides the key.
-  signIn: 'run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key)',
+  // With any sign-in saved there, `gemini-api-key` included, Ordewell hands no
+  // key, so Gemini's own `/auth` is the way in, not Ordewell's key entry.
+  signIn: 'run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there)',
   // Gemini's own session mode ids, set with `session/set_mode`. Its default
   // mode runs a command it deems safe (`echo`) without asking, as recorded, so
   // the description does not promise that every command waits. The read-only

@@ -42,13 +42,14 @@ describe('PlannerModelMemory', () => {
     ).toEqual({ model: 'zen/glm-4.6', effort: '', source: 'catalog-default' });
   });
 
-  it('drops a remembered id the catalog no longer serves instead of restoring a dead model', () => {
-    memory.remember('opencode', 'zen/retired-model', 'high');
+  // The memory holds only the user's own pick, so an id the catalog lacks is one typed by hand (#483): restored, not swapped for a listed model.
+  it('restores a remembered id the catalog does not list, as the user saved it', () => {
+    memory.remember('opencode', 'zen/typed-model', 'high');
 
     expect(memory.recall('opencode', [{ id: 'zen/glm-4.6', variants: [] }])).toEqual({
-      model: 'zen/glm-4.6',
-      effort: '',
-      source: 'catalog-default',
+      model: 'zen/typed-model',
+      effort: 'high',
+      source: 'remembered',
     });
   });
 
@@ -75,10 +76,11 @@ describe('PlannerModelMemory', () => {
 
   // Discovery being cold is not a licence to guess an id: an invented model
   // fails at spawn, while an empty one leaves the surface free to say so.
-  it('yields nothing when the catalog is empty, even with a remembered choice', () => {
+  it('restores a remembered choice though the catalog is empty, and yields nothing with none', () => {
     memory.remember('codex', 'gpt-5-codex', 'high');
 
-    expect(memory.recall('codex', [])).toEqual({ model: '', effort: '', source: 'none' });
+    expect(memory.recall('codex', [])).toEqual({ model: 'gpt-5-codex', effort: 'high', source: 'remembered' });
+    expect(memory.recall('claude-code', [])).toEqual({ model: '', effort: '', source: 'none' });
   });
 
   it('keeps each planner backend its own choice', () => {

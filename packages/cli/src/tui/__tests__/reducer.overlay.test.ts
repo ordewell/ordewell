@@ -245,20 +245,23 @@ describe('allowlist picker chain', () => {
         { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', provider: 'openai', runners: ['codex'] },
         { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', provider: 'anthropic', runners: ['claude-code', 'opencode'] },
       ],
+      allowlist: {},
     }), 'enter').state;
     expect(pickerOf(s).items.map((i) => i.id)).toEqual(['a/1', 'claude-sonnet-4-5']);
   });
 
-  it('drops stored ids the runner cannot serve, so confirming repairs the allowlist', () => {
+  // An id allowed by hand (#483) is the user's own, listed or not: it stays ticked, as a row of its own.
+  it('keeps a stored id the runner does not list, ticked, as a row typed by hand', () => {
     const s = press(chooser({
       models: [{ id: 'a/1', label: 'Alpha', provider: 'openrouter', runners: ['opencode'] }],
-      allowlist: { opencode: ['a/1', 'gpt-5.6-sol'] },
+      allowlist: { opencode: ['a/1', 'ep-20260101-abcde'] },
     }), 'enter').state;
-    expect(pickerOf(s).chosen).toEqual(['a/1']);
+    expect(pickerOf(s).chosen).toEqual(['a/1', 'ep-20260101-abcde']);
+    expect(pickerOf(s).items.map((i) => i.id)).toEqual(['a/1', 'ep-20260101-abcde']);
   });
 
   it('refuses to open for a runner with no discovered models rather than storing an empty allowlist', () => {
-    const { state, effects } = press(chooser({ models: [] }), 'enter');
+    const { state, effects } = press(chooser({ models: [], allowlist: {} }), 'enter');
     expect(state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'choose-allowlist-runner' } } });
     expect(effects).toEqual([]);
   });
@@ -273,13 +276,13 @@ describe('allowlist picker chain', () => {
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: `No models discovered for Qwen Code: ${reason}` });
   });
 
-  it('says plainly that a provider whose API has no model list has none, not that discovery failed', () => {
+  it('says plainly that a provider whose API has no model list has none, and opens for an id typed by hand, not a failed discovery', () => {
     const picking = withPicker(
       { action: { kind: 'choose-allowlist-runner' }, items: [{ id: 'hunyuan', label: 'Tencent Hunyuan' }] },
       { models: [], runnerErrors: { hunyuan: 'Tencent Hunyuan lists no model it can run. Set one up in Tencent Hunyuan, then refresh the models.' } },
     );
     const { state } = press(picking, 'enter');
-    expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: 'Tencent Hunyuan has no model list.' });
+    expect(pickerOf(state)).toMatchObject({ typed: true, items: [], hint: expect.stringContaining('Tencent Hunyuan has no model list: type a model id to use one.') });
   });
 
   it('pre-selects the models already on that runner allowlist', () => {

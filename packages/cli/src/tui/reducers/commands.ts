@@ -1,4 +1,5 @@
 import { DISCONNECT_NOTE } from '@ordewell/core';
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import {
   DEFAULT_DAEMON_PORT, PROVIDER_PRIORITY, SSH_OSES, remoteControlGuide, remoteGuideText, sshOsOf, TERMINAL_UI_COMMANDS, TERMINAL_UI_SIGN_IN, describeSignInWays, endpointUrlProblem, getProviderMeta, isApiProvider, isPlannerBackend, isProviderRunner, providerRunnerLoginNote,
   providerRunnerNamed, runnerForProvider, type AiProvider,
@@ -9,7 +10,6 @@ import { FEEDBACK_COMMANDS } from '../firstRunFeedback';
 import { plannerSwitchOverrideNotice, taskOnlyRunnerRefusal } from '../../plannerModelSwitch';
 import { canonicalCommandName, findCommand, renamedNotice, type ParsedCommand } from '../slash';
 import { findTask, plannerInFlight, type PickerItem, type TuiState } from '../state';
-import { modelsForRunner } from '../taskAssignment';
 import { say } from '../transcript';
 import { picker, pickerItemsFor } from './pickers';
 import { runnerPickRefusal } from '../runnerChoice';
@@ -407,18 +407,11 @@ function allowlist(state: TuiState, args: string[]): Step {
     if (state.runners.length > 0 && !state.runners.some((r) => r.id === runner)) {
       return fail(state, `Unknown runner "${runner}".`);
     }
-    const modelIds = rest.join(' ').split(',').map((s) => s.trim()).filter(Boolean);
+    const modelIds = rest.join(' ').split(',').map((s) => typedRunnerModelId(runner, s)).filter(Boolean);
     if (modelIds.length === 0) return fail(state, 'Usage: /allowlist set <runner> <id1,id2,…>');
-    // Same rule the picker enforces, for the typed path: an id this runner was
-    // never discovered with cannot be spawned, so refuse rather than persist it.
-    // Skipped when nothing is discovered yet — that says nothing about the ids.
-    const known = modelsForRunner(state.models, runner);
-    if (state.models.length > 0 && known.length > 0) {
-      const stray = modelIds.filter((id) => !known.some((m) => m.id === id));
-      if (stray.length > 0) {
-        return fail(state, `Not discovered for ${runner}: ${stray.join(', ')}.`);
-      }
-    }
+    // Any id may be allowed, listed or not: the allowlist binds what the planner
+    // writes, never what the user picks, and the runner validates last (#483, ADR-0043).
+    // A provider runner starts only <provider>:<model>, so a bare id is joined to its runner's.
     return step(state, [{ type: 'setAllowlist', runner, modelIds }]);
   }
 

@@ -138,14 +138,16 @@ describe.skipIf(MANAGED_SETTINGS.some((dir) => fs.existsSync(dir)))('Orchestrato
     expect(process.env.ORCHESTRATOR_MODEL).toBe('gproxy/b-only');
   });
 
-  it('does not restore B\'s model on a switch of the default made from A, whose account does not serve it', async () => {
+  // The memory holds only the user's own pick, so one A's account does not list
+  // is restored as saved (#483), not swapped for A's catalog default.
+  it('restores B\'s remembered model on a switch of the default made from A, whose account does not serve it', async () => {
     process.env.AI_PROVIDER = 'codex';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/b-only' });
 
     const fromA = await pool.writeSettings({ env: { AI_PROVIDER: 'claude-code' } }, undefined, workspaceA);
 
-    expect(fromA.switchRecall?.source).toBe('catalog-default');
-    expect(fromA.switchRecall?.model).not.toBe('gproxy/b-only');
+    expect(fromA.switchRecall?.source).toBe('remembered');
+    expect(fromA.switchRecall?.model).toBe('gproxy/b-only');
   });
 
   it('reports the planner model a new session in each workspace starts with, in settings and the model catalog', async () => {

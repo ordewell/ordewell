@@ -8,7 +8,8 @@ import { acpOrdewellBinding } from './acpOrdewell';
 import { checkKeyRoute, grantKey } from './acpKeyRoute';
 import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
-import type { RunnerConnector } from './connectors';
+import type { KeyGrant, RunnerConnector } from './connectors';
+import type { ProviderApi } from './ordewellProvider';
 import { NO_SERVERS, type RepoConfigReader } from './repoConfig';
 
 /**
@@ -126,13 +127,16 @@ export interface AcpRestrictedFile {
   /**
    * The whole file, from the private directory's path, so one file can name
    * another there: a hook's settings name its script; and, on a start a key
-   * route hands a key, from where that key was pinned. Nothing of the attempt
-   * reaches it, neither the provider credential nor the token, and what it
-   * copies of the agent's own settings is no secret (goose's provider name), so
-   * the file never holds one; Ordewell's server reaches the agent by
-   * `session/new` or {@link AcpProfile.mcpConfig}.
+   * route hands a key, from where that key was pinned and the variables the
+   * start would have without the route (where the agent's own settings are
+   * found). Nothing of the attempt reaches it, neither the provider
+   * credential nor the token, and what it copies of the agent's own settings
+   * is no secret (goose's provider name, Gemini's system settings), so the
+   * file never holds one; Ordewell's server reaches the agent by
+   * `session/new` or {@link AcpProfile.mcpConfig}. A key route's may throw,
+   * where it cannot write the file it must: the key is then not handed.
    */
-  render(dir: string, endpoint?: AcpKeyEndpoint): string;
+  render(dir: string, endpoint?: AcpKeyEndpoint, env?: Readonly<Record<string, string | undefined>>): string;
   /** Absent: the agent finds it by another file's naming it. */
   pass?: { env: string } | { flag: string };
 }
@@ -151,19 +155,65 @@ export interface AcpTelemetryOff {
 }
 
 /**
+ * The agent's own login, read from where the agent keeps it, for an agent
+ * whose ACP start does not read its own store (Cline): handed to the start
+ * ahead of any key saved in Ordewell, as the agent's own choice.
+ */
+export interface AcpOwnStore {
+  /**
+   * The variables that start the agent on its own login, or why it has none,
+   * worded to end a sentence of the refusal. What it answers holds a secret:
+   * it reaches the start's environment and nothing else (ADR-0051).
+   */
+  read(env: Readonly<Record<string, string | undefined>>): Promise<{ env: Readonly<Record<string, string>> } | { none: string }>;
+  /** The refusal of a start with neither its own login nor a key the route hands, from why the store had none. */
+  refusal(none: string): string;
+}
+
+/**
  * How the key configured in Ordewell reaches an agent that reads a provider
  * key from its spawn, as data: the variables, the files and the config homes
  * that carry it, always with its endpoint pinned and the agent's telemetry
- * off (ADR-0060, R9). In place of a {@link AcpCredentials} hook, never beside
- * one. A start it hands no key spawns as the profile would without it.
+ * off, and never over the agent's own sign-in (ADR-0060, R9). A start it
+ * hands no key spawns as the profile would without it.
  */
 export interface AcpKeyRoute {
   /** The agent's own variables that already name its provider: where any is set, the route hands nothing and writes nothing. */
   userVariables: readonly string[];
-  /** Whether the agent's own settings files already name its provider, so the route hands nothing, as for {@link userVariables}. */
-  ownSettings?(env: Readonly<Record<string, string | undefined>>): boolean;
+  /**
+   * Whether the agent's own settings files already name its provider or its
+   * sign-in, so the route hands nothing, as for {@link userVariables}; `cwd`
+   * is the workspace its session opens in, whose own settings the agent
+   * loads too, absent where it opens in none of the person's (discovery).
+   */
+  ownSettings?(env: Readonly<Record<string, string | undefined>>, cwd?: string): boolean;
+  /** Ahead of the key, the agent's own login from its own store, which wins over it. */
+  ownStore?: AcpOwnStore;
+  /** The API the agent speaks to the key's vendor; an OpenAI-compatible endpoint when absent. */
+  api?: ProviderApi;
   /** Whether the agent can be pinned to Ordewell's `vendor` at `baseUrl`, the endpoint Ordewell reaches it at. */
   reaches(vendor: AiProvider, baseUrl: string): boolean;
+  /**
+   * The agent sends the key to an endpoint of its own for the vendor, which
+   * no variable the route hands moves, and one that would is among
+   * {@link userVariables} (Gemini CLI's, Cline's per provider): the route
+   * pins it by {@link reaches} accepting a vendor only where Ordewell reaches
+   * it at that same endpoint, and names none in the spawn. `held` are the
+   * variables that would still move it from a file the agent loads as it
+   * starts (the `.env` Gemini reads from its workspace, which sets only what
+   * its environment lacks): the route's {@link env} hands each empty, which
+   * the agent reads as unset, and a spawn that does not is refused.
+   */
+  agentPinsEndpoint?: { held: readonly string[] };
+  /**
+   * The plan's model as the key's vendor names it, for an agent that lists
+   * the route's models in a form of its own (Qwen's runtime ids): undefined
+   * for a model the start does not hand the agent, which then gets Ordewell's
+   * planner model where that is the vendor's. Absent: the plan's model as is.
+   */
+  vendorModel?(planned: string): string | undefined;
+  /** The agent's own variable for its model: where the user set it, it is theirs, and the route names no model. */
+  userModelVariable?: string;
   /**
    * The endpoint as the agent is handed it, for an agent that takes the
    * vendor's host and adds the API's path itself (goose's `OPENROUTER_HOST`):
@@ -359,24 +409,6 @@ export interface AcpExtensionContext {
  */
 export type AcpExtensionHandler = (params: unknown, context: AcpExtensionContext) => Record<string, unknown> | undefined;
 
-/** What a profile's credential hook may read: the variables the agent would start under without it. */
-export interface AcpCredentialContext {
-  /** The host's environment, then the workspace's own variables over it (ADR-0016). */
-  env: Readonly<Record<string, string | undefined>>;
-  kind: 'planner' | 'task';
-}
-
-/**
- * The provider credential one spawn of an agent starts under: the key
- * configured in Ordewell, in the variables that agent reads, else what the
- * agent's own store holds where it does not read that store over ACP
- * (ADR-0060, R9; ADR-0051). Answers the variables to add to that spawn's
- * environment, null when the agent needs none from Ordewell, and throws,
- * naming the routes that would sign it in, when it has none. What it answers
- * holds a secret: it reaches the process's environment and nothing else.
- */
-export type AcpCredentials = (context: AcpCredentialContext) => Promise<Readonly<Record<string, string>> | null>;
-
 /**
  * Everything one ACP agent needs past the protocol itself: a profile is data,
  * so a new agent is a profile and a manifest, not an adapter (ADR-0060, R1).
@@ -387,13 +419,15 @@ export interface AcpProfile {
   /** The arguments that make the command speak ACP on stdio. */
   args: readonly string[];
   env?: Readonly<Record<string, string>>;
-  /** Absent: the agent finds its own provider credential, and its spawn carries none from Ordewell. */
-  credentials?: AcpCredentials;
-  /** The key configured in Ordewell as data, in place of {@link credentials}. */
+  /**
+   * How a key saved in Ordewell reaches the agent (ADR-0060, R9). Absent:
+   * never; the agent signs in on its own, and its spawn carries no key from
+   * Ordewell.
+   */
   keyRoute?: AcpKeyRoute;
   /**
    * The key in Ordewell that signs the agent in besides its own login: the one
-   * `credentials` reads, which the signed-out hint names (ADR-0052).
+   * {@link keyRoute} hands, which the signed-out hint names (ADR-0052).
    */
   signInRoute?: KeySignInRoute;
   /** The oldest agent version this profile was checked against, compared with the version {@link version} reads. */
@@ -549,8 +583,14 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
+    keyGrant: acpKeyGrant(profile),
     ...(profile.keyRoute ? { handsKey: (env, model) => handsKey(profile.keyRoute!, env, model) } : {}),
   };
+}
+
+/** An ACP agent's key grant: its route, else never, which every ACP agent without one signs in on its own. */
+function acpKeyGrant(profile: AcpProfile): KeyGrant {
+  return profile.keyRoute ? { kind: 'route', route: profile.keyRoute } : { kind: 'never', why: 'The agent signs in on its own; it has no key route.' };
 }
 
 /** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */

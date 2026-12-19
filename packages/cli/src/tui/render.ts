@@ -675,7 +675,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
 function renderStepper(stepper: StepperState, rows: number, cols: number): string[] {
   const { definition, trail } = stepper;
   const active = definition.steps[stepper.current];
-  const items = matchingItems(stepper.items, stepper.filter);
+  const items = matchingItems(stepper.items, stepper.filter, stepper.typed);
   const inner = Math.max(1, cols - 2);
   const at = trail.findIndex((t) => t.active);
   const header = trail

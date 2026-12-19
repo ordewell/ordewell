@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { ModelResolver } from '../ModelResolver';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
 import { selectPlanner } from '../selectPlanner';
-import { describeRefusedPlannerModel, plannerModelRefusal, plannerModels } from '../plannerModels';
+import { describeRefusedPlannerModel, plannerModelName, plannerModelRefusal, plannerModels, typedPlannerModelId, typedRunnerModelId, unlistedPicks } from '../plannerModels';
 import type { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import type { IConfig } from '../../interfaces/IConfig';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
+import { parseModelId } from '../harness/ordewell/models';
 
 /*
  * Every planner model choice offers only what the runner's planner can start
@@ -96,5 +97,84 @@ describe('a saved model of the agent\'s own sign-in that is no longer listed', (
     expect(plannerModelRefusal([], 'moonshotai/kimi-k3', 'kimi-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything', 'claude-code')).toBeUndefined();
     expect(plannerModelRefusal([], 'sign-in:anything')).toBeUndefined();
+  });
+});
+
+describe('a planner model id the user typed, switching away and back', () => {
+  const store = () => {
+    const saved = new Map<string, { model: string; effort?: string }>();
+    return { getPlannerModel: (provider: string) => saved.get(provider), setPlannerModel: (provider: string, entry?: { model: string; effort?: string }) => void (entry ? saved.set(provider, entry) : saved.delete(provider)) };
+  };
+  const openai = [{ id: 'openai:gpt-4o' }];
+  const codex = [{ id: 'gpt-5' }];
+  const at = (provider: string, model: string) => ({ provider, model, effort: '' });
+
+  it('comes back as typed for a vendor that lists models, not as its first listed one', () => {
+    const memory = store();
+    const typed = typedPlannerModelId('openai', 'ft:gpt-4o:my-org');
+    const first = selectPlanner(at('codex', 'gpt-5'), { provider: 'openai', model: typed }, memory, openai);
+    memory.setPlannerModel('openai', first.remember);
+    const away = selectPlanner(first.next, { provider: 'codex' }, memory, codex);
+    expect(away.next.model).toBe('gpt-5');
+    expect(selectPlanner(away.next, { provider: 'openai' }, memory, openai).next.model).toBe('openai:ft:gpt-4o:my-org');
+  });
+
+  it('comes back for a provider with no model list, which has no catalog to hold it', () => {
+    const memory = store();
+    memory.setPlannerModel('doubao', { model: 'doubao:ep-20260101-abc' });
+    const back = selectPlanner(at('codex', 'gpt-5'), { provider: 'doubao' }, memory, []);
+    expect(back.next.model).toBe('doubao:ep-20260101-abc');
+    expect(back.recall?.source).toBe('remembered');
+  });
+});
+
+describe('a model id the user types for a runner', () => {
+  it('goes to a provider runner as <provider>:<model>, the only form it starts', () => {
+    expect(typedRunnerModelId('doubao', ' ep-20260101-abcde ')).toBe('doubao:ep-20260101-abcde');
+    expect(typedRunnerModelId('openrouter', 'acme/model-x')).toBe('openrouter:acme/model-x');
+    expect(typedRunnerModelId('openai_compatible', 'qwen3:8b')).toBe('openai_compatible:qwen3:8b');
+    expect(parseModelId(typedRunnerModelId('doubao', 'ep-20260101-abc'))).toEqual({ provider: 'doubao', model: 'ep-20260101-abc' });
+  });
+
+  it('is not prefixed twice', () => {
+    expect(typedRunnerModelId('doubao', 'doubao:ep-1')).toBe('doubao:ep-1');
+  });
+
+  it('stays as typed for a coding agent, an account of one included, and when blank', () => {
+    expect(typedRunnerModelId('codex', ' gpt-9 ')).toBe('gpt-9');
+    expect(typedRunnerModelId('claude-code', 'sign-in:x')).toBe('sign-in:x');
+    expect(typedRunnerModelId('doubao', '   ')).toBe('');
+  });
+});
+
+describe('a model id the user types for a planner', () => {
+  it('goes to a vendor planner under that vendor\'s own prefix, as its listed ids do', () => {
+    expect(typedPlannerModelId('doubao', ' ep-20260101-abcde ')).toBe('doubao:ep-20260101-abcde');
+    expect(typedPlannerModelId('hunyuan', 'hunyuan-turbos-latest')).toBe('hunyuan:hunyuan-turbos-latest');
+    // A listed vendor takes the id too: the user's pick is never refused (ADR-0043).
+    expect(typedPlannerModelId('anthropic', 'claude-opus-9')).toBe('anthropic:claude-opus-9');
+  });
+
+  it('is not prefixed twice, nor where the vendor\'s ids carry none', () => {
+    expect(typedPlannerModelId('doubao', 'doubao:ep-1')).toBe('doubao:ep-1');
+    expect(typedPlannerModelId('openrouter', 'acme/model-x')).toBe('acme/model-x');
+  });
+
+  it('stays the agent\'s own id for a coding-agent planner', () => {
+    expect(typedPlannerModelId('claude-code', ' claude-opus-9 ')).toBe('claude-opus-9');
+  });
+
+  it('is nothing when blank', () => {
+    expect(typedPlannerModelId('doubao', '   ')).toBe('');
+  });
+
+  it('reads back without the prefix it was sent under', () => {
+    expect(plannerModelName('doubao', 'doubao:ep-1')).toBe('ep-1');
+    expect(plannerModelName('claude-code', 'doubao:ep-1')).toBe('doubao:ep-1');
+  });
+
+  it('is offered again beside the listed ones: what the catalog does not list of what was picked, once each', () => {
+    expect(unlistedPicks(['a', 'b'], ['b', ' c ', undefined, '', 'c', 'a'])).toEqual(['c']);
+    expect(unlistedPicks([], ['ep-1'])).toEqual(['ep-1']);
   });
 });

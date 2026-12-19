@@ -200,14 +200,16 @@ describe('/api/settings while a runner is slow to list its models', () => {
     expect(process.env.ORCHESTRATOR_MODEL).toBe('claude-a');
   });
 
-  it('still switches when the catalog it waits for cannot be listed, with no model to restore', async () => {
+  it('still switches when the catalog it waits for cannot be listed, restoring the remembered model', async () => {
     process.env.AI_PROVIDER = 'opencode';
     new SettingsService().setPlannerModel('claude-code', { model: 'gproxy/listed' });
 
     const answer = patch({ env: { AI_PROVIDER: 'claude-code' } });
     fail(new Error('claude: service did not start'));
 
-    expect(await answer).toMatchObject({ status: 200, body: { aiProvider: 'claude-code', orchestratorModel: '', switchRecall: { source: 'none' } } });
+    // The remembered pick is the user's own (#483), restored even though the
+    // catalog that would place it could not be listed.
+    expect(await answer).toMatchObject({ status: 200, body: { aiProvider: 'claude-code', orchestratorModel: '', switchRecall: { model: 'gproxy/listed', source: 'remembered' } } });
     // The next switch does not wait on the CLI again: the failure is remembered briefly.
     await patch({ env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '' } });
     const again = await settled(patch({ env: { AI_PROVIDER: 'claude-code' } }));

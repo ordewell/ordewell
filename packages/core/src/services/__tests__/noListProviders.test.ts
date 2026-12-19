@@ -14,6 +14,8 @@ import type { IConfig } from '../../interfaces/IConfig';
 import { runnerChoice, runnerChoiceRefusal, runnerReadiness } from '../runnerChoice';
 import { KIMI_CODE_MANIFEST } from '../../plugins/builtin/kimi-code.manifest';
 import type { AcpClientImpl, ExecImpl } from '../ModelDiscovery';
+import { keyRouteModels } from '../harness/acpKeyRoute';
+import type { AcpKeyRoute } from '../harness/acpProfiles';
 
 /*
  * Providers whose API has no list-models endpoint (#481, #482): never asked
@@ -253,7 +255,27 @@ describe('a key route handed a no-list vendor\'s key', () => {
     const registry = { getManifest: (id: string) => (id === 'kimi-code' ? KIMI_CODE_MANIFEST : undefined) } as unknown as RunnerRegistry;
     const kimi = new ModelResolver(registry, {} as IConfig, { execImpl: noCommands, fetchImpl: recorded.fetchImpl, acpClient: signedOut, env: async () => ({ HUNYUAN_API_KEY: 'k' }) });
     await kimi.modelsForRunners(['kimi-code']);
-    expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toBe('Tencent Hunyuan has no model list.');
+    expect(kimi.getPlannerDiscoveryErrors()['kimi-code']).toBe('Tencent Hunyuan has no model list: type a model id to use one.');
     expect(recorded.asked).toEqual([]);
+  });
+
+  // The vendor is the one the route's key grant would hand a start (`grantKey`), so no saved key is read where the agent's own provider wins.
+  it('names the vendor only where the key grant would hand that vendor\'s key', () => {
+    const route: AcpKeyRoute = {
+      userVariables: ['AGENT_OWN_KEY'],
+      reaches: (vendor) => vendor !== 'yi',
+      env: (key, endpoint) => ({ AGENT_KEY: key, AGENT_URL: endpoint.baseUrl }),
+      telemetryOff: { env: { AGENT_TELEMETRY: 'off' } },
+      withoutKey: () => 'Sign in to the agent.',
+    };
+    const noList = keyRouteModels(route, 'catalog').noModelList!;
+    expect(noList({ HUNYUAN_API_KEY: 'k' })).toBe(VENDORS.hunyuan.label);
+    // The agent's own variables name its provider: the grant hands nothing, so no saved key's vendor is named.
+    expect(noList({ HUNYUAN_API_KEY: 'k', AGENT_OWN_KEY: 'own' })).toBeUndefined();
+    // A vendor the route does not reach is no key it hands.
+    expect(noList({ YI_API_KEY: 'k' })).toBeUndefined();
+    // No key to hand: the grant's refusal is the listing's to report.
+    expect(noList({})).toBeUndefined();
+    expect(noList({ OPENROUTER_API_KEY: 'k' })).toBeUndefined();
   });
 });

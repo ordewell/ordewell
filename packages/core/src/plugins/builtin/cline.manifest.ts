@@ -1,4 +1,5 @@
-import { clineCredentials } from '../../services/harness/clineCredentials';
+import { routeCredentials } from '../../services/harness/acpKeyRoute';
+import { clineKeyRoute } from '../../services/harness/clineKeyRoute';
 import type { RunnerManifest } from '../types';
 
 /** How Cline is started as an ACP agent; the profile runs it and discovery asks it with the same words. */
@@ -13,10 +14,10 @@ export const CLINE_ACP_ENV: Readonly<Record<string, string>> = { CLINE_SESSION_B
 
 /**
  * Cline keeps its provider's key in its own store, which an ACP start does not
- * read, so every start is handed the key in its env, discovery's too
- * (ADR-0060, R9).
+ * read, so every start is handed its own login's key in its env, else the
+ * key saved in Ordewell, discovery's too (ADR-0060, R9).
  */
-export const CLINE_CREDENTIALS = clineCredentials();
+export const CLINE_KEY_ROUTE = clineKeyRoute();
 
 /**
  * Cline's CLI over ACP. Its id is `cline`, which no API vendor and no other
@@ -35,7 +36,7 @@ export const CLINE_MANIFEST: RunnerManifest = {
     // so ACP answers and there is no command to fall back to (ADR-0040:
     // discovery never gates a pick).
     method: 'acp',
-    acp: { args: CLINE_ACP_ARGS, env: CLINE_ACP_ENV, credentials: CLINE_CREDENTIALS },
+    acp: { args: CLINE_ACP_ARGS, env: CLINE_ACP_ENV, credentials: routeCredentials(CLINE_KEY_ROUTE) },
     discoveryCommands: [],
   },
 

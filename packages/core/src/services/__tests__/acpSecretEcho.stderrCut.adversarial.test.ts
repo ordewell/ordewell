@@ -6,6 +6,7 @@ import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import type { RunnerManifest } from '../../plugins/types';
 import { mcpClientConfig } from '../mcp';
 import { fakeAcpSpawn, type FakeAcpStep } from './fakeAcpAgent';
+import { handingRoute } from './keyRouteTestKit';
 
 // A fake key in OpenRouter's shape: a known prefix, then the 64 characters that are the secret.
 const SECRET_PART = 'fa4e0d1c2b3a49586776a5b4c3d2e1f0fa4e0d1c2b3a49586776a5b4c3d2e1f0';
@@ -19,7 +20,7 @@ const MANIFEST = {
 } as RunnerManifest;
 const PROFILE: AcpProfile = {
   manifest: MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' },
-  credentials: async () => ({ OPENAI_API_KEY: FAKE_KEY, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1' }),
+  keyRoute: handingRoute({ OPENAI_API_KEY: FAKE_KEY, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1' }),
 };
 const INITIALIZED = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' } };
 const adapters: AcpAdapter[] = [];

@@ -366,41 +366,68 @@ the judge.
   prompt's own response, then a new `session/prompt`; requests still pending
   at the cancel are answered `cancelled`. Only the `session/prompt` response
   ends a turn: no streamed update and no timer does.
-- **An agent's provider key comes from Ordewell, else from its own store, for
-  one spawn (R9).** A key configured once in Ordewell, with `/key-set` or the
-  variable it writes, serves the agents as it serves the planner, so no agent
-  needs a login of its own. And an agent can ignore over ACP the login its own
-  CLI stored: Cline 3.0.74 answers `session/new` with `-32000` though `cline
-  auth` saved an OpenRouter key, and runs when `CLINE_PROVIDER`,
-  `CLINE_API_KEY` and `CLINE_MODEL` are in its environment. Such a profile has
-  a `credentials` hook, which answers, under the host's and the workspace's
-  variables, the variables to add to that spawn's environment. In order:
-  1. **The user's own variables for the agent.** Where they already hand it a
-     provider (`CLINE_API_KEY` for Cline, `OPENAI_BASE_URL` for Qwen,
-     `GOOGLE_API_KEY` or a Vertex route for Gemini), the hook adds nothing and
-     reads nothing.
-  2. **Ordewell's provider** (`ordewellProvider.ts`): the vendor `AI_PROVIDER`
+- **Each connector declares its key grant: how, if ever, a key saved in
+  Ordewell reaches its agent, for one spawn (R9).** A key configured once in
+  Ordewell, with `/key-set` or the variable it writes, serves the agents that
+  take one as it serves the planner. The rule: a key saved for API providers
+  never silently replaces an agent's own login or bills an account the person
+  did not choose for that agent. Every connector says which it is
+  (`keyGrant`, `connectors.ts`): `never` for Claude Code, Codex, OpenCode and
+  Pi, which sign in on their own and would prefer a key in their environment
+  to the account chosen for them (#511), and for every ACP agent without a
+  route (Copilot CLI, Cursor, Antigravity CLI); `in-process` for the built-in
+  runner, which is the key's own (ADR-0070); `route` for the agents that take
+  one, only through their declared key route (`AcpKeyRoute`, below): Qwen
+  Code, Cline, Gemini CLI, goose, DeepSeek Harness, Grok Build and Kimi Code.
+  A route reaches only a vendor the agent really speaks, pins the endpoint,
+  turns the agent's telemetry off, and stands aside for the agent's own
+  sign-in. An agent can also ignore over ACP the login its own CLI stored:
+  Cline 3.0.74 answers `session/new` with `-32000` though `cline auth` saved
+  an OpenRouter key, and runs when `CLINE_PROVIDER`, `CLINE_API_KEY` and
+  `CLINE_MODEL` are in its environment, so its route reads that store
+  itself (`ownStore`). A start takes, under the host's and the workspace's
+  variables, in order:
+  1. **The user's own variables or settings for the agent.** Where they
+     already hand it a provider or choose its sign-in (`CLINE_API_KEY` for
+     Cline; `OPENAI_BASE_URL`, `QWEN_OAUTH` or an auth type Qwen's
+     `settings.json` chose for Qwen; `GOOGLE_API_KEY`, a Vertex, gateway or
+     ADC route, or an auth type a Gemini settings file chose for Gemini), the
+     route adds nothing and reads nothing (`userVariables`, `ownSettings`).
+  2. **The agent's own store**, where it has one and ignores it over ACP: read
+     as [ADR-0051](../platform/0051-opencode-go-limits-from-the-selected-login-read-in-place.md)
+     reads OpenCode's, from the store the agent itself names and nowhere else
+     (its G2), with nothing refreshed, written, copied or kept beyond the
+     read. For Cline that is `CLINE_PROVIDER_SETTINGS_PATH`, else
+     `~/.cline/data/settings/providers.json`, and the provider, key and model
+     of the entry it last used, ahead of any key saved in Ordewell: the
+     provider `cline auth` chose is the person's choice for Cline. Qwen and
+     Gemini read their own sign-in themselves, so their routes read only
+     whether their settings chose one (step 1).
+  3. **Ordewell's provider** (`ordewellProvider.ts`): the vendor `AI_PROVIDER`
      names, else the first configured in `PROVIDER_PRIORITY`, read by the same
      key and base-URL rules the planner's config uses (`vendorApiKeyIn`,
-     `vendorBaseUrlIn`). Only an OpenAI-compatible vendor with a key
-     qualifies, and `openai_compatible` only with its base URL named, and
+     `vendorBaseUrlIn`). Only a vendor of the API the agent speaks with a key
+     qualifies (`api`: an OpenAI-compatible endpoint, else Gemini's own API
+     for Gemini CLI), and `openai_compatible` only with its base URL named, and
      only one the agent reaches at the endpoint Ordewell reaches it at: a key
      is never sent anywhere its owner did not send it. Qwen reads any
      OpenAI-compatible endpoint, so it is handed `OPENAI_API_KEY` and
-     `OPENAI_BASE_URL`. Cline takes no endpoint from its environment, so it
+     `OPENAI_BASE_URL`, for any vendor but Anthropic and Cohere, whose own APIs
+     at the endpoints Ordewell reaches them at are no OpenAI-compatible one: an
+     Anthropic key would go to `api.anthropic.com/v1` as an OpenAI key. Cline takes no endpoint from its environment, so it
      is handed `CLINE_PROVIDER` and `CLINE_API_KEY` only for a vendor whose
      Cline provider id defaults to Ordewell's endpoint (OpenRouter is
-     `openrouter`, OpenAI `openai-native`; `clineCredentials.ts` lists them),
-     and not for one behind a proxy or on another region's host. A host
+     `openrouter`, OpenAI `openai-native`; `clineKeyRoute.ts` lists them),
+     and not for one behind a proxy or on another region's host: Cline, like
+     Gemini CLI, pins the endpoint itself (`agentPinsEndpoint`). A host
      that keeps Ordewell's shared store (`~/.ordewell/.env`, where Desktop
      and `/key-set` save) out of its environment, as VS Code does, has
-     Cline's hook read that file's keys as the daemon's environment holds
+     every route read that file's keys as the daemon's environment holds
      them (`sharedProviderCredentials`, `hostCredentials.ts`): each only for
      a vendor the spawn's variables have no key for, paired with the
      endpoint saved beside it or the vendor's default, so a workspace's base
      URL cannot move it. A key the host keeps privately (VS Code's secret
-     store or settings) is not among them, and no other agent's hook reads
-     the store; a key route reads it the same way (below). The model
+     store or settings) is not among them. The model
      (`OPENAI_MODEL`, `CLINE_MODEL`) is the planner's, prefix stripped, only
      when `AI_PROVIDER` named that vendor, since no other model of Ordewell's
      is that vendor's for certain; the plan's model still reaches the agent
@@ -408,7 +435,7 @@ the judge.
      Qwen 0.26.6 takes its `openai` sign-in from the environment only with a
      model there too: a key and an endpoint alone leave `session/new`
      refused with `-32000`, so a saved key would sign it in to nothing. Its
-     hook therefore always hands `OPENAI_MODEL` with the key: the vendor's id
+     route therefore always hands `OPENAI_MODEL` with the key: the vendor's id
      inside the plan's model where Qwen listed that model in its runtime form
      (`$runtime|openai|<id>(openai)`), else the planner's as above, else
      Qwen's own default as the vendor names it (`qwen/qwen3.7-max` on
@@ -417,49 +444,47 @@ the judge.
      default to this key: OpenRouter lists to a key only what the account's
      privacy settings let it reach, and refuses `qwen/qwen3.7-max` to one
      that requires zero data retention. Where the catalog Ordewell last
-     fetched with the key leaves the default out, the hook hands the first
+     fetched with the key leaves the default out, the route hands the first
      model of Qwen's family it lists (`qwen/` on OpenRouter) that the
      catalog does not say takes no tools, since Qwen works by calling them.
-     The hook reads only the catalog held (`ModelCatalog.held`), never the
+     The route reads only the catalog held (`ModelCatalog.held`), never the
      network, so a start waits on no vendor; with none held, Qwen's default.
      `/api/models` therefore loads the vendor catalogs before it discovers
      the runners, so the model Qwen lists is one the account is served.
-     This route comes before the agent's own store: the key the person gave
-     Ordewell is their choice for every agent. Gemini CLI's key is its own
+     It comes after the agent's own login (step 2): a key saved in Ordewell
+     is never the agent's own choice. Gemini CLI's key is its own
      vendor's rather than an OpenAI-compatible one: `/key-set google` writes
-     `GEMINI_API_KEY`, the variable its API-key auth reads, and the hook hands
-     it back unchanged on the next start and the next discovery. Gemini 0.66
+     `GEMINI_API_KEY`, the variable its API-key auth reads, and the route hands
+     it back unchanged, with `GEMINI_TELEMETRY_ENABLED=false`, on the next
+     start and the next discovery. Gemini 0.66
      resolves its settings file's `security.auth.selectedType` first, then
      `GOOGLE_GENAI_USE_GCA`, `GOOGLE_GENAI_USE_VERTEXAI`, a gateway endpoint
      and `GEMINI_API_KEY`; `GOOGLE_API_KEY` belongs to its Vertex route, not
-     the API-key one. A person who chose one of those, or another auth type in
-     the settings file, keeps it: the hook adds nothing to those variables,
-     reads no settings file, and never sets `GEMINI_CLI_AUTH_OVERRIDE`, which
-     would replace a choice made there.
-  3. **The agent's own store**, where it has one and ignores it over ACP: read
-     as [ADR-0051](../platform/0051-opencode-go-limits-from-the-selected-login-read-in-place.md)
-     reads OpenCode's, from the store the agent itself names and nowhere else
-     (its G2), with nothing refreshed, written, copied or kept beyond the
-     read. For Cline that is `CLINE_PROVIDER_SETTINGS_PATH`, else
-     `~/.cline/data/settings/providers.json`, and the provider, key and model
-     of the entry it last used. Qwen reads its own settings and sign-in
-     itself, so its hook answers nothing here.
-  4. **A refusal naming both routes.** Cline's hook refuses the start before
+     the API-key one. Over ACP it signs in by the settings' auth type before
+     its environment, and with `gemini-api-key` chosen it takes
+     `GEMINI_API_KEY` over the key its own `/auth` saved in its keychain. A
+     person who chose one of those, or any auth type in a settings file Gemini
+     merges (its system defaults, the user's under `GEMINI_CLI_HOME`, the
+     system's), keeps it: the route hands nothing, reads of those files only
+     whether `selectedType` is named, and never sets
+     `GEMINI_CLI_AUTH_OVERRIDE`, which would replace a choice made there. A
+     workspace's own `.gemini/settings.json` is not read.
+  4. **A refusal naming both routes.** Cline's route refuses the start before
      anything is spawned, naming the store and the routes: "Run `cline auth`
      and choose a provider with its API key (a Cline or ClinePass account
      sign-in leaves no key Ordewell can read), or save the key of a provider
      Cline offers, such as OpenRouter, with `/key-set` in the terminal or the
      Desktop app, or set CLINE_PROVIDER and CLINE_API_KEY in Ordewell's
      environment." An account sign-in keeps an OAuth token (`settings.auth`,
-     `tokenSource: "oauth"` in Cline 3.0.74), not the `apiKey` the hook reads,
+     `tokenSource: "oauth"` in Cline 3.0.74), not the `apiKey` the route reads,
      and VS Code's own key entry is not lent to Cline, so neither is a route. Qwen learns it is signed out from its own `-32000`, and its
      profile's `signInRoute` adds Ordewell's route to the one its manifest
      names, as the terminal words it: "Qwen Code is not signed in. Run /key-set
      and choose OpenRouter (or any OpenAI-compatible provider) to hand it a key, or
      run qwen and sign in there."
 
-  A model the user's environment chooses for the agent stays theirs. What the
-  hook answers holds a secret and goes into that spawn's environment, the
+  A model the user's environment chooses for the agent stays theirs
+  (`userModelVariable`). What the route hands holds a secret and goes into that spawn's environment, the
   only place the key goes, under ADR-0051's rules:
   - read afresh at each spawn and held by nothing after it, so two attempts
     running at once each have their own, and a sign-in or `/key-set` between two
@@ -475,8 +500,9 @@ the judge.
     lease's stand-in for a key, never the user's own
     ([ADR-0059](../isolation/0059-an-execution-lease-reserves-in-the-claim-and-opens-after-it.md) L7);
   - read for model discovery's start too, which the manifest's
-    `modelDiscovery.acp` gives the profile's own `env` and hook: the agent is
-    asked as it runs, and a hook that finds no key is no answer, so nothing is
+    `modelDiscovery.acp` gives the profile's own `env` and, for Cline,
+    Gemini CLI and Qwen, the route's start (`routeCredentials`): the agent is
+    asked as it runs, and a route that refuses is no answer, so nothing is
     spawned and the miss is not cached past a sign-in. An agent that refuses
     discovery's `session/new` with `-32000` is signed out, and a catalog left
     empty says so: `/api/models` carries the reason by runner
@@ -484,19 +510,19 @@ the judge.
     `RunnerSignIn` ([ADR-0052](../routing/0052-a-signed-out-coding-agent-is-flagged-and-signs-in-from-the-chat.md)),
     and a surface shows it in place of a refresh, which cannot fill that list.
 
-  A profile without the hook spawns exactly as before, whatever Ordewell holds.
+  A profile without a route spawns exactly as before, whatever Ordewell holds.
 
-  A profile may instead hand Ordewell's key by a **key route** (`keyRoute`,
-  `acpKeyRoute.ts`), data in place of a hook and never beside one, for an
-  agent that reads a key from its spawn: from variables alone (Kimi Code's
+  The **key route** (`keyRoute`, `acpKeyRoute.ts`) is data, for an agent that
+  reads a key from its spawn: from variables alone (Qwen's `OPENAI_*`,
+  Cline's `CLINE_*`, Gemini's `GEMINI_API_KEY`, goose's, Kimi Code's
   `KIMI_MODEL_*`), from a settings file in a home of its own that names the
   variable the key is in (Grok Build's `config.toml`), or from a file a flag
   names (DeepSeek Harness's `--patch`). The route names the agent's own
-  variables that already choose its provider (step 1 above: the route then
-  hands nothing and writes nothing), the vendors it reaches at Ordewell's
-  endpoint (step 2, read by `ordewellProvider` as for the hooks, with the
-  shared store a host keeps out of its environment read as Cline's hook
-  reads it), the variables that carry the key and, where the agent reads
+  variables and settings that already choose its provider (step 1 above:
+  the route then hands nothing and writes nothing), the agent's own store
+  where it reads one (step 2), the vendors it reaches at Ordewell's endpoint
+  (step 3, read by `ordewellProvider`, with the shared store a host keeps out
+  of its environment), the variables that carry the key and, where the agent reads
   them there, its endpoint and the model, and the files and config homes
   written on every start it hands a key, writable or restricted: owner-only
   in the process's private directory as a restricted start's are (R3),
@@ -512,13 +538,21 @@ the judge.
     telemetry and trace upload off (`telemetryOff`), added on every start it
     hands a key. A route that names none, or names a file it does not write,
     has a restricted file replace one of those files without naming it in
-    `restricted.telemetryOff`, or stands beside a hook, is refused at load
-    (`checkKeyRoute`).
+    `restricted.telemetryOff`, or says the agent pins its endpoint while
+    naming one to pin, is refused at load (`checkKeyRoute`). Qwen's are
+    `QWEN_TELEMETRY_ENABLED=false` and `QWEN_USAGE_STATISTICS_ENABLED=false`,
+    Gemini's `GEMINI_TELEMETRY_ENABLED=false` (its usage statistics have no
+    variable, only a settings file), Cline's `telemetryOptOut: true` in the
+    copy of its global settings it is handed (`CLINE_GLOBAL_SETTINGS_PATH`),
+    which its restricted file keeps.
   - **The endpoint is pinned with the key.** The endpoint the key is for must
     be in a variable other than the key's own or in a file the start is
     handed; a spawn where it is in neither is refused before anything is
     written or spawned, since the agent would send the key to its own
-    default.
+    default. Where the agent sends the key to one endpoint of its own for the
+    vendor, which no variable the route hands moves, the route reaches the
+    vendor only where Ordewell reaches it at that same endpoint and names
+    none (`agentPinsEndpoint`: Gemini CLI, Cline).
 
   The key is withheld from what the process says, whatever the variable it
   is in is called, and none of it is handed under a placement. A profile
@@ -683,7 +717,7 @@ OpenRouter model and its key handed in the spawn's environment (R9):
 | Ordewell's tools | the permission request's title up to its first colon, `ordewell__<tool>`: Cline titles a call with its tool's name, then a summary of the model's arguments, and gives the kind `other` to its own edits and to MCP calls alike, so the kind is not read |
 | MCP server | `mcpConfig`: `cline_mcp_settings.json`, one `streamableHttp` entry with the token in its headers, named by `CLINE_MCP_SETTINGS_PATH`; `session/new` and `session/load` carry an empty `mcpServers`, since Cline advertises no HTTP |
 | attach | `firstTurn` |
-| credentials | the provider configured in Ordewell where Cline reaches it, else Cline's own store (R9) |
+| credentials | a key route (R9): Cline's own store, else the provider configured in Ordewell where Cline reaches it, with Cline's telemetry off |
 | environment | `CLINE_SESSION_BACKEND_MODE=local`, so the session lives in the process Ordewell starts and stops, never in a hub daemon that outlives it |
 | restriction | `--auto-approve false`, once, with nothing of the mode's route, and a private start directory that is also `TMPDIR`, `TMP` and `TEMP` and holds only the MCP settings file |
 | repository | a restricted start runs none of the hooks in `.cline/hooks/` or `.clinerules/hooks/`, and is handed none of the repository's rules: the profile has no reader for them (ADR-0028) |
@@ -807,7 +841,7 @@ made with a Gemini API key from Gemini's own settings, on
 | model | `--model` at spawn, with the id as `session/new` lists it |
 | Ordewell's tools | the call id up to its first `__`, `mcp_ordewell_<tool>`: Gemini's call ids are the name it looked the tool up by, then a counter; the title is the call as the model wrote it (`task_complete(summary: ok, status: done)`), the kind is a guess (`other`), and there is no `_meta` or raw input, so none of those is read |
 | trust | `--skip-trust`: the task's worktree is trusted for that process only |
-| credentials | the Google key configured in Ordewell, handed as `GEMINI_API_KEY`, else Gemini's own settings sign-in (R9) |
+| credentials | a key route (R9): Gemini's own sign-in where its settings or variables chose one, else the Google key configured in Ordewell, handed as `GEMINI_API_KEY` with Gemini's telemetry off |
 | restriction | `--approval-mode default`; a policy file Ordewell renders, handed with both `--admin-policy` and `--policy`, that denies Gemini's own write, shell and web tools and every MCP server's tools but Ordewell's; and a private start directory that is also its temp directory |
 | repository | no reader: a restricted start is handed none of the repository's instruction files (`GEMINI.md`) |
 | roles | the planner, and a read-only mode (`plan`) |
@@ -1698,17 +1732,20 @@ route's shape.
   directories; a writable task and Copilot's restricted starts spawned as
   before; a placement refused; and a start so restricted still refusing a
   write and a command by kind.
-- **The credential hook** is tested in `acpAdapter.test.ts` with a scripted
-  hook, with Cline's reader on a store in a temporary home, and with Qwen's
-  and Cline's hooks on a key configured in Ordewell: the spawn's environment
+- **The key grant** is tested in `keyGrants.test.ts`, one table per
+  connector of a saved key, the agent's own login and the surface (daemon,
+  CLI, VS Code) against what the child is started under, and the `never` of
+  Claude Code, Codex, OpenCode and Pi; and in `acpAdapter.test.ts` with a
+  scripted store, with Cline's reader on a store in a temporary home, and
+  with Qwen's and Cline's routes on a key configured in Ordewell: the spawn's environment
   carries the key; the log, the events, the arguments, the agent's transcript
-  and the start's errors do not; a profile without the hook spawns as before,
+  and the start's errors do not; a profile without a route spawns as before,
   a key in Ordewell or not; two attempts at once each get their own key; and a
   placement gets none. The tests blank the host's provider variables
   (`ordewellProviderEnv.ts`), so a developer's own key decides nothing.
-  `clineCredentials.test.ts` covers the precedence, Ordewell's vendors Cline
+  `clineKeyRoute.test.ts` covers the precedence, Ordewell's vendors Cline
   is and is not handed, the store path, the last-used entry, and each
-  refusal; `qwenCredentials.test.ts` covers Qwen's precedence and variables,
+  refusal; `qwenKeyRoute.test.ts` covers Qwen's precedence and variables,
   its model among them, chosen from the account's held catalog and passing
   over a model that takes no tools; `orchestratorPool.providers.test.ts`
   shows the vendor catalogs loaded before the runners are discovered;
@@ -2142,4 +2179,5 @@ route's shape.
 - 2026-12-03 — Kimi Code (`kimi-code`) is admitted on its recordings of Kimi Code 2.8.1, for writable tasks and, on the key route alone, as a planner: its home moved with `KIMI_CODE_HOME` to one whose config registers Ordewell's tools alone, held in `default`, a private start directory, its write, shell and subagent refused by title under a config that failed open. Telemetry is off on every start; a `firstUseNotice` is said only on a start Ordewell hands no key (`firstUseNoticeWhen: 'own-sign-in'`); `modelAtSpawn` applies only where a key or an argument carries the model, and a key start with no model is refused (`modelRequired`).
 - 2026-12-05 — R9: an agent with a key route lists the models of its own sign-in and of Ordewell's key, each route asked apart (`keyRouteModels`), its own under `sign-in:` ids, which start it with no key; `keyRouteCredentials` is gone, so no discovery start carries the key. Kimi Code and Grok Build list the key vendor's tool models; DeepSeek Harness is asked on its route patch with a stand-in key. Grok's own models are read from `initialize`'s `_meta.modelState` once a session opens; a manifest's `auth.signedOut` words a refused `session/new` as signed out (goose with no provider).
 - 2026-12-05 — R9: goose runs on Ordewell's OpenRouter key where it has no provider of its own, in a variable or any config file it reads (`ownSettings`), its host pinned (`pinnedAt`), telemetry and the keychain off, its home kept for a resume; its own models keep their ids (`standsIn`). Shown from goose 1.57.0's source and live: the key went to OpenRouter alone, models.dev got none.
+- 2026-12-18 — R9: each connector declares its key grant (`keyGrant`): `never` for Claude Code, Codex, OpenCode, Pi and every ACP agent without a route, `in-process` for the built-in runner, `route` for the rest. Cline's, Gemini CLI's and Qwen's credential hooks are key routes now, so `checkKeyRoute` holds them too, and the `credentials` hook is gone. Shown first by failing tests: Qwen was handed an Anthropic key as `OPENAI_API_KEY` at `api.anthropic.com/v1`, and a key over an auth type its settings chose; Cline was handed Ordewell's key over the provider `cline auth` chose; Gemini CLI was handed `GEMINI_API_KEY` over an auth type its settings chose, which 0.66 then takes over the key its own `/auth` kept; none turned telemetry off; and Qwen and Gemini read no key VS Code keeps in the shared store. Now Qwen reaches no Anthropic or Cohere key, the agent's own sign-in wins (`ownSettings`, Cline's `ownStore` ahead of the key), each route turns telemetry off, every route reads the shared store, and Cline and Gemini pin the endpoint themselves (`agentPinsEndpoint`).
 - 2026-12-18 — R4, R7: a profile may add extra `_meta` fields to `session/new` and `session/resume` or `session/load` (`sessionMeta`); Antigravity CLI sends `_meta.antigravity.eagerMcpServers: ["ordewell"]` so agy 1.5.30 exposes Ordewell's tools eagerly, and its binding also recognises agy 1.5.30's lazy `call_mcp_tool` by reading `ServerName` and `ToolName` from `rawInput` and `args`, requiring both copies and the request and report to agree on kind, server (`ordewell` exactly) and tool while leaving unknown-tool refusal in the binding and refusing other servers.

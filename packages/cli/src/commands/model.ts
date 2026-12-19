@@ -1,4 +1,4 @@
-import { describeRefusedPlannerModel, HEADLESS_CLI_COMMANDS, runnerForProvider } from '@ordewell/core';
+import { describeRefusedPlannerModel, HEADLESS_CLI_COMMANDS, runnerForProvider, typedPlannerModelId } from '@ordewell/core';
 import { findEnvFile, writeEnvVar } from '../utils/env';
 import { plannerModelsFor, plannerRefusalOf, vendorModelRefusal } from '../plannerModelSwitch';
 import type { ApiClient } from '../apiClient';
@@ -28,42 +28,38 @@ export async function handleModel(subArgs: string[], injectedApi?: ApiClient): P
     return;
   }
 
-  if (!modelId) fail(USAGE);
+  if (!modelId?.trim()) fail(USAGE);
 
   const settings = await api.getSettings();
   const provider = typeof settings.aiProvider === 'string' ? settings.aiProvider : '';
-  // A harness planner can only run its own agent's models (ADR-0009), so the
-  // typed path gets the same scoping the TUI picker does. A cold catalog says
-  // nothing about most ids, so the catalog is only enforced once discovery
-  // has landed; a vendor's id is plainly not the agent's either way.
+  // The user's own id is never refused for a list, whatever the planner and
+  // listed or not: the agent or provider validates it last (#483, ADR-0043).
+  // What stays refused is what its planner cannot start (ADR-0060), and a
+  // vendor's model handed to an agent that cannot run it while it lists none.
   const runner = runnerForProvider(provider);
   if (runner) {
     const catalog = await fetchCatalog(api);
     const known = catalog.models.filter((m) => m.runners?.includes(runner));
     const refused = plannerRefusalOf(known, runner, modelId);
     if (refused) fail(`${modelId} cannot plan. ${headlessPlannerModelRefusal(refused)}`);
-    if (known.length > 0 && !known.some((m) => m.id === modelId)) {
-      fail(
-        `${modelId} was not discovered for ${runner}.`,
-        `Run \`ordewell model\` to see what ${runner} offers.`,
-      );
-    }
     const refusal = known.length === 0 ? vendorModelRefusal(provider, modelId, HEADLESS_CLI_COMMANDS.pickPlanner) : null;
     if (refusal) fail(refusal);
   }
+  // A vendor planner's ids carry the vendor's own prefix, which a typed one is joined to.
+  const planned = typedPlannerModelId(provider, modelId);
 
   // The daemon keeps the effort only where the new model offers it, so `.env`
   // takes whichever it settled on rather than the previous model's level.
-  const settled = await api.updateSettings({ orchestratorModel: modelId });
+  const settled = await api.updateSettings({ orchestratorModel: planned });
   // A daemon that reports none has none: written as '' it clears the level, as
   // `ordewell planner-effort default` does.
   const effort = typeof settled.plannerThinkingEffort === 'string' ? settled.plannerThinkingEffort : '';
   const envFile = findEnvFile();
-  writeEnvVar(envFile, 'ORCHESTRATOR_MODEL', modelId);
+  writeEnvVar(envFile, 'ORCHESTRATOR_MODEL', planned);
   writeEnvVar(envFile, 'ORDEWELL_PLANNER_EFFORT', effort);
-  process.env.ORCHESTRATOR_MODEL = modelId;
+  process.env.ORCHESTRATOR_MODEL = planned;
   process.env.ORDEWELL_PLANNER_EFFORT = effort;
-  console.log(`Planner model set to ${modelId}.`);
+  console.log(`Planner model set to ${planned}.`);
 }
 
 async function showModels(api: ApiClient): Promise<void> {

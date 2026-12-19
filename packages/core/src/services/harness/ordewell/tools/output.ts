@@ -23,8 +23,10 @@ function headBytes(text: string, bytes: number): string {
 
 function tailBytes(text: string, bytes: number): string {
   const buf = Buffer.from(text, 'utf8');
-  const cut = buf.subarray(Math.max(0, buf.length - bytes)).toString('utf8');
-  return cut.startsWith('�') ? cut.slice(1) : cut;
+  let start = Math.max(0, buf.length - bytes);
+  // Each continuation byte of a character the cut splits decodes to its own U+FFFD, so start past them all.
+  while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+  return buf.subarray(start).toString('utf8');
 }
 
 function headLines(lines: string[], budget: number): string {

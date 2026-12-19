@@ -159,6 +159,8 @@ export function openTaskModelPicker(state: TuiState, task: TaskView): Step {
             ? `Showing models discovered for ${task.assignedRunner}.`
             : 'Choose the model this task will run with.',
           filterable: true,
+          typed: true,
+          ...(task.assignedRunner ? { typedRunner: task.assignedRunner } : {}),
         }),
       },
     },

@@ -252,7 +252,7 @@ describe('the empty-catalog warning with the runner\'s own reason', () => {
 
   // Bug (#482): a provider whose API has no model list is empty by design, yet its key was told to check the key and base URL on every refresh.
   it('warns of nothing for a provider runner whose API has no model list', async () => {
-    const { discovery, showWarningMessage } = discoveryOver(['hunyuan'], { hunyuan: 'Tencent Hunyuan has no model list.' }, { hunyuan: 'no-list' });
+    const { discovery, showWarningMessage } = discoveryOver(['hunyuan'], { hunyuan: 'Tencent Hunyuan has no model list: type a model id to use one.' }, { hunyuan: 'no-list' });
 
     await discovery.refresh();
 

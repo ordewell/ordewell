@@ -273,6 +273,54 @@ describe('the Settings view', () => {
     expect(screen.queryByRole('combobox', { name: 'Thinking effort' })).not.toBeInTheDocument();
   });
 
+  describe('a model id typed for the planner (#483)', () => {
+    const modelWrites = (w: World) => w.daemon.calls('settings.update')
+      .map(([, body]) => body as { env?: Record<string, string>; orchestratorModel?: string })
+      .filter((body) => body.orchestratorModel !== undefined);
+
+    it('is taken for a provider with no model list, under its prefix, and shown as the planner model once saved', async () => {
+      const { w } = await mount('dark', {
+        sessions: { s1: { aiProvider: 'doubao' as SettingsResponse['aiProvider'], orchestratorModel: '', plannerThinkingEffort: '' } },
+        models: { orchestratorModels: [], providers: ['doubao'] },
+      });
+      await screen.findByRole('combobox', { name: 'Planner model' });
+      await act(() => daemonHost(WORKSPACE).open('s1'));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Planner' })).toHaveValue('doubao'));
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Planner model id' }), { target: { value: ' ep-20260101-abcde ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Use model id' }));
+
+      await waitFor(() => expect(modelWrites(w)).toMatchObject([{ sessionId: 's1', env: { AI_PROVIDER: 'doubao' }, orchestratorModel: 'doubao:ep-20260101-abcde' }]));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Planner model' })).toHaveValue('doubao:ep-20260101-abcde'));
+      expect(screen.getByRole('textbox', { name: 'Planner model id' })).toHaveValue('');
+    });
+
+    it('is taken for a coding agent too, as typed, with Enter in the box', async () => {
+      const { w } = await mount('dark', { sessions: { s1: { aiProvider: 'claude-code', orchestratorModel: 'claude-sonnet', plannerThinkingEffort: '' } } });
+      await screen.findByRole('combobox', { name: 'Planner model' });
+      await act(() => daemonHost(WORKSPACE).open('s1'));
+
+      // A planner with a list shows only its select until the user asks to type an id.
+      expect(screen.queryByRole('textbox', { name: 'Planner model id' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Other model id…' }));
+      const box = screen.getByRole('textbox', { name: 'Planner model id' });
+      expect(box).toHaveFocus();
+      fireEvent.change(box, { target: { value: 'claude-opus-9' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+
+      await waitFor(() => expect(modelWrites(w)).toMatchObject([{ sessionId: 's1', env: { AI_PROVIDER: 'claude-code' }, orchestratorModel: 'claude-opus-9' }]));
+    });
+
+    it('writes nothing for a blank box', async () => {
+      const { w } = await mount();
+      await screen.findByRole('combobox', { name: 'Planner model' });
+      fireEvent.click(screen.getByRole('button', { name: 'Other model id…' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Planner model id' }), { target: { value: '   ' } });
+      expect(screen.getByRole('button', { name: 'Use model id' })).toBeDisabled();
+      expect(modelWrites(w)).toEqual([]);
+    });
+  });
+
   // An agent with no model picked plans with its own default (F6): the select names that choice, not a blank.
   it('names an agent planner\'s missing model as the agent\'s own default', async () => {
     await mount('dark', { settings: { orchestratorModel: '' } });
