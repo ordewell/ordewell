@@ -120,6 +120,9 @@ export class RelayRoom extends DurableObject<Env> {
   // ---- frames ---------------------------------------------------------------
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // A socket the room has closed (revoked, replaced, pairing ended) may still have
+    // frames in flight: they are not forwarded.
+    if (ws.readyState !== OPEN) return;
     const who = attachmentOf(ws);
     if (!who) return void ws.close(CLOSE.badFrame, 'unknown socket');
     if (typeof message === 'string') return void ws.close(CLOSE.badFrame, 'text frames are not part of the protocol');
@@ -182,7 +185,15 @@ export class RelayRoom extends DurableObject<Env> {
           return;
         }
         const last = sql.exec<{ id: string }>('SELECT id FROM pairing WHERE slot = 1').toArray()[0];
-        sql.exec('INSERT OR REPLACE INTO pairing (slot, id, expires, admitted) VALUES (1, ?, ?, NULL)', message.pairing, message.expires);
+        // Announcing the pairing again (a daemon that reconnected) moves its expiry and
+        // keeps who was admitted: one pairing admits one phone. A new id starts clean.
+        sql.exec(
+          `INSERT INTO pairing (slot, id, expires, admitted) VALUES (1, ?, ?, NULL)
+           ON CONFLICT (slot) DO UPDATE SET
+             admitted = CASE WHEN pairing.id = excluded.id THEN pairing.admitted END,
+             id = excluded.id, expires = excluded.expires`,
+          message.pairing, message.expires,
+        );
         if (last && last.id !== message.pairing) this.endPairing(last.id);
         return;
       }

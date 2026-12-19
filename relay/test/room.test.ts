@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { LIMITS } from '../src/codec';
+import { LIMITS, encodeFrame } from '../src/codec';
+import type { RelayRoom } from '../src/room';
 import {
   Peer, connect, connectHeader, identity, nowSeconds, open, pairingId, request, type Identity,
 } from './helpers';
@@ -258,6 +259,29 @@ describe('revoking a phone', () => {
     expect('refused' in again && again.refused.status).toBe(403);
   });
 
+  it('forwards nothing from the socket it closed, even a frame that was already in flight', async () => {
+    const r = await room();
+    const phone = await phoneKey();
+    const peer = await admit(r, phone);
+    await peer.nextControl();
+    await runInDurableObject(env.ROOM.getByName(r.key), async (instance: RelayRoom, state) => {
+      const daemon = state.getWebSockets('daemon')[0];
+      const server = state.getWebSockets(`phone:${phone.key}`)[0];
+      // What the runtime hands webSocketMessage: an ArrayBuffer.
+      const message = (frame: Parameters<typeof encodeFrame>[0]): ArrayBuffer => {
+        const wire = encodeFrame(frame);
+        return wire.buffer.slice(wire.byteOffset, wire.byteOffset + wire.byteLength) as ArrayBuffer;
+      };
+      await instance.webSocketMessage(daemon, message({ kind: 'control', message: { type: 'revoke', phone: phone.key } }));
+      expect(server.readyState).not.toBe(WebSocket.OPEN);
+      // The runtime can still deliver what the phone sent before the close.
+      await instance.webSocketMessage(server, message({ kind: 'data', peer: r.key, payload: bytes(7, 7, 7) }));
+    });
+    expect(await peer.waitClosed()).toMatchObject({ code: 4003 });
+    expect(await r.computer.nextControl()).toEqual({ type: 'presence', peer: phone.key, online: false });
+    expect(await r.computer.quiet(200)).toBe(true);
+  });
+
   it('is done by leaving it off a new allow list, too', async () => {
     const r = await room();
     const kept = await phoneKey();
@@ -331,6 +355,30 @@ describe('pairing', () => {
     const late = await joinAs(await phoneKey(), r.key, first);
     expect('refused' in late && late.refused.status).toBe(403);
     expect(await joinAs(await phoneKey(), r.key, second)).toHaveProperty('peer');
+  });
+
+  it('does not admit a second phone when the same pairing is announced again', async () => {
+    const r = await room();
+    const id = await opened(r);
+    const phone = await phoneKey();
+    const first = (await joinAs(phone, r.key, id) as { peer: Peer }).peer;
+    // A daemon that reconnects during a pending pairing says it again.
+    await opened(r, id);
+    const intruder = await joinAs(await phoneKey(), r.key, id);
+    expect('refused' in intruder && intruder.refused.status).toBe(403);
+    expect(first.closed).toBeUndefined();
+    // The admitted phone may still come back under it, and closing the pairing still ends the phone.
+    const back = (await joinAs(phone, r.key, id) as { peer: Peer }).peer;
+    r.computer.sendControl({ type: 'pairing.close', pairing: id });
+    expect(await back.waitClosed()).toMatchObject({ code: 4010 });
+  });
+
+  it('takes the new expiry when the same pairing is announced again', async () => {
+    const r = await room();
+    const id = await opened(r, pairingId(), nowSeconds() + 1);
+    await opened(r, id, nowSeconds() + 300);
+    await new Promise((resume) => setTimeout(resume, 2100));
+    expect(await joinAs(await phoneKey(), r.key, id)).toHaveProperty('peer');
   });
 
   it('leaves a phone the computer allowed in place when the pairing closes', async () => {
