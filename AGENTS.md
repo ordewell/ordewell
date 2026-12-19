@@ -146,6 +146,7 @@ so two worktrees' runs never collide on 3799.
 | `packages/ui` | The chat and task-log React components, drawn by any host that supplies a `HostBridge`; `vscode` and `desktop` use them. |
 | `packages/desktop` | The Electron app, a client of the local daemon. |
 | `packages/cli-alias` | Publishes the unscoped `ordewell` npm package, which only requires `@ordewell/cli`. Not an npm workspace. |
+| `relay/` | The relay Worker (Cloudflare, ADR-0088): authenticated rooms that forward end-to-end encrypted frames. Not an npm workspace: its own lockfile, Node 22.19 or newer, `cd relay && npm ci && npm test`. |
 | `packaging/` | Homebrew and winget manifest templates, and the standalone binary's macOS entitlements. |
 | `scripts/` | CI, test selection, verify checks, installers and release scripts. |
 | `docs/` | User guides and, in `docs/adr/`, the architecture decisions. |
