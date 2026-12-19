@@ -191,9 +191,13 @@ export type RunnerEnv = Readonly<Record<string, string | undefined>>;
  * from Ordewell, and a throw, naming the routes that would sign it in, when it
  * has none (ADR-0060, R9). What it answers holds a secret. `kind` and
  * `model` are the start's, the model as the plan names it; both are absent
- * when model discovery asks.
+ * when model discovery asks. `files` is where the files that go with a key
+ * are written, as its variables name them (a settings file that turns the
+ * agent's telemetry off): a private directory made on first call and removed
+ * once the ask that reads them ends. A hook whose key needs one and is given
+ * none hands no key.
  */
-export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string }) => Promise<Readonly<Record<string, string>> | null>) & {
+export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 'task'; model?: string; files?: () => RunnerFilesDir }) => Promise<Readonly<Record<string, string>> | null>) & {
   /**
    * Whether the hook can hand an agent Ordewell's `vendor` key, so a change to
    * that vendor's key or endpoint is one the agent's catalog must be asked
@@ -201,6 +205,15 @@ export type RunnerCredentials = ((context: { env: RunnerEnv; kind?: 'planner' | 
    */
   reachesVendor?(vendor: AiProvider): boolean;
 };
+
+/** A private directory a credential hook writes the files a key goes with into. */
+export interface RunnerFilesDir {
+  path: string;
+  /** `contents` as `fileName` there, readable by its owner alone; the file's path. */
+  write(fileName: string, contents: string): string;
+  /** An empty directory `name` there, its owner's alone; its path. */
+  subdir(name: string): string;
+}
 
 /** What an ACP agent answered when asked for its models: its list, `signed-out`, or null on any other failure. */
 export type RunnerAcpModelsAnswer = DiscoveredModel[] | 'signed-out' | null;

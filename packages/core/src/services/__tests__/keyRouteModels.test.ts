@@ -330,8 +330,28 @@ describe('which vendors a key route reaches, so a change to their key asks the a
     expect(reached(DEEPSEEK_HARNESS_MANIFEST, 'deepseek')).toBe(true);
   });
 
-  it('reaches every vendor for Qwen, which takes any OpenAI-compatible endpoint', async () => {
+  it('reaches every OpenAI-compatible vendor for Qwen, and none whose API is another', async () => {
     const { QWEN_CODE_MANIFEST } = await import('../../plugins/builtin/qwen.manifest');
-    expect((['openrouter', 'openai', 'anthropic'] as const).map((vendor) => reached(QWEN_CODE_MANIFEST, vendor))).toEqual([true, true, true]);
+    expect((['openrouter', 'openai', 'deepseek', 'anthropic', 'cohere', 'google'] as const).map((vendor) => reached(QWEN_CODE_MANIFEST, vendor))).toEqual([true, true, true, false, false, false]);
+  });
+});
+
+describe('which vendors a credential hook hands a key of, so a change to their key asks the agent again', () => {
+  const handed = (manifest: RunnerManifest, vendor: AiProvider) => manifest.modelDiscovery.acp?.credentials?.reachesVendor?.(vendor);
+  const vendors = ['google', 'openrouter', 'openai', 'anthropic', 'cohere', 'deepseek'] as const;
+
+  it('hands Gemini CLI the Google key alone', async () => {
+    const { GEMINI_CLI_MANIFEST } = await import('../../plugins/builtin/gemini-cli.manifest');
+    expect(vendors.map((vendor) => handed(GEMINI_CLI_MANIFEST, vendor))).toEqual([true, false, false, false, false, false]);
+  });
+
+  it('hands Cline the key of a vendor it has a provider for', async () => {
+    const { CLINE_MANIFEST } = await import('../../plugins/builtin/cline.manifest');
+    expect(vendors.map((vendor) => handed(CLINE_MANIFEST, vendor))).toEqual([false, true, true, true, false, false]);
+  });
+
+  it('hands Qwen the key of any OpenAI-compatible vendor, as its listing reads it', async () => {
+    const { QWEN_CODE_MANIFEST } = await import('../../plugins/builtin/qwen.manifest');
+    expect(vendors.map((vendor) => handed(QWEN_CODE_MANIFEST, vendor))).toEqual([false, true, true, false, false, true]);
   });
 });

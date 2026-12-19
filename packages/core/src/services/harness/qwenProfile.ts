@@ -1,7 +1,7 @@
 import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpProfile } from './acpProfiles';
-import { qwenCredentials, qwenVendorModel } from './qwenCredentials';
+import { QWEN_KEY_ROUTE, qwenVendorModel } from './qwenKeyRoute';
 
 /**
  * Qwen 0.27.1's tools that start or steer another agent (its `ToolNames`).
@@ -49,7 +49,7 @@ export const QWEN_CODE_PROFILE: AcpProfile = {
   modelArgs: (model) => [`--model=${qwenVendorModel(model) ?? model}`],
   // A provider key configured in Ordewell signs Qwen in through its `openai`
   // auth, so it needs no sign-in of its own (ADR-0060, R9).
-  credentials: qwenCredentials,
+  keyRoute: QWEN_KEY_ROUTE,
   // Any OpenAI-compatible vendor of Ordewell's qualifies; OpenRouter is the
   // one the key entry is pointed at.
   signInRoute: { provider: 'openrouter', others: 'any OpenAI-compatible provider' },
