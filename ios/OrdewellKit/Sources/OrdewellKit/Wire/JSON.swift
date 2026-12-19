@@ -30,10 +30,8 @@ public enum JSONValue: Equatable, Sendable {
 // MARK: - Reading
 
 enum JSONReader {
-    struct Failure: Error {}
-
-    /// Parses one JSON text as RFC 8259 and JSON.parse do, or returns nil.
-    /// A key twice in one object is reported as `duplicateKey`.
+    /// Parses one JSON text as RFC 8259 and JSON.parse do. A key twice in one
+    /// object is `duplicateKey`; anything else that is not JSON is `syntax`.
     static func parse(_ text: String) -> Result<JSONValue, ParseError> {
         var parser = Parser(bytes: Array(text.utf8))
         do {

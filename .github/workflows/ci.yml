@@ -801,7 +801,8 @@ jobs:
         run: |
           device=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
           echo "Testing on simulator $device"
-          xcodebuild test -scheme OrdewellKit -destination "id=$device" -quiet
+          # Not -quiet, so the log keeps swift-testing's count of the tests that ran.
+          xcodebuild test -scheme OrdewellKit -destination "id=$device"
 
       - name: Build the app for the simulator
         id: ios-app-build

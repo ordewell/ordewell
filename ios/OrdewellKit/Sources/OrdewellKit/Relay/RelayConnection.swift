@@ -40,10 +40,10 @@ public struct RelayEndpoint: Equatable, Sendable {
     /// The upgrade request, its `Ordewell-Relay-Auth` signed for the host it dials.
     public func connectRequest(signer: RelayKey, now: Date, nonce: Data) throws -> URLRequest {
         if let problem = PairingInvite.relayURLProblem(relay) { throw WireFailure(.badRelayURL, problem) }
-        let invite = PairingInvite(relay: relay, room: room, noise: room, pairing: "", secret: "", expires: 0)
-        var request = URLRequest(url: invite.connectURL)
+        var request = URLRequest(url: PairingInvite.connectURL(ofRelay: relay))
         let header = try RelayAuth.signedConnect(
-            signer: signer, room: room, pairing: pairing, host: invite.relayHost, now: Int(now.timeIntervalSince1970), nonce: nonce
+            signer: signer, room: room, pairing: pairing, host: PairingInvite.host(ofRelay: relay),
+            now: Int(now.timeIntervalSince1970), nonce: nonce
         )
         request.setValue(header, forHTTPHeaderField: RelayAuth.header)
         return request

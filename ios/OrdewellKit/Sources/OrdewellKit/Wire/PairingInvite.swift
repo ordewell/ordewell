@@ -72,13 +72,19 @@ public struct PairingInvite: Equatable, Sendable {
     }
 
     /// The authority the phone dials and signs (`relayAuthSigningString`'s host).
-    public var relayHost: String {
+    public var relayHost: String { Self.host(ofRelay: relay) }
+
+    /// The WebSocket upgrade endpoint.
+    public var connectURL: URL { Self.connectURL(ofRelay: relay) }
+
+    /// The authority of a canonical relay URL: its host, and its port when not the default.
+    public static func host(ofRelay relay: String) -> String {
         let rest = relay.drop(while: { $0 != ":" }).dropFirst(3)
         return String(rest.prefix { $0 != "/" })
     }
 
-    /// The WebSocket upgrade endpoint.
-    public var connectURL: URL {
+    /// The connect endpoint under a canonical relay URL.
+    public static func connectURL(ofRelay relay: String) -> URL {
         URL(string: relay + RelayAuth.connectPath)!
     }
 
