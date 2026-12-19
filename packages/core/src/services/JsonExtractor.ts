@@ -31,6 +31,13 @@ export class PlanParseError extends Error {
   }
 }
 /**
+ * A JSON string literal, raw line breaks allowed. Matched first by the
+ * rewrites here so they skip it: a task's prompt that holds a code fence or
+ * `, ]` is what the planner wrote, and taking it out changed the task.
+ */
+const JSON_STRING = /"(?:[^"\\]|\\[\s\S])*"/.source;
+
+/**
  * Strip the noise reasoning models wrap around their answer: markdown code
  * fences and `<think>…</think>` chain-of-thought blocks (which routinely contain
  * stray braces that would otherwise derail brace-balancing). Reasoning captured
@@ -40,8 +47,7 @@ export class PlanParseError extends Error {
 export function stripModelNoise(raw: string): string {
   return raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/```json\s*/gi, '')
-    .replace(/```\s*/g, '')
+    .replace(new RegExp(`${JSON_STRING}|\`\`\`(?:json)?\\s*`, 'gi'), (match) => (match.startsWith('"') ? match : ''))
     .trim();
 }
 
@@ -191,7 +197,7 @@ export function extractJsonObject(raw: string): string {
 
 /** Drop trailing commas before a closing `}` or `]` — a common model quirk. */
 export function stripTrailingCommas(json: string): string {
-  return json.replace(/,(\s*[}\]])/g, '$1');
+  return json.replace(new RegExp(`${JSON_STRING}|,(\\s*[}\\]])`, 'g'), (match, close: string | undefined) => close ?? match);
 }
 
 /**
