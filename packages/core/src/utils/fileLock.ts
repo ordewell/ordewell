@@ -10,7 +10,7 @@ const LOCK_STALE_MS = 2_000;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_POLL_MS = 5;
 const LOCK_POLL_MAX_MS = 100;
-/** How many times a removal of the lock, or a release's read of it, is tried while Windows refuses it for a moment. */
+/** How many times a removal of the lock, or a release's read of it, is tried while Windows refuses it for a moment; a stale lock's removal is judged again before each. */
 const LOCK_REFUSED_TRIES = 6;
 
 function sleepSync(ms: number): void {
@@ -61,7 +61,8 @@ function retryRefused<T>(op: () => T): T {
  * same bound, and that refusal is raised when the bound runs out; a holder's
  * removal of its own lock refused so is tried a few more times, while a
  * waiter's removal of a stale lock refused so is waited for and the lock
- * judged again, never retried blind. What that leaves is the known window of a
+ * judged again, never retried blind, and raised once that same lock has been
+ * refused {@link LOCK_REFUSED_TRIES} times. What that leaves is the known window of a
  * holder that neither dies nor finishes: one stalled past the stale age can
  * still be taken over, and the swaps then overlap.
  */
@@ -70,6 +71,8 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
   const token = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
   let last: { token: string; mtimeMs: number } | null = null;
+  /** The stale lock whose removal Windows last refused, and how many times in a row. */
+  let refused: { token: string; mtimeMs: number; count: number } | null = null;
   let poll = LOCK_POLL_MS;
   const wait = (): void => {
     sleepSync(poll);
@@ -125,7 +128,11 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
         if (refusedForAMoment(err)) {
           // Another waiter removed this stale lock first, its removal still
           // pending, and may take a fresh lock the moment that clears: a
-          // retry here would remove that one. Wait, and judge again.
+          // retry here would remove that one. Wait, and judge again. The
+          // same stale lock refused this many times cannot be removed: say so.
+          const count: number = refused && refused.token === holder && refused.mtimeMs === mtimeMs ? refused.count + 1 : 1;
+          refused = { token: holder, mtimeMs, count };
+          if (refused.count >= LOCK_REFUSED_TRIES) throw err;
           last = null;
           wait();
           continue;

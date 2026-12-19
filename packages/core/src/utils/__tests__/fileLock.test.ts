@@ -180,6 +180,29 @@ describe('withFileLock — Windows refusing a lock whose removal is still pendin
     expect(fs.readdirSync(dir)).toEqual([]);
   });
 
+  it('raises the refusal of a stale lock it is refused removing again and again on win32', () => {
+    onPlatform('win32');
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, 'dead:1');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    refuse = { unlink: { code: 'EPERM', times: Infinity } };
+    let swaps = 0;
+
+    let raised: unknown;
+    try {
+      withFileLock(file, () => { swaps++; }, 'save the devices');
+    } catch (err) {
+      raised = err;
+    }
+
+    expect((raised as Error).message).toMatch(/^EPERM: operation not permitted, unlink/);
+    expect(swaps).toBe(0);
+    expect(unlinks).toBeGreaterThan(1);
+    expect(opens).toBeLessThan(40);
+    expect(fs.readFileSync(lock, 'utf8')).toBe('dead:1');
+  });
+
   it('raises a lock removal refused past its few retries on win32', () => {
     onPlatform('win32');
     refuse = { unlink: { code: 'EPERM', times: Infinity } };
