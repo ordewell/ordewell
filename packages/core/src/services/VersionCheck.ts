@@ -4,6 +4,7 @@ import { join } from 'path';
 import { globalDataDir } from '../utils/globalDataDir';
 import { writePrivateFile } from '../utils/privateFile';
 import { upgradeCommand } from '../utils/seaRuntime';
+import { comparePrereleases } from '../utils/version';
 
 /**
  * The daily version check (ADR-0048): one ping a day that counts installs
@@ -152,24 +153,10 @@ function compareVersions(a: string, b: string): number | null {
     const diff = Number(ma[i]) - Number(mb[i]);
     if (diff !== 0) return diff;
   }
-  const pa = ma[4]?.split('.');
-  const pb = mb[4]?.split('.');
+  const pa = ma[4];
+  const pb = mb[4];
   if (!pa || !pb) return pa ? -1 : pb ? 1 : 0;
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if (pa[i] === undefined) return -1;
-    if (pb[i] === undefined) return 1;
-    const na = /^\d+$/.test(pa[i]);
-    const nb = /^\d+$/.test(pb[i]);
-    if (na && nb) {
-      const diff = Number(pa[i]) - Number(pb[i]);
-      if (diff !== 0) return diff;
-    } else if (na !== nb) {
-      return na ? -1 : 1;
-    } else if (pa[i] !== pb[i]) {
-      return pa[i] < pb[i] ? -1 : 1;
-    }
-  }
-  return 0;
+  return comparePrereleases(pa, pb);
 }
 
 const isNewer = (latest: string, version: string): boolean => (compareVersions(latest, version) ?? 0) > 0;
