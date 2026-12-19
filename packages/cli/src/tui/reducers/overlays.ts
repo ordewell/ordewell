@@ -1,5 +1,5 @@
 import { DISCONNECT_NOTE } from '@ordewell/core';
-import { endpointUrlProblem, isApiProvider, overrideNeedsConfirmation } from '@ordewell/core';
+import { endpointUrlProblem, isApiProvider, noModelListMessage, overrideNeedsConfirmation, runnerHasNoModelList } from '@ordewell/core';
 import { bodyRows, helpScrollMax, recordScrollMax } from '../layout';
 import { findTask, refFor, visibleItems, type PickerItem, type PickerState, type TuiState } from '../state';
 import type { Key } from '../keys';
@@ -303,6 +303,8 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       // said why it lists nothing is not helped by a refresh, so it is told why.
       if (items.length === 0) {
         const reason = state.runnerErrors[item.id];
+        // A provider whose API has no list has none to allow: said plainly, not as a failed discovery.
+        if (runnerHasNoModelList(item.id)) return step(say(state, 'error', noModelListMessage(item.label)));
         return step(say(state, 'error', reason
           ? `No models discovered for ${item.label}: ${reason}`
           : `No models discovered for ${item.label}. Run /refresh, then try again.`));

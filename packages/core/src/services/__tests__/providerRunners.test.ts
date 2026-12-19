@@ -72,8 +72,8 @@ describe('the provider runners', () => {
     expect(isProviderRunner('toString')).toBe(false);
   });
 
-  it('leave out a provider whose models cannot be listed: its key plans, and runs nothing', async () => {
-    const undiscoverable = PROVIDER_PRIORITY.filter((provider) => !VENDORS[provider].discoversModels);
+  it('leave out a provider every model of which takes no tools: its key plans, and runs nothing', async () => {
+    const undiscoverable = PROVIDER_PRIORITY.filter((provider) => !VENDORS[provider].builtInRunner);
     expect(undiscoverable).toEqual(['perplexity']);
     expect(PROVIDER_RUNNER_IDS).toEqual(PROVIDER_PRIORITY.filter((provider) => provider !== 'perplexity'));
     expect(isProviderRunner('perplexity')).toBe(false);

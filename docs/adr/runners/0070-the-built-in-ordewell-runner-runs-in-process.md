@@ -24,13 +24,14 @@ holds for it, and is driven by `StructuredSession` like every other runner. It
 is one runner per API provider, under the provider's own id and name.**
 
 - **One runner per provider, one implementation.** Every `PROVIDER_PRIORITY`
-  entry whose models can be listed (`discoversModels`) is a runner whose id is
+  entry with a built-in runner (`builtInRunner`, every vendor but Perplexity,
+  and not tied to whether its API lists models) is a runner whose id is
   the vendor id (`openrouter`, `anthropic`, `google`, …) and whose name is the
   vendor's label ("OpenRouter"), declared by `ordewellManifest(provider)` and a
   generated `CONNECTORS` entry, after the coding agents in picker order
-  (`PROVIDER_RUNNER_IDS`). No runner is called "Ordewell". A provider with no
-  model listing (Perplexity) has no runner: one would take a task and never
-  offer the model to start it. Its key still serves the API planner. The planner
+  (`PROVIDER_RUNNER_IDS`). No runner is called "Ordewell". Perplexity has no
+  runner: every model it names takes no tools, so one would take a task and
+  never offer a model to start it. Its key still serves the API planner. The planner
   selector already offers each configured vendor under the same id and label,
   as the API planner on `ModelClient`, so one name means Ordewell's own loop on
   that provider in both selectors. A runner id is what the enabled set, the
@@ -80,6 +81,27 @@ is one runner per API provider, under the provider's own id and name.**
   runner. One `ModelInfo` shape carries the context window, the reply cap,
   prices per million tokens, tool and reasoning support, and which of those a
   catalog stated (`known`); what none stated takes a default, the window as below.
+- **A provider whose API has no list is never asked for one, and keeps its
+  runner** (#481, #482). Zhipu, Qwen, Hunyuan, Doubao, Baichuan, Yi and Perplexity
+  have no `listing` record, so `hasModelList` is false and neither the picker
+  fan-out, the runner's discovery nor the key check requests a list from them:
+  nothing enters `providerErrors`, no "Couldn't load models" shows, and an
+  empty list is worded "<Provider> has no model list." (`noModelListMessage`),
+  never as a failed load. Whether a vendor lists models and whether it has a
+  built-in runner are two registration facts (`listing`, `builtInRunner`), so
+  Hunyuan, Baichuan and Yi still have a runner. Where models.dev describes the
+  provider (Zhipu, Qwen, Doubao: `zhipuai`, `alibaba-cn`, `volcengine`) a
+  keyed provider offers **suggestions** in the pickers and as its runner's
+  models: read synchronously from the daily cache where it holds the provider,
+  else the bundled snapshot, one per canonical id (the table's keys also hold
+  a lowercased and an undated alias of each, and carry the id models.dev
+  states), only models that state they take tools, read and write text. They
+  are marked `suggested` and described as read from models.dev. A
+  provider whose API lists its models keeps that listing as the only truth:
+  a failed fetch is a failure, never answered from models.dev (a 404 can be a
+  wrong key or URL). Hunyuan, Baichuan and Yi have no models.dev entry and
+  Perplexity's take no tools: none is suggested, no list is kept by hand, and
+  naming a model by typing its id is #483's. The rule is [ADR-0089](0089-a-provider-with-no-model-list-is-never-asked-for-one.md); such a runner's empty list is `no-list`, never a blocker.
 - **A model's context window** comes from, in order: the settings file's
   `ordewellContextWindows`, which maps a `<provider>:<model>` id to its window
   in tokens and wins over any other source; the catalog (models.dev or the

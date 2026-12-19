@@ -233,7 +233,8 @@ export class ModelDiscovery {
       // requires at runtime) — NOT an empty catalog. Left silent, the model
       // picker just looks short. Surface it so the user knows to retry/rebuild.
       // An agent that offers no choice runs on its own default: nothing degraded.
-      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice') degraded.push(r);
+      // Nor is a provider whose API has no model list: its list is empty by design.
+      if (models.length === 0 && installedIds.has(r) && unlisted[r] !== 'no-choice' && unlisted[r] !== 'no-list') degraded.push(r);
     }
     // A provider runner has no CLI to be cold: what failed is its catalog, read with its key.
     const inProcess = new Map(allRunners.flatMap((p) => (inProcessProvider(p.manifest) ? [[p.manifest.name, p.manifest.displayName] as const] : [])));
@@ -292,7 +293,7 @@ export class ModelDiscovery {
     const { validateApiKey } = await import('./adapters/ApiKeyValidator');
     let provider = preselected;
     if (!provider) {
-      // Marked where a key adds no built-in runner: that provider lists no models to run tasks on.
+      // Marked where a key adds no built-in runner: that provider has no model that takes tools to run tasks on.
       const items = PROVIDER_PRIORITY.map((p) => {
         const meta = getProviderMeta(p);
         return { label: meta?.shortLabel ?? p, value: p as ApiProvider, detail: meta?.label ?? p, ...(isProviderRunner(p) ? {} : { description: 'planner only' }) };

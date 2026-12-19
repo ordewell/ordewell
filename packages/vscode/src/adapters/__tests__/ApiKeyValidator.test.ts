@@ -111,10 +111,10 @@ describe('validateApiKey — the configured endpoint', () => {
     expect(await validateApiKey('openai_compatible', 'sk-local', { baseUrl: 'http://localhost:9/v1', fetchImpl })).toEqual({ status: 'invalid', message: 'API rejected the key (HTTP 404)' });
   });
 
-  // Bug: Perplexity has no model list, so every key it was given read as invalid.
-  it('does not check a key for a provider with no model list, and asks nothing', async () => {
+  // Bug: Perplexity has no model list, so every key it was given read as invalid; Zhipu, Qwen, Hunyuan, Doubao, Baichuan and Yi likewise (#481).
+  it.each(['perplexity', 'zhipu', 'qwen', 'hunyuan', 'doubao', 'baichuan', 'yi'] as const)('does not check a %s key: its provider has no model list, and asks nothing', async (provider) => {
     const { fetchImpl, urls } = fetchRecording();
-    expect(await validateApiKey('perplexity', 'pplx-1', { fetchImpl })).toEqual({ status: 'unchecked' });
+    expect(await validateApiKey(provider, 'sk-1', { fetchImpl })).toEqual({ status: 'unchecked' });
     expect(urls).toEqual([]);
   });
 });

@@ -152,7 +152,13 @@ export function unlistedRunnerMessage(label: string, why: Exclude<UnlistedReason
     case 'no-answer': return `${label} did not answer when asked for its models. Check that it starts in a terminal, then refresh the models.`;
     case 'no-models': return `${label} lists no model it can run. Set one up in ${label}, then refresh the models.`;
     case 'no-choice': return `${label} offers no model to choose: it runs on its own default model.`;
+    case 'no-list': return noModelListMessage(label);
   }
+}
+
+/** What a surface says where a provider's API has no model list and models.dev suggests none: a plain fact, never a failed load. */
+export function noModelListMessage(label: string): string {
+  return `${label} has no model list.`;
 }
 
 /**

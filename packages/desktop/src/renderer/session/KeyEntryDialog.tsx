@@ -109,7 +109,7 @@ function providerName(provider: AiProvider): string {
   return VENDORS[provider].label;
 }
 
-/** A provider in the list, marked when its key adds no built-in runner: it lists no models to run tasks on. */
+/** A provider in the list, marked when its key adds no built-in runner: it has no model that takes tools to run tasks on. */
 function providerChoice(provider: AiProvider): string {
   return isProviderRunner(provider) ? providerName(provider) : `${providerName(provider)} (planner only)`;
 }
