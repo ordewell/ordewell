@@ -2,6 +2,41 @@
 
 ## [Unreleased]
 
+## [0.17.9] - 2026-12-19
+
+### Added
+
+- Where a provider has no model list (Zhipu, Qwen, Doubao, Hunyuan, Baichuan,
+  Yi and Perplexity), Ordewell no longer asks it for one. You get suggestions
+  from models.dev, and you can type any model id in the planner and runner
+  pickers and in the allowlist (#481, #483, #535, #548).
+
+### Changed
+
+- A planner is now offered only its own vendor's models (#527).
+- Model lists survive network failures. A listing times out instead of
+  hanging, the last good list stays visible with its age, and a provider with a
+  saved key no longer disappears from the pickers when its list cannot load.
+  The message says what went wrong and offers Retry (#525, #549).
+- Picking a planner or a model no longer probes your agents again, so the pick
+  is instant and lists you already loaded stay filled (#537).
+- Every agent Ordewell starts gets its environment built the same way, so a
+  key you export in your own shell reaches your agents again (#528).
+- A key saved in Ordewell reaches Cline, Gemini and Qwen only along a route each
+  one declares, and an agent's own sign-in wins over a handed key (#542).
+
+### Fixed
+
+- Claude Code tasks no longer stall waiting for a wake-up nobody delivers
+  (#552).
+- With Antigravity CLI 1.5.30 as planner, Ordewell's tools are no longer refused
+  when `agy` calls them through `call_mcp_tool` (#517, #526; thanks
+  @Friessein).
+- A runner's prerelease version is now ordered as semver orders it, so
+  `0.2.2-rc.10` counts as newer than `0.2.2-rc.5` (#547; thanks @FayazNoor).
+- When the built-in runner's shell tool cuts a long last line of output, the
+  part it shows no longer starts with a stray `�` (#546; thanks @FayazNoor).
+
 ## [0.17.8] - 2026-12-18
 
 ### Changed
