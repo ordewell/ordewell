@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parsePlanJson, looksLikePlanAttempt, validatePlanTasks } from '../PlanValidator';
 import { generatePlanWithRepair, JSON_REPAIR_INSTRUCTION } from '../PlanRepair';
-import { extractJsonObject, PlanParseError } from '../JsonExtractor';
+import { extractJsonObject, PlanParseError, stripModelNoise, stripTrailingCommas } from '../JsonExtractor';
 import { parsePartialPlan } from '../PartialPlanParser';
 import { autonomyLevelLabel, parseAutonomyLevel } from '../ModeResolver';
 import { buildResearchPrompt, buildPlanWithResults } from '../PlanPrompts';
@@ -444,6 +444,17 @@ describe('parsePartialPlan', () => {
     expect(parsePartialPlan(partial)).toEqual([
       { title: 'A', status: 'streaming' },
     ]);
+  });
+
+  // A string cut off at the output limit or mid-stream once made each escaped quote rescan the rest: about 400 KB took minutes.
+  it('finishes quickly on a reply cut off inside a string full of escaped quotes', () => {
+    const raw = '{"tasks":[{"title":"A","prompt":"' + ' a \\"q\\" ```, ]'.repeat(25_000);
+    const started = performance.now();
+    expect(stripModelNoise(raw)).toBe(raw);
+    expect(stripTrailingCommas(raw)).toBe(raw);
+    expect(() => parsePlanJson(raw, RUNNERS)).toThrow(PlanParseError);
+    expect(parsePartialPlan(raw)).toEqual([{ title: 'A', status: 'streaming' }]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
