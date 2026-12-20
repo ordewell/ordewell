@@ -96,8 +96,9 @@ describe('a seal key with no since file', () => {
     expect(plan.goalFromFile).toBeUndefined();
     expect(fs.readdirSync(path.dirname(file)).filter((f) => f.includes('.unsealed-'))).toEqual([]);
     const since = Number(fs.readFileSync(sinceFile(), 'utf-8'));
-    expect(since).toBeGreaterThanOrEqual(made.before - 1);
-    expect(since).toBeLessThanOrEqual(made.after);
+    // The file system stamps the key from its own clock, which on Windows can read a millisecond or two off Date.now().
+    expect(since).toBeGreaterThanOrEqual(made.before - 5);
+    expect(since).toBeLessThanOrEqual(made.after + 5);
   });
 
   it('is foreign when it was changed after the key was made', async () => {
