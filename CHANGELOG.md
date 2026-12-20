@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `ordewell --help` now says that toggling a runner with `--session-id <id>`
+  changes that session's list and moves the default for new sessions with it,
+  as the command's own output and ADR-0086 already say.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added
