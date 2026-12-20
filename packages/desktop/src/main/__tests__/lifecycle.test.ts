@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { findLiveRuns, type DaemonGet } from '../daemon/liveRuns';
-import { closePrompt, guardClose, onLastWindowClosed, quitPrompt, restartPrompt, runsQuitStops } from '../lifecycle';
+import { closePrompt, guardClose, onLastWindowClosed, quitPrompt, restartPrompt, runsQuitStops, stopRunsForQuit } from '../lifecycle';
 import { isInside } from '../paths';
 
 const run = { sessionId: 's1', goal: 'Ship it', workspace: '/w' };
@@ -245,5 +245,34 @@ describe('closing a window with a terminal at work (ADR-0062 G11)', () => {
     expect(close).not.toHaveBeenCalled();
     expect(attempt().preventDefault).toHaveBeenCalled();
     expect(asked).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('stopRunsForQuit', () => {
+  it('asks to stop each run, but waits at most 30 s on one the daemon is slow to answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const stopped: string[] = [];
+      let done = false;
+      const quitting = stopRunsForQuit([run, { ...run, sessionId: 's2' }], async (r) => {
+        stopped.push(r.sessionId);
+        await new Promise(() => {});
+      }).then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(stopped).toEqual(['s1']);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stopped).toEqual(['s1', 's2']);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await quitting;
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes on as soon as a stop answers', async () => {
+    const stop = vi.fn(async () => ({ ok: true }));
+    await stopRunsForQuit([run], stop);
+    expect(stop).toHaveBeenCalledWith(run);
   });
 });
