@@ -1,8 +1,9 @@
 import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
+import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
 
-const USAGE = 'Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]';
+const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
 
 /**
  * Named sessions come straight from core's sessionStore (via `/api/sessions`);
@@ -11,6 +12,8 @@ const USAGE = 'Usage: ordewell sessions list|load <id>|delete <id> [--discard-un
  */
 export async function handleSessions(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [action, identifier] = positionals(subArgs);
+  // On the files themselves, with this machine's key: no daemon to start, and none may hold the session.
+  if (action === 'restore') return handleSessionsRestore(subArgs);
   const workspace = workspaceOf(subArgs);
   // `status` prints the tail of an id; load/delete must accept what it printed.
   const target = identifier ? expandSessionId(identifier, workspace) : undefined;
