@@ -728,14 +728,16 @@ between its first run here and the key's creation. One changed after the key
 was made, or older than Ordewell's own folder, opens without its conversation.
 Where the key was made by a build that kept no record of when, 0.17.8 and
 0.17.9 opened every older session this way; later versions take that time
-from the key file itself.
+from the key file itself, where the file system records when Ordewell's folder
+was made. On one that does not, restore those sessions as below.
 
 ### Fix
 
 Nothing is deleted. Before the session is saved again, the file as it was is
 kept beside it in `.ordewell/sessions/`, under the session's file name followed
 by `.unsealed-` and a short hash; the notice names it, and the command that
-puts it back.
+puts it back. Planning again or a new goal saves the session under a new file
+name; the name in the notice, or the session's id, still finds it.
 
 ```bash
 ordewell sessions restore --list              # how each session file will open

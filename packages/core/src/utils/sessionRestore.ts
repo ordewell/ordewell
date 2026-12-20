@@ -27,20 +27,53 @@ export interface SessionFileOpening {
   copies: string[];
 }
 
-/** The copies kept of `file` (a name in `sessionsDir`), newest first. */
-function copiesOf(sessionsDir: string, file: string, names: string[]): string[] {
-  const mtime = (name: string): number => {
+/** Whether `name` is a copy `keepUnsealedCopy` kept of a session file. */
+const isCopy = (name: string): boolean => name.includes(`.json${COPY_MARK}`);
+
+/**
+ * The copies kept in `sessionsDir` (whose entries are `names`), by the id of
+ * the session each holds, newest first. By the id, not by the name: a copy
+ * keeps the name its session's file had when it was kept, and planning again
+ * or a new goal saves the session under another.
+ */
+function copiesById(sessionsDir: string, names: string[]): Map<string, string[]> {
+  const found: { name: string; id: string; at: number }[] = [];
+  for (const name of names.filter(isCopy)) {
+    const full = path.join(sessionsDir, name);
+    const id = sessionIn(full)?.meta.id;
+    if (id === undefined) continue;
+    let at = -Infinity;
     try {
-      return fs.statSync(path.join(sessionsDir, name)).mtimeMs;
-    } catch {
-      return -Infinity;
-    }
-  };
-  return names
-    .filter((name) => name.startsWith(`${file}${COPY_MARK}`))
-    .map((name) => ({ name, at: mtime(name) }))
-    .sort((a, b) => b.at - a.at)
-    .map(({ name }) => name);
+      at = fs.statSync(full).mtimeMs;
+    } catch { /* gone since: listed last */ }
+    found.push({ name, id, at });
+  }
+  const byId = new Map<string, string[]>();
+  for (const { name, id } of found.sort((a, b) => b.at - a.at)) byId.set(id, [...(byId.get(id) ?? []), name]);
+  return byId;
+}
+
+function namesIn(sessionsDir: string): string[] {
+  try {
+    return fs.readdirSync(sessionsDir);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The file a session file's name leads to: itself, or where it no longer
+ * exists, the file now holding the session its copies hold, as the name a
+ * notice gave leads once the session is saved under another.
+ */
+function currentFile(workspace: string, sessionsDir: string, named: string, names: string[]): string {
+  if (fs.existsSync(named)) return named;
+  const ids = new Set(names
+    .filter((name) => name.startsWith(`${path.basename(named)}${COPY_MARK}`))
+    .map((name) => sessionIn(path.join(sessionsDir, name))?.meta.id)
+    .filter((id): id is string => id !== undefined));
+  const [id] = ids;
+  return ids.size === 1 ? sessionFileOf(id, workspace) ?? named : named;
 }
 
 function openingOf(full: string, text: string, session: SessionData, copies: string[]): SessionOpening {
@@ -110,7 +143,11 @@ function sessionIn(file: string): SessionData | null {
  */
 export function previewRestore(workspace: string, target: string, from?: string): RestorePreview {
   const sessionsDir = getSessionsDir(workspace);
-  const file = target.endsWith('.json') ? inSessionsDir(sessionsDir, target) : sessionFileOf(target, workspace);
+  const names = namesIn(sessionsDir);
+  const named = target.endsWith('.json') ? inSessionsDir(sessionsDir, target) : null;
+  const file = target.endsWith('.json')
+    ? named && currentFile(workspace, sessionsDir, named, names)
+    : sessionFileOf(target, workspace);
   if (file === null) {
     throw new SessionRestoreRefusal(target.endsWith('.json')
       ? `${target} is not a session file of ${workspace}. Run this in the session's workspace, or pass --workspace.`
@@ -118,20 +155,14 @@ export function previewRestore(workspace: string, target: string, from?: string)
   }
   const current = sessionIn(file);
   if (current === null) throw new SessionRestoreRefusal(`${path.basename(file)} cannot be read as a session in ${sessionsDir}.`);
-  let names: string[];
-  try {
-    names = fs.readdirSync(sessionsDir);
-  } catch {
-    names = [];
-  }
-  const copies = copiesOf(sessionsDir, path.basename(file), names);
+  const copies = copiesById(sessionsDir, names).get(current.meta.id) ?? [];
   let copy: string;
   if (from !== undefined) {
-    const named = inSessionsDir(sessionsDir, from);
-    if (named === null || !copies.includes(path.basename(named))) {
-      throw new SessionRestoreRefusal(`${from} is not a copy kept beside ${path.basename(file)}: its copies are named ${path.basename(file)}${COPY_MARK}<hash>, in ${sessionsDir}.`);
+    const given = inSessionsDir(sessionsDir, from);
+    if (given === null || !copies.includes(path.basename(given))) {
+      throw new SessionRestoreRefusal(`${from} is not a copy kept beside ${path.basename(file)}: its copies are named <session file>${COPY_MARK}<hash>, in ${sessionsDir}, and hold session ${current.meta.id}.`);
     }
-    copy = named;
+    copy = given;
   } else {
     if (copies.length === 0) throw new SessionRestoreRefusal(`No copy is kept beside ${path.basename(file)}: there is nothing to restore it from.`);
     copy = path.join(sessionsDir, copies[0]);
@@ -189,12 +220,8 @@ export function restoreSession(preview: RestorePreview): { aside: string } {
 /** Every session file in `workspace`, and how it will open. Reads only. */
 export function sessionOpenings(workspace: string): SessionFileOpening[] {
   const sessionsDir = getSessionsDir(workspace);
-  let names: string[];
-  try {
-    names = fs.readdirSync(sessionsDir);
-  } catch {
-    return [];
-  }
+  const names = namesIn(sessionsDir);
+  const byId = copiesById(sessionsDir, names);
   return names.filter((name) => name.endsWith('.json')).sort().flatMap((file) => {
     const full = path.join(sessionsDir, file);
     let text: string;
@@ -206,7 +233,7 @@ export function sessionOpenings(workspace: string): SessionFileOpening[] {
       return [];
     }
     if (!session || typeof session !== 'object') return [];
-    const copies = copiesOf(sessionsDir, file, names);
+    const copies = typeof session.meta?.id === 'string' ? byId.get(session.meta.id) ?? [] : [];
     return [{
       file,
       ...(typeof session.meta?.id === 'string' ? { sessionId: session.meta.id } : {}),

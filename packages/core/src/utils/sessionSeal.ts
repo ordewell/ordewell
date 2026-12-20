@@ -44,7 +44,7 @@ function sealKey(): Buffer | null {
   const known = keys.get(file);
   if (known) return known;
   const found = readKey(file);
-  if (found) markSince(keyMadeMs());
+  if (found) markSince(keyBoundaryMs());
   const read = found ?? makeKey(file);
   if (read) keys.set(file, read);
   return read;
@@ -64,7 +64,8 @@ export function ensureSealKey(): void {
  * The first key's time stays the boundary: a key made again later does not
  * move it. Written too where a key is found with no boundary beside it, as a
  * build from before the since file left every key it made: from that key's own
- * time, so a build of either kind on this machine reads the same cut-off.
+ * time, so a build of either kind on this machine reads the same cut-off
+ * ({@link keyBoundaryMs} says where none can be told).
  */
 function markSince(at: number | null): void {
   if (at === null) return;
@@ -88,6 +89,19 @@ function keyMadeMs(): number | null {
   }
 }
 
+/**
+ * The key's time, as the boundary for a key found with no since file; null
+ * where the file system keeps no birth time. A fresh machine's first launch
+ * of a build that wrote no since file left a key alone too, and only the
+ * folder's birth, which bounds what is trusted from below, tells that key from
+ * one made on upgrading: without it, every repository cloned before that first
+ * launch would read as the user's own. There nothing predates such a key, and
+ * a session saved before it is put back with `ordewell sessions restore`.
+ */
+function keyBoundaryMs(): number | null {
+  return firstRunMs() > 0 ? keyMadeMs() : null;
+}
+
 /** The boundary files saved before sealing lie behind; null where nothing does. */
 function sealingSince(): number | null {
   let text: string;
@@ -95,7 +109,7 @@ function sealingSince(): number | null {
     text = readFileSync(sincePath(), 'utf-8');
   } catch {
     // Not written, and not writable when the key was found: the key's time is the same boundary.
-    return keyMadeMs();
+    return keyBoundaryMs();
   }
   const since = Number(text);
   return Number.isFinite(since) ? since : null;

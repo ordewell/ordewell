@@ -175,6 +175,59 @@ describe('how each session file will open', () => {
       expect(path.basename(previewRestore(workspace, path.basename(file)).copy)).toBe(newer);
     });
 
+    describe('once planning again has renamed its file', () => {
+      /** A stripped session saved again under a new creation time, as planning again saves it: the copy keeps the old name. */
+      function renamedStripped(): { notice: string; renamed: string } {
+        const notice = strippedSession(ID, 'Stripped');
+        const plan = loadSession(ID, workspace)!.plan;
+        saveSession({ ...plan, generatedAt: '2026-12-01T09:00:00.000Z' }, 'Stripped', workspace, ID);
+        const renamed = '2026-12-01T09-00-00_stripped_dddddddd.json';
+        expect(fs.existsSync(notice)).toBe(false);
+        expect(fs.existsSync(path.join(path.dirname(notice), renamed))).toBe(true);
+        return { notice, renamed };
+      }
+
+      it('restores from the copy by the name the notice gave', () => {
+        const { notice, renamed } = renamedStripped();
+
+        const preview = previewRestore(workspace, path.basename(notice));
+
+        expect(path.basename(preview.file)).toBe(renamed);
+        expect(path.basename(preview.copy)).toMatch(new RegExp(`^${path.basename(notice).replace(/\./g, '\\.')}\\.unsealed-[0-9a-f]{12}$`));
+        expect(preview).toMatchObject({ sessionId: ID, messages: 3 });
+      });
+
+      it('restores from the copy by the session id, and by --from', () => {
+        const { notice, renamed } = renamedStripped();
+        const copy = fs.readdirSync(path.dirname(notice)).find((name) => name.includes('.unsealed-'))!;
+
+        expect(path.basename(previewRestore(workspace, ID).copy)).toBe(copy);
+        expect(path.basename(previewRestore(workspace, renamed, copy).copy)).toBe(copy);
+        expect(path.basename(previewRestore(workspace, ID, copy).file)).toBe(renamed);
+      });
+
+      it('lists the renamed file as stripped, with the copy kept of it under its old name', () => {
+        const { notice, renamed } = renamedStripped();
+
+        const [opening] = sessionOpenings(workspace);
+
+        expect(opening).toMatchObject({ file: renamed, sessionId: ID, opens: 'stripped' });
+        expect(opening.copies).toHaveLength(1);
+        expect(opening.copies[0].startsWith(`${path.basename(notice)}.unsealed-`)).toBe(true);
+      });
+
+      it('puts the conversation back into the renamed file', () => {
+        const { notice, renamed } = renamedStripped();
+
+        restoreSession(previewRestore(workspace, path.basename(notice)));
+
+        const plan = loadSession(ID, workspace)!.plan;
+        expect(plan.conversationHistory?.map((m) => m.content)).toEqual(['Stripped', 'One task.', 'Go ahead.']);
+        expect(plan.approved).toBe(true);
+        expect(fs.existsSync(path.join(path.dirname(notice), renamed))).toBe(true);
+      });
+    });
+
     it('refuses while another live host holds the session, and writes nothing', () => {
       const file = strippedSession(ID, 'Stripped');
       const before = fs.readFileSync(file, 'utf-8');
