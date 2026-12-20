@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
 import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
-import { applyHeadLimit, buildGlobArgs, globToRegExp } from '../../../ripgrepArgs';
+import { applyHeadLimit, buildGlobArgs, globMatcher } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
 import { hasRipgrep, runSearch, searchTarget } from './search';
@@ -79,8 +79,8 @@ export const globTool: OrdewellTool = {
       engine = 'git ls-files, or a directory walk (ripgrep is not installed)';
       const listed = await gitFiles(target.root, env, context.signal);
       const candidates = (listed ?? await walk(target.root)).map((p) => p.split(path.sep).join('/'));
-      const wanted = globToRegExp(pattern);
-      files = await byNewest(target.root, candidates.filter((p) => wanted.test(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
+      const wanted = globMatcher(pattern);
+      files = await byNewest(target.root, candidates.filter((p) => wanted(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
     }
 
     const capped = applyHeadLimit(files.join('\n'), MAX_FILES);

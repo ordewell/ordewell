@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { globToRegExp } from '../../../../ripgrepArgs';
+import { globMatcher } from '../../../../ripgrepArgs';
 import { globTool } from '../glob';
 import { grepTool } from '../grep';
 import { runTool } from '../run';
@@ -54,15 +54,35 @@ function pathWithoutRg(root: string): string {
 const withRg = (s: ReturnType<typeof scratch>): ToolContext => s.context;
 const withoutRg = (s: ReturnType<typeof scratch>): ToolContext => ({ ...s.context, env: { ...process.env, PATH: pathWithoutRg(s.root) } });
 
-describe('globToRegExp', () => {
+describe('globMatcher', () => {
   it('matches the shapes models write', () => {
-    expect(globToRegExp('**/*.ts').test('src/a.ts')).toBe(true);
-    expect(globToRegExp('**/*.ts').test('a.ts')).toBe(true);
-    expect(globToRegExp('*.ts').test('src/deep/a.ts')).toBe(true);
-    expect(globToRegExp('src/*.ts').test('src/deep/a.ts')).toBe(false);
-    expect(globToRegExp('src/**/*.{ts,md}').test('src/deep/c.md')).toBe(true);
-    expect(globToRegExp('test_?.py').test('x/test_1.py')).toBe(true);
-    expect(globToRegExp('a.ts').test('bats')).toBe(false);
+    expect(globMatcher('**/*.ts')('src/a.ts')).toBe(true);
+    expect(globMatcher('**/*.ts')('a.ts')).toBe(true);
+    expect(globMatcher('*.ts')('src/deep/a.ts')).toBe(true);
+    expect(globMatcher('src/*.ts')('src/deep/a.ts')).toBe(false);
+    expect(globMatcher('src/**/*.{ts,md}')('src/deep/c.md')).toBe(true);
+    expect(globMatcher('test_?.py')('x/test_1.py')).toBe(true);
+    expect(globMatcher('a.ts')('bats')).toBe(false);
+  });
+
+  // A regex took seconds here: each `**/` was an optional group, and a path that misses tried every split.
+  it('stays quick on repeated **/ against a path that misses', () => {
+    const started = performance.now();
+    expect(globMatcher('**/'.repeat(16) + 'x')('a/'.repeat(16) + 'y')).toBe(false);
+    expect(globMatcher('**/'.repeat(5) + 'x')('a/'.repeat(100) + 'y')).toBe(false);
+    expect(globMatcher('**/a/**/b/**/c/**/d')('a/b/c/d/'.repeat(200) + 'y')).toBe(false);
+    expect(globMatcher('*a*a*a*a*b')('a'.repeat(1000))).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(globMatcher('**/'.repeat(16) + 'x')('a/'.repeat(16) + 'x')).toBe(true);
+  });
+
+  it('reads a brace with no partner as text', () => {
+    expect(globMatcher('src/{a,b')('src/{a,b')).toBe(true);
+    expect(globMatcher('src/{a,b')('src/a')).toBe(false);
+    expect(globMatcher('src/a}')('src/a}')).toBe(true);
+    expect(globMatcher('src/a,b')('src/a,b')).toBe(true);
+    expect(globMatcher('src/{a,{b,c}')('src/{a,c')).toBe(true);
+    expect(globMatcher('src/{a,{b,c}}')('src/c')).toBe(true);
   });
 });
 
