@@ -8,6 +8,23 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.10] - 2026-12-20
+
+### Added
+
+- `ordewell sessions restore` shows how each session file will open and puts
+  back a session that opened stripped, from the copy kept beside it. Nothing is
+  overwritten: the file it replaces is kept too. Close the session in every
+  Ordewell window first.
+
+### Fixed
+
+- Past sessions open with their conversation and approval again on a machine
+  whose session seal key was made without its start time. Before, 0.17.8 and
+  0.17.9 opened every such session stripped of its conversation, approval,
+  decisions and run settings. Ordewell now takes that time from the key file
+  and writes the missing record.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.17.10] - 2026-12-20
+
+### Fixed
+
+- Past sessions open with their conversation and approval again on a machine
+  whose session seal key was made without its start time. Before, 0.17.8 and
+  0.17.9 opened every such session stripped of its conversation, approval,
+  decisions and run settings.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added
