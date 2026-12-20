@@ -720,20 +720,34 @@ Ordewell signs every session file it saves with a key kept in
 `~/.ordewell/session-seal.key`, and reads a file without that signature for its
 tasks only: a session file can arrive with a folder, and what it says you
 approved, said or chose (run settings, planner, runners) would then be someone
-else's words. Every session saved by a version before this check has no
-signature yet, so each one opens this way once, the first time a newer version
-loads it; saved again, it is signed and opens in full from then on. A home
-where Ordewell cannot write its key signs nothing, so every session opens this
-way there.
+else's words.
+
+A session saved on this machine before the key existed has no signature, and
+opens in full all the same: Ordewell keeps a file whose last change falls
+between its first run here and the key's creation. One changed after the key
+was made, or older than Ordewell's own folder, opens without its conversation.
+Where the key was made by a build that kept no record of when, 0.17.8 and
+0.17.9 opened every older session this way; later versions take that time
+from the key file itself.
 
 ### Fix
 
 Nothing is deleted. Before the session is saved again, the file as it was is
 kept beside it in `.ordewell/sessions/`, under the session's file name followed
-by `.unsealed-` and a short hash; the notice names it. Read the conversation
-there, then approve the plan again yourself (Execute plan) if it should run.
-Where Ordewell cannot write `~/.ordewell`, make it writable so the key can be
-kept.
+by `.unsealed-` and a short hash; the notice names it, and the command that
+puts it back.
+
+```bash
+ordewell sessions restore --list              # how each session file will open
+ordewell sessions restore <file> --dry-run    # what the copy holds; changes nothing
+ordewell sessions restore <file>              # put it back, once you confirm
+```
+
+Restore only a conversation that is yours: its approvals then count as yours.
+The file it replaces is kept beside it as `<file>.before-restore-<hash>`. Close
+the session in every Ordewell window first. Otherwise, read the copy and
+approve the plan again yourself (Execute plan) if it should run. Where Ordewell
+cannot write `~/.ordewell`, make it writable so the key can be kept.
 
 ## The desktop app will not open
 

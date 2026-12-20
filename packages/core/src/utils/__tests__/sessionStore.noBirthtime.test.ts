@@ -19,6 +19,7 @@ vi.mock('fs', async (importOriginal) => {
 import { loadSession } from '../sessionStore';
 import { createEmptyPlan, createTask } from '../../models/Task';
 import { homeEnv, setEnv } from '../../testEnv';
+import { ensureSealKey } from '../sessionSeal';
 
 const SESSION_ID = 'session-0123456789abcdef0123456789abcdef';
 const FILE = '2026-11-01T10-00-00_set-up-the-project_01234567.json';
@@ -60,5 +61,19 @@ describe('a session saved before files were sealed, on a file system with no bir
 
     expect(loaded.approved).toBe(true);
     expect(loaded.approvedTasks).toEqual(['t1']);
+  });
+
+  it('trusts no file cloned before the first launch of a fresh machine, whose folder is made with the key', async () => {
+    const dir = path.join(workspace, '.ordewell', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    const meta = { id: SESSION_ID, goal: 'Set up the project', runners: ['claude-code'], taskCount: 1, status: 'executing', createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z' };
+    const plan = { ...createEmptyPlan(), runners: ['claude-code'], status: 'executing', tasks: [createTask({ id: 't1', order: 1, title: 'Set up', type: 'script', script: 'echo hi' })], approved: true, approvedTasks: ['t1'] };
+    fs.writeFileSync(path.join(dir, FILE), JSON.stringify({ meta, plan }));
+    await wait(25);
+
+    ensureSealKey();
+    await wait(25);
+
+    expect(loadSession(SESSION_ID, workspace)!.plan.approved).toBe(false);
   });
 });
