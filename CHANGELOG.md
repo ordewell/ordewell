@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `ordewell add-task --json` prints the daemon's answer, which now names the
+  task the add created: its stable id and its order in the plan. The
+  human-readable line is unchanged; a script can reference its own task
+  without reading the whole plan back.
+
 ## [0.17.9] - 2026-12-19
 
 ### Added
