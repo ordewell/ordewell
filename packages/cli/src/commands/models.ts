@@ -12,6 +12,7 @@ import {
   type OrchestratorOption,
 } from '@ordewell/core';
 import { handleModel } from './model';
+import { flag } from '../utils';
 import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
 
 const PER_PROVIDER_LIMIT = 50;
@@ -21,10 +22,11 @@ export async function handleModels(subArgs: string[]): Promise<void> {
   // daemon involved — the one command that still works before a server exists.
   // Setting a model is a different job, and it belongs to whoever owns the
   // "push to the daemon, then persist" ordering: `ordewell model set`.
-  const setIdx = subArgs.indexOf('--set');
-  if (setIdx !== -1 && subArgs[setIdx + 1]) {
-    const rest = subArgs.filter((_, i) => i !== setIdx && i !== setIdx + 1);
-    return handleModel(['set', subArgs[setIdx + 1], ...rest]);
+  const setTo = flag(subArgs, '--set');
+  if (setTo) {
+    // Both spellings, `--set <id>` and `--set=<id>`, as every flag reads: looked up as a whole token, `--set=<id>` listed models instead.
+    const rest = subArgs.filter((arg, i) => arg !== '--set' && subArgs[i - 1] !== '--set' && !arg.startsWith('--set='));
+    return handleModel(['set', setTo, ...rest]);
   }
 
   const config = new EnvConfig();

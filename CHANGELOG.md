@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead.
+
 ## [0.17.10] - 2026-12-20
 
 ### Added
