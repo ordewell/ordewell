@@ -8,6 +8,7 @@ import {
   surfacePlan,
   surfacePlanState,
   TaskControlError,
+  type AddTaskResponse,
   type CommandOutcome,
   type ConversationCompactResponse,
   type ConversationForkResponse,
@@ -485,9 +486,13 @@ export function plansRoute(pool: OrchestratorPool) {
     try {
       const body = await jsonObject<Partial<Task>>(c);
       const revision = editRevision(c, pool);
-      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body, ...revision.passed);
+      // The answer names the task the edit added: the editor tells it once the
+      // add has landed, with the id and order it landed with.
+      let created: AddTaskResponse['task'];
+      const options = [{ ...revision.passed.at(0), added: (task: { id: string; order: number }) => { created = task; } }];
+      const result = await pool.session(c.req.param('sessionId'), callerWorkspace(c)).addTask(body, ...options);
       if (!result) return refuse(c, 404, 'Session not found', 'session_not_found');
-      return c.json(revision.answer());
+      return c.json({ ...revision.answer(), ...(created ? { task: created } : {}) } satisfies AddTaskResponse);
     } catch (err) {
       return editFailure(c, pool, err);
     }

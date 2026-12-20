@@ -11,6 +11,7 @@ import type {
   AccountChangeResponse,
   AccountLoginResponse,
   AccountsChangedFrame,
+  AddTaskResponse,
   PlanEditResponse,
   PlannerQueueFrame,
   PresenceFrame,
@@ -604,7 +605,7 @@ export class ApiClient {
   }
 
   // `revision`: the plan the edit was made on, refused once it has changed (ADR-0084 M8). A one-shot command names none.
-  addTask(sessionId: string, task: Partial<Task>, revision?: string): Promise<PlanEditResponse> {
+  addTask(sessionId: string, task: Partial<Task>, revision?: string): Promise<AddTaskResponse> {
     return this.call('plans.addTask', 'Add task failed', { params: { sessionId }, body: task, ...edited(revision) });
   }
 

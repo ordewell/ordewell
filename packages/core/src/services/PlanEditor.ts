@@ -34,6 +34,8 @@ export interface PlanEditRevision {
   baseRevision?: string;
   /** Told the revision this edit left the plan at, before anything else can change it. */
   landed?: (revision: string) => void;
+  /** Told the task this edit added to the plan, with the id and the order it landed with. */
+  added?: (task: { id: string; order: number }) => void;
 }
 
 /**
@@ -351,11 +353,17 @@ export class PlanEditor {
     this.refuseAddedBreach(outcome.task, catalog);
 
     this.refuseOutdated(options);
+    // Read inside the mutation: the announce below waits on the reschedule,
+    // during which another client's edit may renumber the plan.
+    let created: { id: string; order: number } | undefined;
     const added = await this.commit(() => {
-      this.approve([this.store.add({ ...draft, id: written.id, assignedModel, taskMode, taskModeSource, assignedRunner: runner, dependencies }).id]);
+      const task = this.store.add({ ...draft, id: written.id, assignedModel, taskMode, taskModeSource, assignedRunner: runner, dependencies });
+      created = { id: task.id, order: task.order };
+      this.approve([task.id]);
       if (discovered) this.admitRunner(runner, discovered.models);
       return true;
     }, undefined, options);
+    if (added && created) options.added?.(created);
     if (added) this.tellAdjusted(outcome.adjustments);
     return added;
   }
