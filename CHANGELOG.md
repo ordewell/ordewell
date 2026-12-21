@@ -51,6 +51,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - The container guide's autonomy setting, the skill size guidance and the
   runner refresh row in the settings table now match the code (#572; thanks
   @GodBoii).
+- A comment at the end of a `Host` line in `~/.ssh/config`, as in `Host
+  devbox # the work box`, is read as ssh reads it: the remote machine picker
+  no longer offers `#`, `the`, `work` and `box` as hosts, and adding a remote
+  named `work` is no longer refused as a name the file already has.
 
 ### Added
 
