@@ -59,6 +59,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
 
     case 'run':
       return withSession(state, (sessionId) => startPlan(state, sessionId));
+    case 'resume-run':
+      return withSession(state, (sessionId) => step(state, [{ type: 'resumeRun', sessionId }]));
     case 'stop':
       // A planner turn first, as Esc does: a turn sent mid-run is the newer
       // thing the user started, and the run outlives it for a second /stop.

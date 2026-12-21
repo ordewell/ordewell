@@ -1524,8 +1524,8 @@ describe("a runner pill click changes this window's list and the default", () =>
   /** A Session over `deps` that reads `settings` as a window of the host would, with `planner` as its model. */
   const sessionOver = (deps: SessionDeps, settings: SettingsService, planner: ReturnType<typeof plannerModel>) => createSession({
     ...deps,
-    // The host's fake config knows no repositories; the Session lists them to lay out skills.
-    config: Object.assign(Object.create(deps.config) as SessionDeps['config'], { workspaceRepos: [], worktreeIsolation: false }),
+    // The host's fake config knows no repositories, which the Session lists to lay out skills, nor the allowlists its mandate reads at every turn.
+    config: Object.assign(Object.create(deps.config) as SessionDeps['config'], { workspaceRepos: [], worktreeIsolation: false, approvalDefaults: true, approvalPreApproved: [], effectAllowlist: [] }),
     settings: () => sessionRuntimeSettings(settings.getAll()),
     aiService: planner.service as never,
     saveSession: vi.fn(),

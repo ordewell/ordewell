@@ -53,6 +53,8 @@ const RENDERER_ROUTES = [
 
   'plans.generate',
   'plans.execute',
+  // The restored banner's Resume run (ADR-0081): land what is owed, continue what a restart cut, start the rest.
+  'plans.resumeRun',
   'plans.stop',
   'plans.stopPlanning',
   'plans.executeCommand',

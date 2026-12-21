@@ -18,6 +18,8 @@ export interface FakeRemote extends Ssh {
     folder(script: string): Partial<SshRun>;
     contract: number;
     version: string;
+    /** What the install or update command prints there, and how it ends; it may change `connect` for the connect after it. */
+    install(script: string): Partial<SshRun>;
     /** The machine has no `sh`: only its PowerShell answers. */
     windows?: boolean;
   };
@@ -36,6 +38,7 @@ export function fakeRemote(folder = '/home/ada/app'): FakeRemote {
     folder: () => ({ stdout: `ordewell-remote folder ${folder}\n` }),
     contract: DAEMON_CONTRACT,
     version: '0.15.11',
+    install: () => ({ stdout: 'ordewell-remote status 0\n' }),
   };
   const stop = (server: http.Server): void => {
     servers.delete(server);
@@ -51,8 +54,11 @@ export function fakeRemote(folder = '/home/ada/app'): FakeRemote {
       scripts.push(script);
       commands.push(options?.command);
       if (answers.windows && options?.command?.[0] === 'sh') return { code: 1, stdout: '', stderr: "'sh' is not recognized" };
-      const run = script.includes('web --daemon') ? answers.connect : answers.folder(script);
-      return { code: 0, stdout: '', stderr: '', ...run };
+      const installing = script.includes('install.sh') || script.includes('ordewell update') || script.includes('npm install -g ordewell');
+      const run = script.includes('web --daemon') ? answers.connect : installing ? answers.install(script) : answers.folder(script);
+      const answered = { code: 0, stdout: '', stderr: '', ...run };
+      if (installing) options?.onOutput?.(answered.stdout);
+      return answered;
     },
     forward: (_target, localPort, remotePort): SshForward => {
       let end: (run: SshRun) => void = () => {};

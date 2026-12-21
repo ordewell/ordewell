@@ -362,6 +362,7 @@ describe('a connect picker whose page is taken down', () => {
       },
       listFolder: async (_target, path) => ({ ok: true, path, folders: [], repos: [] }),
       restart: async () => { throw new Error('not asked'); },
+      install: async () => { throw new Error('not asked'); },
       proxyOf: () => ({ call: async () => ({ ok: false, error: '' }), stream: () => () => {} }),
     });
     const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
