@@ -10,6 +10,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead.
 - Sizes and token counts just under the next unit are said in that unit: a
   session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
   size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
