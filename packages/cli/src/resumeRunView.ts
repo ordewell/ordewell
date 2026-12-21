@@ -43,12 +43,18 @@ export function resumeRunLines(result: ResumeRunResult, commands: ResumeRunComma
   return lines;
 }
 
-/** A landing's work passed and is kept: Resume run lands it again without a model turn, and a retry is a fresh attempt. */
-function leftLines({ ref, title, kind, reason }: LeftTask, { retry, resume }: ResumeRunCommands): string[] {
+/**
+ * A landing's work passed and is kept: Resume run lands it again without a
+ * model turn, and a retry is a fresh attempt. One whose write was lost is
+ * offered only the retry: landing it again would complete it without that write.
+ */
+function leftLines({ ref, title, kind, reason, retryOnly }: LeftTask, { retry, resume }: ResumeRunCommands): string[] {
   const again = retry(ref.replace(/^#/, ''));
-  const how = kind === 'landing'
-    ? [`    To land it again, without running it: ${resume}`, `    To run it fresh instead: ${again}`]
-    : [`    To run it again: ${again}`];
+  const how = kind !== 'landing'
+    ? [`    To run it again: ${again}`]
+    : retryOnly
+      ? [`    To run it fresh: ${again}`]
+      : [`    To land it again, without running it: ${resume}`, `    To run it fresh instead: ${again}`];
   return [`  ${ref} "${title}" (${kind})`, `    ${reason}`, ...how];
 }
 

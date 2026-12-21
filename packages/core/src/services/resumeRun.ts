@@ -20,6 +20,8 @@ export interface ResumedTask {
 export interface LeftTask extends ResumedTask {
   kind: 'script' | 'ops' | 'landing' | 'continue';
   reason: string;
+  /** A landing whose read-only snapshot write was lost: landing again would complete it without that write, so only a fresh retry brings it back. */
+  retryOnly?: true;
 }
 
 /**
