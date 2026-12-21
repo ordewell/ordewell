@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Corrected the container guide's autonomy setting, the skill size guidance and
+  the runner refresh entry in the settings table.
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
