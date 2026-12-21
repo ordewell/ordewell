@@ -521,7 +521,9 @@ the child cannot reach follows it in the parent's plan.**
   levels may still open below it, how many delegated tasks its plan may hold, and how
   many tasks a child plan may hold, and its own plan too below the root. A node with
   no depth left is neither offered delegation nor taught it, and a delegated task it
-  writes is refused by its depth (ADR-0056 M2).
+  writes is refused by its depth (ADR-0056 M2). Every subplanner is told how many
+  tasks its own plan may hold, one with no depth left included, since it is held to
+  that limit all the same.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
@@ -606,7 +608,11 @@ the child cannot reach follows it in the parent's plan.**
   the tree budget and D19's limits beside it and the note that a change applies the
   next time a planner conversation opens; the TUI's `/settings` and
   `ordewell delegation` set the same fields; the chat's Run block in the desktop and
-  in VS Code does too. A daemon that does not say reads as not offering it. A saved plan that holds a delegated task under the kill switch
+  in VS Code does too. A daemon that does not say reads as not offering it. Only
+  `ordewell --help` and the usage lines of `ordewell checkpoint` and
+  `ordewell merge`, printed with no daemon asked, read the shell's own
+  `ORDEWELL_DELEGATION` to leave delegation's words out: `ordewell delegation`
+  itself runs anywhere and asks its daemon. A saved plan that holds a delegated task under the kill switch
   ends it `blocked`. The planner is taught delegation only where its mandate holds
   `delegate`: anywhere else its prompts and its tools do not change by a byte, and
   a flat root's change is refused in the words a build without delegation used. A flat plan
@@ -841,3 +847,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-21 — D21: the desktop, the TUI, the CLI and VS Code read the daemon's `delegationOffered` and show Subplanners with the tree's depth, delegated tasks per plan and tasks per child plan, each within its hard cap; the desktop's chat opens a child plan and answers its questions over the child routes.
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
 - 2026-12-21 — D19: each planner that may delegate is told its budget, its depth left and its two task limits; a node with no depth left is not offered delegation, and a delegated task it writes is refused by its depth. Subplanners nest by default (ADR-0056 M2).
+- 2026-12-21 — from review: D19 tells every subplanner its own plan's task limit, one with no depth left included; D21's surfaces read only the daemon's word, so `ordewell delegation` refuses a daemon that does not say, is a command whatever the shell's `ORDEWELL_DELEGATION`, the TUI waits for a daemon it did not start to say, and keeps that word when only a session's run values of an answer apply; the old switch's `DELEGATION_OFFERED`, which no surface read any more, is gone.

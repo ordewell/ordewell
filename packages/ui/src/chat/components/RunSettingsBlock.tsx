@@ -156,14 +156,14 @@ interface RunSettingsRowsProps {
 
 const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expanded: boolean; onToggle(): void }>(function RunSettingsBlock({ value, supervisorStopped, supervisorPausedUntil, expanded, onToggle, onChange }, ref) {
   const { run } = value;
-  const DELEGATION_OFFERED = useDelegationOffered();
+  const offered = useDelegationOffered();
   const summary = [
     value.autonomous ? 'Full' : 'Guarded',
     `Supervisor: ${SUPERVISOR_LEVEL_LABEL[run.supervisorLevel]}`,
     `Automerge ${run.mergeAtGatesAutomatically ? 'on' : 'off'}`,
     `Autorun ${run.autorun ? 'on' : 'off'}`,
     `${value.maxParallel} parallel`,
-    ...(DELEGATION_OFFERED && run.delegationTokens > 0 ? ['Subplanners on'] : []),
+    ...(offered && run.delegationTokens > 0 ? ['Subplanners on'] : []),
   ].join(' · ');
   return (
     <section ref={ref} tabIndex={-1} className="setup-block run-settings" aria-label="Run">
@@ -185,7 +185,7 @@ const RunSettingsBlock = forwardRef<HTMLElement, RunSettingsRowsProps & { expand
 });
 
 function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onChange }: RunSettingsRowsProps) {
-  const DELEGATION_OFFERED = useDelegationOffered();
+  const offered = useDelegationOffered();
   const { run } = value;
   const on = run.delegationTokens > 0;
   const kept = keptDelegationBudget(run);
@@ -229,7 +229,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
       {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
-      {DELEGATION_OFFERED && (
+      {offered && (
         <>
           <div className="setup-block-hint run-settings-scope-note">Subplanners apply the next time a planner conversation opens: a new session, or one you reopen.</div>
           <PillRow

@@ -46,9 +46,10 @@ describe('delegation in the CLI', () => {
     expect(help).toContain('--raise <tokens> and --answer <words>');
   });
 
-  it('is neither runnable nor in --help under the kill switch', async () => {
+  it('is not in --help under this shell\'s kill switch, and runs for its daemon to answer', async () => {
     const { commands, help } = await helpWith('0');
-    expect(commands).not.toContain('delegation');
+    // The daemon may run under another environment: its word decides, and `handleDelegation` reads it.
+    expect(commands).toContain('delegation');
     expect(help).not.toMatch(DELEGATION);
     expect(help).not.toContain('--raise');
   });

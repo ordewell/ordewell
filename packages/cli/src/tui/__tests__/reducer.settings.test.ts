@@ -290,6 +290,17 @@ describe('/settings', () => {
       expect(later.delegationOffered).toBe(false);
     });
 
+    it('keeps the daemon\'s word when only this session\'s run values of an older read still apply', () => {
+      const workspaceWide = reduce(base({ delegationOffered: false }), {
+        type: 'settingsLoaded', read: 6, settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true },
+      }).state;
+      expect(workspaceWide.delegationOffered).toBe(true);
+      const ownOlder = reduce(workspaceWide, {
+        type: 'settingsLoaded', read: 5, sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true },
+      }).state;
+      expect(ownOlder.delegationOffered).toBe(true);
+    });
+
     it('is Off by default, with no budget step to show', () => {
       expect(onScreen(atSubplanners())).toEqual({ step: 'Subplanners', highlighted: 'Off' });
       expect(stepper(atSubplanners()).trail.map((t) => t.label)).not.toContain('Tree budget');
