@@ -17,6 +17,28 @@ It **never runs, approves or merges** anything. Run a plan yourself with
 `ordewell run --session-id <id>`, or in the TUI, desktop app or VS Code.
 Approvals and merges stay there too.
 
+The tools, and what each is for:
+
+| Tool | Use it to | Not for |
+| --- | --- | --- |
+| `start_plan` | start planning a goal; returns a session id at once | reading a plan, or running one |
+| `plan_status` | wait up to 45 seconds on a planning you started: progress, the finished plan or the planner's question | a plan already made (`plan_result`) |
+| `list_sessions` | find a session id, newest first | a session's content |
+| `plan_result` | read one session's plan: tasks, runners, models, modes, dependencies | run state (`run_status`) or output (`task_result`) |
+| `run_status` | read each task's status and the run's branch | the plan, or what tasks produced |
+| `task_result` | read what finished tasks handed over: summaries and findings | status alone (`run_status`) |
+| `how_to_run` | get the command the person runs for a session; returns text only | running anything |
+
+### When the planner asks a question
+
+`plan_status` returns the planner's question when it answers without a plan.
+No tool here can answer it or stop a planning: both stay with the person, as
+approving and merging do. The person answers in the Ordewell TUI (run
+`ordewell` in the project folder, type `/sessions`, pick the session and reply
+in the chat), or in the desktop app or VS Code, which open the same session.
+They stop a planning that is still running with Stop in those surfaces. After
+they answer, call `plan_status` again and it follows the planning from there.
+
 Your client's model chooses when to call these tools, and planning uses your
 planner's quota. Every tool takes the project folder as an absolute path.
 

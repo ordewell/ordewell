@@ -217,6 +217,8 @@ export class PlanChangeCheck {
   private delegation(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts'> {
     const node = this.scope.node?.();
     if (!node) return {};
+    // A flat root is refused in the words a build without delegation used: its planner was never taught the grant it would name.
+    if (node.level === 0 && !node.mandate.grants.has('delegate')) return {};
     return {
       delegationRefusal: node.mandate.grants.has('delegate') ? null : missingGrant(node.level, node.mandate, 'delegate'),
       ...(node.level > 0 ? { sealsScripts: (task) => runsSealed(node.mandate, task) } : {}),

@@ -57,8 +57,10 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * `inheritedPlanner` on `plans.converseStart` and `plans.generate` (ADR-0085),
  * which a contract-9 daemon drops without a word, planning with the saved
  * default: another planner, and maybe another account billed.
+ * 11: a surface's Resume run goes to `plans.resumeRun`, or `resume_run` on
+ * `plans.executeCommand` (ADR-0081), which no contract-10 daemon serves.
  */
-export const DAEMON_CONTRACT = 10;
+export const DAEMON_CONTRACT = 11;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

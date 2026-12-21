@@ -317,6 +317,7 @@ export const COMMAND_GRANTS: Readonly<Record<ExecutionCommandName, Grant | null>
   answer_checkpoint: 'steer',
   approve_review: null,
   run_script: 'control',
+  resume_run: null,
 };
 
 /** Whether a mandate lets a node run `command` unasked. */

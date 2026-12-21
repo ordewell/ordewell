@@ -10,6 +10,8 @@ import {
   compactionThreshold,
   estimateMessageTokens,
   estimatePromptTokens,
+  fillOfWindow,
+  formatTokens,
   missingHeadings,
   normalizeSummary,
   shouldCompact,
@@ -98,6 +100,14 @@ describe('where taskCompactAt starts compaction on the built-in runner', () => {
     expect(off.lines).toEqual([
       'OpenRouter runner: taskCompactAt off is not honoured: without compaction this runner would run into the provider\'s context limit, so it compacts as auto does, from 170000 tokens.',
     ]);
+  });
+});
+
+describe('a token count as the model reads it', () => {
+  it('is said in millions once the thousands round up to 1000k', () => {
+    expect(formatTokens(999_499)).toBe('999k');
+    expect(formatTokens(999_600)).toBe('1M');
+    expect(fillOfWindow(999_600, 1_000_000)).toBe('1M of 1M tokens (100%)');
   });
 });
 
