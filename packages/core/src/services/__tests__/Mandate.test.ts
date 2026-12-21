@@ -309,8 +309,8 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
     expect(names(child({ grants: [] }).grants)).toEqual(['approve', 'control', 'merge', 'observe', 'replan', 'steer']);
   });
 
-  it('hands `delegate` down unasked while the child has depth left (M2)', () => {
-    expect(names(child().grants)).toEqual(['approve', 'control', 'delegate', 'merge', 'observe', 'replan', 'steer']);
+  it('hands `delegate` down unasked while the child has depth left, and `research` with it (M2)', () => {
+    expect(names(child().grants)).toEqual(['approve', 'control', 'delegate', 'merge', 'observe', 'replan', 'research', 'steer']);
     expect(child().grantable.has('delegate')).toBe(true);
   });
 
@@ -336,9 +336,11 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
     expect(result.ok && result.mandate.grants.has('delegate')).toBe(false);
   });
 
-  it('gives `research` and `effect` only by name', () => {
+  // A child is taught research tasks as how it explores, and they only read, within its own budget.
+  it('gives `research` unasked and `effect` only by name, and a written list without `research` withholds it', () => {
     expect(names(child({ grants: ['research', 'effect'] }).grants)).toEqual(['approve', 'control', 'effect', 'merge', 'observe', 'replan', 'research', 'steer']);
-    expect(names(child().grants)).not.toContain('research');
+    expect(names(child().grants)).toContain('research');
+    expect(names(child({ grants: ['delegate'] }).grants)).not.toContain('research');
     expect(names(child().grants)).not.toContain('effect');
   });
 
@@ -355,7 +357,7 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
 
   it('refuses a mandate that would lose a floor grant', () => {
     const noDelegation = root();
-    expect(refusal(noDelegation, {})).toEqual({ level: 1, field: 'grants', asked: 'approve, control, delegate, merge, observe, replan, steer', there: 'nothing' });
+    expect(refusal(noDelegation, {})).toEqual({ level: 1, field: 'grants', asked: 'approve, control, delegate, merge, observe, replan, research, steer', there: 'nothing' });
   });
 
   it('takes the lower autonomy', () => {

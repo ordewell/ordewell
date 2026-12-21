@@ -37,6 +37,14 @@ export const SHAPE_LIMITS = {
   tasksPerPlan: { default: 30, hard: 100 },
 } as const;
 
+/**
+ * The least budget a delegated task may ask (ADR-0055 D19): its subplanner's
+ * own planning, a few million tokens since every call is charged its whole
+ * context, and twice the session reserve, for its turns and its first task.
+ * Any less was spent planning, and the child ended blocked having run nothing.
+ */
+export const MIN_DELEGATED_TOKENS = 3_000_000;
+
 /** What a root's shape limits are read from: depth below the root, delegated tasks in any one plan, tasks in a child plan. */
 export interface TreeShape {
   depth: number;
