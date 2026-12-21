@@ -48,6 +48,19 @@ describe('resumeRunLines', () => {
     ]);
   });
 
+  it('offers only a fresh retry for a landing whose write was lost, since landing it again would complete it without that write', () => {
+    const reason = 'Its kept work still did not land: it wrote api, a read-only snapshot. That write is gone, and landing again brings none of it back: retry it fresh.';
+    const lines = resumeRunLines({ ...none, left: [{ ...task('#3', 'Seed'), kind: 'landing', reason, retryOnly: true }] }, commands);
+    expect(lines).toEqual([
+      'Nothing was left to resume by itself.',
+      'Not run again (1), for you to decide:',
+      '  #3 "Seed" (landing)',
+      `    ${reason}`,
+      '    To run it fresh: ordewell retry 3',
+    ]);
+    expect(lines.join('\n')).not.toContain('resume-run');
+  });
+
   it('says nothing started when a dirty checkout held the run, after what it landed and before what it left', () => {
     const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
     const lines = resumeRunLines({ ...none, landed: [task('#1', 'A')], blocked, left: [{ ...task('#2', 'B'), kind: 'ops', reason: 'Cut.' }] }, commands);
