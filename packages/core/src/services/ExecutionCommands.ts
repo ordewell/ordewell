@@ -1279,7 +1279,10 @@ export class ExecutionCommands {
   private prepareResumeRun(actor: ExecutionActor): Prepared {
     return {
       act: async (stopped) => {
-        const owed = resumePlan(this.host.tasks() ?? [], (id) => this.running(id));
+        const tasks = this.host.tasks() ?? [];
+        // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
+        const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
+        const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id));
         const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
         for (const task of owed.land) {
           if (stopped()) break;
@@ -1289,21 +1292,24 @@ export class ExecutionCommands {
           } catch (err) {
             refused = err instanceof Error ? err.message : String(err);
           }
-          if (this.located(task.id)?.task.status === 'completed') result.landed.push(task);
-          else result.left.push({ ...task, kind: 'landing', reason: refused ?? 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.' });
+          const now = this.located(task.id)?.task;
+          const why = notLandedWhy(now, USER_VOICE.landKept);
+          if (now?.status === 'completed') result.landed.push(task);
+          else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.') });
         }
         const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
         if (!stopped() && !underWay) {
-          const keep = new Set([...result.left, ...owed.resume].map((t) => t.id));
+          const keep = new Set([...result.left, ...owed.resume].map((t) => t.id).concat([...landing]));
           const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id)));
           const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
           if (rest.length > 0) {
             await this.host.runPlan(actor, keep);
-            result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+            if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
           }
         }
         for (const task of owed.resume) {
-          if (stopped()) break;
+          // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
+          if (stopped() || this.host.runBlocked()) break;
           try {
             await this.controls.continueTask(task.id, RESUME_MESSAGE, runOrigin(actor));
             result.continued.push(task);
@@ -1311,9 +1317,14 @@ export class ExecutionCommands {
             result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
           }
         }
+        if (this.host.runBlocked()) {
+          result.started = [];
+          result.continued = [];
+          result.blocked = USER_VOICE.blockedRun;
+        }
         const acted = result.landed.length + result.continued.length + result.started.length > 0;
         return {
-          message: this.host.runBlocked() ? USER_VOICE.blockedRun : resumeLine(result),
+          message: result.blocked ?? resumeLine(result),
           payload: { kind: 'resume', result },
           ...(acted ? {} : { startedNothing: true }),
         };
@@ -1537,10 +1548,8 @@ export class ExecutionCommands {
       act: async () => {
         await this.controls.landKeptWork(task.id);
         const now = this.located(task.id)?.task;
-        const undeclared = now?.status === 'awaiting_user' ? now.verdict?.undeclaredWrites : undefined;
-        if (undeclared?.length) return { message: `${capitalize(label)}'s kept work still did not land: ${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${voice.landKept.replace(/^Once git can commit, /, '')}` };
-        const lost = now?.status === 'awaiting_user' ? now.verdict?.lostSnapshotWrites : undefined;
-        if (lost?.length) return { message: `${capitalize(label)}'s kept work still did not land: ${snapshotWrittenWords(lost)}. That write is gone, and landing again brings none of it back: retry it fresh.` };
+        const why = notLandedWhy(now, voice.landKept);
+        if (why) return { message: `${capitalize(label)}'s kept work still did not land: ${why}` };
         if (now?.status !== 'completed') return { message: `${capitalize(label)}'s kept work still did not land: git refused it again. ${voice.landKept}` };
         return { message: `Landed the kept work of ${label}, without running it again.` };
       },
@@ -2115,6 +2124,20 @@ function nothingLeftToRun(all: readonly Located[]): string {
   return agentTasks.length === 0
     ? `Nothing is left for a run to start: ${waits}`
     : `Nothing is left for a run to start: every AI and script task has ${skipped(agentTasks) ? 'completed or was skipped' : 'completed'}. ${capitalize(waits)}`;
+}
+
+/**
+ * Why a landing of kept work left it waiting when git did not refuse it: it
+ * wrote repos it did not declare, or a read-only snapshot it read was written,
+ * as its landing marked it. Undefined for anything else, git's refusal included.
+ */
+function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): string | undefined {
+  if (now?.status !== 'awaiting_user') return undefined;
+  const undeclared = now.verdict?.undeclaredWrites;
+  if (undeclared?.length) return `${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${landKept.replace(/^Once git can commit, /, '')}`;
+  const lost = now.verdict?.lostSnapshotWrites;
+  if (lost?.length) return `${snapshotWrittenWords(lost)}. That write is gone, and landing again brings none of it back: retry it fresh.`;
+  return undefined;
 }
 
 /** What Resume run did, in one answer: each part it did, then what it left for the user, with why. */

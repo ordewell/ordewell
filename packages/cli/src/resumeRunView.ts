@@ -5,14 +5,24 @@ const tasks = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 const list = (items: readonly ResumedTask[]): string[] => items.map(({ ref, title }) => `  ${ref} "${title}"`);
 
 /**
+ * The commands a left task's lines name, worded for the surface: `retry` runs
+ * a task again fresh, and `resume` is Resume run, which lands a kept landing
+ * again without running anything.
+ */
+export interface ResumeRunCommands {
+  retry: (ref: string) => string;
+  resume: string;
+}
+
+/**
  * What one Resume run did, for the TUI's `/resume-run` and `ordewell
  * resume-run` alike (ADR-0081): each part it did, then the tasks it left for
- * the user with why and the command to run each again. `retry` words that
- * command for the surface. The hash of a task's number is dropped from it,
- * since a shell reads a word that starts with `#` as a comment.
+ * the user with why and the command to run each again. `commands` words those
+ * for the surface. The hash of a task's number is dropped from it, since a
+ * shell reads a word that starts with `#` as a comment.
  */
-export function resumeRunLines(result: ResumeRunResult, retry: (ref: string) => string): string[] {
-  const { landed, continued, started, left } = result;
+export function resumeRunLines(result: ResumeRunResult, commands: ResumeRunCommands): string[] {
+  const { landed, continued, started, left, blocked } = result;
   const lines: string[] = [];
   if (landed.length > 0) {
     lines.push(`Landed the kept work of ${tasks(landed.length)}, without running ${landed.length === 1 ? 'it' : 'them'} again:`, ...list(landed));
@@ -23,16 +33,23 @@ export function resumeRunLines(result: ResumeRunResult, retry: (ref: string) => 
   if (started.length > 0) {
     lines.push(`Started the run: ${tasks(started.length)} ${started.length === 1 ? 'starts' : 'start'} as ${started.length === 1 ? 'its' : 'their'} dependencies finish:`, ...list(started));
   }
-  if (lines.length === 0) lines.push(left.length > 0 ? 'Nothing was left to resume by itself.' : 'Nothing was left to resume.');
+  // A dirty checkout held the run it began: nothing of it started.
+  if (blocked) lines.push(blocked);
+  else if (lines.length === 0) lines.push(left.length > 0 ? 'Nothing was left to resume by itself.' : 'Nothing was left to resume.');
   if (left.length > 0) {
     lines.push(`Not run again (${left.length}), for you to decide:`);
-    for (const task of left) lines.push(...leftLines(task, retry));
+    for (const task of left) lines.push(...leftLines(task, commands));
   }
   return lines;
 }
 
-function leftLines({ ref, title, kind, reason }: LeftTask, retry: (ref: string) => string): string[] {
-  return [`  ${ref} "${title}" (${kind})`, `    ${reason}`, `    To run it again: ${retry(ref.replace(/^#/, ''))}`];
+/** A landing's work passed and is kept: Resume run lands it again without a model turn, and a retry is a fresh attempt. */
+function leftLines({ ref, title, kind, reason }: LeftTask, { retry, resume }: ResumeRunCommands): string[] {
+  const again = retry(ref.replace(/^#/, ''));
+  const how = kind === 'landing'
+    ? [`    To land it again, without running it: ${resume}`, `    To run it fresh instead: ${again}`]
+    : [`    To run it again: ${again}`];
+  return [`  ${ref} "${title}" (${kind})`, `    ${reason}`, ...how];
 }
 
 /** Said when a session opened from disk owes work, so the person meets Resume run where they are. */

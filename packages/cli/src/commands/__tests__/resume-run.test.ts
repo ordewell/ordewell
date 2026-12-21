@@ -110,6 +110,32 @@ describe('handleResumeRun', () => {
     srv.close();
   });
 
+  it('says nothing started and exits 1 when a dirty checkout held the run, as `ordewell run` does', async () => {
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    const srv = await daemon({ status: 200, body: { message: blocked, result: { ...empty, blocked } } });
+    const { handleResumeRun } = await import('../resume-run');
+
+    const { stdout, exitCode } = await capture(() => handleResumeRun([], new ApiClient(srv.port)));
+
+    expect(stdout).toBe(blocked);
+    expect(stdout).not.toContain('Started the run');
+    expect(exitCode).toBe(1);
+    srv.close();
+  });
+
+  it('names Resume run to land a landing again, and retry only as a fresh run', async () => {
+    const left = [{ ...task('#1', 'Add parser'), kind: 'landing', reason: 'Its kept work still did not land: git refused it again.' }];
+    const srv = await daemon({ status: 200, body: { result: { ...empty, left } } });
+    const { handleResumeRun } = await import('../resume-run');
+
+    const { stdout } = await capture(() => handleResumeRun(['session-7'], new ApiClient(srv.port)));
+
+    expect(stdout).toContain('To land it again, without running it: ordewell resume-run session-7');
+    expect(stdout).toContain('To run it fresh instead: ordewell retry 1 --session-id session-7');
+    expect(stdout).not.toContain('To run it again');
+    srv.close();
+  });
+
   it('says why and exits 1 when the daemon refuses', async () => {
     const srv = await daemon({ status: 400, body: { error: 'This session has no plan to resume.', code: 'no_plan' } });
     const { handleResumeRun } = await import('../resume-run');
