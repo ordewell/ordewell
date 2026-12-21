@@ -51,6 +51,10 @@ export async function withTaskRef(
   await run(api, sessionId, ref);
 }
 
+/** `ordewell status` alone lists sessions; the task numbers print only for one session. */
+export const taskNotFoundHint = (sessionId: string): string =>
+  `Run ordewell status --session-id ${sessionId} to see the task numbers, ids and titles.`;
+
 /**
  * A plan edit that names a task: not a control, so no seam resolves the name
  * and the task's id is looked up in the plan here.
@@ -72,10 +76,7 @@ export async function withResolvedTask(
   }
 
   const taskId = resolveTaskId(plan, ref);
-  if (!taskId) {
-    console.error(`Task not found: "${ref}"`);
-    process.exit(1);
-  }
+  if (!taskId) fail(`Task not found: "${ref}"`, taskNotFoundHint(sessionId));
 
   await run(api, sessionId, taskId, plan);
 }

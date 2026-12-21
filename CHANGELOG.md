@@ -31,6 +31,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - Desktop: the Theme hint in Settings names the command palette's shortcut
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
   instead of ⌘K everywhere.
+- `ordewell task-model`, `task-runner` and the other task commands now follow
+  `Task not found` with how to see the task numbers: `ordewell status
+  --session-id <id>`, with the id of the session the command used (#565).
 
 ### Added
 
