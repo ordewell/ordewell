@@ -680,6 +680,24 @@ describe('/resend', () => {
   });
 });
 
+describe('/compact arguments', () => {
+  const session: Partial<TuiState> = { sessionId: 'session-1' };
+  const types = (text: string) => run(text, session).effects.map((e) => e.type);
+
+  it('compacts with no argument, and retries the compaction with retry', () => {
+    expect(types('/compact')).toEqual(['compactConversation']);
+    expect(types('/compact retry')).toEqual(['retryPlannerCompaction']);
+  });
+
+  it.each(['/compact retyr', '/compact now', '/compact retry extra'])('%s says the usage and starts nothing', (text) => {
+    const { state, effects } = run(text, session);
+
+    expect(effects).toEqual([]);
+    expect(state.planner).toBe('idle');
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text: 'Usage: /compact [retry]' });
+  });
+});
+
 describe('skill commands', () => {
   afterEach(() => registerSkillCommands([]));
 

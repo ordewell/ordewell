@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- In the terminal UI, `/compact` with anything other than `retry` (a typo such as
+  `/compact retyr`) now says `Usage: /compact [retry]` and starts nothing,
+  instead of spending a planner turn on a compaction. Tab now offers `retry`
+  after `/compact ` and `cancel` after `/resend ` (#566).
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
