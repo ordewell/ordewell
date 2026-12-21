@@ -28,6 +28,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
   instead of ⌘K everywhere.
 
+### Added
+
+- The README is now also in Indonesian ([README.id.md](README.id.md)), linked
+  from the language switcher of the other READMEs. The English README stays the
+  one to trust when they differ (#555; thanks @AbiPasundan).
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
