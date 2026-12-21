@@ -84,7 +84,10 @@ to tell the person.
   ([ADR-0035](../supervision/0035-effects-are-consented-and-recorded.md)).
   None answers a checkpoint or an approval, merges
   ([ADR-0062](../isolation/0062-user-git-actions-are-confirmed-at-a-host-and-a-live-run-holds-only-its-landing-branch.md)),
-  or changes autonomy, autorun or the supervisor. A client that approves calls
+  or changes autonomy, autorun or the supervisor. Nor does one answer the
+  planner's question or stop a planning, though the daemon can: both stay the
+  person's at a surface, and `plan_status` names where (the TUI's `/sessions`,
+  the desktop app or VS Code). A client that approves calls
   on its own can then at most spend the user's planner quota on a plan.
 - **No recursion, in three layers (S4).** Planners and change tasks load the
   user's own MCP servers, so a runner could find `ordewell-plans` and plan from

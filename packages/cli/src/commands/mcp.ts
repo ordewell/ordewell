@@ -191,7 +191,7 @@ function planningOutcome(session: SessionResponse): { over: false } | { over: tr
   return { over: true, committed, ...(said ? { said } : {}) };
 }
 
-function planningLines(session: SessionResponse): string[] {
+function planningLines(session: SessionResponse, workspace: string): string[] {
   const outcome = planningOutcome(session);
   if (!outcome.over) {
     const steps = session.conversation?.researchLog?.length ?? 0;
@@ -215,7 +215,9 @@ function planningLines(session: SessionResponse): string[] {
   return [
     'The planner answered without a plan:',
     outcome.said?.content ?? '',
-    'Tell the person: they answer it in the Ordewell TUI (`ordewell` in that folder, then /sessions and this session), the desktop app or VS Code, and plan_status follows the planning from there.',
+    'plan_status cannot answer it, and no tool here can: the person answers it, not you.',
+    `Tell the person: run \`ordewell\` in ${workspace}, type /sessions, pick ${session.meta.id} and reply in the chat. The desktop app and VS Code answer it in the same session.`,
+    'Then call plan_status again: it follows the planning from there.',
   ];
 }
 
@@ -273,7 +275,7 @@ function shellArg(text: string, platform: NodeJS.Platform = process.platform): s
 export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   tool(
     'start_plan',
-    'Start an Ordewell planner on a goal in a project folder. Call it only when the user asks to plan with Ordewell. Returns a session id at once; plan_status follows it. It never runs the plan.',
+    'Start planning a goal in a project folder. Call it only when the user asks to plan with Ordewell. Returns a new session id at once, not a plan: follow it with plan_status. Never runs or approves the plan.',
     {
       goal: { type: 'string', description: 'What the user wants done, in their words.' },
       runners: { type: 'array', items: { type: 'string' }, description: 'Runner ids to plan for. All enabled runners when left out.' },
@@ -307,7 +309,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   ),
   tool(
     'plan_status',
-    `Wait up to ${WAIT_MAX_SECONDS} seconds for a started planning to finish, and return the plan, or the planner's question or message. Call again while it is still planning.`,
+    `Wait up to ${WAIT_MAX_SECONDS} s on a planning start_plan began; returns progress, the finished plan or the planner's question. Cannot answer a question or stop a planning: the person does, in the TUI, desktop app or VS Code. For a plan already made, plan_result.`,
     {
       session: SESSION,
       wait_seconds: { type: 'number', minimum: 0, maximum: WAIT_MAX_SECONDS, description: `How long to wait, at most ${WAIT_MAX_SECONDS} seconds; ${WAIT_DEFAULT_SECONDS} when left out.` },
@@ -321,13 +323,13 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       const id = await sessionIdOf(api, workspace, stringArg(args, 'session')!);
       for (;;) {
         const session = await api.getSession(id, workspace);
-        const lines = planningLines(session);
+        const lines = planningLines(session, workspace);
         if (planningOutcome(session).over || signal.aborted || Date.now() >= deadline) return [sessionLine(session), ...lines];
         await pause(Math.max(0, Math.min(context.pollMs ?? POLL_MS, deadline - Date.now())), signal);
       }
     },
   ),
-  readTool('list_sessions', 'List the Ordewell sessions (plans) in a project folder.', {}, [], async (api, workspace) => {
+  readTool('list_sessions', 'List the sessions (plans) in a project folder, newest first, with status, task count and goal. Start here to find the session id the other tools take. Reads only.', {}, [], async (api, workspace) => {
     const sessions = await api.getSessions(workspace);
     if (sessions.length === 0) return ['No sessions in this workspace.'];
     const shown = sessions.slice(0, SESSIONS_LISTED);
@@ -337,18 +339,18 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       ...(sessions.length > shown.length ? [`+${sessions.length - shown.length} more, older.`] : []),
     ];
   }),
-  readTool('plan_result', "A session's plan: each task with its runner, model and mode.", { session: SESSION }, ['session'], async (api, workspace, args) => {
+  readTool('plan_result', "One session's plan as made: each task's title, runner, model, mode and dependencies. No run state: run_status has it, task_result has what tasks handed over. Reads only.", { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
     return [sessionLine(session), `Goal: ${session.meta.goal}`, ...planLines(session)];
   }),
-  readTool('run_status', "A session's run: each task's status and the run's branch.", { session: SESSION }, ['session'], async (api, workspace, args) => {
+  readTool('run_status', "Where one session's run stands: each task's status and the run's branch. For the plan itself use plan_result, for task output task_result. Reads only; never runs or merges.", { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
     const handoff = session.run?.handoff ?? isolationViewOfPlan(session.plan)?.handoff;
     return [sessionLine(session), ...branchLines(handoff), ...[...tasksOf(session.plan)].map(({ task, parent }) => `${label(task, parent)}: ${task.status}`)];
   }),
   readTool(
     'task_result',
-    "What finished tasks handed over: each summary and its findings. Give task (an order such as 2 or 1.1, or an id) for one, and finding (F3) for one of its findings.",
+    "What finished tasks handed over: each summary and findings, never a transcript. Give task (2, 1.1 or an id) for one, finding (F3) for one finding. For status alone, run_status. Reads only.",
     {
       session: SESSION,
       task: { type: 'string', description: 'One task, by its order (2, 1.1) or id. All tasks when left out.' },
@@ -379,7 +381,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       return { lines, cut: ref === undefined ? `${CUT.slice(0, -1)}: ask for one task with task_result(task).` : `${CUT.slice(0, -1)}: ask for one finding with task_result(task, finding).` };
     },
   ),
-  readTool('how_to_run', 'How the person runs a plan. No tool here runs one: running a plan approves it.', { session: SESSION }, ['session'], async (api, workspace, args) => {
+  readTool('how_to_run', 'The command and steps the person types to run a session\'s plan, as text to relay. No tool here runs or approves a plan; this one only returns that text.', { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
     return [
       sessionLine(session),

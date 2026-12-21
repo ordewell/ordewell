@@ -114,8 +114,13 @@ whose API stays the one contract every client uses.**
   remote's `ordewell`, starts its shared daemon if none runs, and leaves that
   daemon running after the connection ends. A daemon whose contract differs from
   the client's is not driven: the client shows the exact command that updates
-  Ordewell on the remote. Installing or updating Ordewell over SSH is a later
-  step.
+  Ordewell on the remote, as it shows the one that installs it where there is
+  none. Only after the person confirms in the surface, Ordewell runs exactly
+  that command there over `ssh` in BatchMode, with a time limit, shows its
+  output as it comes, then connects again. It never asks for or stores a
+  password and never uses `sudo` itself; if anything fails it stops and shows
+  the command to run by hand. The command is one of Ordewell's own, chosen by
+  the machine's shell, never text a caller passes (#374).
 
 - **A remote folder is its own window (M5).** A desktop window shows one
   workspace on one machine (ADR-0063 H6, with the machine added to its key).
@@ -295,6 +300,9 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
 - **Keeping a run on Windows (M7).** There the TUI's daemon stays in the TUI's
   console and stops with the TUI, with no question and no rejoin.
 - **Env-held settings across daemons** (question 19 below).
+- **Offering the install or update in the surfaces (M4).** Core runs it
+  (`installRemote`, for the `install` a connect's problem carries); the desktop
+  app's button and the TUI's question are #374's second part.
 
 ## The questions the code answered
 
@@ -381,7 +389,6 @@ The decisions above left these open.
 
 Later steps, each to get its own GitHub issue:
 
-- Installing or updating Ordewell on the remote over SSH.
 - The relay and the iOS app, which
   [ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)
   decides and which come before VS Code.
@@ -433,3 +440,10 @@ Later steps, each to get its own GitHub issue:
   header, query or body.
 - 2026-12-18 — the relay and the iOS app are decided (ADR-0088) and come before
   VS Code as a remote surface; access levels are #381.
+- 2026-12-21 — installing or updating Ordewell over SSH (M4, #374): only after
+  the person confirms in the surface, Ordewell runs exactly the command it
+  shows (the install, or `ordewell update` on a mismatch) over `ssh` in
+  BatchMode, shows its output, then connects again. It never asks for or
+  stores a password, never uses `sudo` itself, and stops with the shown
+  command if anything fails. Windows remotes take the npm install and
+  `ordewell update` through PowerShell, unverified like the rest of them (#382).
