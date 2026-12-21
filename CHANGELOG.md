@@ -16,6 +16,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The desktop app no longer says "The daemon did not answer in time" while a
+  run it started is still starting, for example while worktree setup commands
+  install dependencies. A request other than a read now waits as long as the
+  CLI's does, and quitting still stops runs without that wait (#504).
 - `ordewell setup --model=<id>` writes the model, and `ordewell models
   --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
   Before, setup left the model out of the `.env` it wrote, and models listed
