@@ -662,15 +662,13 @@ function renderExplain(picker: PickerState, explain: PickerExplain, rows: number
   return frame(picker.title, [...painted, keyHints([...scrolls, ['?', 'back to the choices'], ['esc', 'goes back']])], rows, cols);
 }
 
+/** The rows of a picker's list its hint leaves free, at the least, where the list needs them. */
+const PICKER_ROWS_KEPT = 8;
+
 function renderPicker(picker: PickerState, rows: number, cols: number): string[] {
   if (picker.explain?.open) return renderExplain(picker, picker.explain, rows, cols);
   const items = visibleItems(picker);
   const inner = Math.max(1, cols - 2);
-  const head = [
-    ...(picker.hint ? wrap(picker.hint, inner).map((line) => style.grey(line)) : []),
-    ...(picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : []),
-    '',
-  ];
   const footer = keyHints([
     ...(picker.multi ? [['space', 'toggles'] as const] : []),
     ['enter', picker.multi ? 'confirms' : 'selects'],
@@ -679,10 +677,25 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
     ['esc', 'cancels'],
     ...(picker.filterable ? [['type', 'to filter'] as const] : []),
   ]);
-  const room = Math.max(1, rows - head.length - 3);
+  const listed = { items, index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
+  // The keys as the frame wraps them, and the title and the blank line above them.
+  const tail = wrap(footer, inner).length;
+  const others = [
+    ...(picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : []),
+    '',
+  ];
+  // A long hint gives way to the choices on a short terminal: it is cut short, never they nor the keys.
+  const wanted = items.length === 0 ? 1 : pickerRows(listed, Number.MAX_SAFE_INTEGER, inner).length;
+  const hint = picker.hint ? wrap(picker.hint, inner) : [];
+  const hintRoom = Math.max(1, rows - 2 - tail - others.length - Math.min(wanted, PICKER_ROWS_KEPT));
+  const head = [
+    ...(hint.length <= hintRoom ? hint : [...hint.slice(0, hintRoom - 1), truncate(hint.slice(hintRoom - 1).join(' '), inner)]).map((line) => style.grey(line)),
+    ...others,
+  ];
+  const room = Math.max(1, rows - 2 - tail - head.length);
   const list = items.length === 0
     ? [style.grey(picker.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
-    : pickerRows({ items, index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined }, room, inner);
+    : pickerRows(listed, room, inner);
   return frame(picker.title, [...head, ...list, '', footer], rows, cols);
 }
 

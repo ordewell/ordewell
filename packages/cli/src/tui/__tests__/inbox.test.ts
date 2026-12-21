@@ -383,6 +383,31 @@ describe('/inbox: the plain-words guide', () => {
     expect(plain(next)).toContain('Retry: Runs the task again from the start');
   });
 
+  it('keeps the options and the keys a short terminal shows without the guide, cutting the guide\'s hint instead', () => {
+    const asked: Escalation = {
+      ...approval,
+      reason: 'Its runner wants to run `npm install left-pad` in packages/cli, which writes the lockfile. Allow it?',
+      options: [{ id: 'allow', label: 'Allow' }, { id: 'allow-for-task', label: 'Allow for this task' }, { id: 'deny', label: 'Deny', note: 'optional' }],
+      guide: {
+        why: '#2 "Second" is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.',
+        recommended: { option: null, reason: 'Only you can tell whether what its runner asks is safe to do.' },
+        effects: { allow: 'Lets its runner do this once, and the task goes on.', 'allow-for-task': 'Lets its runner do this, and the same again, for the rest of this task without asking.', deny: 'Refuses it, and the task goes on without it. A note tells the runner why.' },
+        afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
+      },
+    };
+    // What each size shows with no guide at all: a 40x14 terminal leaves the picker room for one option.
+    const every = ['1. Allow', '2. Allow for this task', '3. Deny', '4. Open the task'];
+    for (const [cols, rows, options] of [[80, 14, every], [60, 16, every], [40, 14, ['1. Allow']]] as const) {
+      const opened = digit(type(waiting([asked], { cols, rows }), '/inbox').state, 1).state;
+      const text = plain(opened);
+      for (const shown of [...options, 'explains', 'Its runner wants to run']) expect(text, `${cols}x${rows}`).toContain(shown);
+      expect(render(opened)).toHaveLength(rows);
+    }
+    const tall = plain(digit(type(waiting([asked], { cols: 80, rows: 40 }), '/inbox').state, 1).state).replace(/\s+/g, ' ');
+    expect(tall).toContain('in packages/cli, which writes the lockfile. Allow it?');
+    expect(tall).toContain('No option is recommended: Only you can tell whether what its runner asks is safe to do.');
+  });
+
   it('strips terminal escapes from a guide, and keeps each row within the terminal', () => {
     const hostile = guideOf({ ...failed, task: { id: 'task-a', ref: '1', title: 'T' } });
     const dirty: Escalation = { ...hostile, guide: { ...hostile.guide!, why: `Bad \u001b[2J\u001b]0;pwned\u0007 why\n${'long '.repeat(60)}`, effects: { retry: `Eff\u001b[31m ${'word '.repeat(40)}` } } };
