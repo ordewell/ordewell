@@ -51,6 +51,8 @@ export async function withTaskRef(
   await run(api, sessionId, ref);
 }
 
+export const TASK_NOT_FOUND_HINT = 'Run ordewell status to see the task numbers, ids and titles.';
+
 /**
  * A plan edit that names a task: not a control, so no seam resolves the name
  * and the task's id is looked up in the plan here.
@@ -72,10 +74,7 @@ export async function withResolvedTask(
   }
 
   const taskId = resolveTaskId(plan, ref);
-  if (!taskId) {
-    console.error(`Task not found: "${ref}"`);
-    process.exit(1);
-  }
+  if (!taskId) fail(`Task not found: "${ref}"`, TASK_NOT_FOUND_HINT);
 
   await run(api, sessionId, taskId, plan);
 }

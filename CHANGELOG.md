@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ordewell task-model`, `task-runner` and the other task commands now follow
+  `Task not found` with how to see the task numbers: run `ordewell status`
+  (#565).
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
