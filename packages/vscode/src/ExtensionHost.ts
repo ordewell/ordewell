@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import {
-  AccountLimitMonitor, DELEGATION_OFFERED, SettingsService, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
+  AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
@@ -530,11 +530,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
    */
   async function changeSettings(change: SettingsChange): Promise<void> {
     if (change.autonomous !== undefined) saveAutonomy(change.autonomous);
-    // The panel shows no delegation row until it is offered (ADR-0055 D21), so
-    // a change that carries one did not come from it. It never sets the kept
-    // budget either: that follows the budget it turns Subplanners on at.
+    // The panel shows no delegation row where it is not offered (ADR-0056 M9),
+    // so a change that carries one did not come from it. It never sets the
+    // kept budget either: that follows the budget it turns Subplanners on at.
     const run = change.run && { ...change.run };
-    if (run && !DELEGATION_OFFERED) delete run.delegationTokens;
+    if (run && !delegationOffered()) delete run.delegationTokens;
     if (run) delete run.delegationBudget;
     if (run && await confirmRisks(run, shownRunSettings().delegationTokens)) changeRunSettings(run);
     const limit = change.maxParallel === undefined ? null : parseMaxParallel(change.maxParallel);

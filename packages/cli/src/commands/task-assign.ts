@@ -5,7 +5,7 @@ import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
 import { positionals, workspaceOf } from '../utils';
 import { fail, fetchCatalog, headlessSignedOut, sessionEnabledRunners, taskViews } from './shared';
-import { TASK_NOT_FOUND_HINT, withResolvedTask } from './task-control';
+import { taskNotFoundHint, withResolvedTask } from './task-control';
 
 /**
  * The per-task assignment editors, in the order each choice constrains the next:
@@ -31,7 +31,7 @@ async function withTask(
   await withResolvedTask(subArgs, usage, injectedApi, async (api, sessionId, taskId, plan) => {
     const tasks = taskViews(plan);
     const task = findTask(tasks, taskId);
-    if (!task) fail(`Task not found in the plan: ${taskId}`, TASK_NOT_FOUND_HINT);
+    if (!task) fail(`Task not found in the plan: ${taskId}`, taskNotFoundHint(sessionId));
     // The first positional is the task identifier itself; the value is the second.
     const [, ...rest] = positionals(subArgs);
     const value = joinValue ? (rest.join(' ') || undefined) : rest[0];

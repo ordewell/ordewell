@@ -92,6 +92,7 @@ import {
   type ModelsResponse,
   type RunnersResponse,
   type SettingsResponse,
+  delegationOffered,
   type SettingsUpdateResponse,
   SessionNotFoundError,
   runnerModesFrom,
@@ -1261,6 +1262,8 @@ export class OrchestratorPool {
       // An open session shows what it was opened with; a closed or unknown id
       // falls back to the file, which is what a new session starts from (ADR-0030).
       run: live?.runSettings() ?? this.settingsService.getRunSettings(),
+      // Read here, where the kill switch lives: a renderer or webview cannot read this process's environment (ADR-0055 D21).
+      delegationOffered: delegationOffered(),
       ...(this.unsavedChoices.size > 0 ? { unsavedEnvKeys: [...this.unsavedChoices] } : {}),
     };
   }

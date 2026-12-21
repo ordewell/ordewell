@@ -1,10 +1,10 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_OFFERED, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parseCount, rememberDelegationBudget,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
-import { openStepper, reopenStepper, type StepChoices, type StepperDefinition } from './stepper';
+import { countFor, openStepper, reopenStepper, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
 import { step, type Effect, type Step } from './shared';
 
 /**
@@ -33,10 +33,19 @@ const supervisorOff = (_state: TuiState, choices: StepChoices): boolean => choic
 
 // The counts are typed rather than picked: core takes any whole number from
 // their minimum up, with no ceiling (parseCount, parseMaxParallel).
+const subplannersOff = (_state: TuiState, choices: StepChoices): boolean => choices.subplanners !== 'on';
+
+/** The tree's shape (ADR-0055 D19): each limit holds while Subplanners is on and is kept while it is off. */
+const SHAPE_STEPS = [
+  { id: 'depth', label: 'Depth', hint: 'How many levels of child plans may open below your plan', limit: 'depth', field: 'delegationDepth' },
+  { id: 'delegatedTasks', label: 'Delegated tasks', hint: 'How many tasks any one plan may hand to subplanners', limit: 'delegatedTasks', field: 'delegatedTasksPerPlan' },
+  { id: 'childTasks', label: 'Child plan tasks', hint: 'How many tasks a child plan may hold; your own plan has no such limit', limit: 'tasksPerPlan', field: 'tasksPerChildPlan' },
+] as const;
+
 export const SETTINGS: StepperDefinition = {
   title: 'Settings',
   afterSave: 'stay',
-  hint: `${DELEGATION_OFFERED ? 'Supervisor, automerge, autorun and subplanners' : 'Supervisor, automerge and autorun'} apply to this session; your last change is the default for new ones. Autonomy and Parallel tasks apply to every session.`,
+  hint: 'Supervisor, automerge and autorun apply to this session; your last change is the default for new ones. Autonomy and Parallel tasks apply to every session.',
   steps: [
     {
       id: 'autonomy',
@@ -89,30 +98,36 @@ export const SETTINGS: StepperDefinition = {
       hint: 'How many AI tasks run at once, a live run included',
       number: { min: 1, current: (state) => state.maxParallel },
     },
-    // Not offered until a delegated task exists (ADR-0055 D21). The budget is a
-    // step of its own, shown only while Subplanners is on, so Off leaves a
-    // single row; its box starts empty until the user has entered one, and
-    // turning on without one asks for it first (ADR-0056 M5).
-    ...(DELEGATION_OFFERED ? [
-      {
-        id: 'subplanners',
-        label: 'Subplanners',
-        hint: `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD} Turning it on asks you to confirm.`,
-        items: (state: TuiState) => switchItems(
-          state.runSettings.delegationTokens > 0,
-          'A plan may hand a separable part of its goal to a subplanner',
-          'Plans stay flat; the tree budget is kept for next time',
-        ),
-        onward: (state: TuiState, choices: StepChoices) => choices.subplanners === 'on' && state.runSettings.delegationTokens === 0,
-      },
-      {
-        id: 'budget',
-        label: 'Tree budget',
-        hint: `Tokens for the whole tree, as a whole number. ${SUBPLANNER_ACCOUNTING}`,
-        skip: (_state: TuiState, choices: StepChoices) => choices.subplanners !== 'on',
-        number: { min: 1, current: (state: TuiState) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings)) },
-      },
-    ] : []),
+    // Offered where the daemon says so (ADR-0056 M9). The budget is a step of
+    // its own, shown only while Subplanners is on, so Off leaves a single row;
+    // its box starts empty until the user has entered one, and turning on
+    // without one asks for it first (ADR-0056 M5). The tree's shape follows it.
+    {
+      id: 'subplanners',
+      label: 'Subplanners',
+      hint: `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD} Turning it on asks you to confirm. A change applies the next time a planner conversation opens: a new session, or one you reopen.`,
+      skip: (state) => !state.delegationOffered,
+      items: (state) => switchItems(
+        state.runSettings.delegationTokens > 0,
+        'A plan may hand a separable part of its goal to a subplanner',
+        'Plans stay flat; the tree budget is kept for next time',
+      ),
+      onward: (state, choices) => choices.subplanners === 'on' && state.runSettings.delegationTokens === 0,
+    },
+    {
+      id: 'budget',
+      label: 'Tree budget',
+      hint: `Tokens for the whole tree, as a whole number. ${SUBPLANNER_ACCOUNTING}`,
+      skip: subplannersOff,
+      number: { min: 1, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings)) },
+    },
+    ...SHAPE_STEPS.map(({ id, label, hint, limit, field }): StepDefinition => ({
+      id,
+      label,
+      hint: `${hint}, at most ${SHAPE_LIMITS[limit].hard}.`,
+      skip: subplannersOff,
+      number: { min: 1, max: SHAPE_LIMITS[limit].hard, current: (state) => state.runSettings[field] },
+    })),
   ],
   save: saveChoices,
 };
@@ -162,6 +177,14 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
       run.delegationTokens = tokens;
       const wasOn = state.runSettings.delegationTokens > 0;
       changed.push(tokens === 0 ? 'Subplanners off' : wasOn ? `Tree budget ${tokens} tokens` : `Subplanners on, ${tokens} tokens`);
+    }
+  }
+  // The shape steps only apply while Subplanners is on; a skipped one leaves its limit as it is.
+  for (const { id, label, limit, field } of SHAPE_STEPS) {
+    const n = countFor(choices[id], { min: 1, max: SHAPE_LIMITS[limit].hard, current: () => null });
+    if (n !== null && n !== state.runSettings[field]) {
+      run[field] = n;
+      changed.push(`${label} ${n}`);
     }
   }
 

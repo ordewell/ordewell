@@ -471,6 +471,13 @@ describe('what only a person can start', () => {
       kind: 'merge-all',
       reason: 'The run\'s landed work waits for Merge all: #1.',
       options: [{ id: 'merge-all', label: 'Merge all' }],
+      // The handoff noted no branch here: the guide names the one checked out, and the integration branch from the run's id.
+      guide: {
+        why: 'The run\'s work has landed on the run\'s integration branch ordewell/r1/integration, not yet in the branch you have checked out. It waits for you to merge it.',
+        recommended: { option: 'merge-all', reason: 'It brings the run\'s work into your branch. Look over the changes first.' },
+        effects: { 'merge-all': 'Lands the run\'s work on the branch you have checked out, not on the run\'s integration branch ordewell/r1/integration: all of it, or nothing if any part cannot merge.' },
+        afterwards: { byItself: false, text: 'Merging starts nothing new: once it is done, the run\'s work is in your branch.' },
+      },
     }]);
   });
 
@@ -524,6 +531,15 @@ describe('an escalation\'s other fields', () => {
         { id: 'allow', label: 'Allow' },
         { id: 'deny', label: 'Deny', note: 'optional' },
       ],
+      guide: {
+        why: '#1 "Task t1" is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.',
+        recommended: { option: null, reason: 'Only you can tell whether what its runner asks is safe to do.' },
+        effects: {
+          allow: 'Lets its runner do this once, and the task goes on.',
+          deny: 'Refuses it, and the task goes on without it. A note tells the runner why.',
+        },
+        afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
+      },
     });
   });
 

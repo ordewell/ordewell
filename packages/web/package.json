@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@ordewell/core": "0.17.11",
-    "hono": "^4.6.0",
+    "hono": "^4.13.27",
     "ws": "^8.18.0"
   },
   "devDependencies": {

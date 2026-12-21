@@ -48,6 +48,7 @@ import type {
   EscalationsResponse,
   ExecuteCommandResponse,
   ExecuteResponse,
+  ResumeRunResponse,
   ExecutionCommand,
   FileContentResponse,
   FileFindResponse,
@@ -548,6 +549,14 @@ export class ApiClient {
 
   executePlan(sessionId: string): Promise<ExecuteResponse> {
     return this.call('plans.execute', 'Execute failed', { params: { sessionId } });
+  }
+
+  /**
+   * Resume run (ADR-0081): land what is owed, continue what a restart cut in its
+   * saved session and start the rest, answering what it did and what it left.
+   */
+  resumeRun(sessionId: string): Promise<ResumeRunResponse> {
+    return this.call('plans.resumeRun', 'Resume run failed', { params: { sessionId } });
   }
 
   /**

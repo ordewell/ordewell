@@ -92,7 +92,7 @@ describe('a task number the plan does not have', () => {
     const { handleTaskModel, handleTaskRunner } = await import('../task-assign');
     const handle = command === 'task-model' ? handleTaskModel : handleTaskRunner;
     const { stderr, exitCode } = await capture(() => handle([...SESSION, ...args], new ApiClient(d.port)));
-    expect(stderr.split('\n')).toEqual(['Task not found: "99"', 'Run ordewell status to see the task numbers, ids and titles.']);
+    expect(stderr.split('\n')).toEqual(['Task not found: "99"', 'Run ordewell status --session-id session-1 to see the task numbers, ids and titles.']);
     expect(exitCode).toBe(1);
     expect(updates(d.sent)).toEqual([]);
     d.close();

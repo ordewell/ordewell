@@ -82,7 +82,8 @@ export function compactionStart(window: number, at: TaskCompactAt, runner: strin
 
 /** `376k`, `1.05M`: a size as the model reads it, rounded, since the figures behind it are estimates past the last count. */
 export function formatTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(2))}M`;
+  // From 999,500 the thousands round to 1000k, which is 1M.
+  if (tokens >= 999_500) return `${Number((tokens / 1_000_000).toFixed(2))}M`;
   if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
   return String(tokens);
 }

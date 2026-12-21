@@ -677,6 +677,19 @@ Stop the task, edit, and continue, or use the runner's own `/model` in the task'
 follows it. A model the runner changed by itself is stated in the task log and
 is not written to the plan.
 
+## Ordewell stopped in the middle of a run
+
+Reopening the session does not start anything by itself. In the terminal UI,
+type `/resume-run`; from a shell, run `ordewell resume-run [session]` (the last
+session if you name none). It lands work that was owed, continues the tasks it
+cut off in their saved sessions, starts what is left, and prints each part.
+
+A script task or an ops task that was cut off is never run again by it, since
+running one twice could repeat something outside its worktree. It is listed
+with the reason and the command to retry it: look at what it did first, then
+retry it or mark it complete. A task whose kept work git refused again is
+listed too.
+
 ## A session is open in another Ordewell host
 
 Loading a session shows **This session is open in another Ordewell host: … has

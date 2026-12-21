@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { homedir } from 'os';
 import { join } from 'path';
-import { runnerSignIn } from '@ordewell/core';
+import { DAEMON_CONTRACT, runnerSignIn } from '@ordewell/core';
 import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink } from '../remote';
 import { fakeRemote, REMOTE_TOKEN, type FakeRemote } from './fakeRemote';
@@ -169,6 +169,103 @@ describe('openRemoteFolder', () => {
     link.close();
     expect(await link.reconnect()).toBe(false);
     expect(ssh.forwards).toHaveLength(1);
+  });
+});
+
+describe('installing or updating Ordewell on the machine', () => {
+  let ssh: FakeRemote;
+  const links: RemoteFolderLink[] = [];
+  const READY = 'ordewell-remote home /home/ada\nordewell-remote version 0.15.11\nordewell-remote token remote-token\n';
+  beforeEach(() => {
+    ssh = fakeRemote();
+    ssh.answers.connect = { stdout: 'ordewell-remote home /home/ada\nordewell-remote missing\n' };
+  });
+  afterEach(() => {
+    for (const link of links.splice(0)) link.close();
+    ssh.dispose();
+  });
+
+  async function open(confirm: ((question: string) => Promise<boolean>) | undefined) {
+    const said: string[] = [];
+    const result = await openRemoteFolder({ target: 'box' }, { ssh, appVersion: '0.15.11', say: (line) => said.push(line), ...(confirm ? { confirm } : {}) });
+    if (result.ok) links.push(result.link);
+    return { result, said };
+  }
+  const installsRun = (): string[] => ssh.scripts.filter((script) => script.includes('install.sh') || script.includes('ordewell update'));
+
+  it('asks first, naming the host and the exact command, then installs, shows the output and connects', async () => {
+    ssh.answers.install = () => {
+      ssh.answers.connect = { stdout: READY };
+      return { stdout: 'Installing ordewell\nordewell-remote status 0\nordewell-remote version 0.15.11\n' };
+    };
+    const asked: string[] = [];
+    const { result, said } = await open(async (question) => { asked.push(question); return true; });
+
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('box');
+    expect(asked[0]).toContain('curl -fsSL https://ordewell.ai/install.sh | sh');
+    expect(asked[0]).toMatch(/^Ordewell is not installed on box\./);
+    expect(asked[0]).toContain('Install Ordewell on box by running that there?');
+    expect(asked[0]).not.toContain('Windows');
+    expect(said).toContain('Installing Ordewell on box...');
+    expect(said).toContain('  Installing ordewell');
+    expect(said.at(-1)).toBe('Ordewell 0.15.11 is installed on box.');
+    if (!result.ok) throw new Error(result.message);
+    expect(result.link).toMatchObject({ host: 'box', workspace: '/home/ada/app' });
+    expect(installsRun()).toHaveLength(1);
+  });
+
+  it('runs nothing when the answer is no, and prints the problem with the command to run by hand, as before', async () => {
+    const { result } = await open(async () => false);
+    expect(result).toEqual({
+      ok: false,
+      message: 'Ordewell is not installed on box. Install it there, then connect again.\n\n  curl -fsSL https://ordewell.ai/install.sh | sh',
+    });
+    expect(installsRun()).toHaveLength(0);
+  });
+
+  it('does not ask where nothing can answer', async () => {
+    const { result } = await open(undefined);
+    expect(result.ok).toBe(false);
+    expect(installsRun()).toHaveLength(0);
+  });
+
+  it('says why an install failed, with the command to run by hand', async () => {
+    ssh.answers.install = () => ({ stdout: 'curl: (6) Could not resolve host\nordewell-remote status 6\n' });
+    const { result, said } = await open(async () => true);
+    expect(said).toContain('  curl: (6) Could not resolve host');
+    expect(result.ok).toBe(false);
+    const message = result.ok ? '' : result.message;
+    expect(message).toContain('Installing Ordewell on box failed (exit 6)');
+    expect(message).toContain('Run this on box yourself, then connect again.');
+    expect(message.trimEnd().endsWith('  curl -fsSL https://ordewell.ai/install.sh | sh')).toBe(true);
+  });
+
+  it('offers the update when the server there is older, and drives the new one after it', async () => {
+    ssh.answers.contract = 1;
+    ssh.answers.version = '0.14.0';
+    ssh.answers.connect = { stdout: 'ordewell-remote home /home/ada\nordewell-remote version 0.14.0\nordewell-remote token remote-token\n' };
+    ssh.answers.install = () => {
+      ssh.answers.contract = DAEMON_CONTRACT;
+      ssh.answers.version = '0.15.11';
+      ssh.answers.connect = { stdout: READY };
+      return { stdout: 'ordewell-remote before 0.14.0\nordewell-remote status 0\nordewell-remote version 0.15.11\n' };
+    };
+    const asked: string[] = [];
+    const { result, said } = await open(async (question) => { asked.push(question); return true; });
+    expect(asked[0]).toContain('Update Ordewell on box by running that there?');
+    expect(asked[0]).toContain('ordewell update');
+    if (!result.ok) throw new Error(result.message);
+    expect(said.at(-1)).toBe('Ordewell on box is updated from 0.14.0 to 0.15.11.');
+    expect(result.ok).toBe(true);
+  });
+
+  it('says a Windows machine may need checking, and nothing more', async () => {
+    ssh.answers.windows = true;
+    const asked: string[] = [];
+    await open(async (question) => { asked.push(question); return false; });
+    expect(asked[0]).toContain('npm install -g ordewell');
+    expect(asked[0]).toContain('may need checking on Windows');
   });
 });
 

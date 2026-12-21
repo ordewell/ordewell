@@ -8,7 +8,7 @@ const plural = (n: number, one: string, many: string): string => `${n.toLocaleSt
 const budgetHint = (n: number): string => `A tree of plans may spend up to ${plural(n, 'token', 'tokens')}.`;
 
 /**
- * Subplanners (ADR-0055 D19, D21): one switch, a tree budget of 0 being off.
+ * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
  * Turning off writes only the budget, so the daemon keeps it and the tree's
  * shape for next time. Turning on asks first, and a first budget is the
  * user's to type: the daemon offers no default for it.
@@ -35,6 +35,10 @@ export function Subplanners({ run, busy, onChange }: {
         />
         <span className="settings-toggle-label">Subplanners <Badge tone="neutral">Experimental</Badge></span>
         <span className="settings-hint">A plan&apos;s task may be handed to a subplanner, which plans and runs a child plan of its own.</span>
+        <span className="settings-hint">A change applies the next time a planner conversation opens: a new session, or one you reopen.</span>
+        {!on && keptDelegationBudget(run) !== null && (
+          <span className="settings-hint">Your {run.delegationBudget.toLocaleString('en-US')} token budget is kept. Turning Subplanners on asks first.</span>
+        )}
       </label>
       {asking && !on && (
         <TurnOn

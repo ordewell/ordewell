@@ -2,7 +2,7 @@ import { firstGrapheme, graphemes, pad, sanitize, stripAnsi, style, truncate, wi
 import { cursorInLines } from './editor';
 import { SLASH_COMMANDS, activeToken, argCompletions, argContext, composerCompletions, listingContext, runnerCommandFor, skillMatchKind, slashTokens, type ListingContext } from './slash';
 import {
-  approvalLayout, bodyPanes, bodyRows, composerView, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
+  approvalLayout, bodyPanes, bodyRows, composerView, explainLayout, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
   stopHint,
   chatActivity,
   runnerStoppable,
@@ -16,9 +16,9 @@ import {
 import { chatEditorRoomFor, chatPromptLabel } from './geometry';
 import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
-import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerItem, type PickerState, type TuiState } from './state';
+import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
-import { DELEGATION_OFFERED, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
+import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
 
 /**
@@ -232,7 +232,7 @@ function runSettingsBadge(state: TuiState): string {
     paint(level, supervisorLevel === 'act'),
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
-    ...(DELEGATION_OFFERED && delegationTokens > 0 ? [style.yellow('delegation')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation')] : []),
   ].join(style.grey(' · '));
 }
 
@@ -650,7 +650,20 @@ function paintDiffLine(line: string): string {
   return line;
 }
 
+/** An escalation's guide in full, in place of its choices (`?` brings them back). */
+function renderExplain(picker: PickerState, explain: PickerExplain, rows: number, cols: number): string[] {
+  const { shown, maxScroll } = explainLayout(explain, explain.scroll ?? 0, rows, cols);
+  const scrolls = maxScroll > 0 ? [['↑/↓', 'scroll'] as const] : [];
+  // A lead word is bold; the rest of its paragraph reads as it is.
+  const painted = shown.map((line) => {
+    const lead = explain.lines.find((l) => l.lead && line.trimStart().startsWith(l.lead));
+    return lead?.lead && line.trimStart() === line ? `${style.bold(lead.lead)}${line.slice(lead.lead.length)}` : line;
+  });
+  return frame(picker.title, [...painted, keyHints([...scrolls, ['?', 'back to the choices'], ['esc', 'goes back']])], rows, cols);
+}
+
 function renderPicker(picker: PickerState, rows: number, cols: number): string[] {
+  if (picker.explain?.open) return renderExplain(picker, picker.explain, rows, cols);
   const items = visibleItems(picker);
   const inner = Math.max(1, cols - 2);
   const head = [
@@ -662,6 +675,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
     ...(picker.multi ? [['space', 'toggles'] as const] : []),
     ['enter', picker.multi ? 'confirms' : 'selects'],
     ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', 'pins or unpins'] as const] : []),
+    ...(picker.explain ? [['?', 'explains'] as const] : []),
     ['esc', 'cancels'],
     ...(picker.filterable ? [['type', 'to filter'] as const] : []),
   ]);
@@ -691,7 +705,7 @@ function renderStepper(stepper: StepperState, rows: number, cols: number): strin
   if (active.number) {
     const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(`At least ${active.number.min}.`), '', footer], rows, cols);
+    return frame(definition.title, [...top, '', input, style.grey(active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`), '', footer], rows, cols);
   }
   const head = [
     ...top,

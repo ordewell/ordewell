@@ -280,6 +280,8 @@ export function applySettings(state: TuiState, settings: Partial<SettingsRespons
         : state.allowlist,
     runSettings: applyRun && settings.run ? settings.run : state.runSettings,
     runSettingsKnown: state.runSettingsKnown || (applyRun && settings.run !== undefined),
+    // An answer without the field is a daemon older than it, which offered nothing outside a checkout.
+    delegationOffered: settings.delegationOffered ?? (settings.run !== undefined ? false : state.delegationOffered),
   };
 }
 

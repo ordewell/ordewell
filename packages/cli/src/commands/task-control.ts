@@ -2,7 +2,7 @@ import { flag, hasFlag, positionals, readLastSession, resolveTaskId, workspaceOf
 import { askYesNo, fail } from './shared';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
-import { DELEGATION_OFFERED, parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
+import { delegationOffered, parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
 
 type Action = Extract<TaskAction, 'run' | 'force-start' | 'retry' | 'cancel'>;
 
@@ -51,7 +51,9 @@ export async function withTaskRef(
   await run(api, sessionId, ref);
 }
 
-export const TASK_NOT_FOUND_HINT = 'Run ordewell status to see the task numbers, ids and titles.';
+/** `ordewell status` alone lists sessions; the task numbers print only for one session. */
+export const taskNotFoundHint = (sessionId: string): string =>
+  `Run ordewell status --session-id ${sessionId} to see the task numbers, ids and titles.`;
 
 /**
  * A plan edit that names a task: not a control, so no seam resolves the name
@@ -74,7 +76,7 @@ export async function withResolvedTask(
   }
 
   const taskId = resolveTaskId(plan, ref);
-  if (!taskId) fail(`Task not found: "${ref}"`, TASK_NOT_FOUND_HINT);
+  if (!taskId) fail(`Task not found: "${ref}"`, taskNotFoundHint(sessionId));
 
   await run(api, sessionId, taskId, plan);
 }
@@ -150,7 +152,7 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  * dropped; a rejection's reason is the rest of the line.
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason]${DELEGATION_OFFERED ? ' [--raise <tokens>] [--answer <words>]' : ''} [--session-id <id>] [--workspace /path]`;
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason]${delegationOffered() ? ' [--raise <tokens>] [--answer <words>]' : ''} [--session-id <id>] [--workspace /path]`;
   const [, answer, ...words] = positionals(subArgs);
   const reason = words.join(' ').trim();
   if (answer !== 'approve' && answer !== 'reject') {
