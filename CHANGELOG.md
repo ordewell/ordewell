@@ -8,6 +8,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **Contributors:** unit tests for the runner account id helpers in
+  `runnerAccountIds.ts`, which name, split and label runner accounts (#568).
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
