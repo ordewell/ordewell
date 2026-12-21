@@ -27,7 +27,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, runnerChoice, runnerEntryChoice, setsUpKey, signInAction, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -43,6 +43,7 @@ import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks } from '../sh
 import { useChatBridge } from '../bridge';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from './modelLoading';
 import { RunnerNamesContext } from '../design/runners';
+import { vendorListingFailures, vendorListingWarning } from './vendorListing';
 
 const STOP_ARM_MS = 2_000;
 
@@ -155,7 +156,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
-    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors,
+    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
@@ -888,10 +889,21 @@ export default function App({ layout = 'chat', selection, goal }: {
     }));
   }, [plannerOwn]);
   // Of those the runner lists, only what its planner can start: its tasks keep the rest.
-  const orchestratorModels = useMemo(
-    () => (plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels),
-    [plannerOwn, listedPlannerModels],
-  );
+  // The model saved for this planner that its list does not hold, one the user typed, is a row of its own again.
+  const savedUnlisted = modelConfig?.orchestrator
+    && !(planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner))
+    ? unlistedPicks(listedPlannerModels.map((m) => m.modelId), [modelConfig.orchestrator])
+    : [];
+  const offeredPlannerModels = plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels;
+  const orchestratorModels = useMemo<DiscoveredModel[]>(() => {
+    const offered = offeredPlannerModels;
+    return [...savedUnlisted.map((id): DiscoveredModel => ({
+      modelId: id,
+      modelLabel: plannerModelName(planner.provider, id),
+      variants: [],
+    })), ...offered];
+  }, [offeredPlannerModels, savedUnlisted.join('\n'), planner.provider]);
+  const typedPlannerModel = useCallback((typed: string) => typedPlannerModelId(planner.provider, typed), [planner.provider]);
 
   const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
     if (!modelConfig?.orchestrator) return undefined;
@@ -1125,7 +1137,17 @@ export default function App({ layout = 'chat', selection, goal }: {
    * says nothing is wrong.
    */
   const emptyModelsSay = useMemo<React.ReactNode>(() => {
-    if (!planner.runner) return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
+    if (!planner.runner) {
+      // A saved key whose list failed is never told to add one: the vendor's own warning says why, with a Retry.
+      if (modelDiscoveryErrors[planner.provider]) return null;
+      if (configuredProviders.length === 0 && !planner.backends.some((b) => b.usable)) {
+        return <>No models available. Add an API key with <code>/key-set</code>, or pick a coding agent above.</>;
+      }
+      const vendor = API_PROVIDER_LABELS[planner.provider as keyof typeof API_PROVIDER_LABELS] ?? activeBackend?.label ?? planner.provider;
+      // A provider whose API has no list is not failing to list: it has none, and no Retry would fill it (ADR-0089).
+      if (vendorHasNoModelList(planner.provider)) return noModelListMessage(vendor);
+      return <>No models listed for {vendor} yet.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
+    }
     const runner = planner.runner;
     const label = activeBackend?.label ?? runner;
     // A key the planner lacks is said whatever its tasks' sign-in reads as: signing in would not fill this list.
@@ -1137,11 +1159,13 @@ export default function App({ layout = 'chat', selection, goal }: {
       case 'discovery-failed':
         return <>Couldn't load models for {label}.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button></>;
       case 'no-usable-model':
+        // A provider whose API has no list is not failing to list: it has none.
+        if (runnerHasNoModelList(runner)) return noModelListMessage(label);
         return <>{label} lists no usable model.{' '}<button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Refresh models</button></>;
       default:
         return runnerDiscoveryErrors[runner] ?? <>No models discovered for this agent yet: run <code>/refresh</code>.</>;
     }
-  }, [planner.runner, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
+  }, [planner.runner, planner.provider, planner.backends, configuredProviders, modelDiscoveryErrors, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
 
   /**
    * A task card's Runner options: the choosable first, and a blocked runner
@@ -1189,6 +1213,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           summary={checkpoint.summary}
           pausedAt={checkpoint.pausedAt}
           delegated={delegationOffered && checkpoint.delegated}
+          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && e.task?.id === checkpoint.taskId)?.guide}
           draft={rootAnswers.draft(checkpoint.taskId, checkpoint.summary)}
           onDraft={(draft) => rootAnswers.edit(checkpoint.taskId, checkpoint.summary, draft)}
           onApprove={handleApproveCheckpoint}
@@ -1521,8 +1546,10 @@ export default function App({ layout = 'chat', selection, goal }: {
                 models={orchestratorModels}
                 currentModel={orchestratorCurrentModel}
                 onChange={handleOrchestratorModelChange}
+                typedModelId={typedPlannerModel}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
+                savedOnlyIds={savedUnlisted}
                 unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
               />
               {!switchingTo && modelDiscovery?.state === 'failed' && (
@@ -1534,18 +1561,15 @@ export default function App({ layout = 'chat', selection, goal }: {
               {!switchingTo && refusedPlannerModel && (
                 <div className="model-discovery-error" role="alert">{refusedPlannerModel}</div>
               )}
-              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && orchestratorModels.length === 0 && emptyModelsSay !== null && (
+              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && offeredPlannerModels.length === 0 && emptyModelsSay !== null && (
                 <div className="model-discovery-error" role="alert">{emptyModelsSay}</div>
               )}
-              {!switchingTo && modelDiscovery?.state !== 'loading' && Object.keys(modelDiscoveryErrors).length > 0 && !planner.runner && (
-                <div className="model-discovery-error" role="alert">
-                  ⚠ Couldn't load models for{' '}
-                  {Object.entries(modelDiscoveryErrors)
-                    .map(([p, msg]) => `${API_PROVIDER_LABELS[p as keyof typeof API_PROVIDER_LABELS] ?? p} (${msg})`)
-                    .join('; ')}
-                  . Check the API key / base URL: those models are omitted.
+              {!switchingTo && modelDiscovery?.state !== 'loading' && !planner.runner && vendorListingFailures(modelDiscoveryErrors, planner.provider).map(([p, msg]) => (
+                <div key={p} className="model-discovery-error" role="alert" data-provider={p}>
+                  {vendorListingWarning(API_PROVIDER_LABELS[p as keyof typeof API_PROVIDER_LABELS] ?? p, msg, modelDiscoveryStale[p])}{' '}
+                  <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
                 </div>
-              )}
+              ))}
             </>
           ) : (
             <span className="setup-block-empty">

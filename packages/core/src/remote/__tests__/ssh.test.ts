@@ -14,6 +14,13 @@ describe('systemSsh', () => {
     expect(JSON.parse(run.stderr)).toEqual(['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '--', 'me@devbox', 'sh', '-s']);
   });
 
+  it('hands over the script\'s output as it comes, and keeps all of it for the answer', async () => {
+    const chunks: string[] = [];
+    const run = await viaFake.run('devbox', 'line one\nline two\n', { onOutput: (chunk) => chunks.push(chunk) });
+    expect(chunks.join('')).toBe('line one\nline two\n');
+    expect(run.stdout).toBe('line one\nline two\n');
+  });
+
   it('holds a forward open until it is closed', async () => {
     const forward = viaFake.forward('devbox', 50123, 3742);
     let ended = false;

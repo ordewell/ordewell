@@ -1,4 +1,4 @@
-import { bytesWord, controlledFrom, pinnedFirst } from '@ordewell/core';
+import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
 import { plannerNamesOr } from '../../runnerNames';
@@ -7,6 +7,7 @@ import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
 import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type SessionView, type TuiState } from '../state';
 import { effortsForTask, listedBy, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
+import { loadedWhen } from '../../vendorListing';
 
 /** The picker id meaning "the runner's own default", as opposed to a model variant. */
 export const DEFAULT_EFFORT = '__runner_default__';
@@ -98,19 +99,29 @@ export function refusedSavedModel(state: TuiState, provider: string): string | u
 export function plannerModelItems(state: TuiState, provider: string, selectedId: string): PickerItem[] {
   const runner = runnerForProvider(provider);
   if (!runner) {
-    const failed = Object.entries(state.providerErrors ?? {});
+    // The planner's own vendor first. Each cause in core's words, which ask the
+    // user to check the key or base URL only where those are the likely cause.
+    const failed = Object.entries(state.providerErrors ?? {}).sort(([a], [b]) => Number(b === provider) - Number(a === provider));
+    const own = failed.some(([id]) => id === provider);
+    const label = getProviderMeta(provider)?.label ?? provider;
+    // A list the daemon offers from before the failure is shown as that, since when, with the way to ask again (#310 F5).
+    const staleSince = (id: string) => state.providerStale?.[id];
+    const ownStale = own ? staleSince(provider) : undefined;
+    const causes = `⚠ ${failed.map(([id, why]) => `${getProviderMeta(id)?.label ?? id}: ${staleSince(id) !== undefined ? 'reloading it failed: ' : ''}${why}`).join('; ')}`;
     const unavailable: PickerItem[] = failed.length === 0
       ? []
       : [{
         id: '',
-        label: 'Some providers are unavailable',
-        detail: `⚠ ${failed.map(([id]) => getProviderMeta(id)?.label ?? id).join(', ')}: key or fetch failed`,
+        label: ownStale !== undefined ? `Showing ${label}'s model list from ${loadedWhen(ownStale)}` : own ? `Couldn't load models for ${label}` : 'Some providers are unavailable',
+        detail: failed.some(([id]) => staleSince(id) !== undefined) ? `${causes.replace(/[.!?]?$/, '.')} Run /refresh to retry.` : causes,
         disabled: true,
       }];
-    return [
-      ...unavailable,
-      ...plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId })),
-    ];
+    const listed = plannerModelsFor(state, provider).map((m) => ({ id: m.id, label: m.label, detail: modelDetail(m), selected: m.id === selectedId }));
+    // A provider whose API has no model list says so, and that an id can be typed (#483).
+    const none: PickerItem[] = listed.length === 0 && vendorHasNoModelList(provider)
+      ? [{ id: '', label: noModelListMessage(getProviderMeta(provider)?.label ?? provider), disabled: true }]
+      : [];
+    return [...unavailable, ...none, ...listed, ...typedPlannerRows(state, provider, listed.map((m) => m.id), selectedId)];
   }
 
   const items = plannerModelsFor(state, provider)
@@ -127,10 +138,25 @@ export function plannerModelItems(state: TuiState, provider: string, selectedId:
   // row's selection, and is a row of its own to keep: Enter on it writes nothing.
   const saved = refusedSavedModel(state, provider);
   const refused: PickerItem[] = saved ? [{ id: state.orchestratorModel, label: `Saved: ${state.orchestratorModel} cannot plan`, detail: saved, selected: state.orchestratorModel === selectedId }] : [];
+  const typed = typedPlannerRows(state, provider, [...items.map((m) => m.id), ...refused.map((m) => m.id)], selectedId);
+  if (items.length > 0) return [...refused, ...items, ...typed];
   // A blank picker with no explanation reads as a broken command.
-  if (items.length > 0) return [...refused, ...items];
   const why = state.plannerErrors[runner];
-  return [...refused, why ? { id: '', label: `No ${runner} model can plan`, detail: why, disabled: true } : noModelsRow(state, runner)];
+  return [...refused, why ? { id: '', label: `No ${runner} model can plan`, detail: why, disabled: true } : noModelsRow(state, runner), ...typed];
+}
+
+/**
+ * What was saved for `provider`'s planner, or is in effect on it, that its list
+ * does not hold: a model typed by hand (#483), a row of its own again so that
+ * Enter on the step keeps it. One its planner cannot start is not a row: that
+ * is the saved-and-refused row's.
+ */
+function typedPlannerRows(state: TuiState, provider: string, listed: string[], selectedId: string): PickerItem[] {
+  const runner = runnerForProvider(provider) ?? undefined;
+  const inEffect = provider === state.plannerProvider ? state.orchestratorModel : undefined;
+  return unlistedPicks(listed, [state.plannerModels[provider]?.model, inEffect])
+    .filter((id) => !plannerRefusalOf(state.models, runner, id))
+    .map((id) => ({ id, label: plannerModelName(provider, id), detail: 'typed by hand', selected: id === selectedId }));
 }
 
 /** `provider`'s harness model `modelId`, when that agent lists it; a vendor planner has none. */

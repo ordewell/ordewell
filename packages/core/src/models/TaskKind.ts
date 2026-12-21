@@ -84,9 +84,9 @@ export function isTaskType(value: unknown): value is TaskType {
   return typeof value === 'string' && Object.hasOwn(TASK_KINDS, value);
 }
 
-/** Why a `type` that names no kind is refused, after the task it was written for. */
-export function unknownTypeRefusal(value: unknown): string {
-  const kinds = taskKinds(false).map((kind) => `"${kind}"`);
+/** Why a `type` that names no kind is refused, after the task it was written for: naming `delegated` only to a planner that may write one. */
+export function unknownTypeRefusal(value: unknown, delegates = false): string {
+  const kinds = taskKinds(delegates).map((kind) => `"${kind}"`);
   return `has "type" ${JSON.stringify(value)}, which is no kind of task: use ${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}`;
 }
 

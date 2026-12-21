@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import { Button, EmptyState, Icon, LoadingState } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
@@ -6,12 +6,12 @@ import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
-  describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels,
+  describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
-import { plannerRunnerFor } from '../../session/plannerBackends';
+import { plannerRunnerFor } from '@ordewell/ui/host';
 import { useSession } from '../../session/useSession';
 import { all } from '../Stub';
 import { AgentAccounts } from './Accounts';
@@ -119,6 +119,19 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
   const model = choices.find((candidate) => candidate.modelId === settings.orchestratorModel);
   const efforts = model?.variants ?? [];
   const plannerId = useId();
+  const [typed, setTyped] = useState('');
+  // The box is on demand: a planner with a list shows only its select until the user asks to type an id; one with none has nothing else.
+  const [typing, setTyping] = useState(false);
+  const typedBox = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (typing) typedBox.current?.focus(); }, [typing]);
+  // An id typed here is the planner's whatever it lists: the user's own pick is never refused, and the provider validates last (ADR-0043).
+  const useTyped = (): void => {
+    const id = typedPlannerModelId(settings.aiProvider, typed);
+    if (!id || busy) return;
+    onModel(id);
+    setTyped('');
+    setTyping(false);
+  };
   const modelFieldId = useId();
   const effortId = useId();
   // core's list always names the shipped agents, so an uninstalled one keeps
@@ -155,6 +168,30 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
         </select>
         {refusal && <span className="settings-hint">{describeRefusedPlannerModel(settings.orchestratorModel, refusal)}</span>}
       </label>
+      {current.length > 0 && !typing && (
+        <span className="settings-field settings-typed-open">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTyping(true)}>Other model id…</Button>
+        </span>
+      )}
+      {(current.length === 0 || typing) && (
+      <div className="settings-field settings-typed-model">
+        <span className="settings-label">Other model id</span>
+        <span className="settings-typed-row">
+          <input
+            className="ow-input"
+            type="text"
+            aria-label="Planner model id"
+            placeholder={current.length === 0 ? 'No model listed: type a model id' : 'Type a model id to use it'}
+            ref={typedBox}
+            value={typed}
+            disabled={busy}
+            onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); useTyped(); } }}
+          />
+          <Button size="sm" aria-label="Use model id" disabled={busy || typed.trim() === ''} onClick={useTyped}>Use</Button>
+        </span>
+      </div>
+      )}
       {efforts.length > 0 && (
         <label className="settings-field" htmlFor={effortId}>
           <span className="settings-label">Thinking effort</span>
@@ -325,6 +362,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
                 />
                 {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist
+                    runnerId={row.id}
                     runnerName={row.name}
                     models={models?.modelsByRunner[row.id] ?? []}
                     ids={settings.modelAllowlist?.[row.id]}

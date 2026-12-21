@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import { AgentDetection } from '../agentDetection';
-import { HeldPlannerChoice } from '../plannerChoice';
+import { HeldPlannerChoice } from '@ordewell/ui/host';
 import { fakeDaemon, ok } from './fakeDaemon';
 
 const model = (modelId: string) => ({ modelId, modelLabel: modelId, variants: [] });

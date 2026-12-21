@@ -10,7 +10,7 @@ import { VENDORS } from '../apiProviders';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
 import { QWEN_ACP_ARGS, QWEN_CODE_MANIFEST } from '../../plugins/builtin/qwen.manifest';
 import { QWEN_CODE_PROFILE } from '../harness/qwenProfile';
-import { qwenKeyModels } from '../harness/qwenCredentials';
+import { qwenKeyModels } from '../harness/qwenKeyRoute';
 import { ModelCatalog } from '../ModelCatalog';
 import { connectorFor } from '../harness/connectors';
 import type { DiscoveredModel } from '../../models/Task';
@@ -112,7 +112,7 @@ function discoveryOfQwen(qwen: string[], env: Record<string, string>): ModelDisc
 describe('qwen-code model discovery', () => {
   it('starts Qwen as an ACP agent with the same arguments the task runner uses', () => {
     expect(QWEN_CODE_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(QWEN_CODE_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp'], credentials: QWEN_CODE_PROFILE.credentials, keyRoute: qwenKeyModels });
+    expect(QWEN_CODE_MANIFEST.modelDiscovery.acp).toEqual({ args: ['--acp'], credentials: expect.any(Function), keyRoute: qwenKeyModels });
     expect(QWEN_CODE_PROFILE.args).toBe(QWEN_ACP_ARGS);
   });
 

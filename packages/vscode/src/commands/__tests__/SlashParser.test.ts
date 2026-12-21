@@ -36,6 +36,8 @@ function makeDeps(overrides: Partial<SlashDeps> = {}): SlashDeps {
       refreshRunnerModels: () => {},
       modelsForRunners: async () => ({}),
       getPlannerDiscoveryErrors: () => ({}),
+      getDiscoveryErrors: () => ({}),
+      getStaleListings: () => ({}),
     },
     plannerBackends: async () => [],
     refreshPlannerState: async () => {},
@@ -345,6 +347,30 @@ describe('/key-set ends ready to plan', () => {
     await done;
 
     expect(deps.applyPlannerChoice).toHaveBeenCalledWith('openrouter', 'z-ai/glm-4.6', '');
+  });
+
+  // #549 review F1, F2: the model step says why the vendor's list did not load, read from the resolver after it asked.
+  it('opens the model step on a vendor whose list did not load, saying why and since when', async () => {
+    const cases: Array<[Record<string, number>, typeof MODELS, string]> = [
+      [{}, [], "⚠ Couldn't load models for OpenRouter: HTTP 503."],
+      [{ openrouter: Date.now() }, MODELS, "⚠ Showing OpenRouter's model list from"],
+    ];
+    for (const [stale, models, said] of cases) {
+      __resetQuickPicks();
+      const deps = keyed({ aiProvider: 'openrouter', orchestratorModel: '' });
+      let asked = false;
+      deps.modelResolver.pickerOptions = async () => { asked = true; return models; };
+      deps.modelResolver.getDiscoveryErrors = (): Record<string, string> => (asked ? { openrouter: 'HTTP 503' } : {});
+      deps.modelResolver.getStaleListings = () => (asked ? stale : {});
+      const done = handleSlashCommand('/key-set openrouter', deps);
+
+      await flush();
+      const qp = __quickPicks[__quickPicks.length - 1];
+      expect(qp?.step).toBe(2);
+      expect(qp.placeholder).toContain(said);
+      qp.__escape();
+      await done;
+    }
   });
 
   it('stops at the key when a coding agent still plans, the vendor has its model, or no key was saved', async () => {

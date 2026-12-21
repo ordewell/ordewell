@@ -143,6 +143,13 @@ describe('argCompletions: task ids', () => {
   });
 });
 
+describe('argCompletions: /resume-run', () => {
+  it('takes no argument, so it offers none, not even a task', () => {
+    expect(offered('/resume-run ')).toEqual([]);
+    expect(offered('/resume-run 2')).toEqual([]);
+  });
+});
+
 describe('argCompletions: when nothing applies', () => {
   it('an unknown command, plain text and a bare name yield nothing', () => {
     expect(offered('/nope ')).toEqual([]);

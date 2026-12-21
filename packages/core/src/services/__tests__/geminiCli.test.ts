@@ -6,6 +6,7 @@ import { CONNECTORS } from '../harness/connectors';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import { discoverAcpModels } from '../harness/acpModels';
 import { GEMINI_CLI_PROFILE } from '../harness/geminiProfile';
+import { GEMINI_KEY_ROUTE } from '../harness/geminiKeyRoute';
 import { ORDEWELL_TOOL_NAMES } from '../harness/ordewellBinding';
 import { decidePlannerPermission } from '../harness/plannerPermissions';
 import { decideRestricted } from '../harness/acpRoles';
@@ -415,7 +416,7 @@ describe('gemini-cli, replayed from Gemini CLI 0.66.0', () => {
     const { mcp } = await taskToken();
     const { adapter } = gemini(replay('signed-out'));
 
-    const hint = 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; if one is saved there, run /auth inside gemini and switch to the API key).';
+    const hint = 'Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a paid key, or run gemini and choose an API key, Vertex AI or a Code Assist licence (personal Google sign-in ended 2026-06-18; where Gemini\'s settings already save a sign-in in security.auth.selectedType, an API key choice included, Ordewell hands it no key of its own, so run /auth inside gemini and enter the API key there).';
     await expect(adapter.start(taskStart(mcp))).rejects.toThrow(hint);
     const refusal = recording('signed-out').find((e) => e.dir === 'in' && e.line.error);
     expect(refusal?.dir === 'in' && refusal.line.error?.message).toMatch(GEMINI_CLI_MANIFEST.auth?.signedOut ?? /^$/);
@@ -513,9 +514,9 @@ describe('gemini-cli signed in by a Google key saved in Ordewell (ADR-0060 R9)',
     });
   });
 
-  it('asks Gemini\'s model list with the same hook its tasks use', () => {
-    expect(GEMINI_CLI_PROFILE.credentials).toBeDefined();
-    expect(GEMINI_CLI_PROFILE.credentials).toBe(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.credentials);
+  it('asks Gemini\'s model list on the same key route its tasks use', () => {
+    expect(GEMINI_CLI_PROFILE.keyRoute).toBe(GEMINI_KEY_ROUTE);
+    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.credentials).toEqual(expect.any(Function));
     expect(GEMINI_CLI_PROFILE.signInRoute).toEqual({ provider: 'google', paid: true });
   });
 });
@@ -825,7 +826,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
 
   it('asks Gemini untrusted, as it was recorded: discovery hands it no server, so it needs no trust', () => {
     expect(GEMINI_CLI_MANIFEST.modelDiscovery.method).toBe('acp');
-    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: recordedArgs('discovery'), credentials: GEMINI_CLI_PROFILE.credentials });
+    expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp).toEqual({ args: recordedArgs('discovery'), credentials: expect.any(Function) });
     expect(GEMINI_CLI_MANIFEST.modelDiscovery.acp?.args).toBe(GEMINI_ACP_ARGS);
     expect(GEMINI_CLI_PROFILE.args).toEqual([...GEMINI_ACP_ARGS, '--skip-trust']);
   });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, CircleAlert, X } from 'lucide-react';
 import type { DiscoveredModel } from '@ordewell/core';
+import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import './allowlist.css';
 
 /** Ticking several models sends one write, this long after the last tick. */
@@ -59,7 +60,9 @@ const distinguishingLength = (id: string, peers: readonly Row[]): number => {
  * unfiltered catalog from `/api/models`; the allowlist only narrows what the
  * planner may assign, never the user's own picks.
  */
-export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCommit }: {
+export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, error, onCommit }: {
+  /** The runner's id, which an id typed by hand is joined to where the runner starts only `<id>:<model>`. */
+  runnerId?: string;
   runnerName: string;
   models: readonly DiscoveredModel[];
   /** The allowlist the host holds. */
@@ -125,6 +128,18 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
     setPending(next);
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, ALLOWLIST_DEBOUNCE_MS);
+  };
+
+  // An id typed in the search box is allowed as typed, listed or not: the allowlist binds what the planner writes, never what the user picks (#483).
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+  const typedId = typedRunnerModelId(runnerId ?? '', query);
+  const offerTyped = typedId !== '' && !rows.some((row) => row.id === typedId);
+  const allowTyped = (): void => {
+    if (!offerTyped || disabled) return;
+    if (!selectedSet.has(typedId)) change([...selected, typedId]);
+    setActiveId(typedId);
+    setQuery('');
+    searchRef.current?.focus();
   };
 
   const toggle = (id: string): void => {
@@ -217,6 +232,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown') { event.preventDefault(); listRef.current?.focus(); }
+                else if (event.key === 'Enter' && offerTyped) { event.preventDefault(); allowTyped(); }
               }}
             />
             {query && (
@@ -229,6 +245,12 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
             <span className="allowlist-count" role="status">{count}</span>
             <button type="button" className="allowlist-all" disabled={disabled || selected.length === 0} onClick={allowAll}>Allow all models</button>
           </div>
+          {offerTyped && (
+            <button type="button" className="allowlist-typed" disabled={disabled} aria-label={`Allow model "${typedId}"`}
+              title="Allow this id: the runner checks it when a task starts" onClick={allowTyped}>
+              Allow “{typedId}”
+            </button>
+          )}
           {visible.length === 0 ? (
             <p className={`settings-hint allowlist-empty${rows.length === 0 && error ? ' allowlist-error' : ''}`}>
               {rows.length === 0 && error && <CircleAlert size={16} aria-hidden="true" />}
@@ -237,6 +259,7 @@ export function ModelAllowlist({ runnerName, models, ids, disabled, error, onCom
                   ? (error ?? `${runnerName} lists no models.`)
                   : `No model matches “${query.trim()}”.`}
               </span>
+              {rows.length === 0 && !error && <span>Type a model id above to allow one.</span>}
             </p>
           ) : (
             <div

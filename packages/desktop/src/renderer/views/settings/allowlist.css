@@ -60,3 +60,8 @@
 .allowlist-error svg { flex: none; margin-top: var(--ow-space-half); color: var(--ow-status-failed); }
 .allowlist-error span { flex: 1; min-width: 0; }
 @media (forced-colors: active) { .allowlist-box.on { forced-color-adjust: none; } }
+/* The one row that allows an id typed in the search box, above the list it is not in. */
+.allowlist-typed { display: flex; align-items: center; min-height: var(--ow-row); padding: 0 var(--ow-space-2); border: 1px dashed var(--ow-border-control); border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg); font: var(--ow-type-body); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.allowlist-typed:hover:not(:disabled) { background: var(--ow-bg-hover); }
+.allowlist-typed:disabled { opacity: 0.5; cursor: default; }
+.allowlist-typed:focus-visible { outline: 1px solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }

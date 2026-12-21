@@ -295,7 +295,8 @@ describe('through a session (ADR-0056 M6)', () => {
     });
 
     it('refuses a script its mandate would run unsealed, rather than falling back to it (M9)', async () => {
-      const env = await below(child(['control', 'approve']), { scriptRunner: recordingRunner().runner });
+      // Where delegation is offered a child's script is drafted sealed (M9); off, nothing seals it, which leaves the mandate's own refusal to hold.
+      const env = await below(child(['control', 'approve']), { scriptRunner: recordingRunner().runner, delegationOffered: false });
 
       const refused = await env.session.execute({ command: 'run_script', title: 'Tag it', commands: [['git', 'tag', 'v1']] }, SUBPLANNER);
 

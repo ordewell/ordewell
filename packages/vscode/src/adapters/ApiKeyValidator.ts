@@ -22,7 +22,7 @@ export interface ValidateOptions {
  * Check a key with the request discovery will make with it: the first page
  * of the provider's listing (`ModelCatalog.checkKey`), at the endpoint the
  * provider is configured with, so the check and the catalog never disagree on
- * where or how to ask. A provider with no list (Perplexity) refuses that
+ * where or how to ask. A provider with no list (Perplexity, Zhipu, Qwen…) refuses that
  * request whatever the key, so its key is not checked at all.
  */
 export async function validateApiKey(
@@ -31,7 +31,7 @@ export async function validateApiKey(
   opts: ValidateOptions = {}
 ): Promise<ApiKeyValidation> {
   const meta = getProviderMeta(provider);
-  if (meta && (!meta.discoversModels || !meta.listing)) return { status: 'unchecked' };
+  if (meta && !meta.listing) return { status: 'unchecked' };
   try {
     await ModelCatalog.checkKey(provider, { apiKey: key, ...(opts.baseUrl ? { baseUrl: opts.baseUrl } : {}), ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) });
     return { status: 'valid' };

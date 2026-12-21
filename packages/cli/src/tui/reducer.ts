@@ -512,6 +512,8 @@ function reduceAction(state: TuiState, action: Action): Step {
             configuredProviders: action.providers ?? state.configuredProviders,
             providersKnown: state.providersKnown || action.providers !== undefined,
             providerErrors: action.providerErrors ?? state.providerErrors,
+            // Set with the errors it qualifies, so an error the daemon no longer calls stale is not left marked stale.
+            providerStale: action.providerStale ?? (action.providerErrors ? {} : state.providerStale),
             runnerErrors: action.runnerErrors ?? state.runnerErrors,
             plannerErrors: action.plannerErrors ?? state.plannerErrors,
             modesByRunner: action.modesByRunner ?? state.modesByRunner,

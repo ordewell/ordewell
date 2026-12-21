@@ -1,11 +1,11 @@
 import { existsSync } from 'fs';
 import { writePrivateFile } from '@ordewell/core';
 import { findEnvFile } from '../utils/env';
+import { flag } from '../utils';
 import { plannerIdChoice } from '../runnerNames';
 
 export function handleSetup(subArgs: string[]): void {
-  const modelIdx = subArgs.indexOf('--model');
-  const chosenModel = modelIdx !== -1 ? subArgs[modelIdx + 1] : null;
+  const chosenModel = flag(subArgs, '--model');
   const force = subArgs.includes('--force');
 
   const envFile = findEnvFile();

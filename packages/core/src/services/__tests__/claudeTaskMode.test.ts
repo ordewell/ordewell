@@ -74,7 +74,7 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--include-partial-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'default',
-      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode',
+      '--disallowedTools', 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode',
       '--setting-sources', 'user',
       '--settings', '<settings.json>',
       '--append-system-prompt-file', '<system-prompt.md>',
@@ -104,7 +104,7 @@ describe('ClaudeCodeAdapter start switch', () => {
     const args = spawned.lastArgs();
 
     expect(args.flatMap((arg, i) => (arg === '--permission-mode' ? [args[i + 1]] : []))).toEqual(['default']);
-    expect(args[args.indexOf('--disallowedTools') + 1].split(',')).toEqual(['AskUserQuestion', 'mcp__ordewell-plans', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'KillShell', 'Bash', 'Monitor', 'PowerShell', 'EnterPlanMode', 'ExitPlanMode']);
+    expect(args[args.indexOf('--disallowedTools') + 1].split(',')).toEqual(['AskUserQuestion', 'ScheduleWakeup', 'CronCreate', 'CronDelete', 'RemoteTrigger', 'mcp__ordewell-plans', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'KillShell', 'Bash', 'Monitor', 'PowerShell', 'EnterPlanMode', 'ExitPlanMode']);
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('user');
     expect(flagJson(spawned.lastLaunch(), '--settings')).toEqual({
       disableAllHooks: true,
@@ -133,11 +133,41 @@ describe('ClaudeCodeAdapter start switch', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', 'default',
-      '--disallowedTools', 'AskUserQuestion,mcp__ordewell-plans',
+      '--disallowedTools', 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans',
       '--thinking', 'enabled', '--effort', 'max',
       '--model', 'opus',
       '--resume=sess-9',
     ]);
+    adapter.dispose();
+  });
+});
+
+/**
+ * Nothing in a task or planner run delivers `ScheduleWakeup`'s resume, or a
+ * `CronCreate` job's or a `RemoteTrigger`'s: a turn that schedules one ends and
+ * idles until a person messages it (ADR-0018). They are denied in every mode.
+ */
+describe('ClaudeCodeAdapter self-scheduling tools', () => {
+  const SELF_SCHEDULING = ['ScheduleWakeup', 'CronCreate', 'CronDelete', 'RemoteTrigger'];
+  const starts: Array<[string, AgentStartOptions]> = [
+    ['a planner', { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN' }],
+    ['a minimal planner', { kind: 'planner', cwd: '/repo', systemPrompt: 'PLAN', runnerConfig: 'minimal' }],
+    ['a read-only task', taskIn('plan', { flags: { permissionMode: 'default', readOnly: true, modeSettings: {} } })],
+    ['a change task', taskIn('acceptEdits')],
+    ['an ops task', taskIn('bypassPermissions')],
+    ['a default-mode task', taskIn('default')],
+  ];
+
+  it.each(starts)('denies them to %s, and leaves background shells and Monitor to the mode', async (_label, start) => {
+    const { spawned, processDeps } = deps([]);
+    const adapter = new ClaudeCodeAdapter(processDeps);
+    await adapter.start(start);
+    const args = spawned.lastArgs();
+    const denied = args[args.indexOf('--disallowedTools') + 1].split(',');
+    expect(denied).toEqual(expect.arrayContaining(SELF_SCHEDULING));
+    // CronList only reads, and the shells are the mode's to withhold, not this rule's.
+    expect(denied).not.toContain('CronList');
+    if (start.kind === 'task' && !start.flags.readOnly) expect(denied).not.toContain('Bash');
     adapter.dispose();
   });
 });
@@ -190,7 +220,7 @@ describe('ClaudeCodeAdapter task argv for every effort and mode', () => {
       '--replay-user-messages',
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', permissionMode,
-      '--disallowedTools', mode === 'plan' ? 'AskUserQuestion,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,mcp__ordewell-plans',
+      '--disallowedTools', mode === 'plan' ? 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans,Edit,Write,MultiEdit,NotebookEdit,KillShell,Bash,Monitor,PowerShell,EnterPlanMode,ExitPlanMode' : 'AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans',
       ...(mode === 'plan' ? ['--setting-sources', 'user', '--settings', '<settings.json>'] : []),
       ...thinkingArgs,
       ...(model ? ['--model', model] : []),
@@ -308,7 +338,7 @@ describe('ClaudeCodeAdapter in task mode', () => {
     const adapter = new ClaudeCodeAdapter(processDeps);
     await adapter.start(taskStart());
     const args = spawned.lastArgs();
-    expect(args.flatMap((arg, i) => (arg === '--disallowedTools' ? [args[i + 1]] : []))).toEqual(['AskUserQuestion,mcp__ordewell-plans']);
+    expect(args.flatMap((arg, i) => (arg === '--disallowedTools' ? [args[i + 1]] : []))).toEqual(['AskUserQuestion,ScheduleWakeup,CronCreate,CronDelete,RemoteTrigger,mcp__ordewell-plans']);
     adapter.dispose();
   });
 

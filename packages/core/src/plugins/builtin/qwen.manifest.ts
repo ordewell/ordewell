@@ -1,4 +1,5 @@
-import { qwenCredentials, qwenKeyModels } from '../../services/harness/qwenCredentials';
+import { routeCredentials } from '../../services/harness/acpKeyRoute';
+import { QWEN_KEY_ROUTE, qwenKeyModels } from '../../services/harness/qwenKeyRoute';
 import type { RunnerManifest } from '../types';
 
 /** How Qwen Code is started as an ACP agent; the profile runs it and discovery asks it with the same words. */
@@ -25,7 +26,7 @@ export const QWEN_CODE_MANIFEST: RunnerManifest = {
     // The key Ordewell holds lets discovery list the models a task would get
     // (ADR-0060, R9): asked on it, Qwen offers only the one it was started on,
     // so the key's catalog is listed beside it.
-    acp: { args: QWEN_ACP_ARGS, credentials: qwenCredentials, keyRoute: qwenKeyModels },
+    acp: { args: QWEN_ACP_ARGS, credentials: routeCredentials(QWEN_KEY_ROUTE), keyRoute: qwenKeyModels },
     discoveryCommands: [],
   },
 

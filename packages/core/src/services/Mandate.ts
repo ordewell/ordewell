@@ -74,7 +74,7 @@ export interface RootSettings {
   models: Readonly<Record<RunnerId, readonly string[]>>;
 }
 
-/** What a delegated task asks of the mandate it is given. `grants` names what it asks for past the floor; absent asks for nothing. */
+/** What a delegated task asks of the mandate it is given. `grants` names what it asks for past the floor; absent asks for `delegate` alone (M2). */
 export interface MandateRequest {
   /** The level of the node narrowing, the root being 0: the one a refusal names. */
   level: number;
@@ -196,6 +196,9 @@ function intersectModels(parent: MandateLimits['models'], asked: MandateLimits['
   return { value: models };
 }
 
+/** The depth a child is left with, as `LIMIT_RULES.depth` carves it; read by what a child may hand on too. */
+const childDepth = (depth: number, asked: number | undefined): number => Math.min(depth - 1, asked ?? depth - 1);
+
 const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
   tokens: ({ tokens }, { tokens: asked }) => {
     if (asked === undefined || asked <= 0 || asked > tokens) return { refused: { field: 'limits.tokens', asked: asked === undefined ? 'none' : String(asked), there: String(tokens) } };
@@ -210,7 +213,7 @@ const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
     if (depth <= 0) return { refused: { field: 'limits.depth', asked: 'a child', there: 'no depth left' } };
     const { hard } = SHAPE_LIMITS.depth;
     if (asked !== undefined && asked > hard) return { refused: { field: 'limits.depth', asked: String(asked), there: `a hard limit of ${hard}` } };
-    return { value: Math.min(depth - 1, asked ?? depth - 1) };
+    return { value: childDepth(depth, asked) };
   },
   delegatedTasks: lesser('delegatedTasks'),
   tasksPerPlan: lesser('tasksPerPlan'),
@@ -222,12 +225,19 @@ const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
   models: ({ models }, { models: asked }) => intersectModels(models, asked),
 };
 
-/** Both `grants` and `grantable`: a child hands on what it holds. `research`, `delegate` and `effect` come only by name (M2). */
+/**
+ * Both `grants` and `grantable`: a child hands on what it holds (M2). Absent
+ * `grants` ask for `delegate` too, so a subtree nests by default; a written
+ * list is the whole ask, so one that leaves `delegate` out withholds it.
+ * `research` and `effect` come only by name, and a child with no depth left
+ * holds no `delegate`, since every delegated task it wrote would be refused.
+ */
 function handedOn(parent: Mandate, request: MandateRequest): Ruled<ReadonlySet<Grant>> {
-  const asked = new Set<Grant>([...FLOOR_GRANTS, ...(request.grants ?? [])]);
+  const asked = new Set<Grant>([...FLOOR_GRANTS, ...(request.grants ?? ['delegate'])]);
   const lost = FLOOR_GRANTS.some((grant) => !parent.grantable.has(grant));
   if (lost) return { refused: { field: 'grants', asked: listed(asked), there: listed(parent.grantable) } };
-  return { value: new Set([...asked].filter((grant) => parent.grantable.has(grant))) };
+  const deep = childDepth(parent.limits.depth, request.depth) > 0;
+  return { value: new Set([...asked].filter((grant) => parent.grantable.has(grant) && (grant !== 'delegate' || deep))) };
 }
 
 /** Each field's rule. Mapped over the keys, so a new field or limit fails to compile until it has one. */
@@ -317,6 +327,7 @@ export const COMMAND_GRANTS: Readonly<Record<ExecutionCommandName, Grant | null>
   answer_checkpoint: 'steer',
   approve_review: null,
   run_script: 'control',
+  resume_run: null,
 };
 
 /** Whether a mandate lets a node run `command` unasked. */

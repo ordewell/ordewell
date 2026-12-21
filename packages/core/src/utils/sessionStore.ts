@@ -362,6 +362,23 @@ function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): 
     .sort((a, b) => savedAt(b.session.meta) - savedAt(a.session.meta));
 }
 
+/** The file a session is read from, or null when none holds it. */
+export function sessionFileOf(sessionId: string, baseDir?: string): string | null {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return null;
+  const found = findSessionFile(sessionsDir, sessionId, defaultLogger);
+  return found ? path.join(sessionsDir, found.file) : null;
+}
+
+/**
+ * Write `session` over `file` as every save writes a session: whole or not at
+ * all, sealed by this machine's key. For a session the user has said is their
+ * own, as it is, header and all: a restore from the copy a foreign read kept.
+ */
+export function writeOwnSession(file: string, session: SessionData): void {
+  writeFileAtomic(file, sealJson(JSON.stringify(withoutSeal(session))));
+}
+
 /**
  * Drop run `runId` from a saved session nobody holds, its header as it was:
  * a leftovers sweep freeing an old run is no change of the session's own, so

@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { basename, dirname, join, sep } from 'path';
 import { AcpAdapter } from '../harness/AcpAdapter';
 import { CliAgentAiService } from '../harness/CliAgentAiService';
-import { acpConnector, type AcpProfile } from '../harness/acpProfiles';
+import { acpConnector, type AcpKeyRoute, type AcpProfile } from '../harness/acpProfiles';
 import { acpOrdewellBinding } from '../harness/acpOrdewell';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskStartOptions } from '../harness/AgentAdapter';
 import { ACP_ERROR, type AcpToolCall } from '../harness/acpSchema';
@@ -19,15 +19,16 @@ import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp
 import type { TaskCompleteArgs } from '../mcp';
 import { AgentRefusedStart, McpAttachTimeout, RunnerStartupExit, spawnAttached } from '../harness/ordewellBinding';
 import { fakeAcpSpawn, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
+import { handingRoute, NO_KEY_ROUTE } from './keyRouteTestKit';
 import { planJson, type FakeSpawnOptions } from './harnessTestKit';
 import { fakeConfig, homeEnv, setEnv } from '../../testing';
 import { globalEnvFile, loadEnvFileInto, writeEnvFileVars } from '../../utils/globalEnvFile';
 import { forgetOrdewellEnv } from '../../utils/ordewellEnv';
 import { CURSOR_EXTENSION_REQUESTS } from '../harness/cursorRequests';
 import { childEnv } from '../harness/childEnv';
-import { clineCredentials } from '../harness/clineCredentials';
+import { clineKeyRoute } from '../harness/clineKeyRoute';
 import { setSharedProviderCredentials } from '../hostCredentials';
-import { qwenCredentials } from '../harness/qwenCredentials';
+import { QWEN_KEY_ROUTE } from '../harness/qwenKeyRoute';
 import { stubNoOrdewellProvider } from './ordewellProviderEnv';
 import { COPILOT_CLI_PROFILE } from '../harness/copilotProfile';
 import { COPILOT_CLI_MANIFEST } from '../../plugins/builtin/copilot-cli.manifest';
@@ -1330,11 +1331,13 @@ describe('AcpAdapter MCP settings file', () => {
 
 describe('AcpAdapter provider credential', () => {
   const KEY = 'sk-or-v1-provider-key-never-shown';
-  const withKey = (credentials: AcpProfile['credentials']): AcpProfile => ({ ...PROFILE, credentials });
+  // The agent's own login as a route reads it from its store, or a whole route.
+  type Hook = (context: { env: Readonly<Record<string, string | undefined>> }) => Promise<Readonly<Record<string, string>>>;
+  const withKey = (route: Hook | AcpKeyRoute): AcpProfile => ({ ...PROFILE, keyRoute: typeof route === 'function' ? handingRoute(route) : route });
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it('hands the hook the host\'s and the workspace\'s variables, and adds what it answers to that spawn\'s environment', async () => {
+  it('hands the route\'s store the host\'s and the workspace\'s variables, and adds what it answers to that spawn\'s environment', async () => {
     vi.stubEnv('FAKE_HOST_VAR', 'from-host');
     const seen: Array<Record<string, string | undefined>> = [];
     const { adapter, spawned } = setup(handshake(), withKey(async ({ env }) => {
@@ -1348,20 +1351,20 @@ describe('AcpAdapter provider credential', () => {
     expect(spawned.lastEnv()).toMatchObject({ FAKE_PROVIDER: 'openrouter', FAKE_API_KEY: KEY });
   });
 
-  it('refuses the start in the hook\'s own words when it has no credential, and starts nothing', async () => {
+  it('refuses the start in the store\'s own words when it has no credential, and starts nothing', async () => {
     const { adapter, spawned } = setup(handshake(), withKey(async () => { throw new Error('Fake Agent has no provider key: sign in, or set FAKE_API_KEY.'); }));
 
     await expect(adapter.start(taskStart())).rejects.toThrow('Fake Agent has no provider key: sign in, or set FAKE_API_KEY.');
     expect(spawned.processes).toHaveLength(0);
   });
 
-  it('spawns a profile without the hook exactly as before, and one whose hook needs nothing the same way', async () => {
-    // A key configured in Ordewell reaches only a profile whose hook asks for it.
+  it('spawns a profile without a route exactly as before, and one whose route hands nothing the same way', async () => {
+    // A key configured in Ordewell reaches only a profile whose route reaches its vendor.
     stubNoOrdewellProvider();
     vi.stubEnv('OPENROUTER_API_KEY', KEY);
     const workspaceEnv = async () => ({ FAKE_WORKSPACE_VAR: 'w' });
     const plain = setup(handshake(), PROFILE, {}, { workspaceEnv });
-    const none = setup(handshake(), withKey(async () => null), {}, { workspaceEnv });
+    const none = setup(handshake(), withKey(NO_KEY_ROUTE), {}, { workspaceEnv });
     await plain.adapter.start(taskStart());
     await none.adapter.start(taskStart());
 
@@ -1383,8 +1386,8 @@ describe('AcpAdapter provider credential', () => {
 
     it('starts each agent under the variables it reads, from the key `/key` wrote to the workspace', async () => {
       const workspaceEnv = async () => ({ OPENROUTER_API_KEY: KEY });
-      const qwen = setup(handshake(), withKey(qwenCredentials), {}, { workspaceEnv });
-      const cline = setup(handshake(), withKey(clineCredentials({ homedir: () => '/no-such-home' })), {}, { workspaceEnv });
+      const qwen = setup(handshake(), withKey(QWEN_KEY_ROUTE), {}, { workspaceEnv });
+      const cline = setup(handshake(), withKey(clineKeyRoute({ homedir: () => '/no-such-home' })), {}, { workspaceEnv });
 
       await qwen.adapter.start(taskStart());
       await cline.adapter.start(taskStart());
@@ -1397,14 +1400,14 @@ describe('AcpAdapter provider credential', () => {
     it('starts Cline\'s planner, first turn included, and its task on a key the host keeps only in the shared store, and hands it nothing else', async () => {
       setSharedProviderCredentials(() => ({ OPENROUTER_API_KEY: KEY, OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }));
       try {
-        const credentials = clineCredentials({ homedir: () => '/no-such-home' });
-        const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, credentials });
+        const keyRoute = clineKeyRoute({ homedir: () => '/no-such-home' });
+        const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, keyRoute });
         await planner.adapter.start(plannerStart());
         await turn(planner.adapter, 'Plan the change');
-        const task = setup(handshake(), withKey(credentials));
+        const task = setup(handshake(), withKey(keyRoute));
         await task.adapter.start(taskStart());
-        // Qwen reads any OpenAI-compatible key, so the store is no business of its hook.
-        const qwen = setup(handshake(), withKey(qwenCredentials));
+        // Qwen's route reads the shared store as every route does, the key alone in OPENAI_API_KEY.
+        const qwen = setup(handshake(), withKey(QWEN_KEY_ROUTE));
         await qwen.adapter.start(taskStart());
 
         for (const started of [planner, task]) {
@@ -1415,7 +1418,7 @@ describe('AcpAdapter provider credential', () => {
           expect(JSON.stringify(started.agent.received)).not.toContain(KEY);
           expect(JSON.stringify(started.spawned.lastArgs())).not.toContain(KEY);
         }
-        expect(JSON.stringify(qwen.spawned.lastEnv())).not.toContain(KEY);
+        expect(Object.entries(qwen.spawned.lastEnv()).filter(([, value]) => value === KEY).map(([name]) => name)).toEqual(['OPENAI_API_KEY']);
         expect(process.env.OPENROUTER_API_KEY || undefined).toBeUndefined();
       } finally {
         setSharedProviderCredentials(undefined);
@@ -1429,11 +1432,11 @@ describe('AcpAdapter provider credential', () => {
         writeEnvFileVars(globalEnvFile(), { OPENROUTER_API_KEY: KEY });
         vi.stubEnv('OPENROUTER_API_KEY', undefined);
         loadEnvFileInto(process.env, globalEnvFile());
-        const credentials = clineCredentials({ homedir: () => '/no-such-home' });
-        const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, credentials });
+        const keyRoute = clineKeyRoute({ homedir: () => '/no-such-home' });
+        const planner = setup([...handshake(), { expect: 'session/prompt', reply: { stopReason: 'end_turn' } }], { ...ROLES_PROFILE, keyRoute });
         await planner.adapter.start(plannerStart());
         await turn(planner.adapter, 'Plan the change');
-        const task = setup(handshake(), withKey(credentials));
+        const task = setup(handshake(), withKey(keyRoute));
         await task.adapter.start(taskStart());
         // A profile with no grant of its own starts without the saved key at all.
         const plain = setup(handshake(), PROFILE);
@@ -1454,7 +1457,7 @@ describe('AcpAdapter provider credential', () => {
     it('keeps the key out of the log, the agent\'s transcript, the arguments and the errors of a start the agent refuses', async () => {
       const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
       vi.stubEnv('OPENROUTER_API_KEY', KEY);
-      const signedOut = setup([{ expect: 'initialize', reply: INITIALIZED }, { expect: 'session/new', error: { code: ACP_ERROR.authRequired, message: 'Authentication required' } }], withKey(qwenCredentials));
+      const signedOut = setup([{ expect: 'initialize', reply: INITIALIZED }, { expect: 'session/new', error: { code: ACP_ERROR.authRequired, message: 'Authentication required' } }], withKey(QWEN_KEY_ROUTE));
 
       const refused = await signedOut.adapter.start(taskStart()).then(() => null, (e: unknown) => e as Error);
 
@@ -1545,7 +1548,7 @@ describe('AcpAdapter provider credential', () => {
   describe('with Cline\'s store', () => {
     let home: string;
     const providers = () => join(home, '.cline', 'data', 'settings', 'providers.json');
-    const cline = () => withKey(clineCredentials({ homedir: () => home }));
+    const cline = () => withKey(clineKeyRoute({ homedir: () => home }));
     beforeEach(() => {
       home = mkdtempSync(join(tmpdir(), 'ordewell-cline-acp-'));
       mkdirSync(dirname(providers()), { recursive: true });
@@ -3278,7 +3281,7 @@ describe('AcpAdapter restricted start\'s own files (ADR-0060, R3)', () => {
     const render = vi.fn((dir: string) => `hook in ${dir}`);
     const credentialed: AcpProfile = {
       ...HOOKED,
-      credentials: async () => ({ FAKE_PROVIDER_KEY: 'sk-provider-secret' }),
+      keyRoute: handingRoute({ FAKE_PROVIDER_KEY: 'sk-provider-secret' }),
       restricted: { ...HOOKED.restricted!, files: [{ fileName: 'hooks.json', render, pass: { env: HOOK_SETTINGS } }] },
     };
     const { adapter, spawned } = setup(handshake(), credentialed);

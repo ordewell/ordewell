@@ -11,7 +11,8 @@ for or stores a password. There is no Ordewell server in between.
 
 - Ordewell is installed on both machines, in the same version.
   On macOS and Linux: `curl -fsSL https://ordewell.ai/install.sh | sh`.
-  On Windows: `npm install -g ordewell`.
+  On Windows: `npm install -g ordewell`. The desktop app and
+  `ordewell tui --ssh` can run it for you ([below](#install-or-update-from-here)).
 - `ssh <host>` works from your computer without asking anything: no password, no
   passphrase prompt, no host key question. Run it once in a terminal to accept
   the host key. Use a key, and `ssh-add` it if it has a passphrase.
@@ -65,6 +66,17 @@ ordewell tui --ssh <host> [path]
 - Quitting leaves Ordewell running there.
 - `/login` and `/update` only tell you what to run.
 - `--port` and `--workspace` do not go with `--ssh`.
+
+## Install or update from here
+
+If Ordewell is not on the other machine, or is a version this one cannot drive,
+the error offers **Install Ordewell on \<host>** or **Update Ordewell on
+\<host>** in the desktop app, and the same question in `ordewell tui --ssh`.
+Either shows the host and the exact command first, and runs it over your ssh
+only after you say yes. You see its output as it prints, and Ordewell connects
+when it finishes. If it fails, the error keeps the command to run on the machine
+yourself. Nothing here asks for a password or uses `sudo`, so a machine that
+needs one is installed by hand. A Windows machine may need checking.
 
 ## Set up a new machine
 
@@ -166,8 +178,8 @@ You can connect to a Windows machine over its OpenSSH Server. It is marked
 
 ## Limits
 
-- Ordewell must already be installed on the other machine. It is not installed
-  or updated over SSH.
+- Ordewell is installed or updated over SSH only when you confirm it, with
+  your ssh and no password or `sudo`.
 - SSH must work. There is no relay and no phone app yet.
 - Ordewell connects to the server on port 3742 there, whatever that machine's
   `ORDEWELL_PORT` says.

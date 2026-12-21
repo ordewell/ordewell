@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
-import { clampThinkingEffort } from '@ordewell/core/plan-utils';
+import { clampThinkingEffort, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from '../modelLoading';
 import { LoadingState } from '../../design/LoadingState';
 
@@ -22,6 +22,11 @@ interface ModelSelectorProps {
    */
   runner?: string;
   /**
+   * A picker with no runner (the planner's) takes a typed id too: what is typed
+   * becomes the id saved, so a vendor's own prefix can be joined to it.
+   */
+  typedModelId?: (typed: string) => string;
+  /**
    * Why no model can be picked right now, shown in place of one: the models
    * and assignment on hand belong to something being replaced, so neither the
    * list nor the effort is offered until this is cleared.
@@ -33,6 +38,12 @@ interface ModelSelectorProps {
    * than asking for a model as though one were missing.
    */
   unassigned?: string;
+  /**
+   * Ids among `models` that are rows only because the assignment saved them,
+   * not because discovery listed them: they do not count as an answer, so a
+   * catalog still pending reads as loading beside them.
+   */
+  savedOnlyIds?: readonly string[];
 }
 
 export const API_PROVIDER_LABELS: Record<ApiProvider, string> = {
@@ -140,8 +151,10 @@ export default function ModelSelector({
   label = 'Model',
   onOpen,
   runner,
+  typedModelId,
   unavailable: unavailableReason,
   unassigned,
+  savedOnlyIds,
 }: ModelSelectorProps) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
@@ -311,9 +324,11 @@ export default function ModelSelector({
   // An id the user types is offered as this runner's model, listed or not: the
   // user's own pick is never refused, and the runner validates last (ADR-0043).
   const typedId = search.trim();
-  const offerTyped = runner !== undefined && typedId !== '' && !viewModels.some((m) => m.modelId === typedId);
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+  const typedSaved = typedModelId ? typedModelId(typedId) : runner !== undefined ? typedRunnerModelId(runner, typedId) : typedId;
+  const offerTyped = (runner !== undefined || typedModelId !== undefined) && typedId !== '' && !viewModels.some((m) => m.modelId === typedSaved);
   const handleTyped = () => {
-    onChange({ modelId: typedId, modelLabel: typedId });
+    onChange({ modelId: typedSaved, modelLabel: typedId });
     setSearch('');
     closeDropdown();
   };
@@ -451,7 +466,9 @@ export default function ModelSelector({
         )}
       </div>
       {emptyNote !== undefined && <p className="model-picker-note">{emptyNote}</p>}
-      {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && <LoadingState inline label="Refreshing models…" />}
+      {discovery?.state === 'loading' && models.length > 0 && unavailableReason === undefined && (
+        <LoadingState inline label={models.every((m) => savedOnlyIds?.includes(m.modelId)) ? 'Loading models…' : 'Refreshing models…'} />
+      )}
       {failed && onOpen && <button type="button" className="btn-secondary" onClick={onOpen}>Retry models</button>}
     </div>
   );

@@ -44,6 +44,8 @@ const CLI_ONLY = [
   'accounts',
   // An MCP client's way in (ADR-0083): it serves JSON-RPC over stdio, and a terminal user has the TUI.
   'mcp',
+  // Read-only list of what earlier runs left: the TUI shows a count in its sweep notice and points here or to Desktop's Left over list.
+  'leftovers',
 ];
 
 describe('CLI ↔ TUI command parity', () => {

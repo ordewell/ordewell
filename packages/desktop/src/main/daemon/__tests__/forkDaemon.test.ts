@@ -55,7 +55,8 @@ describe('forkBundledDaemon on a machine that never ran Ordewell', () => {
     forkBundledDaemon(0);
 
     expect(fs.existsSync(path.join(root, '.ordewell', 'session-seal.key'))).toBe(true);
-    expect(fs.existsSync(path.join(root, '.ordewell', 'session-seal.since'))).toBe(false);
+    // A boundary nothing lies behind: no file predates a key made with the folder.
+    expect(fs.readFileSync(path.join(root, '.ordewell', 'session-seal.since'), 'utf-8')).toBe('0');
   });
 });
 

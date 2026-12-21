@@ -114,10 +114,14 @@ Judgment stays the planner's.
   not finish, so a child holds them without asking and `narrow` refuses a mandate that
   would lack one. So a child can hold a grant the root does not: what narrows is
   `grantable`, and turning delegation on is the user's consent to that. A delegated
-  task's `grants` names what it asks for past the floor, and absent asks for nothing.
-  `research`, `delegate` and `effect` are grantable only by name: a child holds one
-  only where its delegated task's `grants` names it, so a subtree fans out, grows
-  deeper, or reaches out, only where its parent wrote that down.
+  task's `grants` names what it asks for past the floor, and absent asks for
+  `delegate` alone. So a subtree grows deeper by default, within the depth the user
+  set: a child holds `delegate` while its own depth is above 0 and its parent may
+  hand it on, and never at 0, where every delegated task it wrote would be refused.
+  A written `grants` is the whole ask, so a parent withholds `delegate` by writing a
+  list that leaves it out, `[]` included. `research` and `effect` are grantable only
+  by name: a child holds one only where its delegated task's `grants` names it, so a
+  subtree fans out or reaches out only where its parent wrote that down.
 - **Limits (M3).**
 
   | limit | root | child |
@@ -495,3 +499,4 @@ Judgment stays the planner's.
 - 2026-11-02 — from an audit: `narrow` refuses a runner or model set that keeps nothing, a child's `SessionCatalog` assigns within its limits, and which of those limits a delegated task can ask for is said; a plan's budgets are held to its node's room together, not one by one, and its brief says that room.
 - 2026-11-02 — a person with a child plan open may answer what that plan holds, under its subplanner's `steer`; the list stays the root's (M8, ADR-0055 D20).
 - 2026-12-02 — absent is denial at the root at Act too, the root's Act supervisor may allow what the classifier allows, and a tripped wake-up rate pauses rather than ending a child ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-21 — a delegated task's absent `grants` ask for `delegate`, so subplanners nest by default while depth lasts, and a written list that leaves it out withholds it; a node with no depth left holds no `delegate`, is neither offered delegation nor taught it, and a delegated task it writes is refused by its depth (M2, ADR-0055 D19). Each planner that may delegate is told its budget, its depth left, and its delegated-task and child-plan task limits.

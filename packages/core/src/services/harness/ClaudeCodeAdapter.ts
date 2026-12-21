@@ -272,6 +272,19 @@ function plannerAsk(name: string, input: Record<string, unknown>, server: string
 const QUESTION_TOOLS = ['AskUserQuestion'];
 
 /**
+ * Tools that ask the CLI to act later: `ScheduleWakeup` resumes the session
+ * after a delay, `CronCreate` and `RemoteTrigger` start one on a schedule or an
+ * event. Nothing in a task or planner run delivers any of them: the turn ends,
+ * the process idles, and the task sits quiet until a person or the planner
+ * messages it (six or more times on 2026-12-19, recorded as
+ * `task-background-no-wake.jsonl`). Denied in every mode, so the model polls in
+ * the foreground; `CronList` only reads and stays. Background shells and
+ * `Monitor` return their output into the turn, so they stay as the mode has
+ * them (ADR-0018).
+ */
+const SELF_SCHEDULING_TOOLS = ['ScheduleWakeup', 'CronCreate', 'CronDelete', 'RemoteTrigger'];
+
+/**
  * The user's own `ordewell mcp` (ADR-0083 S4.3): a rule naming the server
  * alone denies every tool it serves, so neither a planner, which loads the
  * user's servers, nor a task can plan from inside a run through it.
@@ -762,7 +775,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     const nativeShell = this.nativeShell;
     const allowedShell = nativeShell ? DISALLOWED_TOOLS.filter((tool) => !NATIVE_SHELL_TOOLS.has(tool)) : DISALLOWED_TOOLS;
     // Both names: 2.1.314 lists `Task`, and the flag takes it out of the session's tools (ADR-0056 M6).
-    const disallowed = [...QUESTION_TOOLS, ...SURFACE_DENIED, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
+    const disallowed = [...QUESTION_TOOLS, ...SELF_SCHEDULING_TOOLS, ...SURFACE_DENIED, ...allowedShell, ...(opts.noSubagents ? SUBAGENT_TOOLS : [])];
     const minimal = opts.runnerConfig === 'minimal';
     const nativeTools = [...SUBPLANNER_NATIVE_TOOLS, ...(nativeShell ? NATIVE_SHELL_TOOLS : []), ...(opts.noSubagents ? [] : ['Agent'])];
     const args = [
@@ -882,7 +895,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
       ...TASK_PROTOCOL_ARGS,
       '--permission-prompt-tool', 'stdio',
       '--permission-mode', this.requestedMode,
-      '--disallowedTools', [...QUESTION_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
+      '--disallowedTools', [...QUESTION_TOOLS, ...SELF_SCHEDULING_TOOLS, ...SURFACE_DENIED, ...(readOnly ? DISALLOWED_TOOLS : [])].join(','),
       ...settingSources(readOnly, minimal, handed, opts.attachments),
       ...(minimal && readOnly ? MINIMAL_READ_ONLY_ARGS : []),
       ...(opts.flags.effort ? claudeThinkingArgs(opts.flags.effort) : []),

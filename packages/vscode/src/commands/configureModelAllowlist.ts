@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { RunnerRegistry, RunnerInstallation, ModelResolver, SettingsService, DiscoveredModel } from '@ordewell/core';
+import { noModelListMessage, runnerHasNoModelList, typedRunnerModelId, type RunnerRegistry, type RunnerInstallation, type ModelResolver, type SettingsService, type DiscoveredModel } from '@ordewell/core';
 
 // Show the provider exactly as the runner CLI lists it (the prefix before
 // the first `/`) — no renaming, no title-casing.
@@ -24,7 +24,7 @@ export async function configureModelAllowlist(
   runnerInstallation: Pick<RunnerInstallation, 'filterInstalled'>,
   modelResolver: ModelResolver,
   settingsService: SettingsService,
-  win: Pick<typeof vscode.window, 'showQuickPick' | 'withProgress' | 'showWarningMessage'> = vscode.window,
+  win: Pick<typeof vscode.window, 'showQuickPick' | 'createQuickPick' | 'withProgress' | 'showWarningMessage'> = vscode.window,
   changed?: (allowlist: Record<string, string[]>) => void,
 ): Promise<void> {
   // The runners the chat's pills offer, by the same check: a coding agent this
@@ -55,7 +55,9 @@ export async function configureModelAllowlist(
   );
   const discovered = byRunner?.[runnerName] || [];
 
-  if (discovered.length === 0) {
+  // A provider whose API has no model list offers nothing to tick: an id typed by hand is how a model is allowed (#483).
+  const noList = discovered.length === 0 && runnerHasNoModelList(runnerName);
+  if (discovered.length === 0 && !noList) {
     const reason = modelResolver.getRunnerDiscoveryErrors?.()[runnerName];
     await win.showWarningMessage(
       `No models discovered for ${runnerDisplay}. ${reason ?? 'Is it installed and configured?'}`,
@@ -66,16 +68,18 @@ export async function configureModelAllowlist(
   const currentAllowlist = settingsService.getModelAllowlist(runnerName) || [];
   const grouped = groupModels(discovered, runnerDisplay);
 
-  const items: (vscode.QuickPickItem & { modelId?: string })[] = [];
+  type Row = vscode.QuickPickItem & { modelId?: string };
+  const listed = new Set(discovered.map((m) => m.modelId));
+  const base: Row[] = [];
   for (const [provider, providerModels] of grouped) {
     const first = providerModels[0];
     const header = providerLabel(provider, first?.runnerProviderLabel);
-    items.push({
+    base.push({
       label: header,
       kind: vscode.QuickPickItemKind.Separator,
     });
     for (const m of providerModels) {
-      items.push({
+      base.push({
         label: m.modelLabel,
         description: m.modelId,
         detail: header,
@@ -84,13 +88,71 @@ export async function configureModelAllowlist(
       });
     }
   }
+  // An id allowed by hand is the user's own, listed or not: a row of its own, ticked (#483).
+  for (const id of currentAllowlist) if (!listed.has(id)) base.push({ label: id, description: 'typed by hand', picked: true, modelId: id });
 
-  const selected = await win.showQuickPick(items, {
-    canPickMany: true,
-    placeHolder: `Select models to allow for ${runnerDisplay}`,
-  });
-  if (!selected) return;
+  const chosen = await pickModels(win, runnerName, base, noList ? `${noModelListMessage(runnerDisplay)} Select models to allow for ${runnerDisplay}.` : `Select models to allow for ${runnerDisplay}`);
+  if (!chosen) return;
 
-  settingsService.setModelAllowlist(runnerName, selected.map((s) => (s as typeof items[0]).modelId!));
+  settingsService.setModelAllowlist(runnerName, chosen);
   changed?.(settingsService.getAll().modelAllowlist ?? {});
+}
+
+/**
+ * The many-select of models, with what is typed in its search box offered as a
+ * row of its own after the ones it matches: 'Use "<id>"' allows it as typed, the
+ * runner checking it when a task starts. Resolves to the ids allowed, undefined
+ * when the user left it.
+ */
+function pickModels(
+  win: Pick<typeof vscode.window, 'createQuickPick'>,
+  runner: string,
+  base: (vscode.QuickPickItem & { modelId?: string })[],
+  placeholder: string,
+): Promise<string[] | undefined> {
+  type Row = vscode.QuickPickItem & { modelId?: string; typed?: true };
+  const qp = win.createQuickPick<Row>();
+  qp.canSelectMany = true;
+  qp.ignoreFocusOut = true;
+  qp.placeholder = placeholder;
+  let rows: Row[] = base;
+  const ticked = new Set(base.filter((row) => row.picked && row.modelId).map((row) => row.modelId!));
+  const show = (items: Row[]): void => {
+    qp.items = items;
+    qp.selectedItems = items.filter((row) => row.modelId !== undefined && ticked.has(row.modelId));
+  };
+  const remember = (): void => {
+    ticked.clear();
+    for (const row of qp.selectedItems) if (row.modelId) ticked.add(row.modelId);
+  };
+  show(rows);
+  return new Promise<string[] | undefined>((resolve) => {
+    let settled = false;
+    const finish = (ids: string[] | undefined): void => {
+      if (settled) return;
+      settled = true;
+      resolve(ids);
+      qp.dispose();
+    };
+    qp.onDidChangeValue((value) => {
+      remember();
+      // A typed row that was ticked becomes a row of its own, so it stays once the box is cleared.
+      rows = [...rows, ...qp.items.filter((row) => row.typed && row.modelId && ticked.has(row.modelId) && !rows.some((r) => r.modelId === row.modelId)).map((row) => ({ label: row.modelId!, description: 'typed by hand', picked: true, modelId: row.modelId }))];
+      // A provider runner starts only <provider>:<model>, so a bare id is joined to the runner's own.
+      const id = typedRunnerModelId(runner, value);
+      show(id && !rows.some((row) => row.modelId === id)
+        ? [...rows, { label: `Use "${id}"`, description: 'typed by hand', alwaysShow: true, modelId: id, typed: true }]
+        : rows);
+    });
+    qp.onDidAccept(() => {
+      remember();
+      // Enter on the typed row allows it, ticked or not.
+      const on = qp.activeItems[0];
+      if (on?.typed && on.modelId) ticked.add(on.modelId);
+      const order = [...qp.items, ...rows].map((row) => row.modelId).filter((id): id is string => id !== undefined);
+      finish([...new Set(order)].filter((id) => ticked.has(id)));
+    });
+    qp.onDidHide(() => finish(undefined));
+    qp.show();
+  });
 }

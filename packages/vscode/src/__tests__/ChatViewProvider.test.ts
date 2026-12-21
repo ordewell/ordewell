@@ -73,11 +73,11 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
     const runnerErrors = { 'qwen-code': 'Qwen Code is not signed in. Run qwen and sign in there.' };
 
     provider.setModelDiscoveryErrors(errors, runnerErrors);
-    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} }]);
+    expect(posted).toEqual([{ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {}, stale: {} }]);
 
     posted.length = 0;
     provider.resendAllState();
-    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {} });
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors, runnerErrors, plannerErrors: {}, stale: {} });
   });
 
   // Bug: a signed-in Kimi Code with no key has a reason for its planner alone, and a reloaded webview lost it.
@@ -89,7 +89,7 @@ describe('ChatViewProvider.setModelDiscoveryErrors', () => {
     posted.length = 0;
     provider.resendAllState();
 
-    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors: {}, runnerErrors: {}, plannerErrors });
+    expect(posted).toContainEqual({ type: 'setModelDiscoveryErrors', errors: {}, stale: {}, runnerErrors: {}, plannerErrors });
   });
 });
 

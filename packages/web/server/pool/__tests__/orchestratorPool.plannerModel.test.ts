@@ -176,17 +176,17 @@ describe('OrchestratorPool.writeSettings — planner model memory', () => {
     expect(result.orchestratorModel).toBe('opencode/model-x');
   });
 
-  it('degrades a remembered id no longer in the catalog to the catalog default', async () => {
-    // Seed a stale memory entry directly — the id it names ('opencode/retired')
-    // is not in the seeded catalog.
-    new SettingsService().setPlannerModel('opencode', { model: 'opencode/retired' });
+  // The memory holds only the user's own pick, so an id the catalog does not
+  // list is one typed by hand (#483): restored, not swapped for a listed model.
+  it('restores a remembered id the catalog does not list, as the user saved it', async () => {
+    new SettingsService().setPlannerModel('opencode', { model: 'opencode/typed-by-hand' });
     process.env.AI_PROVIDER = 'claude-code';
 
     const result = await pool.writeSettings({
       env: { AI_PROVIDER: 'opencode', ORCHESTRATOR_MODEL: '', ORDEWELL_PLANNER_EFFORT: '' },
     });
 
-    expect(result.orchestratorModel).toBe('opencode/model-x');
+    expect(result.orchestratorModel).toBe('opencode/typed-by-hand');
   });
 
   it('leaves the model empty for a cold/empty catalog rather than inventing one', async () => {

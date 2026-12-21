@@ -623,8 +623,8 @@ The built-in runner is a coding-agent loop that runs inside Ordewell itself and
 calls a provider's API with the key Ordewell holds for it
 ([ADR-0070](adr/runners/0070-the-built-in-ordewell-runner-runs-in-process.md)). It
 needs no CLI installed and no sign-in. Every provider with a key is a runner of its
-own, under the provider's id and name, but for Perplexity, whose models cannot be
-listed, so its key plans and runs no task: an OpenRouter key adds the runner
+own, under the provider's id and name, but for Perplexity, none of whose models takes
+tools, so its key plans and runs no task: an OpenRouter key adds the runner
 `openrouter` ("OpenRouter"), an Anthropic key the runner `anthropic`
 ("Anthropic"), and a custom OpenAI-compatible endpoint the runner
 `openai_compatible` once `OPENAI_COMPATIBLE_BASE_URL` names it, which `/key-set`
@@ -659,6 +659,31 @@ cannot be fetched. `ORDEWELL_NO_MODELS_DEV=1` turns the fetch off, and
 `ORDEWELL_MODELS_DEV_URL` points it at another address; set either in
 `~/.ordewell/.env` or where the daemon starts. The desktop app's daemon reads
 that file too.
+
+**Providers with no model list.** Zhipu, Qwen, Hunyuan, Doubao, Baichuan, Yi and
+Perplexity have no endpoint that lists models, so Ordewell never asks one and a key
+for them never ends in "Couldn't load models". For Zhipu, Qwen and Doubao the pickers
+and the provider's runner offer *suggestions* from the models.dev data above (the
+cache, else the snapshot): one entry per model, only those that take tools and read
+and write text, each marked as a suggestion. Hunyuan, Baichuan, Yi and Perplexity have
+none, and their picker says the provider has no model list and that an id can be typed.
+Their runners exist all the same, except Perplexity's, whose models take no tools. A provider that does list
+its models is never answered from models.dev when its listing fails.
+
+**Typing a model id.** Wherever a model is chosen, an id you type is yours: type it in
+the picker's search box (chat and the VS Code chat, the TUI's `/planner`, the task
+and allowlist pickers, VS Code's planner and allowlist pickers) or in Settings'
+"Other model id" field (shown when a planner lists nothing, or on asking), and one
+row, `Use "<id>"`, offers it. It works for every
+runner and provider, listed or not: a Hunyuan, Baichuan or Yi model, a Doubao `ep-`
+endpoint id, or a model newer than the list. A planner's typed id is saved for that
+session and offered again in its list, and kept in its per-planner memory for when
+you switch back; one typed into an allowlist or for a task is allowed as typed, except
+on a built-in provider runner (Doubao, Hunyuan, OpenRouter and the like), which starts
+only `<provider>:<model>`: a bare id there is saved as `doubao:ep-…`. From a shell: `ordewell model set <id>`, `ordewell allowlist set <runner> <id,…>`
+and `ordewell task-model <task> <id>` take any id. The allowlist and the enabled
+runners limit only what the planner writes; the runner or provider checks a typed id
+when it starts.
 
 **Modes.**
 

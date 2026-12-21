@@ -341,6 +341,21 @@ describe('model allowlist', () => {
     ]);
   });
 
+  // #483: the allowlist binds what the planner writes, not the user's own word: an id no runner lists is allowed as typed.
+  it('/allowlist set allows an id the runner does not list', () => {
+    const models = [{ id: 'a/b', label: 'A', provider: 'x', runners: ['opencode'] }];
+    expect(run('/allowlist set opencode a/b, ep-1', { models, runners: [{ id: 'opencode', name: 'OpenCode', enabled: true }] }).effects).toEqual([
+      { type: 'setAllowlist', runner: 'opencode', modelIds: ['a/b', 'ep-1'] },
+    ]);
+  });
+
+  // A provider runner starts only <provider>:<model>, so a bare id is joined to its runner's.
+  it('/allowlist set allows an id for a provider runner under its prefix', () => {
+    expect(run('/allowlist set doubao ep-1, doubao:ep-2').effects).toEqual([
+      { type: 'setAllowlist', runner: 'doubao', modelIds: ['doubao:ep-1', 'doubao:ep-2'] },
+    ]);
+  });
+
   it('/allowlist clear lifts the restriction', () => {
     expect(run('/allowlist clear opencode').effects).toEqual([
       { type: 'setAllowlist', runner: 'opencode', modelIds: [] },
@@ -584,6 +599,22 @@ describe('execution', () => {
     expect(run('/stop', { ...planned, planner: 'planning' }).effects).toEqual([
       { type: 'cancelPlanning', sessionId: 'session-1' },
     ]);
+  });
+});
+
+describe('/resume-run', () => {
+  it('asks the daemon to resume the session on screen', () => {
+    expect(run('/resume-run', planned).effects).toEqual([{ type: 'resumeRun', sessionId: 'session-1' }]);
+  });
+
+  it('is not /resume, which opens the saved sessions', () => {
+    expect(run('/resume', planned).effects).not.toContainEqual(expect.objectContaining({ type: 'resumeRun' }));
+  });
+
+  it('says there is no plan to resume when no session is open', () => {
+    const { state, effects } = run('/resume-run');
+    expect(effects).toEqual([]);
+    expect(lastMessage(state)?.text).toMatch(/No active plan/);
   });
 });
 

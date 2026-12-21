@@ -4,6 +4,7 @@ import http from 'http';
 import { PassThrough, Readable } from 'stream';
 import { ApiClient } from '../../apiClient';
 import { findEnvFile, loadEnvFile, writeEnvVar } from '../../utils/env';
+import { loadedWhen } from '../../vendorListing';
 
 interface RecordedBody {
   env?: Record<string, string>;
@@ -311,13 +312,50 @@ describe('ordewell model', () => {
     d.close();
   });
 
-  it('refuses a model the harness planner runner was not discovered with', async () => {
+  // ADR-0089: Perplexity's key is set and its API has no list; it is never told to configure a key.
+  it('says a vendor planner with no model list has none, and that an id can be typed', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'perplexity', orchestratorModel: '' }, models: {
+      models: [], modelsByRunner: {}, providers: ['perplexity'], orchestratorModels: [],
+    } });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+    expect(stdout).not.toContain('No models discovered');
+    expect(stdout).toContain('Perplexity has no model list: type a model id to use one.');
+    d.close();
+  });
+
+  it('says a vendor list it shows is stale, since when, and how to retry (#310 F5)', async () => {
+    const loadedAt = new Date(2026, 11, 19, 14, 5).getTime();
+    const d = await fakeDaemon({ settings: { aiProvider: 'openrouter', orchestratorModel: 'deepseek/v4' }, models: {
+      models: [], modelsByRunner: {}, providers: ['openrouter'],
+      orchestratorModels: [{ id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'deepseek', apiProvider: 'openrouter' }],
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+      providerStale: { openrouter: loadedAt },
+    } });
+    const { handleModel } = await import('../model');
+    const { stdout, stderr } = await capture(() => handleModel(['show'], new ApiClient(d.port)));
+    expect(stdout).toContain('deepseek/v4');
+    expect(stderr.split('\n')).toContain(`⚠ openrouter: showing its model list from ${loadedWhen(loadedAt)}: reloading it failed: could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready). Run the command again to retry.`);
+    d.close();
+  });
+
+  // #483: the user's own pick is never refused for a list; the agent validates last (ADR-0043).
+  it('takes a model the harness planner runner does not list, as typed', async () => {
     const d = await fakeDaemon({ settings: { aiProvider: 'claude-code' }, models: CATALOG });
     const { handleModel } = await import('../model');
-    const { stderr, exitCode } = await capture(() => handleModel(['set', 'gpt-5-codex'], new ApiClient(d.port)));
-    expect(stderr).toContain('was not discovered for claude-code');
-    expect(exitCode).toBe(1);
-    expect(d.sent).toEqual([]);
+    const { stdout, exitCode } = await capture(() => handleModel(['set', 'gpt-5-codex'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(stdout).toContain('Planner model set to gpt-5-codex.');
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body).toMatchObject({ orchestratorModel: 'gpt-5-codex' });
+    d.close();
+  });
+
+  it('sends a typed id for a vendor planner under that vendor\'s prefix, a Doubao endpoint id included', async () => {
+    const d = await fakeDaemon({ settings: { aiProvider: 'doubao' }, models: CATALOG });
+    const { handleModel } = await import('../model');
+    const { stdout } = await capture(() => handleModel(['set', 'ep-20260101-abcde'], new ApiClient(d.port)));
+    expect(stdout).toContain('Planner model set to doubao:ep-20260101-abcde.');
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body).toMatchObject({ orchestratorModel: 'doubao:ep-20260101-abcde' });
     d.close();
   });
 
@@ -847,6 +885,19 @@ describe('ordewell runners', () => {
     expect(stdout).toContain('claude-code    Claude Code\n');
     expect(stdout).toContain('copilot-cli    GitHub Copilot CLI\n      Run copilot login to sign in.\n');
     expect(stdout).not.toContain('Qwen Code is not signed in');
+    d.close();
+  });
+
+  it('ordewell refresh says a vendor list it counts is stale, and since when (#310 F5)', async () => {
+    const d = await fakeDaemon({ runners, models: {
+      models: [], modelsByRunner: {}, providers: ['openrouter'],
+      orchestratorModels: [{ id: 'deepseek/v4', label: 'DeepSeek V4', provider: 'deepseek', apiProvider: 'openrouter' }],
+      providerErrors: { openrouter: 'could not reach openrouter.ai (ENOTFOUND: the name did not resolve: offline, or DNS not ready)' },
+      providerStale: { openrouter: new Date(2026, 11, 19, 14, 5).getTime() },
+    } });
+    const { handleRefresh } = await import('../runners');
+    const { stderr } = await capture(() => handleRefresh([], new ApiClient(d.port)));
+    expect(stderr).toContain(`⚠ openrouter: showing its model list from ${loadedWhen(new Date(2026, 11, 19, 14, 5).getTime())}: reloading it failed: could not reach openrouter.ai`);
     d.close();
   });
 

@@ -47,20 +47,20 @@ describe('recallPlannerModel', () => {
     expect(result).toEqual({ model: 'gpt-5-codex', effort: '', source: 'catalog-default' });
   });
 
-  it('degrades to the catalog default when the remembered id is missing from the catalog', () => {
-    memory.remember('opencode', 'zen/retired-model', 'high');
+  // The memory holds only the user's own pick, so an id the catalog lacks was typed by hand (#483): restored as saved.
+  it('restores a remembered id the catalog does not list, as saved', () => {
+    memory.remember('opencode', 'zen/typed-model', 'high');
 
     const result = recallPlannerModel(memory, 'opencode', [harnessModel('zen/glm-4.6')], undefined);
 
-    expect(result).toEqual({ model: 'zen/glm-4.6', effort: '', source: 'catalog-default' });
+    expect(result).toEqual({ model: 'zen/typed-model', effort: 'high', source: 'remembered' });
   });
 
-  it('leaves the model empty when the catalog is empty', () => {
+  it('restores the remembered model though the catalog is empty, and leaves the model empty with none remembered', () => {
     memory.remember('codex', 'gpt-5-codex', 'high');
 
-    const result = recallPlannerModel(memory, 'codex', [], undefined);
-
-    expect(result).toEqual({ model: '', effort: '', source: 'none' });
+    expect(recallPlannerModel(memory, 'codex', [], undefined)).toEqual({ model: 'gpt-5-codex', effort: 'high', source: 'remembered' });
+    expect(recallPlannerModel(memory, 'claude-code', [], undefined)).toEqual({ model: '', effort: '', source: 'none' });
   });
 
   it('restores a vendor model from the picker list, ignoring the harness-only variants field', () => {

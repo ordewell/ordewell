@@ -242,6 +242,8 @@ export interface FakeQuickPickItem {
   label: string;
   description?: string;
   detail?: string;
+  alwaysShow?: boolean;
+  picked?: boolean;
 }
 
 export interface FakeQuickPick<T = FakeQuickPickItem> {
@@ -250,6 +252,9 @@ export interface FakeQuickPick<T = FakeQuickPickItem> {
   totalSteps?: number;
   placeholder?: string;
   ignoreFocusOut: boolean;
+  canSelectMany: boolean;
+  /** What the user has typed in the search box. */
+  value: string;
   buttons: readonly unknown[];
   items: readonly T[];
   activeItems: readonly T[];
@@ -260,12 +265,17 @@ export interface FakeQuickPick<T = FakeQuickPickItem> {
   dispose(): void;
   onDidAccept(cb: () => void): { dispose(): void };
   onDidHide(cb: () => void): { dispose(): void };
+  onDidChangeValue(cb: (value: string) => void): { dispose(): void };
   onDidTriggerButton(cb: (button: unknown) => void): { dispose(): void };
   onDidTriggerItemButton(cb: (event: { item: T; button: unknown }) => void): { dispose(): void };
   /** The user clicking the `button`-th button of the item at `index`. */
   __triggerItemButton(index: number, button?: number): void;
   /** Accept the highlighted item, or the one at `index` after moving the highlight there. */
   __accept(index?: number): void;
+  /** The user typing `text` in the search box. */
+  __type(text: string): void;
+  /** Tick the items at `indexes`, then accept, as a picker that selects many does. */
+  __acceptMany(...indexes: number[]): void;
   __back(): void;
   /** The user dismissing the picker (Escape, focus loss). */
   __escape(): void;
@@ -286,12 +296,15 @@ function createFakeQuickPick(): FakeQuickPick {
   const button: Array<(b: unknown) => void> = [];
   const itemButton: Array<(event: { item: FakeQuickPickItem; button: unknown }) => void> = [];
   const hide: Array<() => void> = [];
+  const change: Array<(value: string) => void> = [];
   const subscribe = <F>(list: F[], cb: F) => {
     list.push(cb);
     return { dispose() { const i = list.indexOf(cb); if (i >= 0) list.splice(i, 1); } };
   };
   const pick: FakeQuickPick = {
     ignoreFocusOut: false,
+    canSelectMany: false,
+    value: '',
     items: [], activeItems: [], selectedItems: [], buttons: [], disposed: false,
     show() {
       const act = __quickPickScript.shift();
@@ -308,6 +321,15 @@ function createFakeQuickPick(): FakeQuickPick {
     onDidTriggerButton: (cb) => subscribe(button, cb),
     onDidTriggerItemButton: (cb) => subscribe(itemButton, cb),
     onDidHide: (cb) => subscribe(hide, cb),
+    onDidChangeValue: (cb) => subscribe(change, cb),
+    __type(text) {
+      pick.value = text;
+      for (const cb of [...change]) cb(text);
+    },
+    __acceptMany(...indexes) {
+      pick.selectedItems = indexes.map((i) => pick.items[i]);
+      for (const cb of [...accept]) cb();
+    },
     __triggerItemButton(index, at = 0) {
       const item = pick.items[index] as FakeQuickPickItem & { buttons?: readonly unknown[] };
       for (const cb of [...itemButton]) cb({ item, button: item.buttons?.[at] });

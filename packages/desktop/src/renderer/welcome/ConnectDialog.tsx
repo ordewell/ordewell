@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleX, Folder, FolderGit2, Monitor } from 'lucide-react';
 import { Button, Icon } from '@ordewell/ui/design';
 import { onMachine, remoteJoin, remoteParent } from '@ordewell/core/plan-utils';
-import type { RemoteHost } from '../../shared/bridge';
+import type { RemoteConnectView, RemoteHost, RemoteInstallView } from '../../shared/bridge';
 import { writeClipboardText } from '../clipboard';
 import { SetupDialog } from './SetupDialog';
 
@@ -12,7 +12,25 @@ type Phase =
   | { kind: 'connecting'; target: string }
   | { kind: 'folder'; target: string; path: string; folders: string[]; repos: string[]; problem?: string; busy?: boolean }
   | { kind: 'opening'; target: string; path: string }
-  | { kind: 'failed'; target: string; message: string; command?: string };
+  | FailedPhase
+  /** Asking first: the host and the exact command, before anything runs there (#374). */
+  | { kind: 'confirm'; failed: FailedPhase; install: RemoteInstallView; command: string }
+  | { kind: 'installing'; target: string; install: RemoteInstallView; path?: string };
+
+/** `install` is what running `command` there would put right; `path` is the folder being opened when it failed. */
+interface FailedPhase { kind: 'failed'; target: string; message: string; command?: string; install?: RemoteInstallView; path?: string }
+
+const failedPhase = (target: string, result: Extract<RemoteConnectView, { ok: false }>, path?: string): FailedPhase => ({
+  kind: 'failed',
+  target,
+  message: result.message,
+  ...(result.command !== undefined ? { command: result.command } : {}),
+  // An offer is only made beside the command it would run, which the person is shown first.
+  ...(result.install !== undefined && result.command !== undefined ? { install: result.install } : {}),
+  ...(path !== undefined ? { path } : {}),
+});
+
+const verb = (install: RemoteInstallView): string => (install.action === 'install' ? 'Install' : 'Update');
 
 /**
  * *Connect to a machine…* (ADR-0084 M2, M5): pick a host, connect over the
@@ -34,6 +52,8 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
   const [phase, setPhase] = useState<Phase>(reopen ? { kind: 'opening', ...reopen } : { kind: 'host' });
   const [folderField, setFolderField] = useState('');
   const [copied, setCopied] = useState(false);
+  /** What the install prints there, kept in view after it fails. */
+  const [output, setOutput] = useState<string[]>([]);
   const live = useRef(true);
   /** The machine the picker has asked for, from the moment it asks: what a cancel lets go. */
   const asked = useRef<string | undefined>(undefined);
@@ -70,7 +90,7 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
       onClose();
       return;
     }
-    setPhase({ kind: 'failed', target, message: result.message, ...(result.command !== undefined ? { command: result.command } : {}) });
+    setPhase(failedPhase(target, result, path));
   };
 
   // Once, for the folder it was opened with.
@@ -108,11 +128,36 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
     }
     if (!live.current) return;
     if (!result.ok) {
-      setPhase({ kind: 'failed', target, message: result.message, ...(result.command !== undefined ? { command: result.command } : {}) });
+      setPhase(failedPhase(target, result));
       return;
     }
     asked.current = result.target;
     await browse(result.target, result.home);
+  };
+
+  /** Confirmed: run the install or update there, then go on as the connect that failed would have. */
+  const runInstall = async (failed: FailedPhase, install: RemoteInstallView): Promise<void> => {
+    const { target, path } = failed;
+    setOutput([]);
+    // Listening before asking, so no line is missed; only this machine's lines are kept.
+    const unsubscribe = window.ordewell.remote.onInstallOutput((delivery) => {
+      if (delivery.target === target) setOutput((lines) => [...lines, delivery.line]);
+    });
+    setPhase({ kind: 'installing', target, install, ...(path !== undefined ? { path } : {}) });
+    let result: RemoteConnectView;
+    try {
+      result = await window.ordewell.remote.install(target);
+    } catch (error) {
+      result = { ok: false, message: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : String(error) };
+    }
+    unsubscribe();
+    if (!live.current) return;
+    if (!result.ok) {
+      setPhase(failedPhase(target, result, path));
+      return;
+    }
+    if (path !== undefined) await open(target, path);
+    else await browse(result.target, result.home);
   };
 
   const close = (): void => {
@@ -158,7 +203,7 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } }}
       >
         <p id="welcome-connect-title" className="welcome-login-title">
-          {phase.kind === 'host' ? 'Connect to a machine' : onMachine(phase.target, 'path' in phase ? phase.path : undefined)}
+          {phase.kind === 'host' ? 'Connect to a machine' : onMachine(phase.kind === 'confirm' ? phase.failed.target : phase.target, 'path' in phase ? phase.path : undefined)}
         </p>
 
         {phase.kind === 'host' && (
@@ -193,6 +238,9 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
         )}
 
         {phase.kind === 'connecting' && <p className="welcome-login-status" role="status">Connecting to {phase.target}…</p>}
+        {phase.kind === 'installing' && (
+          <p className="welcome-login-status" role="status">{verb(phase.install) === 'Install' ? 'Installing' : 'Updating'} Ordewell on {phase.target}…</p>
+        )}
         {phase.kind === 'opening' && <p className="welcome-login-status" role="status">Opening {phase.path} on {phase.target}…</p>}
 
         {phase.kind === 'failed' && (
@@ -201,6 +249,11 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
               <Icon icon={CircleX} size={16} />
               <span>{phase.message}</span>
             </p>
+            {phase.install !== undefined && (
+              <Button size="sm" variant="primary" onClick={() => { if (phase.command !== undefined && phase.install !== undefined) setPhase({ kind: 'confirm', failed: phase, install: phase.install, command: phase.command }); }}>
+                {verb(phase.install)} Ordewell on {phase.target}
+              </Button>
+            )}
             {phase.command !== undefined && (
               <div className="welcome-connect-command">
                 <code>{phase.command}</code>
@@ -208,6 +261,22 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
               </div>
             )}
           </>
+        )}
+
+        {phase.kind === 'confirm' && (
+          <div role="alertdialog" aria-labelledby="welcome-connect-ask" className="welcome-connect-ask">
+            <p id="welcome-connect-ask" className="welcome-login-hint">Run this on {phase.failed.target}?</p>
+            <div className="welcome-connect-command"><code>{phase.command}</code></div>
+            {phase.install.os === 'windows' && <p className="welcome-login-hint">This may need checking on Windows.</p>}
+            <div className="welcome-login-actions">
+              <Button size="sm" onClick={() => setPhase(phase.failed)}>Not now</Button>
+              <Button size="sm" variant="primary" onClick={() => { void runInstall(phase.failed, phase.install); }}>Run it</Button>
+            </div>
+          </div>
+        )}
+
+        {(phase.kind === 'installing' || phase.kind === 'failed') && output.length > 0 && (
+          <pre className="welcome-connect-output" role="log" aria-label="Output">{output.join('\n')}</pre>
         )}
 
         {phase.kind === 'folder' && (
@@ -241,8 +310,8 @@ export function ConnectDialog({ onClose, reopen, platform, offerSetup = true }: 
         )}
 
         <div className="welcome-login-actions">
-          {phase.kind === 'failed' && !reopen && <Button size="sm" onClick={() => { setCopied(false); setPhase({ kind: 'host' }); }}>Back</Button>}
-          <Button size="sm" onClick={close}>{phase.kind === 'failed' ? 'Close' : 'Cancel'}</Button>
+          {phase.kind === 'failed' && !reopen && <Button size="sm" onClick={() => { setCopied(false); setOutput([]); setPhase({ kind: 'host' }); }}>Back</Button>}
+          {phase.kind !== 'confirm' && <Button size="sm" onClick={close}>{phase.kind === 'failed' ? 'Close' : 'Cancel'}</Button>}
           {phase.kind === 'folder' && (
             <Button size="sm" variant="primary" disabled={phase.busy === true} onClick={() => { void open(phase.target, phase.path); }}>Open this folder</Button>
           )}

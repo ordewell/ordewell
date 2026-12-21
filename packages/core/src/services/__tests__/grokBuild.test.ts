@@ -719,7 +719,7 @@ describe('Grok Build model discovery with the key in the shared store', () => {
     const signedOut: AcpClientImpl = async () => 'signed-out';
     const models = await new ModelDiscovery(registry, exec, fetchImpl, undefined, undefined, undefined, async () => ({ PATH: process.env.PATH }), signedOut).discover('grok-build');
 
-    expect(asked).toEqual([{ url: 'https://openrouter.ai/api/v1/models', auth: `Bearer ${KEY}` }]);
+    expect(asked).toEqual([{ url: 'https://openrouter.ai/api/v1/models/user', auth: `Bearer ${KEY}` }]);
     expect(models.map((m) => m.modelId)).toEqual(['openai/gpt-4.1']);
   });
 });

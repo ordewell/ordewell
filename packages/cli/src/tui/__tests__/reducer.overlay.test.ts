@@ -245,20 +245,23 @@ describe('allowlist picker chain', () => {
         { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', provider: 'openai', runners: ['codex'] },
         { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', provider: 'anthropic', runners: ['claude-code', 'opencode'] },
       ],
+      allowlist: {},
     }), 'enter').state;
     expect(pickerOf(s).items.map((i) => i.id)).toEqual(['a/1', 'claude-sonnet-4-5']);
   });
 
-  it('drops stored ids the runner cannot serve, so confirming repairs the allowlist', () => {
+  // An id allowed by hand (#483) is the user's own, listed or not: it stays ticked, as a row of its own.
+  it('keeps a stored id the runner does not list, ticked, as a row typed by hand', () => {
     const s = press(chooser({
       models: [{ id: 'a/1', label: 'Alpha', provider: 'openrouter', runners: ['opencode'] }],
-      allowlist: { opencode: ['a/1', 'gpt-5.6-sol'] },
+      allowlist: { opencode: ['a/1', 'ep-20260101-abcde'] },
     }), 'enter').state;
-    expect(pickerOf(s).chosen).toEqual(['a/1']);
+    expect(pickerOf(s).chosen).toEqual(['a/1', 'ep-20260101-abcde']);
+    expect(pickerOf(s).items.map((i) => i.id)).toEqual(['a/1', 'ep-20260101-abcde']);
   });
 
   it('refuses to open for a runner with no discovered models rather than storing an empty allowlist', () => {
-    const { state, effects } = press(chooser({ models: [] }), 'enter');
+    const { state, effects } = press(chooser({ models: [], allowlist: {} }), 'enter');
     expect(state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'choose-allowlist-runner' } } });
     expect(effects).toEqual([]);
   });
@@ -271,6 +274,15 @@ describe('allowlist picker chain', () => {
     );
     const { state } = press(picking, 'enter');
     expect(messagesOf(state).at(-1)).toMatchObject({ role: 'error', text: `No models discovered for Qwen Code: ${reason}` });
+  });
+
+  it('says plainly that a provider whose API has no model list has none, and opens for an id typed by hand, not a failed discovery', () => {
+    const picking = withPicker(
+      { action: { kind: 'choose-allowlist-runner' }, items: [{ id: 'hunyuan', label: 'Tencent Hunyuan' }] },
+      { models: [], runnerErrors: { hunyuan: 'Tencent Hunyuan lists no model it can run. Set one up in Tencent Hunyuan, then refresh the models.' } },
+    );
+    const { state } = press(picking, 'enter');
+    expect(pickerOf(state)).toMatchObject({ typed: true, items: [], hint: expect.stringContaining('Tencent Hunyuan has no model list: type a model id to use one.') });
   });
 
   it('pre-selects the models already on that runner allowlist', () => {
@@ -867,5 +879,49 @@ describe('plain confirms', () => {
       expect(state).toEqual(before);
       expect(effects).toEqual([]);
     }
+  });
+});
+
+describe('a picker with an explanation (an escalation\'s guide)', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => ({ text: `Paragraph ${i + 1} of the guide.` }));
+  const explained = (open: boolean, over: Partial<TuiState> = {}): TuiState =>
+    withPicker({ filterable: false, action: { kind: 'inbox-answer', escalationId: 'e1' }, explain: { lines, open } }, over);
+  const explainOf = (state: TuiState) => pickerOf(state).explain;
+
+  it('opens on ? and closes on ? or esc, leaving the picker open under it', () => {
+    const open = press(explained(false), 'char', '?').state;
+    expect(explainOf(open)).toMatchObject({ open: true });
+    expect(explainOf(press(open, 'char', '?').state)).toMatchObject({ open: false });
+    const back = press(open, 'escape').state;
+    expect(explainOf(back)).toMatchObject({ open: false });
+    expect(press(back, 'escape').state.overlay).toBeNull();
+  });
+
+  it('answers nothing, and picks no row, while it is open', () => {
+    const open = explained(true);
+    for (const next of [press(open, 'enter'), press(open, 'char', '1'), press(open, 'char', 'x')]) {
+      expect(next.effects).toEqual([]);
+      expect(next.state.overlay).toEqual(open.overlay);
+    }
+  });
+
+  it('scrolls what does not fit, and stops at both ends', () => {
+    const open = explained(true, { rows: 12, cols: 60 });
+    const top = press(open, 'up').state;
+    expect(explainOf(top)?.scroll ?? 0).toBe(0);
+    const down = press(open, 'down').state;
+    expect(explainOf(down)?.scroll).toBe(1);
+    let state = open;
+    for (let i = 0; i < 100; i += 1) state = press(state, 'pagedown').state;
+    const last = explainOf(state)?.scroll ?? 0;
+    expect(last).toBeGreaterThan(0);
+    expect(explainOf(press(state, 'down').state)?.scroll).toBe(last);
+    expect(explainOf(press(state, 'up').state)?.scroll).toBeLessThan(last);
+  });
+
+  it('leaves ? as filter text in a picker with nothing to explain', () => {
+    const next = press(withPicker({}), 'char', '?').state;
+    expect(pickerOf(next).filter).toBe('?');
+    expect(pickerOf(next).explain).toBeUndefined();
   });
 });

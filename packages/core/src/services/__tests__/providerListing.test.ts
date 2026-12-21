@@ -77,7 +77,11 @@ const ROWS: Row[] = [
     ids: ['claude-opus-test'],
   },
   openAiList('openai', 'sk-openai', ['gpt-test', 'o-test']),
-  openAiList('openrouter', 'sk-or', ['openai/gpt-test', 'anthropic/claude-test']),
+  // Asked of /models/user, which refuses a key it does not know, where the public /models answers any (#310 F4).
+  {
+    ...openAiList('openrouter', 'sk-or', ['openai/gpt-test', 'anthropic/claude-test']),
+    pages: [{ url: `${VENDORS.openrouter.defaultBaseUrl}/models/user`, headers: bearer('sk-or'), body: { object: 'list', data: [{ id: 'openai/gpt-test', object: 'model' }, { id: 'anthropic/claude-test', object: 'model' }] } }],
+  },
   {
     name: 'Gemini, the key in x-goog-api-key, nextPageToken pages, generateContent models only, pro first',
     provider: 'google',
@@ -170,13 +174,7 @@ const ROWS: Row[] = [
     pages: [{ url: 'http://localhost:11434/v1/models', headers: {}, absent: ['authorization'], body: { data: [{ id: 'llama3' }, { id: 'qwen3:8b' }] } }],
     ids: ['llama3', 'qwen3:8b'],
   },
-  // No documented list endpoint: asked as today until #482 changes them.
-  openAiList('zhipu', 'zp-key', ['glm-test']),
-  openAiList('qwen', 'qw-key', ['qwen-test']),
-  openAiList('hunyuan', 'hy-key', ['hunyuan-test']),
-  openAiList('doubao', 'db-key', ['doubao-test']),
-  openAiList('baichuan', 'bc-key', ['baichuan-test']),
-  openAiList('yi', 'yi-key', ['yi-test']),
+  // Zhipu, Qwen, Hunyuan, Doubao, Baichuan and Yi have no list endpoint: none is asked (noListProviders.test.ts).
 ];
 
 function headersOf(init?: RequestInit): Record<string, string> {
