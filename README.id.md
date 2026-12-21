@@ -1,4 +1,4 @@
-<!-- Translated from README.md at 8a9c77a0889f0e8e9c177639be886438179607ee on 2026-12-19. -->
+<!-- Translated from README.md at ac25f155f6de8bb9f9cf893d8bc231179eeced74 on 2026-12-21. -->
 
 <p align="center">
   <picture>
@@ -68,7 +68,7 @@ Belum memiliki agen coding? `npx ordewell demo` memutar satu eksekusi Ordewell l
 Gunakan di [aplikasi desktop](#unduh-aplikasi-desktop),
 [terminal](#instal-aplikasi-terminal), [VS Code](#vs-code), atau baris perintah (CLI).
 Semuanya menggerakkan rencana, runner, dan pengaturan yang sama. README ini menjelaskan
-versi 0.17.9; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
+versi 0.17.11; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
 untuk versi yang dapat diinstal beserta catatan rilisnya.
 
 ## Mengapa Ordewell
