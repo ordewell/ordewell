@@ -1336,7 +1336,9 @@ Ordewell restarted. A script or ops task the restart cut is never run again
 here: it is listed, with its reason, for the user to retry or mark complete.
 Its answer (`ResumeRunResult`) names what was landed, continued, started and
 left. Loading the session does none of it, and a run under way starts nothing
-more, so asking twice does nothing twice.
+more, so asking twice does nothing twice. The terminal's words for it are
+`/resume-run` and `ordewell resume-run [session]`; `/resume` stays the alias of
+`/sessions`.
 *Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
 "restart" for the act.
 

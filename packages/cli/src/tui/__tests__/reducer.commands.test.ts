@@ -602,6 +602,22 @@ describe('execution', () => {
   });
 });
 
+describe('/resume-run', () => {
+  it('asks the daemon to resume the session on screen', () => {
+    expect(run('/resume-run', planned).effects).toEqual([{ type: 'resumeRun', sessionId: 'session-1' }]);
+  });
+
+  it('is not /resume, which opens the saved sessions', () => {
+    expect(run('/resume', planned).effects).not.toContainEqual(expect.objectContaining({ type: 'resumeRun' }));
+  });
+
+  it('says there is no plan to resume when no session is open', () => {
+    const { state, effects } = run('/resume-run');
+    expect(effects).toEqual([]);
+    expect(lastMessage(state)?.text).toMatch(/No active plan/);
+  });
+});
+
 describe('task control', () => {
   const cases: [string, Effect][] = [
     ['/skip task-a', { type: 'taskAction', sessionId: 'session-1', taskId: 'task-a', action: 'skip' }],
