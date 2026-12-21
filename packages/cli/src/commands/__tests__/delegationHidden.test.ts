@@ -9,8 +9,9 @@ import type { TaskView, TuiState } from '../../tui/state';
 /**
  * Delegation is offered in every build unless the kill switch
  * `ORDEWELL_DELEGATION=0` is set, and the user's budget turns it on (ADR-0056
- * M9). These tests hold what a kill-switched build, and a terminal that has
- * not heard its daemon say it is offered, show of it: nothing.
+ * M9). The CLI's own text does not follow this shell's variable, which says
+ * nothing of its daemon's; a terminal that has not heard its daemon say it is
+ * offered shows nothing of it.
  */
 beforeAll(() => { style.enabled = false; });
 afterAll(() => { style.enabled = true; });
@@ -46,12 +47,28 @@ describe('delegation in the CLI', () => {
     expect(help).toContain('--raise <tokens> and --answer <words>');
   });
 
-  it('is not in --help under this shell\'s kill switch, and runs for its daemon to answer', async () => {
+  it('is in --help under this shell\'s kill switch too: only its daemon says whether it is offered', async () => {
     const { commands, help } = await helpWith('0');
-    // The daemon may run under another environment: its word decides, and `handleDelegation` reads it.
     expect(commands).toContain('delegation');
-    expect(help).not.toMatch(DELEGATION);
-    expect(help).not.toContain('--raise');
+    expect(help).toContain('ordewell delegation [on|off|<tokens>]');
+    expect(help).toContain('--raise <tokens> and --answer <words>');
+  });
+
+  it('names its flags in the usage of merge, handoff and checkpoint whatever this shell\'s kill switch says', async () => {
+    for (const env of [undefined, '0']) {
+      vi.resetModules();
+      if (env === undefined) vi.stubEnv('ORDEWELL_DELEGATION', ''); else vi.stubEnv('ORDEWELL_DELEGATION', env);
+      const { MERGE_USAGE, HANDOFF_USAGE } = await import('../merge');
+      expect(MERGE_USAGE).toContain('[--past-checks]');
+      expect(HANDOFF_USAGE).toContain('[--past-checks]');
+      const { handleCheckpoint } = await import('../task-control');
+      const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+      await expect(handleCheckpoint(['3', 'maybe'])).rejects.toThrow('exit');
+      expect(err.mock.calls.flat().join('\n')).toContain('[--raise <tokens>] [--answer <words>]');
+      err.mockRestore();
+      exit.mockRestore();
+    }
   });
 
   it('is named by /settings in the help of the TUI', () => {
