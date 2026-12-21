@@ -115,13 +115,16 @@ Judgment stays the planner's.
   would lack one. So a child can hold a grant the root does not: what narrows is
   `grantable`, and turning delegation on is the user's consent to that. A delegated
   task's `grants` names what it asks for past the floor, and absent asks for
-  `delegate` alone. So a subtree grows deeper by default, within the depth the user
-  set: a child holds `delegate` while its own depth is above 0 and its parent may
-  hand it on, and never at 0, where every delegated task it wrote would be refused.
-  A written `grants` is the whole ask, so a parent withholds `delegate` by writing a
-  list that leaves it out, `[]` included. `research` and `effect` are grantable only
-  by name: a child holds one only where its delegated task's `grants` names it, so a
-  subtree fans out or reaches out only where its parent wrote that down.
+  `delegate` and `research`. So a subtree grows deeper by default, within the depth
+  the user set: a child holds `delegate` while its own depth is above 0 and its
+  parent may hand it on, and never at 0, where every delegated task it wrote would be
+  refused. And it explores the way its prompt teaches, with research tasks: they only
+  read, and spend from the child's own budget. A written `grants` is the whole ask,
+  so a parent withholds `delegate` or `research` by writing a list that leaves it
+  out, `[]` included, and a child without `research` is taught no research task.
+  `effect` is grantable only by name: a child holds it only where its delegated
+  task's `grants` names it, so a subtree reaches out only where its parent wrote
+  that down.
 - **Limits (M3).**
 
   | limit | root | child |
@@ -446,9 +449,12 @@ Judgment stays the planner's.
   attempt that would spend it, naming a budget nobody had set.
 - **What a child leaves flows to its siblings.** Rejected: a return would wake them all, and
   replay would depend on the order children ended.
-- **`research` by default on a delegated task.** Dropped: a harness's subagents pass no
-  claim and their usage arrives afterwards, so a task that left `grants` out would have
-  turned on fan-out that nothing refuses.
+- **`research` by default on a delegated task.** Dropped at first: a harness's subagents
+  pass no claim and their usage arrives afterwards, so a task that left `grants` out would
+  have turned on fan-out that nothing refuses. Adopted on 2026-12-21 (see History): every
+  child's prompt teaches research tasks as how it explores, so a child without the grant
+  planned them and was refused, and what its subagents spend still counts against the
+  child's own budget, which stops it.
 - **Letting a parent allow a child's runner approval.** Rejected: it widens the mode the plan
   set (ADR-0001, ADR-0029).
 - **A separate URL per role's tool list.** Dropped: the MCP specification allows lists to vary
@@ -513,3 +519,4 @@ Judgment stays the planner's.
 - 2026-12-02 — absent is denial at the root at Act too, the root's Act supervisor may allow what the classifier allows, and a tripped wake-up rate pauses rather than ending a child ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-21 — a delegated task's absent `grants` ask for `delegate`, so subplanners nest by default while depth lasts, and a written list that leaves it out withholds it; a node with no depth left holds no `delegate`, is neither offered delegation nor taught it, and a delegated task it writes is refused by its depth (M2, ADR-0055 D19). Each planner that may delegate is told its budget, its depth left, and its delegated-task and child-plan task limits.
 - 2026-12-21 — a session's reserve is twice the largest call its node has seen, within a floor of 200,000 and a cap of 1,000,000, where it was 200,000 whatever the calls: at p90's 281,000 a node passed its limit (M5).
+- 2026-12-21 — absent `grants` ask for `research` too (M2): a child's prompt taught research tasks while its default mandate refused them. A child whose written list leaves `research` out is taught none: no research task, example or strategy that rests on one. A delegated task's budget is at least 3,000,000 tokens, refused below that as it is written, and the planner is told what calls and change tasks cost (ADR-0055 D19).

@@ -148,7 +148,7 @@ describe('OpenRouterNativeSearch', () => {
 });
 
 describe('API search provider failures', () => {
-  const native = (fetch: ReturnType<typeof vi.fn>, now = () => 1_000) => new OpenAiNativeSearch({ apiKey: 'sk-test', model: 'gpt-5-mini', fetch, now });
+  const native = (fetch: ReturnType<typeof vi.fn>, now = () => 1_000) => new OpenAiNativeSearch({ apiKey: 'sk-test', model: 'gpt-5-mini', fetch: fetch as typeof globalThis.fetch, now });
 
   it('reads a 429 as a push-back that cools the provider down until a later success', async () => {
     let clock = 1_000;

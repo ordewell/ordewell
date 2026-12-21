@@ -208,7 +208,7 @@ function fakeSession() {
     status: 'draft',
     planState: null as LegacyPlanState | null,
     planTasks: [],
-    runSnapshot: vi.fn(() => ({ tasks: [], runMerge: null, handoff: null, mergeResult: null })),
+    runSnapshot: vi.fn((): RunView => ({ tasks: [], runMerge: null, handoff: null, mergeResult: null })),
     taskLogAttempts: vi.fn(() => []),
     taskLog: vi.fn(() => []),
     invokeTaskCommand: vi.fn(() => ''),

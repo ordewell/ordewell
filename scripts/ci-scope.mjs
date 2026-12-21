@@ -145,7 +145,7 @@ const commands = {
         if (!selected.length) continue;
         // Keep longest-first order within each suite as well as between shards.
         writeFileSync(assignment, JSON.stringify(shards[index - 1].files.filter((file) => selected.includes(file)).map((file) => resolve(...file.split('/')))));
-        // Vitest 2 accepts a sequencer constructor in config, not a CLI path.
+        // Vitest takes a sequencer constructor in config, not a CLI path.
         // Import the suite's own config so plugins, setup and limits stay intact.
         writeFileSync(config, [
           `import { mergeConfig } from ${JSON.stringify(fileURLToPath(import.meta.resolve('vitest/config')))};`,
@@ -154,7 +154,7 @@ const commands = {
           'export default async (env) => mergeConfig(await (typeof original === "function" ? original(env) : original), { test: { sequence: { sequencer } } });',
         ].join('\n'));
         console.log(`::group::${script} in ${dir} (shard ${SHARD}, ${selected.length} files)`);
-        const status = npm(['run', script, '-w', dir, '--', `--shard=${SHARD}`, `--config=${config}`, `--root=${resolve(dir)}`, '--maxWorkers=2', '--minWorkers=1'], { ORDEWELL_WINDOWS_FILES: assignment });
+        const status = npm(['run', script, '-w', dir, '--', `--shard=${SHARD}`, `--config=${config}`, `--root=${resolve(dir)}`, '--maxWorkers=2'], { ORDEWELL_WINDOWS_FILES: assignment });
         console.log('::endgroup::');
         if (status !== 0) failed.push(`${script} failed in ${dir}`);
       }

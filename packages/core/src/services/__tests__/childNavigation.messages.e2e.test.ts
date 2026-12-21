@@ -11,7 +11,8 @@ import type { ChildFrame } from '../ChildDirectory';
 import type { Session } from '../createSession';
 import { FakeRunnerSession, removeDir } from '../../testing';
 import { closeSessions, type PlannerTurn as Turn } from './sessionTestKit';
-import { roots, heldTasks, delegated, childTask, nestedTask, nestedCheck, SUBMIT, DONE, REPLY, tree, WAIT, deferred } from './childNavigationKit';
+import type { Task } from '../../models/Task';
+import { roots, heldTasks, delegated, deepTasks, childTask, nestedTask, nestedCheck, SUBMIT, DONE, REPLY, tree, WAIT, deferred } from './childNavigationKit';
 
 afterEach(async () => {
   await closeSessions();
@@ -176,9 +177,9 @@ describe('a child that cannot be spoken to', () => {
 });
 describe('a person\'s controls on a child plan\'s tasks', () => {
   /** A root over `turns`, with `held` running in the plan at depth 1. */
-  const running = async (held: string[], turns: Record<string, Turn[]>, writes: Record<string, string> = {}) => {
+  const running = async (held: string[], turns: Record<string, Turn[]>, writes: Record<string, string> = {}, planned?: Task[]) => {
     const tasks = heldTasks(held, writes);
-    const made = tree(turns, { runner: tasks.runner });
+    const made = tree(turns, { runner: tasks.runner, ...(planned ? { tasks: planned } : {}) });
     await made.parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(tasks.runner.spawned).toEqual(expect.arrayContaining(held)), WAIT);
     return { ...made, ...tasks };
@@ -324,7 +325,7 @@ describe('a person\'s controls on a child plan\'s tasks', () => {
     const { parent, sessions, release } = await running(['a'], {
       d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE],
       n: [SUBMIT([childTask('a', 1)]), REPLY, DONE],
-    });
+    }, {}, deepTasks());
     const { child: nested, answer } = await asks(parent, sessions.get('a')!, 2, 'a', 'Deep question?');
     const above = await childAt(parent, 1);
 
@@ -340,7 +341,7 @@ describe('a person\'s controls on a child plan\'s tasks', () => {
     const { parent, planners, release } = await running(['a'], {
       d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), REPLY, DONE],
       n: [SUBMIT([childTask('a', 1)]), async (tools) => { await tools.checkpoint!({ question: 'Which file?' }, { signal: new AbortController().signal }); }, REPLY, DONE],
-    });
+    }, {}, deepTasks());
     const nested = await childAt(parent, 2);
     await vi.waitFor(() => expect(nested.entry().state).toBe('parked'), WAIT);
     nested.message('ask above');

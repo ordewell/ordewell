@@ -15,7 +15,7 @@ import { makeSession, scriptedPlanner, type PlannerTurn } from './sessionTestKit
 const signal = new AbortController().signal;
 const SPEC = {
   id: 'd', order: 1, title: 'A subtree', description: 'd', type: 'delegated', goal: 'Reach it', sliceType: 'AFK', dependencies: [],
-  budget: { tokens: 1_000_000 }, protectedPaths: ['tests/'],
+  budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'],
 };
 const CHECK = { id: 'c', order: 2, title: 'Check it', description: 'c', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['d'] };
 
@@ -97,7 +97,7 @@ describe('submit_plan and edit_plan', () => {
     const { session } = sessionWith([SUBMIT], { tokens: 5_000_000 });
     await session.startPlanning('A goal');
     expect(replies[0].isError).toBeFalsy();
-    expect(session.planTasks[0]).toMatchObject({ type: 'delegated', goal: 'Reach it', budget: { tokens: 1_000_000 } });
+    expect(session.planTasks[0]).toMatchObject({ type: 'delegated', goal: 'Reach it', budget: { tokens: 3_000_000 } });
     session.destroy();
   });
 

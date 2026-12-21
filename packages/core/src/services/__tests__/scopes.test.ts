@@ -9,7 +9,7 @@ import { createTask, type Task } from '../../models/Task';
 const runners = ['claude-code'];
 const modes = { 'claude-code': [{ id: 'plan', label: 'Plan', description: '', readOnly: true }, { id: 'build', label: 'Build', description: '' }] };
 const delegated = (id: string, scope: unknown, over: Record<string, unknown> = {}) => ({
-  id, order: 1, title: `Task ${id}`, description: id, type: 'delegated', goal: `reach ${id}`, sliceType: 'AFK', dependencies: [], budget: { tokens: 500_000 }, protectedPaths: ['tests/'], scope, ...over,
+  id, order: 1, title: `Task ${id}`, description: id, type: 'delegated', goal: `reach ${id}`, sliceType: 'AFK', dependencies: [], budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], scope, ...over,
 });
 const check = (id: string, on: string) => ({ id, order: 2, title: `Check ${on}`, description: id, type: 'ai', prompt: `read ${on}`, readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: [on] });
 const plan = (...tasks: Record<string, unknown>[]) => validatePlanTasks({ tasks }, runners, modes, false, { delegationRefusal: null });
@@ -67,11 +67,11 @@ describe('scope overlap at plan time', () => {
 });
 
 describe('scope overlap on an edit', () => {
-  const task = (id: string, scope: Task['scope'], over: Partial<Task> = {}) => createTask({ id, order: 1, title: `Task ${id}`, type: 'delegated', goal: 'g', budget: { tokens: 500_000 }, protectedPaths: ['tests/'], assignedRunner: 'claude-code', ...(scope ? { scope } : {}), ...over });
+  const task = (id: string, scope: Task['scope'], over: Partial<Task> = {}) => createTask({ id, order: 1, title: `Task ${id}`, type: 'delegated', goal: 'g', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], assignedRunner: 'claude-code', ...(scope ? { scope } : {}), ...over });
   const guard = (id: string, on: string) => createTask({ id, order: 2, title: `Check ${on}`, prompt: 'read', taskMode: 'plan', assignedRunner: 'claude-code', dependencies: [on] });
 
   function checker(tasks: Task[]) {
-    const mandate = rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 5_000_000, runners, models: {} });
+    const mandate = rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 50_000_000, runners, models: {} });
     const scope: PlanChangeScope = { tasks: () => tasks, runners: () => runners, catalog: () => ({ modelsByRunner: {}, runnerModes: modes }), node: () => ({ mandate, level: 0 }) };
     return new PlanChangeCheck(scope);
   }

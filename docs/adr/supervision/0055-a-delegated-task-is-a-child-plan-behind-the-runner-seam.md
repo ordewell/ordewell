@@ -523,7 +523,12 @@ the child cannot reach follows it in the parent's plan.**
   no depth left is neither offered delegation nor taught it, and a delegated task it
   writes is refused by its depth (ADR-0056 M2). Every subplanner is told how many
   tasks its own plan may hold, one with no depth left included, since it is held to
-  that limit all the same.
+  that limit all the same. A delegated task's budget is at least 3,000,000 tokens,
+  refused below that as it is written: every call is charged its whole context, so a
+  subplanner's planning alone takes much of that, and a smaller budget ended blocked
+  having run nothing. A surface first offers 100,000,000 for the tree, and warns below
+  10,000,000. A subplanner is told its own limits, runner and paths last, beside its
+  goal, so siblings' prompts share everything before them as a cached prefix.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
@@ -848,3 +853,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
 - 2026-12-21 — D19: each planner that may delegate is told its budget, its depth left and its two task limits; a node with no depth left is not offered delegation, and a delegated task it writes is refused by its depth. Subplanners nest by default (ADR-0056 M2).
 - 2026-12-21 — from review: D19 tells every subplanner its own plan's task limit, one with no depth left included; D21's surfaces read only the daemon's word, so `ordewell delegation` refuses a daemon that does not say, is a command whatever the shell's `ORDEWELL_DELEGATION`, the TUI waits for a daemon it did not start to say, and keeps that word when only a session's run values of an answer apply; the old switch's `DELEGATION_OFFERED`, which no surface read any more, is gone.
+- 2026-12-21 — D19: a delegated task's budget is at least 3,000,000 tokens, and the planner is taught what calls and change tasks cost; the surfaces suggest a tree budget and warn below 10,000,000. D4: a subplanner's prompt leaves out in place what does not exist below the root (ops and manual tasks, the outline, a push), and tells it its own limits last, beside its goal.

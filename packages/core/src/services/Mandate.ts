@@ -21,6 +21,9 @@ export type Grant = (typeof GRANTS)[number];
 /** What a mandate could not finish without: a child holds these unasked, and `narrow` refuses one that would lack any (M2). */
 export const FLOOR_GRANTS: readonly Grant[] = ['observe', 'steer', 'control', 'replan', 'approve', 'merge'];
 
+/** What a delegated task with no `grants` asks past the floor (M2). */
+const DEFAULT_CHILD_GRANTS: readonly Grant[] = ['delegate', 'research'];
+
 /** What a child is given to run in when its task states no time (M3). */
 export const DEFAULT_CHILD_WALL_CLOCK_MS = 24 * 60 * 60 * 1000;
 
@@ -227,13 +230,14 @@ const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
 
 /**
  * Both `grants` and `grantable`: a child hands on what it holds (M2). Absent
- * `grants` ask for `delegate` too, so a subtree nests by default; a written
- * list is the whole ask, so one that leaves `delegate` out withholds it.
- * `research` and `effect` come only by name, and a child with no depth left
+ * `grants` ask for `delegate` and `research` too, so a subtree nests by default
+ * and explores the way its prompt teaches, with read-only tasks bounded by its
+ * own budget; a written list is the whole ask, so one that leaves either out
+ * withholds it. `effect` comes only by name, and a child with no depth left
  * holds no `delegate`, since every delegated task it wrote would be refused.
  */
 function handedOn(parent: Mandate, request: MandateRequest): Ruled<ReadonlySet<Grant>> {
-  const asked = new Set<Grant>([...FLOOR_GRANTS, ...(request.grants ?? ['delegate'])]);
+  const asked = new Set<Grant>([...FLOOR_GRANTS, ...(request.grants ?? DEFAULT_CHILD_GRANTS)]);
   const lost = FLOOR_GRANTS.some((grant) => !parent.grantable.has(grant));
   if (lost) return { refused: { field: 'grants', asked: listed(asked), there: listed(parent.grantable) } };
   const deep = childDepth(parent.limits.depth, request.depth) > 0;

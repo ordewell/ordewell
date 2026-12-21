@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import type { IFileSystem, ToolOutcome } from '../../interfaces/IFileSystem';
 import type { ConversationMessage, LegacyPlanState } from '../../models/Task';
 import { fakeConfig, fakeFileSystem } from '../../testing';
@@ -163,7 +163,7 @@ const history = (session: { planState: { conversationHistory?: ConversationMessa
  * the turn's command outputs: every call fits by the estimate, and the
  * provider refuses the fourth.
  */
-async function overstatedLimit(provider: FakeGemini, bash: ReturnType<typeof vi.fn>) {
+async function overstatedLimit(provider: FakeGemini, bash: Mock<IFileSystem['bash']>) {
   const kit = plannerSession(provider, fakeFileSystem({ bash }));
   await kit.session.continueConversation('hello');
   const opening = provider.requests.at(-1)!.promptTokens;

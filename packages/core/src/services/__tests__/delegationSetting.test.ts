@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, delegationSummary, keptDelegationBudget, parseDelegation, treeShapeSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -179,6 +179,16 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(SUBPLANNER_CHILD).toMatch(/Act/);
     expect(SUBPLANNER_CHILD).toMatch(/autorun/);
     expect(`${SUBPLANNER_SCOPE}${SUBPLANNER_ACCOUNTING}${SUBPLANNER_CHILD}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
+  });
+
+  // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
+  it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
+    expect(SUGGESTED_TREE_BUDGET).toBe(100_000_000);
+    expect(TREE_BUDGET_SUGGESTION).toBe('A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: 100,000,000 is a reasonable first budget for a tree.');
+    expect(treeBudgetWarning(9_999_999)).toBe('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
+    expect(treeBudgetWarning(10_000_000)).toBeNull();
+    expect(treeBudgetWarning(0)).toBeNull();
+    expect(`${TREE_BUDGET_SUGGESTION}${treeBudgetWarning(1)}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
   });
 
   it('says what M9 says its confirmation must: no person reads the plan, and it runs with the network', () => {
