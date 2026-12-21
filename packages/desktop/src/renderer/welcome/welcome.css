@@ -245,3 +245,7 @@
 .welcome-setup-steps h3 { margin: var(--ow-space-2) 0 var(--ow-space-1); font: var(--ow-type-body-strong); color: var(--ow-fg); }
 .welcome-setup-steps p { margin: 0 0 var(--ow-space-half); }
 .welcome-setup-steps code { display: block; font: var(--ow-type-code-small); overflow-wrap: anywhere; margin-bottom: var(--ow-space-half); }
+
+/* What an install or update prints on the other machine, as it prints it (#374). */
+.welcome-connect-output { margin: 0; max-height: 10rem; overflow: auto; padding: var(--ow-space-2); background: var(--ow-bg); border: 1px solid var(--ow-border); border-radius: var(--ow-radius-sm); font: var(--ow-type-code-small); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.welcome-connect-ask { display: flex; flex-direction: column; gap: var(--ow-space-2); }

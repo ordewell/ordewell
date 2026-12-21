@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { hostname, userInfo } from 'node:os';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
-import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
+import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type RemoteInstallOutput, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, machineSettingsOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
@@ -531,6 +531,14 @@ function registerRemote(deps: IpcDeps, handle: (channel: string, fn: (event: Ipc
     const target = targetArg(rawTarget);
     askedFor(event.sender, target);
     return remotes.connect(target);
+  });
+  // The page asked after confirming; its output goes back to that page only, as the folder listing does.
+  handle(CHANNELS.remoteInstall, (event, rawTarget) => {
+    const target = targetArg(rawTarget);
+    askedFor(event.sender, target);
+    return remotes.install(target, (line) => {
+      if (!event.sender.isDestroyed()) event.sender.send(EVENTS.remoteInstallOutput, { target, line } satisfies RemoteInstallOutput);
+    });
   });
   handle(CHANNELS.remoteListFolder, (_event, target, path) => remotes.listFolder(targetArg(target), pathArg(path)));
   handle(CHANNELS.remoteRelease, (event, rawTarget) => { letGo(event.sender.id, targetArg(rawTarget)); });

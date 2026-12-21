@@ -1,6 +1,6 @@
 {
   "name": "@ordewell/web",
-  "version": "0.17.9",
+  "version": "0.17.11",
   "description": "Ordewell local API server — the daemon the Ordewell CLI and TUI talk to.",
   "license": "Apache-2.0",
   "author": "Alessandro Costanzo Ciano",
@@ -41,8 +41,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ordewell/core": "0.17.9",
-    "hono": "^4.6.0",
+    "@ordewell/core": "0.17.11",
+    "hono": "^4.13.27",
     "ws": "^8.18.0"
   },
   "devDependencies": {

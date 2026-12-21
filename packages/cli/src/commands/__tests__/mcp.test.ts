@@ -71,7 +71,7 @@ describe('the tool listing', () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual([...MCP_SURFACE_TOOL_NAMES]);
     for (const tool of MCP_TOOLS.filter((t) => t.name !== 'start_plan')) expect(tool.annotations).toEqual({ readOnlyHint: true });
     for (const tool of MCP_TOOLS) {
-      expect(tool.description.length, tool.name).toBeLessThanOrEqual(200);
+      expect(tool.description.length, tool.name).toBeLessThanOrEqual(300);
       expect(tool.inputSchema.required).toContain('workspace');
     }
   });

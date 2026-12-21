@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, shQuote } from '../remoteShell';
+import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseInstallOutput, shQuote } from '../remoteShell';
 
 // The scripts are for macOS and Linux remotes; Windows remotes get their own (ADR-0084 M11).
 const posix = process.platform !== 'win32';
@@ -90,6 +90,84 @@ describe.skipIf(!posix)('the POSIX scripts, run by a real sh', () => {
     expect(parseConnectOutput(sh(POSIX_SHELL.connect(3742), { HOME: dir, SHELL: '/bin/sh' }))).toEqual({
       kind: 'daemon-failed', home: dir, version: '0.15.11', output: 'Server did not respond within 15s.',
     });
+  });
+});
+
+describe.skipIf(!posix)('installing and updating, run by a real sh', () => {
+  let dir = '';
+  let bin = '';
+  let fakes = '';
+  beforeEach(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'remote-install-')));
+    bin = join(dir, '.local', 'bin');
+    fakes = join(dir, 'fakes');
+    mkdirSync(fakes);
+  });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  const program = (folder: string, name: string, lines: string[]): void => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), ['#!/bin/sh', ...lines, ''].join('\n'));
+    chmodSync(join(folder, name), 0o755);
+  };
+  // Only the home folder is searched and no login shell is asked, so an ordewell on this machine is never found.
+  const run = (script: string): string => sh(script, { HOME: dir, SHELL: '/usr/bin/false', PATH: `${fakes}:/usr/bin:/bin` });
+
+  it('pipes the installer curl fetches into sh, with nothing on its stdin, and finds what it installed', () => {
+    // What the installer does, written by a curl that fetches nothing over the network.
+    program(fakes, 'curl', [
+      `printf '%s\\n' "$*" > ${shQuote(join(dir, 'curl-args'))}`,
+      "echo 'mkdir -p \"$HOME/.local/bin\"'",
+      "echo 'printf \"#!/bin/sh\\necho 0.18.0\\n\" > \"$HOME/.local/bin/ordewell\"; chmod +x \"$HOME/.local/bin/ordewell\"'",
+      "echo 'echo Installed ordewell 0.18.0'",
+    ]);
+    const out = run(POSIX_SHELL.install('install', ['$HOME/.local/bin']));
+    expect(out).toContain('\nInstalled ordewell 0.18.0\n');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 0, version: '0.18.0' });
+    expect(sh(`cat ${shQuote(join(dir, 'curl-args'))}`)).toBe('-fsSL https://ordewell.ai/install.sh\n');
+  });
+
+  it('says no version where curl fetched nothing, which sh reads as a success', () => {
+    program(fakes, 'curl', ['echo "curl: (6) Could not resolve host: ordewell.ai" >&2', 'exit 6']);
+    const out = run(POSIX_SHELL.install('install', ['$HOME/.local/bin']));
+    expect(out).toContain('curl: (6) Could not resolve host: ordewell.ai');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 0 });
+  });
+
+  it('runs the update with the ordewell it finds, says the version before and after, and goes on to the end', () => {
+    const ordewell = join(bin, 'ordewell');
+    program(bin, 'ordewell', [
+      'if [ "$1" = "--version" ]; then echo 0.17.6; exit 0; fi',
+      // An update that read its stdin would eat the rest of the script.
+      'if [ "$1" = "update" ]; then cat; echo "Ordewell 0.17.6 → 0.18.0";',
+      `  printf '#!/bin/sh\\necho 0.18.0\\n' > ${shQuote(ordewell)}; exit 0; fi`,
+      'exit 2',
+    ]);
+    const out = run(POSIX_SHELL.install('update', ['$HOME/.local/bin']));
+    expect(out).toContain('Ordewell 0.17.6 → 0.18.0');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 0, before: '0.17.6', version: '0.18.0' });
+  });
+
+  it('passes on a failed update with its status', () => {
+    program(bin, 'ordewell', ['if [ "$1" = "--version" ]; then echo 0.17.6; exit 0; fi', 'echo "/usr/local/bin is not writable" >&2', 'exit 1']);
+    const out = run(POSIX_SHELL.install('update', ['$HOME/.local/bin']));
+    expect(out).toContain('/usr/local/bin is not writable');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 1, before: '0.17.6', version: '0.17.6' });
+  });
+
+  it('says there is nothing to update where no ordewell is installed', () => {
+    expect(parseInstallOutput(run(POSIX_SHELL.install('update', ['$HOME/.local/bin'])))).toEqual({ kind: 'missing' });
+  });
+});
+
+describe('parseInstallOutput', () => {
+  it('is unreadable when the script never said its status', () => {
+    expect(parseInstallOutput('')).toEqual({ kind: 'unreadable' });
+    expect(parseInstallOutput('ordewell-remote home /h\nordewell-remote status \n')).toEqual({ kind: 'unreadable' });
+  });
+
+  it('reads a Windows answer, carriage returns and all', () => {
+    expect(parseInstallOutput('added 1 package\r\nordewell-remote status 0\r\nordewell-remote version 0.18.0\r\n')).toEqual({ kind: 'ran', status: 0, version: '0.18.0' });
   });
 });
 

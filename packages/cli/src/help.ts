@@ -81,6 +81,7 @@ Planning:
   ordewell plan --goal "text"     Plan a goal conversationally
   ordewell run                    Execute the last generated plan (streams status)
   ordewell stop                   Stop execution of the last session (or --server)
+  ordewell resume-run [session]   After a restart: land the work it owed, continue the tasks it cut off, start the rest, and list what is left for you
   ordewell status                 List recent sessions (use --session-id for detail)
   ordewell report                 Print a Markdown summary of a finished run to share (see Report options; nothing is sent)
   ordewell sessions list|load|delete            Manage named sessions

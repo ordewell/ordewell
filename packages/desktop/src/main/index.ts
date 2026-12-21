@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notificatio
 import {
   augmentedPath,
   connectRemote,
+  installRemote,
   DAEMON_CONTRACT,
   daemonLogPath,
   daemonPidFilePath,
@@ -187,6 +188,7 @@ async function main(): Promise<void> {
   const remotes = new RemoteMachines({
     connect: (target, onStep) => connectRemote(target, { ...remoteDeps, onStep }),
     restart: (target) => restartRemoteDaemon(target, remoteDeps),
+    install: (target, offer, onOutput) => installRemote(target, offer, { ...remoteDeps, onOutput }),
     listFolder: (target, path, os) => listRemoteFolder(ssh, target, path, remoteShellFor(os)),
     proxyOf: (connection) => new DaemonProxy({
       port: () => connection.localPort,

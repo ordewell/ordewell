@@ -10,6 +10,13 @@ describe('leftoverWords', () => {
     expect(bytesWord(3 * 1024 ** 3)).toBe('3.0 GB');
   });
 
+  it('says a size that rounds up to the next unit in that unit', () => {
+    expect(bytesWord(1_048_524)).toBe('1023.9 KB');
+    expect(bytesWord(1024 ** 2 - 1)).toBe('1.0 MB');
+    expect(bytesWord(1_073_689_395)).toBe('1023.9 MB');
+    expect(bytesWord(1024 ** 3 - 1)).toBe('1.0 GB');
+  });
+
   it('words freed runs, landed worktrees, or both, and returns null when nothing was freed', () => {
     expect(freedWords({ bytes: 0, runs: 0 })).toBeNull();
     expect(freedWords({ bytes: 512, runs: 1 })).toBe('Freed 512 B from 1 earlier run.');
