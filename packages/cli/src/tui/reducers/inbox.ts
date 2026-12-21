@@ -47,11 +47,19 @@ function optionDetail(option: EscalationOption): string | undefined {
   return undefined;
 }
 
-/** The recommended option's row says so, with the guide's reason for it. */
+/**
+ * The recommended option's row says so, with the guide's reason for it. A
+ * terminal too short for every option keeps only the word: `?` reads the reason.
+ */
 function optionRow(e: Escalation, o: EscalationOption): PickerItem {
-  const recommended = e.guide?.recommended.option === o.id ? `recommended: ${clean(e.guide.recommended.reason)}` : undefined;
-  const detail = [recommended, optionDetail(o)].filter((d): d is string => d !== undefined).join(' · ');
-  return { id: o.id, label: o.label, ...(detail ? { detail } : {}) };
+  const join = (parts: (string | undefined)[]): string => parts.filter((d): d is string => d !== undefined).join(' · ');
+  const recommended = e.guide?.recommended.option === o.id;
+  const detail = join([recommended ? `recommended: ${clean(e.guide!.recommended.reason)}` : undefined, optionDetail(o)]);
+  return {
+    id: o.id, label: o.label,
+    ...(detail ? { detail } : {}),
+    ...(recommended ? { shortDetail: join(['recommended', optionDetail(o)]) } : {}),
+  };
 }
 
 function answerItems(state: TuiState, e: Escalation): PickerItem[] {
