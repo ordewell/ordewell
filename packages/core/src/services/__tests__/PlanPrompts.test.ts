@@ -1281,7 +1281,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   const modes = { 'claude-code': [{ id: 'plan', label: 'Plan', description: '', readOnly: true }, { id: 'build', label: 'Build', description: '' }] };
   const base = { harness: true, runner: 'claude-code', execution: true, autorun: true, isolatedExecution: { repos: ['.'], shared: [] } };
   const prompt = (variant: Parameters<typeof buildConversationSystemPrompt>[5] = {}) => buildConversationSystemPrompt('The goal', 'context', {}, ['claude-code'], modes, { ...base, ...variant });
-  const delegation = { tokens: 3_000_000, delegatedTasks: 8, grantable: ['research', 'delegate'] };
+  const delegation = { tokens: 3_000_000, depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['research', 'delegate'] };
   const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const };
 
   it('says nothing of delegation when it is off, and adds one section when it is on: nothing else moves', () => {
@@ -1373,6 +1373,18 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const text = prompt();
     expect(text).toContain('1. Call list_runners: the enabled runners');
     expect(text).toMatch(/outline/);
+  });
+
+  it('tells a planner its limits plainly: its budget, how deep it may still go, and how many tasks it and a child plan may write', () => {
+    const limits = (text: string) => text.split('\n').filter((line) => line.startsWith('- Your limits') || line.includes('"grants" names'));
+    expect(limits(prompt({ delegation }))).toEqual([
+      '- Your limits as you start: this plan has 3000000 tokens left to budget, may hold at most 8 delegated tasks, and each child plan at most 30 tasks. You may go 2 levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.',
+      '- "grants" names what a delegated task may do past planning and running its own plan, from: research, delegate. Left out, its child may delegate again and asks for nothing else. A written list is all it asks for: leave "delegate" out of it to keep that child plan flat.',
+    ]);
+    expect(limits(prompt({ subplanner: brief, delegation: { tokens: 400_000, depth: 1, delegatedTasks: 3, tasksPerPlan: 12, grantable: ['research'] } }))).toEqual([
+      '- Your limits as you start: this plan has 400000 tokens left to budget, may hold at most 3 delegated tasks, and it and each child plan at most 12 tasks. You may go 1 level deep: a child plan cannot delegate again.',
+      '- "grants" names what a delegated task may do past planning and running its own plan, from: research. Left out it asks for none of them.',
+    ]);
   });
 
   it('teaches a subplanner that holds `delegate` too', () => {

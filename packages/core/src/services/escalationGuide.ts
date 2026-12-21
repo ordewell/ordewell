@@ -28,13 +28,21 @@ export interface GuideFacts {
   byHand?: boolean;
   /** The refs of the tasks that depend on it. */
   dependents: readonly string[];
+  /** Those of `dependents` that also wait on another task not finished yet, so finishing or skipping this one does not start them. */
+  heldElsewhere?: readonly string[];
   /** The refs of what holds any start of it, a merge gate's unmerged work included. */
   waitsOn: readonly string[];
   /** The ref of the task out to resolve its conflict. */
   resolver?: string;
   /** A loop or a delegated task's check carried on starts this task with no scheduler. */
   carried: boolean;
+  /** Why a task not started waits for your Start: added since you ran the plan, or carried on by its loop or by the delegated task it follows. */
+  startHeld?: StartHeld;
+  /** What has to be fixed before its kept work can land: what git refused, or repos it wrote and did not declare. Absent when landing it again is all it takes. */
+  landingNeeds?: 'git' | 'undeclared-writes';
 }
+
+export type StartHeld = { by: 'added' } | { by: 'loop' } | { by: 'delegated'; delegated: string };
 
 type Recommendation = EscalationGuide['recommended'];
 
@@ -66,6 +74,15 @@ function yourBranch(run: EscalationRun): string {
   if (names.length === 0) return 'the branch you have checked out';
   if (repos.length === 1 || names.length === 1) return `your branch ${names[0]}`;
   return `your branches ${andList(repos.map((r) => `${r.baseBranch} in ${r.path === '.' ? 'the workspace' : r.path}`))}`;
+}
+
+/**
+ * A task waiting for your Start that a merge gate holds too: listed only where
+ * the gate merges by itself, and with nothing but that gate in front of it, so
+ * Start approves it and it starts once that work merges.
+ */
+function startsAtGate(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): boolean {
+  return escalation.kind === 'unapproved' && facts.waitsOn.length > 0;
 }
 
 /** Where the run's tasks land before Merge all, by name where it is known. */
@@ -105,8 +122,16 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
       return `${who} is a loop that used all its rounds without passing.${ended}`;
     case 'merge-gate':
       return `${who} cannot start yet: it needs the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)}, and that work is still on ${integration(facts.run)}. It waits for Merge all.`;
-    case 'unapproved':
-      return `${who} is ready, but it came after you ran the plan, so Ordewell does not start it without your say. It waits for you to start it.`;
+    case 'unapproved': {
+      const held = facts.startHeld ?? { by: 'added' };
+      const because = held.by === 'added' ? 'it came after you ran the plan'
+        : held.by === 'loop' ? 'its loop is carried on with no run scheduling it'
+          : `${held.delegated}, the delegated task it follows, has ended with no run scheduling it`;
+      if (startsAtGate(escalation, facts)) return `${who} waits for your say, as ${because}, and it needs the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)} first. It waits for you to start it.`;
+      return held.by === 'added'
+        ? `${who} is ready, but ${because}, so Ordewell does not start it without your say. It waits for you to start it.`
+        : `${who} is ready${held.by === 'loop' ? ', and' : ':'} ${because}, so Ordewell does not start it without your say. It waits for you to start it.`;
+    }
     case 'on-hold':
       if (facts.byHand) return byHandWhy(who);
       return facts.waitsOn.length > 0
@@ -154,7 +179,9 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
         ?? pick('retry', 'A fresh attempt starts from what has landed, so it may not clash again.')
         ?? held();
     case 'landing-failed':
-      return pick('land', 'Its work passed and is kept, so nothing has to run again.')
+      return pick('land', facts.landingNeeds
+        ? `Its work passed and is kept, so once you have ${facts.landingNeeds === 'git' ? 'fixed what git said' : 'added what it wrote to its repos'}, landing it needs nothing to run again.`
+        : 'Its work passed and is kept, so nothing has to run again.')
         ?? pick('retry', 'The work it wrote is gone, so only a fresh attempt brings it back.')
         ?? held();
     case 'files-changed':
@@ -170,6 +197,8 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
     case 'merge-gate':
       return pick('merge-all', 'It brings in the work this task needs, and then the task can start.') ?? held();
     case 'unapproved':
+      if (startsAtGate(escalation, facts)) return pick('run', 'It is part of the plan now, and automatic merging brings in the work it needs before it starts.') ?? held();
+      if (facts.startHeld && facts.startHeld.by !== 'added') return pick('run', 'Nothing else holds it, so it waits only for your say.') ?? held();
       return pick('run', 'It is part of the plan now and waits only for your say.') ?? held();
     case 'on-hold':
       if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
@@ -201,18 +230,25 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'continue': return 'Starts it again in its saved session with your message, so it keeps what it already did.';
     case 'land': return `Lands its kept work on ${integration(facts.run)}, without running it again.`;
     case 'retry': return 'Starts a fresh attempt from the beginning, on top of the work that has landed so far.';
-    case 'run': return escalation.kind === 'unapproved' ? 'Starts this task now.' : 'Runs its next round now, on the fix that landed.';
+    case 'run':
+      if (startsAtGate(escalation, facts)) return `Approves it: it waits at its merge gate, and starts once automatic merging brings the work of ${andList(facts.waitsOn)} into ${yourBranch(facts.run)}.`;
+      return escalation.kind === 'unapproved' ? 'Starts this task now.' : 'Runs its next round now, on the fix that landed.';
     case 'force-start':
       if (escalation.kind === 'merge-gate') return `Starts it now, without the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)}.`;
       return facts.waitsOn.length > 0 ? `Starts it now, without waiting for ${andList(facts.waitsOn)}.` : 'Starts it now, past what holds it.';
-    case 'skip':
-      return facts.dependents.length > 0
-        ? `Sets it aside unfinished, and nothing it did lands. ${andList(facts.dependents)} then ${goesOn ? 'go' : 'can go'} ahead without its work.`
-        : 'Sets it aside unfinished, and nothing it did lands. No task waits on it.';
+    case 'skip': {
+      const aside = 'Sets it aside unfinished, and nothing it did lands.';
+      if (facts.dependents.length === 0) return `${aside} No task waits on it.`;
+      if (!goesOn) return `${aside} ${andList(facts.dependents)} then can go ahead without its work.`;
+      const { free, held } = freed(facts);
+      return `${aside}${free.length > 0 ? ` ${andList(free)} then ${free.length === 1 ? 'goes' : 'go'} ahead without its work.` : ''}${held}`;
+    }
     case 'complete': {
       const done = facts.byHand ? 'Records it as done' : 'Records it as done by hand, though its runner did not finish it';
       if (facts.dependents.length === 0) return `${done}.`;
-      return goesOn ? `${done}, which starts ${andList(facts.dependents)}, waiting on it.` : `${done}, so ${andList(facts.dependents)}, waiting on it, can start once you run the plan.`;
+      if (!goesOn) return `${done}, so ${andList(facts.dependents)}, waiting on it, can start once you run the plan.`;
+      const { free, held } = freed(facts);
+      return `${done}${free.length > 0 ? `, which starts ${andList(free)}, waiting on it` : ''}.${held}`;
     }
     case 'merge-all': return `Lands the run's work on ${yourBranch(facts.run)}, not on ${integration(facts.run)}: all of it, or nothing if any part cannot merge.`;
     case 'resolve-conflict': return "Adds a resolver task to the plan that settles the clash, so this task's work can land.";
@@ -222,6 +258,17 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'switch-mode': return `Changes its mode in the plan to one its runner can start in${option.label.includes(' for all ') ? ', and the same for the tasks on hold with it,' : ''} then starts a fresh attempt.`;
     case 'move-change': return 'Adds a change task holding the change it made, makes this task depend on it, and retries this task after it.';
   }
+}
+
+/** The dependents this task alone holds, and a sentence naming those another unfinished task holds too. */
+function freed(facts: GuideFacts): { free: readonly string[]; held: string } {
+  const elsewhere = facts.heldElsewhere ?? [];
+  const free = facts.dependents.filter((ref) => !elsewhere.includes(ref));
+  const held = facts.dependents.filter((ref) => elsewhere.includes(ref));
+  return {
+    free,
+    held: held.length > 0 ? ` ${andList(held)}, waiting on it, also ${held.length === 1 ? 'waits' : 'wait'} on other unfinished tasks.` : '',
+  };
 }
 
 /** A task's wait goes on with the run's scheduler, or a carried loop's, once it clears. */

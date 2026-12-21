@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, keptDelegationBudget, supervisorPausedLine, parseCount } from '@ordewell/core/plan-utils';
+import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, keptDelegationBudget, supervisorPausedLine, parseCount } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -8,7 +8,7 @@ export interface RunSettingsValue {
   autonomous: boolean;
   run: GlobalRunSettings;
   maxParallel: number;
-  /** Whether the host offers delegation (ADR-0055 D21); a webview cannot read it itself. */
+  /** Whether the host's daemon offers delegation (ADR-0056 M9); a webview cannot read it itself. */
   delegationOffered?: boolean;
 }
 
@@ -45,12 +45,13 @@ function PillRow<T>({ label, options, current, onPick }: { label: string; option
  * A whole number at least `min`, sent on Enter or blur. Anything else stays in
  * the box marked invalid and is never sent; the host's next answer replaces it.
  */
-function NumberRow({ label, value, min, hint, host, onCommit }: { label: string; value: number; min: number; hint(n: number): string; host: RunSettingsValue; onCommit(n: number): void }) {
+function NumberRow({ label, value, min, max, hint, host, onCommit }: { label: string; value: number; min: number; max?: number; hint(n: number): string; host: RunSettingsValue; onCommit(n: number): void }) {
   const id = useId();
   const [draft, setDraft] = useState(String(value));
   // Keyed on the host's whole answer, not the number: a refused change comes back with the same value.
   useEffect(() => setDraft(String(value)), [host, value]);
-  const parsed = parseCount(draft.trim(), min);
+  const counted = parseCount(draft.trim(), min);
+  const parsed = counted !== null && (max === undefined || counted <= max) ? counted : null;
   const commit = (): void => {
     if (parsed !== null && parsed !== value) onCommit(parsed);
   };
@@ -63,6 +64,7 @@ function NumberRow({ label, value, min, hint, host, onCommit }: { label: string;
           type="number"
           className="run-setting-number"
           min={min}
+          max={max}
           step={1}
           value={draft}
           aria-invalid={parsed === null}
@@ -71,7 +73,7 @@ function NumberRow({ label, value, min, hint, host, onCommit }: { label: string;
           onBlur={commit}
         />
       </div>
-      <div className="run-setting-hint">{parsed === null ? `A whole number of ${min} or more.` : hint(parsed)}</div>
+      <div className="run-setting-hint">{parsed === null ? (max === undefined ? `A whole number of ${min} or more.` : `A whole number from ${min} to ${max}.`) : hint(parsed)}</div>
     </div>
   );
 }
@@ -190,7 +192,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
   const [firstBudget, setFirstBudget] = useState(false);
   return (
     <>
-      <div className="setup-block-hint">{DELEGATION_OFFERED ? 'Supervisor, automerge, autorun and subplanners' : 'Supervisor, automerge and autorun'} apply to this session; your last change is the default for new ones.</div>
+      <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session; your last change is the default for new ones.</div>
       <div className="setup-block-hint run-settings-scope-note">Autonomy and Parallel tasks apply to every session.</div>
       <PillRow label="Autonomy" options={AUTONOMY} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
       <PillRow label="Supervisor" options={SUPERVISOR} current={run.supervisorLevel} onPick={(supervisorLevel) => onChange({ run: { supervisorLevel } })} />
@@ -226,9 +228,10 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         hint={(n) => `Up to ${plural(n, 'AI task', 'AI tasks')} at a time.`}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
-      {/* Not offered until a delegated task exists (ADR-0055 D21). */}
+      {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
       {DELEGATION_OFFERED && (
         <>
+          <div className="setup-block-hint run-settings-scope-note">Subplanners apply the next time a planner conversation opens: a new session, or one you reopen.</div>
           <PillRow
             label="Subplanners" options={SUBPLANNERS} current={firstBudget || on}
             onPick={(turnOn) => {
@@ -252,6 +255,25 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
               hint={(n) => `A tree of plans may spend up to ${plural(n, 'token', 'tokens')}. ${SUBPLANNER_ACCOUNTING}`}
               onCommit={(delegationTokens) => onChange({ run: { delegationTokens } })}
             />
+          )}
+          {on && (
+            <>
+              <NumberRow
+                label="Depth" value={run.delegationDepth} min={1} max={SHAPE_LIMITS.depth.hard} host={value}
+                hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${SHAPE_LIMITS.depth.hard}.`}
+                onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
+              />
+              <NumberRow
+                label="Delegated tasks per plan" value={run.delegatedTasksPerPlan} min={1} max={SHAPE_LIMITS.delegatedTasks.hard} host={value}
+                hint={(n) => `Any one plan may hand up to ${plural(n, 'task', 'tasks')} to subplanners, at most ${SHAPE_LIMITS.delegatedTasks.hard}.`}
+                onCommit={(delegatedTasksPerPlan) => onChange({ run: { delegatedTasksPerPlan } })}
+              />
+              <NumberRow
+                label="Tasks per child plan" value={run.tasksPerChildPlan} min={1} max={SHAPE_LIMITS.tasksPerPlan.hard} host={value}
+                hint={(n) => `A child plan may hold up to ${plural(n, 'task', 'tasks')}, at most ${SHAPE_LIMITS.tasksPerPlan.hard}. Your own plan has no such limit.`}
+                onCommit={(tasksPerChildPlan) => onChange({ run: { tasksPerChildPlan } })}
+              />
+            </>
           )}
         </>
       )}

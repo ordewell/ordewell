@@ -13,6 +13,12 @@ export interface DaemonTransport {
   call(route: DaemonRouteId, params?: DaemonRouteParams, body?: unknown): Promise<DaemonCallResult>;
   /** The session's socket: each frame as it comes, then `closed` once. Returns the unsubscribe. */
   subscribe(sessionId: string, listener: (event: StreamEvent) => void): () => void;
+  /**
+   * A child plan's own socket, `/ws/session/:root/child/:childId`: each frame as
+   * it comes, then `closed` once. Returns the unsubscribe. Absent from a host
+   * that cannot open one, whose chat then reads a child plan once and says so.
+   */
+  subscribeChild?(rootId: string, childId: string, listener: (event: StreamEvent) => void): () => void;
   /** Whether the daemon answers now. Only `connected` is read: any other state is "not yet". */
   status(): Promise<DaemonConnection>;
   /** Each change of {@link status}. Returns the unsubscribe. */

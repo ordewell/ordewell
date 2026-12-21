@@ -25,7 +25,7 @@ describe('callDaemon', () => {
       // @ts-expect-error a GET reads no body
       await callDaemon('sessions.get', { id: 's' }, { anything: true });
       // @ts-expect-error not an id in the renderer's table
-      await callDaemon('children.checkpointApprove', { id: 's' });
+      await callDaemon('server.shutdown');
     };
     expect(never).toBeTypeOf('function');
   });

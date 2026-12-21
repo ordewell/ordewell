@@ -1,8 +1,8 @@
 import { homedir } from 'os';
 import { sep } from 'path';
 import {
-  DAEMON_CONTRACT, connectRemote, folderWord, isWindowsPath, listRemoteFolder, parseSshTarget,
-  psQuote, remoteLoginArgv, remoteShellFor, shQuote, type RemoteDaemon, type RemoteProblem, type Ssh,
+  DAEMON_CONTRACT, connectRemote, folderWord, installRemote, isWindowsPath, listRemoteFolder, parseSshTarget,
+  psQuote, remoteLoginArgv, remoteShellFor, shQuote, type RemoteConnectDeps, type RemoteDaemon, type RemoteInstallResult, type RemoteProblem, type Ssh,
 } from '@ordewell/core';
 import type { ApiClient, ForwardedDaemon } from '../apiClient';
 import { flag, flagGiven, positionals } from '../utils/args';
@@ -57,6 +57,8 @@ export interface RemoteDeps {
   ssh: Ssh;
   appVersion: string;
   say(line: string): void;
+  /** A yes or no from the person at this terminal; absent where nobody can answer, so nothing is installed. */
+  confirm?(question: string): Promise<boolean>;
 }
 
 /** A problem as the terminal prints it, with what to run set apart to copy. */
@@ -75,14 +77,48 @@ function describeProblem(problem: RemoteProblem, remote: RemoteArgs): string {
   return problem.command !== undefined ? `${problem.message}\n\n  ${problem.command}` : problem.message;
 }
 
-function dial(target: string, deps: RemoteDeps, localPort?: number) {
-  return connectRemote(target, {
+function connectDeps(deps: RemoteDeps, localPort?: number): RemoteConnectDeps {
+  return {
     ssh: deps.ssh,
     contract: DAEMON_CONTRACT,
     appVersion: deps.appVersion,
     client: { name: 'this Ordewell', updateCommand: 'ordewell update' },
     ...(localPort !== undefined ? { freePort: async () => localPort } : {}),
-  });
+  };
+}
+
+function dial(target: string, deps: RemoteDeps, localPort?: number) {
+  return connectRemote(target, connectDeps(deps, localPort));
+}
+
+/**
+ * The install or update a failed connect offers (#374): asked first, naming the
+ * host and the exact command, then run with its output printed as it comes. A
+ * no, or nobody to ask, leaves the problem as it was, printed with the command.
+ */
+async function offerInstall(problem: RemoteProblem, remote: RemoteArgs, deps: RemoteDeps): Promise<RemoteInstallResult | undefined> {
+  const { install, command } = problem;
+  if (!install || command === undefined || !deps.confirm) return undefined;
+  const { target } = remote;
+  const verb = install.action === 'install' ? 'Install' : 'Update';
+  const question = [
+    problem.message,
+    '',
+    `  ${command}`,
+    '',
+    ...(install.os === 'windows' ? ['This may need checking on Windows.', ''] : []),
+    `${verb} Ordewell on ${target} by running that there?`,
+  ].join('\n');
+  if (!(await deps.confirm(question))) return undefined;
+  deps.say(`${install.action === 'install' ? 'Installing' : 'Updating'} Ordewell on ${target}...`);
+  return installRemote(target, install, { ...connectDeps(deps), onOutput: (line) => deps.say(`  ${line}`) });
+}
+
+function installed(done: Extract<RemoteInstallResult, { ok: true }>, target: string): string {
+  if (done.action === 'install') return `Ordewell ${done.version} is installed on ${target}.`;
+  return done.previousVersion !== undefined
+    ? `Ordewell on ${target} is updated from ${done.previousVersion} to ${done.version}.`
+    : `Ordewell on ${target} is updated to ${done.version}.`;
 }
 
 function link(first: RemoteDaemon, workspace: string, deps: RemoteDeps): RemoteFolderLink {
@@ -161,8 +197,14 @@ export async function openRemoteFolder(
   deps: RemoteDeps,
 ): Promise<{ ok: true; link: RemoteFolderLink } | { ok: false; message: string }> {
   deps.say(`Connecting to ${remote.target}...`);
-  const result = await dial(remote.target, deps);
-  if (!result.ok) return { ok: false, message: describeProblem(result.problem, remote) };
+  let result = await dial(remote.target, deps);
+  if (!result.ok) {
+    const done = await offerInstall(result.problem, remote, deps);
+    if (done === undefined) return { ok: false, message: describeProblem(result.problem, remote) };
+    if (!done.ok) return { ok: false, message: describeProblem(done.problem, remote) };
+    deps.say(installed(done, remote.target));
+    result = { ok: true, connection: done.connection };
+  }
 
   const folder = await listRemoteFolder(deps.ssh, remote.target, remote.path ?? '~', remoteShellFor(result.connection.os));
   if (!folder.ok) {

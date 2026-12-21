@@ -234,6 +234,58 @@ describe('DaemonSessionHost', () => {
     expect(seen.at(-1)).toMatchObject({ type: 'setRunSettings', run: { autorun: true } });
   });
 
+  describe('subplanners, by what the daemon says it offers (ADR-0056 M9)', () => {
+    const writes = (offered: boolean | undefined) => {
+      let current = { ...SETTINGS, delegationOffered: offered };
+      const daemon = fakeTransport({
+        'settings.get': () => ok({ ...current }),
+        'settings.update': (_params, body) => {
+          const change = body as { run?: Record<string, unknown> };
+          if (change.run) current = { ...current, run: { ...current.run, ...change.run } as typeof current.run };
+          return ok({ ...current });
+        },
+      });
+      return daemon;
+    };
+
+    it('asks before a budget turns them on, and tells the chat they are offered', async () => {
+      const daemon = writes(true);
+      const { env, asked } = fakeEnv((request) => request.choices[0]?.id ?? null);
+      const host = hostOn(daemon.transport, env);
+      const seen = watch(host);
+
+      await host.handle({ type: 'changeSettings', change: { run: { delegationTokens: 400000 } } });
+
+      expect(asked.map((request) => request.message)).toEqual(['Turn Subplanners on?']);
+      expect(daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { delegationTokens: 400000 } });
+      expect(seen.at(-1)).toMatchObject({ type: 'setRunSettings', delegationOffered: true, run: { delegationTokens: 400000 } });
+    });
+
+    it('writes nothing about them where the daemon does not offer them, and says so', async () => {
+      const daemon = writes(false);
+      const { env, asked } = fakeEnv((request) => request.choices[0]?.id ?? null);
+      const host = hostOn(daemon.transport, env);
+      const seen = watch(host);
+
+      await host.handle({ type: 'changeSettings', change: { run: { delegationTokens: 400000, autorun: false } } });
+
+      expect(asked).toEqual([]);
+      expect(daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { autorun: false } });
+      expect(daemon.calls('settings.update').at(-1)?.[1]).not.toMatchObject({ run: { delegationTokens: expect.anything() } });
+      expect(seen.at(-1)).toMatchObject({ type: 'setRunSettings', delegationOffered: false });
+    });
+
+    it('reads a daemon that does not say as not offering them', async () => {
+      const daemon = writes(undefined);
+      const host = hostOn(daemon.transport, fakeEnv().env);
+      const seen = watch(host);
+
+      await host.handle({ type: 'changeSettings', change: { run: { autorun: false } } });
+
+      expect(seen.at(-1)).toMatchObject({ type: 'setRunSettings', delegationOffered: false });
+    });
+  });
+
   it('opens a chat link and keeps the plan dock height through the host env', async () => {
     const daemon = fakeTransport();
     const { env, stored } = fakeEnv();

@@ -336,7 +336,8 @@ export { ScriptRunner, ScriptSession, SCRIPT_RUNNER } from './services/ScriptRun
 export type { StructuredRunnerDeps } from './services/StructuredRunner';
 export { continuability, canContinue } from './services/continuation';
 export type { Continuability } from './services/continuation';
-export type { LeftTask, ResumedTask, ResumeRunResult } from './services/resumeRun';
+export { resumePlan } from './services/resumeRun';
+export type { LeftTask, ResumedTask, ResumePlan, ResumeRunResult } from './services/resumeRun';
 export { TaskLogRecorder } from './services/TaskLogRecorder';
 export type { TaskLogRecorderDeps } from './services/TaskLogRecorder';
 export * from './services/mcp';
@@ -429,7 +430,7 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, DELEGATION_OFFERED, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, DELEGATION_OFFERED, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeShapeSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
