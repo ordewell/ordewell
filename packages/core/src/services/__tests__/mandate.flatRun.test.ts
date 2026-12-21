@@ -40,6 +40,7 @@ const USERS_CONTROLS: Partial<Record<ExecutionCommandName, Consent>> = {
   remove_queued: usersOwn('take back a queued message', 'ctrl-r on the queued message in the task\'s view (/open <id>)'),
   cancel_resume: usersOwn('cancel a scheduled resume', 'the c key on the task in the plan'),
   approve_review: usersOwn('run the plan', '/run'),
+  resume_run: usersOwn('run the plan', '/run'),
 };
 
 const SHARED: readonly ExecutionCommandName[] = ['run_plan', 'run_task', 'stop_task', 'stop_run', 'retry_task', 'message_task', 'answer_approval', 'merge_all', 'skip_task', 'answer_checkpoint', 'run_script'];
@@ -73,7 +74,7 @@ describe('a flat run answers what it always answered (ADR-0056)', () => {
     const named: Record<ExecutionCommandName, true> = {
       run_plan: true, run_task: true, stop_task: true, stop_run: true, retry_task: true, message_task: true, answer_approval: true, merge_all: true, skip_task: true,
       force_start: true, mark_complete: true, mark_not_done: true, revert_task: true, interrupt_task: true, force_send_queued: true, remove_queued: true, cancel_resume: true,
-      answer_checkpoint: true, approve_review: true, run_script: true,
+      answer_checkpoint: true, approve_review: true, run_script: true, resume_run: true,
     };
     expect([...COMMANDS].sort()).toEqual(Object.keys(named).sort());
   });
