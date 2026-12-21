@@ -1204,6 +1204,8 @@ export class Session {
         this.store.update(taskId, { reportTo: undefined });
         if (!to.research) this.commands.scriptEnded(taskId, to);
       },
+      reportOwed: (taskId, to) => { this.store.update(taskId, { reportTo: to }); },
+      checksOf: (task) => this.store.checksOf(task),
       systemNote: (text) => this.systemNote(text),
       supervisorNote: (text) => this.supervisorNote(text),
       changed: () => this.mutatePlan(() => true),

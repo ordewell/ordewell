@@ -134,6 +134,10 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   reportTail(taskId: string): string | undefined;
   /** A task's result owed to the planner went into a report: it is owed no longer, and its end is kept in the timeline (ADR-0035). */
   reported(taskId: string, to: TaskReportTo): void;
+  /** A delegated task's report waits for its checks (ADR-0057 R4): kept on the task as a report owed, so a restart still owes it. */
+  reportOwed(taskId: string, to: TaskReportTo): void;
+  /** A delegated task's checks, as its scheduler reads them (ADR-0055 D8). */
+  checksOf(task: Readonly<Task>): readonly Task[];
   /** A line in the transcript in Ordewell's voice, saved and announced with the run's settings as they are now. */
   systemNote(text: string): void;
   /** A message to the user in the supervisor's voice, saved and announced. */
@@ -485,13 +489,50 @@ export class RunSupervision {
     this.guards.settled(task);
     const to = this.reportAddress(task);
     if (to && reportEnded(task)) {
-      this.gather({ kind: 'task_report', taskId: task.id, report: this.reportOf(task, to) });
-      this.host.reported(task.id, to);
+      if (this.waitsForChecks(task)) this.host.reportOwed(task.id, to);
+      else this.report(task, to);
+      this.reportChecked();
       return;
     }
     const event = this.settledEvent(task);
     if (event) this.gather(event);
+    // After the check's own event, so the report comes in the wake its verdict is in.
+    this.reportChecked();
     void this.raiseLandedBlockers(task.id);
+  }
+
+  private report(task: Readonly<Task>, to: TaskReportTo): void {
+    this.gather({ kind: 'task_report', taskId: task.id, report: this.reportOf(task, to) });
+    this.host.reported(task.id, to);
+  }
+
+  /**
+   * Whether a delegated task's report waits for its checks (ADR-0057 R4). Its
+   * check judges the work, not the report, so a wake at a done child's end could
+   * only wait for that verdict: the report goes with it, one wake for both. A
+   * child that ended otherwise, left something open, or has no check still to
+   * end wakes its parent at once.
+   */
+  private waitsForChecks(task: Readonly<Task>): boolean {
+    if (task.type !== 'delegated' || task.status !== 'completed' || (task.handoff?.subtree?.open.length ?? 0) > 0) return false;
+    return this.host.checksOf(task).some((check) => !reportEnded(check) && check.status !== 'skipped');
+  }
+
+  /** The delegated tasks whose report waits for their checks (see {@link waitsForChecks}). */
+  private owedReports(): Task[] {
+    return flattenTasks([...this.host.tasks()]).filter((t) => t.type === 'delegated' && t.reportTo !== undefined && reportEnded(t));
+  }
+
+  /**
+   * Send each report that waited for checks none of which is left to end.
+   * `all`: the checks still to end never will, as the run is over or idle
+   * with nothing to start, so every report owed goes now: none waits for
+   * nothing (ADR-0057 R4).
+   */
+  private reportChecked(all = false): void {
+    for (const task of this.owedReports()) {
+      if (all || !this.waitsForChecks(task)) this.report(task, task.reportTo!);
+    }
   }
 
   /**
@@ -580,6 +621,8 @@ export class RunSupervision {
     this.endOwed = true;
     // A skip of a body task stops its loop and settles nothing.
     this.reportStoppedLoops(repeatingChecks([...this.host.tasks()]));
+    // A check the run ended before is a verdict that never comes: the report goes with the end.
+    this.reportChecked(true);
     const { total, completed, failed, blocked, skipped } = executionSummary(flattenTasks([...this.host.tasks()]));
     const landed = this.host.landedWork();
     const merge = landed === 'merged' ? `; everything it landed is merged into ${this.host.mergeTarget?.() ?? 'the user\'s branch'}, so there is nothing to merge`
@@ -602,6 +645,8 @@ export class RunSupervision {
   runIdle(): void {
     if (!this.running || this.supervisor.turning || this.supervisor.wakeOwed) return;
     if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor')) return;
+    // A check that cannot start sends no verdict: a report waiting for it goes now.
+    if (this.owedReports().length > 0 && planWakeFacts(this.host.tasks(), this.host.startWaits(), true).nothingCanStart) this.reportChecked(true);
     // The holds below leave a failure out: one no wake was about is raised here, once (ADR-0057 R4).
     this.catchUp();
     const idle = this.idleHolds();

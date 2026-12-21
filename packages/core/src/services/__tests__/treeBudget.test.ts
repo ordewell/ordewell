@@ -305,7 +305,7 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
   const progressOf = (node: Node) => node.planner.calls.at(-1)!.progress!;
   const say = (node: Node, text: string) => node.planner.calls.at(-1)!.finish(prose(text));
 
-  it('spends what it kept first, and keeps it again as it parks', async () => {
+  it('spends what it kept first, and keeps twice its largest call again as it parks', async () => {
     const { root, child } = await tree(10 * R, ['a']);
     const a = await child('a', 5 * R, []);
     const ledger = await root.ledger();
@@ -319,7 +319,8 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
     say(a, 'Done.');
     await settled();
 
-    expect(ledger.numbers(a.budget.path)).toEqual({ limit: 5 * R, committed: 0, spent: R + 1000, reserve: R });
+    // One call of 201,000: its next turn's calls may be as large, and each one's next is already sent.
+    expect(ledger.numbers(a.budget.path)).toEqual({ limit: 5 * R, committed: 0, spent: R + 1000, reserve: 402_000 });
   });
 
   it('is not started when nothing can cover it, and the node stops', async () => {
