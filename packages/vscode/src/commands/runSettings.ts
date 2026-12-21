@@ -1,4 +1,4 @@
-import { DELEGATION_OFFERED, type GlobalRunSettings } from '@ordewell/core';
+import { delegationOffered, type GlobalRunSettings } from '@ordewell/core';
 import { runSettingRiskConfirmations } from '@ordewell/ui/host';
 import { confirm } from '../plan/confirm';
 
@@ -8,7 +8,7 @@ import { confirm } from '../plan/confirm';
  * budget now: a change to one already on accepts nothing new.
  */
 export async function confirmRisks(changes: Partial<GlobalRunSettings>, delegationTokens: number): Promise<boolean> {
-  for (const request of runSettingRiskConfirmations(changes, delegationTokens, DELEGATION_OFFERED)) {
+  for (const request of runSettingRiskConfirmations(changes, delegationTokens, delegationOffered())) {
     if (!(await confirm(request))) return false;
   }
   return true;

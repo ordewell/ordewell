@@ -520,11 +520,13 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
               onCommit={(wakeUpReadBudget) => { void updateRun({ wakeUpReadBudget }); }}
             />
           )}
-          {/* Settings that are not ready for everyone. */}
-          <div className="settings-group">
-            <h4>Experimental</h4>
-            <Subplanners run={settings.run} busy={busy} onChange={updateRun} />
-          </div>
+          {/* Settings that are not ready for everyone; the daemon says whether it offers subplanners at all. */}
+          {settings.delegationOffered === true && (
+            <div className="settings-group">
+              <h4>Experimental</h4>
+              <Subplanners run={settings.run} busy={busy} onChange={updateRun} />
+            </div>
+          )}
         </div>
       </section>
     </div>

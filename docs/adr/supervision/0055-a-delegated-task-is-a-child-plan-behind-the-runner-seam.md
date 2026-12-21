@@ -595,12 +595,13 @@ the child cannot reach follows it in the parent's plan.**
   in the settings file, the one that turns it off removes it, and a saved budget
   without it reads as delegation off with that budget kept. So a budget saved while
   delegation was inert, as the desktop's was, or written in by hand, gives no
-  planner delegation until the user turns it on again and confirms. Until each
-  surface reads its daemon's word, the surfaces still show the setting and a tree's
-  views by the old build switch, `DELEGATION_OFFERED`, on only with
-  `ORDEWELL_DELEGATION=1` in a build run from a git checkout; the desktop shows it as
-  **Subplanners** in Advanced's Experimental group, with the tree budget and D19's
-  limits beside it. A saved plan that holds a delegated task under the kill switch
+  planner delegation until the user turns it on again and confirms. Every surface
+  shows the setting and a tree's views from its daemon's word, not from a constant of
+  its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
+  the tree budget and D19's limits beside it and the note that a change applies the
+  next time a planner conversation opens; the TUI's `/settings` and
+  `ordewell delegation` set the same fields; the chat's Run block in the desktop and
+  in VS Code does too. A daemon that does not say reads as not offering it. A saved plan that holds a delegated task under the kill switch
   ends it `blocked`. The planner is taught delegation only where its mandate holds
   `delegate`: anywhere else its prompts and its tools do not change by a byte, and
   a flat root's change is refused in the words a build without delegation used. A flat plan
@@ -833,3 +834,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-11 — D11: deleting a root discards its own run too, unless it is live; one holding work the user's branch lacks refuses the delete without `discardUnmerged`.
 - 2026-12-12 — from review: D11 asks about unmerged work before the tree stops, so a refused delete leaves a session at work running, and a run still live on another host refuses the delete without `discardUnmerged` rather than outliving the only record that names it.
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
+- 2026-12-21 — D21: the desktop, the TUI, the CLI and VS Code read the daemon's `delegationOffered` and show Subplanners with the tree's depth, delegated tasks per plan and tasks per child plan, each within its hard cap; the desktop's chat opens a child plan and answers its questions over the child routes.

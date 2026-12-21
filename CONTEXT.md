@@ -4234,15 +4234,17 @@ approximately. A tree's shape is three more run settings beside it (ADR-0055 D19
 `tasksPerChildPlan`, each at least 1 and at most its hard cap, and kept, like the
 budget, while delegation is off. The desktop's Settings puts **Subplanners** in
 Advanced's Experimental group, with the budget and the shape beside it while it is
-on; `ordewell delegation` prints the shape read-only. Every build offers it
-(`delegationOffered`, which a daemon's settings carry for its clients) unless the
-kill switch `ORDEWELL_DELEGATION=0` is set: the budget is the user's switch. A budget
+on, and says that a change applies the next time a planner conversation opens. The
+TUI's `/settings` and `ordewell delegation` (`depth`, `tasks`, `child-tasks`) set the
+same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
+it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
+surface reads instead of a constant of its own) unless the kill switch
+`ORDEWELL_DELEGATION=0` is set: the budget is the user's switch. A budget
 counts once confirmed: the write that turns delegation on records
 `delegationConfirmed` in the settings file, turning off removes it, and a budget
 saved without it (the desktop's from before every build offered delegation, or one
-written in by hand) reads as off with that budget kept, so turning on asks again.
-Until each surface reads its daemon's word, the surfaces show the setting by the old
-build switch, `DELEGATION_OFFERED`: `ORDEWELL_DELEGATION=1` in a git checkout.
+written in by hand) reads as off with that budget kept, so turning on asks again; the
+desktop says so beside the switch.
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It

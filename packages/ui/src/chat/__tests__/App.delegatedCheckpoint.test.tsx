@@ -1,8 +1,9 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
+import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import App from '../../test/ChatApp';
-import { api, post as send } from './webview';
+import { api, post as send, hostOffersDelegation } from './webview';
 
 /*
  * A delegated task's question on the checkpoint card (ADR-0056 M5, M8): the
@@ -10,12 +11,6 @@ import { api, post as send } from './webview';
  * TUI and the daemon send them. Plain tasks, and delegation not offered, keep
  * the plain card (ADR-0055 D21).
  */
-
-const offered = vi.hoisted(() => ({ value: true }));
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core/plan-utils')>();
-  return { ...real, get DELEGATION_OFFERED() { return offered.value; } };
-});
 
 const task = (over: Record<string, unknown> = {}) => ({
   id: 'd1', title: 'Import ledger', type: 'delegated', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Round half up or to even?', subtasks: [], ...over,
@@ -25,8 +20,8 @@ const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description
 
 describe('the checkpoint card of a delegated task', () => {
   beforeEach(() => {
-    offered.value = true;
     render(<App />);
+    hostOffersDelegation();
     send({ type: 'planUpdated', plan } as never);
   });
 
@@ -55,7 +50,7 @@ describe('the checkpoint card of a delegated task', () => {
   });
 
   it('is the plain card where delegation is not offered', () => {
-    offered.value = false;
+    send({ type: 'setRunSettings', autonomous: false, run: RUN_SETTINGS_DEFAULTS, maxParallel: 1, delegationOffered: false });
     send(view(task()) as never);
     expect(document.querySelector('.checkpoint-panel')).not.toBeNull();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
