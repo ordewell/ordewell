@@ -407,6 +407,56 @@ describe('Resume run after a crash', () => {
     after.session.destroy();
   });
 
+  /** Crashed while t1's landing merged, with t2 waiting on t1; the new host's landing of t1 waits until `release`. */
+  async function owedLanding() {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], isolation);
+    isolation.holdIntegration('t1');
+    before.latest('t1').reportComplete(DONE);
+    await vi.waitFor(() => expect(before.session.planState?.isolation?.run.landing?.taskId).toBe('t1'));
+    before.crash();
+    const landing = new Isolation();
+    const release = landing.holdIntegration('t1');
+    return { after: restarted(before, landing), landing, release };
+  }
+
+  it('leaves a landing another Resume run has under way to that one: the second lists nothing for the user', async () => {
+    const { after, landing, release } = await owedLanding();
+    const first = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1']));
+
+    const second = resume(after);
+    release();
+
+    const [a, b] = [await first, await second];
+    expect(a).toMatchObject({ ok: true, payload: { result: { landed: [{ id: 't1' }], continued: [], left: [] } } });
+    expect(b).toMatchObject({ ok: true, payload: { result: { landed: [], continued: [], left: [] } } });
+    expect(b.message).not.toContain('being marked complete');
+    // Whichever of the two began the run says it started t2; the other found it under way.
+    const started = [a, b].flatMap((out) => (out.payload?.kind === 'resume' ? out.payload.result.started.map((t) => t.id) : []));
+    expect(started).toEqual(['t2']);
+    await vi.waitFor(() => expect(after.spawned()).toEqual(['t2']));
+    expect(landing.taskIdsFor('integrate')).toEqual(['t1']);
+    after.session.destroy();
+  });
+
+  it('lands once and starts what waited once when Execute comes during its landing', async () => {
+    const { after, landing, release } = await owedLanding();
+    const resumed = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1']));
+
+    const executed = after.start();
+    release();
+
+    expect(await resumed).toMatchObject({ ok: true, payload: { result: { landed: [{ id: 't1' }], left: [] } } });
+    expect(await executed).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(after.spawned()).toEqual(['t2']));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual(['t2']);
+    expect(landing.taskIdsFor('integrate')).toEqual(['t1']);
+    after.session.destroy();
+  });
+
   it('lists a landing git refuses again, and starts neither it nor what waits on it', async () => {
     const isolation = new Isolation();
     const before = await running([task('t1', 1), task('t2', 2, { dependencies: ['t1'] }), task('t3', 3, { dependencies: ['t1'] })], isolation);
@@ -426,6 +476,25 @@ describe('Resume run after a crash', () => {
     expect(taskOf(after.session, 't1')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
+  it('says why a landing cannot land again, as landing it from its saved session says, rather than that git refused it', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    isolation.holdIntegration('t1');
+    before.latest('t1').reportComplete(DONE);
+    await vi.waitFor(() => expect(before.session.planState?.isolation?.run.landing?.taskId).toBe('t1'));
+    before.crash();
+    const refusing = new Isolation();
+    refusing.outcomes.set('t1', 'failed');
+    const after = restarted(before, refusing);
+    after.session.planState!.isolation!.run.tasks.t1!.lostSnapshotWrites = ['api'];
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { landed: [], left: [{ id: 't1', kind: 'landing', reason: expect.stringContaining('That write is gone, and landing again brings none of it back: retry it fresh.') }] } } });
+    expect(outcome.message).not.toContain('git refused it again');
     after.session.destroy();
   });
 
@@ -471,6 +540,25 @@ describe('Resume run after a crash', () => {
     await vi.waitFor(() => expect(after.spawns).toMatchObject([{ taskId: 't1', resumeSessionId: 'native-t1' }]));
     after.latest('t1').reportComplete(DONE);
     await vi.waitFor(() => expect(taskOf(after.session, 't1')?.status).toBe('completed'));
+    after.session.destroy();
+  });
+
+  it('says nothing started when a dirty checkout holds the run it begins, and names why', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    before.session.loadPlan(plan([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })]), 'goal', workspace, { persist: true });
+    const dirty = new FakeWorktreeIsolation();
+    dirty.availability = { active: false, reason: 'dirty' };
+    const after = restarted(before, dirty);
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({
+      ok: true,
+      message: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
+      payload: { kind: 'resume', result: { landed: [], continued: [], started: [], left: [], blocked: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.' } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual([]);
     after.session.destroy();
   });
 

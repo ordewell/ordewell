@@ -55,12 +55,16 @@ function resumedWords(result: ResumeRunResult): { title: string; tone: 'info' | 
     result.continued.length > 0 ? `Continued in its saved session: ${refs(result.continued)}.` : '',
     result.started.length > 0 ? `Started: ${refs(result.started)}.` : '',
   ].filter((line) => line !== '');
-  if (result.left.length === 0) {
+  const left = result.left.map((task) => `${task.ref} ${task.title} (${LEFT_KINDS[task.kind]}): ${task.reason}`);
+  // A dirty checkout held the run it began: nothing of it started, and the run waits on the user's choice.
+  if (result.blocked) {
+    return { title: 'Run not started', tone: 'warning', lines: [...done, result.blocked, ...(left.length > 0 ? ['Not re-run:', ...left] : [])] };
+  }
+  if (left.length === 0) {
     return done.length > 0
       ? { title: 'Run resumed', tone: 'info', lines: done }
       : { title: 'Nothing to resume', tone: 'info', lines: ['Nothing was left to resume.'] };
   }
-  const left = result.left.map((task) => `${task.ref} ${task.title} (${LEFT_KINDS[task.kind]}): ${task.reason}`);
   return {
     title: done.length > 0 ? 'Run resumed, with tasks left for you' : 'Tasks left for you',
     tone: 'warning',
