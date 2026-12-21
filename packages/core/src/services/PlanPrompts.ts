@@ -184,6 +184,8 @@ export function inTurnAgents(harness: boolean, runner?: RunnerId, subagents = tr
     case 'goose':
     case 'antigravity-cli':
     case 'kimi-code':
+    case 'grok-build':
+    case 'deepseek-harness':
       return null;
     default: return 'your own agents, if you have any';
   }
