@@ -69,7 +69,8 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
 function hintOf(state: TuiState, e: Escalation): string {
   if (!e.guide) return oneLine(state, e.reason);
   const { why, recommended } = e.guide;
-  return [oneLine(state, e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
+  // Whole, not cut to a line before the why: the picker cuts the hint short where the terminal has no room.
+  return [clean(e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
 }
 
 /** What `?` reads: why it stopped, what is recommended, what each offered option does, and what happens after. */
