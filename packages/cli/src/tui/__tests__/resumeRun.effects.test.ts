@@ -64,6 +64,20 @@ describe('the resumeRun effect', () => {
     ].join('\n')]);
   });
 
+  it('says nothing started when a dirty checkout held the run, and names /resume-run to land a landing again', async () => {
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    const h = harness({ ...none, blocked, left: [{ ...task('#1', 'Add parser'), kind: 'landing', reason: 'Git refused it again.' }] });
+    await runEffect({ type: 'resumeRun', sessionId: 's1' }, h.deps);
+    expect(h.notices()).toEqual([[
+      blocked,
+      'Not run again (1), for you to decide:',
+      '  #1 "Add parser" (landing)',
+      '    Git refused it again.',
+      '    To land it again, without running it: /resume-run',
+      '    To run it fresh instead: /retry 1',
+    ].join('\n')]);
+  });
+
   it('says there was nothing to resume', async () => {
     const h = harness();
     await runEffect({ type: 'resumeRun', sessionId: 's1' }, h.deps);
@@ -93,6 +107,13 @@ describe('opening a session that owes work', () => {
     const h = harness(none, { plan: { tasks: [interruptedScript], conversationHistory: [] } });
     await runEffect({ type: 'loadSession', sessionId: 'B' }, h.deps);
     expect(h.notices()[0]).toContain('/resume-run');
+  });
+
+  it('says nothing of work left owed when it rejoins a session the daemon kept running', async () => {
+    const running = { id: 't2', order: 2, title: 'Build', type: 'ai', status: 'in_progress', subtasks: [] };
+    const h = harness(none, { plan: { tasks: [landingFailed, running], conversationHistory: [] } });
+    await runEffect({ type: 'loadSession', sessionId: 'B', rejoined: true }, h.deps);
+    expect(h.notices()).toEqual(['Rejoined "Plan B" on the daemon an earlier TUI left running.']);
   });
 
   it('says nothing of it for a session that owes nothing', async () => {

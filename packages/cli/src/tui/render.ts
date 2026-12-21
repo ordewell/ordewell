@@ -669,34 +669,49 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   if (picker.explain?.open) return renderExplain(picker, picker.explain, rows, cols);
   const items = visibleItems(picker);
   const inner = Math.max(1, cols - 2);
-  const footer = keyHints([
+  const keys = (explains: string): string => keyHints([
     ...(picker.multi ? [['space', 'toggles'] as const] : []),
     ['enter', picker.multi ? 'confirms' : 'selects'],
     ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', 'pins or unpins'] as const] : []),
-    ...(picker.explain ? [['?', 'explains'] as const] : []),
+    ...(picker.explain ? [['?', explains] as const] : []),
     ['esc', 'cancels'],
     ...(picker.filterable ? [['type', 'to filter'] as const] : []),
   ]);
-  const listed = { items, index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
-  // The keys as the frame wraps them, and the title and the blank line above them.
+  // '? explains' says less, '? why', where saying it all wraps the keys onto another line.
+  const footer = picker.explain && wrap(keys('explains'), inner).length > wrap(keys('why'), inner).length ? keys('why') : keys('explains');
+  const listed = { index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
+  // The keys as the frame wraps them, under the title.
   const tail = wrap(footer, inner).length;
-  const others = [
-    ...(picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : []),
-    '',
-  ];
-  // A long hint gives way to the choices on a short terminal: it is cut short, never they nor the keys.
-  const wanted = items.length === 0 ? 1 : pickerRows(listed, Number.MAX_SAFE_INTEGER, inner).length;
+  const filter = picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : [];
+  const free = rows - 1 - tail - filter.length;
   const hint = picker.hint ? wrap(picker.hint, inner) : [];
-  const hintRoom = Math.max(1, rows - 2 - tail - others.length - Math.min(wanted, PICKER_ROWS_KEPT));
-  const head = [
-    ...(hint.length <= hintRoom ? hint : [...hint.slice(0, hintRoom - 1), truncate(hint.slice(hintRoom - 1).join(' '), inner)]).map((line) => style.grey(line)),
-    ...others,
+  const brief = items.map((item) => (item.shortDetail === undefined ? item : { ...item, detail: item.shortDetail }));
+  const wanted = (list: PickerItem[]): number => (list.length === 0 ? 1 : pickerRows({ ...listed, items: list }, Number.MAX_SAFE_INTEGER, inner).length);
+  // A long hint gives way to the choices on a short terminal, never they nor the keys:
+  // it is cut to a line, then a row's short detail stands for its long one, the blank
+  // lines go, and the hint goes, as far as that leaves room for every choice. Short of
+  // that, the list scrolls under a hint of a line, as a list longer than the rows kept does.
+  const least = Math.min(1, hint.length);
+  const kept = (list: PickerItem[]): number => Math.min(wanted(list), PICKER_ROWS_KEPT);
+  const layouts = [
+    { list: items, spaced: true, least, needs: kept(items) },
+    { list: brief, spaced: true, least, needs: wanted(brief) },
+    { list: brief, spaced: false, least, needs: wanted(brief) },
   ];
-  const room = Math.max(1, rows - 2 - tail - head.length);
+  const layout = layouts.find((l) => free - (l.spaced ? 2 : 0) - l.needs >= l.least)
+    ?? { list: brief, spaced: false, least: 1, needs: kept(brief) };
+  const { list: shown, spaced } = layout;
+  const hintRoom = Math.max(layout.least, free - (spaced ? 2 : 0) - layout.needs);
+  const head = [
+    ...(hint.length <= hintRoom ? hint : hintRoom <= 0 ? [] : [...hint.slice(0, hintRoom - 1), truncate(hint.slice(hintRoom - 1).join(' '), inner)]).map((line) => style.grey(line)),
+    ...filter,
+    ...(spaced ? [''] : []),
+  ];
+  const room = Math.max(1, rows - 1 - tail - head.length - (spaced ? 1 : 0));
   const list = items.length === 0
     ? [style.grey(picker.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
-    : pickerRows(listed, room, inner);
-  return frame(picker.title, [...head, ...list, '', footer], rows, cols);
+    : pickerRows({ ...listed, items: shown }, room, inner);
+  return frame(picker.title, [...head, ...list, ...(spaced ? [''] : []), footer], rows, cols);
 }
 
 function renderStepper(stepper: StepperState, rows: number, cols: number): string[] {
@@ -809,23 +824,28 @@ function pickerRows(list: PickerRowList, room: number, inner: number): string[] 
 
   // Grow outward from the active row, one side then the other, so it stays
   // near the middle until one end of the list is reached.
-  const fit = Math.max(1, room - 2);
-  let lo = index;
-  let hi = index;
-  let used = blocks[index].length;
-  for (let grew = true; grew;) {
-    grew = false;
-    if (hi + 1 < blocks.length && used + blocks[hi + 1].length <= fit) {
-      hi += 1;
-      used += blocks[hi].length;
-      grew = true;
+  const grow = (fit: number) => {
+    let lo = index;
+    let hi = index;
+    let used = blocks[index].length;
+    for (let grew = true; grew;) {
+      grew = false;
+      if (hi + 1 < blocks.length && used + blocks[hi + 1].length <= fit) {
+        hi += 1;
+        used += blocks[hi].length;
+        grew = true;
+      }
+      if (lo > 0 && used + blocks[lo - 1].length <= fit) {
+        lo -= 1;
+        used += blocks[lo].length;
+        grew = true;
+      }
     }
-    if (lo > 0 && used + blocks[lo - 1].length <= fit) {
-      lo -= 1;
-      used += blocks[lo].length;
-      grew = true;
-    }
-  }
+    return { lo, hi, fit };
+  };
+  // A row for each "more" line the window needs: one at an end of the list, two in its middle.
+  const once = grow(Math.max(1, room - 1));
+  const { lo, hi, fit } = once.lo > 0 && once.hi < blocks.length - 1 ? grow(Math.max(1, room - 2)) : once;
   return [
     ...(lo > 0 ? [style.grey(`  ↑ … +${lo} more`)] : []),
     ...blocks.slice(lo, hi + 1).flat().slice(0, fit),

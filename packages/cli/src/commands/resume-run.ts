@@ -26,7 +26,9 @@ export async function handleResumeRun(subArgs: string[], injectedApi?: ApiClient
   } catch (err) {
     fail(`Failed to resume the run: ${(err as Error).message}`);
   }
-  // The session is named in the retry command only when the user named it: the last one is the default there too.
+  // The session is named in the commands only when the user named it: the last one is the default there too.
   const retry = (ref: string): string => `ordewell retry ${ref}${named ? ` --session-id ${sessionId}` : ''}`;
-  for (const line of resumeRunLines(result, retry)) console.log(line);
+  for (const line of resumeRunLines(result, { retry, resume: `ordewell resume-run${named ? ` ${sessionId}` : ''}` })) console.log(line);
+  // A dirty checkout held the run it began: nothing of it started, and the command says so as `ordewell run` does.
+  if (result.blocked) process.exit(1);
 }

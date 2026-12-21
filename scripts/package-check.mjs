@@ -142,7 +142,8 @@ try {
     };
     const packed = join(consumer, 'node_modules/@ordewell/cli/dist/main.js');
     checkGate('packed CLI with ORDEWELL_CONTAINERS=1', helpWith(packed, { ORDEWELL_CONTAINERS: '1', ORDEWELL_DELEGATION: '' }), { delegation: true, containers: false });
-    checkGate('packed CLI with ORDEWELL_DELEGATION=0', helpWith(packed, { ORDEWELL_CONTAINERS: '', ORDEWELL_DELEGATION: '0' }), { delegation: false, containers: false });
+    // The shell's kill switch says nothing of the daemon, whose word decides (ADR-0055 D21): --help names the command all the same.
+    checkGate('packed CLI with ORDEWELL_DELEGATION=0', helpWith(packed, { ORDEWELL_CONTAINERS: '', ORDEWELL_DELEGATION: '0' }), { delegation: true, containers: false });
     checkGate('checkout CLI with ORDEWELL_CONTAINERS=1', helpWith(join(root, 'packages/cli/dist/main.js'), { ORDEWELL_CONTAINERS: '1', ORDEWELL_DELEGATION: '' }), { delegation: true, containers: true });
   }
 

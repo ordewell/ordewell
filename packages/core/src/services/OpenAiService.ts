@@ -217,7 +217,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
       req.modelsByRunner,
       req.runners,
       req.runnerModes,
-      { isolatedExecution: req.isolatedExecution, skills: req.skills, execution: req.plannerTools !== undefined, autorun: req.autorun },
+      { isolatedExecution: req.isolatedExecution, skills: req.skills, execution: req.plannerTools !== undefined, autorun: req.autorun, ...(req.delegation ? { delegation: req.delegation } : {}), ...(req.subplanner ? { subplanner: req.subplanner } : {}) },
     );
 
     const userText = req.goal;

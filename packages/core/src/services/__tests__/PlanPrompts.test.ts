@@ -436,7 +436,7 @@ describe('research tasks (ADR-0037)', () => {
 });
 
 describe('who explores: three tiers, search (ADR-0037 R5)', () => {
-  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'kimi-code'] as const;
+  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'kimi-code', 'grok-build', 'deepseek-harness'] as const;
   const noAgents = /- A research task, for the rest: .*You have no agents of your own here: research tasks are how you delegate\./;
   const awaited = (agents: string) => new RegExp(`Use ${agents} and wait for its results inside this reply, never in the background: once your turn ends, nothing you say reaches the user\\.`);
   const backends = [
@@ -1282,7 +1282,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   const base = { harness: true, runner: 'claude-code', execution: true, autorun: true, isolatedExecution: { repos: ['.'], shared: [] } };
   const prompt = (variant: Parameters<typeof buildConversationSystemPrompt>[5] = {}) => buildConversationSystemPrompt('The goal', 'context', {}, ['claude-code'], modes, { ...base, ...variant });
   const delegation = { tokens: 3_000_000, depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['research', 'delegate'] };
-  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const };
+  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 12 };
 
   it('says nothing of delegation when it is off, and adds one section when it is on: nothing else moves', () => {
     const off = prompt();
@@ -1338,8 +1338,14 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(text).not.toMatch(/plan_complete|ask_parent/);
   });
 
+  it('tells a subplanner how many tasks its plan may hold, whether or not it may delegate (ADR-0055 D19)', () => {
+    const limit = '- Your plan may hold at most 12 tasks, subtasks included: a change that takes it past that is refused.';
+    expect(prompt({ subplanner: brief }).split('\n')).toContain(limit);
+    expect(prompt({ subplanner: brief, delegation: { ...delegation, tasksPerPlan: 12 } }).split('\n')).toContain(limit);
+  });
+
   it('asks a read-only subplanner for no change and names no paths', () => {
-    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code' } });
+    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', tasksPerPlan: 30 } });
     expect(text).toMatch(/This task lands nothing/);
     expect(text).not.toMatch(/These paths may not change/);
   });

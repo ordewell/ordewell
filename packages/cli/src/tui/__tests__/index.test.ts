@@ -342,6 +342,21 @@ describe('handleTui', () => {
         expect(lastFrame()).not.toContain('Nothing runs until');
       });
 
+      it('offers no Subplanners until that daemon says it offers them, whatever this shell would', async () => {
+        vi.stubEnv('ORDEWELL_DELEGATION', '');
+        daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: false }));
+        apiClient.getSettings.mockImplementation(() => new Promise(() => {}));
+        void handleTui(['--port', '4000']);
+        await vi.waitFor(() => expect(fakeTerminal.onKey).toBeDefined());
+
+        type('/settings');
+        await vi.waitFor(() => expect(frame()).toContain('Autonomy'));
+        for (let i = 0; i < 6; i += 1) fakeTerminal.onKey!({ name: 'tab' });
+        await vi.waitFor(() => expect(frame()).toContain('enter sets'));
+        expect(frame()).not.toMatch(/subplanner/i);
+        vi.unstubAllEnvs();
+      });
+
       it('promises approval once the daemon reports autorun off', async () => {
         daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: false }));
         let painted!: () => void;

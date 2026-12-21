@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0053", "0018"]
-note: "The durable saves and Resume run's act are built; the surfaces that offer it wait on #31. Recovery at host start is proposed only, pending a decision."
+note: "Recovery at host start is proposed only, pending a decision."
 ---
 
 # 0081 — Saves survive a host crash; work is resumed, never re-attached
@@ -135,7 +135,12 @@ The answer names what was landed, continued and started, each as the plan
 numbers it, and what was left, with each one's kind (`script`, `ops`,
 `landing`, `continue`) and reason. With a run already under way, Resume run
 starts nothing more, as that run has its tasks: asked twice, it lands and
-starts nothing twice. It is the user's alone; a model asking for it is
+starts nothing twice. A landing another act has under way (a second Resume
+run's, a Mark complete's) is that act's, as a running task is its run's: it is
+neither landed again nor listed. When a dirty checkout holds the run it
+begins, the answer says why in `blocked`, and names nothing as started or
+continued. A landing it lists names Resume run to land it again, and a retry
+only as a fresh run. It is the user's alone; a model asking for it is
 refused.
 
 ## Recovery at host start (proposed)
@@ -156,8 +161,9 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   state and that nothing spawned. `sessionReload.test.ts` is the prior art.
 - Resume run is tested at the same seam: `crashPoints.test.ts` resumes a run
   cut mid-landing, one with a saved session and one with a script and an ops
-  task cut, each asked twice; `sessionReload.test.ts` resumes a plan nothing
-  cut beside Execute. The route's answer is `plans.resumeRun.test.ts` in web.
+  task cut, each asked twice, two at once and one beside Execute during its
+  landing, and one a dirty checkout holds; `sessionReload.test.ts` resumes a
+  plan nothing cut beside Execute. The route's answer is `plans.resumeRun.test.ts` in web.
 - `settleFromLog.test.ts` covers each settling over a hand-written plan and log.
 - `fsHelpers.durable.test.ts` checks the order of syncs and the rename by
   spying on `fs`, with the directory sync expected everywhere but Windows.
@@ -224,3 +230,8 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
 - 2026-12-21 — the Desktop's Restored from disk banner calls `plans.resumeRun`
   and shows what it landed, continued and started, then each task it left with
   its reason and an Open button; a daemon without the route gets Execute (#31).
+- 2026-12-21 — amended after review: a run a dirty checkout holds is answered
+  as `blocked` with nothing started; a landing another act has under way is
+  left to it; a landing that cannot land again says why, as landing it from
+  its session does; a listed landing names Resume run to land it, retry only
+  as a fresh run; a TUI that rejoins a live session says nothing is owed (#31).

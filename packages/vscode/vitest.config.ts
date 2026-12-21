@@ -8,9 +8,11 @@ export default defineConfig({
   test: {
     ...sharedTest,
     // Node-env adapter tests, jsdom for React component tests.
-    environment: 'node',
-    environmentMatchGlobs: [['src/**/*.test.tsx', 'jsdom']],
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // environmentMatchGlobs is gone in vitest 4: one project per environment.
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts'] } },
+      { extends: true, test: { name: 'dom', environment: 'jsdom', include: ['src/**/*.test.tsx'] } },
+    ],
     setupFiles: [...sharedTest.setupFiles, 'src/test/setup.ts'],
     coverage: {
       provider: 'v8',

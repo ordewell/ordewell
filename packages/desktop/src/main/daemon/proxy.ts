@@ -1,6 +1,6 @@
 import http from 'node:http';
 import WebSocket from 'ws';
-import { bearerHeaderValue, isConnectionRefused, machineHeaders, thisMachine, tokenSubprotocols, type MachineIdentity } from '@ordewell/core/daemon-client';
+import { DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, isConnectionRefused, machineHeaders, thisMachine, tokenSubprotocols, type MachineIdentity } from '@ordewell/core/daemon-client';
 import type { DaemonCallResult, StreamEvent } from '../../shared/bridge';
 import type { DaemonRequest } from '../../shared/routes';
 
@@ -15,7 +15,14 @@ export interface DaemonProxyDeps {
   token(): string | undefined;
   /** A call or socket found nothing listening. */
   onUnreachable?(): void;
+  /** How long a `GET` read may say nothing: 30 s unless given. */
   timeoutMs?: number;
+  /**
+   * How long any other call may say nothing: the CLI's 15 minutes unless
+   * given. Starting a run answers only once its starts are done, which can
+   * run a worktree's setup command for minutes (#504).
+   */
+  writeTimeoutMs?: number;
 }
 
 /**
@@ -36,6 +43,12 @@ export class DaemonProxy {
     return machineHeaders(this.identity);
   }
 
+  /** A planner turn has no bound; a read answers at once; anything else may answer only once its work is done. */
+  private idleBound(request: DaemonRequest): number {
+    if (request.turn) return 0;
+    return request.method === 'GET' ? this.deps.timeoutMs ?? 30_000 : this.deps.writeTimeoutMs ?? DAEMON_CALL_TIMEOUT_MS;
+  }
+
   call(request: DaemonRequest): Promise<DaemonCallResult> {
     const port = this.deps.port();
     const token = this.deps.token();
@@ -49,7 +62,7 @@ export class DaemonProxy {
 
     return new Promise((resolve) => {
       const req = http.request(
-        { host: '127.0.0.1', port, method: request.method, path: request.path, headers, timeout: request.turn ? 0 : this.deps.timeoutMs ?? 30_000 },
+        { host: '127.0.0.1', port, method: request.method, path: request.path, headers, timeout: this.idleBound(request) },
         (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => { chunks.push(chunk); });

@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **Contributors:** unit tests for the runner account id helpers in
+  `runnerAccountIds.ts`, which name, split and label runner accounts (#568;
+  thanks @ADAMAMZAR).
+
 ### Changed
 
 - `ordewell --help` now says that toggling a runner with `--session-id <id>`
@@ -16,6 +22,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The desktop app no longer says "The daemon did not answer in time" while a
+  run it started is still starting, for example while worktree setup commands
+  install dependencies. A request other than a read now waits as long as the
+  CLI's does, and quitting still stops runs without that wait (#504).
 - `ordewell setup --model=<id>` writes the model, and `ordewell models
   --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
   Before, setup left the model out of the `.env` it wrote, and models listed
@@ -30,7 +40,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - In the terminal UI, `/compact` with anything other than `retry` (a typo such as
   `/compact retyr`) now says `Usage: /compact [retry]` and starts nothing,
   instead of spending a planner turn on a compaction. Tab now offers `retry`
-  after `/compact ` and `cancel` after `/resend ` (#566).
+  after `/compact ` and `cancel` after `/resend ` (#566; thanks
+  @teeps-heisenberg).
+- `ordewell task-model`, `task-runner` and the other task commands now follow
+  `Task not found` with how to see the task numbers: `ordewell status
+  --session-id <id>`, with the id of the session the command used (#565).
 
 ### Added
 

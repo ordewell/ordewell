@@ -110,8 +110,9 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
 
   const api = await connect(subArgs, injectedApi);
   const settings = await api.getSettings();
-  // A daemon older than the field says nothing, and is read as offering it, as it did to a checkout.
+  // Only the daemon's own word offers it (ADR-0055 D21): one older than the field says nothing, and never delegates.
   if (settings.delegationOffered === false) fail('Subplanners are switched off here (ORDEWELL_DELEGATION=0).');
+  if (settings.delegationOffered !== true) fail('This daemon does not offer subplanners: update Ordewell and restart it.');
   if (shape && count !== null) {
     await save(api, { [shape.field]: count });
     console.log(`${treeShapeSummary((await api.getSettings()).run)}, for new sessions.`);
