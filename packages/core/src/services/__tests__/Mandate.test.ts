@@ -106,7 +106,7 @@ describe('the root\'s mandate is derived from today\'s settings (ADR-0056 M1, M2
 });
 
 describe('what a command needs (ADR-0056 M2)', () => {
-  const USERS_OWN: ExecutionCommandName[] = ['force_start', 'mark_complete', 'mark_not_done', 'revert_task', 'interrupt_task', 'force_send_queued', 'remove_queued', 'cancel_resume', 'approve_review'];
+  const USERS_OWN: ExecutionCommandName[] = ['force_start', 'mark_complete', 'mark_not_done', 'revert_task', 'interrupt_task', 'force_send_queued', 'remove_queued', 'cancel_resume', 'approve_review', 'resume_run'];
 
   it('reads the grants table: `control`, `steer` and `merge`, and no grant for what is the user\'s own', () => {
     expect(COMMAND_GRANTS).toEqual({

@@ -1328,6 +1328,18 @@ session is never started in its place.
 for it — a retry starts a fresh attempt with no message; "continue" across
 runners.
 
+**Resume run** (`resume_run`, `plans.resumeRun`, `resumePlan`; ADR-0081) — the
+user's one act for a session a host that came back restored: each owed
+landing lands with no model turn, the rest starts as Execute starts it, and
+each task the restart cut with a saved session is a *Continue* in it, told
+Ordewell restarted. A script or ops task the restart cut is never run again
+here: it is listed, with its reason, for the user to retry or mark complete.
+Its answer (`ResumeRunResult`) names what was landed, continued, started and
+left. Loading the session does none of it, and a run under way starts nothing
+more, so asking twice does nothing twice.
+*Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
+"restart" for the act.
+
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,
 `cancelScheduledResume`; ADR-0018, U1) — a task whose runner stopped on its
 account's usage limit is `awaiting_user` with reason `usage-limit`, however the
@@ -4222,9 +4234,15 @@ approximately. A tree's shape is three more run settings beside it (ADR-0055 D19
 `tasksPerChildPlan`, each at least 1 and at most its hard cap, and kept, like the
 budget, while delegation is off. The desktop's Settings puts **Subplanners** in
 Advanced's Experimental group, with the budget and the shape beside it while it is
-on; `ordewell delegation` prints the shape read-only. A build offers it only with
-`ORDEWELL_DELEGATION=1` when it runs from a git checkout of this repository
-(`DELEGATION_OFFERED`), so a published package ignores the variable.
+on; `ordewell delegation` prints the shape read-only. Every build offers it
+(`delegationOffered`, which a daemon's settings carry for its clients) unless the
+kill switch `ORDEWELL_DELEGATION=0` is set: the budget is the user's switch. A budget
+counts once confirmed: the write that turns delegation on records
+`delegationConfirmed` in the settings file, turning off removes it, and a budget
+saved without it (the desktop's from before every build offered delegation, or one
+written in by hand) reads as off with that budget kept, so turning on asks again.
+Until each surface reads its daemon's word, the surfaces show the setting by the old
+build switch, `DELEGATION_OFFERED`: `ORDEWELL_DELEGATION=1` in a git checkout.
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It

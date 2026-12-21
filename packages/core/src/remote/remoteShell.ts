@@ -49,9 +49,32 @@ export interface RemoteShell {
    * until `pid`, which that daemon gave as its own, is gone.
    */
   stopDaemon(port: number, pid: number, searchDirs?: readonly string[]): string;
+  /** What installs or updates Ordewell there: shown to the person, and run exactly as shown (#374). */
+  installCommands: Readonly<Record<RemoteInstallAction, string>>;
+  /**
+   * Run `installCommands[action]` with nothing on its stdin, passing on what
+   * it prints, then say its exit status and the version of the `ordewell`
+   * found after it. An update first finds the `ordewell` it updates.
+   */
+  install(action: RemoteInstallAction, searchDirs?: readonly string[]): string;
+}
+
+/** Installing Ordewell where there is none, or updating the one there (ADR-0084, #374). */
+export type RemoteInstallAction = 'install' | 'update';
+
+/** An install a surface may offer to run, after asking: `RemoteProblem.install`. */
+export interface RemoteInstallOffer {
+  action: RemoteInstallAction;
+  os: RemoteOs;
 }
 
 export const MARK = 'ordewell-remote';
+
+/** The installer script is for macOS and Linux only. */
+export const POSIX_INSTALL_COMMANDS: Readonly<Record<RemoteInstallAction, string>> = {
+  install: 'curl -fsSL https://ordewell.ai/install.sh | sh',
+  update: 'ordewell update',
+};
 
 /** One `sh` word holding exactly `value`: in single quotes, where nothing is special but the quote itself. */
 export function shQuote(value: string): string {
@@ -101,14 +124,29 @@ export function processId(pid: number): number {
 /** The lines that set `o` to the remote's `ordewell`, or say there is none and stop. */
 function findOrdewell(searchDirs: readonly string[]): string[] {
   return [
-    `PATH="$PATH${searchDirs.map((dir) => `:${dir}`).join('')}"; export PATH`,
-    `printf '${MARK} home %s\\n' "$HOME"`,
-    'o=$(command -v ordewell 2>/dev/null)',
-    // A login shell's profile may put it on PATH where a non-login one did not.
-    `if [ -z "$o" ] && [ -n "$SHELL" ]; then o=$("$SHELL" -lc 'command -v ordewell' </dev/null 2>/dev/null | tail -n 1); fi`,
+    ...searchPath(searchDirs),
+    ...locateOrdewell(),
     `if [ -z "$o" ] || [ ! -x "$o" ]; then echo '${MARK} missing'; exit 0; fi`,
   ];
 }
+
+function searchPath(searchDirs: readonly string[]): string[] {
+  return [
+    `PATH="$PATH${searchDirs.map((dir) => `:${dir}`).join('')}"; export PATH`,
+    `printf '${MARK} home %s\\n' "$HOME"`,
+  ];
+}
+
+/** Set `o` to the remote's `ordewell`, or to nothing. */
+function locateOrdewell(): string[] {
+  return [
+    'o=$(command -v ordewell 2>/dev/null)',
+    // A login shell's profile may put it on PATH where a non-login one did not.
+    `if [ -z "$o" ] && [ -n "$SHELL" ]; then o=$("$SHELL" -lc 'command -v ordewell' </dev/null 2>/dev/null | tail -n 1); fi`,
+  ];
+}
+
+const sayVersion = (key: string): string => `printf '${MARK} ${key} %s\\n' "$("$o" --version 2>/dev/null </dev/null | head -n 1)"`;
 
 /** A word every shell reads as itself, so it needs no quoting wherever it lands. */
 export function plainWord(word: string): string {
@@ -216,7 +254,49 @@ export const POSIX_SHELL: RemoteShell = {
       '',
     ].join('\n');
   },
+  installCommands: POSIX_INSTALL_COMMANDS,
+  install(action, searchDirs = ORDEWELL_SEARCH_DIRS) {
+    const command = POSIX_INSTALL_COMMANDS[action];
+    return [
+      WINDOWS_SH,
+      ...(action === 'update'
+        // The `ordewell` the command names is the one found, wherever it is.
+        ? [...findOrdewell(searchDirs), sayVersion('before'), 'PATH="${o%/*}:$PATH"; export PATH']
+        : searchPath(searchDirs)),
+      `{ ${command}; } </dev/null 2>&1`,
+      `printf '${MARK} status %s\\n' "$?"`,
+      'hash -r 2>/dev/null',
+      ...locateOrdewell(),
+      `if [ -n "$o" ] && [ -x "$o" ]; then ${sayVersion('version')}; fi`,
+      '',
+    ].join('\n');
+  },
 };
+
+export type InstallOutput =
+  /** `before` is an update's version before it ran; `version` is the version found after, if any. */
+  | { kind: 'ran'; status: number; version?: string; before?: string }
+  /** An update found no `ordewell` to update. */
+  | { kind: 'missing' }
+  | { kind: 'windows' }
+  | { kind: 'unreadable' };
+
+export function parseInstallOutput(stdout: string): InstallOutput {
+  const lines = markedLines(stdout);
+  const first = (key: string): string | undefined => lines.find((line) => line.key === key)?.value.trim();
+  if (first('windows') !== undefined) return { kind: 'windows' };
+  if (first('missing') !== undefined) return { kind: 'missing' };
+  const status = first('status');
+  if (status === undefined || !/^-?\d+$/.test(status)) return { kind: 'unreadable' };
+  const version = first('version');
+  const before = first('before');
+  return { kind: 'ran', status: Number(status), ...(version ? { version } : {}), ...(before ? { before } : {}) };
+}
+
+/** Whether a line of a script's output is one of its answers, rather than what the command it ran printed. */
+export function isMarkedLine(line: string): boolean {
+  return line.startsWith(`${MARK} `);
+}
 
 export type StopOutput =
   | { kind: 'stopped' }

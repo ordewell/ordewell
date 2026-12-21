@@ -76,4 +76,12 @@ describe('ordewell --help', () => {
     expect(line).toContain('--json');
     expect(text).toContain('Leftovers options:');
   });
+
+  it('lists ordewell sessions restore with its listing, --from, --dry-run and --yes', () => {
+    const text = help();
+    const line = text.split('\n').find((l) => l.includes('ordewell sessions restore'));
+
+    expect(line).toBeDefined();
+    for (const option of ['--list', '--from <copy>', '--dry-run', '--yes']) expect(text).toContain(option);
+  });
 });

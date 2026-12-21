@@ -295,7 +295,18 @@ export interface PickerState {
   typed?: boolean;
   /** The runner an id typed there is for: a provider runner starts only `<provider>:<model>`, so the id is joined to its own. */
   typedRunner?: string;
+  /** What each choice does, read on `?` (an escalation's guide, #505): absent, the picker has nothing to explain. */
+  explain?: PickerExplain;
   action: PickerAction;
+}
+
+/** A picker's explanation: its lines, drawn in place of the rows while `open`. */
+export interface PickerExplain {
+  /** One paragraph each; `lead` is the bullet or heading word the paragraph hangs from. */
+  lines: { lead?: string; text: string }[];
+  open: boolean;
+  /** The first line in view, when the lines do not fit. */
+  scroll?: number;
 }
 
 /**

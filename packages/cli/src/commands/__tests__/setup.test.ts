@@ -37,4 +37,10 @@ describe('ordewell setup', () => {
 
     expect(written()).toContain('OPENROUTER_API_KEY=sk-or-secret');
   });
+
+  it.each([[['--model', 'openai/gpt-5']], [['--model=openai/gpt-5']]])('writes the model %j names', (args) => {
+    handleSetup(args);
+
+    expect(written()).toContain('\nORCHESTRATOR_MODEL=openai/gpt-5\n');
+  });
 });

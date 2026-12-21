@@ -1,7 +1,7 @@
 import { createServer } from 'net';
 import { DEFAULT_DAEMON_PORT, probeForwardedDaemon, type DaemonIdentity, type DaemonProbe } from '../utils/daemonProcess';
 import { parseSshTarget } from './sshArgs';
-import { POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, type ConnectOutput, type RemoteOs, type RemoteShell } from './remoteShell';
+import { POSIX_INSTALL_COMMANDS, POSIX_SHELL, parseConnectOutput, parseFolderOutput, parseStopOutput, type ConnectOutput, type RemoteInstallOffer, type RemoteOs, type RemoteShell } from './remoteShell';
 import { sshProblem, type Ssh, type SshProblemKind, type SshRun } from './ssh';
 import { WINDOWS_SHELL, remoteShellFor } from './windowsShell';
 
@@ -12,10 +12,7 @@ import { WINDOWS_SHELL, remoteShellFor } from './windowsShell';
  */
 export const REMOTE_DAEMON_PORT = DEFAULT_DAEMON_PORT;
 
-export const INSTALL_COMMAND = 'curl -fsSL https://ordewell.ai/install.sh | sh';
-
-/** The installer script is for macOS and Linux only. */
-const WINDOWS_INSTALL_COMMAND = 'npm install -g ordewell';
+export const INSTALL_COMMAND = POSIX_INSTALL_COMMANDS.install;
 
 /** Where a connect is: ssh and the remote daemon's start, the forward, the H3 handshake. */
 export type ConnectStep = 'ssh' | 'forward' | 'contract';
@@ -27,7 +24,9 @@ export type RemoteProblemKind =
   | 'daemon-failed'
   | 'forward-failed'
   | 'unauthorized'
-  | 'mismatch';
+  | 'mismatch'
+  /** Ordewell's install or update there, run after the person asked for it, failed (install.ts). */
+  | 'install-failed';
 
 export interface RemoteProblem {
   kind: RemoteProblemKind;
@@ -37,6 +36,8 @@ export interface RemoteProblem {
   command?: string;
   /** Restarting that machine's daemon puts it right (`restartRemoteDaemon`). */
   restartable?: boolean;
+  /** Running `command` there over ssh, after asking, puts it right (`installRemote`). */
+  install?: RemoteInstallOffer;
 }
 
 /** A remote daemon reached through a forward: one more client of it (ADR-0084 M1). */
@@ -108,7 +109,8 @@ function versionOf(identity: DaemonIdentity): string {
  * remote's, or, when Ordewell there is already newer than its daemon, for
  * that daemon to stop so the next connect starts the new one.
  */
-function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | undefined, deps: RemoteConnectDeps): RemoteProblem {
+function mismatch(target: string, connection: Pick<RemoteDaemon, 'identity' | 'os'>, remoteCli: string | undefined, deps: RemoteConnectDeps): RemoteProblem {
+  const { identity, os } = connection;
   const client = deps.client ?? { name: 'this app' };
   const app = `${client.name} (${deps.appVersion})`;
   if (identity.contract !== undefined && identity.contract > deps.contract) {
@@ -129,7 +131,8 @@ function mismatch(target: string, identity: DaemonIdentity, remoteCli: string | 
   return {
     kind: 'mismatch',
     message: `${target} runs Ordewell ${versionOf(identity)}, which ${app} cannot drive. Update Ordewell there, then connect again.`,
-    command: 'ordewell update',
+    command: remoteShellFor(os).installCommands.update,
+    install: { action: 'update', os },
   };
 }
 
@@ -237,8 +240,12 @@ async function reachDaemon(host: string, deps: RemoteConnectDeps): Promise<{ ok:
   const { shell, run, answer } = await startThere(host, deps);
   if (answer.kind === 'unreadable' || answer.kind === 'windows') return fail('ssh', sshProblem(host, run));
   if (answer.kind === 'missing') {
-    const command = shell.os === 'windows' ? WINDOWS_INSTALL_COMMAND : INSTALL_COMMAND;
-    return fail('ssh', { kind: 'not-installed', message: `Ordewell is not installed on ${host}. Install it there, then connect again.`, command });
+    return fail('ssh', {
+      kind: 'not-installed',
+      message: `Ordewell is not installed on ${host}. Install it there, then connect again.`,
+      command: shell.installCommands.install,
+      install: { action: 'install', os: shell.os },
+    });
   }
   if (answer.kind === 'daemon-failed') {
     const why = answer.output !== '' ? `: ${answer.output}` : '.';
@@ -300,7 +307,7 @@ export async function connectRemote(target: string, deps: RemoteConnectDeps): Pr
   const { connection, remoteCli } = result.reached;
   if (connection.identity.contract !== deps.contract) {
     connection.close();
-    return { ok: false, step: 'contract', problem: mismatch(parsed.target, connection.identity, remoteCli, deps) };
+    return { ok: false, step: 'contract', problem: mismatch(parsed.target, connection, remoteCli, deps) };
   }
   return { ok: true, connection };
 }
@@ -323,7 +330,7 @@ export async function restartRemoteDaemon(target: string, deps: RemoteConnectDep
   const { connection, remoteCli } = result.reached;
   if (connection.identity.contract === deps.contract) return { ok: true, connection };
   connection.close();
-  const problem = mismatch(host, connection.identity, remoteCli, deps);
+  const problem = mismatch(host, connection, remoteCli, deps);
   if (!problem.restartable) return { ok: false, step: 'contract', problem };
   const { pid, live } = connection.identity;
   const refused = (message: string): RemoteConnectResult => ({ ok: false, step: 'contract', problem: { kind: 'daemon-failed', message, restartable: true } });

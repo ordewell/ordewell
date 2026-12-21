@@ -374,3 +374,49 @@ describe('the replaces link through a reload', () => {
     expect(after.session.escalations().filter((e) => e.task?.id === 'a').map((e) => e.kind)).toEqual(['failed']);
   });
 });
+
+/**
+ * Resume run on a plan nothing cut (ADR-0081): with no owed landing, no saved
+ * session to go on in and nothing to leave, it is Execute.
+ */
+describe('Resume run on a restored plan the restart cut nothing of', () => {
+  const resume = (env: ReturnType<typeof host>) => env.session.execute({ command: 'resume_run' }, { kind: 'user' });
+
+  async function idle() {
+    const before = await running([task('t1', 1), task('t2', 2, { dependencies: ['t1'] }), task('t3', 3)], 2);
+    await before.report('t1', 'done');
+    await vi.waitFor(() => expect(before.spawned()).toContain('t2'));
+    await before.report('t2', 'done');
+    await before.report('t3', 'failed');
+    return before;
+  }
+
+  it('starts what Execute starts, a failure given its fresh chance included', async () => {
+    const executed = reopened(await idle());
+    await executed.start();
+    await vi.waitFor(() => expect(executed.spawned()).toEqual(['t3']));
+    executed.session.destroy();
+
+    const resumed = reopened(await idle());
+    const outcome = await resume(resumed);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { kind: 'resume', result: { landed: [], continued: [], started: [{ id: 't3', ref: '#3' }], left: [] } } });
+    await vi.waitFor(() => expect(resumed.spawned()).toEqual(['t3']));
+    resumed.session.destroy();
+  });
+
+  it('starts a plan that never ran as Execute does, and once however often it is asked', async () => {
+    const before = host();
+    before.session.loadPlan(plan([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })]), 'goal', testWorkspace, { persist: false });
+    const env = reopened(before);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(env.spawned()).toEqual([]);
+
+    expect(await resume(env)).toMatchObject({ ok: true, payload: { result: { started: [{ id: 't1' }, { id: 't2' }] } } });
+    await vi.waitFor(() => expect(env.spawned()).toEqual(['t1']));
+    expect(await resume(env)).toMatchObject({ ok: true, payload: { result: { landed: [], continued: [], started: [], left: [] } } });
+    await env.report('t1', 'done');
+    await vi.waitFor(() => expect(env.spawned()).toEqual(['t1', 't2']));
+    env.session.destroy();
+  });
+});

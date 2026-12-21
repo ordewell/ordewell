@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0053", "0018"]
-note: "The durable saves are built; Resume run waits on #31. Recovery at host start is proposed only, pending a decision."
+note: "The durable saves and Resume run's act are built; the surfaces that offer it wait on #31. Recovery at host start is proposed only, pending a decision."
 ---
 
 # 0081 — Saves survive a host crash; work is resumed, never re-attached
@@ -105,10 +105,38 @@ commands a person already has, and never re-attaches to a runner.**
 ## Resume run
 
 A host that comes back offers one act, *Resume run*, rather than each task's
-own. It goes through the commands each wait already has: an owed landing is
-landed (`retry_task` from `session`), a task with a saved native session is
-continued (K1), and what is left starts as Execute starts it. A script, an ops task, a
-merge into the user's checkout and a push are left listed, with their reasons. It is accepted and not yet built (#31).
+own: the user's `resume_run` at the command seam, and the daemon's
+`plans.resumeRun` (`POST /api/plans/:sessionId/resume-run`, daemon contract
+11), which answers the seam's line and what it did. It goes through the
+commands each wait already has, in this order, and loading the session does
+none of it:
+
+- **An owed landing is landed** as `retry_task` from `session` lands it, with
+  no model turn: every task waiting with work to land, whether Ordewell
+  stopped before it landed or git refused it. It lands before any run starts,
+  so what waited on it can start in that run. One git refuses again is listed.
+- **What is left starts as Execute starts it**, failures given their fresh
+  chance (ADR-0053), but for what Resume run continues or lists, which the run
+  leaves as it is, and the tasks that need what it lists, which say they wait.
+- **A task the restart cut with a saved native session is continued** in it
+  (K1), inside that run, so its dependents start once it ends. Its runner is
+  told first that Ordewell restarted and its last turn was cut off. A task the
+  restart cut is one failed as interrupted; any other failure is Execute's.
+  A delegated task starts as Execute starts it (ADR-0055 D17).
+- **A script or ops task the restart cut is listed, with its reason**, and
+  never run again here: one failed as interrupted, or passed with the check of
+  the checkout it worked in never run. The user retries it or marks it
+  complete. A push is only ever such a task's, so it is listed with it. No save
+  names a Merge all or a gate merge under way, so Resume run lists none and
+  merges nothing of its own; a checkout a cut merge left mid-merge holds the
+  next merge back as any merge block does.
+
+The answer names what was landed, continued and started, each as the plan
+numbers it, and what was left, with each one's kind (`script`, `ops`,
+`landing`, `continue`) and reason. With a run already under way, Resume run
+starts nothing more, as that run has its tasks: asked twice, it lands and
+starts nothing twice. It is the user's alone; a model asking for it is
+refused.
 
 ## Recovery at host start (proposed)
 
@@ -126,6 +154,10 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   merges, once a runner reports its session, after a script's last exit), loads
   the session from the files alone into a new Session, and asserts the task's
   state and that nothing spawned. `sessionReload.test.ts` is the prior art.
+- Resume run is tested at the same seam: `crashPoints.test.ts` resumes a run
+  cut mid-landing, one with a saved session and one with a script and an ops
+  task cut, each asked twice; `sessionReload.test.ts` resumes a plan nothing
+  cut beside Execute. The route's answer is `plans.resumeRun.test.ts` in web.
 - `settleFromLog.test.ts` covers each settling over a hand-written plan and log.
 - `fsHelpers.durable.test.ts` checks the order of syncs and the rename by
   spying on `fs`, with the directory sync expected everywhere but Windows.
@@ -180,3 +212,11 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   claim, and a verdict its log could not keep lands nothing (#31).
 - 2026-12-02 — amended after review: Ordewell's report tool is told by its
   server and tool names together, not by a name's ending (#31).
+- 2026-12-21 — Resume run built in core (`resume_run`, `plans.resumeRun`,
+  contract 11), settling what the decision left open: a landing git refused is
+  landed too, before the run; only a task failed as interrupted is continued;
+  a Merge all is never listed, as no save names one under way; a run under way
+  starts nothing more (#31).
+- 2026-12-21 — the Desktop's Restored from disk banner calls `plans.resumeRun`
+  and shows what it landed, continued and started, then each task it left with
+  its reason and an Open button; a daemon without the route gets Execute (#31).
