@@ -27,7 +27,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -733,16 +733,18 @@ export default function App({ layout = 'chat', selection, goal }: {
   // still holds itself. Only the newest held carries the ×: unsend takes it, as
   // Esc does, so it never promises another.
   const pending = useMemo((): PendingMessage[] => [
-    ...queue.map(({ id, text, own }): PendingMessage => ({
+    ...queue.map(({ id, text, own, attachments }): PendingMessage => ({
       key: id,
       text,
+      attachments,
       state: 'queued',
       onRemove: () => bridge.post({ type: 'unqueuePrompt', id, toComposer: composerEmptyRef.current }),
       removeTitle: own ? 'Take back' : 'Remove this message',
     })),
-    ...held.map(({ text }, index): PendingMessage => ({
+    ...held.map(({ text, attachments }, index): PendingMessage => ({
       key: String(index),
       text,
+      attachments: attachments && attachedNames(attachments),
       state: 'queued',
       onRemove: index === held.length - 1 ? () => handleUnsend(composerEmptyRef.current) : undefined,
       removeTitle: 'Take back (Esc)',

@@ -16,6 +16,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- A queued message in the planner chat lists the files it was sent with, as
+  the composer and the delivered message do, in the Desktop app and the VS Code
+  extension. A message with files and no text shows its files.
 - `ordewell setup --model=<id>` writes the model, and `ordewell models
   --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
   Before, setup left the model out of the `.env` it wrote, and models listed
