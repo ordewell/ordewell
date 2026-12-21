@@ -188,6 +188,17 @@ describe('settleReply', () => {
       expect(m.sent).toHaveLength(4);
     });
 
+    it('never cuts a long error inside a character past U+FFFF, which a model request cannot carry', async () => {
+      const failure = `${BAD_GATEWAY} ${'😀'.repeat(200)}`;
+      const m = model(reply('', { failure }), reply('Done.'));
+
+      const settled = settleReply(m.opts());
+      await vi.advanceTimersByTimeAsync(30_000);
+      await settled;
+
+      expect(m.sent[1]).toContain(`${failure.slice(0, 299)}….`);
+    });
+
     it('redacts a key the error carries from the try', async () => {
       const key = 'sk-ant-api03-' + 'A1b2C3d4E5'.repeat(9) + '-AAAAAA';
       const m = model(reply('', { failure: `${BAD_GATEWAY} (x-api-key ${key})` }), reply('Done.'));

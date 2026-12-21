@@ -1,4 +1,5 @@
 import type { ISearchProvider, SearchHit, SearchOutcome } from '../interfaces/ISearchProvider';
+import { textHead } from '../utils/textCut';
 
 /**
  * Search backends reached over an API rather than a scraped page (ADR-0027,
@@ -378,7 +379,7 @@ function plain(text: string): string {
 
 function clip(text: string): string | undefined {
   if (!text) return undefined;
-  return text.length > MAX_SNIPPET ? `${text.slice(0, MAX_SNIPPET - 1)}…` : text;
+  return text.length > MAX_SNIPPET ? `${textHead(text, MAX_SNIPPET - 1)}…` : text;
 }
 
 /** One hit per URL: a source cited twice keeps its first snippet. */

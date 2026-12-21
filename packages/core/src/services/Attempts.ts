@@ -66,6 +66,7 @@ import { recordRunnerAuth, signedOutAuth, signedOutFromFailure } from './runnerA
 import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { compactionStartOf } from './compactionStart';
 import { modeRefusalOf, modeRefusedReason } from './modeRefusal';
+import { textHead } from '../utils/textCut';
 
 class TaskStartConfigError extends Error {
   constructor(found: StartConfigFound, inChildPlan: boolean) {
@@ -2289,7 +2290,7 @@ const COMPLETION_REMINDER = 'Your turn ended without calling `task_complete`. If
 /** How much of a provider's error a notice or the retry repeats: some carry a whole response body. */
 const PROVIDER_ERROR_CLIP = 300;
 
-const clip = (text: string): string => (text.length > PROVIDER_ERROR_CLIP ? `${text.slice(0, PROVIDER_ERROR_CLIP)}…` : text);
+const clip = (text: string): string => (text.length > PROVIDER_ERROR_CLIP ? `${textHead(text, PROVIDER_ERROR_CLIP)}…` : text);
 
 function providerRetryMessage(error: string): string {
   return `Your last turn failed on a provider error, not on the task: ${error}. Continue the task from where you left off.`;

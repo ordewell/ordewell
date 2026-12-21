@@ -2,6 +2,7 @@ import { flattenTasks, type Task, type TurnAuthority } from '../models/Task';
 import type { StartWait, StartWaitKind } from './readiness';
 import type { RunningLongEvent } from './RunningLong';
 import type { LandedBlockerFacts } from './LandedBlockers';
+import { textHead } from '../utils/textCut';
 
 /**
  * When the supervisor wakes during a run (#27, ADR-0057 R4). The decision is
@@ -118,7 +119,7 @@ const LEFT_OUT_EVENTS = 8;
 export const LEFT_OUT_ROOM = 100 + LEFT_OUT_EVENTS * (RIDE_ALONG_CHARS + 1);
 
 export function cut(text: string, chars: number): string {
-  return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
+  return text.length > chars ? `${textHead(text, chars - 1)}…` : text;
 }
 
 /**

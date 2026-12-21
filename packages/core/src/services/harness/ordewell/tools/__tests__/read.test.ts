@@ -73,6 +73,13 @@ describe('read', () => {
     expect(result.text).toContain(`offset=${shownRows + 1}`);
   });
 
+  it('never cuts a long line inside a character past U+FFFF', async () => {
+    const { context, worktree } = scratch();
+    writeFileSync(path.join(worktree, 'emoji.txt'), `x${'😀'.repeat(1500)}\n`);
+    const result = await runTool(readTool, { path: 'emoji.txt' }, context);
+    expect(result.text).toContain(`1: x${'😀'.repeat(999)}… (line truncated, 3001 characters)`);
+  });
+
   it('reads outside the worktree only where the context allows', async () => {
     const { context, root } = scratch();
     const outside = path.join(root, 'elsewhere.txt');

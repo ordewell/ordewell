@@ -12,6 +12,7 @@ import { runawayPauseMs, WAKE_UP_RATE, wakeUpRateTripped, type WakeUpRate } from
 import { isSelfResolvingWait } from './selfResolvingWaits';
 import { andList } from './modeRefusal';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
+import { textHead } from '../utils/textCut';
 
 /** How long an event due at once waits for others to join its wake-up: what "at once" means (ADR-0057 R4). */
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -993,7 +994,7 @@ export function wakeUpDigest(
 ): string {
   const name = (taskId: string) => {
     const whole = describe(taskId);
-    return whole.length > TASK_NAME_CHARS ? `${whole.slice(0, TASK_NAME_CHARS - 2)}…"` : whole;
+    return whole.length > TASK_NAME_CHARS ? `${textHead(whole, TASK_NAME_CHARS - 2)}…"` : whole;
   };
   const passed = [...new Set(batch.sinceLast.filter((e) => e.kind === 'task_passed').flatMap((e) => e.taskId ?? []))];
   const withRole = (event: RunEvent, item: DigestItem): DigestItem => {

@@ -198,3 +198,11 @@ describe('digestTaskLog', () => {
     expect(digest).toBe(['Its last message:', `  …${'a'.repeat(984)} then it stopped`].join('\n'));
   });
 });
+
+describe('a task log line or call cut short', () => {
+  it('never ends inside a character past U+FFFF, which a model request cannot carry', () => {
+    expect(trimToolOutput(`x${'😀'.repeat(1500)}`).output).toBe(`x${'😀'.repeat(999)}…`);
+    const args = `x${'😀'.repeat(100)}`;
+    expect(digestTaskLog([{ type: 'tool_call', id: 'c1', name: 'Write', args }], 20)).toBe(`- Write x${'😀'.repeat(59)}… → no result`);
+  });
+});

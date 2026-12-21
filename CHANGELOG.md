@@ -34,6 +34,14 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
+- Text cut short on its way to a model no longer ends or starts inside an
+  emoji or another character past U+FFFF: a fetched page, web search
+  snippets, tool output for the planner and its research subagents, a
+  task's log read in pages, a repository's instructions, a long line the
+  built-in runner's `read` tool clips, the conversation its compaction
+  summarises, a provider error repeated to the model, wake-up lines, a
+  script's handoff and task log lines. Half a character made the request
+  invalid JSON, which Anthropic's API refuses, failing the turn.
 
 ### Added
 

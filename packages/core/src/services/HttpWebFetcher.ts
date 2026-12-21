@@ -12,6 +12,7 @@ import { guardedLookup, resolveAll, type ResolveAll } from './egressGuard';
 import { DuckDuckGoSearchProvider } from './DuckDuckGoSearchProvider';
 import { WebResponseCache } from './WebResponseCache';
 import type { DecideOptions, DecisionRecord, WebRead, WebReadDecision, WebReadPolicy } from './webReadPolicy';
+import { textHead } from '../utils/textCut';
 
 /**
  * The concrete `fetch`/`web_search` implementation, in core so the web server
@@ -295,7 +296,7 @@ export class HttpWebFetcher implements IWebFetcher {
   private render(label: string, body: string, isHtml: boolean, byteTruncated: boolean): ToolOutcome {
     const text = isHtml ? htmlToText(body) : body;
     if (byteTruncated || text.length > this.maxChars) {
-      const sliced = text.slice(0, this.maxChars);
+      const sliced = textHead(text, this.maxChars);
       return {
         success: true,
         output: `${sliced}\n\n[... truncated to ${this.maxChars} chars, total ${text.length}${byteTruncated ? '+, body was byte-capped at the source' : ''}]`,

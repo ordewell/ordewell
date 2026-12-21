@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { MAX_OUTPUT_BYTES, MAX_OUTPUT_LINES } from './output';
 import { display, PathRefusal, resolveReadable } from './paths';
 import type { OrdewellTool, ToolResult } from './types';
+import { textHead } from '../../../../utils/textCut';
 
 const MAX_LINE_CHARS = 2000;
 const BINARY_PROBE_BYTES = 8192;
@@ -77,7 +78,7 @@ async function readPage(file: string, offset: number, limit: number): Promise<To
     for await (const text of lines) {
       lineNo += 1;
       if (lineNo < offset) continue;
-      const clipped = text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}… (line truncated, ${text.length} characters)` : text;
+      const clipped = text.length > MAX_LINE_CHARS ? `${textHead(text, MAX_LINE_CHARS)}… (line truncated, ${text.length} characters)` : text;
       const row = `${lineNo}: ${clipped}`;
       const size = Buffer.byteLength(row) + 1;
       if (shown.length >= limit || shown.length >= MAX_OUTPUT_LINES || (shown.length > 0 && bytes + size > MAX_OUTPUT_BYTES - 200)) {

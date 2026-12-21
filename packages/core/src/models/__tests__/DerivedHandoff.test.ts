@@ -42,3 +42,10 @@ it('bounds a script summary even when both the startup error and output are long
   expect(handoff.summary.startsWith('could not start: ')).toBe(true);
   expect(handoff.summary.endsWith('…')).toBe(true);
 });
+
+describe('the output tail of a script handoff', () => {
+  it('never starts inside a character past U+FFFF, which a model request cannot carry', () => {
+    const handoff = scriptHandoff({ outcome: 'failed', status: { code: 2, signal: null }, errorTail: '' }, 1000, `x${'😀'.repeat(1000)}`)!;
+    expect(handoff.summary).toBe(`exited 2 in 1 s\n…${'😀'.repeat(741)}`);
+  });
+});

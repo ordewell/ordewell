@@ -597,6 +597,15 @@ describe.each([
   });
 });
 
+describe('instructions cut at the bound', () => {
+  // A lone half of an emoji is no Unicode: a request carrying it is refused as invalid JSON.
+  it('never end inside a character past U+FFFF', () => {
+    const block = instructionsBlock([{ path: 'AGENTS.md', text: `x${'😀'.repeat(30_000)}` }]);
+    const cut = block.slice(0, block.indexOf('\n[… truncated]'));
+    expect(cut.endsWith('😀')).toBe(true);
+  });
+});
+
 describe('an instruction file\'s name', () => {
   // Emulates Windows: the planner is shown the repository's name for the file, not the host's.
   it('is relative to the workspace with / on Windows too', () => {

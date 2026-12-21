@@ -1,5 +1,6 @@
 import { isUserMessage, type ContextCheckpoint, type ConversationMessage } from '../models/Task';
 import type { Attachment } from '../models/Attachment';
+import { textHead } from '../utils/textCut';
 
 /**
  * User messages a compaction keeps verbatim, with the replies that follow
@@ -154,7 +155,7 @@ export function imagesSent(messages: readonly ConversationMessage[]): string[] {
 
 export function oneLine(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  return line.length > max ? `${textHead(line, max - 1)}…` : line;
 }
 
 /** A saved or received checkpoint as it must be to be trusted: anything else is read as a plain marker. */
