@@ -1425,7 +1425,10 @@ export class Session {
       waitingRequests: (taskId) => this.approvals.outstanding()
         .filter(({ request }) => isRunnerApproval(request) && request.taskId === taskId)
         .map(({ id, request }) => ({ id, subject: request.subject })),
-      runPlan: (actor) => this.runWholePlan(runOrigin(actor), this.failuresLeftBy(actor)),
+      runPlan: (actor, keep) => {
+        const left = this.failuresLeftBy(actor);
+        return this.runWholePlan(runOrigin(actor), keep ? new Set([...(left ?? []), ...keep]) : left);
+      },
       joinRun: (approved, left, actor) => this.joinRun(approved, left, actor),
       startTask: (taskId, actor, note) => this.startOneTask(taskId, runOrigin(actor), note),
       stopTask: (taskId, actor) => {
