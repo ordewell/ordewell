@@ -19,6 +19,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
   tells the model `1M` of context, not `1000k`.
 
+### Added
+
+- The README is now also in Indonesian ([README.id.md](README.id.md)), linked
+  from the language switcher of the other READMEs. The English README stays the
+  one to trust when they differ (#555; thanks @AbiPasundan).
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed
