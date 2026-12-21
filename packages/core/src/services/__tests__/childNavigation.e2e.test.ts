@@ -346,7 +346,7 @@ describe('speaking to a child plan', () => {
         const reply = await tools.submitPlan!({ tasks: [nestedTask('z', 2)] as never }, { signal: new AbortController().signal });
         refused = reply.isError ? reply.text : 'allowed';
       }, DONE],
-    }, { tasks: [delegated()] });
+    }, { tasks: [delegated({ grants: [] })] });
     const [entry] = await parent.children.list();
     const child = await parent.children.find(entry.sessionId);
     await vi.waitFor(() => expect(child!.entry().state).toBe('parked'), WAIT);

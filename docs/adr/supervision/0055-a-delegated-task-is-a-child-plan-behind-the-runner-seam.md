@@ -516,7 +516,12 @@ the child cannot reach follows it in the parent's plan.**
   | delegated tasks per plan | `delegatedTasksPerPlan` | 8 | 30 |
   | tasks per child plan | `tasksPerChildPlan` | 30 | 100 |
 
-  A root plan has no task limit, so a flat run does not change.
+  A root plan has no task limit, so a flat run does not change. A planner that may
+  delegate is told its limits as it starts: what it has left to budget, how many
+  levels may still open below it, how many delegated tasks its plan may hold, and how
+  many tasks a child plan may hold, and its own plan too below the root. A node with
+  no depth left is neither offered delegation nor taught it, and a delegated task it
+  writes is refused by its depth (ADR-0056 M2).
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
@@ -833,3 +838,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-11 — D11: deleting a root discards its own run too, unless it is live; one holding work the user's branch lacks refuses the delete without `discardUnmerged`.
 - 2026-12-12 — from review: D11 asks about unmerged work before the tree stops, so a refused delete leaves a session at work running, and a run still live on another host refuses the delete without `discardUnmerged` rather than outliving the only record that names it.
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
+- 2026-12-21 — D19: each planner that may delegate is told its budget, its depth left and its two task limits; a node with no depth left is not offered delegation, and a delegated task it writes is refused by its depth. Subplanners nest by default (ADR-0056 M2).

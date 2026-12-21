@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { IAiService } from '../AiService';
+import { rootMandate, type Mandate, type NodeAuthority } from '../Mandate';
 import { makeSession, scriptedPlanner, type PlannerTurn } from './sessionTestKit';
 
 /**
@@ -18,9 +19,10 @@ const SPEC = {
 };
 const CHECK = { id: 'c', order: 2, title: 'Check it', description: 'c', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['d'] };
 
-function sessionWith(turns: PlannerTurn[], { tokens = 0, offered }: { tokens?: number; offered?: boolean } = {}) {
+function sessionWith(turns: PlannerTurn[], { tokens = 0, offered, child }: { tokens?: number; offered?: boolean; child?: NodeAuthority } = {}) {
   const planner = scriptedPlanner(turns);
   const session = makeSession({
+    ...(child ? { child } : {}),
     aiService: { reset: vi.fn(), ...planner.service } as unknown as Partial<IAiService>,
     ...(offered === undefined ? {} : { delegationOffered: offered }),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: tokens } }),
@@ -53,6 +55,31 @@ describe('a planner\'s conversation', () => {
     await session.startPlanning('A goal');
     expect(planner.requests[0].plannerTools?.delegates).toBe(true);
     expect(planner.requests[0].delegation).toMatchObject({ tokens: 5_000_000, delegatedTasks: 8 });
+    session.destroy();
+  });
+});
+
+describe('a subplanner\'s conversation (ADR-0055 D19)', () => {
+  /** A child holding `delegate`, saved before its depth ran out or written by hand: only its depth tells it apart. */
+  const node = (depth: number): NodeAuthority => {
+    const held = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 400_000, runners: ['claude-code'], models: {} });
+    const mandate: Mandate = { ...held, grants: held.grantable, limits: { ...held.limits, depth, delegatedTasks: 5, tasksPerPlan: 20, wallClockMs: 3_600_000 } };
+    return { depth: 1, mandate: () => mandate };
+  };
+
+  it('neither offers nor teaches delegation to a node with no depth left', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { child: node(0) });
+    await session.startPlanning('A goal');
+    expect(planner.requests[0].plannerTools?.delegates).toBeUndefined();
+    expect(planner.requests[0].delegation).toBeUndefined();
+    session.destroy();
+  });
+
+  it('tells a node with depth left how deep it may still go and how many tasks it may write', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { child: node(2) });
+    await session.startPlanning('A goal');
+    expect(planner.requests[0].plannerTools?.delegates).toBe(true);
+    expect(planner.requests[0].delegation).toEqual({ tokens: 400_000, depth: 2, delegatedTasks: 5, tasksPerPlan: 20, grantable: ['research', 'delegate'] });
     session.destroy();
   });
 });
