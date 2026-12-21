@@ -233,6 +233,7 @@ Task options (add-task):
   --prompt "..."      AI instructions (AI tasks only; default: the description)
   --type ai|user      Task type (default: ai)
   --depends-on <ref>  Dependency task: an order number or a task ID (repeatable)
+  --json              Print the answer as JSON, with the new task's id
 
 Stop options:
   --server            Stop the background server daemon

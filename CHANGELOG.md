@@ -14,6 +14,7 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   task the add created: its stable id and its order in the plan. The
   human-readable line is unchanged; a script can reference its own task
   without reading the whole plan back.
+
 ### Fixed
 
 - `ordewell setup --model=<id>` writes the model, and `ordewell models
