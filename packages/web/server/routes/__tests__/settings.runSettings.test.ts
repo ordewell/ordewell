@@ -39,6 +39,28 @@ describe('run settings over /api/settings', () => {
     expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
   });
 
+  it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {
+    expect(process.env.ORDEWELL_DELEGATION).toBeUndefined();
+    expect(((await (await app.request('/api/settings')).json()) as SettingsResponse).delegationOffered).toBe(true);
+    expect(((await (await patch({ run: { autorun: true } })).json()) as SettingsResponse).delegationOffered).toBe(true);
+
+    vi.stubEnv('ORDEWELL_DELEGATION', '0');
+    try {
+      expect(((await (await app.request('/api/settings')).json()) as SettingsResponse).delegationOffered).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('keeps a budget saved without its confirmation off until a write turns it on (ADR-0056 M9)', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ delegationTokens: 5_000_000 }));
+    expect(((await (await app.request('/api/settings')).json()) as SettingsResponse).run).toMatchObject({ delegationTokens: 0, delegationBudget: 5_000_000 });
+
+    const on = await patch({ run: { delegationTokens: 5_000_000 } });
+    expect(((await on.json()) as SettingsResponse).run.delegationTokens).toBe(5_000_000);
+    expect(new SettingsService().getRunSettings().delegationTokens).toBe(5_000_000);
+  });
+
   it('saves a change for every session and answers the settings as they now stand', async () => {
     const res = await patch({ run: { supervisorLevel: 'act', autorun: true } });
 
