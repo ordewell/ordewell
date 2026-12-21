@@ -21,6 +21,14 @@ import { processAlive } from './processTree';
 export const DEFAULT_DAEMON_PORT = 3742;
 
 /**
+ * How long a client waits on a daemon call that is not a planner turn before
+ * it gives up: the socket's idle bound. A call that starts work, such as
+ * `POST /execute`, answers only once the starts are done, and opening a
+ * worktree may run its setup command for minutes.
+ */
+export const DAEMON_CALL_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
  * The daemon contract's number, answered by `GET /api/server` and compared by
  * a client before it drives a daemon it did not start (ADR-0063 H3). Raise it
  * whenever a body in `daemonContract.ts` or a socket frame changes in a way an
@@ -57,8 +65,10 @@ export const DEFAULT_DAEMON_PORT = 3742;
  * `inheritedPlanner` on `plans.converseStart` and `plans.generate` (ADR-0085),
  * which a contract-9 daemon drops without a word, planning with the saved
  * default: another planner, and maybe another account billed.
+ * 11: a surface's Resume run goes to `plans.resumeRun`, or `resume_run` on
+ * `plans.executeCommand` (ADR-0081), which no contract-10 daemon serves.
  */
-export const DAEMON_CONTRACT = 10;
+export const DAEMON_CONTRACT = 11;
 
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.

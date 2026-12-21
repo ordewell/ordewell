@@ -2264,6 +2264,11 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   (tokens, at least 1), Maximum depth (1 to 4), Delegated tasks per plan (1 to
   30) and Tasks per child plan (1 to 100); the ceilings are core's
   `SHAPE_LIMITS`.
+  The whole group shows only where the daemon says it offers delegation
+  (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
+  the hint, a second line says a change applies the next time a planner
+  conversation opens (a new session, or one reopened), and, while it is off with a
+  budget kept, a third says the budget is kept and turning it on asks first.
 
 ### Radii, elevation and motion
 
@@ -2700,7 +2705,8 @@ existing route that gains a field.
 | POST | `/api/plans/:sessionId/converse/start`, `converse/message`, `converse/message/now`, `converse/resend/cancel` | `message`; a start's `goal`, `planner?` and **`enabledRunners?`**, the new session's runner list, an unknown id refused with a 400 | changed — ADR-0085, ADR-0086 |
 | GET/POST | `/api/plans/:sessionId/conversation/rewind-targets`, `/rewind`, `/fork`, `/compact` | | |
 | POST | `/api/plans/:sessionId/generate`, `planning/stop`, `review/approve`, `execute`, `stop` | generate takes `planner?` and **`enabledRunners?`** as a start does | |
-| POST | `/api/plans/:sessionId/execute-command` | an `ExecutionCommand` (`run_task`, `retry_task`, `revert_task` with `confirmed` and `seen`, `message_task`, `merge_all`, …) | |
+| POST | `/api/plans/:sessionId/execute-command` | an `ExecutionCommand` (`run_task`, `retry_task`, `revert_task` with `confirmed` and `seen`, `message_task`, `merge_all`, `resume_run`, …) | |
+| POST | `/api/plans/:sessionId/resume-run` | Resume run, no body: `message` and `result` (`landed`, `continued`, `started`, each `{ id, ref, title }`; `left`, each with `kind` and `reason`) | new — contract 11, ADR-0081 |
 | GET/POST | `/api/plans/:sessionId/escalations`, `escalations/answer` | `id`, `option`, `note?`, `confirmed?` | |
 | POST, PUT, DELETE | `/api/plans/:sessionId/tasks[/:taskId]` | task edits | |
 | GET | `/api/plans/:sessionId/tasks/:taskId/merge-gate`, `revert-preview` | | |

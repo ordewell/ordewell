@@ -1,14 +1,10 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChildPlanEntry, ChildPlanView } from '@ordewell/core';
 import App from '../../test/ChatApp';
-import { api, lastAnswerId, post } from './webview';
+import { api, lastAnswerId, post, hostOffersDelegation } from './webview';
 
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core/plan-utils')>();
-  return { ...real, get DELEGATION_OFFERED() { return true; } };
-});
 
 const QUESTION = 'Round half up?';
 const rootTask = (q: string) => ({ id: 'd1', title: 'Import ledger', type: 'delegated', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: q, subtasks: [] });
@@ -16,7 +12,7 @@ const rootView = (q: string | null) => ({ type: 'runView', view: { tasks: q ? [r
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 
 const ask = (q: string | null = QUESTION) => post(rootView(q) as never);
-const asked = () => { render(<App />); post({ type: 'planUpdated', plan } as never); ask(); };
+const asked = () => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); ask(); };
 const type = (words: string) => fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: words } });
 const typeRaise = (tokens: string) => fireEvent.change(screen.getByLabelText(/Raise its budget/), { target: { value: tokens } });
 const approve = () => { fireEvent.click(document.querySelector('.checkpoint-approve-btn')!); return lastAnswerId(); };
@@ -408,7 +404,7 @@ describe('the delivery of a child checkpoint answer', () => {
   beforeEach(() => { api.post.mockClear(); });
   const askChild = (q: string | null = QUESTION) => post({ type: 'childView', view: childAsking(q) });
   function deliveredInChild(words: string) {
-    render(<App />);
+    render(<App />); hostOffersDelegation();
     askChild();
     type(words);
     const id = approve();
@@ -435,7 +431,7 @@ describe('the delivery of a child checkpoint answer', () => {
   });
 
   it('keeps a form as it was while the answer is out, and clears it when the answer lands', () => {
-    render(<App />);
+    render(<App />); hostOffersDelegation();
     askChild();
     type('Half up.');
     const id = approve();

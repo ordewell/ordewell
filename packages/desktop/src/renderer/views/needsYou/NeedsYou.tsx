@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -11,6 +11,7 @@ import { useStashMerging } from '../changes/mergeAll';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalatedTask } from './escalationView';
+import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuide';
 import './needsYou.css';
 
 /** The words a run-level item is listed under; a task names itself. */
@@ -105,6 +106,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const nextRequest = useRef(0);
   const nextRefusal = useRef(0);
   const bridge = useMemo(() => host.port('needs-you'), [host]);
+  const idBase = useId();
 
   useEffect(() => {
     const onMessage = (msg: HostToWebview): void => {
@@ -185,6 +187,8 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
         {escalations.map((escalation) => {
           const busy = sending.get(escalation.id);
           const writing = draft?.escalationId === escalation.id ? draft.option : null;
+          const guide = escalation.guide;
+          const recommendedId = `${idBase}-recommended-${escalation.id}`;
           return (
             <li key={escalation.id} className="needs-item" aria-busy={busy !== undefined}>
               <div className="needs-item-head">
@@ -195,6 +199,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {escalation.reason}
               </p>
+              {guide && <GuideWhy guide={guide} />}
               {escalation.heldBy && busy === undefined && (
                 <StashAndMerge api={api} host={host} heldBy={escalation.heldBy} label={itemTitle(escalation)} />
               )}
@@ -225,13 +230,35 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                   </span>
                 </form>
               ) : (
-                <span className="needs-actions">
-                  {escalation.options.map((option) => (
-                    <button key={option.id} type="button" aria-label={`${option.label}: ${itemTitle(escalation)}`} disabled={readOnly || waits(option)} onClick={() => choose(escalation, option)}>
-                      {option.label}
-                    </button>
-                  ))}
-                </span>
+                <>
+                  <span className="needs-actions">
+                    {escalation.options.map((option) => {
+                      const recommended = isRecommended(guide, option.id);
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-label={`${option.label}: ${itemTitle(escalation)}`}
+                          aria-describedby={recommended ? recommendedId : undefined}
+                          title={guide?.effects[option.id]}
+                          data-recommended={recommended || undefined}
+                          disabled={readOnly || waits(option)}
+                          onClick={() => choose(escalation, option)}
+                        >
+                          {recommended ? <span className="needs-guide-label">{option.label}</span> : option.label}
+                          {recommended && <RecommendedTag />}
+                        </button>
+                      );
+                    })}
+                  </span>
+                  {guide && (
+                    <>
+                      <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />
+                      <GuideEffects guide={guide} options={escalation.options} />
+                      <GuideAfterwards guide={guide} />
+                    </>
+                  )}
+                </>
               )}
             </li>
           );

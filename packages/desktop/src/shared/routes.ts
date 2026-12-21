@@ -50,9 +50,14 @@ const RENDERER_ROUTES = [
   'children.taskLogAttempt',
   'children.message',
   'children.taskMessage',
+  // A person's answer to a question held by a task in a child plan, on that plan's own task.
+  'children.checkpointApprove',
+  'children.checkpointReject',
 
   'plans.generate',
   'plans.execute',
+  // The restored banner's Resume run (ADR-0081): land what is owed, continue what a restart cut, start the rest.
+  'plans.resumeRun',
   'plans.stop',
   'plans.stopPlanning',
   'plans.executeCommand',

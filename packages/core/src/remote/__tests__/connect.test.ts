@@ -108,6 +108,7 @@ describe('connectRemote', () => {
       kind: 'not-installed',
       message: 'Ordewell is not installed on devbox. Install it there, then connect again.',
       command: 'curl -fsSL https://ordewell.ai/install.sh | sh',
+      install: { action: 'install', os: 'posix' },
     });
   });
 
@@ -132,6 +133,7 @@ describe('connectRemote', () => {
       kind: 'mismatch',
       message: 'devbox runs Ordewell 0.14.0, which this app (0.15.11) cannot drive. Update Ordewell there, then connect again.',
       command: 'ordewell update',
+      install: { action: 'update', os: 'posix' },
     });
     expect(ssh.forwards[0].closed).toBe(true);
   });
@@ -342,6 +344,7 @@ describe('a Windows machine', () => {
       kind: 'not-installed',
       message: 'Ordewell is not installed on winbox. Install it there, then connect again.',
       command: 'npm install -g ordewell',
+      install: { action: 'install', os: 'windows' },
     });
   });
 

@@ -12,6 +12,38 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 - **Contributors:** unit tests for the runner account id helpers in
   `runnerAccountIds.ts`, which name, split and label runner accounts (#568).
+### Changed
+
+- `ordewell --help` now says that toggling a runner with `--session-id <id>`
+  changes that session's list and moves the default for new sessions with it,
+  as the command's own output and ADR-0086 already say.
+
+### Fixed
+
+- The desktop app no longer says "The daemon did not answer in time" while a
+  run it started is still starting, for example while worktree setup commands
+  install dependencies. A request other than a read now waits as long as the
+  CLI's does, and quitting still stops runs without that wait (#504).
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead.
+- Sizes and token counts just under the next unit are said in that unit: a
+  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
+  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
+  tells the model `1M` of context, not `1000k`.
+- Desktop: the Theme hint in Settings names the command palette's shortcut
+  for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
+  instead of ⌘K everywhere.
+- `ordewell task-model`, `task-runner` and the other task commands now follow
+  `Task not found` with how to see the task numbers: `ordewell status
+  --session-id <id>`, with the id of the session the command used (#565).
+
+### Added
+
+- The README is now also in Indonesian ([README.id.md](README.id.md)), linked
+  from the language switcher of the other READMEs. The English README stays the
+  one to trust when they differ (#555; thanks @AbiPasundan).
 
 ## [0.17.11] - 2026-12-21
 

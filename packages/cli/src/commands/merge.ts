@@ -1,13 +1,13 @@
 import { hasFlag, positionals } from '../utils';
 import { type ApiClient } from '../apiClient';
 import { DaemonRefusal } from '@ordewell/core';
-import { DELEGATION_OFFERED, checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, isolationViewOfPlan, mergeOutcome, mergeTarget, repairedLanded, repairedNotice, repoResultLines } from '@ordewell/core';
+import { checkoutRule, delegationOffered, handoffBaseLine, handoffBranchName, isRepoGroup, isolationViewOfPlan, mergeOutcome, mergeTarget, repairedLanded, repairedNotice, repoResultLines } from '@ordewell/core';
 import { HANDOFF_ACTIONS } from '../tui/handoff';
 import { adopted } from './conversation';
 import { askYesNo, fail } from './shared';
 
 // The flag is named only where delegation is offered: a check that has not passed exists nowhere else (ADR-0055 D21).
-const FLAGS = `[--session-id <id>] [--workspace /path] [--yes]${DELEGATION_OFFERED ? ' [--past-checks]' : ''} [--beside-ops]`;
+const FLAGS = `[--session-id <id>] [--workspace /path] [--yes]${delegationOffered() ? ' [--past-checks]' : ''} [--beside-ops]`;
 export const MERGE_USAGE = `Usage: ordewell merge [review|discard|cleanup] ${FLAGS}`;
 export const HANDOFF_USAGE = `Usage: ordewell handoff [review|merge|discard|cleanup] ${FLAGS}  (deprecated: use \`ordewell merge\`)`;
 

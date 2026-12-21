@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EMPTY_RUN, type Escalation } from '@ordewell/core';
 import { initialState, reduce, type Action } from '../reducer';
 import { render } from '../render';
-import { width } from '../ansi';
+import { stripAnsi, width } from '../ansi';
 import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { type WsEvent } from '../../apiClient';
 import { DaemonRefusal } from '@ordewell/core';
@@ -62,6 +62,7 @@ function answering(escalations: Escalation[], row: number, optionRow: number, ov
 
 const optionsShown = (state: TuiState): string[] => (state.overlay?.kind === 'picker' ? state.overlay.picker.items.map((i) => i.label) : []);
 const screen = (state: TuiState): string => render(state).join('\n');
+const plain = (state: TuiState): string => stripAnsi(screen(state));
 
 describe('/inbox: the list', () => {
   it('lists what waits, numbered, with the task and the reason', () => {
@@ -297,5 +298,135 @@ describe('runner-controlled text and a narrow terminal', () => {
 
   it('keeps the status row within a narrow terminal', () => {
     for (const line of render(waiting([failed, approval], { cols: 12, rows: 20 }))) expect(width(line)).toBeLessThanOrEqual(12);
+  });
+});
+
+/** What part 1's `escalations()` adds: the plain-words guide, as the daemon sends it. */
+const guideOf = (e: Escalation): Escalation => ({
+  ...e,
+  guide: {
+    why: '#1 "Build the thing" did not pass, so the tasks that need it cannot start. It waits for you to start it again or set it aside.',
+    recommended: { option: 'retry', reason: 'A fresh attempt is the usual next step, once you have read why it failed.' },
+    effects: {
+      retry: 'Runs the task again from the start, in a fresh copy of the repository.',
+      skip: 'Sets the task aside, and the tasks that need it stay blocked.',
+      complete: 'Marks the task passed without a passing check, so what needs it can start.',
+    },
+    afterwards: { byItself: true, text: 'The run goes on by itself once this is answered.' },
+  },
+});
+const guided = guideOf(failed);
+const gateGuided: Escalation = { ...gate, guide: { why: 'The run\'s work has landed.', recommended: { option: null, reason: 'Look over the changes first.' }, effects: { 'merge-all': 'Merges the run into your branch.' }, afterwards: { byItself: false, text: 'Nothing else starts until you answer.' } } };
+
+const rowsOf = (state: TuiState) => (state.overlay?.kind === 'picker' ? state.overlay.picker.items : []);
+const hintOf = (state: TuiState): string => (state.overlay?.kind === 'picker' ? state.overlay.picker.hint ?? '' : '');
+const question = (state: TuiState) => reduce(state, { type: 'key', key: { name: 'char', char: '?' } } as Extract<Action, { type: 'key' }>);
+
+describe('/inbox: the plain-words guide', () => {
+  it('shows the why line beside each entry in the list', () => {
+    const listed = type(waiting([guided]), '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toContain('did not pass, so the tasks that need it cannot start');
+    expect(rowsOf(listed)[0].detail).toContain('The build failed.');
+  });
+
+  it('shows the why under the entry\'s title, and marks the recommended option with its reason', () => {
+    const opened = digit(type(waiting([guided]), '/inbox').state, 1).state;
+    expect(hintOf(opened)).toContain('did not pass, so the tasks that need it cannot start');
+    const [retry, skip] = rowsOf(opened);
+    expect(retry.detail).toBe('recommended: A fresh attempt is the usual next step, once you have read why it failed.');
+    expect(skip.detail).toBeUndefined();
+    expect(rowsOf(opened)[2].detail).toBe('asks first');
+  });
+
+  it('says in the hint that nothing is recommended, and why, when no option is safe to', () => {
+    const opened = digit(type(waiting([gateGuided]), '/inbox').state, 1).state;
+    expect(hintOf(opened)).toContain('No option is recommended: Look over the changes first.');
+    expect(rowsOf(opened).every((i) => !(i.detail ?? '').includes('recommended'))).toBe(true);
+  });
+
+  it('draws nothing of a guide that an older daemon did not send', () => {
+    const opened = digit(type(waiting([failed]), '/inbox').state, 1).state;
+    expect(hintOf(opened)).toBe('The build failed.');
+    expect(rowsOf(opened)[0].detail).toBeUndefined();
+    expect(question(opened).state).toEqual(opened);
+    expect(plain(opened)).not.toContain('? explains');
+  });
+
+  it('opens what each choice does on ?, and goes back to the choices on ? or esc', () => {
+    const opened = digit(type(waiting([guided]), '/inbox').state, 1).state;
+    expect(plain(opened)).toContain('? explains');
+    const explained = question(opened).state;
+    const text = plain(explained);
+    expect(text).toContain('Retry: Runs the task again from the start');
+    expect(text).toContain('Skip: Sets the task aside');
+    expect(text).toContain('Mark complete: Marks the task passed without a passing check');
+    expect(text).toContain('Recommended: Retry');
+    expect(text).toContain('The run goes on by itself once this is answered.');
+    expect(text).not.toContain('Open the task');
+
+    expect(question(explained).state.overlay).toEqual(opened.overlay);
+    const back = press(explained, 'escape').state;
+    expect(back.overlay).toEqual(opened.overlay);
+    expect(press(back, 'escape').state.overlay).toBeNull();
+  });
+
+  it('answers nothing while the explanation is up', () => {
+    const explained = question(digit(type(waiting([guided]), '/inbox').state, 1).state).state;
+    expect(digit(explained, 1).effects).toEqual([]);
+    expect(digit(explained, 1).state.overlay).toEqual(explained.overlay);
+    expect(press(explained, 'enter').effects).toEqual([]);
+  });
+
+  it('keeps the explanation open when the list changes under it', () => {
+    const explained = question(digit(type(waiting([guided, approval]), '/inbox').state, 1).state).state;
+    const next = reduce(explained, { type: 'runSnapshot', view: { ...explained.run, escalations: [gate, guided, approval] }, sessionId: 's1' }).state;
+    expect(plain(next)).toContain('Retry: Runs the task again from the start');
+  });
+
+  it('keeps the options and the keys a short terminal shows without the guide, cutting the guide\'s hint instead', () => {
+    const asked: Escalation = {
+      ...approval,
+      reason: 'Its runner wants to run `npm install left-pad` in packages/cli, which writes the lockfile. Allow it?',
+      options: [{ id: 'allow', label: 'Allow' }, { id: 'allow-for-task', label: 'Allow for this task' }, { id: 'deny', label: 'Deny', note: 'optional' }],
+      guide: {
+        why: '#2 "Second" is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.',
+        recommended: { option: null, reason: 'Only you can tell whether what its runner asks is safe to do.' },
+        effects: { allow: 'Lets its runner do this once, and the task goes on.', 'allow-for-task': 'Lets its runner do this, and the same again, for the rest of this task without asking.', deny: 'Refuses it, and the task goes on without it. A note tells the runner why.' },
+        afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
+      },
+    };
+    // What each size shows with no guide at all: a 40x14 terminal leaves the picker room for one option.
+    const every = ['1. Allow', '2. Allow for this task', '3. Deny', '4. Open the task'];
+    for (const [cols, rows, options] of [[80, 14, every], [60, 16, every], [40, 14, ['1. Allow']]] as const) {
+      const opened = digit(type(waiting([asked], { cols, rows }), '/inbox').state, 1).state;
+      const text = plain(opened);
+      for (const shown of [...options, 'explains', 'Its runner wants to run']) expect(text, `${cols}x${rows}`).toContain(shown);
+      expect(render(opened)).toHaveLength(rows);
+    }
+    const tall = plain(digit(type(waiting([asked], { cols: 80, rows: 40 }), '/inbox').state, 1).state).replace(/\s+/g, ' ');
+    expect(tall).toContain('in packages/cli, which writes the lockfile. Allow it?');
+    expect(tall).toContain('No option is recommended: Only you can tell whether what its runner asks is safe to do.');
+  });
+
+  it('strips terminal escapes from a guide, and keeps each row within the terminal', () => {
+    const hostile = guideOf({ ...failed, task: { id: 'task-a', ref: '1', title: 'T' } });
+    const dirty: Escalation = { ...hostile, guide: { ...hostile.guide!, why: `Bad \u001b[2J\u001b]0;pwned\u0007 why\n${'long '.repeat(60)}`, effects: { retry: `Eff\u001b[31m ${'word '.repeat(40)}` } } };
+    for (const cols of [24, 40, 80]) {
+      const listed = type(waiting([dirty, approval], { cols, rows: 24 }), '/inbox').state;
+      const opened = digit(listed, 1).state;
+      for (const state of [listed, opened, question(opened).state]) {
+        for (const line of render(state)) expect(width(line)).toBeLessThanOrEqual(cols);
+        expect(render(state).join('\n')).not.toContain('pwned');
+      }
+      for (const row of rowsOf(listed)) expect(isClean(row.detail ?? '')).toBe(true);
+      expect(isClean(hintOf(opened))).toBe(true);
+    }
+  });
+});
+
+describe('the key help', () => {
+  it('lists the ? that explains an item of /inbox', () => {
+    const help: TuiState = { ...waiting([guided]), cols: 200, rows: 60, overlay: { kind: 'help', scroll: 0 } };
+    expect(plain(help)).toMatch(/in \/inbox, \? explains/);
   });
 });

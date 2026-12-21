@@ -8,6 +8,7 @@ import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces
 import type { RunnerRequestVerdict } from './runnerRequestShapes';
 import type { IsolationMergeResult, IsolationRevertResult } from '../interfaces/IWorktreeIsolation';
 import { continuability } from './continuation';
+import { heldBehind, RESUME_MESSAGE, resumePlan, type ResumedTask, type ResumeRunResult } from './resumeRun';
 import { SELF_REPO } from './repoPath';
 import { quotedList } from '../utils/quotedList';
 import type { GuardTarget, GuardTrip } from './LoopGuards';
@@ -94,7 +95,15 @@ export type ExecutionCommand =
    * still running. Exactly one of `commands` or `script`; `dependencies` are
    * references to tasks in the plan now.
    */
-  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; outsideCheckout?: boolean; dependencies?: string[] };
+  | { command: 'run_script'; title: string; commands?: string[][]; script?: string; timeoutMs?: number; outsideCheckout?: boolean; dependencies?: string[] }
+  /**
+   * The user's Resume run, for a host that came back (ADR-0081): each owed
+   * landing lands, each task the restart cut with a saved session goes on in
+   * it, told the host restarted, and the rest starts as Execute starts it. A
+   * script or ops task the restart cut is never run again here: it is listed,
+   * with why, for the user. Asked again, it lands and starts nothing twice.
+   */
+  | { command: 'resume_run' };
 
 type RunScript = Extract<ExecutionCommand, { command: 'run_script' }>;
 
@@ -114,7 +123,9 @@ export type CommandPayload =
   /** The user's `merge_all` asked first: what it would merge past are these checks, named as the plan names them, and `pastChecks` is the yes (ADR-0055 D9). */
   | { kind: 'merge_hold'; checks: string[] }
   /** The user's `merge_all` asked first: these ops tasks run in their checkout, named as the plan names them, and `besideOps` is the yes (ADR-0020). */
-  | { kind: 'merge_beside_ops'; tasks: string[] };
+  | { kind: 'merge_beside_ops'; tasks: string[] }
+  /** The user's `resume_run`: what it landed, continued and started, and what it left for them (ADR-0081). */
+  | { kind: 'resume'; result: ResumeRunResult };
 
 /**
  * What a call came to: `message` is written for the caller, a model included,
@@ -211,8 +222,12 @@ export interface ExecutionHost {
   heldRefusal(): string | null;
   /** The runner requests waiting on a task for an answer. */
   waitingRequests(taskId: string): readonly WaitingRequest[];
-  /** A start is told who asked: whether a run it opens continues the last one depends on it (ADR-0029). */
-  runPlan(actor: ExecutionActor): Promise<void>;
+  /**
+   * A start is told who asked: whether a run it opens continues the last one
+   * depends on it (ADR-0029). `keep` is what the run leaves as it is, failed or
+   * waiting: Resume run's own, which it continues or leaves to the user (ADR-0081).
+   */
+  runPlan(actor: ExecutionActor, keep?: ReadonlySet<string>): Promise<void>;
   /**
    * Execute while a run is under way: the run takes in the tasks approved, each
    * starting once its dependencies finish. The user's Execute approves every
@@ -310,7 +325,7 @@ export interface ExecutionCommandsDeps {
 }
 
 /** Commands that start work: they need the user's approval of what they start, and ask in Guarded. */
-const STARTS: ReadonlySet<ExecutionCommandName> = new Set(['run_plan', 'run_task', 'retry_task', 'force_start', 'approve_review', 'run_script']);
+const STARTS: ReadonlySet<ExecutionCommandName> = new Set(['run_plan', 'run_task', 'retry_task', 'force_start', 'approve_review', 'run_script', 'resume_run']);
 
 /**
  * What a session another host holds refuses before anything changes (ADR-0049).
@@ -339,6 +354,8 @@ const USERS_ONLY: Partial<Record<ExecutionCommandName, UserAction>> = {
   cancel_resume: 'cancelResume',
   // The review's sign-off is an older client's way to run the plan: the user's control for it is run.
   approve_review: 'runPlan',
+  // The user's answer to a restart, which may land work and continue sessions: no model asks it for them (ADR-0081).
+  resume_run: 'runPlan',
 };
 
 /**
@@ -985,6 +1002,7 @@ export class ExecutionCommands {
       case 'cancel_resume': return this.prepareCancelResume(located!);
       case 'answer_checkpoint': return this.prepareCheckpoint(located!, command, actor);
       case 'approve_review': return this.prepareApproveReview();
+      case 'resume_run': return this.prepareResumeRun(actor);
       // Its task is not in the plan until the call adds it, so it has a path of its own: see runScript.
       case 'run_script': return { refusal: 'run_script adds its own task, so it is never judged against one.' };
     }
@@ -1250,6 +1268,71 @@ export class ExecutionCommands {
   }
 
   /**
+   * Resume run (ADR-0081), through the paths each wait already has: an owed
+   * landing lands as `retry_task` from `session` lands it, before any run, so
+   * what waited on it can start in the run; the rest starts as Execute starts
+   * it, but for what this continues or leaves; then each task the restart cut
+   * with a saved session goes on in it, in that run. With a run under way, it
+   * starts nothing more: that run has its tasks. So a second call finds each
+   * landing landed and each continue live, and does nothing again.
+   */
+  private prepareResumeRun(actor: ExecutionActor): Prepared {
+    return {
+      act: async (stopped) => {
+        const tasks = this.host.tasks() ?? [];
+        // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
+        const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
+        const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id));
+        const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
+        for (const task of owed.land) {
+          if (stopped()) break;
+          let refused: string | undefined;
+          try {
+            await this.controls.landKeptWork(task.id);
+          } catch (err) {
+            refused = err instanceof Error ? err.message : String(err);
+          }
+          const now = this.located(task.id)?.task;
+          const why = notLandedWhy(now, USER_VOICE.landKept);
+          if (now?.status === 'completed') result.landed.push(task);
+          else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.') });
+        }
+        const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
+        if (!stopped() && !underWay) {
+          const keep = new Set([...result.left, ...owed.resume].map((t) => t.id).concat([...landing]));
+          const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id)));
+          const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
+          if (rest.length > 0) {
+            await this.host.runPlan(actor, keep);
+            if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+          }
+        }
+        for (const task of owed.resume) {
+          // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
+          if (stopped() || this.host.runBlocked()) break;
+          try {
+            await this.controls.continueTask(task.id, RESUME_MESSAGE, runOrigin(actor));
+            result.continued.push(task);
+          } catch (err) {
+            result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        if (this.host.runBlocked()) {
+          result.started = [];
+          result.continued = [];
+          result.blocked = USER_VOICE.blockedRun;
+        }
+        const acted = result.landed.length + result.continued.length + result.started.length > 0;
+        return {
+          message: result.blocked ?? resumeLine(result),
+          payload: { kind: 'resume', result },
+          ...(acted ? {} : { startedNothing: true }),
+        };
+      },
+    };
+  }
+
+  /**
    * Mark complete's landing owns the task until it settles: a stop, retry or
    * skip under it would end the attempt whose worktree it is merging, and the
    * landing would complete the task anyway.
@@ -1465,10 +1548,8 @@ export class ExecutionCommands {
       act: async () => {
         await this.controls.landKeptWork(task.id);
         const now = this.located(task.id)?.task;
-        const undeclared = now?.status === 'awaiting_user' ? now.verdict?.undeclaredWrites : undefined;
-        if (undeclared?.length) return { message: `${capitalize(label)}'s kept work still did not land: ${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${voice.landKept.replace(/^Once git can commit, /, '')}` };
-        const lost = now?.status === 'awaiting_user' ? now.verdict?.lostSnapshotWrites : undefined;
-        if (lost?.length) return { message: `${capitalize(label)}'s kept work still did not land: ${snapshotWrittenWords(lost)}. That write is gone, and landing again brings none of it back: retry it fresh.` };
+        const why = notLandedWhy(now, voice.landKept);
+        if (why) return { message: `${capitalize(label)}'s kept work still did not land: ${why}` };
         if (now?.status !== 'completed') return { message: `${capitalize(label)}'s kept work still did not land: git refused it again. ${voice.landKept}` };
         return { message: `Landed the kept work of ${label}, without running it again.` };
       },
@@ -1841,6 +1922,7 @@ export class ExecutionCommands {
       case 'cancel_resume': return `cancel the scheduled resume of ${label}`;
       case 'answer_checkpoint': return `answer the checkpoint of ${label}`;
       case 'approve_review': return 'run the plan';
+      case 'resume_run': return 'resume the run';
       case 'run_script': return located ? `run script ${label}` : `run a script task "${command.title}"`;
     }
   }
@@ -2044,6 +2126,36 @@ function nothingLeftToRun(all: readonly Located[]): string {
     : `Nothing is left for a run to start: every AI and script task has ${skipped(agentTasks) ? 'completed or was skipped' : 'completed'}. ${capitalize(waits)}`;
 }
 
+/**
+ * Why a landing of kept work left it waiting when git did not refuse it: it
+ * wrote repos it did not declare, or a read-only snapshot it read was written,
+ * as its landing marked it. Undefined for anything else, git's refusal included.
+ */
+function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): string | undefined {
+  if (now?.status !== 'awaiting_user') return undefined;
+  const undeclared = now.verdict?.undeclaredWrites;
+  if (undeclared?.length) return `${undeclaredWritesWords(undeclared)}. Once its repos include ${undeclared.join(', ')}, ${landKept.replace(/^Once git can commit, /, '')}`;
+  const lost = now.verdict?.lostSnapshotWrites;
+  if (lost?.length) return `${snapshotWrittenWords(lost)}. That write is gone, and landing again brings none of it back: retry it fresh.`;
+  return undefined;
+}
+
+/** What Resume run did, in one answer: each part it did, then what it left for the user, with why. */
+function resumeLine(result: ResumeRunResult): string {
+  const list = (tasks: readonly ResumedTask[]) => {
+    const labels = tasks.map(({ ref, title }) => `task ${ref} "${title}"`);
+    return labels.length < 2 ? labels.join('') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  };
+  const done = [
+    result.landed.length > 0 ? `Landed the kept work of ${list(result.landed)}, without running it again.` : '',
+    result.started.length > 0 ? `The run started: ${list(result.started)} ${result.started.length === 1 ? 'starts' : 'start'} as ${result.started.length === 1 ? 'its' : 'their'} dependencies finish.` : '',
+    result.continued.length > 0 ? `Continuing ${list(result.continued)} in ${result.continued.length === 1 ? 'its' : 'their'} saved session${result.continued.length === 1 ? '' : 's'}.` : '',
+  ].filter(Boolean);
+  const left = result.left.map((task) => `Task ${task.ref} "${task.title}": ${task.reason}`);
+  if (done.length === 0) return [left.length > 0 ? 'Nothing was left to resume by itself.' : 'Nothing was left to resume.', ...left].join(' ');
+  return [...done, ...(left.length > 0 ? ['Left for you:', ...left] : [])].join(' ');
+}
+
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -2174,6 +2286,7 @@ function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromS
       cancel_resume: `cancel the scheduled resume of ${label}`,
       answer_checkpoint: `answer the checkpoint of ${label}`,
       approve_review: 'run the plan',
+      resume_run: 'resume the run',
       run_script: record.task ? `run script ${label}` : `run a script task${command.command === 'run_script' ? ` "${command.title}"` : ''}`,
     }[record.command];
     return record.outcome === 'declined'
@@ -2217,6 +2330,7 @@ function doneWords(record: ExecutionRecord, command: ExecutionCommand, label: st
     case 'remove_queued': return { action: `took back a queued message to ${label}`, tail: '.' };
     case 'cancel_resume': return { action: `cancelled the scheduled resume of ${label}`, tail: '.' };
     case 'approve_review': return { action: 'started the plan', tail: '.' };
+    case 'resume_run': return { action: 'resumed the run', tail: '.' };
     case 'answer_checkpoint': return command.answer === 'reject' ? { action: `rejected the checkpoint of ${label}`, tail: quoted } : { action: `approved the checkpoint of ${label}${command.raiseTokens === undefined ? '' : `, raising its budget by ${command.raiseTokens} tokens`}`, tail: '.' };
     case 'run_script': return record.result === 'gated'
       ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record.consent)}.` }

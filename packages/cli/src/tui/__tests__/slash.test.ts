@@ -284,6 +284,19 @@ describe('command aliases', () => {
     expect(alias?.description).toMatch(/saved session/i);
   });
 
+  it('keeps /resume the first completion for "/resume", though /resume-run starts with it', () => {
+    expect(completions('/resume').map((c) => c.name).slice(0, 2)).toEqual(['resume', 'resume-run']);
+  });
+
+  it('offers /resume-run, a command of its own that is not an alias of /sessions', () => {
+    expect(canonicalCommandName('resume-run')).toBe('resume-run');
+    expect(completions('/resume-').map((c) => c.name)).toEqual(['resume-run']);
+    const command = findCommand('resume-run');
+    expect(command?.usage).toBe('/resume-run');
+    expect(command?.description).toMatch(/restart/i);
+    expect(command?.description).not.toContain('\u2014');
+  });
+
   it('a skill named resume may not shadow the built-in alias', () => {
     registerSkillCommands([{ name: 'resume', description: 'A skill pretending to be resume' }]);
     expect(findCommand('resume')?.source).toBeUndefined();

@@ -18,6 +18,7 @@ import type { MergeWaiting } from './MergeBlockWait';
 import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -115,6 +116,12 @@ export interface Escalation {
   heldBy?: IsolationMergeBlock[];
   reason: string;
   options: EscalationOption[];
+  /**
+   * The same wait in plain words for a first-time user (#505): why, what to
+   * pick, what each option does, whether the run goes on. Optional, since a
+   * daemon older than it sends none and a surface draws `reason` without it.
+   */
+  guide?: EscalationGuide;
 }
 
 /** What the list reads of the run. */
@@ -545,11 +552,18 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
   }
   if (task.type === 'user') return waitOf(waits, 'by-hand') ? { kind: 'by-hand', reason: BY_HAND, options: completeOption(row, input.run) } : null;
   if (waitOf(waits, 'unapproved')) {
-    const afterDelegated = task.dependencies.some((id) => rows.get(id)?.task.type === 'delegated');
     const merges = gate ? ' Automatic merging then merges the work it waits on.' : '';
-    return { kind: 'unapproved', reason: input.waitsForApproval(task.id) ? `Added since you ran the plan, so it waits for you to start it.${merges}` : afterDelegated ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
+    const held = startHeld(row, input, rows);
+    return { kind: 'unapproved', reason: held.by === 'added' ? `Added since you ran the plan, so it waits for you to start it.${merges}` : held.by === 'delegated' ? 'Its delegated task has ended, and it waits for you to start it.' : 'Its loop is carried on, and waits for you to start it.', options: [{ id: 'run', label: 'Start' }] };
   }
   return null;
+}
+
+/** Why a task outside the approval record waits for the user's Start: added since the run, or carried on with no scheduler by its loop or the delegated task it follows. */
+function startHeld(row: TaskWithParent, input: EscalationInput, rows: Rows): StartHeld {
+  if (input.waitsForApproval(row.task.id)) return { by: 'added' };
+  const delegated = row.task.dependencies.map((id) => rows.get(id)).find((dep) => dep?.task.type === 'delegated');
+  return delegated ? { by: 'delegated', delegated: delegated.ref } : { by: 'loop' };
 }
 
 function waitOfTask(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait | null {
@@ -633,7 +647,40 @@ export function escalations(input: EscalationInput): Escalation[] {
     reason: 'The planner waits on you: its last reply, to a run update, asks what comes next. Reply to the planner to continue.',
     options: [],
   }];
-  return [...blocked, ...tasks, ...merge, ...planner];
+  return withGuides([...blocked, ...tasks, ...merge, ...planner], input, rows);
+}
+
+/** Each escalation with its plain-words guide (#505), from the facts the list already holds. */
+function withGuides(list: Escalation[], input: EscalationInput, rows: Rows): Escalation[] {
+  if (list.length === 0) return list;
+  const refOf = (id: string) => rows.get(id)?.ref ?? id;
+  // Built once per list, not per entry: the list is derived on every status update.
+  const dependents = new Map<string, string[]>();
+  const heldElsewhere = new Map<string, string[]>();
+  const unfinished = (id: string) => { const status = rows.get(id)?.task.status; return status !== 'completed' && status !== 'skipped'; };
+  for (const { task, ref } of rows.values()) {
+    for (const dep of task.dependencies) {
+      dependents.set(dep, [...dependents.get(dep) ?? [], ref]);
+      if (task.dependencies.some((other) => other !== dep && unfinished(other))) heldElsewhere.set(dep, [...heldElsewhere.get(dep) ?? [], ref]);
+    }
+  }
+  return list.map((escalation) => {
+    const row = escalation.task ? rows.get(escalation.task.id) : undefined;
+    const guide = escalationGuide(escalation, {
+      run: input.run,
+      dependents: row ? dependents.get(row.task.id) ?? [] : [],
+      heldElsewhere: row ? heldElsewhere.get(row.task.id) ?? [] : [],
+      waitsOn: row ? inFront(row, input).map(refOf) : [],
+      carried: row ? input.carried(row.task.id) : false,
+      ...(row && escalation.kind === 'unapproved' ? { startHeld: startHeld(row, input, rows) } : {}),
+      ...(row && escalation.kind === 'landing-failed' && !row.task.verdict?.landingCutShort
+        ? { landingNeeds: row.task.verdict?.undeclaredWrites?.length ? 'undeclared-writes' as const : 'git' as const }
+        : {}),
+      ...(row ? { ref: row.ref, byHand: row.task.type === 'user' } : {}),
+      ...(escalation.resolver ? { resolver: refOf(escalation.resolver) } : {}),
+    });
+    return { ...escalation, guide };
+  });
 }
 
 /** An automatic merge never goes beside work in the user's checkout, so theirs is the only merge until it ends (ADR-0020). */

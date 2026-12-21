@@ -408,8 +408,9 @@ describe('the daemon contract', () => {
   // an upgraded CLI must not attach to it (ADR-0063 H3). A contract-5 one serves no planner queue (ADR-0084), a contract-6 one no pins,
   // a contract-7 one holds one planner for every session (ADR-0085), a contract-8 one ignores the `sessionId`
   // a runner toggle names and switches the runner for every session (ADR-0086), and a contract-9 one drops the
-  // `inheritedPlanner` that `AI_PROVIDER=… ordewell plan` sends, planning with the saved default instead.
-  it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session, the runner list per session and the inherited planner', () => {
-    expect(DAEMON_CONTRACT).toBe(10);
+  // `inheritedPlanner` that `AI_PROVIDER=… ordewell plan` sends, planning with the saved default instead. A
+  // contract-10 one serves no Resume run (ADR-0081).
+  it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session, the runner list per session, the inherited planner and Resume run', () => {
+    expect(DAEMON_CONTRACT).toBe(11);
   });
 });

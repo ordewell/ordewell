@@ -5,9 +5,9 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
+import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
-import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -1020,7 +1020,7 @@ function runSettingsValue(state: TuiState): string {
     supervisorLevel === 'act' ? style.yellow(level) : level,
     `auto-merge ${mergeAtGatesAutomatically ? 'on' : 'off'}`,
     autorun ? style.yellow('autorun on') : 'autorun off',
-    ...(DELEGATION_OFFERED && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
   ].join(' · ');
 }
 
@@ -1408,7 +1408,7 @@ export interface PlanLayout {
  */
 const PLAN_INPUTS = [
   'tasks', 'expandedTaskId', 'selectedTask', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
-  'modesByRunner', 'childTree', 'sessionId', 'status', 'runMerge', 'child',
+  'modesByRunner', 'childTree', 'sessionId', 'status', 'runMerge', 'child', 'delegationOffered',
 ] as const;
 type PlanInputs = Pick<TuiState, (typeof PLAN_INPUTS)[number]>;
 
@@ -1728,7 +1728,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     : row.awaiting ? inRow(row.awaiting) : row.receipt ? inRow(row.receipt) : row.attaching ? inRow(row.attaching) : row.runningLong ? inRow(row.runningLong) : '';
   const skills = (task.skills ?? []).join(' · ');
   // A delegated task has no runner or model: its child's tasks and what is left of its budget take their place.
-  const delegated = DELEGATION_OFFERED ? row.delegated : null;
+  const delegated = state.delegationOffered ? row.delegated : null;
   const below = delegated && state.sessionId ? checkpointsBelow(state.childTree, state.sessionId, task.id) : 0;
   const questions = below === 0 ? '' : `${below === 1 ? '1 question' : `${below} questions`} below: enter`;
   // A running row's tag says RUN, so the mark moves to the line beneath it.
@@ -1990,6 +1990,7 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
   body.push(
     style.grey('tab switches panes · pgup/pgdn scroll · ctrl-o toggles full detail · esc takes back the newest queued prompt (drops it beside a draft), otherwise esc twice stops · ctrl-l clears · ctrl-c quits'),
     style.grey('alt-enter inserts a newline · ? lists the plan pane\'s keys, once tab has put you there'),
+    style.grey('in /inbox, ? explains the open item: why it stopped, what each choice does, and whether the run goes on by itself · ↑↓ scroll it, ? or esc goes back'),
     style.grey('  in the planner chat, ctrl-s sends all now: stops the running planner turn and sends every queued message, then the composer text, as one message'),
     style.grey('  queued messages show on every client of the session; esc takes back your own, ctrl-r removes the newest of any'),
   );
@@ -2203,6 +2204,34 @@ function approvalSubject(subject: string): string[] {
 export function approvalScrollMax(state: TuiState): number {
   const overlay = state.overlay;
   return overlay?.kind === 'approval' ? approvalLayout(state, overlay.request, 0, bodyRows(state), state.cols).maxScroll : 0;
+}
+
+/**
+ * A picker's explanation (an escalation's guide, #505) as it reads at this
+ * size: each paragraph wrapped to the frame, a lead word hanging its
+ * continuation lines, and the slice `scroll` has in view. Nothing is cut: what
+ * does not fit scrolls.
+ */
+export function explainLayout(explain: PickerExplain, scroll: number, rows: number, cols: number): HelpLayout & { shown: string[] } {
+  const inner = Math.max(1, cols - 2);
+  const hang = Math.min(2, Math.max(0, inner - 8));
+  const paragraph = ({ lead, text }: PickerExplain['lines'][number]): string[] => {
+    if (!lead) return wrap(text, inner);
+    return wrap(`${lead} ${text}`, Math.max(1, inner - hang)).map((line, i) => (i === 0 ? line : `${' '.repeat(hang)}${line}`));
+  };
+  // A lead marks a bullet of the list above it: only the paragraphs without one stand apart.
+  const lines = explain.lines.flatMap((line, i) => [...(i > 0 && !line.lead ? [''] : []), ...paragraph(line)]);
+  // One row for the frame's title, one for the footer.
+  const room = Math.max(1, rows - 2);
+  const maxScroll = Math.max(0, lines.length - room);
+  const at = Math.min(Math.max(0, scroll), maxScroll);
+  return { lines, room, maxScroll, shown: lines.slice(at, at + room) };
+}
+
+/** How far the open explanation can scroll at the size it is about to be painted. */
+export function explainScrollMax(state: TuiState): number {
+  const explain = state.overlay?.kind === 'picker' ? state.overlay.picker.explain : undefined;
+  return explain ? explainLayout(explain, 0, bodyRows(state), state.cols).maxScroll : 0;
 }
 
 /** How far the help sheet can scroll at the size it is about to be painted. */

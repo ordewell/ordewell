@@ -40,6 +40,8 @@ export interface ListStep extends StepBase {
 export interface NumberStep extends StepBase {
   number: {
     min: number;
+    /** The most the setting takes, where it has a cap; a step with none takes any whole number from `min` up. */
+    max?: number;
     /** The value to pre-fill; null leaves the box empty, for a setting whose number only the user can say. */
     current(state: TuiState, choices: StepChoices): number | null;
   };
@@ -73,6 +75,12 @@ export interface StepperDefinition {
    * place, such as a confirmation, owns the way back.
    */
   save(state: TuiState, choices: StepChoices): Step;
+}
+
+/** A whole number typed for a number step: at least its minimum and, where it has one, at most its maximum. */
+export function countFor(text: string | undefined, number: NumberStep['number']): number | null {
+  const n = parseCount(text, number.min);
+  return n !== null && (number.max === undefined || n <= number.max) ? n : null;
 }
 
 /** One step in the header. `value` is the chosen row's label, on a step already passed. */
@@ -151,7 +159,7 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   const reopen = (next: StepperState): Step => step({ ...state, overlay: { kind: 'stepper', stepper: next } });
   const { definition, current, entry, choices } = stepper;
   const def = definition.steps[current];
-  const typed = def.number && entry ? parseCount(entry.text, def.number.min) : null;
+  const typed = def.number && entry ? countFor(entry.text, def.number) : null;
   const { lists } = settle(state, definition, choices);
   const items = matchingItems(stepper.items, stepper.filter, stepper.typed);
   const before = lastIndexBefore(lists, current);
@@ -166,14 +174,14 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   if (key.name === 'tab' || key.name === 'right') return after === -1 ? reopen(stepper) : reopen(show(state, definition, choices, after));
   if (key.name === 'shift-tab' || key.name === 'left') return before === -1 ? reopen(stepper) : reopen(show(state, definition, choices, before));
   if (def.number) {
-    const { min } = def.number;
+    const { min, max } = def.number;
     const shown = entry ?? { text: choices[def.id], pristine: true };
     if (key.name === 'enter') return typed === null ? reopen(stepper) : choose(state, stepper, String(typed));
     if (key.name === 'up' || key.name === 'down') {
       // An empty box has no number to step from: the arrows never choose one for the user.
       if (!/^\d+$/.test(shown.text) && !/^\d+$/.test(choices[def.id])) return reopen(stepper);
       const from = /^\d+$/.test(shown.text) ? Number(shown.text) : Number(choices[def.id]);
-      const to = Math.max(min, from + (key.name === 'up' ? 1 : -1));
+      const to = Math.min(max ?? Infinity, Math.max(min, from + (key.name === 'up' ? 1 : -1)));
       return reopen({ ...stepper, entry: { text: String(to), pristine: true } });
     }
     const replacing = shown.pristine && (key.name === 'char' || key.name === 'paste');
@@ -275,7 +283,7 @@ function settle(
   const lists = definition.steps.map((def) => {
     if (def.skip?.(state, { ...choices })) return null;
     if (def.number) {
-      choices[def.id] = String(parseCount(wanted[def.id], def.number.min) ?? def.number.current(state, { ...choices }) ?? '');
+      choices[def.id] = String(countFor(wanted[def.id], def.number) ?? def.number.current(state, { ...choices }) ?? '');
       return [];
     }
     const items = def.items(state, { ...choices });

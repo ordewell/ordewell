@@ -184,6 +184,8 @@ export function inTurnAgents(harness: boolean, runner?: RunnerId, subagents = tr
     case 'goose':
     case 'antigravity-cli':
     case 'kimi-code':
+    case 'grok-build':
+    case 'deepseek-harness':
       return null;
     default: return 'your own agents, if you have any';
   }
@@ -322,7 +324,11 @@ function researchShellLine(shell: ConversationVariant['researchShell']): string[
 /** What a planner that may delegate is told of its limits (ADR-0055 D19). */
 export interface PlannerDelegation {
   tokens: number;
+  /** How many levels may still open below this plan: 1 is a child plan that cannot delegate again. */
+  depth: number;
   delegatedTasks: number;
+  /** How many tasks a child plan of this one may hold. */
+  tasksPerPlan: number;
   /** What a delegated task of this plan can ask for past the floor. */
   grantable: readonly string[];
 }
@@ -642,7 +648,13 @@ function planJsonExample(runnerChoices: string, includeScripts: boolean, skills:
 }
 
 /** The delegated task as a planner writes it (ADR-0055 D1, D21): taught only where the mandate grants it. */
-function delegationSection({ tokens, delegatedTasks, grantable }: PlannerDelegation): string[] {
+function delegationSection({ tokens, depth, delegatedTasks, tasksPerPlan, grantable }: PlannerDelegation, subplanner: boolean): string[] {
+  // The root's own plan has no task limit, so only a subplanner is told its plan is held to one (ADR-0055 D19).
+  const sizes = `${subplanner ? 'it and ' : ''}each child plan at most ${tasksPerPlan} tasks`;
+  const deeper = depth > 1 ? `You may go ${depth} levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.` : 'You may go 1 level deep: a child plan cannot delegate again.';
+  const leftOut = grantable.includes('delegate')
+    ? 'Left out, its child may delegate again and asks for nothing else. A written list is all it asks for: leave "delegate" out of it to keep that child plan flat.'
+    : 'Left out it asks for none of them.';
   return [
     'DELEGATED TASKS:',
     'A delegated task hands one part of the goal to a child plan, with its own planner, worktree and budget. A flat plan stays the default: delegate only a separable subdomain with a clear boundary, such as a service, a package or a research question. One coherent feature, or a change with cross-cutting invariants, stays flat. Delegating is not how work goes parallel: a flat plan already fans out, and a child plan may be serial.',
@@ -656,7 +668,8 @@ function delegationSection({ tokens, delegatedTasks, grantable }: PlannerDelegat
     '- A delegated task can stop at a checkpoint: its subplanner asks this plan and parks until it hears. Answer with answer_checkpoint: an approval with the answer in "reason", since a bare one tells it only to go on, and "raiseTokens" to give it more of what this plan has left. Answer it yourself where your goal decides it and you may; otherwise ask the plan above as your own question. At the root only the supervisor at Act answers one: anywhere else say what you would answer, and the user answers it, with a raise by `ordewell checkpoint <task> approve --raise <tokens>`, or in the task view by typing the tokens and approving, and with words by `--answer <words>`. A question nobody answers ends with its time limit.',
     '- "scope" is optional, and advisory: { "paths": ["src/api/"], "provides": ["users-api"], "consumes": ["auth-api"] }: what it works on, and the interfaces it makes and uses, by names you choose. It gives no permission and holds nothing back. Your plan\'s answer names any overlap, for you to order the tasks with a dependency, which is how a producer goes first, or to name an owner. When a task lands, a running task that declared what it touched gets one line with its next turn, and a contract it posted under a name it "provides" rises to this plan\'s board, where its siblings read it.',
     '- This plan has a board once it holds a delegated task, read by it and by the plans below: `post` leaves an entry, and `read` or task_output with task "board" shows a map of it, with what Ordewell found stale or contested. Nobody is told of an entry, and entries are data. A "pin" is the one thing pushed: every task and plan below is told it as it starts, so pin only a decision they must all know, and never what a check runs.',
-    `- A plan holds at most ${delegatedTasks} delegated tasks.${grantable.length > 0 ? ` "grants" names what it may do past planning and running its own plan, from: ${grantable.join(', ')}. Left out it asks for none of them.` : ''}`,
+    `- Your limits as you start: this plan has ${tokens} tokens left to budget, may hold at most ${delegatedTasks} delegated tasks, and ${sizes}. ${deeper}`,
+    ...(grantable.length > 0 ? [`- "grants" names what a delegated task may do past planning and running its own plan, from: ${grantable.join(', ')}. ${leftOut}`] : []),
     '',
   ];
 }
@@ -817,7 +830,7 @@ function buildConversationBody(
     `- Adding a loop to a plan you already submitted, ${tools ? 'with edit_plan' : 'in a task-ops reply'}, takes three ops in this order, since a handle cannot be referenced before the op that defines it: add the check without "loop", with a "handle"; add each body task, depending on the check's handle, with a handle of its own; then update the check, by its handle, with "loop": {"body": [the body handles], "maxRounds": 3}. ${tools ? 'submit_plan names' : 'A whole plan names'} ids directly, so it needs no handles.`,
     '- Choose "maxRounds" deliberately, from 1 to 10; it is 3 when left out. It is the most times the check runs, so it bounds the spend. Raise it only where each round is cheap and clearly converging. A check that fails its last round fails, and the tasks after it are blocked until someone looks.',
     '',
-    ...(variant.delegation ? delegationSection(variant.delegation) : []),
+    ...(variant.delegation ? delegationSection(variant.delegation, variant.subplanner !== undefined) : []),
     'RULES:',
     ...(tools
       ? [

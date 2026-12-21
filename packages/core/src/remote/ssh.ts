@@ -24,6 +24,8 @@ export interface SshRunOptions {
   command?: readonly string[];
   /** Have ssh say on stderr how the connection went, the server's own name among it. */
   verbose?: boolean;
+  /** Each piece of the script's stdout as it arrives, for a run the person watches. */
+  onOutput?: (chunk: string) => void;
 }
 
 /** The system's `ssh`, behind a seam a test fills with a fake. */
@@ -44,7 +46,7 @@ export interface SystemSshOptions {
 /** Past this much output a remote's answer is not one Ordewell asked for. */
 const MAX_OUTPUT = 1024 * 1024;
 
-function collect(child: ChildProcess, timeoutMs: number | undefined): Promise<SshRun> {
+function collect(child: ChildProcess, timeoutMs: number | undefined, onOutput?: (chunk: string) => void): Promise<SshRun> {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -52,7 +54,10 @@ function collect(child: ChildProcess, timeoutMs: number | undefined): Promise<Ss
     let settled = false;
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string) => { if (stdout.length < MAX_OUTPUT) stdout += chunk; });
+    child.stdout?.on('data', (chunk: string) => {
+      if (stdout.length < MAX_OUTPUT) stdout += chunk;
+      onOutput?.(chunk);
+    });
     child.stderr?.on('data', (chunk: string) => { if (stderr.length < MAX_OUTPUT) stderr += chunk; });
     const timer = timeoutMs === undefined ? undefined : setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
     const finish = (run: SshRun): void => {
@@ -74,7 +79,7 @@ export function systemSsh(options: SystemSshOptions = {}): Ssh {
     run(target, script, runOptions = {}) {
       const verbose = runOptions.verbose ? ['-v'] : [];
       const child = start(command, [...config, ...verbose, ...sshRunArgs(target, runOptions.command)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-      const done = collect(child, runOptions.timeoutMs);
+      const done = collect(child, runOptions.timeoutMs, runOptions.onOutput);
       child.stdin?.on('error', () => { /* ssh exited before reading the script; its status says why */ });
       child.stdin?.end(script);
       return done;

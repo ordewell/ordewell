@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notificatio
 import {
   augmentedPath,
   connectRemote,
+  installRemote,
   DAEMON_CONTRACT,
   daemonLogPath,
   daemonPidFilePath,
@@ -37,7 +38,7 @@ import { ptyArgs } from './terminal/ptyArgs';
 import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
-import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, runsQuitStops, type QuitPrompt } from './lifecycle';
+import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, runsQuitStops, stopRunsForQuit, type QuitPrompt } from './lifecycle';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
 import { menuTemplate } from './menu';
@@ -187,6 +188,7 @@ async function main(): Promise<void> {
   const remotes = new RemoteMachines({
     connect: (target, onStep) => connectRemote(target, { ...remoteDeps, onStep }),
     restart: (target) => restartRemoteDaemon(target, remoteDeps),
+    install: (target, offer, onOutput) => installRemote(target, offer, { ...remoteDeps, onOutput }),
     listFolder: (target, path, os) => listRemoteFolder(ssh, target, path, remoteShellFor(os)),
     proxyOf: (connection) => new DaemonProxy({
       port: () => connection.localPort,
@@ -420,10 +422,10 @@ async function main(): Promise<void> {
       console.warn(`[quit] could not remember the open projects: ${error instanceof Error ? error.message : String(error)}`);
     }
     // Named with its workspace: an id names a session only within one.
-    for (const run of runsQuitStops(live, daemon.owned)) {
+    await stopRunsForQuit(runsQuitStops(live, daemon.owned), async (run) => {
       const built = buildRequest('plans.stop', { sessionId: run.sessionId, workspace: run.workspace });
       if (built.ok) await proxy.call(built.request);
-    }
+    });
     hideTray();
     terminalHost.killAll();
     // Only the forwards end: each remote daemon and each holder joined, and their runs, go on (ADR-0084 M1).
