@@ -1286,6 +1286,13 @@ export class ExecutionCommands {
         const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
         for (const task of owed.land) {
           if (stopped()) break;
+          // While this act landed the ones before it, another may have landed this one, or begun to: that act reports it.
+          const before = this.located(task.id)?.task;
+          if (before?.status === 'completed') continue;
+          if (before && waitOf(this.orchestrator.startWaits(before), 'completing')) {
+            landing.add(task.id);
+            continue;
+          }
           let refused: string | undefined;
           try {
             await this.controls.landKeptWork(task.id);
@@ -1295,7 +1302,7 @@ export class ExecutionCommands {
           const now = this.located(task.id)?.task;
           const why = notLandedWhy(now, USER_VOICE.landKept);
           if (now?.status === 'completed') result.landed.push(task);
-          else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.') });
+          else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && lostWriteOnly(now) ? { retryOnly: true as const } : {}) });
         }
         const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
         if (!stopped() && !underWay) {
@@ -2140,6 +2147,11 @@ function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): string
   return undefined;
 }
 
+/** Whether {@link notLandedWhy} names a lost write: landing again would complete the task without it, so only a fresh retry is offered. */
+function lostWriteOnly(now: Readonly<Task> | undefined): boolean {
+  return now?.status === 'awaiting_user' && !now.verdict?.undeclaredWrites?.length && !!now.verdict?.lostSnapshotWrites?.length;
+}
+
 /** What Resume run did, in one answer: each part it did, then what it left for the user, with why. */
 function resumeLine(result: ResumeRunResult): string {
   const list = (tasks: readonly ResumedTask[]) => {
@@ -2147,7 +2159,7 @@ function resumeLine(result: ResumeRunResult): string {
     return labels.length < 2 ? labels.join('') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
   };
   const done = [
-    result.landed.length > 0 ? `Landed the kept work of ${list(result.landed)}, without running it again.` : '',
+    result.landed.length > 0 ? `Landed the kept work of ${list(result.landed)}, without running ${result.landed.length === 1 ? 'it' : 'them'} again.` : '',
     result.started.length > 0 ? `The run started: ${list(result.started)} ${result.started.length === 1 ? 'starts' : 'start'} as ${result.started.length === 1 ? 'its' : 'their'} dependencies finish.` : '',
     result.continued.length > 0 ? `Continuing ${list(result.continued)} in ${result.continued.length === 1 ? 'its' : 'their'} saved session${result.continued.length === 1 ? '' : 's'}.` : '',
   ].filter(Boolean);

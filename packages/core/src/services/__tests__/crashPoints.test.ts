@@ -440,6 +440,65 @@ describe('Resume run after a crash', () => {
     after.session.destroy();
   });
 
+  /** Two independent tasks whose landings git refused before the crash; the new host's landing of each waits until its release. */
+  async function twoOwedLandings() {
+    const isolation = new Isolation();
+    isolation.outcomes.set('t1', 'failed');
+    isolation.outcomes.set('t2', 'failed');
+    const before = host(isolation);
+    before.session.loadPlan(plan([task('t1', 1), task('t2', 2)]), 'goal', workspace, { persist: true });
+    await before.start();
+    await vi.waitFor(() => expect([...before.spawned()].sort()).toEqual(['t1', 't2']));
+    before.latest('t1').reportComplete(DONE);
+    before.latest('t2').reportComplete(DONE);
+    await vi.waitFor(() => {
+      for (const id of ['t1', 't2']) expect(taskOf(before.session, id)).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed' });
+    });
+    before.crash();
+    const landing = new Isolation();
+    const release: Record<string, () => void> = { t1: landing.holdIntegration('t1'), t2: landing.holdIntegration('t2') };
+    return { after: restarted(before, landing), landing, release };
+  }
+
+  it('says it landed two tasks without running them again', async () => {
+    const { after, release } = await twoOwedLandings();
+    release.t1!();
+    release.t2!();
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { landed: [{ id: 't1' }, { id: 't2' }], left: [] } } });
+    expect(outcome.message).toBe('Landed the kept work of task #1 "Task t1" and task #2 "Task t2", without running them again.');
+    after.session.destroy();
+  });
+
+  it.each([
+    { order: ['t1', 't2'] },
+    { order: ['t2', 't1'] },
+  ])('leaves each of two landings to the Resume run that began it, released in order $order: neither lists nor reports the other\'s', async ({ order }) => {
+    const { after, landing, release } = await twoOwedLandings();
+    const first = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1']));
+    const second = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1', 't2']));
+
+    release[order[0]!]!();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release[order[1]!]!();
+
+    const [a, b] = [await first, await second];
+    expect(a.message).not.toContain('being marked complete');
+    expect(b.message).not.toContain('being marked complete');
+    expect(a).toMatchObject({ ok: true, payload: { result: { landed: [{ id: 't1' }], left: [] } } });
+    expect(b).toMatchObject({ ok: true, payload: { result: { landed: [{ id: 't2' }], left: [] } } });
+    const landed = [a, b].flatMap((out) => (out.payload?.kind === 'resume' ? out.payload.result.landed.map((t) => t.id) : []));
+    expect(landed.sort()).toEqual(['t1', 't2']);
+    expect(taskOf(after.session, 't1')?.status).toBe('completed');
+    expect(taskOf(after.session, 't2')?.status).toBe('completed');
+    expect(landing.taskIdsFor('integrate')).toEqual(['t1', 't2']);
+    after.session.destroy();
+  });
+
   it('lands once and starts what waited once when Execute comes during its landing', async () => {
     const { after, landing, release } = await owedLanding();
     const resumed = resume(after);
@@ -493,7 +552,7 @@ describe('Resume run after a crash', () => {
 
     const outcome = await resume(after);
 
-    expect(outcome).toMatchObject({ ok: true, payload: { result: { landed: [], left: [{ id: 't1', kind: 'landing', reason: expect.stringContaining('That write is gone, and landing again brings none of it back: retry it fresh.') }] } } });
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { landed: [], left: [{ id: 't1', kind: 'landing', retryOnly: true, reason: expect.stringContaining('That write is gone, and landing again brings none of it back: retry it fresh.') }] } } });
     expect(outcome.message).not.toContain('git refused it again');
     after.session.destroy();
   });

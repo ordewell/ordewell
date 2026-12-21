@@ -245,8 +245,9 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       customEndpoint: link ? '' : new EnvConfig().openaiCompatibleBaseUrl,
       ...(startedHere ? { runSettings: settings.getRunSettings(), runSettingsKnown: true } : {}),
       ...(there?.run ? { runSettings: there.run, runSettingsKnown: true } : {}),
-      // A daemon this process spawned runs under its environment; an attached one says.
-      delegationOffered: link ? there?.delegationOffered === true : delegationOffered(),
+      // A daemon this process spawned runs under its environment; any other, local
+      // or remote, offers nothing until it says so (ADR-0055 D21).
+      delegationOffered: startedHere ? delegationOffered() : there?.delegationOffered === true,
       remoteHost: link?.host ?? '',
       reachedAs: { platform: process.platform, user: userName(), hostname: hostname(), port },
       mouseCapture,
