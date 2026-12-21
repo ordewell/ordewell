@@ -18,6 +18,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
   size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
   tells the model `1M` of context, not `1000k`.
+- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
+  `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
+  `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep.
 
 ## [0.17.11] - 2026-12-21
 
@@ -125,10 +128,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   says why (#517, #526; thanks @Friessein).
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
-  `models --set` (#523).
-- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
-  `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
-  `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep.
   `models --set` (#523, #524; thanks @kanalia7355).
 - A runner's prerelease version is now ordered as semver orders it, so
   `0.2.2-rc.10` counts as newer than the `0.2.2-rc.5` DeepSeek Harness needs,
