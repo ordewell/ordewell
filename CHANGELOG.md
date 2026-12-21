@@ -8,6 +8,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Sizes and token counts just under the next unit are said in that unit: a
+  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
+  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
+  tells the model `1M` of context, not `1000k`.
+
 ## [0.17.11] - 2026-12-21
 
 ### Changed

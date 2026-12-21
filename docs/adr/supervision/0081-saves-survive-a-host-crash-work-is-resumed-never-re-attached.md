@@ -221,3 +221,6 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   `ordewell resume-run [session]`, each printing what was landed, continued and
   started and each task left with its reason and the command to retry it; a
   session opened from disk that owes work says so in the notice that it loaded (#31).
+- 2026-12-21 — the Desktop's Restored from disk banner calls `plans.resumeRun`
+  and shows what it landed, continued and started, then each task it left with
+  its reason and an Open button; a daemon without the route gets Execute (#31).
