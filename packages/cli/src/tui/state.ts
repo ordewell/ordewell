@@ -220,6 +220,8 @@ export interface PickerItem {
   id: string;
   label: string;
   detail?: string;
+  /** The detail a terminal too short for the whole list shows instead: what `?` explains in full, say. */
+  shortDetail?: string;
   selected?: boolean;
   /** The row an id typed in the filter becomes: no list holds it, and the runner checks it when it starts (#483). */
   typed?: true;
