@@ -219,8 +219,11 @@ export class PlanChangeCheck {
     if (!node) return {};
     // A flat root is refused in the words a build without delegation used: its planner was never taught the grant it would name.
     if (node.level === 0 && !node.mandate.grants.has('delegate')) return {};
+    // A node with no depth left is refused by its depth, which is what it lacks, whatever it holds (ADR-0055 D19).
+    const bottom = node.mandate.limits.depth <= 0;
     return {
-      delegationRefusal: node.mandate.grants.has('delegate') ? null : missingGrant(node.level, node.mandate, 'delegate'),
+      delegationRefusal: bottom ? mandateRefusalText({ level: node.level, field: 'limits.depth', asked: 'a child', there: 'no depth left' })
+        : node.mandate.grants.has('delegate') ? null : missingGrant(node.level, node.mandate, 'delegate'),
       ...(node.level > 0 ? { sealsScripts: (task) => runsSealed(node.mandate, task) } : {}),
     };
   }

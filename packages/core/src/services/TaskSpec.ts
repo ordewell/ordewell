@@ -195,7 +195,7 @@ export interface SpecError {
  * refusal of a delegated task where none may be is the one that says why; a
  * patch's `null` is the edit's rules' to read, as {@link taskOpSchema}'s is.
  */
-export function readSpec(raw: unknown, kind: SpecKind): SpecError[] {
+export function readSpec(raw: unknown, kind: SpecKind, delegates = false): SpecError[] {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return [{ field: kind === 'patch' ? 'changes' : 'task', message: `is ${shown(raw)}, which must be an object of task fields` }];
   }
@@ -204,7 +204,7 @@ export function readSpec(raw: unknown, kind: SpecKind): SpecError[] {
     const field = Object.hasOwn(TASK_FIELDS, name) ? TASK_FIELDS[name] : undefined;
     if (!field?.must || (kind === 'patch' && field.newOnly) || value === undefined) continue;
     if (fieldSchema(field, true, kind === 'patch').safeParse(value).success) continue;
-    errors.push({ field: name, message: name === 'type' ? unknownTypeRefusal(value) : `has "${name}" ${shown(value)}, which must be ${field.must}` });
+    errors.push({ field: name, message: name === 'type' ? unknownTypeRefusal(value, delegates) : `has "${name}" ${shown(value)}, which must be ${field.must}` });
   }
   return errors;
 }
@@ -214,7 +214,7 @@ export function readSpec(raw: unknown, kind: SpecKind): SpecError[] {
  * the text route's reading of what `edit_plan`'s schema refuses, so a reply
  * the planner can fix is asked again rather than thrown.
  */
-export function opShapeRefusal(op: unknown, index: number): string | null {
+export function opShapeRefusal(op: unknown, index: number, delegates = false): string | null {
   const parsed = taskOpSchema().safeParse(op);
   if (parsed.success) return null;
   const kind = typeof op === 'object' && op !== null && typeof (op as { op?: unknown }).op === 'string' ? (op as { op: string }).op : undefined;
@@ -228,7 +228,7 @@ export function opShapeRefusal(op: unknown, index: number): string | null {
   const slot = path.join('.');
   const value = path.reduce<unknown>((at, key) => (typeof at === 'object' && at !== null ? (at as Record<string, unknown>)[key] : undefined), op);
   const must = name && path.at(-1) === name ? TASK_FIELDS[name].must : undefined;
-  if (must && name === 'type') return `${label}: "${slot}" ${unknownTypeRefusal(value).replace(/^has "type" /, 'is ')}`;
+  if (must && name === 'type') return `${label}: "${slot}" ${unknownTypeRefusal(value, delegates).replace(/^has "type" /, 'is ')}`;
   if (must) return `${label}: "${slot}" is ${shown(value)}, which must be ${must}`;
   return `${label}: "${slot}" is ${value === undefined ? 'missing' : shown(value)}: ${issue.message}`;
 }
