@@ -8,6 +8,20 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.17.11] - 2026-12-21
+
+### Changed
+
+- `ordewell mcp`: each tool's description now says what only that tool
+  returns, which neighbouring tool to use instead, and that it never runs,
+  approves or merges anything, so a client's model picks the right one.
+  When the planner answers a goal with a question instead of a plan,
+  `plan_status` now says that no MCP tool can answer it or stop the planning:
+  the person answers in the Ordewell terminal app (`ordewell` in the project
+  folder, then `/sessions`), the desktop app or VS Code, and `plan_status`
+  follows the planning from there. [docs/mcp.md](https://github.com/ordewell/ordewell/blob/main/docs/mcp.md) lists every tool
+  and what it is for.
+
 ## [0.17.10] - 2026-12-20
 
 ### Added
