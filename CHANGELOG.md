@@ -45,15 +45,16 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
+- Desktop and VS Code: a task card's guide steps, description, review summary
+  and check details wrap a long word such as a file path inside the card,
+  instead of running past its edge and being cut off (#574; thanks
+  @nabeelbaghoor).
 
 ### Added
 
 - The README is now also in Indonesian ([README.id.md](README.id.md)), linked
   from the language switcher of the other READMEs. The English README stays the
   one to trust when they differ (#555; thanks @AbiPasundan).
-- Desktop and VS Code: a task card's guide steps, description, review summary
-  and check details wrap a long word such as a file path inside the card,
-  instead of running past its edge and being cut off.
 
 ## [0.17.11] - 2026-12-21
 
