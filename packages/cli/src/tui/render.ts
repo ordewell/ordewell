@@ -697,10 +697,9 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
     { list: items, spaced: true, least, needs: kept(items) },
     { list: brief, spaced: true, least, needs: wanted(brief) },
     { list: brief, spaced: false, least, needs: wanted(brief) },
-    { list: brief, spaced: false, least: 0, needs: wanted(brief) },
   ];
   const layout = layouts.find((l) => free - (l.spaced ? 2 : 0) - l.needs >= l.least)
-    ?? { list: brief, spaced: true, least: 1, needs: kept(brief) };
+    ?? { list: brief, spaced: false, least: 1, needs: kept(brief) };
   const { list: shown, spaced } = layout;
   const hintRoom = Math.max(layout.least, free - (spaced ? 2 : 0) - layout.needs);
   const head = [
