@@ -11,7 +11,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 ### Added
 
 - **Contributors:** unit tests for the runner account id helpers in
-  `runnerAccountIds.ts`, which name, split and label runner accounts (#568).
+  `runnerAccountIds.ts`, which name, split and label runner accounts (#568;
+  thanks @ADAMAMZAR).
+
 ### Changed
 
 - `ordewell --help` now says that toggling a runner with `--session-id <id>`

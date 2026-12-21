@@ -61,6 +61,12 @@ describe('accountIdFor', () => {
     expect(accountIdFor(label)).toBe(id);
   });
 
+  // Pins what the code does today, not what it should do: RunnerAccounts then
+  // adds -2, -3 so ids never collide, but they no longer say which account they are.
+  it('currently turns a label with no Latin letters or digits into account', () => {
+    expect(accountIdFor('日本語')).toBe('account');
+  });
+
   it('cuts a 40 letter label to 32', () => {
     expect(accountIdFor('a'.repeat(40))).toBe('a'.repeat(32));
   });
