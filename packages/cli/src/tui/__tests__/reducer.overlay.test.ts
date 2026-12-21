@@ -881,3 +881,47 @@ describe('plain confirms', () => {
     }
   });
 });
+
+describe('a picker with an explanation (an escalation\'s guide)', () => {
+  const lines = Array.from({ length: 30 }, (_, i) => ({ text: `Paragraph ${i + 1} of the guide.` }));
+  const explained = (open: boolean, over: Partial<TuiState> = {}): TuiState =>
+    withPicker({ filterable: false, action: { kind: 'inbox-answer', escalationId: 'e1' }, explain: { lines, open } }, over);
+  const explainOf = (state: TuiState) => pickerOf(state).explain;
+
+  it('opens on ? and closes on ? or esc, leaving the picker open under it', () => {
+    const open = press(explained(false), 'char', '?').state;
+    expect(explainOf(open)).toMatchObject({ open: true });
+    expect(explainOf(press(open, 'char', '?').state)).toMatchObject({ open: false });
+    const back = press(open, 'escape').state;
+    expect(explainOf(back)).toMatchObject({ open: false });
+    expect(press(back, 'escape').state.overlay).toBeNull();
+  });
+
+  it('answers nothing, and picks no row, while it is open', () => {
+    const open = explained(true);
+    for (const next of [press(open, 'enter'), press(open, 'char', '1'), press(open, 'char', 'x')]) {
+      expect(next.effects).toEqual([]);
+      expect(next.state.overlay).toEqual(open.overlay);
+    }
+  });
+
+  it('scrolls what does not fit, and stops at both ends', () => {
+    const open = explained(true, { rows: 12, cols: 60 });
+    const top = press(open, 'up').state;
+    expect(explainOf(top)?.scroll ?? 0).toBe(0);
+    const down = press(open, 'down').state;
+    expect(explainOf(down)?.scroll).toBe(1);
+    let state = open;
+    for (let i = 0; i < 100; i += 1) state = press(state, 'pagedown').state;
+    const last = explainOf(state)?.scroll ?? 0;
+    expect(last).toBeGreaterThan(0);
+    expect(explainOf(press(state, 'down').state)?.scroll).toBe(last);
+    expect(explainOf(press(state, 'up').state)?.scroll).toBeLessThan(last);
+  });
+
+  it('leaves ? as filter text in a picker with nothing to explain', () => {
+    const next = press(withPicker({}), 'char', '?').state;
+    expect(pickerOf(next).filter).toBe('?');
+    expect(pickerOf(next).explain).toBeUndefined();
+  });
+});

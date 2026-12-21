@@ -871,6 +871,14 @@ export interface SettingsResponse {
    * asked about, else the file's values, each at its default until set.
    */
   run: GlobalRunSettings;
+  /**
+   * Whether this daemon offers delegation (ADR-0055 D21): true unless it runs
+   * under the kill switch `ORDEWELL_DELEGATION=0`, so a surface that cannot
+   * read the daemon's environment, a webview or the desktop's renderer, asks
+   * here. Offered turns nothing on: `run.delegationTokens` does. Absent from a
+   * daemon older than the field, which offered delegation only in a checkout.
+   */
+  delegationOffered?: boolean;
 }
 
 /** What `PATCH /api/settings/containers` answers: why the change was refused, if it was, and where the setting stands. */

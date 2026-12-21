@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { taskLabel, type EscalationAnswers } from './escalationAnswers';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
+import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
 
 interface EscalationInboxProps {
   escalations: readonly Escalation[];
@@ -114,6 +115,8 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
             const busy = sending.get(escalation.id);
             const writing = drafting?.escalationId === escalation.id ? drafting.option : null;
             const who = taskLabel(escalation);
+            const guide = escalation.guide;
+            const recommendedId = `${listId}-recommended-${escalation.id}`;
             return (
               <li key={escalation.id} className="escalation-entry" aria-busy={busy !== undefined}>
                 <div className="escalation-entry-head">
@@ -130,6 +133,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 <div className="escalation-entry-reason">{escalation.reason}</div>
+                {guide && <GuideWhy guide={guide} />}
                 {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
@@ -163,20 +167,35 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                     </span>
                   </form>
                 ) : (
-                  <span className="escalation-entry-actions">
-                    {escalation.options.map((option) => (
-                      <button
-                        key={option.id}
-                        type="button"
-                        className="task-log-open-btn"
-                        aria-label={`${option.label}: ${who}`}
-                        disabled={waits(option)}
-                        onClick={() => choose(escalation, option)}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </span>
+                  <>
+                    <span className="escalation-entry-actions">
+                      {escalation.options.map((option) => {
+                        const recommended = isRecommended(guide, option.id);
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            className={`task-log-open-btn${recommended ? ' escalation-option-recommended' : ''}`}
+                            aria-label={`${option.label}: ${who}`}
+                            aria-describedby={recommended ? recommendedId : undefined}
+                            title={guide?.effects[option.id]}
+                            disabled={waits(option)}
+                            onClick={() => choose(escalation, option)}
+                          >
+                            {option.label}
+                            {recommended && <RecommendedTag />}
+                          </button>
+                        );
+                      })}
+                    </span>
+                    {guide && (
+                      <>
+                        <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />
+                        <GuideEffects guide={guide} options={escalation.options} />
+                        <GuideAfterwards guide={guide} />
+                      </>
+                    )}
+                  </>
                 )}
               </li>
             );
