@@ -34,6 +34,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
+- A web page fetched by the planner or a read-only task is kept in the
+  shared cache no longer than its `s-maxage`, the lifetime a server gives
+  shared caches. The directive was read as `s-max-age`, which no server
+  sends, so `Cache-Control: max-age=600, s-maxage=10` kept the page for the
+  cache's full five minutes.
 
 ### Added
 
