@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { configureModelAllowlist } from '../configureModelAllowlist';
 import { RunnerRegistry, ModelResolver, SettingsService } from '@ordewell/core';
 import { __quickPicks, __resetQuickPicks, window, type FakeQuickPick } from '../../test/vscode.mock';
@@ -6,7 +6,7 @@ import { __quickPicks, __resetQuickPicks, window, type FakeQuickPick } from '../
 describe('configureModelAllowlist', () => {
   let registry: RunnerRegistry;
   /** Every runner the registry holds, as installed: a test that is about which are narrows it. */
-  let installation: { filterInstalled: ReturnType<typeof vi.fn> };
+  let installation: { filterInstalled: Mock<(runners: string[]) => Promise<string[]>> };
   let modelResolver: ModelResolver;
   let settingsService: SettingsService;
   let mockWin: {
@@ -39,7 +39,7 @@ describe('configureModelAllowlist', () => {
     mockWin.showQuickPick.mockResolvedValue(undefined);
     installation.filterInstalled.mockResolvedValue(['codex', 'openrouter']);
 
-    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin as never);
 
     expect(installation.filterInstalled).toHaveBeenCalledWith(registry.list().map((entry) => entry.manifest.name));
     expect(mockWin.showQuickPick).toHaveBeenCalledTimes(1);
@@ -58,7 +58,7 @@ describe('configureModelAllowlist', () => {
     mockWin.withProgress.mockImplementation(async (_opts: unknown, fn: () => Promise<unknown>) => fn());
     (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({});
 
-    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin as never);
 
     expect(mockWin.withProgress).toHaveBeenCalledTimes(1);
     const [progressOpts] = mockWin.withProgress.mock.calls[0];
@@ -73,7 +73,7 @@ describe('configureModelAllowlist', () => {
     mockWin.withProgress.mockImplementation(async (_opts: unknown, fn: () => Promise<unknown>) => fn());
     (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({ [runnerName]: [] });
 
-    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin as never);
 
     expect(mockWin.showWarningMessage).toHaveBeenCalledWith(
       `No models discovered for ${runnerDisplay}. Is it installed and configured?`,
@@ -89,7 +89,7 @@ describe('configureModelAllowlist', () => {
     (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({ [runnerName]: [] });
     modelResolver.getRunnerDiscoveryErrors = () => ({ [runnerName]: 'It is not signed in.' });
 
-    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin);
+    await configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin as never);
 
     expect(mockWin.showWarningMessage).toHaveBeenCalledWith(`No models discovered for ${runnerDisplay}. It is not signed in.`);
   });
@@ -102,7 +102,7 @@ describe('configureModelAllowlist', () => {
     (modelResolver.modelsForRunners as import('vitest').Mock).mockResolvedValue({ [runnerName]: models });
     (settingsService.getModelAllowlist as import('vitest').Mock).mockReturnValue(options.allowlist);
     const changed = vi.fn();
-    const done = configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin, changed);
+    const done = configureModelAllowlist(registry, installation, modelResolver, settingsService, mockWin as never, changed);
     await new Promise<void>((resolve) => setImmediate(resolve));
     return { qp: __quickPicks[__quickPicks.length - 1], done, runnerName, runnerDisplay, changed };
   }
