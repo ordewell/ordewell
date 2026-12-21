@@ -52,6 +52,7 @@ const SHAPES: Record<ExecutionCommandName, Record<string, Field>> = {
     outsideCheckout: { kind: 'boolean' },
     dependencies: { kind: 'strings' },
   },
+  resume_run: {},
 };
 
 function holds(field: Field, value: unknown): boolean {

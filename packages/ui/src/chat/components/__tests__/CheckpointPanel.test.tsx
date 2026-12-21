@@ -90,3 +90,43 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     expect(approved).toEqual([['Floor.', undefined]]);
   });
 });
+
+describe('the plain-words guide on a checkpoint (#505)', () => {
+  const guide = {
+    why: '#3 "Add rate limiting" reached a checkpoint and asks you a question before it goes on. It waits for your answer.',
+    recommended: { option: null, reason: 'Only you can judge the answer to its question.' },
+    effects: {
+      approve: 'Says yes: the task goes on from where it paused.',
+      reject: 'Says no, with your reason: the task is told and stops.',
+    },
+    afterwards: { byItself: true, text: 'The run carries on by itself once you answer.' },
+  } as const;
+
+  it('draws nothing of it without a guide', () => {
+    render(<CheckpointPanel {...props} summary="ready for review" />);
+    expect(document.querySelector('.escalation-guide-why')).toBeNull();
+    expect(document.querySelector('details')).toBeNull();
+    expect(screen.getByText('Approve & Continue').getAttribute('title')).toBeNull();
+  });
+
+  it('shows why it stopped, what each button does, and whether the run goes on by itself', () => {
+    render(<CheckpointPanel {...props} summary="ready for review" guide={guide} />);
+    expect(screen.getByText(guide.why)).toBeTruthy();
+    expect(screen.getByText(guide.afterwards.text)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Approve & Continue' }).getAttribute('title')).toBe(guide.effects.approve);
+    expect(screen.getByRole('button', { name: 'Reject' }).getAttribute('title')).toBe(guide.effects.reject);
+    const details = document.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(guide.effects.approve);
+    expect(details.textContent).toContain(guide.effects.reject);
+    expect(screen.getByText(/No recommendation/)).toBeTruthy();
+  });
+
+  it('tags the recommended button and keeps both buttons\' names', () => {
+    render(<CheckpointPanel {...props} summary="ready for review" guide={{ ...guide, recommended: { option: 'approve', reason: 'It only asks to go on.' } }} />);
+    const approve = screen.getByRole('button', { name: /Approve & Continue/ });
+    expect(approve.textContent).toContain('Recommended');
+    expect(document.getElementById(approve.getAttribute('aria-describedby')!)!.textContent).toContain('It only asks to go on.');
+    expect(screen.getByRole('button', { name: 'Reject' }).textContent).toBe('Reject');
+  });
+});

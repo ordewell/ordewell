@@ -1,5 +1,6 @@
 import type { AiProvider } from '../interfaces/IConfig';
 import { PROVIDER_PRIORITY, getProviderMeta, prefixModelId } from './ProviderRegistry';
+import { hasModelList } from './apiProviders';
 
 export type ProviderModelLists = Record<string, string[]>;
 
@@ -16,19 +17,27 @@ export interface OrchestratorOption {
   maxOutputTokens?: number;
   /** Whether the model reads images, where the catalog lists its inputs; absent when unknown. */
   readsImages?: boolean;
+  /** Offered from models.dev for a provider whose API lists none, so a surface can say so; absent on a model the provider listed. */
+  suggested?: true;
 }
 
 import type { CatalogModel } from './ModelCatalog';
 import type { ModelShortcut } from './ModelShortcuts';
 import { extractProvider } from './ModelShortcuts';
-import { ModelCatalog } from './ModelCatalog';
-import { enrichCatalogModel } from './ModelDetails';
+import { ModelCatalog, type ListingPolicy } from './ModelCatalog';
+import { enrichCatalogModel, modelDetails } from './ModelDetails';
+import { ListingError } from './providerListing';
 
 export interface FetchAllProviderModelsOptions {
   apiKeys: Record<string, string>;
   baseUrls: Record<string, string>;
   fetchImpl?: typeof fetch;
+  /** How hard each listing tries (`ModelCatalog`'s `LISTING_POLICY` where absent). */
+  policy?: Partial<ListingPolicy>;
 }
+
+/** What a suggested model says it is where no other description does: it is read from models.dev, not asked of the provider. */
+const SUGGESTED_NOTE = 'Suggested from models.dev: this provider has no model list';
 
 export type AllProviderModels = Record<string, CatalogModel[]>;
 
@@ -42,6 +51,18 @@ export type AllProviderModels = Record<string, CatalogModel[]>;
 export interface ProviderModelsResult {
   models: AllProviderModels;
   errors: Record<string, string>;
+  /**
+   * For a vendor whose listing failed but whose last list is offered in
+   * `models` instead, when that list was fetched (ms since the epoch); its
+   * failure is in `errors` all the same.
+   */
+  stale: Record<string, number>;
+  /**
+   * The vendors in `errors` whose key or endpoint is what failed (a refusal,
+   * 401/403/404, or a URL that is none: `ListingError.misconfigured`), so a
+   * list an earlier failure kept is no longer to be offered either.
+   */
+  misconfigured?: Record<string, true>;
 }
 
 /** The provider config fields the discovery fan-out needs. */
@@ -95,35 +116,53 @@ function asked(provider: AiProvider, opts: FetchAllProviderModelsOptions): boole
 
 /**
  * Every configured vendor's catalog, each through its listing record
- * (`ModelCatalog.list`), merged with models.dev for the region its endpoint
- * is in. A vendor whose listing failed lists nothing and says why in `errors`.
+ * (`ModelCatalog.listing`), merged with models.dev for the region its endpoint
+ * is in. A vendor whose listing failed says why in `errors`, and lists the
+ * last list its key was served where one is held (named in `stale`), else nothing.
+ * A vendor whose API has no list is never asked and never fails: where models.dev
+ * describes it, its tool-capable chat models are offered as suggestions
+ * (ADR-0070), never in place of a list that failed.
  */
 export async function fetchAllProviderModels(
   opts: FetchAllProviderModelsOptions,
 ): Promise<ProviderModelsResult> {
-  const providers = PROVIDER_PRIORITY.filter((provider) => getProviderMeta(provider)?.discoversModels && asked(provider, opts));
-  const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.list(provider, {
+  const keyed = PROVIDER_PRIORITY.filter((provider) => asked(provider, opts));
+  const providers = keyed.filter((provider) => hasModelList(provider));
+  const results = await Promise.allSettled(providers.map((provider) => ModelCatalog.listing(provider, {
     apiKey: opts.apiKeys[provider] ?? '',
     baseUrl: opts.baseUrls[provider] || undefined,
     ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+    ...(opts.policy ? { policy: opts.policy } : {}),
   })));
   const models: AllProviderModels = {};
   const errors: Record<string, string> = {};
+  const stale: Record<string, number> = {};
+  const misconfigured: Record<string, true> = {};
+  for (const provider of keyed) {
+    if (hasModelList(provider)) continue;
+    const suggested = modelDetails().suggestions(provider, opts.baseUrls[provider] || undefined);
+    if (suggested.length > 0) models[provider] = suggested;
+  }
 
   providers.forEach((provider, i) => {
     const result = results[i];
     if (result.status === 'fulfilled') {
       // After the fetch and its file cache, so a fresher models.dev applies to
       // a catalog fetched an hour ago without clearing anything.
-      models[provider] = result.value.map((m) => enrichCatalogModel(provider, m, undefined, opts.baseUrls[provider] || undefined));
+      models[provider] = result.value.models.map((m) => enrichCatalogModel(provider, m, undefined, opts.baseUrls[provider] || undefined));
+      if (result.value.stale) {
+        errors[provider] = result.value.stale.message;
+        stale[provider] = result.value.loadedAt;
+      }
     } else {
       models[provider] = [];
       const reason = result.reason;
       errors[provider] = reason instanceof Error ? reason.message : String(reason);
+      if (reason instanceof ListingError && reason.misconfigured) misconfigured[provider] = true;
     }
   });
 
-  return { models, errors };
+  return { models, errors, stale, misconfigured };
 }
 
 export function resolveProvider(
@@ -191,11 +230,12 @@ export function toOrchestratorOptions(
         label: s?.label || m.name || m.id,
         provider: providerLabel,
         apiProvider: provider,
-        description: s?.description || m.description || undefined,
+        description: s?.description || m.description || (m.suggested ? SUGGESTED_NOTE : undefined),
         pricing,
         ...(m.contextLength > 0 ? { contextWindow: m.contextLength } : {}),
         ...(m.maxOutputTokens !== undefined ? { maxOutputTokens: m.maxOutputTokens } : {}),
         ...(m.inputs ? { readsImages: m.inputs.includes('image') } : {}),
+        ...(m.suggested ? { suggested: true as const } : {}),
       });
     }
   }

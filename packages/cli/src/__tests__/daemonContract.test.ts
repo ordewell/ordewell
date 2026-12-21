@@ -135,6 +135,15 @@ describe('the daemon contract: ApiClient against the real daemon', () => {
       expect(preview.repos).toEqual([]);
       expect(pool.hasSession('session-preview')).toBe(false);
     });
+
+    it('reads leftovers for the workspace without adopting any session or changing anything', async () => {
+      saveSession(savedPlan(), 'Rate limiting', workspace, 'session-leftovers');
+
+      const leftovers = await client.getLeftovers(workspace);
+
+      expect(leftovers).toEqual({ unmerged: [], unreadable: [] });
+      expect(pool.hasSession('session-leftovers')).toBe(false);
+    });
   });
 
   describe('sessions', () => {

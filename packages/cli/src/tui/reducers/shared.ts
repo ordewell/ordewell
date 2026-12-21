@@ -100,6 +100,8 @@ export type Effect =
   | { type: 'closeSession'; sessionId: string }
   | { type: 'execute'; sessionId: string }
   | { type: 'stopExecution'; sessionId: string }
+  /** Resume run (ADR-0081): what a restart left owed, landed, continued and started. */
+  | { type: 'resumeRun'; sessionId: string }
   | { type: 'cancelPlanning'; sessionId: string }
   /** Schedules the stop-arm expiry; the runtime owns the timer, not the reducer. */
   | { type: 'disarmStop'; afterMs: number; arm: number }
@@ -279,7 +281,7 @@ export type Action =
   /** What the daemon made of a pick sent with no session, or that it refused it. */
   | { type: 'plannerAccepted'; pick: PickedPlanner; planner: PickedPlanner }
   | { type: 'plannerRefused'; pick: PickedPlanner }
-  | { type: 'modelsLoaded'; models: ModelView[]; orchestratorModels?: ModelView[]; providers?: AiProvider[]; providerErrors?: Record<string, string>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string>; modesByRunner?: Record<string, ModeView[]> }
+  | { type: 'modelsLoaded'; models: ModelView[]; orchestratorModels?: ModelView[]; providers?: AiProvider[]; providerErrors?: Record<string, string>; providerStale?: Record<string, number>; runnerErrors?: Record<string, string>; plannerErrors?: Record<string, string>; modesByRunner?: Record<string, ModeView[]> }
   /** `pins` absent: they could not be read (an older daemon), and the ones held stay. */
   | { type: 'sessionsLoaded'; sessions: SessionView[]; pins?: string[] }
   | { type: 'sessionPinsLoaded'; pins: string[] }

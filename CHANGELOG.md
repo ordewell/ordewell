@@ -10,24 +10,132 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead.
+- Sizes and token counts just under the next unit are said in that unit: a
+  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
+  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
+  tells the model `1M` of context, not `1000k`.
+
+## [0.17.11] - 2026-12-21
+
+### Changed
+
+- `ordewell mcp`: each tool's description now says what only that tool
+  returns, which neighbouring tool to use instead, and that it never runs,
+  approves or merges anything, so a client's model picks the right one.
+  When the planner answers a goal with a question instead of a plan,
+  `plan_status` now says that no MCP tool can answer it or stop the planning:
+  the person answers in the Ordewell terminal app (`ordewell` in the project
+  folder, then `/sessions`), the desktop app or VS Code, and `plan_status`
+  follows the planning from there. [docs/mcp.md](https://github.com/ordewell/ordewell/blob/main/docs/mcp.md) lists every tool
+  and what it is for.
+
+## [0.17.10] - 2026-12-20
+
+### Added
+
+- `ordewell sessions restore` shows how each session file will open and puts
+  back a session that opened stripped, from the copy kept beside it. Nothing is
+  overwritten: the file it replaces is kept too. Close the session in every
+  Ordewell window first.
+
+### Fixed
+
+- Past sessions open with their conversation and approval again on a machine
+  whose session seal key was made without its start time. Before, 0.17.8 and
+  0.17.9 opened every such session stripped of its conversation, approval,
+  decisions and run settings. Ordewell now takes that time from the key file
+  and writes the missing record.
+
+## [0.17.9] - 2026-12-19
+
+### Added
+
+- `ordewell leftovers` lists earlier runs holding unmerged work (session id,
+  goal, landed tasks your branch lacks, tasks that did not land, and checks
+  blocking a merge) and folders git can no longer read, without changing
+  anything; `--json` prints the daemon's response, and the terminal UI's sweep
+  notice now points to `ordewell leftovers` alongside the desktop's Left over
+  list (#520, #550; thanks @webinstudio-plugins).
+- Where a provider has no model list (Zhipu, Qwen, Doubao, Hunyuan, Baichuan,
+  Yi and Perplexity), Ordewell no longer asks it for one. You get suggestions
+  from models.dev instead, and you can type any model id in every planner
+  picker, in Settings and in the allowlist, in the desktop app, the terminal,
+  VS Code and the CLI. A typed id is saved and shown again the next time
+  (#481, #483, #535, #548).
+- Groundwork for the iOS app and for remote access landed in this release, but
+  nothing is switched on yet and nothing about how Ordewell behaves has
+  changed.
+
+### Changed
+
+- A planner is now offered only its own vendor's models, so a planner can no
+  longer be given a model from another vendor. `AI_PROVIDER=... ordewell plan`
+  now changes only the session it creates and no longer leaks into your saved
+  default or later runs (#527).
+- Model lists now survive network failures. A listing times out instead of
+  hanging, and asks again when the failure is brief. The last good list is kept
+  and shown, with its age, while the provider cannot be reached, and a saved
+  key that fails to load its list never makes the provider disappear from the
+  planner and runner pickers. The message now says what went wrong (a timeout,
+  a refused key, a rate limit) and has a Retry button (#549).
+- Model listings are now read the same way for every provider, so error
+  messages show the real cause. Kimi and MiniMax model details follow your
+  endpoint's region, and a second key no longer reads the first key's cached
+  list (#525).
+- Picking a planner or a model in VS Code and the terminal no longer probes
+  your agents again, so the pick is instant and lists you already loaded stay
+  filled. Changing a key now refreshes only that provider (#537).
+- Every agent Ordewell starts now gets its environment built the same way. A
+  key you export in your own shell reaches your agents again, even when the
+  same key is saved in Ordewell, and a stale or malformed runner session id is
+  dropped instead of being passed on (#528).
+- A key saved in Ordewell now reaches Cline, Gemini and Qwen only along a route
+  each one declares for the vendors it speaks to. An agent's own sign-in wins
+  over a key handed to it, telemetry is off wherever a key is handed over, and
+  a workspace setting can no longer redirect the key (#542).
+- `AGENTS.md` now says the `CHANGELOG.md` entry rule is for community PRs, and
+  that maintainers' changes are written at release (#536).
+
+### Fixed
+
+- Claude Code tasks no longer stall waiting for a wake-up nobody delivers.
+  Ordewell now turns off Claude Code's own scheduling tools, so it checks in
+  the foreground instead of going quiet (#552).
+- Desktop's Needs you count, OS Dock/taskbar badge, and desktop notifications
+  now cover background sessions in the workspace instead of only the open
+  session, without double-counting the open session or repeating notifications
+  on later polls (#521, #540; thanks @webinstudio-plugins).
 - `ordewell status` now shows tasks at every depth with their full dotted
-  references, including script bodies, time limits, and loop details (#522).
+  references, including script bodies, time limits, and loop details (#522,
+  #531; thanks @himanshujain112).
 - `ordewell key set <provider>` asks for the key at a prompt that does not echo
   it, or reads it piped in (`printenv OPENROUTER_API_KEY | ordewell key set
   openrouter`), so the key no longer has to be typed as an argument, where it
   stays in your shell history and shows in the process list. A key given as an
   argument still works. Hints now show the form without the key. Custom's key
   stays optional, so `ordewell key set openai_compatible <base-url>` reads a
-  piped one only when you end it with `-` (fixes #519).
+  piped one only when you end it with `-` (fixes #519, #529; thanks Supreet
+  Kaur, @supreeetkaur).
 - With Antigravity CLI 1.5.30 as planner, Ordewell's tools are no longer refused
   when `agy` calls them through `call_mcp_tool`, and a refused tool call now
-  says why (#517).
+  says why (#517, #526; thanks @Friessein).
 - `ordewell --help` now lists options the commands already accepted:
   `skip --reason`, `setup --force` and `--model`, `accounts add --id`, and
   `models --set` (#523).
 - On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
   `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
   `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep.
+  `models --set` (#523, #524; thanks @kanalia7355).
+- A runner's prerelease version is now ordered as semver orders it, so
+  `0.2.2-rc.10` counts as newer than the `0.2.2-rc.5` DeepSeek Harness needs,
+  not too old (#547; thanks @FayazNoor).
+- When the built-in runner's shell tool cuts a long last line of output to fit,
+  the part it shows no longer starts with a stray `�` where the cut split a
+  character such as `世` or an emoji (#546; thanks @FayazNoor).
 
 ## [0.17.8] - 2026-12-18
 

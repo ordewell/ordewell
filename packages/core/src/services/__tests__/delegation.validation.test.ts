@@ -184,9 +184,9 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
 
   const pair = [delegated('d'), readOnlyCheck('c', ['d'])];
 
-  it('passes for a node that holds `delegate`, and is refused with delegation off', () => {
+  it('passes for a node that holds `delegate`, and is refused with delegation off, a root in the words a build without delegation used (D21)', () => {
     expect(submitted(scopeOf(root()), pair).ok).toBe(true);
-    expect(messages(submitted(scopeOf(root({ delegationTokens: 0 })), pair))[0]).toBe('Level 0 refused this: it needs the delegate grant, and this node holds observe, research.');
+    expect(messages(submitted(scopeOf(root({ delegationTokens: 0 })), pair))[0]).toBe('Task "Task d" is a delegated task, and delegation is not available in this session.');
   });
 
   it('is refused for a planner with no node behind it, a one-shot plan', () => {

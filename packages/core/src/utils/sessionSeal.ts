@@ -43,7 +43,9 @@ function sealKey(): Buffer | null {
   const file = keyPath();
   const known = keys.get(file);
   if (known) return known;
-  const read = readKey(file) ?? makeKey(file);
+  const found = readKey(file);
+  if (found) markSince(keyBoundaryMs());
+  const read = found ?? makeKey(file);
   if (read) keys.set(file, read);
   return read;
 }
@@ -58,11 +60,59 @@ export function ensureSealKey(): void {
   sealKey();
 }
 
-/** The first key's time stays the boundary: a key made again later does not move it. */
-function markSince(): void {
+/**
+ * The first key's time stays the boundary: a key made again later does not
+ * move it. Written too where a key is found with no boundary beside it, as a
+ * build from before the since file left every key it made: from that key's own
+ * time, so a build of either kind on this machine reads the same cut-off
+ * ({@link keyBoundaryMs} says where none can be told).
+ */
+function markSince(at: number | null): void {
+  if (at === null) return;
   try {
-    writeFileSync(sincePath(), String(Date.now()), { flag: 'wx', mode: 0o600 });
-  } catch { /* already marked, or unwritable: then nothing predates the key */ }
+    writeFileSync(sincePath(), String(at), { flag: 'wx', mode: 0o600 });
+  } catch { /* already marked, or unwritable: then the key's own time is read instead */ }
+}
+
+/**
+ * When the key on disk was made. It is written once, at its making, and never
+ * again, so its last write is its making where the file system keeps no birth
+ * time; the earlier of the two where it does, since some report the change
+ * time, which the link into place moves, as the birth. Null with no key.
+ */
+function keyMadeMs(): number | null {
+  try {
+    const { birthtimeMs, mtimeMs } = statSync(keyPath());
+    return Math.floor(birthtimeMs > 0 ? Math.min(birthtimeMs, mtimeMs) : mtimeMs);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The key's time, as the boundary for a key found with no since file; null
+ * where the file system keeps no birth time. A fresh machine's first launch
+ * of a build that wrote no since file left a key alone too, and only the
+ * folder's birth, which bounds what is trusted from below, tells that key from
+ * one made on upgrading: without it, every repository cloned before that first
+ * launch would read as the user's own. There nothing predates such a key, and
+ * a session saved before it is put back with `ordewell sessions restore`.
+ */
+function keyBoundaryMs(): number | null {
+  return firstRunMs() > 0 ? keyMadeMs() : null;
+}
+
+/** The boundary files saved before sealing lie behind; null where nothing does. */
+function sealingSince(): number | null {
+  let text: string;
+  try {
+    text = readFileSync(sincePath(), 'utf-8');
+  } catch {
+    // Not written, and not writable when the key was found: the key's time is the same boundary.
+    return keyBoundaryMs();
+  }
+  const since = Number(text);
+  return Number.isFinite(since) ? since : null;
 }
 
 function readKey(file: string): Buffer | null {
@@ -78,9 +128,10 @@ function makeKey(file: string): Buffer | null {
   const temp = `${file}.${randomBytes(8).toString('hex')}.tmp`;
   try {
     // A home with no Ordewell in it has no files saved before sealing: on a fresh machine, nothing predates the key.
+    // Said in the since file, so a later launch does not take this key's time for the boundary, as for a key with none.
     const upgrading = existsSync(globalDataDir());
     ensurePrivateDir(globalDataDir());
-    if (upgrading) markSince();
+    markSince(upgrading ? Date.now() : 0);
     const fd = openSync(temp, 'wx', 0o600);
     try {
       writeSync(fd, randomBytes(32).toString('base64url'));
@@ -161,8 +212,8 @@ function firstRunMs(): number {
 export function predatesSealing(file: string, text: string): boolean {
   if (SEAL_TAIL.test(text) || !sealKey()) return false;
   try {
-    const since = Number(readFileSync(sincePath(), 'utf-8'));
-    if (!Number.isFinite(since)) return false;
+    const since = sealingSince();
+    if (since === null) return false;
     const first = firstRunMs();
     const { mtimeMs, ctimeMs } = statSync(file);
     const saved = Math.max(mtimeMs, ctimeMs);
@@ -216,7 +267,7 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   markForeign(plan);
   // The session's goal, its name, is the file's: the planner is never told it as the user's.
   plan.goalFromFile = true;
-  const notice = keptIn ? `${UNSEALED_NOTICE} The file as it was, conversation and all, is kept beside it as ${keptIn}.` : UNSEALED_NOTICE;
+  const notice = keptIn ? `${UNSEALED_NOTICE} ${keptNotice(keptIn)}` : UNSEALED_NOTICE;
   plan.conversationHistory = claimed ? [{ role: 'assistant', kind: 'system', content: notice, timestamp: new Date().toISOString() }] : [];
 }
 
@@ -229,6 +280,16 @@ function markForeign(plan: LegacyPlanState): void {
 }
 
 export const UNSEALED_NOTICE = 'Ordewell did not save this session on this machine, so it opened without its approval or its conversation. Read the plan, and run it yourself if you want it to run.';
+
+/** What follows a session file's name in the name of a copy {@link keepUnsealedCopy} keeps. */
+export const COPY_MARK = '.unsealed-';
+
+/** Where the file as it was is kept, `keptIn` (as {@link keepUnsealedCopy} names it), and the command that puts it back. */
+function keptNotice(keptIn: string): string {
+  const at = keptIn.lastIndexOf(COPY_MARK);
+  const file = at > 0 ? keptIn.slice(0, at) : keptIn;
+  return `The file as it was, conversation and all, is kept beside it as ${keptIn}. If that conversation is your own, run \`ordewell sessions restore ${file}\` in this workspace: the session then opens with it, and its conversation and approvals count as yours.`;
+}
 
 /**
  * Whether an unsealed plan holds anything of a conversation that dropping it
@@ -250,7 +311,7 @@ export function holdsConversation(plan: LegacyPlanState): boolean {
  * is kept under; null where it could not be written.
  */
 export function keepUnsealedCopy(file: string, text: string): string | null {
-  const copy = `${file}.unsealed-${createHash('sha256').update(text, 'utf-8').digest('hex').slice(0, 12)}`;
+  const copy = `${file}${COPY_MARK}${createHash('sha256').update(text, 'utf-8').digest('hex').slice(0, 12)}`;
   try {
     writeFileSync(copy, text, { flag: 'wx', mode: 0o600 });
   } catch (err: unknown) {

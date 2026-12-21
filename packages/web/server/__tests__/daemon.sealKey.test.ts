@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { globalDataDir } from '@ordewell/core';
@@ -30,10 +30,10 @@ afterEach(() => {
 });
 
 describe('the daemon started on a machine that never ran Ordewell', () => {
-  it('makes the seal key as a first run before anything makes the folder, with no boundary for files saved before sealing', () => {
+  it('makes the seal key as a first run before anything makes the folder, with a boundary no file saved before sealing lies behind', () => {
     expect(() => runDaemon(['--port', '0'])).toThrow('stop at the pool');
 
     expect(existsSync(join(globalDataDir(), 'session-seal.key'))).toBe(true);
-    expect(existsSync(join(globalDataDir(), 'session-seal.since'))).toBe(false);
+    expect(readFileSync(join(globalDataDir(), 'session-seal.since'), 'utf-8')).toBe('0');
   });
 });

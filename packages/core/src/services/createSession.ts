@@ -24,7 +24,7 @@ import { TaskControlError, TaskOrchestrator, type OrchestratorObserver, type Run
 import { ChildDirectory } from './ChildDirectory';
 import { ChildPlanRunner, type ChildHost, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import { ScopeLines } from './ScopeLines';
-import { DELEGATION_OFFERED, rememberDelegationBudget } from './runSettingsText';
+import { delegationOffered, rememberDelegationBudget } from './runSettingsText';
 import { SURFACE_CONTROLS, UserSurface, surfaceSettingsBlock, type ClientSurface, type SurfaceSettings } from './surfaceControls';
 import { checksDelegatedTask, type DelegatedRow } from '../models/Delegation';
 import type { SlotPool } from './SlotPool';
@@ -372,7 +372,7 @@ export interface SessionDeps {
   subplanner?: SubplannerLink;
   /** What this child was given to do, for its prompt; read only with a `placement`, as `subplanner` is. */
   brief?: SubplannerBrief;
-  /** Whether a planner may write a delegated task here; the build's own switch (ADR-0055 D21) unless a test sets it. */
+  /** Whether a planner may write a delegated task here at all: every build's, unless its kill switch is set (ADR-0055 D21), or a test's. The budget then grants it. */
   delegationOffered?: boolean;
   /** What a test puts in a child's deps, in place of what a real child is built with. */
   childDeps?: (task: Task) => Partial<SessionDeps>;
@@ -722,7 +722,7 @@ export function createSession(deps: SessionDeps): Session {
       heldSecrets: () => [...namedConfigSecrets(deps.config), ...outboundSecrets().map((value) => ({ value }))],
     })),
     runnerConfig: () => deps.settings().taskRunnerConfig,
-    delegationOffered: deps.delegationOffered ?? DELEGATION_OFFERED,
+    delegationOffered: deps.delegationOffered ?? delegationOffered(),
     childPlans,
     childSession: (spec) => createSession(childSessionDeps({ ...deps, ...(execution ? { execution } : {}), settings }, spec)),
   });
@@ -1425,7 +1425,10 @@ export class Session {
       waitingRequests: (taskId) => this.approvals.outstanding()
         .filter(({ request }) => isRunnerApproval(request) && request.taskId === taskId)
         .map(({ id, request }) => ({ id, subject: request.subject })),
-      runPlan: (actor) => this.runWholePlan(runOrigin(actor), this.failuresLeftBy(actor)),
+      runPlan: (actor, keep) => {
+        const left = this.failuresLeftBy(actor);
+        return this.runWholePlan(runOrigin(actor), keep ? new Set([...(left ?? []), ...keep]) : left);
+      },
       joinRun: (approved, left, actor) => this.joinRun(approved, left, actor),
       startTask: (taskId, actor, note) => this.startOneTask(taskId, runOrigin(actor), note),
       stopTask: (taskId, actor) => {
@@ -1589,7 +1592,7 @@ export class Session {
       skills: () => this.workspaceSkills(),
       handles: () => this.conversation.turnHandles(),
       guard: (before, after) => (guarded() ? this.supervision.checkEdit(before, after)?.refusal : undefined),
-      // Read only where the build offers delegation, so a flat session's change meets what it always met (ADR-0055 D21).
+      // Read wherever delegation is offered; a flat root's change still meets what it always met, since its refusal and limits are a delegated task's alone (ADR-0055 D21).
       node: () => {
         if (!this.delegationOffered) return undefined;
         const budget = this.funds.held();
@@ -1603,8 +1606,11 @@ export class Session {
     };
   }
 
+  /** A node with no depth left is neither offered delegation nor taught it: every delegated task it wrote would be refused (ADR-0055 D19). */
   private get delegates(): boolean {
-    return this.delegationOffered && this.mandate().grants.has('delegate');
+    if (!this.delegationOffered) return false;
+    const { grants, limits } = this.mandate();
+    return grants.has('delegate') && limits.depth > 0;
   }
 
   /** A line from Ordewell itself, kept in the transcript where it happened. */
@@ -3075,7 +3081,9 @@ export class Session {
   /** What the prompt says of this node's limits, as it stands when the planner starts (ADR-0055 D19): what a carve could take then, which a child's limit overstates by what it keeps for its own turns. */
   private delegationBrief(): PlannerDelegation {
     const { limits, grants } = this.mandate();
-    return { tokens: this.funds.held()?.left ?? limits.tokens, delegatedTasks: limits.delegatedTasks, grantable: [...grants].filter((grant) => grant === 'research' || grant === 'delegate' || grant === 'effect') };
+    // A child one level up from the bottom has no depth to delegate with, so `delegate` is no grant its tasks can ask for.
+    const grantable = [...grants].filter((grant) => grant === 'research' || grant === 'effect' || (grant === 'delegate' && limits.depth > 1));
+    return { tokens: this.funds.held()?.left ?? limits.tokens, depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
   }
 
   /**

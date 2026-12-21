@@ -21,6 +21,7 @@ import type {
   SessionOpenedResponse,
   SessionPinsResponse,
   SessionsChangedFrame,
+  LeftoversResponse,
   LeftoversSweptFrame,
   UnqueueMessageResponse,
   AccountsResponse,
@@ -47,6 +48,7 @@ import type {
   EscalationsResponse,
   ExecuteCommandResponse,
   ExecuteResponse,
+  ResumeRunResponse,
   ExecutionCommand,
   FileContentResponse,
   FileFindResponse,
@@ -550,6 +552,14 @@ export class ApiClient {
   }
 
   /**
+   * Resume run (ADR-0081): land what is owed, continue what a restart cut in its
+   * saved session and start the rest, answering what it did and what it left.
+   */
+  resumeRun(sessionId: string): Promise<ResumeRunResponse> {
+    return this.call('plans.resumeRun', 'Resume run failed', { params: { sessionId } });
+  }
+
+  /**
    * Sign off a plan waiting on `review_needed` and let it continue.
    *
    * Deliberately not `executePlan`: that resets the run (`clearLog` +
@@ -900,6 +910,15 @@ export class ApiClient {
    */
   getIsolationPreview(workspace?: string): Promise<IsolationPreviewResponse> {
     return this.call('workspaces.isolationPreview', 'Failed to read the repositories', { query: { workspace: workspace || undefined } });
+  }
+
+  /**
+   * What earlier runs left in `workspace` that waits for the user: runs
+   * holding work the checked-out branch lacks, and folders git can no longer
+   * read. Read-only: removes nothing.
+   */
+  getLeftovers(workspace?: string): Promise<LeftoversResponse> {
+    return this.call('workspaces.leftovers', 'Failed to read leftovers', { query: { workspace: workspace || this.workspace } });
   }
 
   getSessions(workspace?: string): Promise<SessionListResponse> {

@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { ModelDetailsStore, type DetailsTable } from '../../../ModelDetails';
 import { lookupModelInfo, resetModelListings } from '../models';
+import { LISTING_POLICY } from '../../../ModelCatalog';
 
 const ENV = { OPENROUTER_API_KEY: 'sk-test' };
 
@@ -78,10 +79,11 @@ describe('a model\'s context window', () => {
     await lookupModelInfo('openrouter:acme/other', ENV, { fetchImpl, details: details() });
     expect(calls()).toBe(1);
 
+    // A listing asks again on a network failure, so it fails only once every request it makes has.
     let attempts = 0;
     const flaky = (async (...args: Parameters<typeof fetch>) => {
       attempts += 1;
-      if (attempts === 1) throw new Error('offline');
+      if (attempts <= LISTING_POLICY.attempts) throw new Error('offline');
       return fetchImpl(...args);
     }) as typeof fetch;
     const first = await lookupModelInfo('openrouter:acme/listed', { OPENROUTER_API_KEY: 'sk-other' }, { fetchImpl: flaky, details: details() });

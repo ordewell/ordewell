@@ -303,7 +303,7 @@ describe('DeepSeek Harness tasks, replayed from dsh 0.2.2-rc.5', () => {
     };
 
     expect(await patchOf(declared, catalog)).toContain('        models:\n          - id: "qwen/qwen4-35b-a3b"\n            contextWindow: 262144\n            maxTokens: 65536\n');
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user']);
     // A catalog that states no size, or cannot be read, leaves dsh's own default rather than stopping the start.
     expect(await patchOf('["openrouter-catalog","example/unsized"]', catalog)).toContain('          - id: "example/unsized"\n- id: acp\n');
     const down = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;

@@ -1,0 +1,14 @@
+# XcodeGen writes the project, the Info.plist and the entitlements from
+# project.yml: none of them is committed.
+*.xcodeproj
+*.xcworkspace
+App/Info.plist
+App/Ordewell.entitlements
+# SwiftPM and Xcode build output.
+.build
+.swiftpm
+DerivedData
+xcuserdata
+*.xcresult
+# XcodeGen downloaded by hand, as ios/README.md suggests.
+.tools

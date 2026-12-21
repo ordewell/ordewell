@@ -1,5 +1,5 @@
 import type { ConnectedMachine, SessionRunActivity } from '@ordewell/core';
-import { taskPlacement } from '@ordewell/core/plan-utils';
+import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
@@ -221,6 +221,8 @@ export interface PickerItem {
   label: string;
   detail?: string;
   selected?: boolean;
+  /** The row an id typed in the filter becomes: no list holds it, and the runner checks it when it starts (#483). */
+  typed?: true;
   /**
    * Shown but not choosable — a coding agent whose CLI isn't installed, say.
    * Listing it with the reason beats hiding it: "why isn't Codex here?" is a
@@ -289,7 +291,22 @@ export interface PickerState {
    * because model names contain digits.
    */
   filterable: boolean;
+  /** What is typed in the filter is offered as a model id of its own, after the rows it matches. */
+  typed?: boolean;
+  /** The runner an id typed there is for: a provider runner starts only `<provider>:<model>`, so the id is joined to its own. */
+  typedRunner?: string;
+  /** What each choice does, read on `?` (an escalation's guide, #505): absent, the picker has nothing to explain. */
+  explain?: PickerExplain;
   action: PickerAction;
+}
+
+/** A picker's explanation: its lines, drawn in place of the rows while `open`. */
+export interface PickerExplain {
+  /** One paragraph each; `lead` is the bullet or heading word the paragraph hangs from. */
+  lines: { lead?: string; text: string }[];
+  open: boolean;
+  /** The first line in view, when the lines do not fit. */
+  scroll?: number;
 }
 
 /**
@@ -299,21 +316,26 @@ export interface PickerState {
  * layer back at the layer that drives it.
  */
 export function visibleItems(picker: PickerState): PickerItem[] {
-  return matchingItems(picker.items, picker.filter);
+  return matchingItems(picker.items, picker.filter, picker.typed ? (text) => typedRunnerModelId(picker.typedRunner ?? '', text) : undefined);
 }
 
 /** `items` narrowed to what `filter` matches — the rule every filterable list shares. */
-export function matchingItems(items: PickerItem[], text: string): PickerItem[] {
+export function matchingItems(items: PickerItem[], text: string, typed?: (text: string) => string): PickerItem[] {
   const filter = text.trim().toLowerCase();
   if (!filter) return items;
   // `detail` carries the provider name, so typing e.g. "openrouter" narrows to
   // that provider's models alongside id/label matches.
-  return items.filter(
+  const matching = items.filter(
     (i) =>
       i.id.toLowerCase().includes(filter) ||
       i.label.toLowerCase().includes(filter) ||
       (i.detail ?? '').toLowerCase().includes(filter),
   );
+  // Last, so Enter on the first match still picks the listed model, and the only row where nothing matches.
+  const id = typed?.(text.trim());
+  return id && !items.some((i) => i.id === id)
+    ? [...matching, { id, label: `Use "${text.trim()}"`, detail: 'typed by hand: the runner checks it when it starts', typed: true }]
+    : matching;
 }
 
 /** A planner approval prompt awaiting a yes/no. Mirrors the daemon's SessionMessage. */
@@ -610,6 +632,8 @@ export interface TuiState {
   orchestratorModels: ModelView[];
   /** Per-provider catalog-fetch failures, keyed by provider id. */
   providerErrors: Record<string, string>;
+  /** For a provider in {@link providerErrors} whose last good list is offered meanwhile, when that list was loaded (ms since the epoch). */
+  providerStale: Record<string, number>;
   /** Why a runner with an empty catalog lists nothing, keyed by runner id: what its empty picker says in place of a refresh. */
   runnerErrors: Record<string, string>;
   /** Why a runner's planner has no model to choose, where {@link runnerErrors} does not say it: its tasks may still have some. */
@@ -1006,6 +1030,7 @@ export const STATE_SCOPE = {
   taskSkills: 'workspace',
   orchestratorModels: 'workspace',
   providerErrors: 'workspace',
+  providerStale: 'workspace',
   runnerErrors: 'workspace',
   plannerErrors: 'workspace',
   orchestratorModel: 'workspace',
@@ -1131,6 +1156,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     taskSkills: [],
     orchestratorModels: [],
     providerErrors: {},
+    providerStale: {},
     runnerErrors: {},
     plannerErrors: {},
     orchestratorModel: '',

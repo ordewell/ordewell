@@ -67,7 +67,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models', 'https://generativelanguage.googleapis.com/v1beta/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user', 'https://generativelanguage.googleapis.com/v1beta/models']);
     expect(result.models.openrouter?.map((m) => m.id)).toEqual(['openai/gpt-4o']);
     expect(result.models.google).toHaveLength(1);
     expect(result.models.google![0].id).toBe('gemini-2.5-pro');
@@ -98,7 +98,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://openrouter.ai/api/v1/models/user']);
     expect(result.models.openrouter).toHaveLength(1);
     expect(result.models.google).toBeUndefined();
   });
@@ -109,11 +109,12 @@ describe('fetchAllProviderModels', () => {
       apiKeys: { openrouter: 'sk-or-test', google: 'sk-gem-test' },
       baseUrls: {},
       fetchImpl,
+      policy: { backoffMs: 0 },
     });
 
     expect(result.models.openrouter).toEqual([]);
     expect(result.models.google).toHaveLength(1);
-    expect(result.errors.openrouter).toBe('Network error');
+    expect(result.errors.openrouter).toBe('could not reach openrouter.ai (Network error)');
     expect(result.errors.google).toBeUndefined();
   });
 
@@ -125,7 +126,7 @@ describe('fetchAllProviderModels', () => {
       fetchImpl,
     });
 
-    expect(asked).toEqual(['https://custom.openrouter.ai/api/v1/models']);
+    expect(asked).toEqual(['https://custom.openrouter.ai/api/v1/models/user']);
   });
 
   it('asks Gemini at its configured base URL', async () => {
@@ -139,7 +140,7 @@ describe('fetchAllProviderModels', () => {
     expect(asked).toEqual(['https://custom.gemini.example/v1/v1beta/models']);
   });
 
-  it('never fetches a provider whose registry marks discoversModels: false (e.g. perplexity)', async () => {
+  it('never fetches a provider whose API has no list (e.g. perplexity)', async () => {
     const { fetchImpl, asked } = vendors();
     const result = await fetchAllProviderModels({
       apiKeys: { perplexity: 'pplx-key', openrouter: 'sk-or' },

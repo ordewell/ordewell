@@ -10,11 +10,12 @@ import { sharedProviderCredentials, withHostCredentials } from './hostCredential
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
-import { vendorConfiguredIn } from './apiProviders';
-import { providerRunnerUnconfigured } from './providerRunners';
+import { hasModelList, vendorConfiguredIn } from './apiProviders';
+import { providerRunnerUnconfigured, runnerHasNoModelList } from './providerRunners';
 import { recordRunnerAuth, runnerAuthClock, runnerSignIn, signedOutAuth } from './runnerAuth';
 import { withAccountEnv } from './RunnerAccounts';
 import { RunnerCredentialRefusal } from './signInHint';
+import { privateTempDir, type PrivateTempDir } from '../utils/privateTempDir';
 import { keyCatalogFailed, signInListed } from './harness/acpKeyRoute';
 
 export type { AppServerModel } from './harness/appServerModels';
@@ -98,7 +99,7 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
  * the sign-in. `no-models` is a discovery that finished and listed nothing,
  * from a runner with no default of its own to run on.
  */
-export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models';
+export type UnlistedReason = 'pending' | 'signed-out' | 'no-credential' | 'no-choice' | 'no-answer' | 'no-models' | 'no-list';
 
 /**
  * Why a runner's planner has no model to choose, with the route's own refusal
@@ -109,6 +110,8 @@ export interface PlannerUnlisted {
   why: Exclude<UnlistedReason, 'pending'>;
   refused?: string;
   catalog?: RunnerKeyCatalogFailure;
+  /** The vendor whose API has no model list, for `no-list` on a key route: the key's vendor, not the agent, is what lists none. */
+  vendor?: string;
 }
 
 /** What one ACP ask said, before the manifest's other methods answer. */
@@ -123,18 +126,28 @@ type AcpOutcome =
  * credential hook reads for this one start (ADR-0060, R9), which is often the
  * very key no child inherits (#511). A refusal when the hook finds no key, so
  * nothing is spawned, carrying the hook's own words only when it refused in
- * the shared type: any other throw could quote what it read.
+ * the shared type: any other throw could quote what it read. The files the
+ * key goes with are written to a private directory of the ask's own, which
+ * `release` removes once the ask is done.
  */
 type AcpDiscovery = NonNullable<RunnerManifest['modelDiscovery']['acp']>;
 
-async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<{ env: RunnerEnv; grant?: Readonly<Record<string, string>> } | { refused: string | null }> {
+type AcpStarted = { env: RunnerEnv; grant?: Readonly<Record<string, string>>; release(): void };
+
+async function acpStartEnv(acp: AcpDiscovery, env: RunnerEnv): Promise<AcpStarted | { refused: string | null }> {
   const started = { ...env, ...acp.env };
-  if (!acp.credentials) return { env: started };
+  if (!acp.credentials) return { env: started, release: () => {} };
+  let dir: PrivateTempDir | null = null;
+  const release = () => {
+    dir?.remove();
+    dir = null;
+  };
   try {
     // The hook reads the variables the agent would have without the profile's, as at a task's start.
-    const credential = await acp.credentials({ env });
-    return credential ? { env: started, grant: credential } : { env: started };
+    const credential = await acp.credentials({ env, files: () => (dir ??= privateTempDir('acp')) });
+    return credential ? { env: started, grant: credential, release } : { env: started, release };
   } catch (err) {
+    release();
     return { refused: err instanceof RunnerCredentialRefusal ? err.message : null };
   }
 }
@@ -592,7 +605,7 @@ export class ModelDiscovery {
     } else if (found.catalogFailed) {
       this.unlisted.set(runner, 'no-answer');
       this.failedCatalogs.set(runner, found.catalogFailed);
-    } else if (!found.acp) this.unlisted.set(runner, found.cacheable ? 'no-models' : 'no-answer');
+    } else if (!found.acp) this.unlisted.set(runner, !found.cacheable ? 'no-answer' : runnerHasNoModelList(runner) ? 'no-list' : 'no-models');
     else {
       this.unlisted.set(runner, found.acp.kind);
       if (found.acp.kind === 'no-credential' && found.acp.refused) this.refusals.set(runner, found.acp.refused);
@@ -635,7 +648,8 @@ export class ModelDiscovery {
       if (!provider) return { models: [], cacheable: false };
       try {
         const models = await discoverProviderModels(keyed, provider, this.fetchImpl);
-        return { models, cacheable: models.length > 0 };
+        // A provider whose API has no list answered nothing wrong: its empty list is its complete one.
+        return { models, cacheable: models.length > 0 || !hasModelList(provider) };
       } catch (err) {
         // The provider's listing, not the runner, failed: named with its cause, so a surface shows the HTTP status rather than an empty list.
         return { models: [], cacheable: false, catalogFailed: keyCatalogFailed(provider, err) };
@@ -706,7 +720,12 @@ export class ModelDiscovery {
     const started = await acpStartEnv(acp, env);
     const command = runnerCommand(manifest);
     const check = acp.signInCheck ? { signInCheck: acp.signInCheck } : {};
-    const asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    let asked: AcpModelsAnswer = null;
+    try {
+      asked = 'env' in started && command ? await this.acpClient(command, acp.args, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), ...check }) : null;
+    } finally {
+      if ('release' in started) started.release();
+    }
     const placeholders = acp.placeholders ?? [];
     const answer = Array.isArray(asked) ? asked.filter((model) => !placeholders.includes(model.modelId)) : asked;
     const outcome: AcpOutcome = 'refused' in started ? { kind: 'no-credential', refused: started.refused }
@@ -750,21 +769,26 @@ export class ModelDiscovery {
   private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
-    if (!command || !('env' in started)) return 'unknown';
-    const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
-    const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
-    let unanswered = false;
-    for (let at = 0, round = 0; at < ids.length; round += 1) {
-      if (this.abort.signal.aborted) return 'unknown';
-      const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
-      at += batch.length;
-      const answers = await Promise.all(batch.map((id) =>
-        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
-      const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
-      if (opened) return opened;
-      if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+    if (!('env' in started)) return 'unknown';
+    try {
+      if (!command) return 'unknown';
+      const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
+      const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
+      let unanswered = false;
+      for (let at = 0, round = 0; at < ids.length; round += 1) {
+        if (this.abort.signal.aborted) return 'unknown';
+        const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
+        at += batch.length;
+        const answers = await Promise.all(batch.map((id) =>
+          this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
+        const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
+        if (opened) return opened;
+        if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
+      }
+      return unanswered ? 'unknown' : 'none';
+    } finally {
+      started.release();
     }
-    return unanswered ? 'unknown' : 'none';
   }
 
   /**
@@ -789,6 +813,7 @@ export class ModelDiscovery {
     ]);
     const label = manifest.displayName || manifest.name;
     const refused = acp.keyRoute!.signInPlannerRefusal?.(env);
+    const noList = acp.keyRoute!.noModelList?.(env);
     // A route that only stands in for a missing sign-in is never listed beside it, so the sign-in's ids stay bare.
     const ownModels = Array.isArray(own?.answer)
       ? own.answer.map((model) => ({ ...(acp.keyRoute!.standsIn ? model : signInListed(model, label)), ...(refused ? { plannerRefusal: refused } : {}) }))
@@ -813,7 +838,7 @@ export class ModelDiscovery {
     // A planner the sign-in cannot serve has only the key's models: what became of them is why it has none.
     const planner: PlannerUnlisted | undefined = !refused || keyModels.length > 0 ? undefined
       : keyFailed ? { why: 'no-answer', ...catalog }
-        : 'answer' in key && Array.isArray(key.answer) ? { why: 'no-models' }
+        : 'answer' in key && Array.isArray(key.answer) ? noList ? { why: 'no-list', vendor: noList } : { why: 'no-models' }
           : { why: 'no-credential', refused };
     return { models: mergeCanonicalAliases(models, manifest), cacheable, acp: outcome, ...(planner ? { planner } : {}) };
   }

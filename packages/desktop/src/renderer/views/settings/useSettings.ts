@@ -8,8 +8,7 @@ import type { Prefs } from '../../../shared/bridge';
 import type { RouteParams } from '../../../shared/routes';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { onThemePref, setThemePref, type ThemePref } from '../../frame/themePref';
-import { followPendingModels, modelsQuery } from '../../session/modelCatalog';
-import { plannerBackendsFor } from '../../session/plannerBackends';
+import { followPendingModels, modelsQuery, plannerBackendsFor } from '@ordewell/ui/host';
 import { callDaemon, messageOf } from '../../session/daemon';
 
 export type RunnerSetting = RunnersResponse['runners'][number];

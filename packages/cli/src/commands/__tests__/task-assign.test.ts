@@ -123,12 +123,24 @@ describe('ordewell task-runner', () => {
 });
 
 describe('ordewell task-model', () => {
-  it("refuses a model the task's runner was not discovered with", async () => {
+  // #483: a model the task's runner does not list is the user's to assign; the runner validates last (ADR-0043).
+  it("assigns a model the task's runner does not list, as typed", async () => {
     const d = await fakeDaemon();
     const { handleTaskModel } = await import('../task-assign');
-    const { stderr, exitCode } = await capture(() => handleTaskModel([...SESSION, '2', 'gpt-5-codex'], new ApiClient(d.port)));
-    expect(stderr).toContain('was not discovered for claude-code');
-    expect(exitCode).toBe(1);
+    const { exitCode } = await capture(() => handleTaskModel([...SESSION, '2', 'gpt-5-codex'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(updates(d.sent)[0].body.assignedModel).toMatchObject({ modelId: 'gpt-5-codex', modelLabel: 'gpt-5-codex' });
+    d.close();
+  });
+
+  // A provider runner starts only <provider>:<model>; a bare `ep-` id would be refused when the task starts.
+  it('joins a bare id to the provider runner of the task', async () => {
+    const plan = { tasks: [{ ...PLAN.tasks[1], assignedRunner: 'doubao', assignedModel: null }] };
+    const d = await fakeDaemon(plan);
+    const { handleTaskModel } = await import('../task-assign');
+    const { exitCode } = await capture(() => handleTaskModel([...SESSION, '2', 'ep-20260101-abc'], new ApiClient(d.port)));
+    expect(exitCode).toBeNull();
+    expect(updates(d.sent)[0].body.assignedModel).toMatchObject({ modelId: 'doubao:ep-20260101-abc' });
     d.close();
   });
 

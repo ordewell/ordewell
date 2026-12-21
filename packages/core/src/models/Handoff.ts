@@ -489,7 +489,8 @@ function counted(count: number, noun: string): string {
 /** A size as a reader takes it in: bytes, KB or MB. */
 export function byteSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  // From 1023.95 KB the tenth rounds to 1024.0 KB, which is 1.0 MB.
+  if (bytes < 1023.95 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 

@@ -3,8 +3,8 @@
 The wire format that the relay, the daemon's relay link and the iOS app share,
 as data every implementation tests against. The decision and the spec are
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
-The TypeScript codec is `packages/core/src/remote/relay/`, and its tests read
-these files.
+The TypeScript codec is `packages/core/src/remote/relay/`, the Noise layer
+`packages/core/src/remote/noise/`, and their tests read these files.
 
 Nothing here is code. The relay Worker, which cannot import core, and the iOS
 app, which is Swift, read the same files, so the three agree byte for byte.
@@ -44,3 +44,82 @@ How to read an entry:
 Adding a vector: edit the JSON by hand, and re-sign an `auth` entry with its
 `signer`'s seed from `keys` if you change its signed fields. Run core's tests
 (`npm exec -w packages/core -- vitest run src/remote/relay`).
+
+## vectors/noise/
+
+The end-to-end layer inside DATA frames: Noise rev 34 on
+`25519_AESGCM_SHA256`. Core's implementation is
+`packages/core/src/remote/noise/`, and its checker
+(`packages/core/src/remote/noise/vectors.ts`) runs both files under Node in
+core's tests and under Electron in CI (`node scripts/noise-vectors.mjs
+--electron`), since Electron's crypto is BoringSSL.
+
+All bytes, keys included, are lower-case hex. Private keys are raw 32-byte
+X25519 scalars, as the Noise spec writes them; public keys are 32 bytes.
+
+### published.json
+
+Vectors from other Noise implementations, copied verbatim and filtered to
+`Noise_{NN,KN,K,IK,IKpsk1}_25519_AESGCM_SHA256`. `sources` pins each upstream
+file by commit and SHA-256, with its licence: cacophony (public domain) and
+snow (MIT or Apache-2.0). Each vector keeps its source's format, plus `source`:
+
+- `init_*` and `resp_*` are each party's `prologue`, `psks`, `static` and
+  `ephemeral` private keys, and `remote_static`, the peer's public key where
+  the pattern gives it before the first message.
+- `messages` alternate, the initiator first, transport messages included,
+  except in a one-way pattern (`K`), where the initiator writes every one. The
+  writer encrypts `payload` to `ciphertext`; the reader decrypts it back.
+  Transport messages use the split CipherStates with empty associated data.
+- `handshake_hash`, where given, is `h` once the handshake ends, on both sides.
+
+To refresh them, filter the same upstream files at a newer commit with the
+same names, and update `sources`. Never regenerate them with our own code.
+
+### ordewell.json
+
+Ordewell's own transcripts, made by core's implementation from the test keys
+in `wire.json` (`computerNoise`, `phoneNoise`, `computerRelay`, `phoneRelay`,
+and the `pendingPairing` id and secret) and fixed ephemerals. They pin what
+the published vectors cannot: our prologues and payloads, the frame kinds and
+rekeying.
+
+`transcripts` holds `pair` (`Noise_IKpsk1`), `connect` (`Noise_IK`) and `push`
+(`Noise_K`). Each has:
+
+- `use`, `room` and `bound`: the prologue is the ASCII label for `use`
+  (`ordewell-pair/1`, `ordewell-conn/1`, `ordewell-push/1`), then `room` (the
+  computer's relay key), then `bound` (the pairing id, or the phone's relay
+  key). `prologue` is the result, which an implementation builds and compares.
+- `psks`, `init_static`, `init_ephemeral`, `init_remote_static`,
+  `resp_static`, `resp_ephemeral` and `resp_remote_static`, as in
+  published.json. The phone is the initiator of `pair` and `connect`; the
+  computer of `push`.
+- `handshake_hash`.
+- `messages`, each with its `sender`: the handshake's messages, then
+  transport frames. The first handshake payload is the phone's relay key; the
+  second is empty. A transport `payload` is the whole decrypted frame: a kind
+  byte, then the body. Kind `01` ends a message, `02` is a piece with more to
+  follow, and `03` is REKEY, with no body: the sender rekeys its sending
+  CipherState (Noise's `Rekey()`, section 4.2) right after it, and the
+  receiver its receiving one right after decrypting it. In `pair`, the phone's
+  first frame is the confirmation, `{"v":1,"name":...}` as UTF-8 JSON.
+
+`refusals` are messages an implementation must refuse. `party` plays its part
+of `transcript`: it writes its own handshake messages as the transcript does,
+and reads `received`, in order, in place of what it would have read, handshake
+messages first and transport frames after. Every entry but the last is read
+without error; the last is refused with `error`:
+
+| `error` | Why |
+|---|---|
+| `decrypt` | An AEAD check failed: a wrong secret, key, room, pairing or phone, or a frame replayed, reordered, changed, cut short or sent after a dropped REKEY. |
+| `short` | Shorter than its fixed parts: a handshake message cut inside a key, or a frame under 17 bytes (a kind byte and a tag). |
+| `low-order` | A peer key whose X25519 result is all zeros. Check the result yourself: not every library refuses it. |
+| `bad-frame` | A frame that decrypts to an unknown kind. |
+
+Changing a transcript: edit
+`packages/core/src/remote/noise/__tests__/makeOrdewellVectors.ts` and run
+`ORDEWELL_WRITE_NOISE_VECTORS=1 npm exec -w packages/core -- vitest run
+src/remote/noise/__tests__/ordewellVectors.test.ts`. Every implementation's
+tests then fail until it follows.

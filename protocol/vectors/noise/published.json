@@ -1,0 +1,331 @@
+{
+  "about": "Published Noise test vectors for the protocols ADR-0088 uses, copied verbatim from the files below and filtered to 25519_AESGCM_SHA256. See protocol/README.md.",
+  "sources": [
+    {
+      "id": "cacophony",
+      "repository": "https://github.com/haskell-cryptography/cacophony",
+      "commit": "8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247",
+      "file": "vectors/cacophony.txt",
+      "license": "Unlicense (public domain), https://github.com/haskell-cryptography/cacophony/blob/8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247/LICENSE",
+      "url": "https://raw.githubusercontent.com/haskell-cryptography/cacophony/8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247/vectors/cacophony.txt",
+      "sha256": "3bde7c09a6f349ee11c825c50fcc02649f8f02a47c857a459206b357f9386cae"
+    },
+    {
+      "id": "snow",
+      "repository": "https://github.com/mcginty/snow",
+      "commit": "043f45f2c68194f9ff03b7bf940e60c3b7df44c1",
+      "file": "tests/vectors/snow.txt",
+      "license": "MIT or Apache-2.0, used here under MIT, https://github.com/mcginty/snow/blob/043f45f2c68194f9ff03b7bf940e60c3b7df44c1/LICENSE-MIT",
+      "notice": "MIT License\n\nCopyright (c) 2021 Jake McGinty\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+      "url": "https://raw.githubusercontent.com/mcginty/snow/043f45f2c68194f9ff03b7bf940e60c3b7df44c1/tests/vectors/snow.txt",
+      "sha256": "69da433305fd045f6c9f01b656662a389d022688986fd39fbe7af009cd402fd3"
+    }
+  ],
+  "vectors": [
+    {
+      "source": "cacophony",
+      "protocol_name": "Noise_NN_25519_AESGCM_SHA256",
+      "init_prologue": "4a6f686e2047616c74",
+      "init_ephemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "resp_prologue": "4a6f686e2047616c74",
+      "resp_ephemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "handshake_hash": "6301958d25cd7d1ffe6ad7d0ca2ad284b4e478d9acd9198f7750432d225043d0",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79444c756477696720766f6e204d69736573"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843934ff73eebb9d930ebf62b8e4db8133ca936872b5551efd7c9989c646d8cf0"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "8d372b94914e80018211a344b8b1c5a2869492a0db46990c0362f3"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "e183b0abd55550f9955fb05476d988c6f27628d7bbde111c39ccbc"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "167293a79ad6a647114c4f4eb55bdf713a0d44ae48765c07fc4e57743100825021"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "2b67a18ae246069c51687bee89141041d9d35a821f852975d169a4f80f75c735807a1fd157"
+        }
+      ]
+    },
+    {
+      "source": "cacophony",
+      "protocol_name": "Noise_KN_25519_AESGCM_SHA256",
+      "init_prologue": "4a6f686e2047616c74",
+      "init_static": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "init_ephemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "resp_prologue": "4a6f686e2047616c74",
+      "resp_ephemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "resp_remote_static": "6bc3822a2aa7f4e6981d6538692b3cdf3e6df9eea6ed269eb41d93c22757b75a",
+      "handshake_hash": "a89b3209b5f21864f2e5320642d438adba7c60bf9137a899106c18215c878b48",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79444c756477696720766f6e204d69736573"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f1448088435a3c4ed5989f00950bc6b7bae756d71efe3aab64ad205327b707923803aecb"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "1e82588a49c35bec1703ad39e03525db224beb2c3b81a5da4aae72"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "5787874f33246c556f9454d7861c90e297f49bb38e2dfe4382deea"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "7e0e20c0ad0e1b71ffb16591fa25bfeb9111ecfcd1feb2f11e1cdbbaea3fae43e3"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "0a02e2d245fdf5a24c86c7561bc2e08ca3afac3baa63dd5dc8b6eae8fce0e0b8777315bd0a"
+        }
+      ]
+    },
+    {
+      "source": "cacophony",
+      "protocol_name": "Noise_IK_25519_AESGCM_SHA256",
+      "init_prologue": "4a6f686e2047616c74",
+      "init_static": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "init_ephemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "init_remote_static": "31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62",
+      "resp_prologue": "4a6f686e2047616c74",
+      "resp_static": "4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893",
+      "resp_ephemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "handshake_hash": "669c8640d9e42a3cda2f232f78597ceefb01daa6e3df81181ccce6fc6b5026bf",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79444e417bc55c7a8166c993356c1be41ef67818a292426f301556c7f26b21d25ddb097153891a9a956cff47b83e63ad8d701c1342c209cff1ca5ecd43402762ac249e3bd3a4c0a145fe07cb5dae28ea13a3"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843af2ccf9972e22afc67aeafcd25162f7f98c363b7762e3e4cb7d272e39f27a5"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "66acfc92e3197de166809e6d4d5d003dcc819a84bc3522ca53c9d9"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "71f89aa6533a6de70b0826864dd75f60806ee40170c16290189eb3"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "4795a3423550c8bf00386bd496a3e2c76c10669d2a75ab8f79b5094c5412a25705"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "aa0bb39097555c918e40be82abc2b909eb79d9eb87adb07e268fc37323a6cf904fd01fb391"
+        }
+      ]
+    },
+    {
+      "source": "cacophony",
+      "protocol_name": "Noise_K_25519_AESGCM_SHA256",
+      "init_prologue": "4a6f686e2047616c74",
+      "init_static": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "init_ephemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "init_remote_static": "31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62",
+      "resp_prologue": "4a6f686e2047616c74",
+      "resp_static": "4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893",
+      "resp_remote_static": "6bc3822a2aa7f4e6981d6538692b3cdf3e6df9eea6ed269eb41d93c22757b75a",
+      "handshake_hash": "9b20b0e928f41c5307c239deaa547f0d1f3d8779bd7c896dcf8e8834a7ae892c",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944f75d2d26eb79461435b90a9f4076d5a5277b8d38d1568b56c6b3771d783671a0"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "236767f037ced36a107c5c1bfcd644cd2ae03b869e81a1badcf03356216fd0"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "8cde7c4f4afd43409d484b1e84a35da1beccaf89f0b39266550c50"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "63acef2b861e6156b1a69fad0be572434b0e9d35f1b8a89cdd001a"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "00a58a555ed9683f9f3b977fcf43caf9d8d791e40127193a9a54cbc055d12f5d0b"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "b9b47f47f3e163e62e870bd30623feb950a45cbf4cc0b4ed18ad828eef637fce156b4cebba"
+        }
+      ]
+    },
+    {
+      "source": "cacophony",
+      "protocol_name": "Noise_IKpsk1_25519_AESGCM_SHA256",
+      "init_prologue": "4a6f686e2047616c74",
+      "init_psks": [
+        "54686973206973206d7920417573747269616e20706572737065637469766521"
+      ],
+      "init_static": "e61ef9919cde45dd5f82166404bd08e38bceb5dfdfded0a34c8df7ed542214d1",
+      "init_ephemeral": "893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a",
+      "init_remote_static": "31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62",
+      "resp_prologue": "4a6f686e2047616c74",
+      "resp_psks": [
+        "54686973206973206d7920417573747269616e20706572737065637469766521"
+      ],
+      "resp_static": "4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893",
+      "resp_ephemeral": "bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b",
+      "handshake_hash": "60b2cc6a78e5c5170469bf6be88f6f083363113fe4216b791f04c79659884185",
+      "messages": [
+        {
+          "payload": "4c756477696720766f6e204d69736573",
+          "ciphertext": "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944cf5aec5a69cc937598c005d3f36940abe166f1eab777e15d8958d533d2d5eca2967c66cfc0788d6197989cac53ecb8e9cb04a2ff8bdf3a9d2bf1897b492c84639583c5486e0205e4012ac81400e569cb"
+        },
+        {
+          "payload": "4d757272617920526f746862617264",
+          "ciphertext": "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843746e1ca9059ed09501f41b1c01dd32378315c2d754bdc29ced08b435f05259"
+        },
+        {
+          "payload": "462e20412e20486179656b",
+          "ciphertext": "232fe1ce5018b3cd1e732e72894d61fc242473f6919344e30e569a"
+        },
+        {
+          "payload": "4361726c204d656e676572",
+          "ciphertext": "419f5c6e5b039e67e125bcd7fb1cfbb79720ef97e8a3cb2c5a660a"
+        },
+        {
+          "payload": "4a65616e2d426170746973746520536179",
+          "ciphertext": "086a04808638c811bb91733c7c6df2a475df82dba1ed7af5251cf4e6e13ccf4376"
+        },
+        {
+          "payload": "457567656e2042f6686d20766f6e2042617765726b",
+          "ciphertext": "654b5ee2e3d367a1c1dfc242f53471f3e74e108562e66b0ed5d71327f02d08b17b5eb5fa6d"
+        }
+      ]
+    },
+    {
+      "source": "snow",
+      "protocol_name": "Noise_K_25519_AESGCM_SHA256",
+      "init_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "init_psks": [],
+      "init_static": "e28d428e19fdca8e6cddc6c07b44fe2cdb89fc445dafebe5f3f78332921d0df6",
+      "init_ephemeral": "b68337141ccadc7269d2c5a1b4a53d90871d2e3b6d1fd4e7f3eda449452f119e",
+      "init_remote_static": "b51ab0b53152a7597d1ee2d91ef55b7a1bb27c2b3179fb370ea7bce32f10a549",
+      "resp_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "resp_psks": [],
+      "resp_static": "b2f906944f8b6a170a8f7134a64d13fb7f875c07528c59c336851f38d5f0559c",
+      "resp_ephemeral": "e8064c5ae0fd785df555bfce45f4c2e0870ed856d9c131fb3f7a0e6f244ac650",
+      "resp_remote_static": "b9604a0aad4b865cefdb7340cf87d599785589df5f3192036d346b1c7fbe162d",
+      "messages": [
+        {
+          "payload": "392ce49e940c747c680e92b734756d73b3f6a1948f670395a652e09e8edca29c",
+          "ciphertext": "6bbaa1ff73a6ce515a9d722b07b889127420ea51d0835629113cb91b87a8f76ef18508e6871afa7aad6271a6ed4dea40066b4ee5915319c6475c74d8f1af7fdae2fc83699827b563fcb119f54f722b61"
+        },
+        {
+          "payload": "19cf923e03d52766a113de3074ccbb3191c7ac12115c33c7724d749389d3b4d9",
+          "ciphertext": "2d0a67eebd7e6ffc245e7b532b0470d1df33db164890b6a6869d21ca25e571cc58ecbf5a7b83a0b194e7c9e5b23650b6"
+        }
+      ]
+    },
+    {
+      "source": "snow",
+      "protocol_name": "Noise_NN_25519_AESGCM_SHA256",
+      "init_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "init_psks": [],
+      "init_ephemeral": "37fe1f46e20738c35ba2a6dc18e22f3ab1ce7d5b6bfc0c831828d476fff9418b",
+      "resp_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "resp_psks": [],
+      "resp_ephemeral": "ea3fa55cb93537a991dd37b0a45f6ccd96fb405f7813960cd60d17ef8dd21045",
+      "messages": [
+        {
+          "payload": "7abc443431e2a674ded40fa99190db8ec84c39f4e59b4b06ada67091ef8b4251",
+          "ciphertext": "cb3a5b076f4f6d0fbef467889a7dbe137af01edac2ee10b61bb30b54285414607abc443431e2a674ded40fa99190db8ec84c39f4e59b4b06ada67091ef8b4251"
+        },
+        {
+          "payload": "c28c38b69d02d656ebb04b7776d4d9c5d2ddf56f02821171e7f2206b95bcbae6",
+          "ciphertext": "888b3440ba2722e6b8248d65ea3079cfd3204a8b6a212f6445d84b7caae72c7b3a7111b08614b0af014229d2454bedc6766528fdd6b0f78685f97629e2fb9173ea0319e47c1631c9ebe834528c360fda"
+        },
+        {
+          "payload": "90c827cc7c3c26e3731dd04dba5885d2fa122887eef8469cfc4673628412b06b",
+          "ciphertext": "e3d060c46b32dc55a171a95287d8ecc2570b7cd33792c6876b66abed3ea488b724dd95959f642782303d79d80d49f237"
+        },
+        {
+          "payload": "6eeb5ad89abc7cd32c29db62b609fab0f1c2d2f41c5f4dc8769a6cfc9575baeb",
+          "ciphertext": "cf7c33e720569f26b8a6f70b9a247fa41bd492bcb5a6cb6b2d5d1105502aed893ad24daa5c9e546dde6ea698f9c1fb0a"
+        }
+      ]
+    },
+    {
+      "source": "snow",
+      "protocol_name": "Noise_KN_25519_AESGCM_SHA256",
+      "init_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "init_psks": [],
+      "init_static": "8880eacba7a6687b356a66f66416c0576c2c9e185e0fb26e7cbfc61c9d01f36c",
+      "init_ephemeral": "efbe782aba408b007417667b6244a10df0ed737a00b89ef6b10b1d1a7a0f53ca",
+      "resp_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "resp_psks": [],
+      "resp_ephemeral": "a6540e716b2e8cd43507a7f00d881d6f4f6d39e1b8645be8b36f96e349c47283",
+      "resp_remote_static": "e53c74acf4a707216356c5f131ec930b594d014a1fad98bb3b0e9eccb35eaa6e",
+      "messages": [
+        {
+          "payload": "9875f03695d6fbf5cbcd906015ad143f76fc659ed26385126e75af218f963a51",
+          "ciphertext": "6608dabd7e020f92aee7e93734d048d4893aca048a29d5c4c66c0b3d557f97389875f03695d6fbf5cbcd906015ad143f76fc659ed26385126e75af218f963a51"
+        },
+        {
+          "payload": "c0bce999fba301de7aa7faddac70e275424bc0ecf525c5e94e54d5e2de0a432b",
+          "ciphertext": "ec4b2f50012b98956b67aae25d46f531600cc1b332dda8f002c8e7efe65a3939ddbcafa3497da1112da67776ee773dd092be17dc91f6e42cc612a76d25b1abab27a033e077421d605cf93827026fd3ad"
+        },
+        {
+          "payload": "a9b3af004f94ee2f23453c51d7c37736e63706ad4612156129f8e74cde6cd475",
+          "ciphertext": "769022201ad7423e24fb456c69883f3ce07d744b96df79d6ac26c1b74a7cd71aa67adc09523a277f013a71151123a760"
+        },
+        {
+          "payload": "5603aad6f116540499f85a651c6c648b9bd9e2bf090e5f804077080b8577236a",
+          "ciphertext": "29f71c682cef46771eaa3ac4647f170b7dcca5752a3d98ad003f03f19647624d5f5a08cbfd843a195ca69007dc2cf494"
+        }
+      ]
+    },
+    {
+      "source": "snow",
+      "protocol_name": "Noise_IK_25519_AESGCM_SHA256",
+      "init_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "init_psks": [],
+      "init_static": "98faebfdc44a30b111d755708980f247e06f6fd40909fec3d675508952a3f615",
+      "init_ephemeral": "01fed814d96619ca317a6011dab28db5f32cb9a29d9bdad0eaca9eb48d7b57c4",
+      "init_remote_static": "229acb57fac29aef3ac9337bd1f323cb48c30f9483471975f4e6aa8bf02e7e77",
+      "resp_prologue": "5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e",
+      "resp_psks": [],
+      "resp_static": "bf6aaf9bc0cd92c4c5f93ef0797f02b3bec9498cfb4a3b338f34b4d682112154",
+      "resp_ephemeral": "9af33ff27f261005a3e57f7a32a6abd17f57834b74b22bb7b7633abe80cd1f95",
+      "messages": [
+        {
+          "payload": "8cb1797838a7e55bee256343e843befa874c504eb42eabcc843d26707fb3f051",
+          "ciphertext": "c3b79ee926435e045ffe4b100c9b7fd2548df6dbe26cdaf9ba7672e094abd46944b359dc54c040932dc7a5797b0efb1624fefa0161ef1fce7c196d06ae9ad1925c1d1127ae542bf18e8f5a4e3c0b7ba242e47b9dd5779de7ed251fac157c5957d33db53bb9e8d6f31ec0b0dc8f79855a139129acacdcea89ee8e29943c8fcde9"
+        },
+        {
+          "payload": "43365623b9d678439fe922abb9b75c2ded28fbaaa0ef2c0155b650bb3eca706d",
+          "ciphertext": "24ad0a9c3e786b299f8d2bd2edb4af785d5ffa432cb278a66234cf8e8f0a902c09a740060f734f0be6b91f563e4384a8da2e34bcc077ab29a017407dfae20a8386bb50d3df38dbfd2b57d39e6f7f667f"
+        },
+        {
+          "payload": "b9eed3d18bae1234e8180140025344e29b72d32db52ca89b142a1ac47295c91e",
+          "ciphertext": "1bb7ca95b86a472beac1fe0a203b3b1f0f0238669e89ac18819674ea34f158bd613721e58ea4339772aaff3f060086db"
+        },
+        {
+          "payload": "8a0724a71789f642fc06a2af90be6dded6bf2b5ab1a32e210ef19945cd0b9b68",
+          "ciphertext": "c57711be5a672510e6025bc0089a60d8abe47f6ae56bc7f794b8ec3d632f7a4378450ba76584ca1f23b9ae92cb72a1e0"
+        }
+      ]
+    }
+  ]
+}

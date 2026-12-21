@@ -46,14 +46,15 @@ const rows: Row[] = [
     },
   },
   {
-    name: 'a remembered model no longer in the catalog falls to the catalog default',
+    // The memory holds only the user's own pick: one the catalog lacks was typed by hand (#483), and is restored, not swapped.
+    name: 'a remembered model the catalog does not list is restored as saved, effort too',
     current: onCodex,
     change: { provider: 'claude-code' },
-    memory: { 'claude-code': { model: 'claude-3-retired', effort: 'high' } },
+    memory: { 'claude-code': { model: 'claude-9-typed', effort: 'high' } },
     catalog: claudeCatalog,
     expected: {
-      next: { provider: 'claude-code', model: 'haiku', effort: '' },
-      recall: { model: 'haiku', effort: '', source: 'catalog-default' },
+      next: { provider: 'claude-code', model: 'claude-9-typed', effort: 'high' },
+      recall: { model: 'claude-9-typed', effort: 'high', source: 'remembered' },
     },
   },
   {
@@ -68,10 +69,21 @@ const rows: Row[] = [
     },
   },
   {
-    name: 'switching to a provider whose catalog is empty leaves the model unset',
+    name: 'switching to a provider whose catalog is empty restores what it remembers',
     current: onCodex,
     change: { provider: 'claude-code' },
     memory: { 'claude-code': { model: 'sonnet' } },
+    catalog: [],
+    expected: {
+      next: { provider: 'claude-code', model: 'sonnet', effort: '' },
+      recall: { model: 'sonnet', effort: '', source: 'remembered' },
+    },
+  },
+  {
+    name: 'switching to a provider whose catalog is empty and which remembers nothing leaves the model unset',
+    current: onCodex,
+    change: { provider: 'claude-code' },
+    memory: {},
     catalog: [],
     expected: {
       next: { provider: 'claude-code', model: '', effort: '' },

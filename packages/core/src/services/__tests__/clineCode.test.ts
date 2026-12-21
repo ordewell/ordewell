@@ -14,7 +14,7 @@ import type { AcpToolCall } from '../harness/acpSchema';
 import type { AgentEvent, AgentProcessDeps, PlannerStartOptions, TaskModeAgentAdapter, TaskStartOptions } from '../harness/AgentAdapter';
 import { VENDORS } from '../apiProviders';
 import { BUILTIN_MANIFESTS } from '../../plugins/builtin';
-import { CLINE_ACP_ARGS, CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
+import { CLINE_ACP_ARGS, CLINE_KEY_ROUTE, CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
 import { resolveTaskRunnerFlags } from '../../plugins/resolveArgs';
 import { OrdewellMcpServer, mcpClientConfig, type McpClientConfig } from '../mcp';
 import { fakeAcpSpawn, type FakeAcpAgent, type FakeAcpAgentOptions, type FakeAcpStep } from './fakeAcpAgent';
@@ -1021,7 +1021,8 @@ require('readline').createInterface({ input: process.stdin }).on('line', (text) 
     expect(CLINE_MANIFEST.modelDiscovery.acp?.env).toEqual({ CLINE_SESSION_BACKEND_MODE: 'local' });
     expect(CLINE_PROFILE.args).toBe(CLINE_ACP_ARGS);
     expect(CLINE_PROFILE.env).toBe(CLINE_MANIFEST.modelDiscovery.acp?.env);
-    expect(CLINE_PROFILE.credentials).toBe(CLINE_MANIFEST.modelDiscovery.acp?.credentials);
+    expect(CLINE_PROFILE.keyRoute).toBe(CLINE_KEY_ROUTE);
+    expect(CLINE_MANIFEST.modelDiscovery.acp?.credentials).toEqual(expect.any(Function));
   });
 
   /**

@@ -6,7 +6,7 @@ import { delimiter, join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { wellKnownBinDirs } from '../../utils/shellPath';
 import { patient } from '../../testing';
-import { parseConnectOutput, parseFolderOutput, parseHolderOutput, parseStopOutput } from '../remoteShell';
+import { parseConnectOutput, parseFolderOutput, parseHolderOutput, parseInstallOutput, parseStopOutput } from '../remoteShell';
 import { WINDOWS_SHELL, WINDOWS_SSH_COMMAND_LIMIT, psQuote, remoteShellFor, windowsAppendKeyCommand } from '../windowsShell';
 
 // Windows runs the scripts with the PowerShell a remote has; elsewhere
@@ -333,6 +333,54 @@ describe.skipIf(!available)('the PowerShell scripts, run by a real PowerShell', 
     fakeProgram(bin, 'ordewell', "console.error('no PID file'); process.exit(1);");
     const out = parseStopOutput(script(WINDOWS_SHELL.stopDaemon(3742, 999_999, [bin])));
     expect(out.kind === 'failed' && out.output).toContain('no PID file');
+  }, patient(30_000));
+
+  it('installs with the npm there, passes on what it prints, and finds the ordewell it installed', () => {
+    const bin = join(dir, 'bin');
+    const shim = windows ? 'ordewell.cmd' : 'ordewell';
+    fakeProgram(join(dir, 'package'), 'ordewell', "console.log('0.18.0');");
+    // What npm install does, without the network: the program appears in a folder on the search path.
+    fakeProgram(join(dir, 'npm'), 'npm', [
+      "const fs = require('fs');",
+      `fs.writeFileSync(${JSON.stringify(join(dir, 'args'))}, process.argv.slice(2).join(' '));`,
+      `fs.mkdirSync(${JSON.stringify(bin)});`,
+      `fs.copyFileSync(${JSON.stringify(join(dir, 'package', shim))}, ${JSON.stringify(join(bin, shim))});`,
+      "console.log('added 1 package in 2s');",
+    ].join('\n'));
+    const out = script(WINDOWS_SHELL.install('install', [join(dir, 'npm'), bin]));
+    expect(out).toContain('added 1 package in 2s');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 0, version: '0.18.0' });
+    expect(readFileSync(join(dir, 'args'), 'utf8')).toBe('install -g ordewell');
+  }, patient(30_000));
+
+  it('says npm is missing rather than run anything else', () => {
+    const out = script(WINDOWS_SHELL.install('install', [join(dir, 'nothing')]));
+    expect(out).toContain('npm is not installed on this machine');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 127 });
+  }, patient(30_000));
+
+  it('updates with the ordewell there and says the version before and after', () => {
+    const bin = join(dir, 'bin');
+    const version = join(dir, 'version');
+    writeFileSync(version, '0.17.6');
+    fakeProgram(bin, 'ordewell', [
+      "const fs = require('fs');",
+      `if (process.argv[2] === '--version') { console.log(fs.readFileSync(${JSON.stringify(version)}, 'utf8')); process.exit(0); }`,
+      `if (process.argv[2] === 'update') { fs.writeFileSync(${JSON.stringify(version)}, '0.18.0'); console.log('Ordewell 0.17.6 -> 0.18.0'); process.exit(0); }`,
+      'process.exit(2);',
+    ].join('\n'));
+    const out = script(WINDOWS_SHELL.install('update', [bin]));
+    expect(out).toContain('Ordewell 0.17.6 -> 0.18.0');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 0, before: '0.17.6', version: '0.18.0' });
+  }, patient(30_000));
+
+  it('passes on a failed update with its status, and says there is nothing to update without an ordewell', () => {
+    const bin = join(dir, 'bin');
+    fakeProgram(bin, 'ordewell', "if (process.argv[2] === '--version') { console.log('0.17.6'); process.exit(0); } console.error('EACCES'); process.exit(1);");
+    const out = script(WINDOWS_SHELL.install('update', [bin]));
+    expect(out).toContain('EACCES');
+    expect(parseInstallOutput(out)).toEqual({ kind: 'ran', status: 1, before: '0.17.6', version: '0.17.6' });
+    expect(parseInstallOutput(script(WINDOWS_SHELL.install('update', [join(dir, 'nothing')])))).toEqual({ kind: 'missing' });
   }, patient(30_000));
 
   /** The shell a terminal there starts, standing in: it says where it started. */

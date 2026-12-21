@@ -9,8 +9,9 @@ export const TRIMMED_LOGS_NOTE = `Logs removed after ${TRIM_AFTER_DAYS} days of 
 /** A size as the lists write it: `512 B`, `2.0 KB`, `9.0 MB`. */
 export function bytesWord(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  // From 1023.95 of a unit the tenth rounds to 1024.0, which is 1.0 of the next.
+  if (bytes < 1023.95 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1023.95 * 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
@@ -41,7 +42,7 @@ export function leftoversNotice(frame: { freed: { bytes: number; runs: number; w
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',
   ].filter(Boolean);
-  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (the desktop's Left over list).` : null;
+  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (run \`ordewell leftovers\`, or see the desktop's Left over list).` : null;
   const said = [freedWords(frame.freed), trimmedWords(frame.trimmed), left].filter(Boolean).join(' ');
   return said || null;
 }

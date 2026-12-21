@@ -16,6 +16,7 @@ import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
 import type { CommandPayload } from './services/ExecutionCommands';
+import type { ResumeRunResult } from './services/resumeRun';
 import type { RunnerAuth } from './services/runnerAuth';
 import type { RunnerAccountRef } from './services/runnerAccountIds';
 import type { RunnerReadiness } from './services/runnerReadiness';
@@ -195,6 +196,16 @@ export interface ExecuteCommandResponse {
 }
 
 /**
+ * `POST /api/plans/:id/resume-run`: the user's Resume run for a host that came
+ * back (ADR-0081), `resume_run` at the seam. `message` is its line; `result`
+ * what it landed, continued and started, and what it left for the user with
+ * why. A refusal is the one `ErrorBody`, `no_plan` for a session with no plan.
+ */
+export interface ResumeRunResponse extends Worded {
+  result: ResumeRunResult;
+}
+
+/**
  * `GET /api/plans/:id/escalations`: what waits on a person now (ADR-0053). A
  * client holding a socket has the same list on every status update.
  */
@@ -243,8 +254,18 @@ export interface ModelsResponse {
   providers: AiProvider[];
   /** Full cross-provider catalog for the orchestrator (planner) model picker. */
   orchestratorModels: OrchestratorOption[];
-  /** Per-provider catalog-fetch failures, keyed by provider id. */
+  /**
+   * Per-provider catalog-fetch failures, keyed by provider id, each in plain
+   * words for a sentence that names the provider: its cause, and the advice to
+   * check the key or base URL only where they are the likely cause.
+   */
   providerErrors: Record<string, string>;
+  /**
+   * For a provider in `providerErrors` whose last good list is offered in
+   * `orchestratorModels` meanwhile, when that list was fetched (ms since the
+   * epoch), so a surface says it is stale and since when. Absent when none is.
+   */
+  providerStale?: Record<string, number>;
   /**
    * Why a runner whose catalog is empty lists nothing, keyed by runner id, as
    * its resolver words it: a signed-out runner names its sign-in routes, which
@@ -850,6 +871,14 @@ export interface SettingsResponse {
    * asked about, else the file's values, each at its default until set.
    */
   run: GlobalRunSettings;
+  /**
+   * Whether this daemon offers delegation (ADR-0055 D21): true unless it runs
+   * under the kill switch `ORDEWELL_DELEGATION=0`, so a surface that cannot
+   * read the daemon's environment, a webview or the desktop's renderer, asks
+   * here. Offered turns nothing on: `run.delegationTokens` does. Absent from a
+   * daemon older than the field, which offered delegation only in a checkout.
+   */
+  delegationOffered?: boolean;
 }
 
 /** What `PATCH /api/settings/containers` answers: why the change was refused, if it was, and where the setting stands. */

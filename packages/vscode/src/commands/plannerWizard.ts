@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
-import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerCandidates, plannerModelRefusal, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, describeRefusedPlannerModel, plannerCandidates, plannerModelName, plannerModelRefusal, runnerHasNoModelList, typedPlannerModelId, unlistedPicks, type PlannerBackendId, type DiscoveredModel, type PlannerModelRecall } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
+import { vendorListingWarning } from '@ordewell/ui/host';
 import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 
 export interface PlannerVendorModel extends VendorModelOption {
@@ -18,6 +19,8 @@ export interface PlannerWizardDeps {
   /** Why that runner's planner has no model to choose, once its models were read; undefined where it has some. */
   plannerError?(runner: string): string | undefined;
   vendorModels(provider: PlannerBackendId): Promise<PlannerVendorModel[]>;
+  /** Why that vendor's model list did not load, read once its models were, and since when the list offered meanwhile is (ms since the epoch); undefined where it loaded. */
+  vendorListing?(provider: PlannerBackendId): { error: string; staleSince?: number } | undefined;
   recall(provider: PlannerBackendId, harnessModels: DiscoveredModel[] | undefined, vendorOptions: VendorModelOption[] | undefined): PlannerModelRecall;
   /** Writes provider, model and effort together and tells the webview once. */
   applyChoice(provider: PlannerBackendId, modelId: string, effort: string): Promise<void>;
@@ -33,6 +36,8 @@ interface StepView {
   /** Key to highlight; the first item when absent or unmatched. */
   active?: string;
   back: boolean;
+  /** What an id typed in the search box becomes, on a step that takes one: a row 'Use "<id>"' follows the matches (#483). */
+  typed?: (text: string) => string;
 }
 
 type Outcome = { kind: 'accept'; key: string } | { kind: 'back' } | { kind: 'cancel' };
@@ -51,6 +56,8 @@ interface Catalog {
   listed: readonly DiscoveredModel[];
   /** Why there is nothing to choose, where the agent's own default would be refused too. */
   empty?: string;
+  /** A vendor's list that did not load: why, and whether the one offered is the last good one, since when. */
+  listing?: string;
 }
 
 const RUNNER_DEFAULT = '';
@@ -105,7 +112,7 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
     const start = options.start ? backends.find((b) => b.id === options.start) : undefined;
     if (start) {
       const opened = await loadCatalog(start, deps);
-      if (opened.candidates.length > 0) {
+      if (opened.candidates.length > 0 || opened.listing) {
         backend = start;
         catalog = opened;
         candidates = opened.candidates;
@@ -140,7 +147,9 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         }
         backend = picked;
         // A vendor can have nothing to offer, and so can an agent that plans only on a key Ordewell lacks.
-        if (candidates.length === 0) {
+        // A provider whose API has no model list offers nothing by design: an id typed by hand is its pick.
+        // So does one whose list did not load: its step says why, and keeps the saved model and a typed id.
+        if (candidates.length === 0 && !(picked.kind === 'vendor' && (runnerHasNoModelList(picked.id) || catalog?.listing))) {
           vscode.window.showWarningMessage(catalog?.empty ?? `No ${picked.label} models discovered yet. Run /refresh.`);
           return;
         }
@@ -152,11 +161,14 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
       const isHarness = backend.kind === 'harness';
 
       if (step === 'model') {
-        const remembered = recall?.model || candidates[0].id;
+        const remembered = recall?.model || candidates[0]?.id || '';
         const active = backend.id === current.provider && candidates.some((c) => c.id === current.model)
           ? current.model
           : remembered;
         const saved = backend.id === current.provider ? plannerModelRefusal(catalog?.listed ?? [], current.model, backend.runner) : undefined;
+        // What was saved or remembered for this planner that its list does not hold, one typed by hand, is a row of its own again.
+        const typedBefore: Candidate[] = unlistedPicks(candidates.map((c) => c.id), [backend.id === current.provider && !saved ? current.model : undefined, recall?.model])
+          .map((id) => ({ id, label: plannerModelName(backend!.id, id), detail: 'typed by hand', variants: [] }));
         // A saved model the planner cannot start is a row of its own to keep,
         // opened on, so Enter never writes another model over it; as in the
         // terminal UI, keeping it writes nothing.
@@ -164,16 +176,19 @@ export async function runPlannerWizard(deps: PlannerWizardDeps, options: { start
         const outcome = await ask({
           step: 2,
           totalSteps: isHarness && candidates.some((c) => c.variants.length > 0) ? 3 : 2,
-          placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : `Pick the planner model for ${backend.label}`,
-          items: [...kept, ...candidates.map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail }))],
+          placeholder: saved ? describeRefusedPlannerModel(current.model, saved) : catalog?.listing ?? `Pick the planner model for ${backend.label}`,
+          items: [...kept, ...[...candidates, ...typedBefore].map((c) => ({ key: c.id, label: c.label, description: c.id, detail: c.detail }))],
           active: modelId ?? (saved ? KEEP_SAVED : active),
           back: true,
+          typed: (text) => typedPlannerModelId(backend!.id, text),
         });
         if (outcome.kind === 'cancel') return;
         if (outcome.kind === 'back') { step = 'harness'; continue; }
         if (outcome.key === KEEP_SAVED) return;
         modelId = outcome.key;
-        const chosen = candidates.find((c) => c.id === modelId);
+        // An id typed in the box is no row of the list: it is the pick as typed, and the provider validates last.
+        const chosen = [...candidates, ...typedBefore].find((c) => c.id === modelId)
+          ?? { id: modelId, label: plannerModelName(backend.id, modelId), variants: [] };
         if (isHarness && chosen && chosen.variants.length > 0) {
           step = 'effort';
           continue;
@@ -235,7 +250,10 @@ async function loadCatalog(
     };
   }
   const options = await deps.vendorModels(backend.id);
+  // Read after the models, since asking for them is what finds a list that did not load.
+  const failed = deps.vendorListing?.(backend.id);
   return {
+    ...(failed ? { listing: `${vendorListingWarning(backend.label, failed.error, failed.staleSince)} Run /refresh to retry, or type a model id.` } : {}),
     listed: [],
     candidates: options.map((o) => ({
       id: o.id,
@@ -276,9 +294,21 @@ function presenter(qp: vscode.QuickPick<Item>): (view: StepView) => Promise<Outc
     if (button === vscode.QuickInputButtons.Back) settle({ kind: 'back' });
   });
   qp.onDidHide(() => settle({ kind: 'cancel' }));
+  // The row an id typed in the box becomes, after the rows it matches and shown whatever they say.
+  let shown: StepView | undefined;
+  qp.onDidChangeValue((value) => {
+    const text = value.trim();
+    const id = shown?.typed && text ? shown.typed(text) : undefined;
+    const base = shown?.items ?? [];
+    qp.items = id && !base.some((item) => item.key === id)
+      ? [...base, { key: id, label: `Use "${text}"`, description: 'typed by hand', alwaysShow: true }]
+      : base;
+  });
 
   return (view) => new Promise<Outcome>((resolve) => {
     pending = resolve;
+    shown = view;
+    qp.value = '';
     qp.title = 'Planner';
     qp.step = view.step;
     qp.totalSteps = view.totalSteps;

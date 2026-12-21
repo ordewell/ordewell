@@ -43,7 +43,7 @@ describe('trimModelsDev', () => {
     const table = trimModelsDev(RAW);
     expect(Object.keys(table)).toEqual(['anthropic']);
     expect(table.anthropic['claude-new']).toEqual({
-      name: 'Claude New', contextWindow: 1_000_000, maxOutputTokens: 128_000,
+      id: 'claude-new', name: 'Claude New', contextWindow: 1_000_000, maxOutputTokens: 128_000,
       pricing: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 }, tools: true, reasoning: true, efforts: ['low', 'max'],
     });
     expect(trimModelsDev('junk')).toEqual({});
@@ -57,7 +57,7 @@ describe('trimModelsDev', () => {
 
   it('keeps an input limit models.dev states below the window', () => {
     const table = trimModelsDev({ openai: { models: { 'gpt-5': { id: 'gpt-5', limit: { context: 400_000, input: 272_000, output: 128_000 } } } } });
-    expect(table.openai['gpt-5']).toEqual({ contextWindow: 400_000, inputLimit: 272_000, maxOutputTokens: 128_000 });
+    expect(table.openai['gpt-5']).toEqual({ id: 'gpt-5', contextWindow: 400_000, inputLimit: 272_000, maxOutputTokens: 128_000 });
   });
 
   it('keeps the inputs models.dev lists, and none for a model it lists none for', () => {

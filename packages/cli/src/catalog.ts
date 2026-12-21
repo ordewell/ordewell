@@ -12,6 +12,8 @@ export interface Catalog {
   /** Providers with a working API key — the `key` command's checkmarks. */
   providers: AiProvider[];
   providerErrors: Record<string, string>;
+  /** For a provider in `providerErrors` whose last good list is offered meanwhile, when that list was loaded (ms since the epoch). */
+  providerStale: Record<string, number>;
   /** Why a runner with an empty catalog lists nothing, keyed by runner id, as the daemon words it. */
   runnerErrors: Record<string, string>;
   /** Why a runner's planner has no model to choose, where `runnerErrors` does not say it. */
@@ -83,6 +85,7 @@ export function normalizeCatalog(result: RawCatalog): Catalog {
     orchestratorModels,
     providers: result.providers ?? [],
     providerErrors: result.providerErrors ?? {},
+    providerStale: result.providerStale ?? {},
     runnerErrors: result.runnerErrors ?? {},
     plannerErrors: result.plannerErrors ?? {},
     modesByRunner: Object.fromEntries(

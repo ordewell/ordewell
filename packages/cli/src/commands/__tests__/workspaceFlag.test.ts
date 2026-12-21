@@ -4,6 +4,7 @@ import { resolve } from 'path';
 import { ApiClient } from '../../apiClient';
 import { handleSessions } from '../sessions';
 import { handleStatus } from '../status';
+import { handleLeftovers } from '../leftovers';
 import { handlePlan } from '../plan';
 import { handleRun } from '../run';
 import { adopted } from '../conversation';
@@ -29,6 +30,7 @@ function startServer(hits: Hit[]): Promise<{ port: number; close: () => void }> 
         if (url.includes('/generate')) return res.end(JSON.stringify({ plan: { tasks: [{ id: 't1', order: 1, title: 'Do', type: 'ai' }], runners: ['claude-code'] } }));
         if (url.includes('/load')) return res.end(JSON.stringify({ ok: true, plan: { tasks: [] }, goal: 'g' }));
         if (/\/api\/sessions\/[^/?]+(\?|$)/.test(url)) return res.end(JSON.stringify({ meta: { id: 's1', goal: 'g', runners: [], taskCount: 0, status: 'planned', createdAt: '', updatedAt: '' }, plan: { tasks: [{ id: 't1', order: 1, title: 'Do', type: 'ai', status: 'pending' }] } }));
+        if (url.includes('/api/workspaces/leftovers')) return res.end(JSON.stringify({ unmerged: [], unreadable: [] }));
         if (url.includes('/api/sessions')) return res.end('[]');
         res.end('{}');
       });
@@ -70,6 +72,7 @@ describe('a relative --workspace', () => {
 
   it.each([
     ['sessions list', (api: ApiClient) => handleSessions(args('list'), api)],
+    ['leftovers', (api: ApiClient) => handleLeftovers(args(), api)],
     ['status', (api: ApiClient) => handleStatus(args(), api)],
     ['status --session-id', (api: ApiClient) => handleStatus(args('--session-id', 's1'), api)],
     ['plan --no-chat', (api: ApiClient) => handlePlan(args('--goal', 'x', '--no-chat'), { api })],

@@ -1,9 +1,7 @@
-import { readFileSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
-import { CLINE_ACP_ARGS, CLINE_ACP_ENV, CLINE_CREDENTIALS, CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
+import { CLINE_ACP_ARGS, CLINE_ACP_ENV, CLINE_KEY_ROUTE, CLINE_MANIFEST } from '../../plugins/builtin/cline.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
+import { CLINE_GLOBAL_SETTINGS, clineGlobalSettings } from './clineKeyRoute';
 import { isRecord } from './repoConfig';
 
 /**
@@ -42,7 +40,7 @@ export const CLINE_PROFILE: AcpProfile = {
   args: CLINE_ACP_ARGS,
   // Discovery starts Cline with the same env and key (ADR-0060, R9).
   env: CLINE_ACP_ENV,
-  credentials: CLINE_CREDENTIALS,
+  keyRoute: CLINE_KEY_ROUTE,
   // The version the recordings were made on.
   minVersion: '3.0.74',
   // Cline advertises no HTTP MCP capability, so `session/new` cannot carry the
@@ -99,10 +97,16 @@ export const CLINE_PROFILE: AcpProfile = {
   // CLINE_DIR does not keep them out; started in a directory of its own, it
   // runs none (ADR-0028). Its global settings name the one tool it can be
   // told to leave out, spawn_agent, which no other switch turns off (ADR-0026).
+  // They replace the key route's, so they keep its telemetry off.
   restricted: {
     args: ['--auto-approve', 'false'],
     privateCwd: true,
-    files: [{ fileName: 'global-settings.json', render: () => withheldSettings(readOwnSettings()), pass: { env: 'CLINE_GLOBAL_SETTINGS_PATH' } }],
+    files: [{
+      fileName: CLINE_GLOBAL_SETTINGS,
+      render: (_dir, endpoint) => clineGlobalSettings({ keyHanded: endpoint !== undefined, withoutTools: [SPAWN_AGENT] }),
+      pass: { env: 'CLINE_GLOBAL_SETTINGS_PATH' },
+    }],
+    telemetryOff: [CLINE_GLOBAL_SETTINGS],
   },
   // A call of one that got through anyway is refused by the tool its title
   // names: Cline sends spawn_agent as kind `think`, titled
@@ -127,37 +131,6 @@ function titledTool({ request }: AcpAskedCall): string | null {
   if (typeof title !== 'string') return null;
   const separator = title.indexOf(':');
   return separator === -1 ? title : title.slice(0, separator);
-}
-
-/** The user's own global settings, where Cline 3.0.74 looks for them, or nothing when they cannot be read. */
-function readOwnSettings(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> {
-  const home = env.CLINE_DIR?.trim() || join(homedir(), '.cline');
-  const path = env.CLINE_GLOBAL_SETTINGS_PATH?.trim() || join(env.CLINE_DATA_DIR?.trim() || join(home, 'data'), 'settings', 'global-settings.json');
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []);
-
-/**
- * The global settings a restricted start hands Cline in place of the user's:
- * spawn_agent added to the tools they disabled, and the telemetry, update and
- * plugin choices they made kept, so a planner never sends what they opted out
- * of or loads a plugin they turned off. Nothing else is carried: Cline drops
- * the whole file for one value its schema refuses, `disabledTools` with it,
- * and these are the keys it reads leniently. The file holds no credential:
- * Cline keeps those in `providers.json`.
- */
-function withheldSettings(own: Record<string, unknown>): string {
-  const kept: Record<string, unknown> = {};
-  for (const key of ['telemetryOptOut', 'autoUpdateEnabled']) if (typeof own[key] === 'boolean') kept[key] = own[key];
-  for (const key of ['disabledPlugins', 'disabledAgentPlugins']) if (strings(own[key]).length) kept[key] = strings(own[key]);
-  kept.disabledTools = [...new Set([...strings(own.disabledTools), SPAWN_AGENT])];
-  return JSON.stringify(kept, null, 2);
 }
 
 const READ_REQUEST_KEYS = ['path', 'start_line', 'end_line'];

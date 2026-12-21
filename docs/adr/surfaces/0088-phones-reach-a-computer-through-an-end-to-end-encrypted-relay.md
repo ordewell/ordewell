@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json). Not built: the relay Worker (#375), the Noise layer, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app (#376)."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, and demo mode. Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's pairing with a daemon, its sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -43,7 +43,7 @@ ciphertext and stores no message.**
   `Noise_IKpsk1` with the QR code's secret as the psk; every later connection
   is `Noise_IK`; a push is `Noise_K`, one way, sealed to the phone's static
   key. The phone is the initiator. It is written on node:crypto and CryptoKit,
-  with no native addon (another task builds it; this ADR names it).
+  with no native addon.
 - **Pairing.** Desktop's *Settings > Phones > Pair a phone*, or `ordewell
   pair`, shows a QR code with the relay URL, the computer's two public keys, a
   pairing id and a one-time secret. The secret is single use and valid five
@@ -212,8 +212,19 @@ refuses one whose key differs from the peer the relay named. A first message
 is not fresh: the operator can record one and replay it at any time. So the
 computer counts a phone as connected, and acts on nothing from it, until the
 phone's first transport message has decrypted, which a replay cannot make.
-What travels inside the session is the daemon's own contract, defined with the
-relay link.
+The second handshake message's payload is empty.
+
+Each transport message is one DATA frame, and its plaintext starts with one
+byte of kind: `0x01` the last or only piece of a message, `0x02` a piece with
+more to follow, `0x03` REKEY, with no body. A sender rekeys its sending key
+(Noise's `Rekey()`) right after a REKEY frame, and the receiver its receiving
+key right after decrypting one; a session rekeys by itself every 2^20 frames.
+The nonce is implicit, so the first frame that fails to decrypt (dropped,
+replayed, reordered, changed or cut short) ends the session, and the phone
+handshakes again. In a pairing, the phone's first message is the
+confirmation, `{ "v": 1, "name": <the phone's name> }` as UTF-8 JSON, and
+only it lists the phone. What else travels inside the session is the
+daemon's own contract, defined with the relay link.
 
 ### Pairing
 
@@ -320,8 +331,8 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 
 ## Out of scope
 
-- The Noise implementation, the relay Worker, the daemon's relay link, the
-  routes' phone marks, every UI and the iOS app: each its own task.
+- The relay Worker, the daemon's relay link, the routes' phone marks, every
+  UI and the iOS app: each its own task.
 - Access levels per phone (#381).
 - Android.
 - A laptop through the relay: it uses SSH (ADR-0084).
@@ -383,3 +394,10 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 ## History
 
 - 2026-12-18 — accepted; the wire format's codec and vectors built.
+- 2026-12-19 — the relay Worker built in `relay/`: connect authentication, one room per computer, allow list and pairing, forwarding and close codes; the push endpoint is not.
+- 2026-12-19 — the Noise layer, the e2e files and their vectors built; the
+  transport frame kinds and the pairing confirmation defined.
+- 2026-12-19 — the iOS app's foundation built in `ios/`: OrdewellKit ports the
+  phone's half of the codec and the Noise layer to Swift and CryptoKit and runs
+  both vector files; the app opens in demo mode and checks a scanned pairing
+  code, and the `ios` CI job builds and tests it on macOS.

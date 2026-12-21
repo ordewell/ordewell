@@ -141,7 +141,7 @@ export { Planner } from './services/Planner';
 export type { PlanRequest } from './services/Planner';
 export { ContextCollector } from './services/ContextCollector';
 export type { ExecImpl, UnlistedReason } from './services/ModelDiscovery';
-export { unlistedRunnerMessage } from './services/runnerChoice';
+export { noModelListMessage, unlistedRunnerMessage } from './services/runnerChoice';
 export { ModelResolver } from './services/ModelResolver';
 export type { ModelResolverDeps } from './services/ModelResolver';
 export { RunnerInstallation } from './services/RunnerInstallation';
@@ -172,7 +172,7 @@ export type { ProviderModelLists, FetchAllProviderModelsOptions, AllProviderMode
 export { ALL_PROVIDERS, getProviderMeta, isApiProvider, isPlannerBackend, prefixModelId, stripModelPrefix, resolveProviderFromPrefix, isOpenAiProvider, isCliProvider, runnerForProvider, providerForRunner, plannerBackendEntries, configuredProviders, PROVIDER_LABEL, PROVIDER_SHORT_LABEL, HARNESS_PLANNER_REASON, HARNESS_PLANNER_UNAVAILABLE_REASON, plannerKeyNeeded, PROVIDER_PRIORITY, PROVIDER_DETECT_PRIORITY, CLI_PROVIDERS, type ByPlannerBackend } from './services/ProviderRegistry';
 export type { ProviderRegistration, PlannerUsability, PlannerBackendEntry } from './services/ProviderRegistry';
 export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
-export { endpointUrlProblem, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable, vendorsOfEnvKeys } from './services/apiProviders';
+export { endpointUrlProblem, hasModelList, vendorHasNoModelList, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable, vendorsOfEnvKeys } from './services/apiProviders';
 export {
   admitSettingsEnv,
   SETTINGS_ENV_ALLOWLIST,
@@ -192,7 +192,7 @@ export type { CliAgentAiServiceDeps } from './services/harness/CliAgentAiService
 export { LineBuffer, TaskModeUnsupportedError } from './services/harness/AgentAdapter';
 export type { SpawnFn, AgentAdapter, AgentEvent, AgentStartOptions, PlannerStartOptions, TaskStartOptions, TaskRunnerFlags, TaskRunnerConfig, TaskModeAgentAdapter, AgentProcessDeps, AgentAdapterFactory } from './services/harness/AgentAdapter';
 export { supportsTaskMode, createTaskAdapter, runnerPlans } from './services/harness/connectors';
-export { PROVIDER_RUNNER_IDS, isProviderRunner, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
+export { PROVIDER_RUNNER_IDS, isProviderRunner, runnerHasNoModelList, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';
 export { setHostCredentials, setSharedProviderCredentials, withHostCredentials, type HostCredentialReader } from './services/hostCredentials';
 export { StdioAgentAdapter } from './services/harness/StdioAgentAdapter';
 export type { SpawnSpec } from './services/harness/StdioAgentAdapter';
@@ -275,6 +275,7 @@ export {
 export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
 export { ensureSealKey } from './utils/sessionSeal';
+export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionFileOpening, type SessionOpening } from './utils/sessionRestore';
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
 export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';
 // What a surface draws of a plan's decision record: the entries no later one supersedes (ADR-0067).
@@ -335,6 +336,8 @@ export { ScriptRunner, ScriptSession, SCRIPT_RUNNER } from './services/ScriptRun
 export type { StructuredRunnerDeps } from './services/StructuredRunner';
 export { continuability, canContinue } from './services/continuation';
 export type { Continuability } from './services/continuation';
+export { resumePlan } from './services/resumeRun';
+export type { LeftTask, ResumedTask, ResumePlan, ResumeRunResult } from './services/resumeRun';
 export { TaskLogRecorder } from './services/TaskLogRecorder';
 export type { TaskLogRecorderDeps } from './services/TaskLogRecorder';
 export * from './services/mcp';
@@ -427,7 +430,7 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, DELEGATION_OFFERED, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, DELEGATION_OFFERED, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeShapeSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
@@ -439,7 +442,7 @@ export {
   type PlannerModelRecall,
   type PlannerModelStore,
 } from './services/PlannerModelMemory';
-export { describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerCatalogOf, plannerModelRefusal, plannerModels, type PlannerCandidates, type PlannerCandidateSources, type PlannerRunnerModel, type PlannerVendorOption } from './services/plannerModels';
+export { describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerCatalogOf, plannerModelRefusal, plannerModels, typedPlannerModelId, typedRunnerModelId, unlistedPicks, plannerModelName, type PlannerCandidates, type PlannerCandidateSources, type PlannerRunnerModel, type PlannerVendorOption } from './services/plannerModels';
 export {
   selectPlanner,
   type PlannerModelLookup,
