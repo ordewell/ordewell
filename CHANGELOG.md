@@ -40,6 +40,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - The README is now also in Indonesian ([README.id.md](README.id.md)), linked
   from the language switcher of the other READMEs. The English README stays the
   one to trust when they differ (#555; thanks @AbiPasundan).
+- The VS Code extension's messages say what to do next: a session that cannot
+  be read names its id and points to `/sessions`, `/rewind` with a bad argument
+  asks for a message number, and the empty-model-list warning no longer tells an
+  installed extension to run `npm run build:core` (that advice goes to the log).
 
 ## [0.17.11] - 2026-12-21
 
