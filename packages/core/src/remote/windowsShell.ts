@@ -9,7 +9,7 @@
  * that reads them as UTF-8.
  */
 import { wellKnownBinDirs } from '../utils/shellPath';
-import { MARK, POSIX_SHELL, plainWord, portNumber, processId, type RemoteOs, type RemoteShell } from './remoteShell';
+import { MARK, POSIX_SHELL, plainWord, portNumber, processId, type RemoteInstallAction, type RemoteOs, type RemoteShell } from './remoteShell';
 import { isWindowsPath } from './paths';
 
 /** What cmd.exe can run; sshd on Windows hands it the whole command by default. */
@@ -51,6 +51,15 @@ const PRELUDE = [
   '$stdout = [Console]::OpenStandardOutput()',
   `function Say([string]$line) { $bytes = [Text.Encoding]::UTF8.GetBytes("${MARK} " + ($line -replace '[\\r\\n]+', ' ') + "\`n"); $stdout.Write($bytes, 0, $bytes.Length); $stdout.Flush() }`,
 ];
+
+/** A line a command printed, passed on as UTF-8 as `Say` does, but unmarked: what the person reads. */
+const PASS = 'function Pass([string]$line) { $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`n"); $stdout.Write($bytes, 0, $bytes.Length); $stdout.Flush() }';
+
+/** The installer script is for macOS and Linux only, so a Windows machine installs from npm. */
+export const WINDOWS_INSTALL_COMMANDS: Readonly<Record<RemoteInstallAction, string>> = {
+  install: 'npm install -g ordewell',
+  update: 'ordewell update',
+};
 
 /**
  * Where `ordewell` is when the session's PATH misses it: npm's, pnpm's and
@@ -255,6 +264,33 @@ export const WINDOWS_SHELL: RemoteShell = {
       // The port is free only once the process is gone; a start before that would find it still held.
       `for ($i = 0; Get-Process -Id ${pid} -ErrorAction SilentlyContinue; $i++) { if ($i -ge 15) { Say 'still-running'; exit 0 }; Start-Sleep -Seconds 1 }`,
       "Say 'stopped'",
+      '',
+    ].join('\n');
+  },
+  installCommands: WINDOWS_INSTALL_COMMANDS,
+  install(action, searchDirs = WINDOWS_SEARCH_DIRS) {
+    // Each runs as its program's `.cmd` or `.exe`, as `Get-Command` finds it, never a `.ps1` the execution policy may refuse.
+    const run = action === 'update'
+      ? [
+        ...findOrdewell(searchDirs),
+        '$before = & $ordewell --version 2>$null | Select-Object -First 1',
+        'Say "before $before"',
+        '& $ordewell update 2>&1 | ForEach-Object { Pass "$_" }',
+      ]
+      : [
+        ...PRELUDE,
+        ...(searchDirs.length > 0 ? [extendPath(searchDirs)] : []),
+        'Say "home $userHome"',
+        findProgram('$npm', 'npm'),
+        "if (-not $npm) { Pass 'npm is not installed on this machine, or is not on its PATH. Install Node.js first.'; Say 'status 127'; exit 0 }",
+        '& $npm.Source install -g ordewell 2>&1 | ForEach-Object { Pass "$_" }',
+      ];
+    return [
+      PASS,
+      ...run,
+      'Say "status $LASTEXITCODE"',
+      findProgram('$after', 'ordewell'),
+      'if ($after) { $version = & $after.Source --version 2>$null | Select-Object -First 1; Say "version $version" }',
       '',
     ].join('\n');
   },
