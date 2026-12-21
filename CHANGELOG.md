@@ -10,6 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The chat model picker now supports keyboard navigation and selection, and
+  returns focus to the picker when closed with Escape or after a selection.
 - `ordewell setup --model=<id>` writes the model, and `ordewell models
   --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
   Before, setup left the model out of the `.env` it wrote, and models listed

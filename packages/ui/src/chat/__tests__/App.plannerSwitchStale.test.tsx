@@ -83,7 +83,7 @@ describe('planner switch: model & effort controls', () => {
     expect({ trigger: triggerText(), effort: effortSelect()?.value ?? null, offered: offeredModels() })
       .toEqual({ trigger: 'Switching to Codex…', effort: null, offered: [] });
     // Said, not only greyed: a screen reader hears why the picker is closed.
-    expect(trigger().getAttribute('aria-disabled')).toBe('true');
+    expect(trigger()).toBeDisabled();
     expect(document.querySelector('.model-selector [role="status"]')?.textContent).toBe('Switching to Codex…');
   });
 
