@@ -7991,6 +7991,72 @@ body.vscode-high-contrast-light .pending-message {
   overflow-wrap: anywhere;
 }
 
+/* The plain-words guide (#505), under an escalation and on the checkpoint card.
+   Calm and compact: muted text that wraps wherever it must, no colour of its own
+   but the tag's outline, which follows the button's text colour so it holds its
+   contrast on the green Approve button and on the plain ones, in both themes. */
+.escalation-guide-why,
+.escalation-guide-recommended,
+.escalation-guide-afterwards {
+  margin: 4px 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.escalation-guide-why {
+  color: var(--text-primary);
+}
+
+.escalation-guide-recommended strong {
+  color: var(--text-primary);
+}
+
+.escalation-guide-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.escalation-guide-effects {
+  margin: 4px 0;
+  color: var(--text-secondary);
+}
+
+.escalation-guide-effects summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.escalation-guide-effects summary:hover {
+  color: var(--text-primary);
+}
+
+.escalation-guide-effects summary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.escalation-guide-effects dl {
+  margin: 4px 0 0;
+}
+
+.escalation-guide-effects dt {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.escalation-guide-effects dd {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
 .checkpoint-delegated {
   display: flex;
   flex-direction: column;
