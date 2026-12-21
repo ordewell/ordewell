@@ -351,19 +351,104 @@ describe('a session another Ordewell daemon holds (W16)', () => {
 });
 
 describe('the restored-session banner', () => {
-  it('says the run was not live, never calls an interrupted task passed, and resumes it', async () => {
-    const w = world(CONNECTED, {
-      'sessions.get': ok(SAVED),
-      'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }),
-    });
+  const RESUMED = {
+    message: 'unused: the banner words the result itself',
+    result: {
+      landed: [{ id: 'a', ref: '#1', title: 'Read the auth module' }],
+      continued: [{ id: 'b', ref: '#2', title: 'Add the login button' }],
+      started: [{ id: 'c', ref: '#3', title: 'Write the tests' }],
+      left: [],
+    },
+  };
+  const LEFT = {
+    landed: [],
+    continued: [],
+    started: [{ id: 'c', ref: '#3', title: 'Write the tests' }],
+    left: [
+      { id: 'd', ref: '#4', title: 'Run the migration', kind: 'script', reason: 'It was cut off when Ordewell stopped, and a script is never run again by itself: look at what it did, then retry it or mark it complete.' },
+      { id: 'e', ref: '#5', title: 'Deploy the preview', kind: 'ops', reason: 'It was cut off while it worked beyond your checkout: look at what it did, then retry it or mark it complete.' },
+    ],
+  };
+  const restored = (answers: Parameters<typeof world>[1]) => world(CONNECTED, {
+    'sessions.get': ok(SAVED),
+    'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }),
+    ...answers,
+  });
+
+  it('says the run was not live, never calls an interrupted task passed, and resumes it through resume_run', async () => {
+    const w = restored({ 'plans.resumeRun': ok(RESUMED) });
     const { host } = mount(CONNECTED);
     await act(() => host.open('s1'));
 
     const banner = await screen.findByRole('region', { name: 'Restored from disk' });
     expect(banner).toHaveTextContent('not verified');
     fireEvent.click(within(banner).getByRole('button', { name: 'Resume run' }));
-    await waitFor(() => expect(w.daemon.calls('plans.execute')).toHaveLength(1));
+    await waitFor(() => expect(w.daemon.calls('plans.resumeRun')).toHaveLength(1));
+    expect(w.daemon.calls('plans.resumeRun')[0]?.[0]).toMatchObject({ sessionId: 's1', workspace: WORKSPACE });
+    expect(w.daemon.calls('plans.execute')).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Restored from disk' })).not.toBeInTheDocument());
+  });
+
+  it('shows what was landed, continued in its saved session and started', async () => {
+    restored({ 'plans.resumeRun': ok(RESUMED) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    const done = await screen.findByRole('region', { name: 'Run resumed' });
+    expect(done).toHaveTextContent('Landed: #1 Read the auth module');
+    expect(done).toHaveTextContent('Continued in its saved session: #2 Add the login button');
+    expect(done).toHaveTextContent('Started: #3 Write the tests');
+    expect(done).not.toHaveTextContent('Not re-run');
+    expect(done.textContent).not.toContain('\u2014');
+    fireEvent.click(within(done).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Run resumed' })).not.toBeInTheDocument());
+  });
+
+  it('lists the tasks it did not re-run with their reasons, each with a way to open it', async () => {
+    restored({ 'plans.resumeRun': ok({ message: '', result: LEFT }) });
+    const { host } = mount(CONNECTED);
+    const openTask = vi.spyOn(host, 'openTask');
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    const done = await screen.findByRole('region', { name: 'Run resumed, with tasks left for you' });
+    expect(done).toHaveTextContent('Not re-run');
+    expect(done).toHaveTextContent('#4 Run the migration (script)');
+    expect(done).toHaveTextContent('a script is never run again by itself');
+    expect(done).toHaveTextContent('#5 Deploy the preview (ops)');
+    expect(done).toHaveTextContent('beyond your checkout');
+    fireEvent.click(within(done).getByRole('button', { name: 'Open #5' }));
+    expect(openTask).toHaveBeenCalledWith('e', 'chat');
+  });
+
+  it('says so when there was nothing to resume', async () => {
+    restored({ 'plans.resumeRun': ok({ message: 'Nothing was left to resume.', result: { landed: [], continued: [], started: [], left: [] } }) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+    expect(await screen.findByRole('region', { name: 'Nothing to resume' })).toHaveTextContent('Nothing was left to resume.');
+  });
+
+  it('shows the daemon\'s refusal and keeps the way to try again', async () => {
+    const w = restored({ 'plans.resumeRun': { ok: false, status: 400, error: 'Bad Request', data: { error: 'A planner turn is under way.', code: 'refused' } } });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    const refused = await screen.findByRole('region', { name: 'Resume run refused' });
+    expect(refused).toHaveTextContent('A planner turn is under way.');
+    expect(w.daemon.calls('plans.execute')).toHaveLength(0);
+  });
+
+  it('falls back to starting the run when an older daemon has no resume route', async () => {
+    const w = restored({ 'plans.resumeRun': { ok: false, status: 404, error: 'Not Found', data: '404 Not Found' } });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    await waitFor(() => expect(w.daemon.calls('plans.execute')).toHaveLength(1));
+    expect(screen.queryByRole('region', { name: 'Resume run refused' })).not.toBeInTheDocument();
   });
 
   it('can be dismissed without resuming anything', async () => {

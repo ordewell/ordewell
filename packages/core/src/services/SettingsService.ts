@@ -87,6 +87,15 @@ export interface UserSettings {
   supervisorRetryLimit?: number;
   wakeUpReadBudget?: number;
   delegationTokens?: number;
+  /**
+   * That the user confirmed the budget `delegationTokens` holds, as turning
+   * delegation on asks (ADR-0056 M9). Without it a saved budget reads as
+   * delegation off with that budget kept: one saved where delegation was
+   * inert, or written in by hand, was never confirmed (ADR-0055 D21).
+   * Written by the write that turns delegation on, removed by the one that
+   * turns it off; no run setting, so a session never reads it.
+   */
+  delegationConfirmed?: boolean;
   delegationBudget?: number;
   delegationDepth?: number;
   delegatedTasksPerPlan?: number;
@@ -215,6 +224,8 @@ export function runSettingsOf(settings: UserSettings): GlobalRunSettings {
   }
   // A file from before the budget was kept holds the one in force.
   if (out.delegationBudget === 0) out.delegationBudget = out.delegationTokens;
+  // Off until confirmed, its budget kept, so turning on asks as it always does.
+  if (settings.delegationConfirmed !== true) out.delegationTokens = 0;
   return out;
 }
 
@@ -484,6 +495,11 @@ export class SettingsService {
       for (const key of RUN_SETTING_KEYS) {
         if (changes[key] !== undefined) (this.cache as Record<keyof GlobalRunSettings, unknown>)[key] = changes[key];
       }
+      // Every surface confirms before it sends a budget that turns delegation on (ADR-0056 M9), and an unconfirmed one reads as off, so this write is that confirmation.
+      if (changes.delegationTokens !== undefined) {
+        if (changes.delegationTokens > 0) this.cache!.delegationConfirmed = true;
+        else delete this.cache!.delegationConfirmed;
+      }
     });
     return this.getRunSettings();
   }
@@ -535,6 +551,9 @@ export class SettingsService {
       // "guarded" must not fall through to Full. An unknown word still does.
       const level = parseAutonomyFlag(raw.autonomousMode);
       if (level !== undefined) settings.autonomousMode = level;
+    }
+    if (raw.delegationConfirmed === true) {
+      settings.delegationConfirmed = true;
     }
     if (typeof raw.plannerAutoCompaction === 'boolean') {
       settings.plannerAutoCompaction = raw.plannerAutoCompaction;

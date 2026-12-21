@@ -153,6 +153,25 @@ describe('start_plan', () => {
   });
 });
 
+describe('the descriptions', () => {
+  const described = (name: string) => MCP_TOOLS.find((t) => t.name === name)!.description;
+
+  it('says where a planner question is answered, and that no tool stops a planning', () => {
+    expect(described('plan_status')).toMatch(/cannot answer a question or stop a planning/i);
+    expect(described('plan_status')).toMatch(/TUI, desktop app or VS Code/);
+  });
+
+  it('sends each neighbour to the tool that has what it lacks', () => {
+    expect(described('plan_status')).toContain('plan_result');
+    expect(described('plan_result')).toMatch(/run_status.*task_result|task_result.*run_status/);
+    expect(described('run_status')).toContain('plan_result');
+    expect(described('run_status')).toContain('task_result');
+    expect(described('task_result')).toContain('run_status');
+    expect(described('list_sessions')).toMatch(/session id/);
+    expect(described('how_to_run')).toMatch(/no tool here runs or approves a plan/i);
+  });
+});
+
 describe('plan_status', () => {
   it('returns the committed plan with what to do next', async () => {
     const reply = await call('plan_status', { workspace: WS, session: SESSION }, context(fakeApi()));
@@ -172,7 +191,11 @@ describe('plan_status', () => {
     const reply = await call('plan_status', { workspace: WS, session: SESSION }, context(fakeApi([asked])));
     const lines = reply.text.split('\n');
     expect(lines.slice(0, 4)).toEqual([`Workspace: ${WS}`, `Session: ${SESSION} (draft)`, 'The planner answered without a plan:', 'Which date format?']);
-    expect(lines[4]).toMatch(/TUI/);
+    expect(lines.slice(4)).toEqual([
+      'plan_status cannot answer it, and no tool here can: the person answers it, not you.',
+      `Tell the person: run \`ordewell\` in ${WS}, type /sessions, pick ${SESSION} and reply in the chat. The desktop app and VS Code answer it in the same session.`,
+      'Then call plan_status again: it follows the planning from there.',
+    ]);
   });
 
   it('says a planning that failed', async () => {

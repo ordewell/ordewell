@@ -52,7 +52,8 @@ export type ExecutionCommandName =
   | 'cancel_resume'
   | 'answer_checkpoint'
   | 'approve_review'
-  | 'run_script';
+  | 'run_script'
+  | 'resume_run';
 
 /**
  * How the user consented to the script a `run_script` call ran (ADR-0035):

@@ -472,7 +472,7 @@ kbd.frame-menu-hint { font-family: inherit; }
 .frame-banner-icon { margin-top: 2px; }
 .frame-banner-text { flex: 1 1 auto; min-width: 0; }
 .frame-banner h2 { margin: 0; font: var(--ow-type-body-strong); color: var(--ow-fg); text-transform: none; letter-spacing: 0; }
-.frame-banner p { margin: var(--ow-space-half) 0 0; color: var(--ow-fg-secondary); overflow-wrap: anywhere; }
+.frame-banner p { margin: var(--ow-space-half) 0 0; color: var(--ow-fg-secondary); overflow-wrap: anywhere; white-space: pre-line; }
 .frame-banner-info { border-left-color: var(--ow-accent); }
 .frame-banner-info .frame-banner-icon { color: var(--ow-accent); }
 .frame-banner-warning { border-left-color: var(--ow-status-warning); }

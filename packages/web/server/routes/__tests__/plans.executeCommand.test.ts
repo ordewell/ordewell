@@ -42,6 +42,7 @@ const SAMPLES: { [K in ExecutionCommandName]: Extract<ExecutionCommand, { comman
   answer_checkpoint: { command: 'answer_checkpoint', task: 't1', answer: 'reject', reason: 'not on production' },
   approve_review: { command: 'approve_review' },
   run_script: { command: 'run_script', title: 'Lint', commands: [['npm', 'run', 'lint']], timeoutMs: 1000, dependencies: ['t1'] },
+  resume_run: { command: 'resume_run' },
 };
 
 describe('POST /execute-command carries every execution command to the seam as the user', () => {

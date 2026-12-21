@@ -5,6 +5,7 @@ import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedbac
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
+import { askYesNo } from '../commands/shared';
 import { flag, saveLastSession } from '../utils';
 import { saveEnvVar, shellEnvValue } from '../utils/env';
 import { createApp } from './app';
@@ -64,7 +65,7 @@ async function connectIfRemote(subArgs: string[], ssh: Ssh | undefined): Promise
   const parsed = parseRemoteArgs(subArgs);
   if (parsed.ok && !parsed.remote) return undefined;
   const opened = parsed.ok
-    ? await openRemoteFolder(parsed.remote!, { ssh: ssh ?? systemSsh(), appVersion: cliVersion(), say: (line) => console.log(line) })
+    ? await openRemoteFolder(parsed.remote!, { ssh: ssh ?? systemSsh(), appVersion: cliVersion(), say: (line) => console.log(line), confirm: askYesNo })
     : parsed;
   if (opened.ok) return opened.link;
   console.error(opened.message);

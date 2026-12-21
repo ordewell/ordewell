@@ -2700,7 +2700,8 @@ existing route that gains a field.
 | POST | `/api/plans/:sessionId/converse/start`, `converse/message`, `converse/message/now`, `converse/resend/cancel` | `message`; a start's `goal`, `planner?` and **`enabledRunners?`**, the new session's runner list, an unknown id refused with a 400 | changed — ADR-0085, ADR-0086 |
 | GET/POST | `/api/plans/:sessionId/conversation/rewind-targets`, `/rewind`, `/fork`, `/compact` | | |
 | POST | `/api/plans/:sessionId/generate`, `planning/stop`, `review/approve`, `execute`, `stop` | generate takes `planner?` and **`enabledRunners?`** as a start does | |
-| POST | `/api/plans/:sessionId/execute-command` | an `ExecutionCommand` (`run_task`, `retry_task`, `revert_task` with `confirmed` and `seen`, `message_task`, `merge_all`, …) | |
+| POST | `/api/plans/:sessionId/execute-command` | an `ExecutionCommand` (`run_task`, `retry_task`, `revert_task` with `confirmed` and `seen`, `message_task`, `merge_all`, `resume_run`, …) | |
+| POST | `/api/plans/:sessionId/resume-run` | Resume run, no body: `message` and `result` (`landed`, `continued`, `started`, each `{ id, ref, title }`; `left`, each with `kind` and `reason`) | new — contract 11, ADR-0081 |
 | GET/POST | `/api/plans/:sessionId/escalations`, `escalations/answer` | `id`, `option`, `note?`, `confirmed?` | |
 | POST, PUT, DELETE | `/api/plans/:sessionId/tasks[/:taskId]` | task edits | |
 | GET | `/api/plans/:sessionId/tasks/:taskId/merge-gate`, `revert-preview` | | |

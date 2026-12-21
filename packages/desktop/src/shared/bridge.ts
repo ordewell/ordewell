@@ -341,7 +341,23 @@ export interface RemoteHost {
 export type RemoteConnectView =
   | { ok: true; target: string; home: string }
   /** `command` is the one thing to run to put it right: in a terminal here, or on that machine, as `message` says. */
-  | { ok: false; message: string; command?: string };
+  /**
+   * `install` is set when running that command there, after the person confirms, would put it right: the
+   * page shows Install or Update beside `command`, and `remote.install` runs it (#374).
+   */
+  | { ok: false; message: string; command?: string; install?: RemoteInstallView };
+
+/** What a failed connect offers to run on the machine: the page words the button and the confirm from it. */
+export interface RemoteInstallView {
+  action: 'install' | 'update';
+  os: 'posix' | 'windows';
+}
+
+/** One line of an install's output, for the machine it runs on. */
+export interface RemoteInstallOutput {
+  target: string;
+  line: string;
+}
 
 export type RemoteFolderView =
   /** `repos` are the folders among `folders` that are git repositories. */
@@ -426,6 +442,13 @@ export interface OrdewellBridge {
     hosts(): Promise<RemoteHost[]>;
     connect(target: string): Promise<RemoteConnectView>;
     listFolder(target: string, path: string): Promise<RemoteFolderView>;
+    /**
+     * Runs the install or update the last `connect` or `openFolder` to `target` offered, then connects.
+     * Call it only after the person confirmed: it names no command, and main refuses a machine that offered none.
+     */
+    install(target: string): Promise<RemoteConnectView>;
+    /** Each line the install prints there, as it prints it. */
+    onInstallOutput(cb: (delivery: RemoteInstallOutput) => void): Unsubscribe;
     /** Opens the folder in a window of its own; connects first when need be, as reopening a recent does. */
     openFolder(target: string, path: string): Promise<RemoteConnectView>;
     /** The picker closed without opening a folder there. */
@@ -558,6 +581,7 @@ export const CHANNELS = {
   remoteHosts: 'ordewell:remote.hosts',
   remoteConnect: 'ordewell:remote.connect',
   remoteListFolder: 'ordewell:remote.listFolder',
+  remoteInstall: 'ordewell:remote.install',
   remoteOpenFolder: 'ordewell:remote.openFolder',
   remoteRelease: 'ordewell:remote.release',
   remoteSetupStart: 'ordewell:remote.setupStart',
@@ -593,6 +617,7 @@ export const CHANNELS = {
 export const EVENTS = {
   theme: 'ordewell:event.theme',
   daemonStatus: 'ordewell:event.daemonStatus',
+  remoteInstallOutput: 'ordewell:event.remoteInstallOutput',
   stream: 'ordewell:event.stream',
   terminal: 'ordewell:event.terminal',
   notifyClick: 'ordewell:event.notifyClick',

@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe('extension activation on a machine that never ran Ordewell', () => {
-  it('makes the seal key as a first run, with no boundary for files saved before sealing', async () => {
+  it('makes the seal key as a first run, with a boundary no file saved before sealing lies behind', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const context = { secrets: { get: async () => undefined }, extensionUri: vscode.Uri.file('/extension') } as unknown as vscode.ExtensionContext;
 
@@ -40,6 +40,6 @@ describe('extension activation on a machine that never ran Ordewell', () => {
 
     const dir = path.join(os.homedir(), '.ordewell');
     expect(fs.existsSync(path.join(dir, 'session-seal.key'))).toBe(true);
-    expect(fs.existsSync(path.join(dir, 'session-seal.since'))).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'session-seal.since'), 'utf-8')).toBe('0');
   });
 });

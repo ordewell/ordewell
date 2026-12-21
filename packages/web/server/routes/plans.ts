@@ -29,6 +29,7 @@ import {
   type PlanResponse,
   type PrdResponse,
   type ResolveConflictResponse,
+  type ResumeRunResponse,
   type RewindTargetsResponse,
   type StopResponse,
   type TaskMessageResponse,
@@ -224,6 +225,20 @@ export function plansRoute(pool: OrchestratorPool) {
       return c.json({ status: 'running', message } satisfies ExecuteResponse);
     } catch (err) {
       return failure(c, err, 'execute');
+    }
+  });
+
+  // Resume run (ADR-0081): `resume_run` as the user, its result typed beside its line. The load
+  // `pool.session` makes spawns nothing; this act is what lands, continues and starts.
+  router.post('/:sessionId/resume-run', async (c) => {
+    try {
+      const session = pool.session(c.req.param('sessionId'), callerWorkspace(c));
+      if (!session.planState || session.planTasks.length === 0) throw new NoPlanError('resume');
+      const outcome = await runUserCommand(session, { command: 'resume_run' }, callerMachine(c, pool));
+      if (outcome.payload?.kind !== 'resume') throw new Error('resume_run answered without its result');
+      return c.json({ message: outcome.message, result: outcome.payload.result } satisfies ResumeRunResponse);
+    } catch (err) {
+      return failure(c, err, 'resume run');
     }
   });
 

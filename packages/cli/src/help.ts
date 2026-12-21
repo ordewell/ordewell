@@ -81,9 +81,11 @@ Planning:
   ordewell plan --goal "text"     Plan a goal conversationally
   ordewell run                    Execute the last generated plan (streams status)
   ordewell stop                   Stop execution of the last session (or --server)
+  ordewell resume-run [session]   After a restart: land the work it owed, continue the tasks it cut off, start the rest, and list what is left for you
   ordewell status                 List recent sessions (use --session-id for detail)
   ordewell report                 Print a Markdown summary of a finished run to share (see Report options; nothing is sent)
   ordewell sessions list|load|delete            Manage named sessions
+  ordewell sessions restore <file|id>           Put back a stripped session's conversation from its copy (no file: list how each will open)
   ordewell fork                   Continue in a copy of the conversation and its tasks
   ordewell compact                Condense what the planner is sent into a summary (history and tasks are kept)
   ordewell compact retry          Retry compaction of a planner paused on its context, and carry its turn on
@@ -212,6 +214,10 @@ Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)
   --json              Output the list as JSON
   --discard-unmerged  delete: give up work the session's run holds that your branch lacks
+  --list              restore: list each session file as sealed, pre-sealing, foreign or stripped (read-only; --json too)
+  --from <copy>       restore: the .unsealed-* copy beside the file to restore from (default: the newest)
+  --dry-run           restore: print what it would do, and change nothing
+  --yes               restore: restore without a prompt (needed with no terminal)
 
 Leftovers options:
   --workspace /path   Workspace to inspect (default: cwd)

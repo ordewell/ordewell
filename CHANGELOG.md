@@ -14,6 +14,47 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   task the add created: its stable id and its order in the plan. The
   human-readable line is unchanged; a script can reference its own task
   without reading the whole plan back.
+### Fixed
+
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead.
+- Sizes and token counts just under the next unit are said in that unit: a
+  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
+  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
+  tells the model `1M` of context, not `1000k`.
+
+## [0.17.11] - 2026-12-21
+
+### Changed
+
+- `ordewell mcp`: each tool's description now says what only that tool
+  returns, which neighbouring tool to use instead, and that it never runs,
+  approves or merges anything, so a client's model picks the right one.
+  When the planner answers a goal with a question instead of a plan,
+  `plan_status` now says that no MCP tool can answer it or stop the planning:
+  the person answers in the Ordewell terminal app (`ordewell` in the project
+  folder, then `/sessions`), the desktop app or VS Code, and `plan_status`
+  follows the planning from there. [docs/mcp.md](https://github.com/ordewell/ordewell/blob/main/docs/mcp.md) lists every tool
+  and what it is for.
+
+## [0.17.10] - 2026-12-20
+
+### Added
+
+- `ordewell sessions restore` shows how each session file will open and puts
+  back a session that opened stripped, from the copy kept beside it. Nothing is
+  overwritten: the file it replaces is kept too. Close the session in every
+  Ordewell window first.
+
+### Fixed
+
+- Past sessions open with their conversation and approval again on a machine
+  whose session seal key was made without its start time. Before, 0.17.8 and
+  0.17.9 opened every such session stripped of its conversation, approval,
+  decisions and run settings. Ordewell now takes that time from the key file
+  and writes the missing record.
 
 ## [0.17.9] - 2026-12-19
 

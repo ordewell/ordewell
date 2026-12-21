@@ -506,8 +506,11 @@ function exitVerdict(exitCode: number): Verdict {
  * reported either, so no loop reads it as a finding (ADR-0045 L2).
  */
 export function interruptedVerdict(decidedAt: string): Verdict {
-  return { outcome: 'fail', reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.', checks: [], decidedAt };
+  return { outcome: 'fail', reason: INTERRUPTED_REASON, checks: [], decidedAt };
 }
+
+/** The reason of {@link interruptedVerdict}, by which Resume run tells a task the restart cut from one that failed (ADR-0081). */
+export const INTERRUPTED_REASON = 'It was interrupted when Ordewell stopped, and nothing is running it now.';
 
 /** How a status reads in a reason: its exit code, the signal that ended it, or why it never started. */
 function statusText(status: ScriptStatus): string {

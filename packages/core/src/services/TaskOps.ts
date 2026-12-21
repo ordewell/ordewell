@@ -276,7 +276,7 @@ export function applyTaskOps(
   const handleId = new Map<string, string>();
   // Ops reach here from every route already shaped, but for a caller that skipped it: refused, never read as empty.
   for (const [i, op] of ops.entries()) {
-    const shape = opShapeRefusal(op, i);
+    const shape = opShapeRefusal(op, i, intakeRules.delegationRefusal === null);
     if (shape) errors.push({ message: shape });
   }
   if (errors.length) return refused(currentTasks, errors);

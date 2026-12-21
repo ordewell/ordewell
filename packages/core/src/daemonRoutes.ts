@@ -73,6 +73,7 @@ import type {
   PlanResponse,
   PrdResponse,
   ResolveConflictResponse,
+  ResumeRunResponse,
   RewindTargetsResponse,
   RunnersResponse,
   SkillsResponse,
@@ -262,6 +263,8 @@ export const DAEMON_ROUTES = {
   'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.stopPlanning': row<CancelPlanningResponse, StopPlanningRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.executeCommand': row<ExecuteCommandResponse, ExecutionCommand>()({ method: 'POST', path: '/api/plans/:sessionId/execute-command', query: WS, live: 'sessionId', phone: 'allowed' }),
+  // The user's Resume run for a host that came back (ADR-0081): what it did comes back typed, beside its line.
+  'plans.resumeRun': row<ResumeRunResponse>()({ method: 'POST', path: '/api/plans/:sessionId/resume-run', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.escalations': row<EscalationsResponse>()({ method: 'GET', path: '/api/plans/:sessionId/escalations', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.answerEscalation': row<ExecuteCommandResponse, AnswerEscalationRequest>()({ method: 'POST', path: '/api/plans/:sessionId/escalations/answer', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.taskCommands': row<TaskMessageResponse, { name: string; args?: string }>()({ method: 'POST', path: '/api/plans/:sessionId/tasks/:taskId/commands', query: WS, live: 'sessionId', phone: 'allowed' }),

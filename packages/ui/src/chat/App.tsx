@@ -1213,6 +1213,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           summary={checkpoint.summary}
           pausedAt={checkpoint.pausedAt}
           delegated={delegationOffered && checkpoint.delegated}
+          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && e.task?.id === checkpoint.taskId)?.guide}
           draft={rootAnswers.draft(checkpoint.taskId, checkpoint.summary)}
           onDraft={(draft) => rootAnswers.edit(checkpoint.taskId, checkpoint.summary, draft)}
           onApprove={handleApproveCheckpoint}

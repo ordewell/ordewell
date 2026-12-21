@@ -5,8 +5,8 @@
 > your tasks run in local worktrees as ever. The setting is read only in a build run
 > from a git checkout of this repository, with `ORDEWELL_CONTAINERS=1` set, and the
 > daemon is a process of its own, so it needs that variable as well as your shell.
-> Delegation is held out the same way, by `ORDEWELL_DELEGATION=1`: a child plan's tasks
-> run in containers only where both are on. [Checking it yourself](#checking-it-yourself)
+> A child plan's tasks run in containers only where delegation is on as well, which a
+> Subplanners budget turns on in any build. [Checking it yourself](#checking-it-yourself)
 > says what has been run so far, and what has not.
 
 A task's runner can do whatever you can do on your machine. A container takes that

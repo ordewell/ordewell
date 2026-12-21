@@ -3,6 +3,7 @@ import { handleRun } from './run';
 import { handleStatus } from './status';
 import { handleReport } from './report';
 import { handleStop } from './stop';
+import { handleResumeRun } from './resume-run';
 import { handleWeb } from './web';
 import { handleModels } from './models';
 import { handleSetup } from './setup';
@@ -56,6 +57,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   status: handleStatus,
   report: handleReport,
   stop: handleStop,
+  'resume-run': handleResumeRun,
   // An alias for `stop --server`: without the injected flag, handleStop takes
   // its no-argument branch and stops the last session instead of the daemon.
   'stop-server': (args) => handleStop(['--server', ...args]),

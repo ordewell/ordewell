@@ -15,6 +15,12 @@ describe('readSpec', () => {
     expect(readSpec({ type: 'delegated' }, 'new')).toEqual([]);
   });
 
+  it('names "delegated" among the kinds only to a planner that may write one (ADR-0055 D1)', () => {
+    expect(readSpec({ type: 'manual' }, 'new')[0].message).toBe('has "type" "manual", which is no kind of task: use "ai", "user" or "script"');
+    expect(readSpec({ type: 'manual' }, 'new', true)[0].message).toBe('has "type" "manual", which is no kind of task: use "ai", "user", "script" or "delegated"');
+    expect(opShapeRefusal({ op: 'add', task: { type: 'manual' } }, 0, true)).toBe('op 1 (add): "task.type" is "manual", which is no kind of task: use "ai", "user", "script" or "delegated"');
+  });
+
   it('takes a number wherever it takes a task ref', () => {
     expect(readSpec({ id: 3, dependencies: [1, '#2'], loop: { body: [4] } }, 'new')).toEqual([]);
   });
