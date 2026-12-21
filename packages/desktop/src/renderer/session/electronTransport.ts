@@ -14,6 +14,7 @@ export const electronTransport: DaemonTransport = {
     return window.ordewell.daemon.call(route, params, body);
   },
   subscribe: (sessionId, listener) => window.ordewell.daemon.subscribe(sessionId, listener),
+  subscribeChild: (rootId, childId, listener) => window.ordewell.daemon.subscribeChild(rootId, childId, listener),
   status: () => window.ordewell.daemon.status(),
   onStatus: (listener) => window.ordewell.daemon.onStatus(listener),
   join: (sessionId) => window.ordewell.daemon.join(sessionId),

@@ -1,5 +1,5 @@
 import {
-  DELEGATION_OFFERED, changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, taskDiffAbsence, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
+  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, savedPatchViews, severityLabel, taskDiffAbsence, usageText, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
   type DiffRow, type DiffStat,
   type ApprovalBlock, type DisplayBlock, type MessageBlock, type MessageRole, type MessageSectionGroup, type PlanBlock,
   type CommandBlock, type CommandStatus, type CompactionBlock, type RunnerLoadedBlock,
@@ -809,8 +809,8 @@ function handoffLines(block: HandoffBlock, cols: number, detailAll: boolean): st
   }
   const more = handoff.findingCount - handoff.findings.length;
   if (more > 0) rows.push(style.grey(`${HANDOFF_INDENT}+${more} more finding${more === 1 ? '' : 's'}, in the attempt's log`));
-  // Only a delegated task leaves one, and none is offered everywhere (ADR-0055 D21).
-  if (handoff.subtree && DELEGATION_OFFERED) rows.push(...subtreeLines(handoff.subtree, cols));
+  // Only a delegated task leaves one, so its presence is the reason to draw it.
+  if (handoff.subtree) rows.push(...subtreeLines(handoff.subtree, cols));
   rows.push(...handoffArtifactLines(block, cols));
   rows.push(...handoffPatchLines(block, cols));
   if (handoff.report) rows.push(...handoffReportLines(handoff.report, cols, detailAll));

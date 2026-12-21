@@ -24,6 +24,8 @@ const SETTINGS: SettingsResponse = {
   modelAllowlist: { codex: ['o4-mini'] },
   plannerModels: undefined,
   run: { ...RUN_SETTINGS_DEFAULTS },
+  // The daemon says whether it offers delegation (ADR-0056): every daemon but a kill-switched one.
+  delegationOffered: true,
 };
 
 const RUNNERS = {
@@ -1387,6 +1389,32 @@ describe('the Settings view', () => {
       expect(within(row).getByText('Experimental').closest('.ow-badge')).toHaveClass('ow-badge-neutral');
       expect(row).toHaveTextContent("A plan's task may be handed to a subplanner, which plans and runs a child plan of its own.");
       for (const name of LIMITS) expect(screen.queryByRole('textbox', { name })).toBeNull();
+    });
+
+    it('is shown only where the daemon offers delegation, Experimental heading included', async () => {
+      await mount('dark', { advancedOpen: true, settings: { delegationOffered: false, ...kept({ delegationTokens: 500000 }) } });
+      await screen.findByRole('checkbox', { name: /Planned-with line in commits/ });
+      expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Experimental', level: 4 })).toBeNull();
+    });
+
+    it('is hidden too from a daemon that does not say, as one older than the field', async () => {
+      await mount('dark', { advancedOpen: true, settings: { delegationOffered: undefined } });
+      await screen.findByRole('checkbox', { name: /Planned-with line in commits/ });
+      expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
+    });
+
+    it('says that a change applies the next time a planner conversation opens', async () => {
+      await mount('dark', { advancedOpen: true });
+      await screen.findByRole('checkbox', { name: /Subplanners/ });
+      expect(toggle().closest('label')).toHaveTextContent('A change applies the next time a planner conversation opens: a new session, or one you reopen.');
+    });
+
+    it('says a kept budget waits for the next turn on, which asks again', async () => {
+      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 0 }) });
+      await screen.findByRole('checkbox', { name: /Subplanners/ });
+      expect(toggle()).not.toBeChecked();
+      expect(toggle().closest('label')).toHaveTextContent('Your 500,000 token budget is kept. Turning Subplanners on asks first.');
     });
 
     it('shows the budget and the tree\'s shape while it is on, each as the daemon holds it', async () => {

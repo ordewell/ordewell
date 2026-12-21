@@ -1,64 +1,81 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DELEGATION_OFFERED, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
-import { COMMANDS } from '../registry';
-import { printHelp } from '../../help';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import { SLASH_COMMANDS } from '../../tui/slash';
 import { initialState, reduce, type Action } from '../../tui/reducer';
 import { render } from '../../tui/render';
 import { style } from '../../tui/ansi';
 import type { TaskView, TuiState } from '../../tui/state';
-import type { StepperState } from '../../tui/reducers/stepper';
 
 /**
- * Delegation is a setting in core with no delegated task behind it yet
- * (ADR-0055 D21), so no surface shows or accepts it. These tests run with the
- * switch as shipped; the rows that cover the control itself mock it on.
+ * Delegation is offered in every build unless the kill switch
+ * `ORDEWELL_DELEGATION=0` is set, and the user's budget turns it on (ADR-0056
+ * M9). These tests hold what a kill-switched build, and a terminal that has
+ * not heard its daemon say it is offered, show of it: nothing.
  */
 beforeAll(() => { style.enabled = false; });
 afterAll(() => { style.enabled = true; });
+afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
 
 // Not followed by a hyphen, so a workspace path like .../hide-the-delegation-setting is no match.
 const DELEGATION = /delegation(?!-)/i;
 
-const key = (name: string, char?: string) => ({ type: 'key' as const, key: { name, char } });
 const task: TaskView = { id: 't1', order: 1, title: 'Build', type: 'ai', status: 'in_progress', dependencies: [] };
-const withDelegation = (over: Partial<TuiState> = {}): TuiState => {
+const withBudget = (over: Partial<TuiState> = {}): TuiState => {
   const state = initialState({ sessionId: 's1', rows: 40, cols: 120, focus: 'plan', tasks: [task], runSettingsKnown: true, ...over });
   const action: Action = { type: 'settingsLoaded', settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5_000_000 } } };
   return reduce(state, action).state;
 };
 
-describe('delegation, until a delegated task exists (ADR-0055 D21)', () => {
-  it('is switched off', () => {
-    expect(DELEGATION_OFFERED).toBe(false);
+async function helpWith(env: string | undefined): Promise<{ commands: string[]; help: string }> {
+  vi.resetModules();
+  if (env === undefined) vi.stubEnv('ORDEWELL_DELEGATION', ''); else vi.stubEnv('ORDEWELL_DELEGATION', env);
+  const { COMMANDS } = await import('../registry');
+  const { printHelp } = await import('../../help');
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  printHelp();
+  const help = log.mock.calls.flat().join('\n');
+  log.mockRestore();
+  return { commands: Object.keys(COMMANDS), help };
+}
+
+describe('delegation in the CLI', () => {
+  it('is an `ordewell` command in --help, with no variable set', async () => {
+    const { commands, help } = await helpWith(undefined);
+    expect(commands).toContain('delegation');
+    expect(help).toContain('ordewell delegation [on|off|<tokens>]');
+    expect(help).toContain('--raise <tokens> and --answer <words>');
   });
 
-  it('is not an `ordewell` command: not runnable and not in --help', () => {
-    expect(Object.keys(COMMANDS)).not.toContain('delegation');
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    printHelp();
-    const help = log.mock.calls.flat().join('\n');
-    log.mockRestore();
+  it('is neither runnable nor in --help under the kill switch', async () => {
+    const { commands, help } = await helpWith('0');
+    expect(commands).not.toContain('delegation');
     expect(help).not.toMatch(DELEGATION);
+    expect(help).not.toContain('--raise');
   });
 
-  it('is not named by /settings in the TUI or in the help', () => {
-    const settings = SLASH_COMMANDS.find((c) => c.name === 'settings');
-    expect(settings?.description).not.toMatch(DELEGATION);
-    expect(SLASH_COMMANDS.map((c) => c.name)).not.toContain('delegation');
+  it('is named by /settings in the help of the TUI', () => {
+    expect(SLASH_COMMANDS.find((c) => c.name === 'settings')?.description).toMatch(/subplanners/i);
   });
+});
 
-  it('has no Delegation step in the /settings panel, and its hint does not name it', () => {
+describe('delegation in the TUI, until its daemon says it is offered', () => {
+  it('has no Subplanners step in the /settings panel', () => {
     const typed = { ...initialState({ sessionId: 's1', rows: 40, cols: 120, autonomous: true }), focus: 'chat' as const };
-    const opened = reduce({ ...typed, editor: { ...typed.editor, text: '/settings', cursor: 9 } }, key('enter')).state;
-    const stepper = (opened.overlay as { stepper: StepperState }).stepper;
-    expect(stepper.trail.map((t) => t.label)).not.toContain('Delegation');
-    expect(JSON.stringify(stepper)).not.toMatch(DELEGATION);
+    const opened = reduce({ ...typed, editor: { ...typed.editor, text: '/settings', cursor: 9 } }, { type: 'key', key: { name: 'enter' } }).state;
+    const stepper = (opened.overlay as { stepper: { definition: { hint: string }; trail: Array<{ label: string }> } }).stepper;
+    expect(stepper.trail.map((t) => t.label)).not.toContain('Subplanners');
+    expect(stepper.definition.hint).not.toMatch(/subplanner/i);
   });
 
   it('is not shown on the status line or the welcome screen, whatever is stored', () => {
-    const state = withDelegation();
+    const state = withBudget();
+    expect(state.delegationOffered).toBe(false);
     expect(render(state).join('\n')).not.toMatch(DELEGATION);
     expect(render({ ...state, tasks: [], focus: 'chat' }).join('\n')).not.toMatch(DELEGATION);
+  });
+
+  it('shows it once its daemon says it is offered, and a budget is set', () => {
+    const state = reduce(withBudget(), { type: 'settingsLoaded', settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5_000_000 }, delegationOffered: true } }).state;
+    expect(render({ ...state, tasks: [], focus: 'chat' }).join('\n')).toMatch(/delegation/i);
   });
 });

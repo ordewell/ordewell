@@ -1,10 +1,9 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, type GlobalRunSettings } from '@ordewell/core';
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => ({ ...await importOriginal<typeof import('@ordewell/core/plan-utils')>(), DELEGATION_OFFERED: true }));
 
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
@@ -14,6 +13,8 @@ const settings = (run: Partial<GlobalRunSettings> = {}, extra: { autonomous?: bo
   autonomous: extra.autonomous ?? true,
   run: { ...RUN_SETTINGS_DEFAULTS, ...run },
   maxParallel: extra.maxParallel ?? 5,
+  // The daemon offers delegation, as every one does but a kill-switched one (ADR-0056 M9).
+  delegationOffered: true,
 });
 const runToggle = () => screen.getByRole('button', { name: 'Run' });
 const row = (name: string) => within(screen.getByRole('group', { name }));
@@ -174,6 +175,49 @@ describe('run settings in the Settings panel', () => {
 
       fireEvent.click(row('Subplanners').getByRole('button', { name: 'Off' }));
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 0 } } });
+    });
+
+    it('says a change applies the next time a planner conversation opens, not to this session', () => {
+      const block = screen.getByRole('region', { name: 'Run' });
+      expect(block).toHaveTextContent('Subplanners apply the next time a planner conversation opens: a new session, or one you reopen.');
+      expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
+      expect(block).not.toHaveTextContent('autorun and subplanners apply to this session');
+    });
+
+    it('shows the tree\'s shape beside the budget while on, each with its hard cap, and sends one change at a time', () => {
+      expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
+      settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
+      const block = screen.getByRole('region', { name: 'Run' });
+      expect(screen.getByRole('spinbutton', { name: 'Depth' })).toHaveValue(2);
+      expect(screen.getByRole('spinbutton', { name: 'Delegated tasks per plan' })).toHaveValue(8);
+      expect(screen.getByRole('spinbutton', { name: 'Tasks per child plan' })).toHaveValue(30);
+      expect(block).toHaveTextContent('at most 4');
+      expect(block).toHaveTextContent('at most 30');
+      expect(block).toHaveTextContent('at most 100');
+
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Depth' }), { target: { value: '4' } });
+      fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Depth' }), { key: 'Enter' });
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationDepth: 4 } } });
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }), { target: { value: '100' } });
+      fireEvent.blur(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }));
+      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { tasksPerChildPlan: 100 } } });
+    });
+
+    it('sends nothing past a hard cap', () => {
+      settings({ delegationTokens: 100, delegationBudget: 100 });
+      for (const [name, over] of [['Depth', '5'], ['Delegated tasks per plan', '31'], ['Tasks per child plan', '101']] as const) {
+        const box = screen.getByRole('spinbutton', { name });
+        fireEvent.change(box, { target: { value: over } });
+        fireEvent.keyDown(box, { key: 'Enter' });
+        fireEvent.blur(box);
+        expect(box).toHaveAttribute('aria-invalid', 'true');
+      }
+      expect(api.post).not.toHaveBeenCalled();
+    });
+
+    it('shows no shape while Subplanners is off, the limits being kept', () => {
+      settings({ delegationTokens: 0, delegationBudget: 100, delegationDepth: 3 });
+      expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
     });
 
     it('summarises as Subplanners on', () => {

@@ -1,7 +1,7 @@
 import { spawn } from 'child_process';
 import { hostname, userInfo } from 'os';
 import { resolve } from 'path';
-import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, childEnv, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, workspaceEnvOf, type Ssh } from '@ordewell/core';
+import { assertWorkspaceExists, augmentedPath, claimDaemon, claimFirstRunFeedback, claimShareHint, createSkillsService, delegationOffered, childEnv, EnvConfig, loginEndOf, mintSessionId, planDirectLaunch, SettingsService, systemSsh, workspaceEnvOf, type Ssh } from '@ordewell/core';
 import { ensureDaemonOwned, findFreePort, resolvePort, stopDaemon, tuiDaemonOutlives } from '../daemon';
 import { daemonHasLiveRun, findLeftDaemon } from '../leftDaemon';
 import { ApiClient } from '../apiClient';
@@ -245,6 +245,8 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       customEndpoint: link ? '' : new EnvConfig().openaiCompatibleBaseUrl,
       ...(startedHere ? { runSettings: settings.getRunSettings(), runSettingsKnown: true } : {}),
       ...(there?.run ? { runSettings: there.run, runSettingsKnown: true } : {}),
+      // A daemon this process spawned runs under its environment; an attached one says.
+      delegationOffered: link ? there?.delegationOffered === true : delegationOffered(),
       remoteHost: link?.host ?? '',
       reachedAs: { platform: process.platform, user: userName(), hostname: hostname(), port },
       mouseCapture,

@@ -2264,6 +2264,11 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   (tokens, at least 1), Maximum depth (1 to 4), Delegated tasks per plan (1 to
   30) and Tasks per child plan (1 to 100); the ceilings are core's
   `SHAPE_LIMITS`.
+  The whole group shows only where the daemon says it offers delegation
+  (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
+  the hint, a second line says a change applies the next time a planner
+  conversation opens (a new session, or one reopened), and, while it is off with a
+  budget kept, a third says the budget is kept and turning it on asks first.
 
 ### Radii, elevation and motion
 

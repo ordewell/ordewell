@@ -18,7 +18,7 @@ import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
 import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
-import { DELEGATION_OFFERED, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
+import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
 
 /**
@@ -232,7 +232,7 @@ function runSettingsBadge(state: TuiState): string {
     paint(level, supervisorLevel === 'act'),
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
-    ...(DELEGATION_OFFERED && delegationTokens > 0 ? [style.yellow('delegation')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation')] : []),
   ].join(style.grey(' · '));
 }
 
@@ -705,7 +705,7 @@ function renderStepper(stepper: StepperState, rows: number, cols: number): strin
   if (active.number) {
     const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(`At least ${active.number.min}.`), '', footer], rows, cols);
+    return frame(definition.title, [...top, '', input, style.grey(active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`), '', footer], rows, cols);
   }
   const head = [
     ...top,

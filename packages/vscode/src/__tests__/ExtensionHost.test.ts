@@ -14,12 +14,12 @@ import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog,
   AccountLimitMonitor, type AccountLimitCollector, type AccountLimitReading,
   type IIsolationPreview, type IsolationPreview,
 } from '@ordewell/core';
-// Delegation is not offered yet (ADR-0055 D21); the two tests that follow
-// flip the switch to cover it both ways.
-const delegation = vi.hoisted(() => ({ offered: false }));
+// Delegation is offered unless the kill switch is set (ADR-0056 M9); the tests
+// that follow flip it to cover both ways.
+const delegation = vi.hoisted(() => ({ offered: true }));
 vi.mock('@ordewell/core', async (importOriginal) => ({
   ...await importOriginal<typeof import('@ordewell/core')>(),
-  get DELEGATION_OFFERED() { return delegation.offered; },
+  delegationOffered: () => delegation.offered,
 }));
 
 import { SessionView } from '@ordewell/ui/host';
@@ -988,7 +988,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
 });
 
 describe('the planner with no planner chosen and no API key (ADR-0009)', () => {
-  afterEach(() => { resetInstalledPlanner(); delegation.offered = false; });
+  afterEach(() => { resetInstalledPlanner(); delegation.offered = true; });
 
   // The wait itself is the session's planner gate, so a prompt typed during it
   // is held as one typed during the turn (plannerStartWait.test.ts).
@@ -1138,6 +1138,13 @@ describe("the Settings panel's Run block", () => {
     h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationTokens: 5000000, delegationBudget: 1, supervisorLevel: 'off' } } });
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationTokens: 5000000, supervisorLevel: 'off' }));
+  });
+
+  it('saves a change of the tree\'s shape as it is, with no question: only turning Subplanners on asks', async () => {
+    h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationDepth: 3, tasksPerChildPlan: 50 } } });
+
+    await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationDepth: 3, tasksPerChildPlan: 50 }));
+    expect(warning).not.toHaveBeenCalled();
   });
 
   it('does not accept a delegation budget while delegation is not offered, and saves the rest of the change', async () => {

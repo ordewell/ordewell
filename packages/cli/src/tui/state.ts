@@ -693,6 +693,12 @@ export interface TuiState {
    * first frame painted before the daemon answers.
    */
   runSettingsKnown: boolean;
+  /**
+   * Whether the daemon offers delegation (ADR-0056 M9): it does unless it runs
+   * under the kill switch `ORDEWELL_DELEGATION=0`. Offered turns nothing on:
+   * the budget in `runSettings` does. False until a settings answer says so.
+   */
+  delegationOffered: boolean;
   /** The newest settings answer applied; an older one's workspace values are dropped. */
   settingsRead: number;
   /**
@@ -1051,6 +1057,7 @@ export const STATE_SCOPE = {
   // would let an older answer in.
   runSettings: 'workspace',
   runSettingsKnown: 'session',
+  delegationOffered: 'workspace',
   settingsRead: 'workspace',
   runSettingsRead: 'workspace',
   plannerRead: 'workspace',
@@ -1174,6 +1181,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     autonomous: false,
     runSettings: { ...RUN_SETTINGS_DEFAULTS },
     runSettingsKnown: false,
+    delegationOffered: false,
     settingsRead: 0,
     runSettingsRead: 0,
     plannerRead: 0,

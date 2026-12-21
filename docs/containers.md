@@ -403,14 +403,14 @@ ordewell containers image ordewell-task
 5. **OpenCode, an Anthropic key**, then **its own sign-in**, as [OpenCode](#opencode)
    says. A key should go through the gateway; a sign-in carries every provider it holds.
 
-With delegation as well, `ORDEWELL_DELEGATION=1` and `ordewell delegation on`, one
+With delegation as well, `ordewell delegation <tokens>`, one
 delegated task should run its child plan's tasks in containers, and Stop and a Continue
 should reach them.
 
 ### A child plan in a real VS Code window
 
 The automated tests drive VS Code's host and its webview apart, so the two together are
-by hand. In a checkout with `ORDEWELL_DELEGATION=1` set for the window, run a plan with
+by hand. With a tree budget set, run a plan with
 a delegated task whose child plan delegates again, then:
 
 1. Open each child plan from its row, and read a task's log.

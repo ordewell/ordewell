@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { DELEGATION_OFFERED, type AccountLimitSnapshot, type GlobalRunSettings, type IsolationPreview, surfacePlan, type AiProvider, type LegacyPlanState, type DiscoveredModel, type PlanStatus, type RunnerId, type RunnerSignIn, type SurfacePlan, type RunActivity, type RunView } from '@ordewell/core';
+import { delegationOffered, type AccountLimitSnapshot, type GlobalRunSettings, type IsolationPreview, surfacePlan, type AiProvider, type LegacyPlanState, type DiscoveredModel, type PlanStatus, type RunnerId, type RunnerSignIn, type SurfacePlan, type RunActivity, type RunView } from '@ordewell/core';
 import { SessionView, type SavedConversation } from '@ordewell/ui/host';
 import { renderWebviewHtml } from './webviewHtml';
 import type { ChatState, HostToWebview, ModelOption, PlannerBackend, RunnerMeta, RunnerModeMeta, WebviewToHost } from '@ordewell/ui/protocol';
@@ -117,7 +117,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     this.postMessage({ type: 'planDockHeight', height });
   }
   setRunSettings(autonomous: boolean, run: GlobalRunSettings, maxParallel: number): void {
-    this.postMessage({ type: 'setRunSettings', autonomous, run, maxParallel, delegationOffered: DELEGATION_OFFERED });
+    this.postMessage({ type: 'setRunSettings', autonomous, run, maxParallel, delegationOffered: delegationOffered() });
   }
   openSettings(): void { this.postMessage({ type: 'openSettings' }); }
   setTaskSkills(skills: { name: string; description: string }[]): void {
