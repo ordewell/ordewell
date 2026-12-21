@@ -338,6 +338,8 @@ export interface SubplannerBrief {
   readOnly: boolean;
   /** The runner it plans on. */
   runner: RunnerId;
+  /** How many tasks its own plan may hold, subtasks included (D19): told at every depth, since a node that cannot delegate is held to it too. */
+  tasksPerPlan: number;
 }
 
 /**
@@ -597,11 +599,12 @@ function subplannerCatalog({ runner }: SubplannerBrief, models: readonly Discove
   ].join('\n');
 }
 
-function subplannerSection({ protectedPaths, readOnly }: SubplannerBrief): string[] {
+function subplannerSection({ protectedPaths, readOnly, tasksPerPlan }: SubplannerBrief): string[] {
   return [
     'YOU ARE A SUBPLANNER:',
     '- A plan above you gave you this goal as a delegated task, with a budget. No person reads this conversation. Your plan is approved and starts as it lands: nobody reviews it.',
     '- You plan and run; you never implement. Change no repository file yourself. Every change is a task of your plan.',
+    `- Your plan may hold at most ${tasksPerPlan} tasks, subtasks included: a change that takes it past that is refused.`,
     '- Your plan may hold change tasks, read-only tasks and loops, and script tasks, which run sealed unless you were granted `effect`. Research tasks and delegated tasks need `research` and `delegate`: a refusal says which you lack. Ops tasks and manual tasks do not exist here: they act on systems outside the repository or wait on a person, and a plan that holds one is refused. An effect outside the repository is for the plan above: report it.',
     '- Nobody wakes you but Ordewell: a run update opens your next turn when the run ends, a task fails, or something needs a decision. In that turn retry, fix, skip or replan as you see fit. When a run ends with its work done, call task_complete in that same turn: a check you cannot see judges the work, and every call you spend re-reading it comes out of your budget.',
     `- ${readOnly ? 'This task lands nothing: its answer is your handoff.' : 'When your run ends, what landed merges into the delegated task\'s branch by itself, and the plan above lands that branch.'}`,

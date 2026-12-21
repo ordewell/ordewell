@@ -28,7 +28,7 @@ export const treeShapeSummary = (run: GlobalRunSettings): string =>
 /** The budget turning delegation on again takes, or null where the user has entered none and must. */
 export const keptDelegationBudget = (run: GlobalRunSettings): number | null => (run.delegationBudget > 0 ? run.delegationBudget : null);
 
-/** Delegation's kill switch (ADR-0055 D21): `0` takes it out of a build; the surfaces' own gate still reads `1` (see {@link DELEGATION_OFFERED}). */
+/** Delegation's kill switch (ADR-0055 D21): `0` takes it out of a build, and the daemon tells its surfaces so. */
 export const DELEGATION_ENV = 'ORDEWELL_DELEGATION';
 
 /** What a switch reads of the place it runs in, so a test can put it anywhere. */
@@ -77,14 +77,6 @@ function placeHere(variable: string): DelegationPlace {
   ).pathname;
   return { env: process.env[variable], moduleDir: file.replace(/[\\/][^\\/]*$/, ''), exists: (path) => fs.existsSync(path) };
 }
-
-/**
- * Whether a surface shows the delegation setting and a tree's views: still
- * the old build switch, `ORDEWELL_DELEGATION=1` in a checkout, until each
- * surface reads its daemon's `delegationOffered` instead (ADR-0055 D21's
- * History). Core never reads it: a session asks {@link delegationOffered}.
- */
-export const DELEGATION_OFFERED = checkoutSwitchedOn(placeHere(DELEGATION_ENV));
 
 /** What turns containers on where they may be turned on at all (ADR-0059 L5). */
 export const CONTAINERS_ENV = 'ORDEWELL_CONTAINERS';

@@ -51,14 +51,14 @@ function SetupRow({ label, value, command, warn }: { label: string; value: React
 }
 
 function RunValue({ run }: { run: GlobalRunSettings }) {
-  const DELEGATION_OFFERED = useDelegationOffered();
+  const offered = useDelegationOffered();
   const level = `supervisor ${SUPERVISOR_LEVEL_LABEL[run.supervisorLevel]}`;
   return (
     <>
       {run.supervisorLevel === 'act' ? <span className="warn">{level}</span> : level}
       {` · auto-merge ${run.mergeAtGatesAutomatically ? 'on' : 'off'} · `}
       {run.autorun ? <span className="warn">autorun on</span> : 'autorun off'}
-      {DELEGATION_OFFERED && run.delegationTokens > 0 && <>{' · '}<span className="warn">delegation on</span></>}
+      {offered && run.delegationTokens > 0 && <>{' · '}<span className="warn">delegation on</span></>}
     </>
   );
 }
