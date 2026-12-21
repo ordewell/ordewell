@@ -1328,6 +1328,18 @@ session is never started in its place.
 for it — a retry starts a fresh attempt with no message; "continue" across
 runners.
 
+**Resume run** (`resume_run`, `plans.resumeRun`, `resumePlan`; ADR-0081) — the
+user's one act for a session a host that came back restored: each owed
+landing lands with no model turn, the rest starts as Execute starts it, and
+each task the restart cut with a saved session is a *Continue* in it, told
+Ordewell restarted. A script or ops task the restart cut is never run again
+here: it is listed, with its reason, for the user to retry or mark complete.
+Its answer (`ResumeRunResult`) names what was landed, continued, started and
+left. Loading the session does none of it, and a run under way starts nothing
+more, so asking twice does nothing twice.
+*Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
+"restart" for the act.
+
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,
 `cancelScheduledResume`; ADR-0018, U1) — a task whose runner stopped on its
 account's usage limit is `awaiting_user` with reason `usage-limit`, however the

@@ -16,6 +16,7 @@ import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
 import type { CommandPayload } from './services/ExecutionCommands';
+import type { ResumeRunResult } from './services/resumeRun';
 import type { RunnerAuth } from './services/runnerAuth';
 import type { RunnerAccountRef } from './services/runnerAccountIds';
 import type { RunnerReadiness } from './services/runnerReadiness';
@@ -192,6 +193,16 @@ export interface ExecuteCommandResponse {
   ok: true;
   message: string;
   payload?: CommandPayload;
+}
+
+/**
+ * `POST /api/plans/:id/resume-run`: the user's Resume run for a host that came
+ * back (ADR-0081), `resume_run` at the seam. `message` is its line; `result`
+ * what it landed, continued and started, and what it left for the user with
+ * why. A refusal is the one `ErrorBody`, `no_plan` for a session with no plan.
+ */
+export interface ResumeRunResponse extends Worded {
+  result: ResumeRunResult;
 }
 
 /**

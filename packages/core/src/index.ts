@@ -275,6 +275,7 @@ export {
 export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
 export { ensureSealKey } from './utils/sessionSeal';
+export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionFileOpening, type SessionOpening } from './utils/sessionRestore';
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
 export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';
 // What a surface draws of a plan's decision record: the entries no later one supersedes (ADR-0067).
@@ -335,6 +336,7 @@ export { ScriptRunner, ScriptSession, SCRIPT_RUNNER } from './services/ScriptRun
 export type { StructuredRunnerDeps } from './services/StructuredRunner';
 export { continuability, canContinue } from './services/continuation';
 export type { Continuability } from './services/continuation';
+export type { LeftTask, ResumedTask, ResumeRunResult } from './services/resumeRun';
 export { TaskLogRecorder } from './services/TaskLogRecorder';
 export type { TaskLogRecorderDeps } from './services/TaskLogRecorder';
 export * from './services/mcp';
