@@ -32,6 +32,11 @@ function child(ledger: TreeLedger, parent: NodePath, tokens: number): NodeBudget
 const used = (tokens: number, over: Partial<UsageRecord> = {}): UsageRecord => ({ source: 'claude-code', inputTokens: tokens, ...over });
 const numbers = (limit: number, committed: number, spent: number, reserve: number): BudgetNumbers => ({ limit, committed, spent, reserve });
 
+/** A turn of `total` tokens as calls of half a session's reserve, so it leaves the reserve at its floor of R: a turn is many calls. */
+function turnOf(budget: NodeBudget, total: number): void {
+  for (let left = total; left > 0; left -= R / 2) budget.turnSpent(used(Math.min(R / 2, left)));
+}
+
 describe('carving a child\'s budget (ADR-0056 M5)', () => {
   it('commits it from the parent, and the child keeps one session for its next turn', async () => {
     const ledger = await open(100);
@@ -285,6 +290,29 @@ describe('spending (ADR-0056 M5)', () => {
       expect(spent).toBe(63_393 + 22 * 30_000);
     });
 
+    it('stops before its limit at calls past the 200,000 floor: a p90 call is 281,000 tokens', async () => {
+      // 2,000,000 granted, 63,393 for the turn, then calls of 280,000. Each call's
+      // next is already sent, so the node must stop with two calls' room left:
+      // after the fifth, 536,607 remain, less than 560,000. A 200,000 reserve
+      // waited for the seventh, which had already passed the limit.
+      const ledger = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root-session', limit: 2_100_000 }, { sessionReserve: 200_000 });
+      const budget = child(ledger, ROOT_NODE, 2_000_000);
+      const out = vi.fn();
+      budget.onStop(out);
+      budget.turnSpent(used(63_393));
+      budget.hold();
+      let calls = 0;
+      while (out.mock.calls.length === 0 && calls < 20) {
+        budget.spent(used(280_000), { taskId: 't', attempt: 1 });
+        calls += 1;
+        await flushMicrotasks();
+      }
+      expect(calls).toBe(5);
+      budget.spent(used(280_000), { taskId: 't', attempt: 1 });
+      expect(ledger.numbers(budget.path).spent).toBe(63_393 + 6 * 280_000);
+      expect(ledger.numbers(budget.path).spent).toBeLessThanOrEqual(2_000_000);
+    });
+
     it('asks nothing of what a runner reports winding down, with no session live: no call follows it', async () => {
       const ledger = await open(100);
       const budget = child(ledger, ROOT_NODE, 25);
@@ -502,7 +530,7 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
   it('keeps one session again as it parks, from room', async () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 40);
-    budget.turnSpent(used(15));
+    turnOf(budget, 15);
     budget.parked();
     expect(ledger.numbers(budget.path)).toEqual(numbers(40, 0, 15, 10));
     expect(ledger.left(budget.path)).toBe(15);
@@ -548,7 +576,7 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
     const ledger = await open(100, store);
     const parent = child(ledger, ROOT_NODE, 100);
     const kid = child(ledger, parent.path, 90);
-    parent.turnSpent(used(10));
+    turnOf(parent, 10);
     await ledger.flushed();
     const before = store.events.length;
     const appended = vi.spyOn(store, 'append');
@@ -577,7 +605,7 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
     const parent = child(ledger, ROOT_NODE, 100);
     const kid = child(ledger, parent.path, 90);
     expect(parent.turnRefusal()).toBeNull();
-    parent.turnSpent(used(10));
+    turnOf(parent, 10);
     expect(parent.turnRefusal()).toBeNull();
     kid.spent(used(80), { taskId: 't', attempt: 1 });
     expect(ledger.left(kid.path)).toBe(0);
@@ -587,7 +615,7 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
   it('refuses a claim that would take what its subplanner needs for its next turn, though a turn has just spent its share', async () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 28);
-    budget.turnSpent(used(10));
+    turnOf(budget, 10);
 
     // 18 are free and 10 are the subplanner's: a turn spent its share down, and nothing has parked yet.
     expect(budget.refusal()).toBe('Level 1 refused this start: a session here needs 10 tokens to start, and 8 of its 28 are left.');
@@ -620,10 +648,72 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
     expect(budget.turnRefusal()).toBe('Level 1 refused this turn: a turn here needs 10 tokens to start, and 6 are left across this node and its children.');
   });
 
+  describe('a session\'s reserve, sized by the calls its node has seen', () => {
+    it('holds twice its largest call per session once that passes the floor, and asks it of a start', async () => {
+      const ledger = await open(100);
+      const budget = child(ledger, ROOT_NODE, 60);
+      budget.spent(used(8), { taskId: 't', attempt: 1 });
+      budget.spent(used(3), { taskId: 't', attempt: 1 });
+      // Two holds of 16 each, beside 11 spent and 10 kept: 60 - 11 - 10 - 32 = 7. A claim also
+      // leaves the subplanner a whole session's 16 for its next turn: 60 - 11 - 16 - 32 = 1.
+      budget.hold();
+      budget.hold();
+      expect(ledger.left(budget.path)).toBe(7);
+      expect(budget.refusal()).toBe('Level 1 refused this start: a session here needs 16 tokens to start, and 1 of its 60 are left.');
+    });
+
+    it('keeps twice its largest call for its next turn as it parks', async () => {
+      const ledger = await open(100);
+      const budget = child(ledger, ROOT_NODE, 60);
+      budget.turnSpent(used(12));
+      budget.parked();
+      expect(ledger.numbers(budget.path)).toEqual(numbers(60, 0, 12, 24));
+    });
+
+    it('holds no more than five floors, however large a call', async () => {
+      const ledger = await open(1000);
+      const budget = child(ledger, ROOT_NODE, 500);
+      budget.spent(used(90), { taskId: 't', attempt: 1 });
+      budget.hold();
+      // 500 - 90 spent - 10 kept - 50 held.
+      expect(ledger.left(budget.path)).toBe(350);
+    });
+
+    it('sizes nothing by a record that sums several calls', async () => {
+      const ledger = await open(100);
+      const budget = child(ledger, ROOT_NODE, 60);
+      budget.spent(used(20, { aggregate: true }), { taskId: 't', attempt: 1 });
+      budget.hold();
+      expect(budget.refusal()).toBeNull();
+      expect(ledger.left(budget.path)).toBe(20);
+    });
+
+    it('sizes a parent by nothing a closed child\'s runner reports winding down', async () => {
+      const ledger = await open(100);
+      const budget = child(ledger, ROOT_NODE, 40);
+      ledger.close(budget.path);
+      budget.spent(used(15), { taskId: 't', attempt: 1 });
+      const root = ledger.node(ROOT_NODE);
+      root.hold();
+      expect(ledger.left(ROOT_NODE)).toBe(75);
+    });
+
+    it('reads the same from the log after a restart', async () => {
+      const store = new FakeEventStore();
+      const ledger = await open(100, store);
+      const budget = child(ledger, ROOT_NODE, 60);
+      budget.spent(used(8), { taskId: 't', attempt: 1 });
+      await ledger.flushed();
+      const reopened = await open(100, store);
+      reopened.node(budget.path).hold();
+      expect(reopened.left(budget.path)).toBe(60 - 8 - 10 - 16);
+    });
+  });
+
   it('leaves live attempts their allowance when judging a turn', async () => {
     const ledger = await open(100);
     const budget = child(ledger, ROOT_NODE, 20);
-    budget.turnSpent(used(10));
+    turnOf(budget, 10);
     budget.hold();
     expect(budget.turnRefusal()).toBe('Level 1 refused this turn: a turn here needs 10 tokens to start, and 0 are left across this node and its children.');
   });

@@ -213,7 +213,7 @@ describe('a person\'s controls on a child plan\'s tasks', () => {
     const { parent, sessions, release } = await running(['a'], { d: [SUBMIT([childTask('a', 1)]), REPLY, DONE] });
     const { child, answer } = await asks(parent, sessions.get('a')!, 1, 'a', 'May I drop the table?');
     const ledger = await parent.ledger();
-    ledger.nodeOf(child.entry().sessionId)!.spent({ source: 'claude-code', model: 'opus', inputTokens: 1_701_000, outputTokens: 0 } as never, { taskId: 'a', attempt: 1 });
+    ledger.nodeOf(child.entry().sessionId)!.spent({ source: 'claude-code', model: 'opus', inputTokens: 1_701_000, outputTokens: 0, aggregate: true } as never, { taskId: 'a', attempt: 1 });
     expect(child.entry().refused).toMatch(/refused this turn/);
 
     const done = await child.control('a', { kind: 'checkpoint', answer: 'approve', question: 'May I drop the table?' });

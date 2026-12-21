@@ -4201,7 +4201,8 @@ child, from a parent's answer, and is a grant to its task, so a later child of t
 is carved from the stated budget plus every raise, less what was spent; on close, what a child did not spend returns to
 its parent and no further, on every end but a crash, whose node closes at the next
 carve of its task. `reserve` is an allowance per live session and a
-subplanner's share for its next turn, which spends that first. A node's own spending
+subplanner's share for its next turn, which spends that first; a session's allowance is
+twice the largest call its node has seen, within a floor of 200,000 and a cap of 1,000,000. A node's own spending
 past its room takes its children's. Only a child is charged: the root's tasks and
 planner are not, and a flat run has no ledger. Rebuilt from the **Event log** by the
 same fold that keeps it live, never from a save of its own.
