@@ -8,6 +8,12 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- **Contributors:** unit tests for the runner account id helpers in
+  `runnerAccountIds.ts`, which name, split and label runner accounts (#568;
+  thanks @ADAMAMZAR).
+
 ### Changed
 
 - `ordewell --help` now says that toggling a runner with `--session-id <id>`
@@ -31,6 +37,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - Desktop: the Theme hint in Settings names the command palette's shortcut
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
   instead of ⌘K everywhere.
+- In the terminal UI, `/compact` with anything other than `retry` (a typo such as
+  `/compact retyr`) now says `Usage: /compact [retry]` and starts nothing,
+  instead of spending a planner turn on a compaction. Tab now offers `retry`
+  after `/compact ` and `cancel` after `/resend ` (#566; thanks
+  @teeps-heisenberg).
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).

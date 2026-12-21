@@ -446,3 +446,21 @@ describe('the key help', () => {
     expect(plain(help)).toMatch(/in \/inbox, \? explains/);
   });
 });
+
+describe('/inbox and the run-blocked picker keep the hint that says what is asked', () => {
+  it('keeps the command an approval asks about at 40x12', () => {
+    const e: Escalation = { ...approval, task: { id: 'task-b', ref: '2', title: 'Refactor the session store to use the new adapter' } };
+    const opened = digit(type(waiting([e], { cols: 40, rows: 12 }), '/inbox').state, 1).state;
+    expect(plain(opened)).toContain('Run `rm -rf build` ?');
+  });
+
+  it('keeps the reason a task failed at 60x11', () => {
+    const opened = digit(type(waiting([failed], { cols: 60, rows: 11 }), '/inbox').state, 1).state;
+    expect(plain(opened)).toContain('The build failed.');
+  });
+
+  it('keeps the message of the run-blocked picker at 80x11', () => {
+    const state = reduce(waiting([], { cols: 80, rows: 11 }), { type: 'isolationBlocked', message: 'Tracked files have uncommitted changes', sessionId: 's1' }).state;
+    expect(plain(state)).toContain('Tracked files have uncommitted changes');
+  });
+});

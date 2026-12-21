@@ -75,7 +75,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   trailer: handleTrailer,
   autorun: handleAutorun,
   // Its daemon says whether it offers delegation (ADR-0055 D21), and the command asks it;
-  // this shell's ORDEWELL_DELEGATION only hides it from --help.
+  // this shell's ORDEWELL_DELEGATION counts for nothing here, --help included.
   delegation: handleDelegation,
   // Only a checkout that asks for them gets them (ADR-0059 L5).
   ...(containersOffered() ? { containers: handleContainers } : {}),

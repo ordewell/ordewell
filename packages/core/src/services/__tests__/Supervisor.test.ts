@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost } from '../Supervisor';
 import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
 import { isSelfResolvingWait } from '../selfResolvingWaits';
@@ -334,7 +334,7 @@ describe('Supervisor', () => {
   /** What each delivery says and whose it is; which tasks it is about is its own test's. */
   const delivered = (h: { deliver: ReturnType<typeof vi.fn> }) => h.deliver.mock.calls.map((call) => call.slice(0, call[2] ? 3 : 2));
 
-  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; paused: ReturnType<typeof vi.fn>; resumed: ReturnType<typeof vi.fn> } {
+  function host(run: SupervisedRun | null): SupervisorHost & { deliver: ReturnType<typeof vi.fn>; paused: Mock<(reason: string, pauseMs: number) => void>; resumed: Mock<() => void> } {
     return {
       run: () => run, deliver: vi.fn(async () => undefined), pump: vi.fn(), saveState: vi.fn(), stoppedByUser: () => false, digestReader: () => ({ describe: describeTask, blockedBy: () => [] }),
       // Nothing left to wait for: what is held goes at the window, as the tests here want it to (WakePolicy.test.ts holds the rest).

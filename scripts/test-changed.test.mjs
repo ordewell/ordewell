@@ -150,7 +150,7 @@ describe('the local CI proof', () => {
     const status = execute(ciStep('sandbox'), plan('scripts/linux-sandbox-e2e.sh'), (...args) => { call = args; return 0; });
     assert.equal(status, 0);
     assert.equal(call[0], 'bash');
-    assert.deepEqual(call[1], ['scripts/linux-sandbox-e2e.sh', '--maxWorkers=2', '--minWorkers=1']);
+    assert.deepEqual(call[1], ['scripts/linux-sandbox-e2e.sh', '--maxWorkers=2']);
     assert.equal(call[2].ORDEWELL_SANDBOX_SETUP, 'none');
 
     const ready = { platform: 'linux', sandbox: undefined, has: () => true };

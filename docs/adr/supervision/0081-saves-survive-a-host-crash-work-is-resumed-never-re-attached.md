@@ -137,7 +137,9 @@ numbers it, and what was left, with each one's kind (`script`, `ops`,
 starts nothing more, as that run has its tasks: asked twice, it lands and
 starts nothing twice. A landing another act has under way (a second Resume
 run's, a Mark complete's) is that act's, as a running task is its run's: it is
-neither landed again nor listed. When a dirty checkout holds the run it
+neither landed again nor listed, and so is one another Resume run began after
+this one read the plan, even once git has refused it: that run lists it, and git
+is asked once. When a dirty checkout holds the run it
 begins, the answer says why in `blocked`, and names nothing as started or
 continued. A landing it lists names Resume run to land it again, and a retry
 only as a fresh run. It is the user's alone; a model asking for it is

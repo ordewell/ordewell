@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, keptDelegationBudget, supervisorPausedLine, parseCount } from '@ordewell/core/plan-utils';
+import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -79,13 +79,14 @@ function NumberRow({ label, value, min, max, hint, host, onCommit }: { label: st
 }
 
 /**
- * The first Subplanners budget, which only the user can say: an empty box and
- * two explicit buttons, with no blur or default that could send one. Nothing
- * leaves the webview until Turn on; Cancel leaves the setting Off.
+ * The first Subplanners budget, which only the user can confirm: a box that
+ * offers core's suggestion and two explicit buttons, with no blur that could
+ * send one. Nothing leaves the webview until Turn on; Cancel leaves the
+ * setting Off.
  */
 function FirstBudget({ onTurnOn, onCancel }: { onTurnOn(tokens: number): void; onCancel(): void }) {
   const id = useId();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(String(SUGGESTED_TREE_BUDGET));
   const parsed = parseCount(draft.trim(), 1);
   const turnOn = (): void => { if (parsed !== null) onTurnOn(parsed); };
   return (
@@ -107,7 +108,7 @@ function FirstBudget({ onTurnOn, onCancel }: { onTurnOn(tokens: number): void; o
         <button type="button" className="planner-pill" disabled={parsed === null} onClick={turnOn}>Turn on</button>
         <button type="button" className="planner-pill" onClick={onCancel}>Cancel</button>
       </div>
-      <div className="run-setting-hint">{parsed === null && draft.trim() !== '' ? 'A whole number of 1 or more.' : `Enter the tokens the whole tree may spend. ${SUBPLANNER_ACCOUNTING}`}</div>
+      <div className="run-setting-hint">{parsed === null && draft.trim() !== '' ? 'A whole number of 1 or more.' : (parsed !== null && treeBudgetWarning(parsed)) || `Enter the tokens the whole tree may spend. ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`}</div>
     </div>
   );
 }
@@ -252,7 +253,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
           {on && (
             <NumberRow
               label="Tree budget" value={run.delegationTokens} min={1} host={value}
-              hint={(n) => `A tree of plans may spend up to ${plural(n, 'token', 'tokens')}. ${SUBPLANNER_ACCOUNTING}`}
+              hint={(n) => [`A tree of plans may spend up to ${plural(n, 'token', 'tokens')}.`, treeBudgetWarning(n), SUBPLANNER_ACCOUNTING].filter(Boolean).join(' ')}
               onCommit={(delegationTokens) => onChange({ run: { delegationTokens } })}
             />
           )}

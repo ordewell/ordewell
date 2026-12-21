@@ -69,10 +69,10 @@ export async function suiteFiles(runs, root = process.cwd()) {
     const dir = path.resolve(root, run.dir);
     const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
     const { options, filter } = parseCLI(suiteArgs(manifest.scripts[run.script]));
-    const ctx = await createVitest('test', { ...options, root: dir, maxWorkers: 2, minWorkers: 1 });
+    const ctx = await createVitest('test', { ...options, root: dir, maxWorkers: 2 });
     try {
-      const specs = await ctx.globTestSpecs(filter);
-      suites.push({ ...run, config: ctx.server.config.configFile, files: specs.map(({ moduleId }) => fileKey(root, moduleId)).sort(compare) });
+      const specs = await ctx.globTestSpecifications(filter);
+      suites.push({ ...run, config: ctx.vite.config.configFile, files: specs.map(({ moduleId }) => fileKey(root, moduleId)).sort(compare) });
     } finally {
       await ctx.close();
     }

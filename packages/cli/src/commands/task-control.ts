@@ -2,7 +2,7 @@ import { flag, hasFlag, positionals, readLastSession, resolveTaskId, workspaceOf
 import { askYesNo, fail } from './shared';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
-import { delegationOffered, parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
+import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
 
 type Action = Extract<TaskAction, 'run' | 'force-start' | 'retry' | 'cancel'>;
 
@@ -152,7 +152,7 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  * dropped; a rejection's reason is the rest of the line.
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason]${delegationOffered() ? ' [--raise <tokens>] [--answer <words>]' : ''} [--session-id <id>] [--workspace /path]`;
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
   const [, answer, ...words] = positionals(subArgs);
   const reason = words.join(' ').trim();
   if (answer !== 'approve' && answer !== 'reject') {

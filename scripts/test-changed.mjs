@@ -65,7 +65,7 @@ export const execute = (step, plan, run = sh) => {
   // the full mirror, the inner loop neither installs tools nor changes the
   // host's user-namespace policy, and the probe above establishes readiness.
   if (step.id === 'sandbox') {
-    return run('bash', [SANDBOX_SCRIPT, '--maxWorkers=2', '--minWorkers=1'], {
+    return run('bash', [SANDBOX_SCRIPT, '--maxWorkers=2'], {
       ORDEWELL_SANDBOX_SETUP: 'none',
       ORDEWELL_REQUIRE_TOOLS: requiredTools(step).filter(hostHasTool).join(' '),
     });

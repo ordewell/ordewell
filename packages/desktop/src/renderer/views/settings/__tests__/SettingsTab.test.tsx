@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
+import { RUNNER_CATALOG, TREE_BUDGET_SUGGESTION } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -1474,21 +1474,26 @@ describe('the Settings view', () => {
       expect(w.daemon.calls('settings.update')).toHaveLength(0);
     });
 
-    it('takes a first budget from the user, never a default', async () => {
+    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, and the user still confirms or changes it.
+    it('offers a first budget the user confirms or changes, says why, and warns of one too small', async () => {
       const { w } = await mount('dark', { advancedOpen: true });
       fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
       const budget = within(ask).getByRole('textbox', { name: /Tree budget/ });
-      expect(budget).toHaveValue('');
+      expect(budget).toHaveValue('100000000');
+      expect(ask).toHaveTextContent(TREE_BUDGET_SUGGESTION);
+      expect(ask.textContent).not.toMatch(/Under 10,000,000 tokens/);
+      expect(w.daemon.calls('settings.update')).toHaveLength(0);
       const turnOn = within(ask).getByRole('button', { name: 'Turn on' });
-      expect(turnOn).toBeDisabled();
       fireEvent.change(budget, { target: { value: '0' } });
       expect(turnOn).toBeDisabled();
-      fireEvent.change(budget, { target: { value: '200,000' } });
-      expect(budget).toHaveValue('200000');
+      fireEvent.change(budget, { target: { value: '2,000,000' } });
+      expect(budget).toHaveValue('2000000');
+      expect(ask).toHaveTextContent('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
       fireEvent.click(turnOn);
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200000 }));
-      expect(await screen.findByRole('textbox', { name: /Tree budget/ })).toHaveValue('200,000');
+      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 2000000 }));
+      expect(await screen.findByRole('textbox', { name: /Tree budget/ })).toHaveValue('2,000,000');
+      expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 10,000,000 tokens a tree may spend it all planning/);
     });
 
     it('commits each limit within its bounds: empty or below the minimum is 1, past the cap is the cap', async () => {
