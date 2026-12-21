@@ -128,7 +128,8 @@ Planner, models and runners:
                                   Custom takes its endpoint: set openai_compatible <base-url> [-]
                                   (- reads its key from stdin)
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})
-                                  for new sessions; --session-id <id> shows and changes that session's own list
+                                  for new sessions; --session-id <id> shows and changes that session's own list,
+                                  and the default for new sessions follows it
   ordewell allowlist set|clear|show       Limit which models the planner may assign to a runner's tasks
   ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner (add takes --id <id> and --home <folder>)
                                   (add claude-code Work [--home ~/.claude-work]; login claude-code:work)
