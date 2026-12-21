@@ -8,6 +8,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Slugs generated for PRDs, task branches and worktree names collapse runs of hyphens, so "Fix bug - part 2" becomes `fix-bug-part-2` instead of `fix-bug---part-2` (#567). Existing stored branch names are unchanged.
+
 ## [0.17.10] - 2026-12-20
 
 ### Added
