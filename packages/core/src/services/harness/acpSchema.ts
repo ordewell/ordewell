@@ -40,14 +40,14 @@ export function isAuthRequired(error: Partial<AcpRpcError> | undefined): boolean
   return error?.code === ACP_ERROR.authRequired;
 }
 
-const obj = <T extends z.ZodRawShape>(shape: T) => z.object(shape).passthrough();
-const meta = z.record(z.unknown()).nullish();
+const obj = <T extends z.ZodRawShape>(shape: T) => z.looseObject(shape);
+const meta = z.record(z.string(), z.unknown()).nullish();
 /** `{}` when supported, absent or null when not. */
-const capability = z.object({}).passthrough().nullish();
+const capability = z.looseObject({}).nullish();
 
 export type AcpParse<T> = { ok: true; value: T } | { ok: false; error: string };
 
-export function parseAcp<S extends z.ZodTypeAny>(schema: S, raw: unknown): AcpParse<z.output<S>> {
+export function parseAcp<S extends z.ZodType>(schema: S, raw: unknown): AcpParse<z.output<S>> {
   const result = schema.safeParse(raw);
   if (result.success) return { ok: true, value: result.data };
   const issue = result.error.issues[0];
