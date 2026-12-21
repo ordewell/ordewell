@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import { Button, EmptyState, Icon, LoadingState } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
@@ -9,6 +9,8 @@ import {
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
 } from '@ordewell/core/plan-utils';
 import type { FrameApi, Unregister } from '../../frame/api';
+import { formatChord, isMac, parseChord } from '../../frame/keys';
+import { useFrameStore } from '../../frame/store';
 import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { plannerRunnerFor } from '@ordewell/ui/host';
@@ -212,6 +214,10 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
  */
 function SettingsTab({ host, platform }: { host: DaemonHost; platform: string }): JSX.Element {
   const { sessionId, state, readOnly } = useSession(host);
+  const frame = useFrameStore();
+  // The palette command's own keys, as the activity bar reads them, so the Theme hint names this computer's shortcut.
+  const paletteKeys = useSyncExternalStore(frame.subscribe, () => frame.getSnapshot().commands.find((command) => command.id === 'palette.open')?.keys);
+  const paletteChord = paletteKeys ? `${formatChord(parseChord(paletteKeys), isMac(platform))}, then ` : '';
   // A held session's view writes nothing, so it offers no way back either.
   const supervisorStopped = readOnly ? undefined : state.plan?.runSettings?.unsupervised;
   const supervisorPausedUntil = readOnly ? undefined : state.plan?.runSettings?.pausedUntil;
@@ -291,7 +297,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           <select className="ow-select" value={prefs?.theme ?? 'dark'} onChange={(event) => { void setTheme(event.target.value as ThemePref); }}>
             {THEME_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <span className="settings-hint">Dark is the default. System follows your computer's light or dark setting. Also in the command palette (⌘K, then "Theme").</span>
+          <span className="settings-hint">Dark is the default. System follows your computer's light or dark setting. Also in the command palette ({paletteChord}"Theme").</span>
         </label>
       </section>
 

@@ -106,6 +106,8 @@ interface WorldOptions {
   sessions?: Record<string, Partial<SettingsResponse>>;
   /** Sessions the daemon holds, each with its own runner list over the default (ADR-0086). */
   runnerLists?: Record<string, string[]>;
+  /** The computer the window runs on, as process.platform names it. */
+  platform?: string;
 }
 
 function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): World {
@@ -199,7 +201,7 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
 
 async function mount(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): Promise<{ store: FrameStore; w: World }> {
   const w = world(theme, options);
-  const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+  const store = new FrameStore({ workspace: WORKSPACE, platform: options.platform ?? 'linux' });
   offs.push(registerFrameCommands(store), register(store.api));
   render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } }} /></FrameProvider>);
   act(() => store.api.openTab({ kind: 'settings', id: 'settings', title: 'Settings' }));
@@ -1108,6 +1110,18 @@ describe('the Settings view', () => {
     await screen.findByRole('heading', { name: 'Appearance' });
     await waitFor(() => expect(screen.getByRole('combobox', { name: /^Theme/ })).toHaveValue(theme));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(expect.arrayContaining(['Dark', 'Light', 'System']));
+  });
+
+  it.each([
+    ['linux', 'Ctrl+K'],
+    ['win32', 'Ctrl+K'],
+    ['darwin', '⌘K'],
+  ])('names the command palette\'s own shortcut in the Theme hint on %s', async (platform, keys) => {
+    await mount('dark', { platform });
+    await screen.findByRole('heading', { name: 'Appearance' });
+    const hint = screen.getByText(/command palette/i);
+    expect(hint).toHaveTextContent(`(${keys}, then "Theme")`);
+    if (platform !== 'darwin') expect(hint).not.toHaveTextContent('⌘');
   });
 
   it('follows a theme chosen in the command palette', async () => {
