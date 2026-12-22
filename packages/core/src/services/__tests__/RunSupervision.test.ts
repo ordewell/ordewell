@@ -175,6 +175,26 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       expect(tasks[0].reportTo).toBeUndefined();
     });
 
+    it('sends it as a failed start puts its check on hold, and not for a hold its check does not wait on', async () => {
+      vi.useFakeTimers();
+      const { supervision, tasks, host } = checked();
+      supervision.runStarted('user');
+      tasks[1] = { ...tasks[1], status: 'approved' };
+      tasks.push(task('other', 3, { status: 'approved' }));
+      supervision.taskSettled(tasks[0]);
+      host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['other', [{ kind: 'on-hold' as const }]]]);
+      supervision.startHeld();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(host.deliver).not.toHaveBeenCalled();
+
+      host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['c', [{ kind: 'on-hold' as const }]]]);
+      supervision.startHeld();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(digests(host)).toHaveLength(1);
+      expect(digests(host)[0]).toContain('Handoff from #1');
+      expect(tasks[0].reportTo).toBeUndefined();
+    });
+
     it('sends it as the run stands idle with nothing to start, when the check cannot', async () => {
       vi.useFakeTimers();
       const { supervision, tasks, host } = checked();
@@ -184,7 +204,7 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(host.deliver).not.toHaveBeenCalled();
 
-      // Its start could not reach a runner: a hold no task's end and no call tells of.
+      // The backstop: a hold that no task's end, failed start or call told of.
       host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['c', [{ kind: 'on-hold' as const }]]]);
       supervision.runIdle();
       await vi.advanceTimersByTimeAsync(10);

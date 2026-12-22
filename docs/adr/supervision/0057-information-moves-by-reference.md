@@ -257,10 +257,11 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   A child that ended `blocked` or `failed`, one with `open`, and one with no check still to end
   wake the planner at once. So does one whose every check still to end can no longer end by itself,
   as it is on hold, unapproved or waiting on a person, or waits on a task that is, or that failed:
-  unrelated work can go on for hours beside it. That is read as each task settles and as a call
-  holds or skips one, and the report goes in any case as the run ends, or as it stands idle with
-  nothing that can start: nothing a report says is delayed past the point where no verdict can come. Not waiting on the cohort alone is deliberate: it would be bound to its
-  slowest task. There are no keep-warm pings: they are model turns that grow the context.
+  unrelated work can go on for hours beside it. That is read as each task settles, as a start
+  that failed leaves its task on hold, and as a call holds or skips one, and the report goes in any
+  case as the run ends, or as it stands idle with nothing that can start: nothing a report says is
+  delayed past the point where no verdict can come. Not waiting on the cohort alone is deliberate: it
+  would be bound to its slowest task. There are no keep-warm pings: they are model turns that grow the context.
 - **Bounded wakes (R5).** A wake has a size cap, 24,000 characters, with one line per ride-along
   event of at most 120: a pass, or a held event that holds no work back. A digest names a task in at
   most 80, so a long title is cut and the line still says what happened. A `running_long` line

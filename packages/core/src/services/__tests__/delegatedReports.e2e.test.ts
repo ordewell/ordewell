@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handoffReferenceText } from '../../models/Handoff';
 import { createTask } from '../../models/Task';
 import { planUsage, taskUsageSummary } from '../../models/Usage';
+import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
+import { FakeRunnerSession } from '../../testing';
 import { listChildSessions, listSessions, loadSession } from '../../utils/sessionStore';
 import type { PlannerTurn as Turn } from './sessionTestKit';
 import { CALL, DONE, SUBMIT, childTask, delegated, check, removeRepos, taskOf, tree, writingRunner, type WorkerReport } from './delegationTestKit';
@@ -286,6 +288,34 @@ describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
     const wakes = wakesOf(planner);
     expect(wakes[0]).toContain('The grandchild stopped.');
     expect(wakes[0]).not.toMatch(/#2 "Read the grandchild"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it('wakes it for a done child whose check cannot be started, while unrelated work goes on', async () => {
+    const inner = writingRunner({ a: ['a.txt'] });
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => {
+        // Runs on past the test: nothing else settles, and the run is never idle.
+        if (opts.taskId === 'long') return new FakeRunnerSession('s-long', 'long');
+        if (opts.taskId === 'c') throw new Error('spawn claude ENOENT');
+        return inner.spawn(opts);
+      }),
+    };
+    const wakes: string[] = [];
+    const turn: Turn = async (_tools, text) => { wakes.push(text); };
+    const { parent } = tree([SUBMIT([childTask('a', 1)]), DONE], {
+      runner,
+      tasks: [delegated({ budget: { tokens: 4_000_000 } }), check({ readOnly: true, taskMode: 'plan' }), createTask({ id: 'long', order: 3, title: 'Unrelated', prompt: 'x' })],
+      settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', delegationTokens: 5_000_000 } },
+      rootTurns: [turn, turn],
+    });
+    await endsDone(parent);
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'c')?.status).toBe('pending');
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
     parent.destroy();
   });
 });
