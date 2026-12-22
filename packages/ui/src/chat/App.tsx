@@ -10,7 +10,7 @@ import PlannerPauseBar from './components/PlannerPauseBar';
 import EscalationInbox from './components/EscalationInbox';
 import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
-import ChildPlanPanel, { ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
+import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
 import PlanCardGroup from './components/PlanCardGroup';
@@ -144,7 +144,17 @@ export default function App({ layout = 'chat', selection, goal }: {
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
   const childOpener = useRef<HTMLElement | null>(null);
+  /** The row whose child plans are listed. */
+  const choiceOpener = useRef<HTMLElement | null>(null);
   const inChild = childView !== null;
+  /** What this surface shows once a child is asked for, here or in the plan list beside it. */
+  const expectChild = () => {
+    childLeft.current = false;
+    childOpener.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setChildChoice(null);
+    setChildConversation(EMPTY_PATCHED_VIEW);
+    setChildNotice(NO_CHILD_NOTICE);
+  };
   useEffect(() => {
     if (inChild) return;
     childOpener.current?.focus();
@@ -275,9 +285,12 @@ export default function App({ layout = 'chat', selection, goal }: {
       lastActivityRef.current = Date.now();
       if (msg.type === 'restoreChat' && childViewRef.current) bridge.post({ type: 'refreshChildren' });
       // Another session's conversation: a half-typed message was written to the last one.
-      if (msg.type === 'restoreChat') setComposerSession((n) => n + 1);
+      if (msg.type === 'restoreChat') { setComposerSession((n) => n + 1); setChildChoice(null); }
       if (msg.type === 'children') { setChildTree({ rootId: msg.rootId, children: msg.children }); return; }
       if (msg.type === 'childClosed') { setChildView(null); setChildChoice(null); setChildConversation(EMPTY_PATCHED_VIEW); return; }
+      // The plan list only asks for a child: the conversation beside it is what draws one.
+      if (layout === 'plan' && (msg.type === 'childView' || msg.type === 'childConversation')) return;
+      if (msg.type === 'childOpening') { setChildChoice(null); if (layout !== 'plan') expectChild(); return; }
       if (msg.type === 'childView') { if (!childLeft.current) setChildView(msg.view); return; }
       if (msg.type === 'childConversation') { setChildConversation((current) => applyConversationPatch(current, msg.message)); return; }
       if (msg.type === 'childNotice') { setChildNotice({ childId: msg.childId, message: msg.message }); return; }
@@ -1279,7 +1292,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         onSendMessageNow={handleTaskMessageNow}
         onResolveConflict={handleResolveConflict}
         onOpenLog={handleOpenTaskLog}
-        onOpenChild={(taskId) => setChildChoice(taskId)}
+        onOpenChild={chooseChild}
         // The tall panel beside the conversation: the title bar holds Run and Stop, and the header its progress.
         rows={layout === 'plan'}
         goal={goal}
@@ -1369,11 +1382,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   };
 
   const openChild = (childId: string) => {
-    childLeft.current = false;
-    childOpener.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setChildChoice(null);
-    setChildConversation(EMPTY_PATCHED_VIEW);
-    setChildNotice(NO_CHILD_NOTICE);
+    expectChild();
     bridge.post({ type: 'openChild', childId });
   };
   const leaveChild = () => {
@@ -1385,6 +1394,24 @@ export default function App({ layout = 'chat', selection, goal }: {
     setChildNotice(NO_CHILD_NOTICE);
   };
 
+  const childrenOf = (taskId: string) => childTree.children.filter((entry) => entry.parent === childTree.rootId && entry.taskId === taskId);
+  const chooseChild = (taskId: string) => {
+    choiceOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const found = childrenOf(taskId);
+    // Beside the conversation the plan stays in view, so one child opens at once; a retried task's several are picked from.
+    if (layout === 'plan' && found.length === 1) { openChild(found[0]!.sessionId); return; }
+    // The tree may have moved since it was last told: ask, and the list fills in.
+    if (layout === 'plan' && found.length === 0) bridge.post({ type: 'refreshChildren' });
+    setChildChoice(taskId);
+  };
+  const childChoiceList = childChoice && <ChildChoice
+    key={childChoice}
+    entries={childrenOf(childChoice)}
+    // What opens next notes where the focus is, to give it back on return: the row, since this list goes.
+    onOpen={(childId) => { choiceOpener.current?.focus(); openChild(childId); }}
+    onClose={() => { choiceOpener.current?.focus(); setChildChoice(null); }}
+  />;
+
   if (layout === 'plan') {
     return (
       <RunnerNamesContext.Provider value={runnerLabelMap}>
@@ -1394,6 +1421,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <DelegationOfferedContext.Provider value={delegationOffered}>
       <OpenPatchContext.Provider value={handleOpenPatch}>
       <div className="plan-list" ref={planListRef}>
+        {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
           : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet. Describe a goal to the planner.'}</p>}
@@ -1452,12 +1480,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         named
         onDismiss={childAnswers.dismiss}
       />}
-      {childChoice && <div role="region" aria-label="Subplanner sessions">
-        <button type="button" onClick={() => setChildChoice(null)}>Close</button>
-        {childTree.children.filter((entry) => entry.parent === childTree.rootId && entry.taskId === childChoice).map((entry) =>
-          <button type="button" key={entry.sessionId} onClick={() => openChild(entry.sessionId)}>{entry.title} · {entry.state}</button>)}
-        {!childTree.children.some((entry) => entry.parent === childTree.rootId && entry.taskId === childChoice) && <p>No child plan has started.</p>}
-      </div>}
+      {childChoiceList}
       <div className="setup-panel">
         <button
           type="button"
