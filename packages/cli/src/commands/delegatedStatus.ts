@@ -1,0 +1,88 @@
+import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
+import type { ApiClient } from '../apiClient';
+import { iconFor } from '../utils/output';
+
+/** The plan a delegated task of `parentId` has, when the daemon holds or saved one. */
+export type ChildPlans = (parentId: string, taskId: string) => ChildPlanView | undefined;
+
+/** The answer a wait takes, said after it: a command for the root's own tasks, the TUI for one below. */
+export interface AnswerWords {
+  checkpoint: string;
+  other: string;
+}
+
+/**
+ * Every plan below `rootId`, one per delegated task: a fresh Retry leaves the
+ * old child listed as ended, so the newest one still going wins, as in the TUI.
+ * Nothing is loaded to answer this: a session the daemon does not hold has none.
+ */
+export async function readChildPlans(api: ApiClient, rootId: string): Promise<ChildPlans> {
+  const views = new Map<string, ChildPlanView>();
+  try {
+    const { children } = await api.listChildren(rootId);
+    const chosen = new Map<string, (typeof children)[number]>();
+    for (const child of children) {
+      if (!child.taskId) continue;
+      const key = `${child.parent}\n${child.taskId}`;
+      if (child.state !== 'ended' || (chosen.get(key)?.state ?? 'ended') === 'ended') chosen.set(key, child);
+    }
+    await Promise.all([...chosen].map(async ([key, child]) => {
+      // One child that cannot be read leaves the others, and the status, standing.
+      const view = await api.getChild(rootId, child.sessionId).catch(() => undefined);
+      if (view) views.set(key, view);
+    }));
+  } catch {
+    // The daemon holds no such session: the rows say what the saved plan knows.
+  }
+  return (parentId, taskId) => views.get(`${parentId}\n${taskId}`);
+}
+
+/** A delegated task's child at a glance: its counts, what is left of its budget, a Stop still winding down. */
+export function summaryLines(task: Parameters<typeof delegatedRowView>[0]): string[] {
+  const row = delegatedRowView(task);
+  if (!row) return [];
+  const glance = [row.counts, row.tokens].filter(Boolean).join(' · ');
+  return [...(glance ? [glance] : []), ...(row.stopping ? [row.stopping] : [])];
+}
+
+/** What a task waits on a person for, with the question, and how it is answered. */
+export function waitLines(task: RunTask | undefined, escalations: readonly Escalation[], answer: AnswerWords): string[] {
+  if (!task) return [];
+  const lines: string[] = [];
+  if (task.checkpoint) {
+    const [first, ...rest] = task.checkpoint.trimEnd().split(/\r?\n/);
+    lines.push(`Checkpoint: ${first}`, ...rest.map((line) => `  ${line}`), answer.checkpoint);
+  }
+  for (const wait of escalations) {
+    if (wait.task?.id !== task.id || (wait.kind !== 'input' && wait.kind !== 'approval')) continue;
+    lines.push(`Waiting for ${wait.kind}: ${wait.reason.replace(/[.\s]+$/, '')}.`, answer.other);
+  }
+  return lines;
+}
+
+/** A task below the root has no command of its own: its subplanner answers it, or the person does in the TUI. */
+function answeredBelow(path: readonly string[]): AnswerWords {
+  const words = `Its subplanner answers it. To answer it yourself: \`ordewell tui\`, then press Enter on task ${path.join(' and then on task ')}.`;
+  return { checkpoint: words, other: words };
+}
+
+/**
+ * What a delegated task's child plan holds that its counts do not say: each
+ * task waiting on a person, and each delegated task of its own, one level
+ * further in. `path` is the labels leading to the delegated task.
+ */
+export function childLines(plans: ChildPlans, parentId: string, delegated: { id: string; status: string }, path: readonly string[]): string[] {
+  // A task retried and not started has no child of its own: the one the tree lists is the last attempt's.
+  const view = delegated.status === 'pending' || delegated.status === 'approved' ? undefined : plans(parentId, delegated.id);
+  if (!view) return [];
+  const lines: string[] = [];
+  for (const { task, label } of walkPlan(view.run.tasks)) {
+    const here = [...path, label];
+    const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here));
+    if (task.type !== 'delegated' && waits.length === 0) continue;
+    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${task.title}`);
+    const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here)];
+    lines.push(...details.map((line) => `    ${line}`));
+  }
+  return lines;
+}
