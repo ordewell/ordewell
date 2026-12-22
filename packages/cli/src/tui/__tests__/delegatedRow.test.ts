@@ -48,6 +48,17 @@ describe('a delegated task in the plan pane', () => {
     expect(text).toContain('stopping: its child plan is still winding down.');
   });
 
+  it('opens on → to show its goal, with nothing to edit: only the planner writes what its child is asked to do', () => {
+    const press = (state: TuiState, name: string) => reduce(state, { type: 'key', key: { name } });
+    const opened = press(loaded(), 'right');
+    expect(opened.state.expandedTaskId).toBe('d');
+    expect(opened.state.taskEditor).toBeNull();
+    expect(lines(opened.state)).toContain('Move the importer behind the new interface');
+
+    const entered = press(opened.state, 'enter');
+    expect(entered.effects.filter((effect) => effect.type === 'updateTask')).toEqual([]);
+  });
+
   it('draws nothing of it on a task that is not delegated', () => {
     const text = lines(loaded());
     expect(text.split('\n').filter((line) => line.includes('Report'))[0]).not.toMatch(/tokens left|done/);

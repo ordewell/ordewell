@@ -199,6 +199,8 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   const tooSmall = delegationOn ? treeBudgetWarning(run.delegationTokens ?? 0) : null;
   const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [DELEGATION_RISK] : []), ...(tooSmall ? [tooSmall] : [])];
   if (risks.length === 0) return saveSettings(state, effect);
+  // Turning subplanners on is a save of its own, and no planner already open is taught to delegate (ADR-0055 D21).
+  const applies = delegationOn ? 'the next time a planner conversation opens' : "to this session's run now";
   // The same warning the headless `ordewell supervisor act` and
   // `ordewell autorun on` ask behind; picking the row in a list is no more
   // considered than typing the command.
@@ -208,7 +210,7 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
       kind: 'confirm',
       title: 'Save this setting?',
       message: effect.message,
-      note: `${risks.join('\n')}\nIt applies to this session's run now, and is the default for new ones.`,
+      note: `${risks.join('\n')}\nIt applies ${applies}, and is the default for new ones.`,
       action: { kind: 'save-settings', effect, ...(state.overlay?.kind === 'stepper' ? { menu: state.overlay.stepper } : {}) },
     },
   });
