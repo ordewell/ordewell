@@ -23,7 +23,7 @@ function setup(list: Escalation[], over: Partial<ExecutionHost> = {}) {
     continueRun: vi.fn(async () => {}),
     ...over,
   } as unknown as ExecutionHost;
-  const commands = new ExecutionCommands({ orchestrator: {} as RunReads, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() } });
+  const commands = new ExecutionCommands({ orchestrator: {} as RunReads, attempts: { liveAttempt: () => undefined }, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() } });
   const run = vi.spyOn(commands, 'run').mockResolvedValue({ ok: true, message: 'done' });
   return { commands, run, host };
 }
@@ -78,7 +78,7 @@ describe('answerEscalation', () => {
     const moveOpsChange = vi.fn(async () => 'Change for Task t1');
     const retryTask = vi.fn(async () => {});
     const host = { escalations: () => [live({ kind: 'files-changed', options: [{ id: 'move-change', label: 'Move the change into a change task' }] })], moveOpsChange } as unknown as ExecutionHost;
-    const commands = new ExecutionCommands({ orchestrator: {} as RunReads, controls: { retryTask } as unknown as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() } });
+    const commands = new ExecutionCommands({ orchestrator: {} as RunReads, attempts: { liveAttempt: () => undefined }, controls: { retryTask } as unknown as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() } });
 
     expect(await commands.answerEscalation('e1', 'move-change')).toEqual({ ok: true, message: 'Added "Change for Task t1" for the change, and task #1 "Task t1" runs again once it lands.' });
 

@@ -153,7 +153,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
 
     await orchestrator.approveReview();
 
-    await vi.waitFor(() => expect(orchestrator.getAttempt('t1')?.phase).toBe('running'));
+    await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('running'));
     expect(orchestrator.storeInstance.get('t1')!.status).toBe('in_progress');
     expect(orchestrator.runs.taskIsolation('t1')).toMatchObject({ state: 'active' });
     expect(isolation.taskIdsFor('release')).toEqual([]);
@@ -1349,7 +1349,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       await orchestrator.approveReview();
       pass(t1);
       await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t1')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('running'));
 
       orchestrator.stop();
 
@@ -1366,7 +1366,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       await orchestrator.approveReview();
       pass(t1);
       await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t1')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('running'));
       isolation.outcomes.set('t1', 'merged');
       const openEvidence = isolation.holdVerification('t1');
       passLatest(t1);
@@ -1682,7 +1682,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
     await orchestrator.approveReview();
 
     sessions[0].emitOutput('working in the worktree\n');
-    expect(orchestrator.getLiveOutput('t1', { maxLines: 5 })!.text).toContain('working in the worktree');
+    expect(orchestrator.attemptReads.liveTail('t1', { maxLines: 5 })!.text).toContain('working in the worktree');
     sessions[0].reportComplete({ status: 'done', summary: 'answer from the worktree' });
 
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('completed'));

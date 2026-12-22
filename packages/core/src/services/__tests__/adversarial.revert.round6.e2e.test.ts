@@ -291,7 +291,7 @@ describe('the user\'s own steps after Merge all', () => {
     ]);
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('completed'), { timeout: 20000 });
-    await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'), { timeout: 20000 });
+    await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'), { timeout: 20000 });
 
     expect(await orchestrator.mergeRun()).toEqual({ outcome: 'merged' });
     const run = orchestrator.runs.planIsolation!.run;

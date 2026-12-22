@@ -33,12 +33,12 @@ describe('a run of landings', () => {
       broadcast: (message) => sent.push(message),
       store,
       orchestrator: {
-        judgingOnce: (read) => read(), getIdleSince: () => null, getCompletionReceipt: () => null,
-        getToolsAttaching: () => null, getRunningLong: () => null, getQueuedTaskMessages: () => [], getMergeGate: () => [],
+        judgingOnce: (read) => read(), getMergeGate: () => [],
         holdReason: () => null, loopStranded: () => false, runMergeView,
         activity: { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false },
         isolationView: () => null,
       },
+      attempts: { liveAttempt: () => undefined },
       usage: new PlannerUsageLedger(),
       escalations: () => waits,
     });
