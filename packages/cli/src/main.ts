@@ -2,7 +2,6 @@
 // Side-effect import, first: esbuild keeps import order, so this runs before
 // @ordewell/core and the rest are required on an unsupported Node.
 import './nodeGuard';
-import { resolve } from 'path';
 import { ensureSealKey, migrateOldConfigDir } from '@ordewell/core';
 import { loadEnvFile, moveAutonomyToSettings } from './utils/env';
 import { printCommandHelp, printHelp } from './help';
@@ -11,8 +10,8 @@ import { ApiClient } from './apiClient';
 import { COMMANDS } from './commands/registry';
 import { cliVersion } from './version';
 import { startHeadlessVersionCheck } from './versionCheck';
-import { expandSessionId, flag } from './utils';
-import { wantsHelp } from './utils/args';
+import { wantsHelp, workspaceOf } from './utils/args';
+import { expandSessionIdFlag } from './utils/session';
 import { suggestForLongDash } from './utils/longDash';
 import { suggestCommand } from './utils/commandSuggestion';
 
@@ -53,11 +52,8 @@ async function main(): Promise<void> {
   }
   // Resolved once, so a daemon that runs in another directory never resolves a
   // relative `--workspace` against its own cwd.
-  ApiClient.defaultWorkspace = resolve(flag(argv, '--workspace') || process.cwd());
-  const sessionAt = argv.indexOf('--session-id');
-  if (sessionAt > 0 && argv[sessionAt + 1]) {
-    argv[sessionAt + 1] = expandSessionId(argv[sessionAt + 1], flag(argv, '--workspace') || process.cwd());
-  }
+  ApiClient.defaultWorkspace = workspaceOf(argv);
+  expandSessionIdFlag(argv, ApiClient.defaultWorkspace);
   // hasOwn: `constructor` and `toString` are not commands, whatever the
   // object's prototype says.
   const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
