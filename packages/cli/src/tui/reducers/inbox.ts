@@ -47,11 +47,19 @@ function optionDetail(option: EscalationOption): string | undefined {
   return undefined;
 }
 
-/** The recommended option's row says so, with the guide's reason for it. */
+/**
+ * The recommended option's row says so, with the guide's reason for it. A
+ * terminal too short for every option keeps only the word: `?` reads the reason.
+ */
 function optionRow(e: Escalation, o: EscalationOption): PickerItem {
-  const recommended = e.guide?.recommended.option === o.id ? `recommended: ${clean(e.guide.recommended.reason)}` : undefined;
-  const detail = [recommended, optionDetail(o)].filter((d): d is string => d !== undefined).join(' · ');
-  return { id: o.id, label: o.label, ...(detail ? { detail } : {}) };
+  const join = (parts: (string | undefined)[]): string => parts.filter((d): d is string => d !== undefined).join(' · ');
+  const recommended = e.guide?.recommended.option === o.id;
+  const detail = join([recommended ? `recommended: ${clean(e.guide!.recommended.reason)}` : undefined, optionDetail(o)]);
+  return {
+    id: o.id, label: o.label,
+    ...(detail ? { detail } : {}),
+    ...(recommended ? { shortDetail: join(['recommended', optionDetail(o)]) } : {}),
+  };
 }
 
 function answerItems(state: TuiState, e: Escalation): PickerItem[] {
@@ -69,7 +77,8 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
 function hintOf(state: TuiState, e: Escalation): string {
   if (!e.guide) return oneLine(state, e.reason);
   const { why, recommended } = e.guide;
-  return [oneLine(state, e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
+  // Whole, not cut to a line before the why: the picker cuts the hint short where the terminal has no room.
+  return [clean(e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
 }
 
 /** What `?` reads: why it stopped, what is recommended, what each offered option does, and what happens after. */

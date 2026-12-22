@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTask, serializePlan } from '@ordewell/core';
 import { initialState, reduce } from '../reducer';
 import { render } from '../render';
@@ -12,7 +12,6 @@ import type { TuiState } from '../state';
  * The tasks arrive as the daemon sends them: a plan, then status updates.
  */
 
-vi.mock('@ordewell/core', async (importOriginal) => ({ ...await importOriginal<typeof import('@ordewell/core')>(), DELEGATION_OFFERED: true }));
 
 beforeAll(() => { style.enabled = false; });
 afterAll(() => { style.enabled = true; });
@@ -25,7 +24,7 @@ const wirePlan = () => serializePlan({
   generatedAt: '2026-01-01T00:00:00Z', status: 'approved', runners: ['claude-code'], lastUpdated: '2026-01-01T00:00:00Z',
 });
 
-const loaded = (): TuiState => reduce(initialState({ sessionId: 's1', rows: 40, cols: 100, focus: 'plan' }), { type: 'planUpdated', plan: wirePlan(), sessionId: 's1' }).state;
+const loaded = (): TuiState => reduce(initialState({ sessionId: 's1', rows: 40, cols: 100, focus: 'plan', delegationOffered: true }), { type: 'planUpdated', plan: wirePlan(), sessionId: 's1' }).state;
 const lines = (state: TuiState): string => planLayout(state, 40, 100).lines.join('\n');
 
 const delegation = { tasks: { completed: 2, running: 1, waiting: 0, pending: 1, failed: 0, skipped: 0 }, tokens: { budget: 2_000_000, left: 1_300_000 } };
@@ -47,6 +46,17 @@ describe('a delegated task in the plan pane', () => {
     const text = lines(update(loaded(), { status: 'pending', delegation: { stopping: true } }));
     expect(text).toContain('SUB');
     expect(text).toContain('stopping: its child plan is still winding down.');
+  });
+
+  it('opens on → to show its goal, with nothing to edit: only the planner writes what its child is asked to do', () => {
+    const press = (state: TuiState, name: string) => reduce(state, { type: 'key', key: { name } });
+    const opened = press(loaded(), 'right');
+    expect(opened.state.expandedTaskId).toBe('d');
+    expect(opened.state.taskEditor).toBeNull();
+    expect(lines(opened.state)).toContain('Move the importer behind the new interface');
+
+    const entered = press(opened.state, 'enter');
+    expect(entered.effects.filter((effect) => effect.type === 'updateTask')).toEqual([]);
   });
 
   it('draws nothing of it on a task that is not delegated', () => {

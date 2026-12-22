@@ -383,6 +383,47 @@ describe('/inbox: the plain-words guide', () => {
     expect(plain(next)).toContain('Retry: Runs the task again from the start');
   });
 
+  it('shows every option a short terminal shows without the guide, and the keys, cutting the guide\'s hint instead', () => {
+    const asked: Escalation = {
+      ...approval,
+      reason: 'Its runner wants to run `npm install left-pad` in packages/cli, which writes the lockfile. Allow it?',
+      options: [{ id: 'allow', label: 'Allow' }, { id: 'allow-for-task', label: 'Allow for this task' }, { id: 'deny', label: 'Deny', note: 'optional' }],
+      guide: {
+        why: '#2 "Second" is paused: its runner wants to do something that needs your permission first. It waits for you to allow or deny it.',
+        recommended: { option: null, reason: 'Only you can tell whether what its runner asks is safe to do.' },
+        effects: { allow: 'Lets its runner do this once, and the task goes on.', 'allow-for-task': 'Lets its runner do this, and the same again, for the rest of this task without asking.', deny: 'Refuses it, and the task goes on without it. A note tells the runner why.' },
+        afterwards: { byItself: true, text: 'Once you answer, the run carries on by itself.' },
+      },
+    };
+    // `guided` carries core's own recommended reason for a failed task, the longest detail a row of it wears.
+    for (const withGuide of [guided, asked]) {
+      const bare: Escalation = { ...withGuide, guide: undefined };
+      for (const [cols, rows] of [[40, 14], [60, 16], [80, 14]] as const) {
+        const at = `${withGuide.kind} at ${cols}x${rows}`;
+        const open = (e: Escalation) => digit(type(waiting([e], { cols, rows }), '/inbox').state, 1).state;
+        const without = plain(open(bare));
+        const opened = open(withGuide);
+        const text = plain(opened);
+        for (let n = 1; n <= withGuide.options.length + 1; n++) {
+          const row = new RegExp(`^ [❯ ] ${n}\\. `, 'm');
+          if (row.test(without)) expect(text, `${at}: option ${n}`).toMatch(row);
+        }
+        expect(without, at).toContain('4. Open the task');
+        expect(text, at).toContain('4. Open the task');
+        expect(text, at).not.toContain('… +');
+        for (const key of ['enter selects', 'esc cancels']) expect(text, at).toContain(key);
+        expect(text, at).toMatch(/\? (explains|why)/);
+        expect(render(opened), at).toHaveLength(rows);
+      }
+    }
+    // The reason and the why stay whole behind ? however short the terminal.
+    const short = question(digit(type(waiting([guided], { cols: 40, rows: 14 }), '/inbox').state, 1).state).state;
+    expect(plain(short).replace(/\s+/g, ' ')).toContain('A fresh attempt is the usual next step');
+    const tall = plain(digit(type(waiting([asked], { cols: 80, rows: 40 }), '/inbox').state, 1).state).replace(/\s+/g, ' ');
+    expect(tall).toContain('in packages/cli, which writes the lockfile. Allow it?');
+    expect(tall).toContain('No option is recommended: Only you can tell whether what its runner asks is safe to do.');
+  });
+
   it('strips terminal escapes from a guide, and keeps each row within the terminal', () => {
     const hostile = guideOf({ ...failed, task: { id: 'task-a', ref: '1', title: 'T' } });
     const dirty: Escalation = { ...hostile, guide: { ...hostile.guide!, why: `Bad \u001b[2J\u001b]0;pwned\u0007 why\n${'long '.repeat(60)}`, effects: { retry: `Eff\u001b[31m ${'word '.repeat(40)}` } } };
@@ -403,5 +444,23 @@ describe('the key help', () => {
   it('lists the ? that explains an item of /inbox', () => {
     const help: TuiState = { ...waiting([guided]), cols: 200, rows: 60, overlay: { kind: 'help', scroll: 0 } };
     expect(plain(help)).toMatch(/in \/inbox, \? explains/);
+  });
+});
+
+describe('/inbox and the run-blocked picker keep the hint that says what is asked', () => {
+  it('keeps the command an approval asks about at 40x12', () => {
+    const e: Escalation = { ...approval, task: { id: 'task-b', ref: '2', title: 'Refactor the session store to use the new adapter' } };
+    const opened = digit(type(waiting([e], { cols: 40, rows: 12 }), '/inbox').state, 1).state;
+    expect(plain(opened)).toContain('Run `rm -rf build` ?');
+  });
+
+  it('keeps the reason a task failed at 60x11', () => {
+    const opened = digit(type(waiting([failed], { cols: 60, rows: 11 }), '/inbox').state, 1).state;
+    expect(plain(opened)).toContain('The build failed.');
+  });
+
+  it('keeps the message of the run-blocked picker at 80x11', () => {
+    const state = reduce(waiting([], { cols: 80, rows: 11 }), { type: 'isolationBlocked', message: 'Tracked files have uncommitted changes', sessionId: 's1' }).state;
+    expect(plain(state)).toContain('Tracked files have uncommitted changes');
   });
 });

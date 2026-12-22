@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render as renderIn, screen } from '@testing-library/react';
 import type { Task } from '@ordewell/core';
 
 /*
@@ -9,13 +9,12 @@ import type { Task } from '@ordewell/core';
  * shows only where delegation is offered (D21).
  */
 
-const offered = vi.hoisted(() => ({ value: true }));
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core/plan-utils')>();
-  return { ...real, get DELEGATION_OFFERED() { return offered.value; } };
-});
-
 import TaskCard from '../TaskCard';
+import { DelegationOfferedContext } from '../../delegationOffered';
+
+/** What the host told the view: a daemon that offers delegation, or one under the kill switch. */
+const offered = { value: true };
+const render = (ui: React.ReactElement) => renderIn(ui, { wrapper: ({ children }) => <DelegationOfferedContext.Provider value={offered.value}>{children}</DelegationOfferedContext.Provider> });
 
 const task = (over: Partial<Task> = {}): Task => ({
   id: 'd', order: 1, title: 'Import ledger', description: 'A subtree', type: 'delegated', status: 'in_progress',

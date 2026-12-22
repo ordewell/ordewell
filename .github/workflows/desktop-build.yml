@@ -9,7 +9,8 @@ name: Desktop build
 #     `build-all` label, on every OS. Any other builds nothing here: ci.yml
 #     packages it on Linux, and main's queue builds the rest;
 #   - the merge queue, on macOS and Windows (ci.yml's full run packages Linux);
-#   - a push to main, on macOS;
+#   - a push to main, on macOS, unless the queue's run of this workflow passed
+#     at that exact commit: then it builds nothing and seeds the macOS npm cache;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
 #   - release.yml, which calls it with `attach` and the tag to put the
 #     installers on the GitHub Release (ADR-0063). The fixed-name copies and
@@ -119,12 +120,24 @@ jobs:
   # Which of the legs below this event builds (scripts/build-legs.mjs). It reads
   # the commit the workflow itself is from, never `inputs.tag`: it builds
   # nothing, and an older tag has no such script.
+  #
+  # A push to main of the commit the merge queue's run of this workflow passed
+  # builds nothing: the queue built macOS, and Windows, at that very commit.
+  # The legs job names that run, and `seed` the macOS legs whose npm cache
+  # seed-macos-npm-cache saves in the build's place. Anything short of finding
+  # that run, a failed lookup included, builds macOS as before. The lookup
+  # reads Actions, which release.yml grants this job too.
   legs:
     if: github.event.action != 'labeled' || github.event.label.name == 'build-all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
+      seed: ${{ steps.legs.outputs.seed }}
+      proof: ${{ steps.legs.outputs.proof }}
     steps:
       # Two commits: a pull request's merge, and the base it is read against.
       - uses: actions/checkout@v7
@@ -137,6 +150,8 @@ jobs:
         id: legs
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
           ATTACH: ${{ inputs.attach }}
           BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
           LEGS: >-
@@ -144,6 +159,36 @@ jobs:
              {"os": "windows-latest", "timeout": 20},
              {"os": "ubuntu-latest", "timeout": 12}]
         run: node scripts/build-legs.mjs desktop
+
+  # On a push to main the queue proved, the npm cache the macOS build would have
+  # saved: pull requests and the queue restore main's and save none.
+  seed-macos-npm-cache:
+    name: seed the npm cache (${{ matrix.os }})
+    needs: legs
+    if: needs.legs.outputs.seed != '[]'
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.legs.outputs.seed) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Use Node.js 22.x
+        id: node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+          cache: 'npm'
+          package-manager-cache: false
+
+      # setup-node saves what this downloads when the job ends.
+      - name: Fill the npm cache
+        if: steps.node.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
 
   build:
     name: build (${{ matrix.os }})

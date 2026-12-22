@@ -32,6 +32,8 @@ interface Setup {
   unmerged?: string[];
   resolvers?: Record<string, string>;
   carried?: string[];
+  /** Outside the approval record, though not added since the run: what a carried loop or a delegated task's check starts. */
+  notApproved?: string[];
 }
 
 function listFor(tasks: Task[], setup: Setup = {}): Escalation[] {
@@ -49,7 +51,7 @@ function listFor(tasks: Task[], setup: Setup = {}): Escalation[] {
       resolveTaskRunner: (t) => t.assignedRunner,
     },
     onHold,
-    approved: (id) => !(setup.added ?? []).includes(id),
+    approved: (id) => ![...setup.added ?? [], ...setup.notApproved ?? []].includes(id),
     runs: { openTaskState: () => undefined, awaitsMerge: (id) => unmerged.has(id) },
     merging: false,
     startsHeld: false,
@@ -168,6 +170,25 @@ describe('what each option does, in its own facts', () => {
     expect(entry.guide?.effects.skip).toBe('Sets it aside unfinished, and nothing it did lands. #2 and #3 then go ahead without its work.');
   });
 
+  it('never says Mark complete or Skip starts a task that still waits on another unfinished one', () => {
+    const byHand = listFor([task('t1', 1, { type: 'user' }), task('t2', 2), task('t3', 3, { dependencies: ['t1', 't2'] })]).find((e) => e.task?.id === 't1');
+    expect(byHand?.guide?.effects.complete).toBe('Records it as done. #3, waiting on it, also waits on other unfinished tasks.');
+
+    const [failed] = listFor([
+      task('t1', 1, { status: 'failed', verdict: failedVerdict }), task('t2', 2), task('t3', 3, { dependencies: ['t1', 't2'] }), task('t4', 4, { dependencies: ['t1'] }),
+    ]);
+    expect(failed.guide?.effects.skip).toBe('Sets it aside unfinished, and nothing it did lands. #4 then goes ahead without its work. #3, waiting on it, also waits on other unfinished tasks.');
+    expect(failed.guide?.effects.complete).toBe('Records it as done by hand, though its runner did not finish it, which starts #4, waiting on it. #3, waiting on it, also waits on other unfinished tasks.');
+  });
+
+  it('recommends Land on a refused landing only with what has to be fixed first', () => {
+    const passed = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '' };
+    const recommended = (verdict: Task['verdict']) => listFor([awaiting('landing-failed', { verdict })])[0].guide?.recommended;
+    expect(recommended(passed)).toEqual({ option: 'land', reason: 'Its work passed and is kept, so once you have fixed what git said, landing it needs nothing to run again.' });
+    expect(recommended({ ...passed, undeclaredWrites: ['web'] })).toEqual({ option: 'land', reason: 'Its work passed and is kept, so once you have added what it wrote to its repos, landing it needs nothing to run again.' });
+    expect(recommended({ ...passed, landingCutShort: true })).toEqual({ option: 'land', reason: 'Its work passed and is kept, so nothing has to run again.' });
+  });
+
   it('names the resolver task a conflict waits on', () => {
     const [entry] = listFor(
       [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'conflict' }), task('r', 2, { status: 'approved', title: 'Resolve the clash' })],
@@ -176,6 +197,25 @@ describe('what each option does, in its own facts', () => {
     expect(entry.kind).toBe('conflict');
     expect(entry.guide?.recommended.option).toBe('start-resolver');
     expect(entry.guide?.effects['start-resolver']).toBe('Starts #2, which was added to settle the clash.');
+  });
+
+  it('says Start on an added task at a gate that merges by itself approves it, and it starts once that work merges', () => {
+    const entry = listFor(gated, { added: ['t2'], unmerged: ['t1'], run: { autoMerges: true, id: 'r1' } }).find((e) => e.task?.id === 't2');
+    expect(entry?.kind).toBe('unapproved');
+    expect(entry?.guide?.effects.run).toBe('Approves it: it waits at its merge gate, and starts once automatic merging brings the work of #1 into the branch you have checked out.');
+    expect(entry?.guide?.recommended).toEqual({ option: 'run', reason: 'It is part of the plan now, and automatic merging brings in the work it needs before it starts.' });
+    expect(entry?.guide?.why).not.toContain('is ready');
+  });
+
+  it('says why a task a carried loop or an ended delegated task holds for your Start waits, without saying it came after the run', () => {
+    const loop = listFor([task('b', 1)], { run: CLOSED, carried: ['b'], notApproved: ['b'] })[0];
+    expect(loop.reason).toBe('Its loop is carried on, and waits for you to start it.');
+    expect(loop.guide?.why).toBe('#1 "Task b" is ready, and its loop is carried on with no run scheduling it, so Ordewell does not start it without your say. It waits for you to start it.');
+    expect(loop.guide?.recommended).toEqual({ option: 'run', reason: 'Nothing else holds it, so it waits only for your say.' });
+
+    const delegated = listFor([task('d', 1, { type: 'delegated', status: 'completed' }), task('c', 2, { dependencies: ['d'] })], { run: CLOSED, carried: ['c'], notApproved: ['c'] }).find((e) => e.task?.id === 'c');
+    expect(delegated?.reason).toBe('Its delegated task has ended, and it waits for you to start it.');
+    expect(delegated?.guide?.why).toBe('#2 "Task c" is ready: #1, the delegated task it follows, has ended with no run scheduling it, so Ordewell does not start it without your say. It waits for you to start it.');
   });
 
   it('names what holds a failed task, and recommends nothing it cannot do', () => {

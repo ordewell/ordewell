@@ -2,7 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { tokenSubprotocols } from '@ordewell/core/daemon-client';
+import { DAEMON_CALL_TIMEOUT_MS, tokenSubprotocols } from '@ordewell/core/daemon-client';
 import type { StreamEvent } from '../../../shared/bridge';
 import { DaemonProxy } from '../proxy';
 
@@ -130,6 +130,39 @@ describe('DaemonProxy.call', () => {
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', timeoutMs: 40 });
     expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
     expect(await proxy.call({ method: 'POST', path: '/api/plans/s/converse/message', body: '{}', turn: true })).toEqual({ ok: true, status: 200, data: { plan: {} } });
+  });
+
+  it('waits past the read bound for a write that answers once its work is done, as starting a run does (#504)', async () => {
+    const d = await daemon((_seen, res) => {
+      setTimeout(() => { if (!res.destroyed) res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"started":true}'); }, 120);
+    });
+    const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', timeoutMs: 40 });
+    expect(await proxy.call({ method: 'POST', path: '/api/plans/s/execute?workspace=%2Fw' })).toEqual({ ok: true, status: 200, data: { started: true } });
+    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
+  });
+
+  it('still gives up on a write that says nothing past its own bound', async () => {
+    const d = await daemon((_seen, res) => {
+      setTimeout(() => { if (!res.destroyed) res.writeHead(200).end('{}'); }, 120);
+    });
+    const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', writeTimeoutMs: 40 });
+    expect(await proxy.call({ method: 'POST', path: '/api/plans/s/execute' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
+  });
+
+  it('bounds a read at 30 s and any other call at the CLI\'s 15 minutes by default', async () => {
+    const d = await daemon((_seen, res) => { res.writeHead(200).end('{}'); });
+    const request = vi.spyOn(http, 'request');
+    try {
+      const proxy = new DaemonProxy({ port: () => d.port, token: () => 't' });
+      await proxy.call({ method: 'GET', path: '/api/server' });
+      await proxy.call({ method: 'POST', path: '/api/plans/s/execute' });
+      await proxy.call({ method: 'DELETE', path: '/api/sessions/s' });
+      await proxy.call({ method: 'POST', path: '/api/plans/s/converse/message', body: '{}', turn: true });
+      expect(request.mock.calls.map(([options]) => (options as http.RequestOptions).timeout)).toEqual([30_000, DAEMON_CALL_TIMEOUT_MS, DAEMON_CALL_TIMEOUT_MS, 0]);
+      expect(DAEMON_CALL_TIMEOUT_MS).toBe(15 * 60 * 1000);
+    } finally {
+      request.mockRestore();
+    }
   });
 });
 

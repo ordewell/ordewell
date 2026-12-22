@@ -422,6 +422,19 @@ describe('the restored-session banner', () => {
     expect(openTask).toHaveBeenCalledWith('e', 'chat');
   });
 
+  it('says nothing started when a dirty checkout held the run, never that tasks started', async () => {
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    restored({ 'plans.resumeRun': ok({ message: blocked, result: { landed: [], continued: [], started: [], left: [], blocked } }) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    const held = await screen.findByRole('region', { name: 'Run not started' });
+    expect(held).toHaveTextContent(blocked);
+    expect(held).not.toHaveTextContent('Started:');
+    expect(screen.queryByRole('region', { name: 'Nothing to resume' })).not.toBeInTheDocument();
+  });
+
   it('says so when there was nothing to resume', async () => {
     restored({ 'plans.resumeRun': ok({ message: 'Nothing was left to resume.', result: { landed: [], continued: [], started: [], left: [] } }) });
     const { host } = mount(CONNECTED);

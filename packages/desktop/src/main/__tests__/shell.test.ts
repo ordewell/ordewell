@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { editorInvocation, resolveTarget, Shell, type ShellActions, resolveRemoteTarget } from '../shell';
 
 let root: string;
@@ -26,7 +26,8 @@ afterEach(() => {
 });
 
 type Fake = ReturnType<typeof vi.fn>;
-function actions(handled: string[] = ['vscode']): ShellActions & { openPath: Fake; showItemInFolder: Fake; launch: Fake; openExternal: Fake } {
+type Quiet = Mock<(path: string) => void>;
+function actions(handled: string[] = ['vscode']): ShellActions & { openPath: Fake; showItemInFolder: Quiet; launch: Fake; openExternal: Fake } {
   return {
     openPath: vi.fn(async () => ''),
     showItemInFolder: vi.fn(),

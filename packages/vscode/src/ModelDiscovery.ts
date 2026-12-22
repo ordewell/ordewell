@@ -253,7 +253,11 @@ export class ModelDiscovery {
     const said: string[] = [];
     if (cliRunners.length > 0) {
       const why = cliRunners.flatMap((r) => reasons[r] ?? []);
-      if (why.length < cliRunners.length) why.push('The CLI may be cold (try again in a moment) or the core build may be stale (run "npm run build:core").');
+      if (why.length < cliRunners.length) {
+        why.push('The CLI may be cold (try again in a moment).');
+        // A stale core build gives the same empty list; only a repo checkout can rebuild it, so the notice leaves that to the log.
+        this.deps.log('Model discovery: no models listed; a stale core build can do the same (npm run build:core in a repo checkout).');
+      }
       said.push(`Ordewell discovered no models for installed runner${cliRunners.length > 1 ? 's' : ''}: ${cliRunners.join(', ')}. ${why.join(' ')}`);
     }
     if (providerRunners.length > 0) {

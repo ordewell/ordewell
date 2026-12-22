@@ -19,9 +19,11 @@ send them.
 
 ## Setup
 
-Node.js **≥ 20.3** on Linux, macOS, or Windows. To run every check, use the
-Node 22 that `.nvmrc` names, 22.17 or later: the standalone binary step of
-`npm run ci` and `npm run test:changed` refuses any other line.
+Node.js **≥ 20.3** on macOS or Windows. On Linux, install with Node 22.17 or
+later: there `npm install` compiles the desktop app's `node-pty` with a
+`node-gyp` that does not run on Node 20. To run every check, use the Node 22
+that `.nvmrc` names, 22.17 or later: the standalone binary step of `npm run ci`
+and `npm run test:changed` refuses any other line.
 
 ```bash
 git clone https://github.com/ordewell/ordewell.git
@@ -253,9 +255,12 @@ a run started by hand from the Actions tab always run everything, and none of
 them is cancelled by a later one. There are two exceptions, and anything short
 of finding the run each reuses, a failed lookup included, runs everything:
 
-- A release of a commit that `main`'s own push run of `ci.yml` already passed:
-  `release.yml` passes `reuse-main-proof`, and the scope job finds that run,
-  selects nothing and names it in its summary.
+- A release of a commit that `main`'s own push run of `ci.yml` already passed,
+  or else that the merge queue's run of `ci.yml` passed: `release.yml` passes
+  `reuse-main-proof`, and the scope job finds that run, selects nothing and
+  names it in its summary. Either run is a full run of that exact commit; a
+  run of any other SHA proves nothing. The queue's run lets a tag cut right
+  after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
   queue moves `main` to the very commit it tested, so the scope job names that
   run and only `seed-caches` and `seed-caches-windows` run beside `Required
@@ -269,9 +274,11 @@ installers and the standalone binary on each OS. Neither is required. A pull
 request builds there only when it touches how the artifact is packaged
 (`scripts/build-legs.mjs`) or carries the `build-all` label, and then on every
 OS. The merge queue builds what `ci.yml` does not: desktop on macOS and Windows,
-the binary on macOS and linux-arm64. A push to `main` builds macOS; a release
-and a run started by hand build every OS. Only a push to `main` saves their npm
-caches, which every other run restores.
+the binary on macOS and linux-arm64. A push to `main` builds macOS, unless the
+queue's run of that same workflow passed at that exact commit: then it builds
+nothing, names that run, and only saves the macOS npm cache
+(`seed-macos-npm-cache`). A release and a run started by hand build every OS.
+Only a push to `main` saves their npm caches, which every other run restores.
 
 `npm run ci` runs the same steps, once each, in the workflow's order; a build
 several jobs share runs once. `node scripts/ci.mjs --list` prints them without
@@ -633,8 +640,8 @@ release will, and attaches nothing to any Release (ADR-0065 C4).
 
 The tag triggers `.github/workflows/release.yml`, which first runs the full CI
 workflow — every check, the real engine included — so a tag cannot publish a
-commit that has not passed all of them. A tag on a commit `main`'s push CI
-already passed reuses that run instead of repeating it. The publish jobs then
+commit that has not passed all of them. A tag on a commit `main`'s push CI, or
+the merge queue's CI run, already passed reuses that run instead of repeating it. The publish jobs then
 verify the tag matches every `package.json` and build, then:
 
 - **npm**: publishes in dependency order — `core`, `web`, `cli`, then
@@ -689,7 +696,8 @@ carefully, and keep all versions in lockstep.
   a package and those built on it, with a coverage leg for each, and everything
   for a path it cannot judge. A docs-only change runs the verify scripts and
   repository-wide guards. A push to `main`, a release tag, the nightly run and a
-  manual run always run everything ([how CI is laid out](#how-ci-is-laid-out)).
+  manual run run everything, save a push or a release whose exact commit a
+  full run already passed ([how CI is laid out](#how-ci-is-laid-out)).
   `Required checks` is the one status to look at: it fails if a job skipped
   anything the change owed.
 - If you changed anything a container runs, `npm run test:containers` runs the real

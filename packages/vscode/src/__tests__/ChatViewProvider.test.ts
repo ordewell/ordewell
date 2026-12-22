@@ -57,12 +57,25 @@ describe('ChatViewProvider.reveal', () => {
 });
 
 describe('ChatViewProvider.setRunSettings', () => {
-  it('tells the webview whether delegation is offered, which only the host can read (ADR-0055 D21)', () => {
+  it('tells the webview that delegation is offered, which only the host can read (ADR-0056 M9)', () => {
     const { provider, posted } = providerWithCapture();
 
     provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5);
 
-    expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, delegationOffered: false }]);
+    expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, delegationOffered: true }]);
+  });
+
+  it('tells it the opposite under the kill switch ORDEWELL_DELEGATION=0', () => {
+    vi.stubEnv('ORDEWELL_DELEGATION', '0');
+    try {
+      const { provider, posted } = providerWithCapture();
+
+      provider.setRunSettings(true, { supervisorLevel: 'off' } as never, 5);
+
+      expect(posted).toEqual([{ type: 'setRunSettings', autonomous: true, run: { supervisorLevel: 'off' }, maxParallel: 5, delegationOffered: false }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

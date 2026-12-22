@@ -403,14 +403,14 @@ ordewell containers image ordewell-task
 5. **OpenCode, an Anthropic key**, then **its own sign-in**, as [OpenCode](#opencode)
    says. A key should go through the gateway; a sign-in carries every provider it holds.
 
-With delegation as well, `ORDEWELL_DELEGATION=1` and `ordewell delegation on`, one
+With delegation as well, `ordewell delegation <tokens>`, one
 delegated task should run its child plan's tasks in containers, and Stop and a Continue
 should reach them.
 
 ### A child plan in a real VS Code window
 
 The automated tests drive VS Code's host and its webview apart, so the two together are
-by hand. In a checkout with `ORDEWELL_DELEGATION=1` set for the window, run a plan with
+by hand. With a tree budget set, run a plan with
 a delegated task whose child plan delegates again, then:
 
 1. Open each child plan from its row, and read a task's log.
@@ -434,9 +434,10 @@ Codex's Guarded mode is its own sandbox, which needs namespaces a hardened conta
 does not give, and loosening the container would give up more than that sandbox adds.
 So a change task on Codex asks for Full access in a container. There the container is
 what holds it: Full access switches off Codex's sandbox, not the limits on this page.
-Ordewell does not change a task's mode for you. A Codex task planned at Guarded, which
-is what a plan gets until you choose `/auto full`, waits with the reason and asks the
-model nothing: give it Full access or another runner, and start it again.
+Ordewell does not change a task's mode for you. A Codex task planned at Guarded
+waits with the reason and asks the model nothing: give it Full access or another
+runner, and start it again. For new plans, choose the autonomy level in `/settings`
+in the terminal UI, or use `ordewell auto full` from the shell.
 
 A setting Ordewell cannot use refuses every task rather than running it on your
 machine instead. The setting is read once, as a session starts, for it and every

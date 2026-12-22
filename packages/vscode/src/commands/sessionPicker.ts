@@ -16,6 +16,11 @@ type Row = vscode.QuickPickItem & { sessionId: string };
 const PIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pin'), tooltip: 'Pin' };
 const UNPIN: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('pinned'), tooltip: 'Unpin' };
 
+/** What a session that cannot be read says: which one, and where to go next. */
+export function unreadableSessionMessage(sessionId: string): string {
+  return `Could not load session ${sessionId}: its file is missing or unreadable. Pick another one with /sessions.`;
+}
+
 export interface SessionPickerOptions {
   placeholder: (count: number) => string;
   /** The row's words beside the goal; `liveIds` are the sessions whose run is live. */

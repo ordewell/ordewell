@@ -1,4 +1,5 @@
 import { act, fireEvent } from '@testing-library/react';
+import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { HostToWebview } from '../../shared/protocol';
 import { hostApi } from '../../test/hostApi';
 
@@ -9,6 +10,11 @@ export function post(msg: HostToWebview): void {
 }
 
 export const api = hostApi;
+
+/** The host telling the webview its daemon offers delegation (ADR-0056 M9), as it does with the run settings. */
+export function hostOffersDelegation(): void {
+  post({ type: 'setRunSettings', autonomous: false, run: RUN_SETTINGS_DEFAULTS, maxParallel: 1, delegationOffered: true });
+}
 
 /** The top-level rows of the conversation, by the class that names their kind. */
 export function rowKinds(): string[] {
