@@ -516,13 +516,15 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           </button>
         </h3>
         <div id="settings-advanced-body" className="settings-advanced-body" hidden={!advancedOpen}>
-          <Toggle
-            label="Clean up logs of unused sessions"
-            checked={settings.run.logCleanupDays > 0}
-            disabled={busy}
-            hint="Removes a session's raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up."
-            onChange={(cleanUp) => { void updateRun({ logCleanupDays: cleanUp ? TRIM_AFTER_DAYS : 0 }); }}
-          />
+          {/* Absent from a daemon older than the setting: it cleans up after 60 days whatever is chosen here, so an unticked box would be untrue. */}
+          {settings.run.logCleanupDays !== undefined && (
+            <Toggle
+              label="Clean up logs of unused sessions"
+              checked={settings.run.logCleanupDays > 0}
+              hint="Removes a session's raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up."
+              onChange={(cleanUp) => { void updateRun({ logCleanupDays: cleanUp ? TRIM_AFTER_DAYS : 0 }); }}
+            />
+          )}
           {settings.run.logCleanupDays > 0 && (
             <NumberField
               label="Clean up after"

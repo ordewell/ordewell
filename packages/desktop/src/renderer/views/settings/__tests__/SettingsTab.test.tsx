@@ -1379,6 +1379,14 @@ describe('the Settings view', () => {
       expect(await screen.findByRole('textbox', { name: /Clean up after/ })).toHaveValue('60');
     });
 
+    it('shows no log cleanup control for a daemon older than the setting, which cleans up whatever is chosen', async () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, logCleanupDays: undefined as unknown as number };
+      await mount('dark', { advancedOpen: true, settings: { run } });
+      expect(await screen.findByRole('checkbox', { name: /Planned-with line/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /Clean up logs/ })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: /Clean up after/ })).toBeNull();
+    });
+
     it('saves changed log cleanup days within 7 to 3650', async () => {
       const { w } = await mount('dark', { advancedOpen: true });
       const days = await screen.findByRole('textbox', { name: /Clean up after/ });
