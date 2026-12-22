@@ -5627,6 +5627,10 @@ body.vscode-high-contrast-light .task-card.expanded {
   animation: fadeIn 0.2s ease-out;
 }
 
+.slash-output .btn-reject {
+  margin-top: 8px;
+}
+
 /* ---- Checkpoint Panel ---- */
 .checkpoint-panel {
   margin: 10px 14px;

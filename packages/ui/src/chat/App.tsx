@@ -245,7 +245,6 @@ export default function App({ layout = 'chat', selection, goal }: {
   const planListRef = useRef<HTMLDivElement>(null);
   const dockBodyRef = useRef<HTMLDivElement>(null);
   const runSettingsRef = useRef<HTMLElement>(null);
-  const helpTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const processingRef = useRef(false);
   /** A start is with the host; a second click is the same start, not another. */
   const startPendingRef = useRef(false);
@@ -418,6 +417,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const handleToggleInbox = useCallback(() => updateInboxView({ open: !inboxView.open }), [inboxView.open, updateInboxView]);
 
   const handleSend = useCallback((text: string, files?: SentFile[]) => {
+    setSlashOutput('');
     const attachments = files ? { attachments: files } : {};
     if (text === '/new') {
       const hasContent = blocksRef.current.length > 0 || planRef.current !== null;
@@ -436,8 +436,6 @@ export default function App({ layout = 'chat', selection, goal }: {
     }
     if (text === '/help') {
       setSlashOutput(slashHelp());
-      clearTimeout(helpTimerRef.current);
-      helpTimerRef.current = setTimeout(() => setSlashOutput(''), 6000);
       return;
     }
 
@@ -453,8 +451,6 @@ export default function App({ layout = 'chat', selection, goal }: {
       return;
     }
 
-    setSlashOutput('');
-    clearTimeout(helpTimerRef.current);
     setShowNewSessionConfirm(false);
     // Locked at once rather than when the turn opens: the host may take a
     // moment to start it, and a second send in between would race the first.
@@ -727,6 +723,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       return;
     }
     if (!plannerBusy) return;
+    setSlashOutput('');
     setStopArmed(false);
     bridge.post({ type: 'sendMessageNow', text, ...(files ? { attachments: files } : {}) });
   }, [plannerBusy, handleSend]);
@@ -737,6 +734,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   // The held group's own Send all now sends only what is held; the composer's
   // draft stays where it is.
   const handleSendHeldNow = useCallback(() => {
+    setSlashOutput('');
     setStopArmed(false);
     bridge.post({ type: 'sendMessageNow', text: '' });
   }, []);
@@ -1677,7 +1675,10 @@ export default function App({ layout = 'chat', selection, goal }: {
       </div>
 
       {slashOutput && (
-        <div className="slash-output">{slashOutput}</div>
+        <div className="slash-output">
+          <div>{slashOutput}</div>
+          <button type="button" className="btn-reject" onClick={() => setSlashOutput('')}>Close</button>
+        </div>
       )}
 
       {showNewSessionConfirm && (
