@@ -34,6 +34,8 @@ import type { TuiState } from '../state';
 
 export const MACHINE_B_GOAL = 'Add a --shout option to hello.py that prints the greeting in upper case, with a test';
 export const README = '# hello\n\nSays hello.\n';
+/** The supervisor's answer to the run update that wakes it when a run ends. */
+export const WRAP_UP = 'The run is done and ready for you to merge.';
 
 /** What a task's runner does in its worktree, and the summary it hands back in its own words. */
 export interface ScriptedChange {
@@ -136,7 +138,7 @@ export async function firstRunBRun(settings: MachineSettings = {}) {
   const asked: string[] = [];
   const answer = async (req: ConversationRequest): Promise<ConversationTurn> => {
     asked.push(req.initialMessage ?? req.goal);
-    return { kind: 'message', text: 'The run is done and ready for you to merge.', researchLog: [] };
+    return { kind: 'message', text: WRAP_UP, researchLog: [] };
   };
   vi.spyOn(OpenAiService.prototype, 'startConversation').mockImplementation(answer);
   vi.spyOn(GeminiService.prototype, 'startConversation').mockImplementation(answer);
