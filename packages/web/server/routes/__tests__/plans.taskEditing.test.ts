@@ -80,7 +80,41 @@ describe('task editing routes', () => {
       const res = await post({ title: 'Docs', dependencies: ['a'] });
 
       expect(res.status).toBe(200);
-      expect(session.addTask).toHaveBeenCalledWith({ title: 'Docs', dependencies: ['a'] });
+      expect(session.addTask).toHaveBeenCalledWith({ title: 'Docs', dependencies: ['a'] }, expect.objectContaining({ added: expect.any(Function) }));
+    });
+
+    it('answers with the task the session says it added', async () => {
+      session.addTask.mockImplementation(async (_body: unknown, options?: { added?: (task: { id: string; order: number }) => void }) => {
+        options?.added?.({ id: 'task-new', order: 3 });
+        return { tasks: [] };
+      });
+
+      const res = await post({ title: 'Docs' });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ ok: true, task: { id: 'task-new', order: 3 } });
+    });
+
+    it('answers two adds of the same title with their own ids', async () => {
+      let n = 0;
+      session.addTask.mockImplementation(async (_body: unknown, options?: { added?: (task: { id: string; order: number }) => void }) => {
+        n += 1;
+        options?.added?.({ id: `task-${n}`, order: 2 + n });
+        return { tasks: [] };
+      });
+
+      const first = (await post({ title: 'Docs' })).json() as Promise<{ task?: { id: string; order: number } }>;
+      const second = (await post({ title: 'Docs' })).json() as Promise<{ task?: { id: string; order: number } }>;
+
+      expect(await first).toMatchObject({ task: { id: 'task-1', order: 3 } });
+      expect(await second).toMatchObject({ task: { id: 'task-2', order: 4 } });
+    });
+
+    it('omits the task field when the session tells of no add', async () => {
+      const res = await post({ title: 'Docs' });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
     });
 
     it('404s when there is no session to add to', async () => {
