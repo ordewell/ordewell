@@ -617,7 +617,9 @@ and completion evidence.
   (`sessionTrim`). The session file, with the conversation and each task's
   report, and each read-only attempt's `.patch` stay. One saved with a task
   still `in_progress` keeps its logs, since its load settles that task from
-  them (ADR-0081). `trimmedAt`, kept in the data dir as `trimmed.json` so no
+  them (ADR-0081). None is trimmed while the record of opens or the list of pins
+  cannot be read, nor for 60 days after a damaged one was moved aside
+  (`opensRecordedSince`, `pinsRecordedSince`). `trimmedAt`, kept in the data dir as `trimmed.json` so no
   save rewrites it, joins `SessionMeta` on a listing or a load, and every
   surface opens such a session with "Logs removed after 60 days of
   inactivity." Every list shows each session's data dir size.
@@ -866,3 +868,4 @@ transport is retained for take-over.
 - 2026-12-05 — M1: on Claude Code a message is handed over at the next main-thread tool call, removable until then ([ADR-0023](0023-messages-reach-a-running-task.md) D2).
 - 2026-12-12 — P1: a session unopened for 60 days, unpinned and held by nobody, has its raw logs trimmed by the workspace sweep; its file, reports and patches stay, it records `trimmedAt`, and every list shows each session's data dir size.
 - 2026-12-19 — a Claude Code task or planner turn starts with `ScheduleWakeup`, `CronCreate`, `CronDelete` and `RemoteTrigger` disallowed, in every mode: nothing in a run delivers the wake-up or the trigger, so the task idled until a person messaged it (six or more times that day, recorded as `task-background-no-wake.jsonl`). The model polls in the foreground; background shells and `Monitor` return into the turn and stay as the mode has them.
+- 2026-12-22 — P1: a damaged or unreadable `pins.json` stops the trim as a damaged record of opens does, until 60 days after it was moved aside.

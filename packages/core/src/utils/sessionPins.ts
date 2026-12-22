@@ -3,6 +3,7 @@ import * as path from 'path';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { withFileLock } from './fileLock';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
+import { movedAsideSince, moveAsideDamaged } from './movedAside';
 
 /**
  * A workspace's pinned sessions, one list every surface shares: the desktop
@@ -43,31 +44,31 @@ function strings(value: unknown, valid: (item: unknown) => item is string): stri
 
 const anyString = (item: unknown): item is string => typeof item === 'string' && item.length > 0;
 
-/**
- * The file as saved. One that will not parse is moved aside rather than
- * written over: its bytes may be the only record of what was pinned.
- */
-function read(workspace: string, logger: ILogger): PinsRecord {
-  const file = pinsPath(workspace);
+/** The list as saved, none for no file, or `malformed` for one that is not a pin list; a file that cannot be read at all is raised. */
+function readRecord(workspace: string): PinsRecord | 'malformed' {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    parsed = JSON.parse(fs.readFileSync(pinsPath(workspace), 'utf8'));
   } catch (err: unknown) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { pins: [], migrated: [] };
-    if (!(err instanceof SyntaxError)) throw err;
-    const aside = `${file}.${Date.now()}.corrupt`;
-    try {
-      fs.renameSync(file, aside);
-    } catch (moving) {
-      // A reader that takes no lock (a list) moved it aside first.
-      if ((moving as NodeJS.ErrnoException).code !== 'ENOENT') throw moving;
-      return { pins: [], migrated: [] };
-    }
-    logger.warn('sessionPins', `${PINS_FILE} is not valid JSON; moved aside to ${path.basename(aside)} rather than overwritten`);
-    return { pins: [], migrated: [] };
+    if (err instanceof SyntaxError) return 'malformed';
+    throw err;
   }
   const record = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {};
+  if (!Array.isArray(record.pins)) return 'malformed';
   return { pins: strings(record.pins, isPinnableId), migrated: strings(record.migrated, anyString) };
+}
+
+/**
+ * The list, read holding the file's lock. A damaged file is moved aside rather
+ * than written over: its bytes may be the only record of what was pinned.
+ */
+function readLocked(workspace: string, logger: ILogger): PinsRecord {
+  const record = readRecord(workspace);
+  if (record !== 'malformed') return record;
+  const aside = moveAsideDamaged(pinsPath(workspace), new Date());
+  logger.warn('sessionPins', `${PINS_FILE} is not a valid list of pins; moved aside to ${aside} rather than overwritten`);
+  return { pins: [], migrated: [] };
 }
 
 /**
@@ -80,15 +81,38 @@ function update(workspace: string, logger: ILogger, change: (record: PinsRecord)
   // The lock sits beside the file, so the folder comes first.
   ensureStateDirIgnored(workspace);
   return withFileLock(pinsPath(workspace), () => {
-    const record = read(workspace, logger);
+    const record = readLocked(workspace, logger);
     if (change(record)) writeFileAtomic(pinsPath(workspace), `${JSON.stringify(record, null, 2)}\n`);
     return record;
   }, 'save the pinned sessions');
 }
 
-/** The workspace's pinned session ids, the most recently pinned last. */
+/**
+ * The workspace's pinned session ids, the most recently pinned last. A list
+ * takes no lock until it finds the file damaged, and then reads it again
+ * under one: another process may have started a fresh list meanwhile, which
+ * must not be moved aside in its place.
+ */
 export function listPins(workspace: string, logger: ILogger = defaultLogger): string[] {
-  return read(workspace, logger).pins;
+  const record = readRecord(workspace);
+  if (record !== 'malformed') return record.pins;
+  return withFileLock(pinsPath(workspace), () => readLocked(workspace, logger), 'read the pinned sessions').pins;
+}
+
+/**
+ * Whether every pin in force since `since` is on record, as a trim must know
+ * before it judges a session unpinned: not while the list cannot be read, nor
+ * while a damaged one was moved aside at or after `since`. That ends by
+ * itself once the window has passed the damage, as `opensRecordedSince` does:
+ * by then the user has had the whole window to pin those sessions again.
+ */
+export function pinsRecordedSince(workspace: string, since: Date): boolean {
+  try {
+    if (readRecord(workspace) === 'malformed') return false;
+  } catch {
+    return false;
+  }
+  return !movedAsideSince(pinsPath(workspace), since);
 }
 
 export { pinnedFirst } from './pinnedFirst';

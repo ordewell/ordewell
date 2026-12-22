@@ -167,4 +167,33 @@ describe('the sweep trims sessions unopened for 60 days', () => {
     const later = new Date(NOW.getTime() + 60 * DAY);
     expect((await new LeftoverSweep({ workspace: dir, isolation: new FakeWorktreeIsolation(), held: () => false, now: () => later }).run()).trimmed.sessions).toBe(1);
   });
+
+  it('trims nothing once a damaged pins file has lost what was pinned, nor for 60 days after, and then trims again', async () => {
+    const dir = workspace();
+    const pinned = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 365);
+    pinSession(dir, 'session-aaaaaaaaaaaaaaaa');
+    writeFileSync(join(dir, '.ordewell', 'pins.json'), '{"pins": ["s');
+    const at = (now: Date) => new LeftoverSweep({ workspace: dir, isolation: new FakeWorktreeIsolation(), held: () => false, now: () => now }).run();
+    const damagedAt = Date.now();
+
+    expect((await at(new Date(damagedAt))).trimmed.sessions).toBe(0);
+    // The file has been moved aside by now, and a fresh list started: neither vouches for the pins it held.
+    pinSession(dir, 'session-bbbbbbbbbbbbbbbb');
+    expect((await at(new Date(damagedAt + 59 * DAY))).trimmed.sessions).toBe(0);
+    expect(existsSync(join(pinned, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+
+    expect((await at(new Date(damagedAt + 61 * DAY))).trimmed.sessions).toBe(1);
+  });
+
+  it('trims nothing while the pins cannot be read at all, and still says what earlier runs left', async () => {
+    const dir = workspace();
+    const old = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 365);
+    // A folder in its place: unreadable on every platform, whoever runs the test.
+    mkdirSync(join(dir, '.ordewell', 'pins.json'));
+
+    const result = await sweep(dir).run();
+
+    expect(result).toEqual({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] });
+    expect(existsSync(join(old, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+  });
 });

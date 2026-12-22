@@ -83,6 +83,7 @@ import {
   type GlobalRunSettings,
   type PlanState,
   type LegacyPlanState,
+  type IsolationRemoval,
   type IsolationRun,
   migratePlanState,
   type RunnerId,
@@ -130,6 +131,8 @@ import {
   createIsolationPreview,
   createWorktreeIsolation,
   discardChildRuns,
+  unmergedChildPlans,
+  type UnmergedChildPlan,
   refusedRunLine,
   savedRunFault,
   type IIsolationPreview,
@@ -2448,10 +2451,10 @@ export function getSession(sessionId: string, workspace: string) { return loadSe
  * no label for anything to find it by.
  *
  * The session's own run goes after its children's, integration branch and
- * all, but only once git finds nothing in it the user's branch lacks, unless
- * `discardUnmerged` gives that up; a task's work that never landed is still
- * kept on a branch, which the answer names. That is asked before the tree
- * stops, so a delete refused for it leaves a session at work running, and
+ * all, but only once git finds nothing in it or in theirs the user's branch
+ * lacks, unless `discardUnmerged` gives that up; a task's work that never
+ * landed is still kept on a branch, which the answer names. That is asked
+ * before the tree stops, so a delete refused for it leaves a session at work running, and
  * again once it has stopped, since a closing attempt brings its work back. A
  * run still live once this host's tree has stopped (another host's) refuses
  * the delete too: once the file has gone nothing would name it, nor list
@@ -2460,28 +2463,47 @@ export function getSession(sessionId: string, workspace: string) { return loadSe
 export async function removeSession(sessionId: string, workspace: string, stop: () => Promise<void>, close: () => Promise<void>, reclaim: () => Promise<void>, own: OwnRunRemoval = {}): Promise<RemovedSession> {
   const isolation = createWorktreeIsolation({ config: new WebConfig() });
   const keepUnmerged = own.discardUnmerged !== true;
+  const refuseUnmerged = async (run: IsolationRun | null): Promise<void> => {
+    if (!keepUnmerged) return;
+    const ownHolds = run !== null && await isolation.holdsUnmergedWork(run);
+    const children = await unmergedChildPlans(sessionId, workspace, isolation);
+    if (ownHolds || children.length > 0) throw new Error(unmergedRefusal(ownHolds, children));
+  };
   // A read of git alone, which a run at work can bear.
-  const before = ownRun(sessionId, workspace);
-  if (before && keepUnmerged && await isolation.holdsUnmergedWork(before.run)) throw new Error(UNMERGED_RUN);
+  await refuseUnmerged(ownRun(sessionId, workspace)?.run ?? null);
   await stop();
   const after = ownRun(sessionId, workspace);
   const live = after !== null && own.runIsLive?.(after.plan) === true;
   if (live && keepUnmerged) throw new Error(LIVE_RUN);
   const run = live ? null : after?.run ?? null;
-  if (run && keepUnmerged && await isolation.holdsUnmergedWork(run)) throw new Error(UNMERGED_RUN);
-  const children = await discardChildRuns(sessionId, workspace, isolation);
-  refuseKept(children.refused);
-  const removal = run ? await isolation.discard(run, { integration: 'delete' }) : null;
-  refuseKept(removal?.refused ?? []);
-  await close();
-  await reclaim();
-  const preserved = [...new Set(removal?.preserved.map((p) => p.branch) ?? [])];
-  return { removed: deleteSession(sessionId, workspace), ...(preserved.length > 0 ? { preserved } : {}) };
+  await refuseUnmerged(run);
+  const kept = new Set<string>();
+  const taken = (removal: IsolationRemoval): void => {
+    for (const { branch } of removal.preserved) kept.add(branch);
+    refuseKept(removal.refused);
+  };
+  try {
+    taken(await discardChildRuns(sessionId, workspace, isolation));
+    if (run) taken(await isolation.discard(run, { integration: 'delete' }));
+    await close();
+    await reclaim();
+  } catch (err) {
+    // The worktrees that did go are not found again by the next delete, so their branches are named now or never.
+    if (kept.size === 0) throw err;
+    const why = err instanceof Error ? err.message : String(err);
+    throw new Error(`${why.replace(/\.$/, '')}. ${keptWorkLine([...kept])}`, { cause: err });
+  }
+  return { removed: deleteSession(sessionId, workspace), ...(kept.size > 0 ? { preserved: [...kept] } : {}) };
 }
 
-/** What a session delete is told of its own run. */
+/** Where a delete kept work that never landed, for its answer and its refusal alike. */
+export function keptWorkLine(branches: readonly string[]): string {
+  return `Work that never landed was kept on ${branches.join(', ')}.`;
+}
+
+/** What a session delete is told of its own run and its child plans'. */
 export interface OwnRunRemoval {
-  /** Give up what the run holds that the user's branch lacks. */
+  /** Give up what the run and the child plans' runs hold that the user's branch lacks. */
   discardUnmerged?: boolean;
   /** Whether the saved run is live, which a delete refuses, or with `discardUnmerged` leaves alone (ADR-0062 G7). */
   runIsLive?: (plan: LegacyPlanState) => boolean;
@@ -2494,7 +2516,11 @@ export interface RemovedSession {
   preserved?: string[];
 }
 
-const UNMERGED_RUN = 'The session was kept: its run holds work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
+function unmergedRefusal(own: boolean, children: readonly UnmergedChildPlan[]): string {
+  const plans = children.map(({ goal, tasks }) => `"${goal}"${tasks.length > 0 ? ` (${tasks.map((title) => `"${title}"`).join(', ')})` : ''}`).join(', ');
+  const holders = [...(own ? ['its run'] : []), ...(plans ? [`its child ${children.length === 1 ? 'plan' : 'plans'} ${plans}`] : [])];
+  return `The session was kept: ${holders.join(' and ')} ${Number(own) + children.length > 1 ? 'hold' : 'holds'} work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.`;
+}
 
 const LIVE_RUN = 'The session was kept: its run is still at work in another window or on another computer. Stop it there and merge what it made first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
 

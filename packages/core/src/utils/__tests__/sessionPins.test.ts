@@ -3,7 +3,7 @@ import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { listPins, migratePins, pinnedFirst, pinSession, unpinSession } from '../sessionPins';
+import { listPins, migratePins, pinnedFirst, pinSession, pinsRecordedSince, unpinSession } from '../sessionPins';
 
 let workspace: string;
 beforeEach(() => { workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pins-')); });
@@ -56,6 +56,40 @@ describe('a workspace\'s pinned sessions', () => {
   });
 });
 
+describe('whether the pins can be vouched for', () => {
+  const file = () => path.join(workspace, '.ordewell', 'pins.json');
+  const aside = () => fs.readdirSync(path.join(workspace, '.ordewell')).filter((name) => name.endsWith('.corrupt'));
+  const quiet = { warn: () => undefined };
+  const longAgo = new Date('2026-10-01T00:00:00.000Z');
+
+  it('they can where nothing was ever pinned, which makes no folder, and after an ordinary pin and unpin', () => {
+    expect(pinsRecordedSince(workspace, longAgo)).toBe(true);
+    expect(fs.readdirSync(workspace)).toEqual([]);
+    pinSession(workspace, 'session-a');
+    unpinSession(workspace, 'session-a');
+    expect(pinsRecordedSince(workspace, longAgo)).toBe(true);
+  });
+
+  // JSON that is no pin list lost its pins as surely as JSON cut short, and the next pin used to write over it.
+  it.each(['', '{"pins": ["s', 'null', '[]', '{}', '{"pins": "session-a"}'])('they cannot while the file holds %j, nor once it is moved aside, until the time asked about is past that', (bytes) => {
+    pinSession(workspace, 'session-a');
+    fs.writeFileSync(file(), bytes);
+    expect(pinsRecordedSince(workspace, longAgo)).toBe(false);
+
+    expect(listPins(workspace, quiet)).toEqual([]);
+    expect(aside()).toHaveLength(1);
+    expect(fs.readFileSync(path.join(workspace, '.ordewell', aside()[0]!), 'utf8')).toBe(bytes);
+    expect(pinsRecordedSince(workspace, longAgo)).toBe(false);
+
+    expect(pinsRecordedSince(workspace, new Date(Date.now() + 1))).toBe(true);
+  });
+
+  it('they cannot while the file cannot be read at all', () => {
+    fs.mkdirSync(file(), { recursive: true });
+    expect(pinsRecordedSince(workspace, longAgo)).toBe(false);
+  });
+});
+
 /*
  * Each TUI starts a daemon of its own, the desktop another, and VS Code
  * writes from its own process: several processes change one list. A real
@@ -90,6 +124,31 @@ describe('a change another process is making at the same moment', () => {
 
     expect(listPins(workspace)).toEqual(after);
     expect(fs.existsSync(lock)).toBe(false);
+  });
+
+  // A list reads with no lock: what it found damaged may have been replaced by the time it moves the file.
+  it('is not moved aside by a list that read the damaged file it replaced', async () => {
+    fs.mkdirSync(path.join(workspace, '.ordewell'), { recursive: true });
+    const file = path.join(workspace, '.ordewell', 'pins.json');
+    const lock = `${file}.lock`;
+    fs.writeFileSync(file, '{"pins": ["s');
+    fs.writeFileSync(lock, 'other');
+    const other = spawn(process.execPath, ['-e', `
+      const fs = require('fs');
+      const [file, lock] = process.argv.slice(1);
+      setTimeout(() => {
+        fs.renameSync(file, file + '.' + Date.now() + '.corrupt');
+        fs.writeFileSync(file, JSON.stringify({ pins: ['session-other'], migrated: [] }));
+        fs.rmSync(lock);
+      }, 300);
+    `, file, lock]);
+    const exited = new Promise((resolve) => other.on('exit', resolve));
+
+    const listed = listPins(workspace);
+    await exited;
+
+    expect(listed).toEqual(['session-other']);
+    expect(listPins(workspace)).toEqual(['session-other']);
   });
 
   it('makes no state folder for an unpin where nothing was ever pinned', () => {
