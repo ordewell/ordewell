@@ -294,7 +294,7 @@ describe('what a pull request owes, diff by diff', () => {
       off: ['ios', 'relay', 'tour'],
     }],
     ['a change to core\'s exports: every dependent in full, still no tour', ['packages/core/src/index.ts'], { ...everything('selected'), off: ['ios', 'relay', 'tour'] }],
-    ['package-lock.json: everything', ['package-lock.json'], everything('full')],
+    ['package-lock.json: everything but ios, which installs nothing from it', ['package-lock.json'], { ...everything('full'), off: ['ios'] }],
     ['the CLI installer and its docs: the bench step, here and on Windows, and no suite or tour', [
       'scripts/install/cli.sh', 'scripts/install/cli.test.mjs', 'docs/troubleshooting.md', 'CHANGELOG.md',
     ], { mode: 'selected', linux: {}, windows: {}, off: ALL_OFF.filter((c) => !['bench', 'harness'].includes(c)) }],
@@ -744,6 +744,9 @@ describe('a path outside the workspaces that only some checks read', () => {
 });
 
 describe('the full fallback', () => {
+  // What the ios job never has (change-scope-ios.test.mjs), so a change of
+  // these with TypeScript alone runs everything else.
+  const NOT_IOS = ['package-lock.json', 'package.json', 'AUTHORS.md', 'packages/web/package.json'];
   for (const [path, why] of [
     ['package-lock.json', 'the lockfile'],
     ['package.json', 'the root manifest'],
@@ -786,7 +789,7 @@ describe('the full fallback', () => {
       const scope = selected('packages/cli/src/main.ts', path);
       assert.equal(scope.mode, 'full');
       assert.ok(scope.reason.includes(path), scope.reason);
-      assert.deepEqual(offChecks(scope), []);
+      assert.deepEqual(offChecks(scope), NOT_IOS.includes(path) ? ['ios'] : []);
       assert.deepEqual([...scope.workspaces].sort(), [CLI, CORE, DESKTOP, UI, VSCODE, WEB]);
     });
   }
