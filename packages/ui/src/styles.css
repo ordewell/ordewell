@@ -5625,9 +5625,21 @@ body.vscode-high-contrast-light .task-card.expanded {
   line-height: 1.6;
   white-space: pre-wrap;
   animation: fadeIn 0.2s ease-out;
+  display: flex;
+  flex-direction: column;
+  /* The list stays until closed, so in a narrow or short panel it gives way
+     and scrolls rather than push Close and the composer off the bottom. */
+  min-height: 110px;
+}
+
+.slash-output > div {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .slash-output .btn-reject {
+  flex-shrink: 0;
+  align-self: flex-start;
   margin-top: 8px;
 }
 
