@@ -4202,6 +4202,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   display: flex;
   width: 100%;
   border: 0;
+  border-radius: 0;
   background: none;
   color: inherit;
   font: inherit;

@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import ModelSelector from '../ModelSelector';
 import { ModelDiscoveryContext } from '../../modelLoading';
 import type { DiscoveredModel } from '@ordewell/core';
@@ -94,6 +94,55 @@ describe('ModelSelector keyboard access', () => {
     });
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('ModelSelector keyboard focus', () => {
+  const open = () => {
+    const trigger = screen.getByRole('button', { name: /select model/i });
+    trigger.focus();
+    fireEvent.click(trigger);
+    return trigger;
+  };
+
+  // Enter and Space activate a native button in the browser; jsdom synthesizes no click for them.
+  it('is built from native buttons, so Enter and Space activate the trigger and the rows', () => {
+    renderSelector();
+    const trigger = open();
+    for (const el of [trigger, screen.getByRole('button', { name: /GPT-4o/i })]) {
+      expect(el.tagName).toBe('BUTTON');
+      expect(el).toHaveAttribute('type', 'button');
+    }
+    expect(screen.getByRole('textbox', { name: 'Search models' })).toHaveFocus();
+  });
+
+  it('closes when focus moves out, and stays open while it moves inside', () => {
+    render(<><ModelSelector models={MODELS} currentModel={undefined} onChange={vi.fn()} /><button type="button">Next</button></>);
+    const trigger = open();
+    act(() => screen.getByRole('button', { name: /GPT-4o/i }).focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const next = screen.getByRole('button', { name: 'Next' });
+    act(() => next.focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(next).toHaveFocus();
+  });
+
+  it('keeps focus on the trigger when it toggles the list closed', () => {
+    renderSelector();
+    const trigger = open();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('returns focus to the trigger when an open picker becomes unavailable', () => {
+    const props = { models: MODELS, currentModel: undefined, onChange: vi.fn() };
+    const { rerender } = render(<ModelSelector {...props} />);
+    open();
+    rerender(<ModelSelector {...props} unavailable="Switching to Codex…" />);
+    const trigger = screen.getByRole('button', { name: /switching to codex/i });
+    expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    expect(trigger).toHaveFocus();
   });
 });
 
