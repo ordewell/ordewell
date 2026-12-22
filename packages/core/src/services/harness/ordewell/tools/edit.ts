@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { lockKey, withFileLock } from './fileLock';
 import { display, PathRefusal, resolveWritable } from './paths';
@@ -12,6 +13,7 @@ interface Span {
 }
 
 const NUL = '\0';
+const NON_ASCII = /[\u0080-\uFFFF]/;
 const CLOSEST_LINES = 3;
 
 /**
@@ -83,10 +85,11 @@ function lineMatches(content: string, oldString: string): Span[] {
   return spans;
 }
 
-function findMatches(content: string, oldString: string): { tier: Tier; spans: Span[] } | null {
+function findMatches(content: string, oldString: string, encoding: 'utf8' | 'latin1'): { tier: Tier; spans: Span[] } | null {
   const exact = occurrences(content, oldString);
   if (exact.length) return { tier: 'exact', spans: exact };
-  const normalized = occurrences(normalizeChars(content), normalizeChars(oldString));
+  // Read as bytes, a no-break space may be the second half of another character.
+  const normalized = encoding === 'utf8' ? occurrences(normalizeChars(content), normalizeChars(oldString)) : [];
   if (normalized.length) return { tier: 'normalized', spans: normalized };
   const byLine = lineMatches(content, oldString);
   if (byLine.length) return { tier: 'trailing-whitespace', spans: byLine };
@@ -174,11 +177,18 @@ export const editTool: OrdewellTool = {
       const info = await stat(file).catch(() => null);
       if (!info) return failure(`${raw} does not exist; to create it, use write.`);
       if (info.isDirectory()) return failure(`${raw} is a directory, not a file.`);
-      const content = await readFile(file, 'utf8');
+      const bytes = await readFile(file);
+      // Decoded as UTF-8, each byte of an older encoding (Windows-1252, Shift-JIS) that is not valid there is
+      // written back as U+FFFD, all over the file. As latin1 every byte is one character and goes back as it was.
+      const encoding = isUtf8(bytes) ? 'utf8' : 'latin1';
+      const content = bytes.toString(encoding);
       if (content.includes(NUL)) return failure(`${raw} is a binary file; edit changes text files only.`);
+      if (encoding === 'latin1' && NON_ASCII.test(oldString + newString)) {
+        return failure(`${raw} is not UTF-8, so edit can only match and write ASCII text in it. Leave other characters out of oldString and newString, or change the file with the shell tool, in its own encoding.`);
+      }
 
       const eol = dominantEol(content);
-      const found = findMatches(content, withEol(oldString, eol));
+      const found = findMatches(content, withEol(oldString, eol), encoding);
       if (!found) {
         const applied = content.includes(withEol(newString, eol));
         const near = closestLines(content, oldString);
@@ -201,7 +211,7 @@ export const editTool: OrdewellTool = {
         at = span.end;
       }
       next += content.slice(at);
-      await writeFile(file, next);
+      await writeFile(file, next, encoding);
 
       const firstLine = content.slice(0, found.spans[0].start).split('\n').length;
       return {
