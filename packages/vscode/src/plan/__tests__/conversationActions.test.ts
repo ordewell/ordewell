@@ -166,7 +166,7 @@ describe('rewind', () => {
     await rewindConversation(deps, 'two');
 
     expect(session.rewindConversation).not.toHaveBeenCalled();
-    expect(showWarningMessage.mock.calls[0][0]).toContain('Usage: /rewind');
+    expect(showWarningMessage.mock.calls[0][0]).toContain('Usage: /rewind <message number>, or /rewind alone');
   });
 
   it('surfaces a refused rewind through the chat error and stays in the session', async () => {

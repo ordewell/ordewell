@@ -8,7 +8,7 @@ import type { VendorModelOption } from '../plan/PlannerModelSwitch';
 import { configureModelAllowlist } from './configureModelAllowlist';
 import { isBuiltinSlashCommand, resolveSlashAlias, slashHelp } from '@ordewell/ui/protocol';
 import { runPlannerWizard, type PlannerWizardDeps } from './plannerWizard';
-import { pickSession, recordSessionOpen } from './sessionPicker';
+import { pickSession, recordSessionOpen, unreadableSessionMessage } from './sessionPicker';
 import { sessionStatusWord } from './sessionStatusWord';
 
 // A '/' text whose first word the table does not name is a discovered skill
@@ -168,7 +168,7 @@ export async function handleSlashCommand(text: string, deps: SlashDeps): Promise
       // Only a check that the file still loads: `loadSessionById` loads it again to adopt, and asks then whose a pre-upgrade run is (ADR-0013).
       const loaded = readSession(picked, workspace);
       if (!loaded) {
-        vscode.window.showErrorMessage('Failed to load session.');
+        vscode.window.showErrorMessage(unreadableSessionMessage(picked));
         return;
       }
       // The caller handles setting currentPlan/goal and updating the webview
