@@ -549,6 +549,16 @@ export class RunSupervision {
   }
 
   /**
+   * An edit landed on the plan, the user's or a planner's: it settled nothing,
+   * and may have taken away the check a report waits for, or left it waiting on
+   * a person. Told once the approvals the edit gives or takes are recorded: a
+   * check it added and approved still ends by itself.
+   */
+  planEdited(): void {
+    this.reportChecked();
+  }
+
+  /**
    * Whatever a task ended as, a blocker it found in another task's landed work
    * is owed a fix while the run can still land one. Its files are matched
    * against what each landing changed only when one of its blockers cites a

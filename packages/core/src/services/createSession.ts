@@ -1236,7 +1236,12 @@ export class Session {
       store: this.store,
       plan: () => this.plan,
       catalog: this.catalog,
-      mutate: (op, notify) => this.mutatePlan(op, notify),
+      mutate: (op, notify) => this.mutatePlan(() => {
+        if (!op()) return false;
+        // Inside the mutation: a report it sends is saved as sent with it.
+        this.supervision.planEdited();
+        return true;
+      }, notify),
       scheduler: this.orchestrator,
       runs: this.runs,
       broadcast: (msg) => this.broadcast(msg),
@@ -3136,6 +3141,8 @@ export class Session {
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.
     this.record.approve(this.commands.autorunApproves(this.turnActor(), writtenTasks(before, coerced)));
     this.adoptResearch(before);
+    // After the approvals above: a check this edit added in place of another is not one waiting on a person.
+    this.supervision.planEdited();
     return coerced.length;
   }
 

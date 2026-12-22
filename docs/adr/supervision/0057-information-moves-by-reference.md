@@ -258,7 +258,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   wake the planner at once. So does one whose every check still to end can no longer end by itself,
   as it is on hold, unapproved or waiting on a person, or waits on a task that is, or that failed:
   unrelated work can go on for hours beside it. That is read as each task settles, as a start
-  that failed leaves its task on hold, and as a call holds or skips one, and the report goes in any
+  that failed leaves its task on hold, as a call holds or skips one, and as an edit to the plan
+  lands, the user's or a planner's, once what it approves is approved, and the report goes in any
   case as the run ends, or as it stands idle with nothing that can start: nothing a report says is
   delayed past the point where no verdict can come. Not waiting on the cohort alone is deliberate: it
   would be bound to its slowest task. There are no keep-warm pings: they are model turns that grow the context.
@@ -572,3 +573,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-07: R4: `auto_merge_held` tells of a gate whose automatic merge waits for an ops task (ADR-0020); the wait ends by itself, so the wake-up rate guard does not count it.
 - 2026-12-21 — R4: a done child's report with nothing `open` waits for its checks and goes in the wake of the last one's verdict, one wake where there were two; a blocked or failed child, `open`, or no check wakes at once, and a check that never ends sends the report with the run's end or idle.
 - 2026-12-22 — R4: from review: a done child's report is held through the rounds of a check that loops, and goes at once where no check of it can end without a decision, where it waited for the run's end or idle.
+- 2026-12-22 — R4: from review: an edit to the plan reads again which reports still wait for a check, so deleting a done child's last check still to end sends its report, where it waited for the next task to settle.

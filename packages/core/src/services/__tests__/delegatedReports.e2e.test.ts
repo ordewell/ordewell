@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handoffReferenceText } from '../../models/Handoff';
-import { createTask } from '../../models/Task';
+import { createTask, type Task } from '../../models/Task';
 import { planUsage, taskUsageSummary } from '../../models/Usage';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
@@ -316,6 +316,86 @@ describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
     expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
     expect(taskOf(parent, 'c')?.status).toBe('pending');
     expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+});
+
+describe('a report whose check a plan edit takes away (ADR-0057 R4)', () => {
+  const EDITS = (ops: unknown[]): Turn => async (tools) => {
+    const reply = await tools.editPlan!({ ops: ops as never }, { signal: new AbortController().signal });
+    if (reply.isError) throw new Error(reply.text);
+  };
+  const checking = (id: string, order: number, dependencies: string[]) => check({ id, order, title: `Check ${id}`, readOnly: true, taskMode: 'plan', dependencies });
+  /** The session of `long`, which runs until a test ends it. */
+  let long: FakeRunnerSession | undefined;
+  /** `d` is done and its report owed: its check also waits for `long`, which runs on, so nothing else settles. */
+  async function owed(rootTurns: Turn[], tasks: Task[] = [], autorun = false) {
+    const inner = writingRunner({ a: ['a.txt'] });
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => (opts.taskId === 'long' ? (long = new FakeRunnerSession('s-long', 'long')) : inner.spawn(opts))),
+    };
+    const { parent } = tree([SUBMIT([childTask('a', 1)]), DONE], {
+      runner,
+      tasks: [delegated({ budget: { tokens: 4_000_000 } }), checking('c', 2, ['d', 'long']), createTask({ id: 'long', order: 3, title: 'Unrelated', prompt: 'x' }), ...tasks],
+      settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', delegationTokens: 5_000_000, autorun } },
+      rootTurns,
+    });
+    await endsDone(parent);
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    return parent;
+  }
+
+  it('goes as the user deletes the only check, while what it also waited for runs on', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    const parent = await owed([wake, wake]);
+    await parent.removeTask('c');
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+
+  it('goes as a planner\'s edit removes the only check still to end', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    // A planner may not leave a delegated task without a check: this one has passed.
+    const parent = await owed([EDITS([{ op: 'remove', taskId: 'c' }]), wake, wake], [checking('c0', 4, ['d'])]);
+    await vi.waitFor(() => expect(taskOf(parent, 'c0')?.status).toBe('completed'));
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    await parent.continueConversation('drop the check');
+    expect(taskOf(parent, 'c')).toBeUndefined();
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+
+  it('waits on for another check that can still end, and goes with its verdict', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    const parent = await owed([wake, wake], [checking('c2', 4, ['d', 'long'])]);
+    await parent.removeTask('c');
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    long!.reportComplete({ status: 'done', summary: 'Done.' });
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(wakes[0]).toMatch(/"Check c2"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it('waits on for the check a planner\'s edit puts in its place, where autorun approves it as it lands', async () => {
+    const parent = await owed([EDITS([
+      { op: 'remove', taskId: 'c' },
+      { op: 'add', task: { id: 'c2', title: 'Check c2', description: 'c2', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['d', 'long'] } },
+    ])], [], true);
+    await parent.continueConversation('check it another way');
+    expect(taskOf(parent, 'c')).toBeUndefined();
+    expect(parent.planTasks.map((t) => t.title)).toContain('Check c2');
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
     parent.destroy();
   });
 });
