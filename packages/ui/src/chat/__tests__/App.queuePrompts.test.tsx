@@ -27,6 +27,30 @@ describe('queued prompts', () => {
     expect(top).toBe(600);
   });
 
+  it('lists the files a queued message was sent with', () => {
+    post({ type: 'plannerTurn', active: true });
+    post({ type: 'sharedQueue', queue: [{ id: 'q1', text: 'see this', own: true, attachments: [{ name: 'shot.png', kind: 'image' }] }] });
+    const item = document.querySelector('.pending-messages .pending-message') as HTMLElement;
+    expect(item.querySelector('.chat-msg-attachments')?.textContent).toContain('shot.png');
+    expect(item.querySelector('.chat-msg-attachments-remove')).toBeNull();
+  });
+
+  it('lists the files a held prompt was sent with', () => {
+    const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
+    post({ type: 'plannerTurn', active: true });
+    post({ type: 'heldPrompts', prompts: [{ text: 'and this', attachments: [shot] }] });
+    const item = document.querySelector('.pending-messages .pending-message') as HTMLElement;
+    expect(item.querySelector('.chat-msg-attachment-image')?.textContent).toBe('shot.png');
+  });
+
+  it('shows the files of a queued message that has no text', () => {
+    post({ type: 'plannerTurn', active: true });
+    post({ type: 'sharedQueue', queue: [{ id: 'q1', text: '', own: false, attachments: [{ name: 'log.txt', kind: 'text' }] }] });
+    const item = document.querySelector('.pending-messages .pending-message') as HTMLElement;
+    expect(item.querySelector('.pending-message-text')).toBeNull();
+    expect(item.querySelector('.chat-msg-attachments')?.textContent).toBe('log.txt');
+  });
+
   it('holds a prompt typed while the planner answers, and draws it as queued rather than sent', () => {
     post({ type: 'plannerTurn', active: true });
 

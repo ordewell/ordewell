@@ -22,6 +22,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- A queued message in the planner chat lists the files it was sent with, as
+  the composer and the delivered message do, in the Desktop app and the VS Code
+  extension. A message with files and no text shows its files.
 - The chat model picker works from the keyboard: Tab reaches it, Enter or Space
   opens it and picks a model, and Escape closes it (#569; thanks
   @himanshujain112).
