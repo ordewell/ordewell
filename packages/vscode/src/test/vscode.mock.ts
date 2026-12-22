@@ -2,7 +2,7 @@
 // VS Code extension host at runtime; in unit tests we alias `vscode` to this
 // file (see vitest.config.ts) so config getters can be exercised in isolation.
 
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -190,7 +190,7 @@ export interface FakeWebviewPanel {
   };
   onDidDispose: (cb: () => void) => { dispose(): void };
   reveal: ReturnType<typeof vi.fn>;
-  dispose: ReturnType<typeof vi.fn>;
+  dispose: Mock<() => void>;
   /** Deliver a message from the webview to the host. */
   __receive(msg: unknown): void;
   /** Simulate the tab being closed. */

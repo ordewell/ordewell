@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
+import { RUNNER_CATALOG, TREE_BUDGET_SUGGESTION } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -24,6 +24,8 @@ const SETTINGS: SettingsResponse = {
   modelAllowlist: { codex: ['o4-mini'] },
   plannerModels: undefined,
   run: { ...RUN_SETTINGS_DEFAULTS },
+  // The daemon says whether it offers delegation (ADR-0056): every daemon but a kill-switched one.
+  delegationOffered: true,
 };
 
 const RUNNERS = {
@@ -104,6 +106,8 @@ interface WorldOptions {
   sessions?: Record<string, Partial<SettingsResponse>>;
   /** Sessions the daemon holds, each with its own runner list over the default (ADR-0086). */
   runnerLists?: Record<string, string[]>;
+  /** The computer the window runs on, as process.platform names it. */
+  platform?: string;
 }
 
 function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): World {
@@ -197,7 +201,7 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
 
 async function mount(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOptions = {}): Promise<{ store: FrameStore; w: World }> {
   const w = world(theme, options);
-  const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
+  const store = new FrameStore({ workspace: WORKSPACE, platform: options.platform ?? 'linux' });
   offs.push(registerFrameCommands(store), register(store.api));
   render(<FrameProvider value={store}><Frame daemon={{ state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } }} /></FrameProvider>);
   act(() => store.api.openTab({ kind: 'settings', id: 'settings', title: 'Settings' }));
@@ -1108,6 +1112,18 @@ describe('the Settings view', () => {
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(expect.arrayContaining(['Dark', 'Light', 'System']));
   });
 
+  it.each([
+    ['linux', 'Ctrl+K'],
+    ['win32', 'Ctrl+K'],
+    ['darwin', '⌘K'],
+  ])('names the command palette\'s own shortcut in the Theme hint on %s', async (platform, keys) => {
+    await mount('dark', { platform });
+    await screen.findByRole('heading', { name: 'Appearance' });
+    const hint = screen.getByText(/command palette/i);
+    expect(hint).toHaveTextContent(`(${keys}, then "Theme")`);
+    if (platform !== 'darwin') expect(hint).not.toHaveTextContent('⌘');
+  });
+
   it('follows a theme chosen in the command palette', async () => {
     const { store, w } = await mount('dark');
     await screen.findByRole('heading', { name: 'Appearance' });
@@ -1389,6 +1405,32 @@ describe('the Settings view', () => {
       for (const name of LIMITS) expect(screen.queryByRole('textbox', { name })).toBeNull();
     });
 
+    it('is shown only where the daemon offers delegation, Experimental heading included', async () => {
+      await mount('dark', { advancedOpen: true, settings: { delegationOffered: false, ...kept({ delegationTokens: 500000 }) } });
+      await screen.findByRole('checkbox', { name: /Planned-with line in commits/ });
+      expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Experimental', level: 4 })).toBeNull();
+    });
+
+    it('is hidden too from a daemon that does not say, as one older than the field', async () => {
+      await mount('dark', { advancedOpen: true, settings: { delegationOffered: undefined } });
+      await screen.findByRole('checkbox', { name: /Planned-with line in commits/ });
+      expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
+    });
+
+    it('says that a change applies the next time a planner conversation opens', async () => {
+      await mount('dark', { advancedOpen: true });
+      await screen.findByRole('checkbox', { name: /Subplanners/ });
+      expect(toggle().closest('label')).toHaveTextContent('A change applies the next time a planner conversation opens: a new session, or one you reopen.');
+    });
+
+    it('says a kept budget waits for the next turn on, which asks again', async () => {
+      await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 0 }) });
+      await screen.findByRole('checkbox', { name: /Subplanners/ });
+      expect(toggle()).not.toBeChecked();
+      expect(toggle().closest('label')).toHaveTextContent('Your 500,000 token budget is kept. Turning Subplanners on asks first.');
+    });
+
     it('shows the budget and the tree\'s shape while it is on, each as the daemon holds it', async () => {
       await mount('dark', { advancedOpen: true, settings: kept({ delegationTokens: 500000, delegationDepth: 3, delegatedTasksPerPlan: 5, tasksPerChildPlan: 40 }) });
       expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
@@ -1432,21 +1474,26 @@ describe('the Settings view', () => {
       expect(w.daemon.calls('settings.update')).toHaveLength(0);
     });
 
-    it('takes a first budget from the user, never a default', async () => {
+    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, and the user still confirms or changes it.
+    it('offers a first budget the user confirms or changes, says why, and warns of one too small', async () => {
       const { w } = await mount('dark', { advancedOpen: true });
       fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
       const budget = within(ask).getByRole('textbox', { name: /Tree budget/ });
-      expect(budget).toHaveValue('');
+      expect(budget).toHaveValue('100000000');
+      expect(ask).toHaveTextContent(TREE_BUDGET_SUGGESTION);
+      expect(ask.textContent).not.toMatch(/Under 10,000,000 tokens/);
+      expect(w.daemon.calls('settings.update')).toHaveLength(0);
       const turnOn = within(ask).getByRole('button', { name: 'Turn on' });
-      expect(turnOn).toBeDisabled();
       fireEvent.change(budget, { target: { value: '0' } });
       expect(turnOn).toBeDisabled();
-      fireEvent.change(budget, { target: { value: '200,000' } });
-      expect(budget).toHaveValue('200000');
+      fireEvent.change(budget, { target: { value: '2,000,000' } });
+      expect(budget).toHaveValue('2000000');
+      expect(ask).toHaveTextContent('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
       fireEvent.click(turnOn);
-      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 200000 }));
-      expect(await screen.findByRole('textbox', { name: /Tree budget/ })).toHaveValue('200,000');
+      await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 2000000 }));
+      expect(await screen.findByRole('textbox', { name: /Tree budget/ })).toHaveValue('2,000,000');
+      expect(field(/Tree budget/).closest('label')).toHaveTextContent(/Under 10,000,000 tokens a tree may spend it all planning/);
     });
 
     it('commits each limit within its bounds: empty or below the minimum is 1, past the cap is the cap', async () => {

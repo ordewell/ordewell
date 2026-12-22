@@ -616,3 +616,25 @@ describe('OpenAiService: what a wake leaves in the prefix', () => {
     expect(JSON.stringify(second)).toContain('The level brief');
   });
 });
+
+describe('OpenAiService delegation prompt (ADR-0055 D21)', () => {
+  beforeEach(() => createSpy.mockReset());
+
+  const delegation = { tokens: 2_000_000, depth: 2, delegatedTasks: 4, tasksPerPlan: 8, grantable: ['research' as const, 'delegate' as const] };
+
+  async function systemPromptFor(extra: Partial<ConversationRequest>): Promise<string> {
+    createSpy.mockImplementation(() => streamOf([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }]));
+    await new OpenAiService(cfg()).startConversation({ goal: 'add a cache', runners: ['claude-code'], modelsByRunner: {}, fs: fakeFileSystem(), onProgress: () => {}, ...extra });
+    return (createSpy.mock.calls[0][0] as { messages: Array<{ role: string; content: string }> }).messages[0].content;
+  }
+
+  it('teaches delegation to a planner whose mandate holds delegate', async () => {
+    const system = await systemPromptFor({ delegation });
+    expect(system).toContain('DELEGATED TASKS:');
+  });
+
+  it('leaves the prompt of a flat session untouched', async () => {
+    expect(await systemPromptFor({})).not.toContain('DELEGATED TASKS');
+    expect(await systemPromptFor({ delegation: undefined })).toBe(await systemPromptFor({}));
+  });
+});

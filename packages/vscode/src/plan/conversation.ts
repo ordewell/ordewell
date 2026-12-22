@@ -64,7 +64,7 @@ export async function rewindConversation(deps: ConversationDeps, arg?: string): 
   if (plannerIsAnswering(deps)) return;
   if (!admitWorkspaceFolder()) return;
   if (arg !== undefined && !/^\d+$/.test(arg)) {
-    void vscode.window.showWarningMessage('Usage: /rewind [<message>]: or /rewind alone to pick one.');
+    void vscode.window.showWarningMessage('Usage: /rewind <message number>, or /rewind alone to pick from a list.');
     return;
   }
   try {

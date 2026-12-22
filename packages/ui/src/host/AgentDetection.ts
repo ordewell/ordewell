@@ -1,5 +1,5 @@
 import type { ModelsResponse, RunnersResponse, SettingsResponse } from '@ordewell/core';
-import { DELEGATION_OFFERED, RUNNER_LABELS, VENDORS, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
+import { RUNNER_LABELS, VENDORS, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { HostToWebview, RunnerMeta } from '../protocol';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport } from './daemonTransport';
 import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
@@ -494,7 +494,7 @@ export class AgentDetection {
             autonomous: data.autonomousMode,
             run: data.run,
             maxParallel: data.maxParallel,
-            delegationOffered: DELEGATION_OFFERED,
+            delegationOffered: data.delegationOffered === true,
           });
         }
         publish();

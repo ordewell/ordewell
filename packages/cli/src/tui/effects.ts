@@ -449,7 +449,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'resumeRun': {
       await sessionLink(deps, effect.sessionId).ensure();
       const { result } = await api.resumeRun(effect.sessionId);
-      dispatch({ type: 'notice', message: resumeRunLines(result, (ref) => `/retry ${ref}`).join('\n'), sessionId: effect.sessionId });
+      dispatch({ type: 'notice', message: resumeRunLines(result, { retry: (ref) => `/retry ${ref}`, resume: '/resume-run' }).join('\n'), sessionId: effect.sessionId });
       await refreshPlan(deps, effect.sessionId);
       return;
     }
@@ -947,7 +947,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
             apply: () => {
               goal = adopted.goal;
               trimmed = adopted.trimmedAt !== undefined;
-              owes = owesResume(plan);
+              // A rejoined session's run went on in the daemon: nothing stopped, so nothing was left owed by a stop.
+              owes = !effect.rejoined && owesResume(plan);
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
               dispatch(restoredChat(plan ? beforeOpenTurn(plan, turn) : plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });

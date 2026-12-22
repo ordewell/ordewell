@@ -7,7 +7,7 @@ import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, t
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
 import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
-import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DELEGATION_OFFERED, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -1020,7 +1020,7 @@ function runSettingsValue(state: TuiState): string {
     supervisorLevel === 'act' ? style.yellow(level) : level,
     `auto-merge ${mergeAtGatesAutomatically ? 'on' : 'off'}`,
     autorun ? style.yellow('autorun on') : 'autorun off',
-    ...(DELEGATION_OFFERED && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation on')] : []),
   ].join(' · ');
 }
 
@@ -1408,7 +1408,7 @@ export interface PlanLayout {
  */
 const PLAN_INPUTS = [
   'tasks', 'expandedTaskId', 'selectedTask', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
-  'modesByRunner', 'childTree', 'sessionId', 'status', 'runMerge', 'child',
+  'modesByRunner', 'childTree', 'sessionId', 'status', 'runMerge', 'child', 'delegationOffered',
 ] as const;
 type PlanInputs = Pick<TuiState, (typeof PLAN_INPUTS)[number]>;
 
@@ -1728,7 +1728,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     : row.awaiting ? inRow(row.awaiting) : row.receipt ? inRow(row.receipt) : row.attaching ? inRow(row.attaching) : row.runningLong ? inRow(row.runningLong) : '';
   const skills = (task.skills ?? []).join(' · ');
   // A delegated task has no runner or model: its child's tasks and what is left of its budget take their place.
-  const delegated = DELEGATION_OFFERED ? row.delegated : null;
+  const delegated = state.delegationOffered ? row.delegated : null;
   const below = delegated && state.sessionId ? checkpointsBelow(state.childTree, state.sessionId, task.id) : 0;
   const questions = below === 0 ? '' : `${below === 1 ? '1 question' : `${below} questions`} below: enter`;
   // A running row's tag says RUN, so the mark moves to the line beneath it.

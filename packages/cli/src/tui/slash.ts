@@ -1,4 +1,4 @@
-import { ALL_PROVIDERS, DELEGATION_OFFERED, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
+import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
 import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
@@ -72,7 +72,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'runners', usage: '/runners [<id> on|off]', description: `Enable or disable runners (${runnerIdList()}) in this session`, category: 'models' },
   { name: 'accounts', usage: '/accounts', description: 'More sign-ins for one coding agent: add, sign in, rename or remove an account', category: 'models' },
   { name: 'login', usage: '/login [<runner>]', description: 'Sign the active coding agent in, or the one named, in this terminal', category: 'models' },
-  { name: 'settings', usage: '/settings', description: `Run settings: autonomy, supervisor, merging, autorun, parallel tasks${DELEGATION_OFFERED ? ' and delegation' : ''}`, category: 'models' },
+  { name: 'settings', usage: '/settings', description: 'Run settings: autonomy, supervisor, merging, autorun, parallel tasks and subplanners', category: 'models' },
   { name: 'refresh', usage: '/refresh', description: 'Re-check runners and ask them for their models again', category: 'models' },
 
   // Sessions
@@ -354,6 +354,8 @@ const FIXED_CHOICES: Record<string, readonly string[]> = {
   merge: ['review', 'discard', 'cleanup'],
   mouse: ['on', 'off'],
   decisions: ['all'],
+  compact: ['retry'],
+  resend: ['cancel'],
   remote: SSH_OSES,
 };
 

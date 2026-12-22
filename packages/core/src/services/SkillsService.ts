@@ -64,7 +64,7 @@ export interface ShadowedSkill {
 /**
  * The most words a skill body may have. A skill's body is put whole into a
  * runner's prompt or the planner's context, so one large skill bloats every
- * task it is attached to; the largest built-in is well under half of this.
+ * task it is attached to.
  * An oversize skill is refused wherever it would be used, never truncated.
  */
 export const SKILL_WORD_CAP = 2000;

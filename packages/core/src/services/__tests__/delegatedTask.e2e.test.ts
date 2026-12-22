@@ -379,6 +379,12 @@ describe('the merge hold (ADR-0055 D9)', () => {
     const { root, parent } = tree([SUBMIT([childTask('a', 1)]), DONE], { runner: failingCheck(), tasks: [delegated(), readOnlyCheck()] });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('failed'), { timeout: 20_000 });
+    // The child's report comes with its check's verdict (ADR-0057 R4). Its wake's turns are over before the user merges, so none holds git
+    // meanwhile: this root has no planner model, so they fail and stop, the report left waiting for the user's next message.
+    await vi.waitFor(() => {
+      expect(JSON.stringify(parent.planState?.conversationHistory ?? [])).toMatch(/Handoff from #1|Report turns stopped/);
+      expect(parent.isPlannerBusy).toBe(false);
+    }, { timeout: 20_000 });
 
     const asked = await parent.execute({ command: 'merge_all' }, { kind: 'user' });
     expect(asked).toMatchObject({
