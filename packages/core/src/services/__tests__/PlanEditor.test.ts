@@ -579,6 +579,30 @@ describe('PlanEditor.addTask', () => {
 
     expect(events).toEqual(['saved', 'plan announced', 'tick']);
   });
+
+  it('tells the caller the task the edit added, with the id and order it landed with', async () => {
+    const { editor, store, task } = setup();
+    let added: { id: string; order: number } | undefined;
+
+    await editor.addTask({ title: 'Docs', prompt: 'write docs' }, { added: (told) => { added = told; } });
+
+    const landed = store.planTasks.at(-1)!;
+    expect(added).toEqual({ id: landed.id, order: landed.order });
+    expect(task(added!.id)).toBeDefined();
+  });
+
+  it('gives two tasks the same title their own ids, and tells each add of its own', async () => {
+    const { editor, task } = setup();
+    const told: { id: string; order: number }[] = [];
+
+    await editor.addTask({ title: 'Docs', prompt: 'one' }, { added: (t) => told.push(t) });
+    await editor.addTask({ title: 'Docs', prompt: 'two' }, { added: (t) => told.push(t) });
+
+    expect(told).toHaveLength(2);
+    expect(told[0].id).not.toBe(told[1].id);
+    expect(told.map((t) => task(t.id)?.title)).toEqual(['Docs', 'Docs']);
+    expect(told[1].order).toBeGreaterThan(told[0].order);
+  });
 });
 
 describe('PlanEditor.removeTask', () => {

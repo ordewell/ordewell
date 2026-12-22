@@ -25,6 +25,10 @@ export interface NodeState {
   live: boolean;
   /** A planner turn holds the conversation, or waits for it. */
   plannerBusy: boolean;
+  /** A planner turn is under way, not one still waiting for a slot of the tree or for a usage limit's reset. */
+  plannerRunning: boolean;
+  /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
+  limitWaits: boolean;
   /** Something gathered for the subplanner will open a turn by itself. */
   wakeOwed: boolean;
   /** Why this node stops now, or null: what ends it with no call of its own. */
@@ -55,6 +59,8 @@ export interface ChildNode {
   goOn(text: string, goal: string): Promise<unknown>;
   /** A line for the subplanner's next turn, which opens none (ADR-0057 R6): a landing is no reason to wake it. */
   hear(line: string): void;
+  /** Whether its subplanner waits on the plan above: what its own plan asks it waits too, on no deadline (ADR-0056 M8). */
+  holdQuestions(held: boolean): void;
   state(): NodeState;
   /** A report held to its plan and subtree, its references pinned and what crosses a level read verbatim (ADR-0057 R1, R2). */
   takeReport(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
@@ -107,13 +113,18 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const COMPLETION_REMINDER = 'Your turn ended with nothing running and no `task_complete` call. If your child plan reached the goal, call `task_complete` with status `done`; if it cannot, call it with status `blocked` or `failed` and the reason. If work is left, start it now. A second turn that ends like this fails the delegated task.';
 
 /** A subplanner parks on its question: a call that blocked would hold a process and a slot for as long as a person takes (ADR-0056 M8). */
-const QUESTION_ASKED = 'Asked. End your turn now: the answer opens your next turn. A question nobody answers ends with your time limit.';
+const QUESTION_ASKED = 'Asked. End your turn now: the answer opens your next turn. A question nobody answers may be closed unanswered, which opens it too, or end with your time limit.';
 
 /** One at a time, as a runner's are (ADR-0022 V5). */
 const QUESTION_WAITS = 'Your last question has no answer yet: end your turn, and its answer opens your next one.';
 
+/** Its time ran out with the plan above silent (ADR-0029). */
+const QUESTION_UNANSWERED = 'Nobody answered your question in time, so it is closed. Do not take the step you asked about: go on without it, or call task_complete with status `blocked`, saying what you need decided.';
+
 /** What opens the subplanner's next turn. */
 function answerText(answer: Exclude<CheckpointAnswer, { kind: 'withdrawn' }>): string {
+  // Not the plan above's words: it said nothing, and a report must not say it did.
+  if (answer.kind === 'rejected' && answer.unanswered) return QUESTION_UNANSWERED;
   if (answer.kind === 'rejected') return `The plan above answered your question: rejected. ${answer.reason}`;
   return `The plan above answered your question: approved, so go on.${answer.note ? ` ${answer.note}` : ''}`;
 }
@@ -167,6 +178,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
   private ask: ((question: string, signal: AbortSignal) => Promise<CheckpointAnswer>) | null = null;
   /** A question went up and has no answer: nothing is stuck, and only the wall clock ends the wait (ADR-0056 M8). */
   private asking = false;
+  /** The answer came, and the turn it opens is to come or under way, or a usage limit cut it and it goes again; null once it was heard. */
+  private heeding: 'turn' | 'limit' | null = null;
+  /** What the node was last told: see {@link syncHold}. */
+  private holding = false;
   /** The attempt has its end: nothing after it counts. */
   private ended = false;
   private halting: NodeEnd | null = null;
@@ -287,6 +302,8 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (!node || this.ended || this.tombstone) return;
     const state = node.state();
     this.say(state);
+    if (this.heeding === 'limit' && !state.limitWaits) this.heeding = null;
+    this.syncHold();
     if (this.accepted) {
       if (!state.plannerBusy) void this.publish();
       return;
@@ -391,16 +408,38 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (this.ended || this.accepted || this.tombstone || !this.ask) return { text: 'This attempt has ended: nobody will answer.', isError: true };
     if (this.asking) return { text: QUESTION_WAITS, isError: true };
     this.asking = true;
+    this.syncHold();
     this.ask(question, new AbortController().signal).then((answer) => {
       this.asking = false;
       if (answer.kind === 'withdrawn' || !this.node || this.ended || this.tombstone) this.queueCheck();
-      else this.opened(this.node.continueConversation(answerText(answer)));
+      else {
+        const turn = this.node.continueConversation(answerText(answer));
+        this.heeding = 'turn';
+        const over = () => { this.heeding = this.node?.state().limitWaits ? 'limit' : null; };
+        turn.then(over, over);
+        this.opened(turn);
+      }
+      this.syncHold();
     }, () => {
       // No answer can come, so nothing may read this question as waiting: only the wall clock ends that wait.
       this.asking = false;
+      this.syncHold();
       this.queueCheck();
     });
     return { text: QUESTION_ASKED };
+  }
+
+  /**
+   * What its plan asks its subplanner is on no deadline while its own question
+   * is open, nor while the turn the answer opens waits to run: a busy tree or a
+   * usage limit would else throw away what a person said (ADR-0056 M8). A turn
+   * that runs is on the clock, so one that hangs holds nothing for ever.
+   */
+  private syncHold(): void {
+    const held = this.asking || (this.heeding !== null && this.node?.state().plannerRunning === false);
+    if (held === this.holding) return;
+    this.holding = held;
+    this.node?.holdQuestions(held);
   }
 
   /** Why a `done` cannot be taken now, naming what is unfinished (D6: 1, 2). */

@@ -4,7 +4,7 @@ import { reduce, initialState, type Action, type Effect, type RunMessage } from 
 import type { TuiState } from '../state';
 import { style } from '../ansi';
 import type { Key } from '../keys';
-import { chatLayout, composerView, footerHints, helpLayout } from '../layout';
+import { chatLayout, composerView, footerHints, helpLayout, planLayout } from '../layout';
 import { render } from '../render';
 import { messagesOf } from './chat';
 
@@ -53,6 +53,16 @@ const inChild = (...more: ChildPlanEntry[]): TuiState => {
   const opened = step(tree(atRoot(), child, ...more), key('enter'));
   return step(opened, { type: 'childOpened', sessionId: 'c1', view: view(child, { goal: 'Do Delegated', plan: plan({ id: 'n', title: 'Nested', delegated: true }, { id: 'r', title: 'Runner task', status: 'running', attempted: true }) }) });
 };
+
+describe('a task opened in a child plan', () => {
+  it.each(['n', 'r'])('says only how to close it, since nothing below the root is edited here: %s', (id) => {
+    const at = { ...inChild(), focus: 'plan' as const };
+    const opened = step({ ...at, selectedTask: at.tasks.findIndex((task) => task.id === id) }, key('right'));
+    const text = planLayout(opened, 40, 100).lines.join('\n');
+    expect(text).toContain('esc collapse');
+    expect(text).not.toMatch(/enter save|R runner|f start|d remove/);
+  });
+});
 
 describe('opening a child plan', () => {
   it('Enter on a delegated task opens its subplanner, following the child under its root', () => {

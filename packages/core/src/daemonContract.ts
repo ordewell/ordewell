@@ -157,6 +157,12 @@ export interface PlanEditResponse extends OkResponse {
   revision?: string;
 }
 
+/** What an add-task's answer adds: the task the edit put in the plan, so a client names it without reading the plan back. */
+export interface AddTaskResponse extends PlanEditResponse {
+  /** The created task's stable id and its order in the plan; absent from a daemon older than the field. */
+  task?: { id: string; order: number };
+}
+
 /**
  * `GET /api/server`: which process owns the port, so a stop can be verified
  * before it signals one, and which daemon it is, so a client it did not start

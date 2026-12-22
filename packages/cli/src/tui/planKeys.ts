@@ -127,8 +127,8 @@ function taskKeyIds(task: TaskView | undefined, runActive: boolean): PlanKeyId[]
     case 'skipped':
     case 'done': return chat('mark', 'log');
     case 'blocked': return chat('start', 'skip', 'runPlan', 'log');
-    // A manual task and a script task have no model to pick.
-    default: return row.kind === 'user' ? ['mark', 'runPlan'] : row.kind === 'script' ? chat('log', 'start', 'runPlan') : chat('log', 'start', 'runPlan', 'model', 'effort');
+    // A manual task, a script task and a delegated one have no model to pick.
+    default: return row.kind === 'user' ? ['mark', 'runPlan'] : row.kind === 'script' || row.kind === 'delegated' ? chat('log', 'start', 'runPlan') : chat('log', 'start', 'runPlan', 'model', 'effort');
   }
 }
 

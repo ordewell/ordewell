@@ -2,7 +2,7 @@ import { createInterface } from 'readline';
 import { Writable } from 'stream';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, deliveryOf } from '../apiClient';
-import { DaemonRefusal, readSession, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
+import { DaemonRefusal, readSession, scriptTaskText, sessionRunnerListOf, type RunnersResponse } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { saveEnvVar } from '../utils/env';
 import { workspaceOf } from '../utils';
@@ -144,6 +144,11 @@ export async function persistEnv(api: ApiClient, env: Record<string, string>): P
 export function sessionEnabledRunners(sessionId: string, workspace: string, listed: Pick<RunnersResponse, 'runners'>): string[] {
   return sessionRunnerListOf(readSession(sessionId, workspace)?.plan.enabledRunners)
     ?? listed.runners.filter((r) => r.enabled).map((r) => r.id);
+}
+
+/** What the user approves of a script task and what runs: the body as the plan holds it, not a summary (ADR-0035). */
+export function scriptBodyLines(task: Pick<SerializedTask, 'commands' | 'script' | 'timeoutMs'>, indent: string): string[] {
+  return scriptTaskText({ ...task, type: 'script' }).split('\n').map((line) => (line ? `${indent}${line.replace(/\t/g, '    ')}` : ''));
 }
 
 /**

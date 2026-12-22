@@ -3661,6 +3661,24 @@ body.vscode-high-contrast-light .task-card.expanded {
   margin-left: 0;
 }
 
+/* In a narrow sidebar the kind badge and Open chat leave a delegated card's
+   title a few letters, so the title and its counts go below the badges. Rows
+   have lines of their own. */
+@media (max-width: 420px) {
+  .task-with-controls-top > .task-card.task-delegated:not(.task-row-card) > .task-card-header {
+    row-gap: 6px;
+  }
+
+  .task-with-controls-top > .task-card.task-delegated:not(.task-row-card) > .task-card-header > :is(.task-card-lead, .task-heading-block),
+  .task-with-controls-top:has(> .task-card.task-delegated:not(.task-row-card)) > .task-footer-controls {
+    grid-column: 1 / -1;
+  }
+
+  .task-with-controls-top:has(> .task-card.task-delegated:not(.task-row-card)) > .task-footer-controls {
+    padding-left: 14px;
+  }
+}
+
 /* TaskSummary. Inside a card's subgrid its badges take the title's column. */
 .task-summary-badges {
   grid-column: -2 / -1;
@@ -3782,6 +3800,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: color-mix(in srgb, var(--text-secondary) 30%, var(--text-primary));
   font-size: 12px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .task-output-peek {
@@ -3994,6 +4013,10 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .user-step-text {
+  /* A long path or command has no space to break at: without these the flex
+     child grows to the word's width and .task-card's overflow: hidden cuts it. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--text-primary);
   line-height: 1.5;
@@ -5083,6 +5106,7 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 .task-review-summary {
   margin-bottom: 6px;
+  overflow-wrap: anywhere;
 }
 
 .task-review-checks {
@@ -5140,6 +5164,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   width: 100%;
   line-height: 1.4;
   margin-top: 1px;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Execution Prompt (read-only) ---- */
@@ -5258,7 +5283,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--green);
 }
 
-.step-text { flex: 1; }
+.step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Mark complete / Mark not done: the last thing in a card's expanded details. */
 .task-mark-control {

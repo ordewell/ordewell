@@ -1,9 +1,9 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor } from '../utils/output';
 import type { ApiClient } from '../apiClient';
-import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, scriptTaskText, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel } from '@ordewell/core';
+import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
-import { connect, headlessSignedOut } from './shared';
+import { connect, headlessSignedOut, scriptBodyLines } from './shared';
 import { taskHandoffLines } from './taskHandoff';
 
 const inLine = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
@@ -516,15 +516,16 @@ async function followRun(
 }
 
 /**
- * A script task's body as `ordewell plan` shows it, printed before `run`
- * hands the plan over: `executePlan` approves every waiting task (ADR-0035),
- * so a headless user reads what they are approving before it can run.
+ * Each script task's body as `ordewell plan` shows it, printed before `run`
+ * hands the plan over: `executePlan` approves every waiting task, at any
+ * depth (ADR-0035), so a headless user reads what they are approving before it
+ * can run.
  */
 function printScriptBodies(plan: Record<string, unknown>): void {
-  for (const t of allTasksOf(plan)) {
+  for (const { task: t } of walkPlan(allTasksOf(plan))) {
     if (t.type !== 'script' || t.status === 'completed' || t.status === 'skipped') continue;
     console.log(`  Script ${refOf(t.id)} "${t.title}":`);
-    for (const line of scriptTaskText(t).split('\n')) console.log(line ? `        ${line.replace(/\t/g, '    ')}` : '');
+    for (const line of scriptBodyLines(t, '        ')) console.log(line);
   }
 }
 

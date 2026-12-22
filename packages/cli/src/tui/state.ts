@@ -876,20 +876,21 @@ export interface PlanRow {
  * never `state.tasks` directly — the reducer and the renderer would otherwise
  * each reinvent the flattening and drift apart.
  *
- * A parent stays open while one of its subtasks is itself expanded, or the row
- * under the cursor (and its prompt editor) would vanish the moment right opens
- * it. Only one level nests: a subtask's own children are never shown.
+ * A parent stays open while a task anywhere under it is itself expanded, or the
+ * row under the cursor (and its prompt editor) would vanish the moment right
+ * opens it. A subtask opens onto its own children the same way: running the plan
+ * approves a script at any depth, so its row has to be reachable (ADR-0035).
  */
 export function planRows(state: Pick<TuiState, 'tasks' | 'expandedTaskId'>): PlanRow[] {
   const rows: PlanRow[] = [];
-  for (const task of state.tasks) {
-    rows.push({ task, parent: null });
-    const subtasks = task.subtasks ?? [];
-    const open = state.expandedTaskId === task.id || subtasks.some((s) => s.id === state.expandedTaskId);
-    if (open) {
-      for (const subtask of subtasks) rows.push({ task: subtask, parent: task });
+  const open = (task: TaskView): boolean => task.id === state.expandedTaskId || (task.subtasks ?? []).some(open);
+  const walk = (tasks: readonly TaskView[], parent: TaskView | null): void => {
+    for (const task of tasks) {
+      rows.push({ task, parent });
+      if (task.subtasks?.length && open(task)) walk(task.subtasks, task);
     }
-  }
+  };
+  walk(state.tasks, null);
   return rows;
 }
 

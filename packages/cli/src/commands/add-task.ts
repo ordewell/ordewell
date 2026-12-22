@@ -1,11 +1,11 @@
 import { resolveUserTaskRef } from '@ordewell/core/plan-utils';
-import { flag, flagGiven, flags, readLastSession, workspaceOf } from '../utils';
+import { flag, flagGiven, flags, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { taskViews } from './shared';
 
 const USAGE =
-  'Usage: ordewell add-task --title "..." [--description "..."] [--prompt "..."] [--type ai|user] [--depends-on <task-id> ...] [--session-id <id>] [--workspace /path]';
+  'Usage: ordewell add-task --title "..." [--description "..."] [--prompt "..."] [--type ai|user] [--depends-on <task-id> ...] [--session-id <id>] [--workspace /path] [--json]';
 
 export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const title = flag(subArgs, '--title');
@@ -72,7 +72,7 @@ export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient):
   }
 
   try {
-    await api.addTask(sessionId, {
+    const result = await api.addTask(sessionId, {
       title,
       description,
       type,
@@ -80,7 +80,8 @@ export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient):
       dependencies: dependencies && dependencies.length ? dependencies : undefined,
       userSteps: type === 'user' ? [{ order: 1, instruction: description, completed: false }] : undefined,
     });
-    console.log(`Added task: ${title}`);
+    if (hasFlag(subArgs, '--json')) console.log(JSON.stringify(result, null, 2));
+    else console.log(`Added task: ${title}`);
   } catch (err) {
     console.error(`Failed to add task: ${(err as Error).message}`);
     process.exit(1);

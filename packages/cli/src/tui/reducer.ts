@@ -1,4 +1,4 @@
-import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
+import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, taskPlacement, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
@@ -1184,7 +1184,7 @@ function returnToPlan(state: TuiState, taskId: string): TuiState {
   const closed: TuiState = { ...state, taskView: null, scroll: 0, focus: 'plan' };
   // Revealing the parent mirrors the pane's own first right-arrow, so the
   // subtask row exists to land on.
-  const parent = state.tasks.find((t) => t.subtasks?.some((s) => s.id === taskId));
+  const parent = taskPlacement(state.tasks, taskId)?.parent;
   const revealed = parent ? { ...closed, expandedTaskId: parent.id, taskEditor: null } : closed;
   const index = planRows(revealed).findIndex((r) => r.task.id === taskId);
   if (index < 0) return closed;

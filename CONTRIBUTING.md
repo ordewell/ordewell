@@ -250,16 +250,27 @@ checks` and the steps of `build-and-test` every change owes (building core,
 the verify scripts and the repository-wide guards). The scope
 job's summary names what it left out.
 
-A merge-queue run, a push to `main`, a release, the nightly run (03:17 UTC) and
-a run started by hand from the Actions tab always run everything, and none of
-them is cancelled by a later one. There are two exceptions, and anything short
-of finding the run each reuses, a failed lookup included, runs everything:
+A merge-queue run runs everything but `ios`, whose macOS runners are few. It
+runs `ios` too when the commit it would land differs from `main` in something
+that job reads (`ios/`, the wire vectors under `protocol/`) or that selection
+cannot judge (`ci.yml` and the scope scripts among them), or when the difference
+cannot be read. It is compared with `main` itself, not with the entry ahead of
+it, since the queue may land several entries on the last one's run alone.
+`Required checks` accepts that one skip, and still fails on an `ios` that was
+cancelled or failed.
+
+A push to `main`, a release, the nightly run (03:17 UTC) and a run started by
+hand from the Actions tab always run everything, and neither they nor the
+queue's runs are cancelled by a later one. There are two exceptions, and anything
+short of finding the run each reuses, a failed lookup included, runs everything:
 
 - A release of a commit that `main`'s own push run of `ci.yml` already passed,
   or else that the merge queue's run of `ci.yml` passed: `release.yml` passes
   `reuse-main-proof`, and the scope job finds that run, selects nothing and
-  names it in its summary. Either run is a full run of that exact commit; a
-  run of any other SHA proves nothing. The queue's run lets a tag cut right
+  names it in its summary. Either is the proof of that exact commit; a run of
+  any other SHA proves nothing. A queue run that rightly skipped `ios` counts:
+  it concluded a success, what `ios` reads is what `main` already had, and no
+  release ships the iOS app. The queue's run lets a tag cut right
   after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
   queue moves `main` to the very commit it tested, so the scope job names that
@@ -267,17 +278,19 @@ of finding the run each reuses, a failed lookup included, runs everything:
   checks`. A pull request can restore `main`'s caches but never the queue's,
   so those two jobs save every cache the other jobs would have saved on
   `main`. Such a push run passes only on the queue's proof, so a release that
-  reuses it still ships only what a full run passed.
+  reuses it still ships only what the queue's run passed.
 
 Beside `ci.yml`, `desktop-build.yml` and `cli-build.yml` build the desktop
 installers and the standalone binary on each OS. Neither is required. A pull
 request builds there only when it touches how the artifact is packaged
 (`scripts/build-legs.mjs`) or carries the `build-all` label, and then on every
-OS. The merge queue builds what `ci.yml` does not: desktop on macOS and Windows,
-the binary on macOS and linux-arm64. A push to `main` builds macOS, unless the
-queue's run of that same workflow passed at that exact commit: then it builds
-nothing, names that run, and only saves the macOS npm cache
-(`seed-macos-npm-cache`). A release and a run started by hand build every OS.
+OS. The merge queue builds what `ci.yml` does not: desktop on Windows and the
+binary on linux-arm64 for every entry, and both on macOS only when what it would
+land touches packaging. A push to `main` that touches packaging builds macOS,
+unless the queue's run of that same workflow passed at that exact commit: then
+it builds nothing, names that run, and only saves the macOS npm cache
+(`seed-macos-npm-cache`). Any other push builds nothing. The nightly run, a
+release and a run started by hand build every OS.
 Only a push to `main` saves their npm caches, which every other run restores.
 
 `npm run ci` runs the same steps, once each, in the workflow's order; a build
@@ -610,19 +623,18 @@ spawn (`modelAtSpawn`), or is restricted by a config home holding an allow list.
 
 Releases are driven by a version tag. On a `release/X.Y.Z` branch, bump every
 package to the same version, and pin every internal `@ordewell/*` dependency to
-it exactly (no `^`: the packages release in lockstep), move
-each changelog's `[Unreleased]` entries under the new version (`CHANGELOG.md`,
-and `packages/vscode/CHANGELOG.md`, which ships in the extension and keeps only
-what a VS Code user sees) and commit as `release: X.Y.Z`. Open a pull request,
+it exactly (no `^`: the packages release in lockstep), write each changelog's
+entries for the new version ([below](#writing-the-changelog)) and commit as
+`release: X.Y.Z`. Open a pull request,
 and once its required checks pass, queue it with `gh pr merge <number> --merge
 --auto` (or "Merge when ready" on GitHub). That command returns before the pull
 request has merged, so wait until `gh pr view <number> --json state,mergeCommit`
 reports `MERGED`. A pull request queued ahead of the release lands before it, so
-check that the commits since the last tag are the ones the changelog describes.
-Then wait for `main`'s push CI to pass on the merge commit (if the queue landed
-later pull requests in the same push, that commit has only its own merge-queue
-run, which is the one to read), put an annotated tag on that commit and push
-only the tag:
+check that the commits since the last tag are the ones the changelog describes,
+and add what is missing. Then wait for `main`'s push CI to pass on the merge
+commit (if the queue landed later pull requests in the same push, that commit
+has only its own merge-queue run, which is the one to read), put an annotated
+tag on that commit and push only the tag:
 
 ```bash
 git tag -a vX.Y.Z <merge-sha> -F notes.md --cleanup=verbatim && git push origin vX.Y.Z
@@ -632,6 +644,34 @@ git tag -a vX.Y.Z <merge-sha> -F notes.md --cleanup=verbatim && git push origin 
 GitHub Release notes, so a lightweight tag would publish the commit message
 instead. `--cleanup=verbatim` keeps Markdown headings, which git otherwise drops
 as comments.
+
+### Writing the changelog
+
+Pull requests do not edit the changelogs, so the release writes the entries,
+from the pull requests merged since the last tag. List them:
+
+```bash
+git fetch origin --tags
+git log --first-parent --format='%h %s' vPREVIOUS..origin/main
+gh pr list --repo ordewell/ordewell --base main --state merged --limit 500 \
+  --search 'merged:>=YYYY-MM-DD' --json number,title,author,body,mergeCommit
+```
+
+The first list is the one that counts: each line names the pull request it
+merged. The second, from the day of the previous tag, gives each one's author and
+description; leave out any whose merge commit the first list does not hold.
+
+For each one a user would notice, write an entry in `CHANGELOG.md` under the new
+version, in plain words, starting from the sentence under its "What this
+changes". Name its issue or pull request, and credit a contributor from outside
+the project by handle: `(#569; thanks @handle)`. Some pull requests carry an entry
+under `[Unreleased]` already: move it, and do not write it twice. Leave out what
+no user sees (CI, tests, refactors, a dependency bump with no effect on them),
+unless a contributor from outside sent it: that gets a line under
+**Contributors**. Then copy what a VS Code user sees to
+`packages/vscode/CHANGELOG.md`, which ships in the extension and keeps only that.
+
+### Before and after the tag
 
 Before tagging a release that signs the macOS CLI binaries, rehearse the
 signing on `main`: `gh workflow run cli-build.yml --ref main -f
@@ -706,11 +746,17 @@ carefully, and keep all versions in lockstep.
   changed. A skipped test there is not a pass:
   [docs/containers.md](docs/containers.md#checking-it-yourself) says what it reports.
 - Describe what you changed and why. If it changes behaviour a user can see, say
-  what they'll notice.
+  what they'll notice, in one plain sentence: the release writes the changelog
+  entry from it.
+- Do not edit `CHANGELOG.md` or `packages/vscode/CHANGELOG.md`. Entries added at
+  the same spot make every open pull request conflict with the next one to
+  merge, so the release writes them all and credits you by your GitHub handle
+  ([how](#writing-the-changelog)). An entry your pull request already has may stay.
 - `main` merges through a merge queue: choose "Merge when ready" on GitHub, or
-  run `gh pr merge --auto`. The queue runs the full CI on your change merged
-  with `main` and everything queued ahead of it, so your branch does not need
-  updating against `main`; merge `main` in only to resolve a conflict.
+  run `gh pr merge --auto`. The queue runs the full CI (the iOS job only when
+  the change can reach it) on your change merged with `main` and everything
+  queued ahead of it, so your branch does not need updating against `main`;
+  merge `main` in only to resolve a conflict.
 
 By contributing, you agree that your contributions are licensed under the
 Apache License 2.0, the same as the rest of the project. Contributors are
