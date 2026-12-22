@@ -11,6 +11,11 @@ const SUMMARY_ORDER: readonly StatusId[] = [
   'failed', 'stalled', 'running', 'blocked', 'waiting-for-merge', 'not-started', 'passed', 'skipped',
 ];
 
+/** A goal as a title: a goal's later lines are its detail, and joined into the title they read as one run-on heading. */
+export function goalTitle(goal: string | undefined): string | undefined {
+  return goal?.split('\n').map((line) => line.trim()).find(Boolean);
+}
+
 /**
  * The head of a tall, narrow plan list (docs/desktop/design.md, W4): the goal,
  * one bar segment per status sized by its count, the counts in words, and the
@@ -23,8 +28,7 @@ export default function PlanHeader({ goal, looks }: { goal?: string; looks: read
   const summary = SUMMARY_ORDER.filter((id) => counts.has(id)).map(words);
   const needsYou = counts.get('needs-you') ?? 0;
   const total = looks.length;
-  // A goal's later lines are its detail: joined into the title they read as one run-on heading.
-  const title = goal?.split('\n').map((line) => line.trim()).find(Boolean);
+  const title = goalTitle(goal);
   return (
     <div className="plan-head">
       {title && <p className="plan-head-goal" title={goal}>{title}</p>}

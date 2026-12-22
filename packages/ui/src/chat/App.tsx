@@ -26,7 +26,7 @@ import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
-import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
+import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
 import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -1460,7 +1460,9 @@ export default function App({ layout = 'chat', selection, goal }: {
       answers={childAnswers.of(childView.child)}
       rootQuestion={checkpoint?.taskTitle}
       post={bridge.post}
+      rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
       onOpen={openChild}
+      onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
       onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent); }}
       onRootQuestion={() => { leaveChild(); setDockExpanded(true); }}

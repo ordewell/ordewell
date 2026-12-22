@@ -108,7 +108,7 @@ describe('Open subplanner in the plan panel', () => {
     expect(await planner.findByRole('heading', { name: 'CSV writer' })).toBeInTheDocument();
     expect(planner.getByText(/Quote the values/)).toBeInTheDocument();
 
-    fireEvent.click(planner.getByRole('button', { name: 'Back to parent' }));
+    fireEvent.click(planner.getByRole('button', { name: 'Back to Reports' }));
     expect(await planner.findByRole('heading', { name: 'Reports' })).toBeInTheDocument();
     fireEvent.click(planner.getByRole('button', { name: 'Back to parent' }));
     await waitFor(() => expect(planner.queryByRole('button', { name: 'Back to parent' })).toBeNull());

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 
 import { taskCommand, useRunnerCommands, useTaskCommands } from './RunnerCommands';
 import SubTaskCard from './SubTaskCard';
 import { TaskAssignmentReadout } from './TaskAssignment';
-import TaskSummary, { TaskSummaryBadges } from './TaskSummary';
+import TaskSummary, { DelegatedMeta, TaskSummaryBadges } from './TaskSummary';
 import type { StatusLook } from '../../design/status';
 import { runnerName } from '../../design/runners';
 import ModelSelector from './ModelSelector';
@@ -459,7 +459,7 @@ export function runnerOptionsFor(runners: RunnerOption[] | undefined, assignedRu
  * everything status-only. Exported so a list's header counts each task by the
  * same reading its row shows.
  */
-export function cardRowView(task: Task, run: TaskCardRun | undefined, context: { tasks?: Task[]; modes?: RunnerMode[]; runnerScope?: AssignmentScope }): TaskRowView {
+export function cardRowView(task: Task, run: TaskCardRun | undefined, context: { tasks?: Task[]; modes?: RunnerMode[]; runnerScope?: AssignmentScope; parent?: { order: number; label?: string } }): TaskRowView {
   // The run's verdict and round are the newer word on a loop's check: they say whether it is between rounds (ADR-0045).
   return taskRowView({
     ...task,
@@ -480,7 +480,7 @@ export function cardRowView(task: Task, run: TaskCardRun | undefined, context: {
     ...(run?.attemptUsage ? { attemptUsage: run.attemptUsage } : {}),
     ...(run?.delegation ? { delegation: run.delegation } : {}),
     ...(run ? { verdict: run.verdict ?? task.verdict, loopRound: run.loopRound } : {}),
-  }, { tasks: context.tasks, modes: context.modes ?? DEFAULT_MODES, runnerScope: context.runnerScope });
+  }, { tasks: context.tasks, modes: context.modes ?? DEFAULT_MODES, runnerScope: context.runnerScope, parent: context.parent });
 }
 
 export default function TaskCard({ task, run, runsByTask, models, modes, modelsByRunner, modesByRunner, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, output, onResolveConflict, dependentCount, siblings, onDependenciesChange, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, onOpsChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onSendMessage, onSendMessageNow, onOpenLog, onOpenChild, runnerSignIn, expanded: expandedProp, onExpandedChange, variant = 'card', status: statusLook }: TaskCardProps) {
@@ -672,12 +672,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           onOpenChat={onOpenLog && (() => onOpenLog(task.id))} badges={asRow}
           density={asRow ? 'row' : undefined} idleSince={idleSince} status={statusLook}>
           {asRow && openSubplanner}
-          {delegated && (delegated.counts || delegated.tokens || delegated.stopping) && (
-            <span className="task-delegated-meta">
-              {(delegated.counts || delegated.tokens) && <span className="task-delegated-line">{[delegated.counts, delegated.tokens].filter(Boolean).join(' · ')}</span>}
-              {delegated.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span>}
-            </span>
-          )}
+          <DelegatedMeta delegated={delegated} />
           {asRow && approveButton}
           {asRow && approvalsButton}
         </TaskSummary>

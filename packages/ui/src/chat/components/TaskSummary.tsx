@@ -195,6 +195,17 @@ function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowVie
   );
 }
 
+/** How far a delegated task's child plan is and what its budget has left, and that a Stop is still winding it down. */
+export function DelegatedMeta({ delegated }: { delegated: TaskRowView['delegated'] }) {
+  if (!delegated || !(delegated.counts || delegated.tokens || delegated.stopping)) return null;
+  return (
+    <span className="task-delegated-meta">
+      {(delegated.counts || delegated.tokens) && <span className="task-delegated-line">{[delegated.counts, delegated.tokens].filter(Boolean).join(' · ')}</span>}
+      {delegated.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span>}
+    </span>
+  );
+}
+
 /** The badges that ask for the user or say where a loop is: a stale assignment, the loop's round, a merge gate, a conflict or its repair. */
 export function TaskSummaryBadges({ row }: { row: Pick<TaskRowView, 'assignmentFlag' | 'assignmentConsequence' | 'loop' | 'mergeGate' | 'conflict' | 'repairing' | 'repairWaiting'> }) {
   return (
