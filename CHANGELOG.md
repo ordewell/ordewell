@@ -45,6 +45,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
+- The container guide's autonomy setting, the skill size guidance and the
+  runner refresh row in the settings table now match the code (#572; thanks
+  @GodBoii).
 
 ### Added
 
