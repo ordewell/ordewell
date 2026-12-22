@@ -6,10 +6,11 @@ import { tmpdir } from 'os';
 import { saveSession, type LegacyPlanState } from '@ordewell/core';
 import { ApiClient } from '../../apiClient';
 import { stripAnsi } from '../../tui/ansi';
+import { readLastSession } from '../../utils';
 
 vi.mock('../../utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils')>()),
-  readLastSession: () => null,
+  readLastSession: vi.fn(() => null),
 }));
 
 function startServer(handler: (req: http.IncomingMessage, res: http.ServerResponse) => void): Promise<{ port: number; close: () => void }> {
@@ -48,6 +49,47 @@ const SESSION_WITH_SUBTASKS = {
     }],
   },
 };
+
+describe('handleStatus session list', () => {
+  const sessions = [
+    { ...SESSION.meta, id: 'session-00000001', goal: 'Add login\n\n- email\r\n- password\treset', status: 'approved', run: { live: true, done: 1, total: 2 } },
+    { ...SESSION.meta, id: 'session-00000002', goal: 'Remote run', status: 'approved', run: { live: true } },
+    { ...SESSION.meta, id: 'session-00000003', goal: 'Previously run', status: 'approved' },
+    { ...SESSION.meta, id: 'session-00000004', goal: 'Completed', status: 'completed' },
+    { ...SESSION.meta, id: 'session-00000005', goal: 'New plan', status: 'draft' },
+  ];
+  const api = { getSessions: async () => sessions } as unknown as ApiClient;
+
+  it('keeps multiline goals and the last active goal on a single row', async () => {
+    vi.mocked(readLastSession).mockReturnValueOnce({
+      sessionId: sessions[0].id, goal: sessions[0].goal, runners: [], workspace: '',
+    });
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus([], api));
+    const rows = stdout.split('\n');
+    expect(rows.filter((row) => row.includes('00000001'))).toHaveLength(2);
+    expect(rows.find((row) => row.startsWith('  00000001'))).toContain('Add login - email - password reset');
+    expect(rows.find((row) => row.includes('Last active'))).toContain('Add login - email - password reset');
+    expect(rows.filter((row) => /^- /.test(row))).toEqual([]);
+  });
+
+  it('uses the same session status words as the TUI', async () => {
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus([], api));
+    const rows = stdout.split('\n');
+    expect(rows.find((row) => row.startsWith('  00000001'))).toContain('running 1/2');
+    expect(rows.find((row) => row.startsWith('  00000002'))).toContain('running');
+    expect(rows.find((row) => row.startsWith('  00000003'))).toContain('started');
+    expect(rows.find((row) => row.startsWith('  00000004'))).toContain('settled');
+    expect(rows.find((row) => row.startsWith('  00000005'))).toContain('draft');
+  });
+
+  it('keeps the original session data in JSON output', async () => {
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus(['--json'], api));
+    expect(JSON.parse(stdout)).toEqual(sessions);
+  });
+});
 
 describe('handleStatus --output', () => {
   let outDir = '';
