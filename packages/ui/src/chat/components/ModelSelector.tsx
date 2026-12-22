@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useContext } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useContext, useId } from 'react';
 import type { DiscoveredModel, TaskModelAssignment } from '@ordewell/core';
 import { clampThinkingEffort, typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ModelDiscoveryContext, RunnerModelNotesContext } from '../modelLoading';
@@ -202,7 +202,8 @@ export default function ModelSelector({
   const viewModels = snapshot?.models ?? models;
   const viewMapping = snapshot?.mapping ?? modelApiMapping;
 
-  const triggerRef = useRef<HTMLDivElement>(null);
+  const pickerId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -243,25 +244,33 @@ export default function ModelSelector({
 
   // A list opened before the models went stale must not stay pickable.
   useEffect(() => {
-    if (unavailable === undefined) return;
+    if (unavailable === undefined || !open) return;
     setOpen(false);
     setFrozen(null);
-  }, [unavailable]);
+    // Focus inside the list went to the page with it; anywhere else is the user's.
+    if (document.activeElement === document.body) triggerRef.current?.focus({ preventScroll: true });
+  }, [unavailable, open]);
+
+  const closeDropdown = () => {
+    setOpen(false);
+    setFrozen(null);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
 
   const handleToggle = () => {
     if (unavailable !== undefined) return;
-    if (!open) {
-      if (triggerRef.current) {
-        const rect = triggerRef.current.getBoundingClientRect();
-        setDropdownPos({ top: rect.bottom + 2, left: rect.left, width: rect.width });
-      }
-      // An empty list is not worth freezing: what the open fetches should show.
-      setFrozen(models.length > 0 ? { runner, models, mapping: modelApiMapping } : null);
-      onOpen?.();
-    } else {
-      setFrozen(null);
+    if (open) {
+      closeDropdown();
+      return;
     }
-    setOpen((v) => !v);
+    if (triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom + 2, left: rect.left, width: rect.width });
+    }
+    // An empty list is not worth freezing: what the open fetches should show.
+    setFrozen(models.length > 0 ? { runner, models, mapping: modelApiMapping } : null);
+    onOpen?.();
+    setOpen(true);
   };
 
   const showPillBar = configuredProviders.length >= 2;
@@ -302,10 +311,6 @@ export default function ModelSelector({
     : currentModel
       ? withBackend(assignedLabel, backendOf({ modelId: currentModel.modelId, modelLabel: assignedLabel, variants: [] }))
       : unassigned ?? 'Select model...';
-  const closeDropdown = () => {
-    setOpen(false);
-    setFrozen(null);
-  };
 
   const handleSelect = (model: DiscoveredModel) => {
     // Core's one rule for an effort through a model change: its nearest level
@@ -336,7 +341,8 @@ export default function ModelSelector({
   const renderModelItem = (m: DiscoveredModel) => {
     const key = backendOf(m);
     return (
-      <div
+      <button
+        type="button"
         key={m.modelId}
         className={`model-picker-item ${m.modelId === currentModel?.modelId ? 'selected' : ''}`}
         onClick={() => handleSelect(m)}
@@ -344,29 +350,55 @@ export default function ModelSelector({
       >
         <span className="model-picker-item-label">{m.modelLabel}</span>
         {key && <span className="model-picker-item-id">{providerLabel(key, m.runnerProviderLabel)}</span>}
-      </div>
+      </button>
     );
   };
 
   return (
     <div className="model-selector">
-      <label>{label}</label>
+      <label id={`${pickerId}-label`}>{label}</label>
       <div className="model-selector-row">
-        <div className="model-picker">
-          <div
+        <div
+          className="model-picker"
+          onKeyDown={(e) => {
+            if (!open || e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            setSearch('');
+            closeDropdown();
+          }}
+          onBlur={(e) => {
+            // Tabbing away closes the list. A click on its unfocusable parts
+            // moves focus to nothing, or to a focusable ancestor of the picker.
+            const next = e.relatedTarget as Node | null;
+            if (!open || !next || e.currentTarget.contains(next) || next.contains(e.currentTarget)) return;
+            setOpen(false);
+            setFrozen(null);
+          }}
+        >
+          <button
+            type="button"
             ref={triggerRef}
             className={`model-picker-trigger${unavailable !== undefined ? ' unavailable' : ''}`}
             onClick={handleToggle}
+            // Not `disabled`: the trigger keeps focus when the picker becomes unavailable.
             {...(unavailable !== undefined ? { 'aria-disabled': true } : {})}
+            aria-labelledby={label ? `${pickerId}-label ${pickerId}-value` : `${pickerId}-value`}
+            aria-haspopup="dialog"
+            aria-expanded={open && unavailable === undefined}
+            aria-controls={open && unavailable === undefined ? `${pickerId}-popup` : undefined}
           >
-            <span className="model-picker-label" title={failed ? discovery?.error : triggerText} {...(unavailable !== undefined && !loading ? { role: 'status' } : {})}>
+            <span id={`${pickerId}-value`} className="model-picker-label" title={failed ? discovery?.error : triggerText} {...(unavailable !== undefined && !loading ? { role: 'status' } : {})}>
               {loading ? <LoadingState inline label={triggerText} /> : triggerText}
             </span>
-            <span className={`model-picker-arrow ${open ? 'open' : ''}`}>&#9660;</span>
-          </div>
+            <span className={`model-picker-arrow ${open ? 'open' : ''}`} aria-hidden="true">&#9660;</span>
+          </button>
           {open && unavailable === undefined && (
             <div
               ref={dropdownRef}
+              id={`${pickerId}-popup`}
+              role="dialog"
+              aria-label={label ? `Choose ${label.toLowerCase()}` : 'Choose a model'}
               className="model-picker-dropdown"
               style={{
                 position: 'fixed',
@@ -396,23 +428,20 @@ export default function ModelSelector({
                   ref={searchInputRef}
                   type="text"
                   placeholder="Search models..."
+                  aria-label="Search models"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && offerTyped) {
                       e.preventDefault();
                       handleTyped();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setSearch('');
-                      closeDropdown();
                     }
                   }}
                 />
               </div>
               <div className="model-picker-list">
                 {offerTyped && (
-                  <button type="button" className="model-picker-item model-picker-typed" onClick={handleTyped}
+                  <button type="button" className="model-picker-item" onClick={handleTyped}
                     aria-label={`Use model "${typedId}"`} title={`Run this task on "${typedId}": the runner checks it when the task starts`}>
                     <span className="model-picker-item-label">Use “{typedId}”</span>
                   </button>

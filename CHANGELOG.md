@@ -22,6 +22,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- The chat model picker works from the keyboard: Tab reaches it, Enter or Space
+  opens it and picks a model, and Escape closes it (#569; thanks
+  @himanshujain112).
 - The desktop app no longer says "The daemon did not answer in time" while a
   run it started is still starting, for example while worktree setup commands
   install dependencies. A request other than a read now waits as long as the
