@@ -416,6 +416,9 @@ telling the runner not to take that step and to go on without it or end the
 task blocked, and says in its reply what was asked. A checkpoint nobody answers
 within ten minutes at Act is rejected the same way; while the supervisor is
 paused or waiting to retry its own turn, the ten minutes run from its return.
+They do not run while the planner that must answer has asked the plan above it a
+question of its own (ADR-0056 M8). A retried task's checkpoint has ten minutes of
+its own, whatever its last attempt left.
 This is the escalation rule the mandate (#23) will enforce; until then it is
 the Act brief's guidance, and Act is the user's statement that they accept the
 supervisor's judgement on the rest.
@@ -1026,3 +1029,4 @@ approval card.
 - 2026-12-09 — the surfaces offer the user's Skip on a top-level task that has not started, outside a loop, an ops or script task's merge gate and a parent with subtasks left, asking once when tasks wait on it; the supervisor's rule is unchanged.
 - 2026-12-11 — a merge gate is merged automatically whether or not the scheduler drives the run (a usage-limit hold, single starts, a script queued at its gate), turning the setting on merges an open gate, and a task added since the plan was approved waits at its gate for the user's Start, which approves it. Seen: a gate in a held or single-start run waited until the run ended, an added task at a gate was listed nowhere, and replies promised a merge that did not come.
 - 2026-12-11 — a stopped automatic merge no longer stops automatic merging for the run: below Act too, a block the user's checkout clears is waited out, and a conflict, partial landing or git error is tried again once the user's checked-out HEAD moves where it stopped, each stop said once. Seen: one refused merge (a dirty overlap on 2 Dec, a repo on the wrong branch on 24-25 Nov) left whole runs unmerged.
+- 2026-12-22 — a checkpoint's ten minutes at Act wait while the planner that must answer it waits on the plan above, and end with the attempt that asked: a retry inherited what was left of its last attempt's ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8).

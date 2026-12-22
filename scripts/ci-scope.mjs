@@ -22,7 +22,7 @@ import { npm } from './npm.mjs';
 
 const {
   BUILD, ELECTRON, ELECTRON_BUILDER, EVENT, GITHUB_ENV, GITHUB_OUTPUT, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_STEP_SUMMARY,
-  JOB, NEEDS, ORDEWELL_SETUP_BUILT, ORDEWELL_SETUP_INSTALLED, REF, REUSE_MAIN_PROOF, SCOPE, SHARD, SHARDS, STEPS, WORKSPACE,
+  JOB, NEEDS, ORDEWELL_SETUP_BUILT, ORDEWELL_SETUP_INSTALLED, QUEUE_BASE, REF, REUSE_MAIN_PROOF, SCOPE, SHARD, SHARDS, STEPS, WORKSPACE,
 } = process.env;
 
 // ci.yml's workflow_call input, which only release.yml sets; every other event leaves it empty.
@@ -72,6 +72,7 @@ const commands = {
       sha: GITHUB_SHA,
       findMainRuns,
       ref: REF,
+      queueBase: QUEUE_BASE,
       // A push to main can land seconds before the queue's run is marked
       // complete, so it waits; a release's tag comes long after, so it asks once.
       findQueueRuns: reuseMainProof ? findQueueRuns : waitingForQueue(findQueueRuns, {

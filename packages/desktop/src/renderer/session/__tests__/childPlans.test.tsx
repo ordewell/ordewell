@@ -138,7 +138,7 @@ describe('Open subplanner in the plan panel', () => {
     const button = await openSubplanner();
     const choice = within(await panel.findByRole('region', { name: 'Subplanner sessions' }));
     expect(planner.queryByRole('button', { name: 'Back to parent' })).toBeNull();
-    fireEvent.click(choice.getByRole('button', { name: 'Reports · ended' }));
+    fireEvent.click(choice.getByRole('button', { name: 'Reports · attempt 1, ended' }));
 
     expect(await planner.findByText('View only')).toBeInTheDocument();
     expect(panel.queryByRole('region', { name: 'Subplanner sessions' })).toBeNull();

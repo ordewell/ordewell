@@ -160,7 +160,7 @@ type FetchedPage =
  */
 function sharedLifetime(cacheControl: string, setCookie: string | null): number {
   if (setCookie || /(?:^|,)\s*(?:no-store|private|no-cache)\b/i.test(cacheControl)) return 0;
-  const ages = [...cacheControl.matchAll(/(?:^|,)\s*(?:s-)?max-age\s*=\s*"?(\d+)/gi)].map((m) => Number(m[1]) * 1000);
+  const ages = [...cacheControl.matchAll(/(?:^|,)\s*(?:max-age|s-maxage)\s*=\s*"?(\d+)/gi)].map((m) => Number(m[1]) * 1000);
   return ages.length ? Math.min(...ages) : Infinity;
 }
 

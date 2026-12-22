@@ -6,9 +6,9 @@ import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
-import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
-import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint } from './shared';
+import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
 import { shellEnvValue } from '../utils/env';
 
 // The one-shot endpoint answers with the stored plan state (`pendingTasks`),
@@ -180,16 +180,16 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
     const deps = t.dependencies?.length ? ` ← ${t.dependencies.map((d) => (d === AFTER_ALL ? AFTER_ALL_TEXT : d)).join(', ')}` : '';
     console.log(`  ${taskOrderLabel(t).padStart(2)}. ${typeIcon} ${t.title}${modelSuffix(t)}${deps}`);
     for (const line of delegatedLines(t as unknown as Task)) console.log(`        ${line}`);
-    // What the user approves and what runs: the body as the plan holds it, not a summary.
-    if (t.type === 'script') {
-      for (const line of scriptTaskText({ ...t, type: 'script' }).split('\n')) console.log(line ? `        ${line.replace(/\t/g, '    ')}` : '');
-    }
+    if (t.type === 'script') for (const line of scriptBodyLines(t, '        ')) console.log(line);
     const loop = taskRowView({ id: t.id, order: t.order, status: t.status ?? 'pending', type: t.type === 'user' || t.type === 'script' ? t.type : 'ai', dependencies: t.dependencies ?? [], loop: t.loop, loopRound: t.loopRound }, { tasks }).loop;
     if (loop) console.log(`        ↻ ${loopRowParts(loop).join(' · ')}`);
-    for (const sub of t.subtasks || []) {
-      const subTypeIcon = sub.type === 'user' ? '[MAN]' : '[ AI]';
+    for (const { task: sub, ancestors, label } of walkPlan([t])) {
+      // Below a subtask only a script is listed: running the plan approves its commands too (ADR-0035).
+      if (ancestors.length === 0 || (ancestors.length > 1 && sub.type !== 'script')) continue;
+      const subTypeIcon = sub.type === 'user' ? '[MAN]' : sub.type === 'script' ? '[SCR]' : '[ AI]';
       const subDeps = sub.dependencies?.length ? ` ← ${sub.dependencies.join(', ')}` : '';
-      console.log(`    ${taskOrderLabel(sub, t)}. ${subTypeIcon} ${sub.title}${modelSuffix(sub)}${subDeps}`);
+      console.log(`    ${label}. ${subTypeIcon} ${sub.title}${modelSuffix(sub)}${subDeps}`);
+      if (sub.type === 'script') for (const line of scriptBodyLines(sub, '          ')) console.log(line);
     }
   }
 
@@ -205,7 +205,7 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
   if (tasks.some((t) => t.research)) {
     console.log('  [RES] = research task: read-only, lands nothing; its report wakes the planner when it ends');
   }
-  if (scriptCount > 0) {
+  if ([...walkPlan(tasks)].some(({ task }) => task.type === 'script')) {
     console.log('  [SCR] = script task: runs the commands shown, with no model, in your checkout once the work it depends on is merged; the planner writes them, and you approve each');
   }
 }

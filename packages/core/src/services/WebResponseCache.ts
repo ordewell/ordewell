@@ -14,7 +14,8 @@ import type { SearchHit } from '../interfaces/ISearchProvider';
  * missing), nor is one another origin answered through a redirect (it is keyed
  * by the URL asked for). A `no-store`/`private` `Cache-Control` or a
  * `Set-Cookie` header keeps a session-specific body out, `no-cache` keeps out
- * one that would need revalidating, and a shorter `max-age` shortens the TTL.
+ * one that would need revalidating, and a shorter `max-age` or `s-maxage`
+ * shortens the TTL.
  * Entries are bounded by count and by total bytes.
  */
 

@@ -10,7 +10,7 @@ import PlannerPauseBar from './components/PlannerPauseBar';
 import EscalationInbox from './components/EscalationInbox';
 import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
-import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
+import ChildPlanPanel, { ChildChoice, ChildQuestions, findTask, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
 import PlanCardGroup from './components/PlanCardGroup';
@@ -1409,6 +1409,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const childChoiceList = childChoice && <ChildChoice
     key={childChoice}
     entries={childrenOf(childChoice)}
+    owner={findTask(liveTasks, childChoice)}
     // What opens next notes where the focus is, to give it back on return: the row, since this list goes.
     onOpen={(childId) => { choiceOpener.current?.focus(); openChild(childId); }}
     onClose={() => { choiceOpener.current?.focus(); setChildChoice(null); }}

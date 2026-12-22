@@ -762,6 +762,11 @@ export class TaskOrchestrator {
     this.attempts.delegationChanged();
   }
 
+  /** See {@link Attempts.holdQuestions}. */
+  holdQuestions(held: boolean): void {
+    this.attempts.holdQuestions(held);
+  }
+
   /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
   getCheckpointQuestion(taskId: string): string | undefined {
     return this.attempts.checkpointQuestion(taskId);

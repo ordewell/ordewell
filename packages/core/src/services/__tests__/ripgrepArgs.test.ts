@@ -264,6 +264,25 @@ describe('filterFallbackByAnchoredInclude', () => {
     expect(filtered).toBe('/repo/a/b/nested.txt:1:hit');
   });
 
+  // As rg reads it: `**/` may match no directory at all, and `{a,b}` is a choice.
+  it('matches **/ across no directory, and {a,b} alternatives', () => {
+    const stdout = ['/repo/top.tsx:1:hit', '/repo/src/App.tsx:1:hit', '/repo/src/ui/Button.ts:1:hit', '/repo/src/ui/notes.md:1:hit'].join('\n');
+    expect(filterFallbackByAnchoredInclude(stdout, '**/*.tsx', '/repo', 'content')).toBe('/repo/top.tsx:1:hit\n/repo/src/App.tsx:1:hit');
+    expect(filterFallbackByAnchoredInclude(stdout, 'src/**/*.{ts,tsx}', '/repo', 'content')).toBe('/repo/src/App.tsx:1:hit\n/repo/src/ui/Button.ts:1:hit');
+  });
+
+  it('stays quick on repeated **/', () => {
+    const started = performance.now();
+    expect(filterFallbackByAnchoredInclude('/repo/' + 'a/'.repeat(16) + 'y:1:hit', '**/'.repeat(16) + 'x', '/repo', 'content')).toBe('');
+    expect(filterFallbackByAnchoredInclude('/repo/' + 'a/'.repeat(100) + 'y:1:hit', '**/'.repeat(5) + 'x', '/repo', 'content')).toBe('');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  // Turned into a regex group, an unclosed `{` threw, and the web and VS Code fallbacks call this without a catch.
+  it('reads a brace with no partner as text', () => {
+    expect(filterFallbackByAnchoredInclude('/repo/src/{a,b:1:hit\n/repo/src/a:1:hit', 'src/{a,b', '/repo', 'content')).toBe('/repo/src/{a,b:1:hit');
+  });
+
   // On Windows grep reports `C:\repo\subdir\nested.txt`, and the glob still says `subdir/*.txt`.
   it('matches a path reported with the host separator', () => {
     const anchor = path.resolve('/repo');

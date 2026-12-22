@@ -19,6 +19,8 @@ const MAC = { desktop: ['macos-latest'], cli: ['darwin-arm64', 'darwin-x64'] };
 // The queue builds what ci.yml's full run does not: it packages the desktop app
 // and builds the linux-x64 binary on Linux itself.
 const QUEUE = { desktop: ['macos-latest', 'windows-latest'], cli: ['darwin-arm64', 'darwin-x64', 'linux-arm64'] };
+// macOS runners are few, so a change that touches no packaging path waits for none.
+const QUEUE_NO_MAC = { desktop: ['windows-latest'], cli: ['linux-arm64'] };
 // One file for each thing PACKAGING_PATHS names.
 const PACKAGING = {
   desktop: ['package.json', 'package-lock.json', '.nvmrc', 'tsconfig.json', 'LICENSE', 'NOTICE', 'AUTHORS.md', 'packaging/winget/Ordewell.Ordewell.yaml.tmpl',
@@ -32,7 +34,7 @@ const PACKAGING = {
     'packaging/homebrew/ordewell.rb.tmpl', 'bench/live/drive-binary.mjs', 'bench/live/mock-provider.mjs', 'bench/live/start-mock.mjs',
     'bench/lib/free-port.mjs', 'scripts/build-legs.mjs', '.github/workflows/cli-build.yml', '.github/workflows/verify-release-tag.mjs'],
 };
-// Sources, tests and prose: ci.yml's Linux packaging and the merge queue cover them.
+// Sources, tests and prose: ci.yml's Linux packaging, the queue's other legs and the nightly run cover them.
 const SOURCES = ['packages/core/src/index.ts', 'packages/desktop/src/main/index.ts', 'packages/cli/src/main.ts',
   'packages/web/server/daemon.ts', 'packages/ui/src/index.ts', 'packages/desktop/package.json.md', 'docs/a.md'];
 
@@ -60,12 +62,25 @@ for (const name of ['desktop', 'cli']) {
       assert.deepEqual(built({ event: 'pull_request', changed: () => { throw new Error('no merge'); } }), EVERY[name]);
     });
 
-    it('builds every leg ci.yml does not in the merge queue, so none reaches main unbuilt', () => {
-      assert.deepEqual(built({ event: 'merge_group' }), QUEUE[name]);
+    it('builds every leg ci.yml does not in the merge queue for a packaging change, so none reaches main unbuilt', () => {
+      for (const path of PACKAGING[name]) {
+        assert.deepEqual(built({ event: 'merge_group', changed: () => ['docs/a.md', path] }), QUEUE[name], path);
+      }
     });
 
-    it('builds macOS on a push to main', () => {
-      assert.deepEqual(built({ event: 'push' }), MAC[name]);
+    it('takes no macOS runner in the merge queue for a change that touches no packaging', () => {
+      assert.deepEqual(built({ event: 'merge_group' }), QUEUE_NO_MAC[name]);
+    });
+
+    it('builds macOS on a push to main that touches packaging, and nothing on any other', () => {
+      for (const path of PACKAGING[name]) assert.deepEqual(built({ event: 'push', changed: () => [path] }), MAC[name], path);
+      assert.deepEqual(built({ event: 'push' }), []);
+    });
+
+    it('builds macOS in the queue and on main when what changed cannot be read', () => {
+      const changed = () => { throw new Error('no base'); };
+      assert.deepEqual(built({ event: 'merge_group', changed }), QUEUE[name]);
+      assert.deepEqual(built({ event: 'push', changed }), MAC[name]);
     });
 
     describe('on a push to main the merge queue\'s run of this workflow proved', () => {
@@ -84,7 +99,7 @@ for (const name of ['desktop', 'cli']) {
           if (output instanceof Error) throw output;
           return output;
         };
-        const chosen = chooseLegs(name, legsOf(name), { event: 'push', ref: 'refs/heads/main', sha: SHA, findQueueRuns, changed: () => SOURCES, ...over });
+        const chosen = chooseLegs(name, legsOf(name), { event: 'push', ref: 'refs/heads/main', sha: SHA, findQueueRuns, changed: () => PACKAGING[name], ...over });
         return { ...chosen, asked };
       };
 
@@ -115,26 +130,34 @@ for (const name of ['desktop', 'cli']) {
         });
       }
 
+      it('builds, seeds and claims nothing when the push touches no packaging, whatever the queue\'s run says', () => {
+        for (const output of [runs(queueRun), runs()]) {
+          const { legs, seed, proof, asked } = pushed(output, { changed: () => SOURCES });
+          assert.deepEqual([legs, seed, proof, asked], [[], [], undefined, []]);
+        }
+      });
+
       it('never asks for a release, off main, or for any other event', () => {
         for (const over of [{ attach: true }, { ref: 'refs/tags/v0.14.0', attach: true }, { ref: 'refs/tags/v0.14.0' }, { event: 'merge_group' }, { event: 'pull_request' }, { event: 'workflow_dispatch' }]) {
           const { legs, seed, proof, asked } = pushed(runs(queueRun), over);
           assert.deepEqual(asked, [], JSON.stringify(over));
-          assert.deepEqual(legs, buildLegs(name, legsOf(name), { event: 'push', changed: () => SOURCES, ...over }), JSON.stringify(over));
+          assert.deepEqual(legs, buildLegs(name, legsOf(name), { event: 'push', changed: () => PACKAGING[name], ...over }), JSON.stringify(over));
           assert.deepEqual([seed, proof], [[], undefined], JSON.stringify(over));
         }
       });
     });
 
-    it('builds everything by hand and for a release, whatever event the release carries', () => {
-      assert.deepEqual(built({ event: 'workflow_dispatch' }), EVERY[name]);
+    it('builds everything by hand, every night and for a release, whatever event the release carries', () => {
+      for (const event of ['workflow_dispatch', 'schedule']) assert.deepEqual(built({ event }), EVERY[name], event);
       for (const event of ['push', 'workflow_dispatch']) assert.deepEqual(built({ event, attach: true }), EVERY[name], event);
     });
 
-    it('runs in the merge queue, on a push to main, by hand and when a label is added', () => {
+    it('runs in the merge queue, on a push to main, every night, by hand and when a label is added', () => {
       const { on } = workflows[name];
       assert.deepEqual(on.merge_group, { types: ['checks_requested'] });
       assert.deepEqual(on.push, { branches: ['main'] });
       assert.ok('workflow_dispatch' in on);
+      assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
       assert.deepEqual(on.pull_request.types, ['opened', 'synchronize', 'reopened', 'labeled']);
     });
 
@@ -172,6 +195,7 @@ for (const name of ['desktop', 'cli']) {
       assert.deepEqual(legs.permissions, { contents: 'read', actions: 'read' });
       assert.equal(choose(name).env.REF, '${{ github.ref }}');
       assert.equal(choose(name).env.GH_TOKEN, '${{ github.token }}');
+      assert.equal(choose(name).env.BASE, '${{ github.event.merge_group.base_ref || github.event.before }}');
       assert.equal(legs.outputs.seed, '${{ steps.legs.outputs.seed }}');
       assert.equal(legs.outputs.proof, '${{ steps.legs.outputs.proof }}');
     });
@@ -231,7 +255,7 @@ for (const name of ['desktop', 'cli']) {
         writeFileSync(output, '');
         const { status, stderr } = spawnSync(process.execPath, [resolve('scripts/build-legs.mjs'), name], {
           encoding: 'utf8',
-          env: { ...process.env, EVENT: 'merge_group', ATTACH: '', BUILD_ALL: 'false', LEGS: choose(name).env.LEGS, GITHUB_OUTPUT: output },
+          env: { ...process.env, EVENT: 'merge_group', BASE: '', ATTACH: '', BUILD_ALL: 'false', LEGS: choose(name).env.LEGS, GITHUB_OUTPUT: output },
         });
         assert.equal(status, 0, stderr);
         const [, matrix] = readFileSync(output, 'utf8').match(/^matrix=(.+)$/m);
@@ -260,7 +284,7 @@ for (const name of ['desktop', 'cli']) {
           encoding: 'utf8',
           env: {
             ...process.env, PATH: `${dir}:${process.env.PATH}`, EVENT: 'push', REF: 'refs/heads/main', GITHUB_SHA: SHA, GITHUB_REPOSITORY: 'ordewell/ordewell',
-            ATTACH: '', BUILD_ALL: 'false', LEGS: choose(name).env.LEGS, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
+            BASE: '', ATTACH: '', BUILD_ALL: 'false', LEGS: choose(name).env.LEGS, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
           },
         });
         assert.equal(status, 0, stderr);

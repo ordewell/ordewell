@@ -169,6 +169,22 @@ describe('shared web-response cache', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a response only for its s-maxage, the lifetime a shared cache is given, when that is shorter', async () => {
+    let now = 0;
+    const cache = new WebResponseCache({ ttlMs: 300_000, now: () => now });
+    const fetchImpl = vi.fn().mockResolvedValue(response('<p>page</p>', { headers: { 'cache-control': 'public, max-age=600, s-maxage=10' } }));
+    const fetcher = makeFetcher({ approval: allow, fetchImpl, cache });
+
+    await fetcher.fetch('https://docs.example.com/a');
+    now = 9_000;
+    await fetcher.fetch('https://docs.example.com/a');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    now = 10_001;
+    await fetcher.fetch('https://docs.example.com/a');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it('does not cache a response with max-age=0', async () => {
     const cache = new WebResponseCache();
     const fetchImpl = vi.fn().mockResolvedValue(response('<p>page</p>', { headers: { 'cache-control': 'max-age=0' } }));

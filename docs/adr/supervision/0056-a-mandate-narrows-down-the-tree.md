@@ -319,6 +319,19 @@ Judgment stays the planner's.
   subplanner, where a runner's approval carries no words. A stop of its budget that
   comes while a question waits waits with it, since the answer is what can bring room:
   it ends the node only if the turn that answer opens is refused.
+  - A question left to a planner at Act is rejected after ten minutes
+    ([ADR-0029](0029-the-supervisor.md)), and a subplanner is at Act, so one whose turn
+    ends without answering does not stall its subtree. The ten minutes do not run while
+    that planner has a question of its own open: the question is then waiting higher up,
+    perhaps on a person, and rejecting it would end the subtree with the answer on its
+    way. Only the planner right above a question is looked at. Its own question is held
+    in the same way, so the rule reaches the user from any depth. Once it is answered,
+    rejected or withdrawn, each question below has ten whole minutes again, counted from
+    when the turn the answer opens runs, since a busy tree or a usage limit can hold that
+    turn back. A turn that runs and says nothing, or hangs, is on the clock. The hold is
+    read off the live attempt and never saved: a restart loses both questions, and each
+    is asked again. A subplanner whose question ran out is told that nobody answered, not
+    that the plan above said no.
   - Only the root reaches the user, through the inbox
     ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)): a
     depth-1 subplanner's question there is the delegated task's `checkpoint`, already
@@ -529,3 +542,4 @@ Judgment stays the planner's.
 - 2026-12-21 — a session's reserve is twice the largest call its node has seen, within a floor of 200,000 and a cap of 1,000,000, where it was 200,000 whatever the calls: at p90's 281,000 a node passed its limit (M5).
 - 2026-12-21 — absent `grants` ask for `research` too (M2): a child's prompt taught research tasks while its default mandate refused them. A child whose written list leaves `research` out is taught none: no research task, example or strategy that rests on one. A delegated task's budget is at least 3,000,000 tokens, refused below that as it is written, and the planner is told what calls and change tasks cost (ADR-0055 D19).
 - 2026-12-22 — from review: a turn's allowance is sized by its subplanner's own calls, where one large task call could refuse a finished child its closing turn; an ACP agent's turn total is an aggregate and sizes nothing (M5); and a child that holds `effect` is told the commands it covers and shown the push and the CI wait (M9).
+- 2026-12-22 — from a live run: a question's ten minutes at Act do not run while the planner that must answer it has its own question open, and start whole once that is over (M8). A question two levels down was rejected after ten minutes while a person still had it in front of them, asked again one level up.

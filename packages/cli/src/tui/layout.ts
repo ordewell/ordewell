@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -1669,7 +1669,9 @@ interface RunnerScope {
 
 function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: number, runnerScope: RunnerScope | undefined): TaskLines {
   const { task, parent } = planRow;
-  const row = taskRowView(task, { parent, tasks: state.tasks, modes: modesForTask(state.modesByRunner, task), runnerScope });
+  // A parent that is itself a subtask lends its whole path, so the row reads "2.1.1".
+  const labelled = parent && { ...parent, label: taskPlacement(state.tasks, parent.id)?.label };
+  const row = taskRowView(task, { parent: labelled, tasks: state.tasks, modes: modesForTask(state.modesByRunner, task), runnerScope });
   const selected = state.focus === 'plan' && index === state.selectedTask;
   const expanded = state.expandedTaskId === task.id;
   const rawIcon = row.status === 'running' ? SPINNER[state.spinnerFrame % SPINNER.length] : STATUS_ICON[row.status];
@@ -1864,9 +1866,11 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     if (row.dependencies.length > 0) {
       lines.push(...taskText('Depends on', row.dependencies.join(', '), cols, bodyPad));
     }
-    // A script's body is the planner's to write: there is no editor to save or cancel.
-    if (row.kind === 'script') {
-      lines.push(style.grey(`${bodyPad}esc collapse · f start · D deps · d remove`));
+    // A script's body and a delegated task's goal are the planner's to write: there is no editor to save or cancel.
+    // A delegated task under way starts no second time, and a plan below the root is only read here (ADR-0055 D20).
+    if (row.kind === 'script' || row.kind === 'delegated' || state.child) {
+      const editable = !state.child && (row.kind === 'script' || row.status === 'todo' || row.status === 'blocked');
+      lines.push(style.grey(`${bodyPad}esc collapse${editable ? ' · f start · D deps · d remove' : ''}`));
       return { lines, editorLine, spins };
     }
     // Two lines: the assignment keys plus the edit verbs no longer fit the plan
