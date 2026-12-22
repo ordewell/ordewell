@@ -155,7 +155,7 @@ export function unpinSession(workspace: string, id: string, logger: ILogger = de
   if (!fs.existsSync(getStateDir(workspace))) return [];
   return update(workspace, logger, (record) => {
     if (!record.pins.includes(id)) return false;
-    markSessionOpened(workspace, id);
+    markSessionOpened(workspace, id, new Date(), logger);
     record.pins = record.pins.filter((pin) => pin !== id);
     return true;
   }).pins;

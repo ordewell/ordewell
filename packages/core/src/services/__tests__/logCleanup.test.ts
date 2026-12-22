@@ -4,6 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { createEmptyPlan } from '../../models/Task';
 import { FakeWorktreeIsolation, removeDir } from '../../testing';
+import { markSessionOpened } from '../../utils/sessionOpened';
 import { pinSession, unpinSession } from '../../utils/sessionPins';
 import { saveSession, sessionDataDir } from '../../utils/sessionStore';
 import { LeftoverSweep } from '../leftoverSweep';
@@ -66,6 +67,22 @@ describe('the log cleanup setting', () => {
     const next = oldSession(dir, 's365', 365);
     expect((await sweep()).trimmed).toEqual({ bytes: 0, sessions: 0 });
     expect(existsSync(next)).toBe(true);
+  });
+
+  it.each([
+    ['pinned', (dir: string) => { pinSession(dir, 'victim'); }],
+    ['opened and closed', (dir: string) => { markSessionOpened(dir, 'victim'); }],
+  ])('keeps the logs of a session %s while the sweep was still at another one', async (_what, act) => {
+    const { dir } = unusedFor(1);
+    const log = oldSession(dir, 'victim', 365);
+    // `held` is asked of the victim last just before its logs would go: by then the pass has read the list and the pins.
+    const held = (id: string): boolean => {
+      if (id === 'victim') act(dir);
+      return false;
+    };
+    const { trimmed } = await new LeftoverSweep({ workspace: dir, isolation: new FakeWorktreeIsolation(), held }).run();
+    expect(trimmed.sessions).toBe(0);
+    expect(existsSync(log)).toBe(true);
   });
 
   it('reads a bad hand-edited value as 60', () => {

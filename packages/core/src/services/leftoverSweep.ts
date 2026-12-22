@@ -3,6 +3,7 @@ import * as path from 'path';
 import type { IsolationMergeResult, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import { checksHoldingMerge } from '../models/Delegation';
 import { flattenTasks, type LegacyPlanState } from '../models/Task';
+import { lastOpenedTimes } from '../utils/sessionOpened';
 import { listPins } from '../utils/sessionPins';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
 import { bytesUnder, trimDue, trimSession } from '../utils/sessionTrim';
@@ -171,10 +172,13 @@ export class LeftoverSweep {
     into.freed.bytes += Math.max(0, before - (await bytesUnderAll(workspaces)));
   }
 
-  /** Asked again just before, as a free is: a session opened meanwhile is its holder's. */
+  /** Asked again just before, as a free is: a session held, opened, saved or pinned since the pass began keeps its logs. */
   private async trim(sessionId: string, into: LeftoverSweepResult, days: number): Promise<void> {
     const saved = readSession(sessionId, this.deps.workspace);
     if (!saved || this.deps.held(sessionId, saved.plan)) return;
+    const pins = this.pins();
+    const lastOpenedAt = lastOpenedTimes(this.deps.workspace)[sessionId] ?? saved.meta.lastOpenedAt;
+    if (!pins || !trimDue({ ...saved.meta, lastOpenedAt }, pins.has(sessionId), this.now(), days)) return;
     const trimmed = await trimSession(sessionId, this.deps.workspace, this.now(), days);
     if (!trimmed) return;
     into.trimmed.days = days;
