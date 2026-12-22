@@ -22,6 +22,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- `ordewell allowlist set` refuses a runner the daemon does not know, names the
+  ones it knows and saves nothing. `allowlist set claude haiku` reported success
+  and left Claude Code unrestricted. `--port` and `--workspace` are read as
+  options wherever they stand, not as the runner or the subcommand (#653).
 - A setting saved, or an account renamed, on another surface in the moment a
   VS Code window or the TUI opens is shown there. On macOS the window kept the
   old value until the next save.
