@@ -1,5 +1,6 @@
 import { IFileSystem } from '../interfaces/IFileSystem';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
+import { textHead } from '../utils/textCut';
 
 export interface CollectedContext {
   agentConfig: string | null;
@@ -25,7 +26,7 @@ export async function collectResearchContext(fs: IFileSystem, runners: string[])
     const ctx = await collector.collect(r);
     if (!firstContext) firstContext = ctx;
     if (ctx.agentConfig && ctx.agentConfigPath) {
-      contextStr += `\n=== ${ctx.agentConfigPath} (${r}) ===\n${ctx.agentConfig.slice(0, 3000)}\n`;
+      contextStr += `\n=== ${ctx.agentConfigPath} (${r}) ===\n${textHead(ctx.agentConfig, 3000)}\n`;
     }
   }
   if (firstContext?.aiflowContext) {
@@ -51,7 +52,7 @@ export class ContextCollector {
     };
 
     const aiflowResult = await this.readIfExists('ORDEWELL.md');
-    if (aiflowResult) context.aiflowContext = aiflowResult.output.slice(0, ORDEWELL_CONTEXT_MAX);
+    if (aiflowResult) context.aiflowContext = textHead(aiflowResult.output, ORDEWELL_CONTEXT_MAX);
 
     const manifest = this.registry?.getManifest(runner);
     if (manifest?.contextFile) {

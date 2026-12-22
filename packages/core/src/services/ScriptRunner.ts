@@ -16,6 +16,7 @@ import { AbstractRunner, AbstractRunnerSession, type RunnerSpawnOptions } from '
 import { childEnv } from './harness/childEnv';
 import { resolveResearchShell, type ResearchShell } from './researchShell';
 import { findOnPath, interpreterMissing, interpreterOf, isShell, notAShell, shebangArgv, shebangOf, type Shebang } from './scriptShebang';
+import { textHead, textTail } from '../utils/textCut';
 
 /**
  * What runs a script task's attempt, where a runner id would name a coding
@@ -430,7 +431,7 @@ export class ScriptSession extends AbstractRunnerSession {
 
   private print(text: string): void {
     if (!text) return;
-    this.output = (this.output + text).slice(-OUTPUT_KEPT_CHARS);
+    this.output = textTail(this.output + text, OUTPUT_KEPT_CHARS);
     this.outputEmitter.emit('output', text);
     this.saveOutput(text);
     this.logOutput(text);
@@ -438,7 +439,7 @@ export class ScriptSession extends AbstractRunnerSession {
 
   private printError(text: string): void {
     if (!text) return;
-    this.errorTail = (this.errorTail + text).slice(-ERROR_TAIL_CHARS);
+    this.errorTail = textTail(this.errorTail + text, ERROR_TAIL_CHARS);
     this.print(text);
   }
 
@@ -506,17 +507,20 @@ export class ScriptSession extends AbstractRunnerSession {
   /** Streamed into the log until the step's head is full; past it, only a tail is kept, for {@link flushLogTail}. */
   private logOutput(text: string): void {
     const room = LOG_HEAD_CHARS - this.logged;
-    const head = room > 0 ? text.slice(0, room) : '';
+    const head = textHead(text, room);
     if (head) {
       this.logged += head.length;
       this.emit({ type: 'script_output', text: head });
     }
     const rest = text.slice(head.length);
     if (!rest) return;
+    // The head may stop one short, at a character it cannot hold whole: nothing later may fill it.
+    this.logged = LOG_HEAD_CHARS;
     this.logTail += rest;
     if (this.logTail.length > LOG_TAIL_CHARS) {
-      this.omitted += this.logTail.length - LOG_TAIL_CHARS;
-      this.logTail = this.logTail.slice(-LOG_TAIL_CHARS);
+      const kept = textTail(this.logTail, LOG_TAIL_CHARS);
+      this.omitted += this.logTail.length - kept.length;
+      this.logTail = kept;
     }
   }
 

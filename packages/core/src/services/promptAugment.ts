@@ -11,6 +11,7 @@ import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
 import { quotedMessageArgs } from './landingMessage';
 import { afterAllReader } from './AfterAll';
 import { REPORT_MAX_CHARS, artifactLines, boundedHandoffLines, findingLines, namedHandoff, openingLines, wordsFrom, type HandoffDigest, type StoredHandoff } from '../models/Handoff';
+import { textHead, textTail } from '../utils/textCut';
 
 const MAX_TAIL_CHARS = 500;
 /** Each dependency's share of a dependent's prompt, which carries every direct dependency's handoff (ADR-0047). */
@@ -34,7 +35,7 @@ export interface PriorOutput {
 /** The session file holds every task's report, so a runaway one is cut; the whole handoff stays in the attempt's log (ADR-0047). */
 function capReport(report: string): string {
   if (report.length <= REPORT_MAX_CHARS) return report;
-  return `${report.slice(0, REPORT_MAX_CHARS).trimEnd()}\n\n[Report cut by Ordewell at ${REPORT_MAX_CHARS} characters; the whole handoff is in the attempt's log.]`;
+  return `${textHead(report, REPORT_MAX_CHARS).trimEnd()}\n\n[Report cut by Ordewell at ${REPORT_MAX_CHARS} characters; the whole handoff is in the attempt's log.]`;
 }
 
 export function summarizeOutput(reviewReason: string | undefined, output: string, report?: string): TaskOutputSummary {
@@ -42,7 +43,7 @@ export function summarizeOutput(reviewReason: string | undefined, output: string
   return {
     reviewReason: (reviewReason ?? '').trim(),
     ...(kept ? { report: capReport(kept) } : {}),
-    logTail: kept ? '' : (output ?? '').slice(-MAX_TAIL_CHARS).trim(),
+    logTail: kept ? '' : textTail(output ?? '', MAX_TAIL_CHARS).trim(),
     capturedAt: new Date().toISOString(),
   };
 }
@@ -90,7 +91,8 @@ function handoffText(handoff: HandoffDigest, label: string): string {
 /** A plan saved before handoffs has only the report, so its share is cut as it always was. */
 function dependencyReport(report: string): string {
   if (report.length <= MAX_HANDOFF_CHARS) return report;
-  return `${report.slice(0, MAX_HANDOFF_CHARS)}\n(report cut here: ${report.length - MAX_HANDOFF_CHARS} more characters)`;
+  const head = textHead(report, MAX_HANDOFF_CHARS);
+  return `${head}\n(report cut here: ${report.length - head.length} more characters)`;
 }
 
 /** Plan order of two path labels: `2` before `10`, and `1.2` before `1.10`. */

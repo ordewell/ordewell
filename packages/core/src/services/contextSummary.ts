@@ -3,6 +3,7 @@ import { RECOVERABLE_READ_TOOLS, type CompactableMessage } from './contextCompac
 import { currentPlanBlock, extractSummary, HISTORY_KEEPS, imagesBeside, oneLine, recordBeside, SUMMARY_KEEPS, SUMMARY_TAGS } from './conversationSummary';
 import { PLANNER_TASK_READ_TOOLS } from './mcp/tools';
 import { CONTEXT_BUDGET, callBudget, replyTokens, type ModelLimits } from './plannerContextBudget';
+import { textHead } from '../utils/textCut';
 
 /**
  * How an API planner's context is condensed into a summary (ADR-0002): by its
@@ -226,7 +227,7 @@ function pack(blocks: readonly string[], max: number): string[] {
   for (const block of blocks) {
     if (block.length > max) {
       flush();
-      for (let at = 0; at < block.length; at += max) parts.push(block.slice(at, at + max));
+      for (let at = 0; at < block.length; at += parts[parts.length - 1].length) parts.push(textHead(block.slice(at), max));
       continue;
     }
     if (current.length + block.length + 2 > max) flush();

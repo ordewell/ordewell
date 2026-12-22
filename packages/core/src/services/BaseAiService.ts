@@ -485,7 +485,7 @@ export abstract class BaseAiService {
         ...(named.toolLabel ? { toolLabel: named.toolLabel } : {}),
         args: JSON.stringify(tc.args),
         result: toolResult.output.length > LOG_MAX
-          ? toolResult.output.slice(0, LOG_MAX) + `\n[... truncated, total ${toolResult.output.length} chars]`
+          ? textHead(toolResult.output, LOG_MAX) + `\n[... truncated, total ${toolResult.output.length} chars]`
           : toolResult.output,
         success: toolResult.success,
         outcome,

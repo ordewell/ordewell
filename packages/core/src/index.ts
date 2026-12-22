@@ -231,6 +231,7 @@ export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
+export { textHead } from './utils/textCut';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type PhoneAccess, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 export { phoneAccessFor, phoneSettingsRefusal } from './phoneAccess';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';

@@ -1,4 +1,5 @@
 import type { ModelToolCall } from '../../model';
+import { textHead } from '../../../utils/textCut';
 
 /** The identical call in a row whose result carries a nudge. */
 export const REPEAT_NUDGE_AT = 3;
@@ -35,7 +36,7 @@ export function repeatNudge(call: ModelToolCall): string {
 /** The reason an attempt ended on a repeated call, naming the call and its arguments. */
 export function repeatFailure(call: ModelToolCall): string {
   const args = canonical(call.arguments);
-  const quoted = args.length > QUOTED_ARGS ? `${args.slice(0, QUOTED_ARGS)}…` : args;
+  const quoted = args.length > QUOTED_ARGS ? `${textHead(args, QUOTED_ARGS)}…` : args;
   return `The model called ${call.name} with identical arguments ${REPEAT_FAIL_AT} times in a row (${quoted}), so the built-in runner stopped the attempt.`;
 }
 

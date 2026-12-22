@@ -8,7 +8,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { ResearchChat, ToolResult } from './BaseAiService';
 import type { ResearchProgress, ResearchStep } from '../models/Task';
 import type { UsageRecord, UsageTotals } from '../models/Usage';
-import { textHead } from '../utils/textCut';
+import { textHead, textTail } from '../utils/textCut';
 
 /**
  * Read-only research subagents (issue #34), opencode-style: one stateless
@@ -139,7 +139,7 @@ function withoutContext({ contextTokens: _context, ...record }: UsageRecord): Us
 /** What a research call asked for and never got, in a line the planner can hand to another agent. */
 export function describeCall(name: string, args: Record<string, unknown>): string {
   const text = JSON.stringify(args);
-  return `${name} ${text.length > 200 ? `${text.slice(0, 200)}...` : text}`;
+  return `${name} ${text.length > 200 ? `${textHead(text, 200)}...` : text}`;
 }
 
 /**
@@ -159,7 +159,7 @@ export function partialDigest(found: string, unread: string[], maxSteps = SUBAGE
   // Keep the end: an agent closes with what it did not cover, which is what
   // the planner needs most from a partial digest.
   const head = Math.max(0, Math.floor((room - marker.length) * 0.6));
-  const body = text.length > room ? `${text.slice(0, head)}${marker}${text.slice(text.length - Math.max(0, room - marker.length - head))}` : text;
+  const body = text.length > room ? `${textHead(text, head)}${marker}${textTail(text, room - marker.length - head)}` : text;
   return `${header}\n\n${body}\n\n${left}`;
 }
 

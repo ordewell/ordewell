@@ -1,7 +1,7 @@
 import { isAbsolute } from 'path';
 import {
   RUNNER_MARKER_VARIABLE, RUNNER_PLAN_REFUSAL, callerAncestry, handoffLines, isolationViewOfPlan, mintSessionId, redactAgentText,
-  resolveUserTaskRef, serveStdioMcp, taskOrderLabel,
+  resolveUserTaskRef, serveStdioMcp, taskOrderLabel, textHead,
   type CallerProcess, type IsolationHandoff, type McpPrompt, type McpTool, type McpToolReply, type SessionResponse, type Task,
 } from '@ordewell/core';
 import { ensureDaemonOwned, resolvePort } from '../daemon';
@@ -70,7 +70,7 @@ function bounded(lines: string[], cut = CUT): string {
   const text = redactAgentText(lines.join('\n'));
   if (text.length <= REPLY_MAX_CHARS) return text;
   const note = `\n[${cut}]`;
-  return text.slice(0, REPLY_MAX_CHARS - note.length) + note;
+  return textHead(text, REPLY_MAX_CHARS - note.length) + note;
 }
 
 /** A reply's lines, and what its cut note says to ask for instead when it is cut. */

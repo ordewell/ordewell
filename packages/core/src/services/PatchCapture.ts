@@ -13,6 +13,7 @@ import { resolveTaskRef, titledTaskRefOf } from './TaskRefs';
 import type { ApplyPatchArgs, McpToolReply } from './mcp/tools';
 import { shellQuoted } from '../utils/shell';
 import { realPathOf } from '../utils/realPath';
+import { textTail } from '../utils/textCut';
 
 /*
  * A read-only task's prototype, kept as a patch (ADR-0050). Its worktree is
@@ -394,7 +395,7 @@ function readOwn(scratch: string, name: string, max: number): Buffer {
 /** Git's own words on why a script stopped, its last lines. */
 function failure(step: string, outcome: ToolOutcome): string {
   const said = outcome.output.trim();
-  return `${step}: ${said.length > 1500 ? `…${said.slice(-1500)}` : said || 'it failed with no output'}`;
+  return `${step}: ${said.length > 1500 ? `…${textTail(said, 1500)}` : said || 'it failed with no output'}`;
 }
 
 const SHA = /^[0-9a-f]{40,64}$/;
@@ -616,7 +617,7 @@ function gitSaid(stderr: string): string {
   const lines = stderr.trim().split('\n');
   const errors = lines.filter((line) => line.startsWith('error:'));
   const said = (errors.length > 0 ? errors : lines).join('\n');
-  return said.length > 1500 ? `…${said.slice(-1500)}` : said || 'it failed with no output';
+  return said.length > 1500 ? `…${textTail(said, 1500)}` : said || 'it failed with no output';
 }
 
 function gitRefused(lead: string, stderr: string): PatchApplyResult {

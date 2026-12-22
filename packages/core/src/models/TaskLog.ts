@@ -6,7 +6,7 @@ import type { UsageRecord } from './Usage';
 import type { RunnerCommand, RunnerMcpServer, RunnerModelRef } from './RunnerCommand';
 import type { StoredHandoff } from './Handoff';
 import type { PromptPartSpan } from './PromptPart';
-import { textHead } from '../utils/textCut';
+import { textHead, textTail } from '../utils/textCut';
 
 /**
  * One entry of a structured task's log (ADR-0018, P1): what a runner did,
@@ -386,7 +386,7 @@ export function digestTaskLog(events: readonly TaskLogEvent[], maxCalls: number)
   const gap = (): string[] => (out.length > 0 ? [''] : []);
   const said = lastText?.trim();
   if (said) {
-    const end = said.length > DIGEST_MESSAGE_CHARS ? `…${said.slice(-DIGEST_MESSAGE_CHARS)}` : said;
+    const end = said.length > DIGEST_MESSAGE_CHARS ? `…${textTail(said, DIGEST_MESSAGE_CHARS)}` : said;
     out.push(...gap(), 'Its last message:', ...end.split('\n').map((l) => `  ${l}`));
   }
   if (lastError) out.push(...gap(), `It stopped with an error: ${lastError}`);

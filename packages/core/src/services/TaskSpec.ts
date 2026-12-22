@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { taskKinds, unknownTypeRefusal } from '../models/TaskKind';
+import { textHead } from '../utils/textCut';
 
 /**
  * A task as the planner writes it, by any route: the fields `submit_plan`
@@ -177,7 +178,7 @@ export function taskOpSchema() {
 /** A value as a refusal quotes it, cut short so one long field does not drown the message. */
 function shown(value: unknown): string {
   const json = JSON.stringify(value) ?? String(value);
-  return json.length > 60 ? `${json.slice(0, 57)}...` : json;
+  return json.length > 60 ? `${textHead(json, 57)}...` : json;
 }
 
 /** One field the spec holds in a shape the table refuses, and why, completing a sentence after the task's name. */
