@@ -46,7 +46,10 @@
 # everything but `ios`, which it owes only when the commit it would land differs
 # from main in something that job reads (ios/, the wire vectors under protocol/)
 # or that selection cannot judge (this file and the scope scripts among them),
-# or when the difference cannot be read. A push
+# or when the difference cannot be read. Package manifests, the lockfile and the
+# authors lists are not on that job's disk, so on a pull request and in the queue
+# they run everything else and leave `ios` out: a release waits for no macOS
+# runner. A push
 # to main, a release (through workflow_call), the nightly schedule and a manual
 # run run everything, save two runs that reuse a proof. A release of a commit
 # main's own push run, or else the merge queue's run, already proved reuses
@@ -787,7 +790,18 @@ jobs:
       XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 
     steps:
+      # What this job reads and no more: the app, the vectors its tests read and
+      # the confirm step's scripts. No package manifest, lockfile or other root
+      # file is here, which is why a release's changes to them leave this job out
+      # (IOS_NEVER_HAS in scripts/change-scope.mjs). Cone mode would add every
+      # root file.
       - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /ios/
+            /protocol/
+            /scripts/
+          sparse-checkout-cone-mode: false
 
       - name: Use Node.js 22.19
         uses: actions/setup-node@v7
