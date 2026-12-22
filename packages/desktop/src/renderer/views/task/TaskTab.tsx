@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { AttemptUsage, SurfaceTask, TaskType } from '@ordewell/core';
-import { AFTER_ALL, AFTER_ALL_TEXT, taskRowView, titledRefs, titledTaskRefOf, usageText, walkPlan } from '@ordewell/core/plan-utils';
+import { AFTER_ALL, AFTER_ALL_TEXT, scriptTaskText, taskRowView, titledRefs, titledTaskRefOf, usageText, walkPlan } from '@ordewell/core/plan-utils';
 import { checkLabel, OpenLinkContext, OpenPatchContext, TaskHandoff, TaskLogApp, TaskLogBridgeContext, verdictSummary } from '@ordewell/ui';
 import {
   Button, IconButton, RunnerBadge, RunnerGlyph, StatusIndicator, Tabs, statusLineOf, statusOf, useRunnerName,
@@ -103,7 +103,7 @@ function Details({ task, tasks, onOpenChat }: { task: SurfaceTask; tasks: readon
       </section>
       <section aria-label="Prompt">
         <h3>Prompt</h3>
-        <pre className="session-prompt">{task.type === 'script' ? task.script ?? '' : task.prompt || task.description}</pre>
+        <pre className="session-prompt">{task.type === 'script' ? scriptTaskText(task) : task.prompt || task.description}</pre>
       </section>
       <section aria-label="Assignment">
         <h3>Assignment</h3>

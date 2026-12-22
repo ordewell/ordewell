@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChildPlanEntry, ChildPlanView, RunTask, SurfaceTask } from '@ordewell/core';
+import { scriptTaskText } from '@ordewell/core/plan-utils';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, UndeliveredWords } from '../childDrafts';
@@ -153,6 +154,8 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
     const descendants = tree.filter((entry) => entry.parent === childId && entry.taskId === task.id);
     return <div className="child-task" key={task.id}>
       <span>{task.title} · {live?.status ?? task.status}</span>
+      {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
+      {task.type === 'script' && <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>}
       {question && (answerable
         ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
         : <p>{question}</p>)}

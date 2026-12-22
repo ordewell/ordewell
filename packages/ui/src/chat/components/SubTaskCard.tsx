@@ -3,7 +3,7 @@ import SkillChips from './SkillChips';
 import ModelSelector from './ModelSelector';
 import TaskAssignment, { TaskAssignmentReadout } from './TaskAssignment';
 import TaskHandoff from './TaskHandoff';
-import { cardEditable, pausedOnLimit, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
+import { cardEditable, pausedOnLimit, scriptTaskText, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, TaskRowAction, AssignmentScope } from '@ordewell/core';
 import { statusOf } from '../../design/status';
 import { RunnerOptionItem, StatusBadge, TaskActions, TaskMarkControl, TaskRevertControl, UsageLimitControls, runnerOptionsFor, statusBadge } from './TaskCard';
@@ -149,7 +149,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
           <TaskCheck row={row} />
           <span className="subtask-order">{row.orderLabel}.</span>
           <span className={`task-type-badge small ${task.type}`}>
-            {task.type === 'ai' ? 'AI' : 'Manual'}
+            {task.type === 'ai' ? 'AI' : task.type === 'script' ? 'Script' : 'Manual'}
           </span>
           <button type="button" className="task-heading" aria-expanded={expanded}
             title={expanded ? 'Collapse task details' : 'Expand task details'}
@@ -168,6 +168,9 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
           <div className="subtask-card-body">
             {handoff && <TaskHandoff handoff={handoff} taskName={(id) => taskRefOf(tasks ?? [], id)}
               onReadFull={onOpenLog && chatAvailable ? () => onOpenLog(task.id) : undefined} />}
+
+            {/* Running the plan approves it, as it does a top-level script's (ADR-0035). */}
+            {task.type === 'script' && <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>}
 
             {canEdit && task.type === 'ai' && task.prompt && (
               editingPrompt === null ? (
