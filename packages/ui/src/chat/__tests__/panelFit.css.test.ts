@@ -29,6 +29,13 @@ describe('the chat column keeps the composer in the panel', () => {
     expect(Number(declared('.setup-panel', 'flex-shrink'))).toBeGreaterThan(Number(declared('.plan-dock', 'flex-shrink')));
   });
 
+  it('scrolls a long /help list instead of pushing Close and the composer out', () => {
+    expect(parseInt(declared('.slash-output', 'min-height') ?? '0', 10)).toBeGreaterThan(0);
+    expect(declared('.slash-output > div', 'min-height')).toBe('0');
+    expect(declared('.slash-output > div', 'overflow-y')).toBe('auto');
+    expect(declared('.slash-output .btn-reject', 'flex-shrink')).toBe('0');
+  });
+
   it('keeps the Settings toggle and the dock bar from being squeezed out', () => {
     expect(parseInt(declared('.setup-panel', 'min-height') ?? '0', 10)).toBeGreaterThanOrEqual(28);
     expect(parseInt(declared('.plan-dock', 'min-height') ?? '0', 10)).toBeGreaterThanOrEqual(30);
