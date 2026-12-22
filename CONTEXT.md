@@ -2194,7 +2194,9 @@ reverted task in any run; and of the run itself, landed work with nothing left
 to move it, a *Blocked run*, and, below Act, a planner reply to a *Wake-up turn*
 that nothing will follow, which the user answers by writing to the planner or
 by acting on the run (a merge, run, retry or skip). The reply to the end-of-run
-wake-up alone is the wrap-up and asks nothing, so it is none.
+wake-up alone is the wrap-up and asks nothing, so it is none; nor is any reply
+once the run ended with every task completed or skipped, no blocker or open item
+handed over, and no research as the last work done.
 It carries an id that names the wait and not just its attempt, which can wait
 many times, so a later wait is another escalation; the task it belongs to, which
 links to the
@@ -2364,7 +2366,8 @@ every attempt (`ctx 61k (6%) · $1.75`) — and it carries no token count and no
 wall time. A part nobody reported is left out, the cost included. The plan's
 *Tasks total* is the cost summed per currency over every attempt, subtasks
 included, followed by the runners none of whose attempts reported a cost
-(`Tasks total: $3.20 · codex reports no cost`), each named only once an attempt
+(`Tasks total: $3.20 · Codex reports no cost`), and is not drawn when none
+reported any; each runner is named only once an attempt
 of it has ended having reported usage: Claude Code states its cost only at a
 turn's end, so a first attempt still in its turn has not said yet. It has no
 meter. A TUI plan row

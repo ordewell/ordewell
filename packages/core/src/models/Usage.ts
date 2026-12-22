@@ -1,3 +1,7 @@
+import { providerRunnerLabel } from '../services/providerRunners';
+import { accountRunnerLabel, splitRunnerId } from '../services/runnerAccountIds';
+import { RUNNER_LABELS } from '../services/runnerCatalog';
+
 /** How the runner says this session is paid for; absent means it has not said. */
 export interface SessionBilling {
   type: 'subscription' | 'api-key';
@@ -614,9 +618,17 @@ function runnersOf(tasks: readonly UsageTask[]): AttemptUsage[] {
   return tasks.flatMap((task) => [...task.attemptUsage ?? [], ...runnersOf(task.subtasks ?? [])]);
 }
 
+/** A runner as people know it, an account's as its agent and the account's id: the store holding its label is Node-only. One Ordewell does not ship keeps its id. */
+function runnerName(id: string): string {
+  const { runner, account } = splitRunnerId(id);
+  const agent = Object.hasOwn(RUNNER_LABELS, runner) ? RUNNER_LABELS[runner] : providerRunnerLabel(runner) ?? runner;
+  return account === undefined ? agent : accountRunnerLabel(agent, account);
+}
+
 /**
- * `Tasks total: $3.20 · codex reports no cost`: the cost over every attempt,
- * then the runners none of whose attempts reported one — codex reports no
+ * `Tasks total: $3.20 · Codex reports no cost`: the cost over every attempt,
+ * then the runners none of whose attempts reported one, which make it partial;
+ * null when no attempt reported any, as there is no total to show. Codex reports no
  * price, and a price table is not Ordewell's to keep (ADR-0017 U1). A runner is
  * named only once an attempt of it has ended having reported usage: Claude
  * Code states a cost only on a turn's last line, so a first attempt still in
@@ -625,11 +637,12 @@ function runnersOf(tasks: readonly UsageTask[]): AttemptUsage[] {
  */
 export function tasksTotalText(tasks: readonly UsageTask[]): string | null {
   const attempts = runnersOf(tasks);
-  if (attempts.length === 0) return null;
+  const cost = costParts(planUsage(tasks).totals);
+  if (cost.length === 0) return null;
   const costed = (a: AttemptUsage): boolean => Object.keys(a.totals.reportedCost ?? {}).length > 0;
   const costless = [...new Set(attempts.filter((a) => a.endedAt !== undefined && isMeasured(a.totals)).map((a) => a.runner))]
-    .filter((runner) => !attempts.some((a) => a.runner === runner && costed(a)));
+    .filter((runner) => !attempts.some((a) => a.runner === runner && costed(a)))
+    .map(runnerName);
   const note = costless.length === 0 ? [] : [`${costless.length === 1 ? costless[0] : `${costless.slice(0, -1).join(', ')} and ${costless.at(-1)}`} ${costless.length === 1 ? 'reports' : 'report'} no cost`];
-  const parts = [...costParts(planUsage(tasks).totals), ...note];
-  return parts.length > 0 ? `Tasks total: ${parts.join(' · ')}` : null;
+  return `Tasks total: ${[...cost, ...note].join(' · ')}`;
 }

@@ -95,7 +95,7 @@ import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import type { HeldPrompt } from '../conversation/promptHold';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, closedWithNothingLeft, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
 import { sessionRunnerListOf } from './sessionRunnerList';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
@@ -1328,12 +1328,15 @@ export class Session {
    * Below Act a wake-up's turn can only talk to the user, so its reply is the
    * run's last word once no turn, input or wake-up is left to follow it. At
    * Act the supervisor carries the run, and a subplanner answers its parent
-   * (ADR-0029).
+   * (ADR-0029). A run that ended with everything passed and nothing left to
+   * decide is closed by that reply, whatever it says (ADR-0053).
    */
   private plannerWaits(): { plannerWaits?: string } {
     if (!this.plan || this.position.answersToParent || this.supervision.standing().level === 'act') return {};
     if (this.isPlannerBusy || this.turns.turnRunning || (this.plan.pendingTurns?.length ?? 0) > 0) return {};
     if (this.supervision.wakeOwed || this.plan.plannerResend?.at !== undefined) return {};
+    const { scheduled, resumable } = this.orchestrator.activity;
+    if (!scheduled && !resumable && !this.orchestrator.autoMergeWait && closedWithNothingLeft(this.store.planTasks)) return {};
     const at = wakeUpReply(this.plan.conversationHistory ?? []);
     return at === undefined ? {} : { plannerWaits: at };
   }

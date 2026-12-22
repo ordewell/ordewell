@@ -1087,7 +1087,7 @@ describe('TUI end to end', () => {
     await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: ≈$1.60'));
     h.output.columns = 140;
     h.output.emit('resize');
-    await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: ≈$1.60 · codex reports no cost'));
+    await vi.waitFor(() => expect(h.screen()).toContain('Tasks total: ≈$1.60 · Codex reports no cost'));
     expect(h.screen()).not.toMatch(/\d+ in\b|\d+ out\b|cached|ctx unknown|cost unknown/);
 
     h.type('/open t1');
@@ -1108,7 +1108,7 @@ describe('TUI end to end', () => {
     })];
     h.daemon.emit({ type: 'status_update', tasks: [{ id: 't1', status: 'completed', attemptUsage: continued }] });
     await vi.waitFor(() => expect(chatLine('ctx 120k (12%) · ≈$2.25')).toBe(true));
-    expect(h.screen()).toContain('Tasks total: ≈$2.35 · codex reports no cost');
+    expect(h.screen()).toContain('Tasks total: ≈$2.35 · Codex reports no cost');
 
     h.type('\x1b');
     await vi.waitFor(() => expect(h.app.getState().taskView).toBeNull());
@@ -1125,7 +1125,7 @@ describe('TUI end to end', () => {
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('Loaded "Build the login flow".'));
     expect(h.transcript()).toContain('Planner ctx 61k (6%) · ≈$7.89 API-equivalent');
-    expect(h.screen()).toContain('Tasks total: ≈$2.35 · codex reports no cost');
+    expect(h.screen()).toContain('Tasks total: ≈$2.35 · Codex reports no cost');
     h.type('/open t1');
     h.type('\r');
     await vi.waitFor(() => expect(h.screen()).toContain('→ Task 1'));
