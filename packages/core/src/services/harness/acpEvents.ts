@@ -310,17 +310,20 @@ export function endTurn(turn: AcpTurn, stopReason: string | { unreadable: string
 // A measure the agent leaves out stays out of the record: unknown, not zero.
 // `thoughtTokens` has no place in a record, and `totalTokens` is only a sum.
 // The reducer keeps no state across turns and ACP names no call, so each
-// turn's builder has nothing to count twice.
+// turn's builder has nothing to count twice. The usage is the turn's total
+// across its model calls: marked an aggregate, or a long turn would read as one
+// call, sizing a budget's reserve and filling the context meter with it.
 function usageRecord(turn: AcpTurn, usage: AcpTokenUsage | null | undefined): UsageRecord | null {
   if (!usage) return null;
   const measure = (value: number | null | undefined) => (typeof value === 'number' ? value : undefined);
   const inputTokens = measure(usage.inputTokens);
   const outputTokens = measure(usage.outputTokens);
   const cachedInputTokens = measure(usage.cachedReadTokens);
-  return new UsageRecordBuilder(turn.source).call({
+  const record = new UsageRecordBuilder(turn.source).call({
     ...(turn.model !== undefined ? { model: turn.model } : {}),
     ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(outputTokens !== undefined ? { outputTokens } : {}),
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
   });
+  return record && { ...record, aggregate: true };
 }

@@ -8,7 +8,7 @@ import type { RunOrigin } from './TaskOrchestrator';
 import type { ExecutionCommand, LoopGuard } from './ExecutionCommands';
 import type { WakeUpTurn } from './PlannerConversation';
 import { namedFirst, Supervisor, WAKE_DEBOUNCE_MS, type DigestReader, type RunEventInput, type SupervisorHost, type SupervisorOptions } from './Supervisor';
-import { cut, planWakeFacts, type WakeCacheClock } from './WakePolicy';
+import { cut, endsUnaided, planWakeFacts, type WakeCacheClock } from './WakePolicy';
 import type { StartWait } from './readiness';
 import { SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
 import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
@@ -510,12 +510,20 @@ export class RunSupervision {
    * Whether a delegated task's report waits for its checks (ADR-0057 R4). Its
    * check judges the work, not the report, so a wake at a done child's end could
    * only wait for that verdict: the report goes with it, one wake for both. A
-   * child that ended otherwise, left something open, or has no check still to
-   * end wakes its parent at once.
+   * check that loops gives its verdict as its loop ends, not between rounds
+   * (ADR-0045 L3). A child that ended otherwise, left something open, or has no
+   * check whose verdict still comes by itself wakes its parent at once: one
+   * behind a failure, on hold or waiting on a person may never end while other
+   * work goes on.
    */
   private waitsForChecks(task: Readonly<Task>): boolean {
     if (task.type !== 'delegated' || task.status !== 'completed' || (task.handoff?.subtree?.open.length ?? 0) > 0) return false;
-    return this.host.checksOf(task).some((check) => !reportEnded(check) && check.status !== 'skipped');
+    const tasks = this.host.tasks();
+    const repeating = repeatingChecks(tasks);
+    const pending = this.host.checksOf(task).filter((check) => check.status !== 'skipped' && (!reportEnded(check) || repeating.has(check.id)));
+    if (pending.length === 0) return false;
+    const ends = endsUnaided(tasks, this.host.startWaits(), this.standing().mergeAtGatesAutomatically);
+    return pending.some((check) => ends(check.id));
   }
 
   /** The delegated tasks whose report waits for their checks (see {@link waitsForChecks}). */
@@ -524,7 +532,7 @@ export class RunSupervision {
   }
 
   /**
-   * Send each report that waited for checks none of which is left to end.
+   * Send each report that waited for checks none of which is left to end by itself.
    * `all`: the checks still to end never will, as the run is over or idle
    * with nothing to start, so every report owed goes now: none waits for
    * nothing (ADR-0057 R4).
@@ -787,6 +795,8 @@ export class RunSupervision {
     const held = heldByCall(record);
     if (held) this.told.add(held);
     else if (record.outcome === 'done' && record.task && STARTING_COMMANDS.has(record.command)) this.told.delete(record.task.id);
+    // A hold or a skip settles no task, and may be the check's a report waits for.
+    this.reportChecked();
   }
 
   /** The oscillation guard on a supervisor's edit taking the plan from `before` to `after`; a trip is told to the user. */

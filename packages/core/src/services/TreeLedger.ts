@@ -161,8 +161,10 @@ export class TreeLedger {
   /** A session's reserve before its node has seen a call, and never less. */
   private readonly reserveFloor: number;
   private readonly reserveCap: number;
-  /** The largest call each node's own sessions reported, from the log as the rest is: what sizes its reserve. */
+  /** The largest call each node's own sessions reported, its subplanner's among them, from the log as the rest is: what sizes a session's reserve. */
   private readonly largestCall = new Map<NodePath, number>();
+  /** The largest its subplanner's turns reported alone: what sizes a turn's. */
+  private readonly largestTurnCall = new Map<NodePath, number>();
   private readonly failed: (err: unknown) => void;
   /** Sessions holding an allowance, by node. */
   private readonly live = new Map<NodePath, number>();
@@ -201,7 +203,11 @@ export class TreeLedger {
   /** One fact on the tree and on what answers for walking it. */
   private apply(fact: TreeFact): void {
     applyFact(this.tree, fact);
-    if (fact.kind === 'tokens_spent' && fact.call && fact.tokens > (this.largestCall.get(fact.node) ?? 0)) this.largestCall.set(fact.node, fact.tokens);
+    if (fact.kind === 'tokens_spent' && fact.call) {
+      for (const largest of fact.turn ? [this.largestCall, this.largestTurnCall] : [this.largestCall]) {
+        if (fact.tokens > (largest.get(fact.node) ?? 0)) largest.set(fact.node, fact.tokens);
+      }
+    }
     const parent = parentPath(fact.node);
     if (fact.kind === 'node_closed' && parent !== null) this.openUnder.get(parent)?.delete(fact.node);
     if (fact.kind !== 'node_opened') return;
@@ -270,7 +276,20 @@ export class TreeLedger {
    * holding a parent's whole budget.
    */
   private reserve(node: NodePath): number {
-    return Math.min(this.reserveCap, Math.max(this.reserveFloor, 2 * (this.largestCall.get(node) ?? 0)));
+    return this.reserveOf(this.largestCall.get(node));
+  }
+
+  /**
+   * What its subplanner's turn needs, sized by that planner's own calls: a
+   * task's context is not the planner's, and one large call of a task that has
+   * since passed must not refuse the turn that would report it.
+   */
+  private turnReserve(node: NodePath): number {
+    return this.reserveOf(this.largestTurnCall.get(node));
+  }
+
+  private reserveOf(largest = 0): number {
+    return Math.min(this.reserveCap, Math.max(this.reserveFloor, 2 * largest));
   }
 
   private liveReserve(node: NodePath): number {
@@ -294,7 +313,7 @@ export class TreeLedger {
    */
   private claimRoom(path: NodePath): number {
     const node = this.at(path);
-    return node.open ? Math.max(0, this.free(node) - Math.max(node.kept, this.reserve(path)) - this.liveReserve(path)) : 0;
+    return node.open ? Math.max(0, this.free(node) - Math.max(node.kept, this.turnReserve(path)) - this.liveReserve(path)) : 0;
   }
 
   numbers(path: NodePath): BudgetNumbers {
@@ -323,7 +342,7 @@ export class TreeLedger {
       spent: (record, { taskId, attempt }) => this.spend(path, spentTokens(record), { taskId, attempt }, record.aggregate !== true),
       turnRefusal: () => {
         const left = this.turnCover(path);
-        const needs = this.reserve(path);
+        const needs = this.turnReserve(path);
         return left >= needs ? null : `Level ${levelOf(path)} refused this turn: a turn here needs ${needs} tokens to start, and ${left} are left across this node and its children.`;
       },
       turnSpent: (record) => this.spend(path, spentTokens(record), { turn: true }, record.aggregate !== true),
@@ -524,8 +543,9 @@ export class TreeLedger {
    * the next call of each live session and the one after, each the size of the
    * one just reported, which a long context only grows from. An estimate, never
    * more than the reserve that is held for it, which twice the largest call
-   * sizes. No live session means a runner
-   * winding down, with no call to follow.
+   * sizes. A sum across calls says only that none of them was larger, so its
+   * estimate is the smaller of twice it and that reserve too. No live session
+   * means a runner winding down, with no call to follow.
    */
   private stopShortOfLimit(path: NodePath, call: number, turn: boolean): void {
     const sessions = (this.live.get(path) ?? 0) + (turn ? 1 : 0);
@@ -561,7 +581,7 @@ export class TreeLedger {
   private park(path: NodePath): void {
     const node = this.at(path);
     if (node.open) {
-      const want = this.reserve(path) - node.kept;
+      const want = this.turnReserve(path) - node.kept;
       if (want > 0) {
         const fromRoom = Math.min(want, this.room(node));
         const tokens = fromRoom + this.takeFromChildren(path, want - fromRoom);

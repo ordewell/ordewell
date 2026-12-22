@@ -252,11 +252,14 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   a done child's end could only wait for that verdict, and cost the parent a turn for it at each
   level: a child that ended `done` with nothing `open` and a check still to end has its report
   kept on its task, owed as a report to a planner is so a restart still owes it, and sent as its
-  last check ends, in the wake that check's verdict is in. A child that ended `blocked` or
-  `failed`, one with `open`, and one with no check still to end wake the planner at once. A
-  check that will not end sends no verdict, so a report owed goes as the run ends, or as it
-  stands idle with nothing that can start: nothing a report says is delayed past the point where
-  no verdict can come. Not waiting on the cohort alone is deliberate: it would be bound to its
+  last check ends, in the wake that check's verdict is in. A check that loops ends with its loop:
+  between rounds it has given no verdict yet ([ADR-0045](0045-a-check-repeats-with-its-fix-until-it-passes.md) L3).
+  A child that ended `blocked` or `failed`, one with `open`, and one with no check still to end
+  wake the planner at once. So does one whose every check still to end can no longer end by itself,
+  as it is on hold, unapproved or waiting on a person, or waits on a task that is, or that failed:
+  unrelated work can go on for hours beside it. That is read as each task settles and as a call
+  holds or skips one, and the report goes in any case as the run ends, or as it stands idle with
+  nothing that can start: nothing a report says is delayed past the point where no verdict can come. Not waiting on the cohort alone is deliberate: it would be bound to its
   slowest task. There are no keep-warm pings: they are model turns that grow the context.
 - **Bounded wakes (R5).** A wake has a size cap, 24,000 characters, with one line per ride-along
   event of at most 120: a pass, or a held event that holds no work back. A digest names a task in at
@@ -567,3 +570,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-11-24 — the wait tool's rejection states Codex's tool deadline as 0.171.0's source has it, 300s (ADR-0022 T5).
 - 2026-12-07: R4: `auto_merge_held` tells of a gate whose automatic merge waits for an ops task (ADR-0020); the wait ends by itself, so the wake-up rate guard does not count it.
 - 2026-12-21 — R4: a done child's report with nothing `open` waits for its checks and goes in the wake of the last one's verdict, one wake where there were two; a blocked or failed child, `open`, or no check wakes at once, and a check that never ends sends the report with the run's end or idle.
+- 2026-12-22 — R4: from review: a done child's report is held through the rounds of a check that loops, and goes at once where no check of it can end without a decision, where it waited for the run's end or idle.
