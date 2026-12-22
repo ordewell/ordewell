@@ -4598,16 +4598,14 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 .chat-msg-attachment {
   padding-right: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-input-attachment.preparing {
   opacity: 0.6;
 }
 
-.chat-input-attachment-name {
+.chat-input-attachment-name,
+.chat-msg-attachment-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
