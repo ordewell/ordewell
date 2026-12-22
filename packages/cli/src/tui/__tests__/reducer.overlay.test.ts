@@ -24,7 +24,7 @@ function withPicker(over: Partial<PickerState>, state: Partial<TuiState> = {}): 
         multi: false,
         chosen: [],
         filterable: true,
-        action: { kind: 'delete-session' },
+        action: { kind: 'load-session' },
         ...over,
       },
     },
@@ -75,7 +75,7 @@ describe('picker navigation', () => {
 
 describe('fixed-list picker', () => {
   const sessions = (over: Partial<PickerState> = {}) => withPicker({
-    action: { kind: 'delete-session' },
+    action: { kind: 'load-session' },
     filterable: false,
     items: [
       { id: 'a', label: 'Low' },
@@ -87,7 +87,7 @@ describe('fixed-list picker', () => {
 
   it('a digit chooses its row straight away', () => {
     const { state, effects } = press(sessions(), 'char', '2');
-    expect(effects).toEqual([{ type: 'deleteSession', sessionId: 'b' }]);
+    expect(effects).toEqual([{ type: 'loadSession', sessionId: 'b' }]);
     expect(state.overlay).toBeNull();
   });
 
@@ -124,13 +124,19 @@ describe('fixed-list picker', () => {
 describe('picker selection', () => {
   it('choosing a row applies it and closes', () => {
     const { state, effects } = press(withPicker({ index: 1 }), 'enter');
-    expect(effects).toEqual([{ type: 'deleteSession', sessionId: 'b/2' }]);
+    expect(effects).toEqual([{ type: 'loadSession', sessionId: 'b/2' }]);
     expect(state.overlay).toBeNull();
   });
 
   it('chooses from the filtered list, not the original one', () => {
     const { effects } = press(withPicker({ filter: 'gam', index: 0 }), 'enter');
-    expect(effects).toEqual([{ type: 'deleteSession', sessionId: 'c/3' }]);
+    expect(effects).toEqual([{ type: 'loadSession', sessionId: 'c/3' }]);
+  });
+
+  it('choosing a session to delete asks first, naming the session', () => {
+    const { state, effects } = press(withPicker({ index: 1, action: { kind: 'delete-session' } }), 'enter');
+    expect(effects).toEqual([]);
+    expect(state.overlay).toMatchObject({ kind: 'confirm', quote: 'Beta', action: { kind: 'delete-session', sessionId: 'b/2' } });
   });
 
   it('does nothing when the filter matches no items', () => {
@@ -853,6 +859,20 @@ describe('plain confirms', () => {
 
     expect(state.overlay).toBeNull();
     expect(effects).toEqual([{ type: 'removeTask', sessionId: 's1', taskId: 't1' }]);
+  });
+
+  it('enter on a delete-session confirm deletes that session and closes it', () => {
+    const { state, effects } = press(asking({ kind: 'delete-session', sessionId: 's9' }), 'enter');
+
+    expect(state.overlay).toBeNull();
+    expect(effects).toEqual([{ type: 'deleteSession', sessionId: 's9' }]);
+  });
+
+  it('escape on a delete-session confirm deletes nothing', () => {
+    const { state, effects } = press(asking({ kind: 'delete-session', sessionId: 's9' }), 'escape');
+
+    expect(state.overlay).toBeNull();
+    expect(effects).toEqual([]);
   });
 
   it('enter on a new-session confirm starts over', () => {

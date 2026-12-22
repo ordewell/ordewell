@@ -417,6 +417,7 @@ export type ConfirmAction =
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
   | { kind: 'remove-task'; taskId: string }
+  | { kind: 'delete-session'; sessionId: string }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
   | { kind: 'force-start-gated'; taskId: string }

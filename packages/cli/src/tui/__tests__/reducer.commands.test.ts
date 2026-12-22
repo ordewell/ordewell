@@ -539,7 +539,19 @@ describe('sessions', () => {
   it('/delete removes a session by id', () => {
     expect(run('/delete session-9').effects).toEqual([{ type: 'deleteSession', sessionId: 'session-9' }]);
     expect(run('/delete session-9 --discard-unmerged').effects).toEqual([{ type: 'deleteSession', sessionId: 'session-9', discardUnmerged: true }]);
-    expect(run('/delete --discard-unmerged').effects).toEqual([]);
+  });
+
+  it('/delete with no id opens the list of saved sessions', () => {
+    const { state, effects } = run('/delete');
+    expect(effects).toEqual([{ type: 'loadSessions' }]);
+    expect(state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'delete-session' } } });
+  });
+
+  it('/delete --discard-unmerged with no id shows the usage line', () => {
+    const { state, effects } = run('/delete --discard-unmerged');
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
+    expect(JSON.stringify(state.conversation)).toContain('Usage: /delete <session-id>');
   });
 
   it('/new asks for confirmation when there is a plan to lose', () => {

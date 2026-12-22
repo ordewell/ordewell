@@ -91,6 +91,7 @@ function runConfirm(
     const { sessionId, machine, name } = overlay.action;
     return step(closed, [{ type: 'disconnectMachine', sessionId, machine, name }]);
   }
+  if (overlay.action.kind === 'delete-session') return step(closed, [{ type: 'deleteSession', sessionId: overlay.action.sessionId }]);
   if (overlay.action.kind === 'remove-account') return step(closed, [{ type: 'removeAccount', runner: overlay.action.runnerId }]);
   if (overlay.action.kind === 'force-start-gated') {
     if (!state.sessionId) return step(closed);
@@ -297,7 +298,16 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
     case 'rewind':
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session':
-      return step(closed, [{ type: 'deleteSession', sessionId: item.id }]);
+      return step({
+        ...state,
+        overlay: {
+          kind: 'confirm',
+          title: 'Delete this session?',
+          message: 'Its plan and conversation are removed for good.',
+          quote: item.label,
+          action: { kind: 'delete-session', sessionId: item.id },
+        },
+      });
     case 'connected':
       if (item.id === CONNECT_STEPS_ROW) return remoteGuide(closed, undefined);
       if (!state.sessionId) return step(closed);
