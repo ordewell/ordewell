@@ -111,3 +111,44 @@ describe('add-task --type', () => {
     expect(api.addTask).toHaveBeenCalledWith('s1', expect.objectContaining({ type: sent }));
   });
 });
+
+describe('add-task output', () => {
+  function capture(): { lines: string[]; restore: () => void } {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+    return { lines, restore: () => log.mockRestore() };
+  }
+
+  it('keeps the human-readable line, which names the task by its title', async () => {
+    const api = client([]);
+    const out = capture();
+    try {
+      await handleAddTask(['--title', 'New', '--session-id', 's1'], api);
+    } finally {
+      out.restore();
+    }
+    expect(out.lines.join('\n')).toBe('Added task: New');
+  });
+
+  it('prints the daemon\'s answer as JSON with --json, id and order of the created task included', async () => {
+    const api = client([], vi.fn(async () => ({ ok: true, task: { id: 'task-abc', order: 3 } })));
+    const out = capture();
+    try {
+      await handleAddTask(['--title', 'New', '--session-id', 's1', '--json'], api);
+    } finally {
+      out.restore();
+    }
+    expect(JSON.parse(out.lines.join('\n'))).toEqual({ ok: true, task: { id: 'task-abc', order: 3 } });
+  });
+
+  it('prints the answer as it came with --json when the daemon names no task', async () => {
+    const api = client([], vi.fn(async () => ({ ok: true })));
+    const out = capture();
+    try {
+      await handleAddTask(['--title', 'New', '--session-id', 's1', '--json'], api);
+    } finally {
+      out.restore();
+    }
+    expect(JSON.parse(out.lines.join('\n'))).toEqual({ ok: true });
+  });
+});

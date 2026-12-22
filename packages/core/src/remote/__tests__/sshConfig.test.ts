@@ -23,6 +23,12 @@ describe('parseSshConfigHosts', () => {
     const text = 'Include ~/.orbstack/ssh/config config.d/*\nHost a\n';
     expect(parseSshConfigHosts(text)).toEqual({ hosts: ['a'], includes: ['~/.orbstack/ssh/config', 'config.d/*'] });
   });
+
+  // ssh reads a word that starts with # as a comment to the end of the line; one inside quotes is part of the value.
+  it('offers no word of a comment at the end of a line', () => {
+    const text = 'Host devbox # the work box\nHost "a#b" c#d\nInclude config.d/* # more hosts\n';
+    expect(parseSshConfigHosts(text)).toEqual({ hosts: ['devbox', 'a#b', 'c#d'], includes: ['config.d/*'] });
+  });
 });
 
 describe('readSshConfigHosts', () => {

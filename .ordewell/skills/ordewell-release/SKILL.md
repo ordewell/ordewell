@@ -34,9 +34,14 @@ says what each publish job does. Do only the stages your brief asks for.
    `@ordewell/*` dependency pins `X.Y.Z` exactly, with no `^`.
    Update `package-lock.json` and the old version's mentions in READMEs and
    `SECURITY.md`; the previous `release:` commit shows which files changed.
-4. Move the `[Unreleased]` entries under the new version and its date in
-   `CHANGELOG.md` and in `packages/vscode/CHANGELOG.md`, which keeps only what a
-   VS Code user sees.
+4. Write the changelog entries. PRs do not edit `CHANGELOG.md`, so
+   `[Unreleased]` is not the list of what changed: list every PR merged since the
+   previous tag from GitHub, as CONTRIBUTING.md's
+   [Writing the changelog](../../../CONTRIBUTING.md#writing-the-changelog) says,
+   and write each missing entry a user would notice, crediting each outside
+   contributor by handle. Put them, with any entry already under `[Unreleased]`,
+   under the new version and its date in `CHANGELOG.md` and, for what a VS Code
+   user sees, in `packages/vscode/CHANGELOG.md`. Report the PRs you left out.
 5. Run `node .github/workflows/verify-release-tag.mjs vX.Y.Z` and the checks in
    AGENTS.md, then commit as `release: X.Y.Z`.
 6. If this release signs the macOS CLI binaries, rehearse the signing as
@@ -46,7 +51,10 @@ says what each publish job does. Do only the stages your brief asks for.
 
 1. Open the PR. Required checks must pass on its exact head SHA.
 2. Merge it, then wait for main's push CI to pass on the merge SHA. The CLI
-   build and the Desktop build must be green on that SHA too. Before tagging a
+   build and the Desktop build must be green on that SHA too, in the queue's run
+   or main's, with their macOS jobs run and not skipped: the version bump makes
+   the queue build them, but a commit that touches no packaging builds no macOS.
+   If PRs landed since you listed them, add their entries first. Before tagging a
    release that signs the macOS CLI binaries, run the CLI build's signing
    rehearsal on main and wait for it (`gh workflow run cli-build.yml --ref main
    -f rehearse_signing=true`). A macOS job cancelled with no runner and no
