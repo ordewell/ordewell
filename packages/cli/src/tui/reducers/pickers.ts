@@ -1,10 +1,11 @@
 import { bytesWord, controlledFrom, noModelListMessage, pinnedFirst, plannerModelName, unlistedPicks, vendorHasNoModelList } from '@ordewell/core';
 import { CLI_PROVIDERS, getProviderMeta, plannerBackendEntries, plannerKeyNeeded, runnerForProvider, type PlannerUsability } from '@ordewell/core';
 import { signInWord } from '../../accountWords';
+import { sessionStatusWord } from '../../utils/output';
 import { plannerNamesOr } from '../../runnerNames';
 import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import { plannerModelsFor, plannerRefusalOf } from '../../plannerModelSwitch';
-import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type SessionView, type TuiState } from '../state';
+import { findTask, runnerSignInLine, titledRefFor, visibleItems, type ModelView, type PickerItem, type PickerState, type TuiState } from '../state';
 import { effortsForTask, listedBy, modelsForRunner, modelsForTask, modesForTask } from '../taskAssignment';
 import { runnerRowChoice, runnersInChoiceOrder } from '../runnerChoice';
 import { loadedWhen } from '../../vendorListing';
@@ -183,24 +184,6 @@ export function plannerEffortItems(state: TuiState, provider: string, modelId: s
     { id: DEFAULT_EFFORT, label: 'Runner default', detail: 'Let the agent choose', selected: !selectedEffort },
     ...variants.map((v) => ({ id: v.id, label: v.label, selected: v.id === selectedEffort })),
   ];
-}
-
-/**
- * A saved plan's status as a session row says it. A plan the user ran keeps
- * 'approved' after its run stops, ends or merges, and there is no approving a
- * plan (one verb: Run), so it reads as started; the desktop sidebar says the same.
- */
-const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
-  approved: 'started',
-  completed: 'settled',
-};
-
-function sessionStatusWord({ run, status }: SessionView): string {
-  if (!run) return SESSION_STATUS_WORD[status] ?? status;
-  // A run on another host is visible through its lease, without task counts.
-  return typeof run.done === 'number' && typeof run.total === 'number'
-    ? `running ${run.done}/${run.total}`
-    : 'running';
 }
 
 /** The last row of `/remote`'s list. A machine's id holds no space, so none is mistaken for it. */

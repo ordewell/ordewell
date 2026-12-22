@@ -129,6 +129,32 @@ describe('handleSessions', () => {
     srv.close();
   });
 
+  it('keeps multiline goals on one row and labels run activity without changing JSON', async () => {
+    const sessions = [
+      { ...META, id: 'session-1', goal: 'Review\n\n- one\r\n- two\titems', status: 'approved', run: { live: true, done: 0, total: 4 } },
+      { ...META, id: 'session-2', goal: 'Remote run', status: 'approved', run: { live: true } },
+      { ...META, id: 'session-3', goal: 'Previously run', status: 'approved' },
+      { ...META, id: 'session-4', goal: 'Done', status: 'completed' },
+      { ...META, id: 'session-5', goal: 'New plan', status: 'draft' },
+      { ...META, id: 'session-6', goal: 'x'.repeat(49) + '😀', status: 'draft' },
+    ];
+    const api = { getSessions: async () => sessions } as unknown as ApiClient;
+    const { handleSessions } = await import('../sessions');
+    const { stdout } = await capture(() => handleSessions(['list', '--workspace', WS], api));
+    const rows = stdout.split('\n');
+    const row = (id: number) => rows.find((line) => line.startsWith('  session-' + id));
+    expect(row(1)).toContain('Review - one - two items');
+    expect(row(1)).toContain('running 0/4');
+    expect(row(2)).toContain('running');
+    expect(row(3)).toContain('started');
+    expect(row(4)).toContain('settled');
+    expect(row(5)).toContain('draft');
+    expect(row(6)).toContain('x'.repeat(49) + '…');
+    expect(rows.filter((line) => /^- /.test(line))).toEqual([]);
+    const json = await capture(() => handleSessions(['list', '--workspace', WS, '--json'], api));
+    expect(JSON.parse(json.stdout)).toEqual(sessions);
+  });
+
   it('defaults to list with no action', async () => {
     const srv = await sessionsServer([]);
     const { handleSessions } = await import('../sessions');

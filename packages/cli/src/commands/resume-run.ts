@@ -1,5 +1,6 @@
 import { flag, positionals, readLastSession, workspaceOf } from '../utils';
 import type { ApiClient } from '../apiClient';
+import { sessionGoalPreview } from '../utils/output';
 import { resumeRunLines } from '../resumeRunView';
 import { connect, fail } from './shared';
 
@@ -16,7 +17,7 @@ export async function handleResumeRun(subArgs: string[], injectedApi?: ApiClient
     const last = readLastSession(workspaceOf(subArgs));
     if (!last) fail('No session specified. Use `ordewell resume-run <session>` or run `ordewell plan` here first.');
     sessionId = last.sessionId;
-    console.error(`Using last session: ${sessionId} ("${last.goal}")`);
+    console.error(`Using last session: ${sessionId} ("${sessionGoalPreview(last.goal, 50)}")`);
   }
 
   const api = await connect(subArgs, injectedApi);

@@ -1,6 +1,7 @@
 import { expandSessionId, hasFlag, positionals, saveLastSession, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
+import { sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
 
 const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
@@ -35,7 +36,7 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
     console.log(`${sessions.length} session(s) in ${workspace}:\n`);
     for (const s of sessions) {
       const marker = last?.sessionId === s.id ? '*' : ' ';
-      console.log(`${marker} ${s.id}  ${s.status.padEnd(10)}  ${String(s.taskCount).padStart(3)} tasks  ${s.createdAt.slice(0, 16)}  ${s.goal.slice(0, 50)}`);
+      console.log(`${marker} ${s.id}  ${sessionStatusWord(s).padEnd(13)}  ${String(s.taskCount).padStart(3)} tasks  ${s.createdAt.slice(0, 16)}  ${sessionGoalPreview(s.goal, 50)}`);
     }
     console.log('\n  * = current session. `ordewell sessions load <id>` to switch.');
     return;

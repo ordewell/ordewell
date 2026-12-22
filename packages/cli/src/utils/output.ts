@@ -1,4 +1,5 @@
-import { taskStatusKind } from '@ordewell/core';
+import { taskStatusKind, type SessionRunActivity } from '@ordewell/core';
+import { sanitize, truncate } from '../tui/ansi';
 
 export function iconFor(status: string): string {
   switch (taskStatusKind({ status })) {
@@ -11,4 +12,27 @@ export function iconFor(status: string): string {
     case 'awaiting': return '\x1b[33m?\x1b[0m';
     case 'todo': return '\x1b[90m○\x1b[0m';
   }
+}
+
+/**
+ * A saved plan's status as a session row says it. A plan the user ran keeps
+ * 'approved' after its run stops, ends or merges, and there is no approving a
+ * plan (one verb: Run), so it reads as started; the desktop sidebar says the same.
+ */
+const SESSION_STATUS_WORD: Readonly<Record<string, string>> = {
+  approved: 'started',
+  completed: 'settled',
+};
+
+export function sessionStatusWord({ run, status }: { run?: SessionRunActivity; status: string }): string {
+  if (!run) return SESSION_STATUS_WORD[status] ?? status;
+  // A run on another host is visible through its lease, without task counts.
+  return typeof run.done === 'number' && typeof run.total === 'number'
+    ? `running ${run.done}/${run.total}`
+    : 'running';
+}
+
+/** One preview row, regardless of the whitespace in the saved goal. */
+export function sessionGoalPreview(goal: string, maxWidth: number): string {
+  return truncate(sanitize(goal).replace(/\s+/g, ' ').trim(), maxWidth);
 }

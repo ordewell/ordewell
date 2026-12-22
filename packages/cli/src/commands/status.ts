@@ -1,7 +1,7 @@
 import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
-import { iconFor } from '../utils/output';
+import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
@@ -44,11 +44,11 @@ export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): 
     }
     console.log(`${sessions.length} session(s):\n`);
     for (const s of sessions) {
-      console.log(`  ${s.id.slice(-8)}  ${s.status.padEnd(10)}  ${s.taskCount} tasks  ${(s.runners || []).join(',').padEnd(12)}  ${s.goal.slice(0, 60)}`);
+      console.log(`  ${s.id.slice(-8)}  ${sessionStatusWord(s).padEnd(13)}  ${s.taskCount} tasks  ${(s.runners || []).join(',').padEnd(12)}  ${sessionGoalPreview(s.goal, 60)}`);
     }
     const last = readLastSession(workspace);
     if (last) {
-      console.log(`\n  Last active: ${last.sessionId.slice(-8)} ("${last.goal.slice(0, 50)}")`);
+      console.log(`\n  Last active: ${last.sessionId.slice(-8)} ("${sessionGoalPreview(last.goal, 50)}")`);
     }
     console.log(`\n  API server: http://127.0.0.1:${port}`);
   }
