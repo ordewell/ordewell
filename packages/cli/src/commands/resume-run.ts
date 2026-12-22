@@ -1,4 +1,4 @@
-import { flag, positionals, readLastSession, workspaceOf } from '../utils';
+import { expandSessionId, flag, positionals, readLastSession, workspaceOf } from '../utils';
 import type { ApiClient } from '../apiClient';
 import { sessionGoalPreview } from '../utils/output';
 import { resumeRunLines } from '../resumeRunView';
@@ -11,8 +11,9 @@ import { connect, fail } from './shared';
  * cut is never run again by this: it is listed with the command to retry it.
  */
 export async function handleResumeRun(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const named = positionals(subArgs)[0] ?? flag(subArgs, '--session-id');
-  let sessionId = named;
+  const [positional] = positionals(subArgs);
+  const named = positional ?? flag(subArgs, '--session-id');
+  let sessionId = positional ? expandSessionId(positional, workspaceOf(subArgs)) : named;
   if (!sessionId) {
     const last = readLastSession(workspaceOf(subArgs));
     if (!last) fail('No session specified. Use `ordewell resume-run <session>` or run `ordewell plan` here first.');
