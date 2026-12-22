@@ -165,12 +165,14 @@ describe('how each session file will open', () => {
       expect(previewRestore(workspace, path.basename(file), copy).copy).toBe(path.join(path.dirname(file), copy));
     });
 
-    it('takes the newest copy by default', async () => {
+    it('takes the newest copy by default', () => {
       const file = strippedSession(ID, 'Stripped');
       const older = sessionOpenings(workspace)[0].copies[0];
-      await wait(STEP_MS);
       const newer = `${path.basename(file)}.unsealed-0123456789ab`;
       fs.copyFileSync(path.join(path.dirname(file), older), path.join(path.dirname(file), newer));
+      // Dated by hand: Windows copies a file with its modification time, which leaves the two equally new.
+      fs.utimesSync(path.join(path.dirname(file), older), new Date('2026-11-02T10:00:00Z'), new Date('2026-11-02T10:00:00Z'));
+      fs.utimesSync(path.join(path.dirname(file), newer), new Date('2026-11-02T10:00:01Z'), new Date('2026-11-02T10:00:01Z'));
 
       expect(path.basename(previewRestore(workspace, path.basename(file)).copy)).toBe(newer);
     });

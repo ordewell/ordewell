@@ -43,6 +43,9 @@ const apiClient = vi.hoisted(() => ({
 
 const fakeTerminal = vi.hoisted(() => {
   const state = {
+    // The test whose screen `draw` is. No test quits its TUI, so an earlier
+    // test's is still redrawing: it must not paint the running test's screen.
+    screen: 0,
     onKey: undefined as ((key: Key) => void) | undefined,
     mouse: undefined as boolean | undefined,
     draw: vi.fn(),
@@ -66,9 +69,10 @@ vi.mock('../terminal', async (importOriginal) => ({
   openTerminal: vi.fn((options: { onKey(key: Key): void; mouse?: boolean }) => {
     fakeTerminal.onKey = options.onKey;
     fakeTerminal.mouse = options.mouse;
+    const screen = fakeTerminal.screen;
     return {
       size: () => ({ rows: 24, cols: 80 }),
-      draw: fakeTerminal.draw,
+      draw: (frame: string[]) => { if (screen === fakeTerminal.screen) fakeTerminal.draw(frame); },
       close: fakeTerminal.close,
       reset: fakeTerminal.reset,
       suspend: fakeTerminal.suspend,
@@ -101,6 +105,7 @@ describe('handleTui', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    fakeTerminal.screen += 1;
     fakeTerminal.draw.mockReset();
     apiClient.getSettings.mockImplementation(async () => ({}));
     apiClient.getRunners.mockImplementation(async () => ({ runners: [], orchestratorModel: '' }));

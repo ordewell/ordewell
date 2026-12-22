@@ -100,4 +100,27 @@ describe('SettingsService.watch filesystem events', () => {
     vi.advanceTimersByTime(100);
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it('tells of a save the watch was not armed for yet, once, though no event ever names it', () => {
+    new SettingsService(file).setEnabledRunners(['codex']);
+
+    vi.advanceTimersByTime(500);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(['enabledRunners']);
+
+    vi.advanceTimersByTime(60_000);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells of a missed save when the watch took seconds to arm, and of nothing once disposed', () => {
+    vi.advanceTimersByTime(1_500);
+    new SettingsService(file).setEnabledRunners(['codex']);
+    vi.advanceTimersByTime(500);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    new SettingsService(file).setEnabledRunners(['opencode']);
+    watching.dispose();
+    vi.advanceTimersByTime(60_000);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });

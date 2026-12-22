@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { patient } from '@ordewell/core/testing';
 import type { TuiState } from '../state';
 import { messagesOf } from './chat';
-import { firstRunBRun, type FirstRunBRun, type MachineSettings, type RunTui, type ScriptedChange } from './firstRunBRun';
+import { firstRunBRun, WRAP_UP, type FirstRunBRun, type MachineSettings, type RunTui, type ScriptedChange } from './firstRunBRun';
 
 /*
  * Machine B's first run (slug mergeMoment), in the terminal UI over the real
@@ -50,7 +50,12 @@ async function machineB(settings: MachineSettings = {}): Promise<FirstRunBRun> {
   return run;
 }
 
-/** A drafted plan of one task, run with /run until the run hands its work over. */
+/**
+ * A drafted plan of one task, run with /run until the run has handed its work
+ * over and the supervisor has had its say on it. The run update that wakes the
+ * supervisor says the work "is not merged yet" and comes after the handoff, so
+ * a merge asked for before it would be followed by that line too.
+ */
 async function ranToHandoff(machine: FirstRunBRun, sessionId: string, change: ScriptedChange, title: string): Promise<RunTui> {
   machine.draft(sessionId, [{ id: `${sessionId}-t1`, title, change }]);
   const tui = machine.tui();
@@ -59,6 +64,7 @@ async function ranToHandoff(machine: FirstRunBRun, sessionId: string, change: Sc
   await vi.waitFor(() => {
     expect(tui.state().handoff?.landed).toHaveLength(1);
     expect(tui.state().status).toBe('idle');
+    expect(messagesOf(tui.state()).map((m) => m.text)).toContain(WRAP_UP);
   }, WAIT);
   return tui;
 }
