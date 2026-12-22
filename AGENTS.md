@@ -159,8 +159,9 @@ Patch by default; never publish, tag or bump minor or major unless asked.
 
 ## Conventions
 
-- **One `CHANGELOG.md` entry under Unreleased per community PR**; maintainers' PRs
-  leave it to the release (which writes theirs). When `main` moves, keep both sides' entries.
+- **A PR never edits `CHANGELOG.md`** (nor `packages/vscode/CHANGELOG.md`): the
+  release writes every entry from the merged PRs. Say what a user would notice in
+  the PR's "What this changes". An entry a PR already has may stay.
 - **No `any`.** The codebase was deliberately swept clean of it. Use `unknown`
   and narrow.
 - **Comment *why*, never *what*.** Match the comment density of the file you're
