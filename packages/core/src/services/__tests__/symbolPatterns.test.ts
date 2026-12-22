@@ -59,8 +59,23 @@ describe('definitionPattern', () => {
     ['Listen', '  auto bound = Server::Listen(3);'],
     ['run', '    return run(task);'],
     ['valid?', '    return if valid?'],
+    ['string', 'void greet(const std::string& name);'],
+    ['Options', 'Status Open(const leveldb::Options& options);'],
+    ['vector', 'typedef std::vector<int> Ids;'],
+    ['Circle', '    if let Shape::Circle { radius } = shape {'],
+    ['assetfilesystem', 'package okio.assetfilesystem'],
+    ['error_code', 'template <> struct formatter<std::error_code> {'],
   ])('does not take the call of %s in %j for a definition', (symbol, line) => {
     expect(defines(symbol, line)).toBe(false);
+  });
+
+  it.each([
+    ['Builder', 'class VersionSet::Builder {'],
+    ['Base', 'class Sinatra::Base'],
+    ['orEmpty', 'inline fun String?.orEmpty(): String = this ?: ""'],
+    ['second', 'val List<Int>.second get() = this[1]'],
+  ])('finds %s, named with what it belongs to, in %j', (symbol, line) => {
+    expect(defines(symbol, line)).toBe(true);
   });
 
   it('does not take a longer name for the one asked for', () => {
@@ -68,12 +83,13 @@ describe('definitionPattern', () => {
     expect(defines('start', '  restart(): void {')).toBe(false);
   });
 
+  // No stopwatch: in one pass these megabyte lines take a moment on any machine, and a pattern that rescans the line
+  // from each place in it takes minutes, far past the test's own limit (longer on Windows, vitest.shared.ts).
   it('reads a long line without the end of a definition in one pass', () => {
-    const started = Date.now();
-    for (const line of ['start<a> '.repeat(50_000), `start(${'a): b '.repeat(50_000)}`, `int start(${'a) const b '.repeat(50_000)}`, 'A::'.repeat(100_000)]) {
+    const n = 100_000;
+    for (const line of ['start<a> '.repeat(n), `start(${'a): b '.repeat(n)}`, `int start(${'a) const b '.repeat(n)}`, 'A::'.repeat(2 * n), `def ${'a.'.repeat(2 * n)}`]) {
       expect(defines('start', line)).toBe(false);
     }
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
 

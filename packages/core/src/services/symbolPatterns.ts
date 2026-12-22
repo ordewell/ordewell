@@ -88,6 +88,12 @@ function allKeywords(): string[] {
   return [...new Set(SYMBOL_LANGUAGES.flatMap((l) => l.keywords))];
 }
 
+/**
+ * After these a definition may name what it belongs to (`def self.run`, `fun String.toSlug`, `class A::B`). After any
+ * other keyword a qualified name is one being used: `const std::string&`, `let Enum::Variant(x)`, `package a.b.c`.
+ */
+const QUALIFYING_KEYWORDS = new Set(['def', 'defmodule', 'fun', 'function', 'class', 'struct', 'module', 'namespace', 'extension', 'val', 'var']);
+
 /** What may stand before a method whose return type follows its parameters: no `if`, `case` or `return`, which stand before a call. */
 const METHOD_MODIFIERS = ['public', 'private', 'protected', 'static', 'async', 'override', 'abstract', 'final', 'get', 'set', 'explicit', 'inline', 'constexpr'];
 
@@ -113,9 +119,13 @@ const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
 export function definitionPattern(symbol: string, language?: SymbolLanguage): string {
   const name = escapeRegex(symbol);
   const end = nameEnd(symbol);
-  const keywords = (language?.keywords ?? allKeywords()).map(escapeRegex).join('|');
+  const keywords = language?.keywords ?? allKeywords();
+  const oneOf = (words: string[]) => words.map(escapeRegex).join('|');
+  // `Type.`, `Type<T>::` or `String?.`; a `<` left open is a template argument (`formatter<std::byte>`), not an owner.
+  const owner = '(?:\\w+(?:<[\\w<>?]*>)?\\??(?:\\.|::))';
+  const qualifying = keywords.filter((k) => QUALIFYING_KEYWORDS.has(k));
 
-  const declaration = `(?:^|[\\s(,;])(?:${keywords})\\s+(?:[\\w<>?]+(?:\\.|::))*${name}${end}`;
+  const declaration = `(?:^|[\\s(,;])(?:(?:${oneOf(keywords)})\\s+|(?:${oneOf(qualifying)})\\s+${owner}+)${name}${end}`;
   const assignment = `${nameStart(symbol)}${name}\\s*[:=]\\s*(?:async\\s+)?(?:function\\b|\\()`;
   const word = '[\\w<>\\[\\]*&:.~,?]+[\\t ]+';
   // Bounded, so that on a long minified line a backtracking grep does no more than read it.
