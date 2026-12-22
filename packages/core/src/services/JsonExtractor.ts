@@ -31,6 +31,26 @@ export class PlanParseError extends Error {
   }
 }
 /**
+ * Apply `rewrite` to the text outside JSON string literals and keep each
+ * literal as written, raw line breaks and all: a task's prompt that holds a
+ * code fence or `, ]` is what the planner wrote, and taking it out changed the
+ * task. One pass, with a string the reply cut off running to the end, so a
+ * truncated reply or a streaming chunk costs no more than a whole one.
+ */
+function rewriteOutsideStrings(text: string, rewrite: (gap: string) => string): string {
+  let out = '';
+  let gapStart = 0;
+  for (let i = text.indexOf('"'); i >= 0; i = text.indexOf('"', i)) {
+    out += rewrite(text.slice(gapStart, i));
+    const start = i++;
+    while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    gapStart = ++i; // past the closing quote, or past the end
+    out += text.slice(start, gapStart);
+  }
+  return out + rewrite(text.slice(gapStart));
+}
+
+/**
  * Strip the noise reasoning models wrap around their answer: markdown code
  * fences and `<think>…</think>` chain-of-thought blocks (which routinely contain
  * stray braces that would otherwise derail brace-balancing). Reasoning captured
@@ -38,11 +58,8 @@ export class PlanParseError extends Error {
  * thinking in the content channel still must not corrupt parsing.
  */
 export function stripModelNoise(raw: string): string {
-  return raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/```json\s*/gi, '')
-    .replace(/```\s*/g, '')
-    .trim();
+  const thoughtless = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  return rewriteOutsideStrings(thoughtless, (gap) => gap.replace(/```(?:json)?\s*/gi, '')).trim();
 }
 
 const THINK_OPEN = '<think>';
@@ -191,7 +208,7 @@ export function extractJsonObject(raw: string): string {
 
 /** Drop trailing commas before a closing `}` or `]` — a common model quirk. */
 export function stripTrailingCommas(json: string): string {
-  return json.replace(/,(\s*[}\]])/g, '$1');
+  return rewriteOutsideStrings(json, (gap) => gap.replace(/,(\s*[}\]])/g, '$1'));
 }
 
 /**
