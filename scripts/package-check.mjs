@@ -117,30 +117,34 @@ try {
       }
     }
 
-    // Subplanners and containers are held out of every published build
-    // (ADR-0055 D21, ADR-0059 L5): the variables only count in a git checkout,
-    // so a user who exports them still gets neither command. Prove that
-    // against the artifact users install, and prove the same variables still
-    // open both in the checkout's build, which is the gate development uses.
+    // Subplanners are offered in every build unless the kill switch
+    // ORDEWELL_DELEGATION=0 is set (ADR-0055 D21): the user's budget turns them
+    // on. Containers are still held out of every published build (ADR-0059
+    // L5): their variable only counts in a git checkout, so a user who exports
+    // it still gets no command. Prove both against the artifact users install,
+    // and prove the same variable still opens containers in the checkout's
+    // build, which is the gate development uses.
     console.log('\nfeature gates');
-    const gatedEnv = { ...process.env, ORDEWELL_DELEGATION: '1', ORDEWELL_CONTAINERS: '1' };
-    const helpWith = (entry) =>
-      spawnSync(process.execPath, ['--no-experimental-require-module', entry, '--help'], { encoding: 'utf8', env: gatedEnv });
-    const checkGate = (label, run, offered) => {
+    const helpWith = (entry, env) =>
+      spawnSync(process.execPath, ['--no-experimental-require-module', entry, '--help'], { encoding: 'utf8', env: { ...process.env, ...env } });
+    const checkGate = (label, run, expected) => {
       if (run.status !== 0) {
-        fail(`${label} --help exited ${run.status} with the feature variables set: ${(run.stderr || run.stdout).trim().split('\n').slice(-3).join(' | ')}`);
+        fail(`${label} --help exited ${run.status}: ${(run.stderr || run.stdout).trim().split('\n').slice(-3).join(' | ')}`);
         return;
       }
       const delegation = /ordewell delegation/.test(run.stdout);
       const containers = /ordewell containers/.test(run.stdout);
-      if (offered ? delegation && containers : !delegation && !containers) {
-        ok(`${label} --help ${offered ? 'offers' : 'hides'} subplanners and containers with the feature variables set`);
+      if (delegation === expected.delegation && containers === expected.containers) {
+        ok(`${label} --help ${delegation ? 'offers' : 'hides'} subplanners and ${containers ? 'offers' : 'hides'} containers`);
       } else {
-        fail(`${label} --help ${delegation ? 'offers' : 'hides'} subplanners and ${containers ? 'offers' : 'hides'} containers with the feature variables set, expected both ${offered ? 'offered' : 'hidden'}`);
+        fail(`${label} --help ${delegation ? 'offers' : 'hides'} subplanners and ${containers ? 'offers' : 'hides'} containers, expected subplanners ${expected.delegation ? 'offered' : 'hidden'} and containers ${expected.containers ? 'offered' : 'hidden'}`);
       }
     };
-    checkGate('packed CLI', helpWith(join(consumer, 'node_modules/@ordewell/cli/dist/main.js')), false);
-    checkGate('checkout CLI', helpWith(join(root, 'packages/cli/dist/main.js')), true);
+    const packed = join(consumer, 'node_modules/@ordewell/cli/dist/main.js');
+    checkGate('packed CLI with ORDEWELL_CONTAINERS=1', helpWith(packed, { ORDEWELL_CONTAINERS: '1', ORDEWELL_DELEGATION: '' }), { delegation: true, containers: false });
+    // The shell's kill switch says nothing of the daemon, whose word decides (ADR-0055 D21): --help names the command all the same.
+    checkGate('packed CLI with ORDEWELL_DELEGATION=0', helpWith(packed, { ORDEWELL_CONTAINERS: '', ORDEWELL_DELEGATION: '0' }), { delegation: true, containers: false });
+    checkGate('checkout CLI with ORDEWELL_CONTAINERS=1', helpWith(join(root, 'packages/cli/dist/main.js'), { ORDEWELL_CONTAINERS: '1', ORDEWELL_DELEGATION: '' }), { delegation: true, containers: true });
   }
 
   // The VSIX, after "Package VS Code Extension". vsce renames LICENSE to

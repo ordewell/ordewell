@@ -72,10 +72,10 @@ const aiTask = (id: string, order: number, dependencies: string[] = []) => ({
   id, order, title: `Write ${id}`, description: id, type: 'ai', prompt: `write ${id}`, sliceType: 'AFK', autonomy: 'AFK', dependencies,
 });
 const nested = (id: string, order: number) => ({
-  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
+  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
 });
 const check = (order: number, dependencies: string[]) => ({ ...aiTask('c', order, dependencies), title: 'Check it', readOnly: true });
-const delegated = () => createTask({ id: 'd', order: 1, title: 'Delegated subtree', type: 'delegated', goal: 'Write a', budget: { tokens: 2_000_000 }, protectedPaths: ['tests/'], grants: ['delegate'] });
+const delegated = () => createTask({ id: 'd', order: 1, title: 'Delegated subtree', type: 'delegated', goal: 'Write a', budget: { tokens: 4_000_000 }, protectedPaths: ['tests/'], grants: ['delegate'] });
 
 function repo(root: string): void {
   const env = { ...process.env };

@@ -211,7 +211,7 @@ describe('usage read from the prompt answer\'s `_meta` (Grok: `_meta.usage`)', (
     await adapter.start(taskStart('ask', { model: 'or' }));
 
     expect(usageOf(await turn(adapter, 'go'))).toEqual([
-      { type: 'usage', record: { source: 'fake-acp', model: 'or', inputTokens: 1200, outputTokens: 80, cachedInputTokens: 1000 } },
+      { type: 'usage', record: { source: 'fake-acp', model: 'or', aggregate: true, inputTokens: 1200, outputTokens: 80, cachedInputTokens: 1000 } },
     ]);
   });
 
@@ -225,7 +225,7 @@ describe('usage read from the prompt answer\'s `_meta` (Grok: `_meta.usage`)', (
     ], META_USAGE);
     await adapter.start(taskStart());
 
-    expect(usageOf(await turn(adapter, 'one'))).toEqual([{ type: 'usage', record: { source: 'fake-acp', inputTokens: 5, outputTokens: 2 } }]);
+    expect(usageOf(await turn(adapter, 'one'))).toEqual([{ type: 'usage', record: { source: 'fake-acp', aggregate: true, inputTokens: 5, outputTokens: 2 } }]);
     const second = await turn(adapter, 'two');
     expect(usageOf(second)).toEqual([]);
     expect(second.at(-1)).toEqual({ type: 'turn_end' });

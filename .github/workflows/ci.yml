@@ -44,8 +44,8 @@
 # outside the workspaces only the jobs that read it. A merge-queue run, a push
 # to main, a release (through workflow_call), the nightly schedule and a manual
 # run run everything, save two runs that reuse a proof. A release of a commit
-# main's own push run already proved reuses that run, and nothing runs again
-# (`reuse-main-proof` below). A push to main of the commit the merge queue's run
+# main's own push run, or else the merge queue's run, already proved reuses
+# that run, and nothing runs again (`reuse-main-proof` below). A push to main of the commit the merge queue's run
 # of this workflow passed reuses that run and only seeds the caches, since a
 # pull request restores main's caches and never the queue's. Missing either
 # proof, a failed lookup included, the run is the full one.
@@ -75,9 +75,11 @@ on:
   # called workflow sees the caller's event, a push, which never narrows.
   #
   # With reuse-main-proof, the scope job looks for a successful push run of
-  # this workflow on main at exactly this commit; finding one, it selects
-  # nothing and names that run. Anything else, a failed lookup included, is
-  # the full run.
+  # this workflow on main at exactly this commit, and failing that for the
+  # merge queue's successful run of it at exactly this commit; finding one, it
+  # selects nothing and names that run. Anything else, a failed lookup
+  # included, is the full run. It asks the queue once: a tag comes long after
+  # the queue's run has finished.
   workflow_call:
     inputs:
       reuse-main-proof:

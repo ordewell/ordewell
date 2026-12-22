@@ -9,6 +9,7 @@ import type { PlannerContextDeps } from './plannerContextBudget';
 import { PlannerBackend } from './PlannerBackend';
 import type { TaskOp } from './TaskOps';
 import { PlanChangeCheck, type PlanChangeScope } from './PlanChangeCheck';
+import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { ApprovalRecord } from './ApprovalRecord';
 import type { TaskQueryCatalog } from './TaskQuery';
 import { SessionCatalog } from './SessionCatalog';
@@ -1204,6 +1205,8 @@ export class Session {
         this.store.update(taskId, { reportTo: undefined });
         if (!to.research) this.commands.scriptEnded(taskId, to);
       },
+      reportOwed: (taskId, to) => { this.store.update(taskId, { reportTo: to }); },
+      checksOf: (task) => this.store.checksOf(task),
       systemNote: (text) => this.systemNote(text),
       supervisorNote: (text) => this.supervisorNote(text),
       changed: () => this.mutatePlan(() => true),
@@ -1233,7 +1236,12 @@ export class Session {
       store: this.store,
       plan: () => this.plan,
       catalog: this.catalog,
-      mutate: (op, notify) => this.mutatePlan(op, notify),
+      mutate: (op, notify) => this.mutatePlan(() => {
+        if (!op()) return false;
+        // Inside the mutation: a report it sends is saved as sent with it.
+        this.supervision.planEdited();
+        return true;
+      }, notify),
       scheduler: this.orchestrator,
       runs: this.runs,
       broadcast: (msg) => this.broadcast(msg),
@@ -1606,11 +1614,23 @@ export class Session {
     };
   }
 
-  /** A node with no depth left is neither offered delegation nor taught it: every delegated task it wrote would be refused (ADR-0055 D19). */
+  /**
+   * Whether its planner is offered delegation and taught it. A node with no
+   * depth left, or with less left as it opens than a delegated task takes, is
+   * neither: every one it wrote would be refused (ADR-0055 D19). One whose plan
+   * holds a delegated task still has it to run. Read as a conversation opens, so
+   * its tools never change under it, and a raise is seen at the next opening.
+   */
   private get delegates(): boolean {
     if (!this.delegationOffered) return false;
     const { grants, limits } = this.mandate();
-    return grants.has('delegate') && limits.depth > 0;
+    if (!grants.has('delegate') || limits.depth < 1) return false;
+    return this.tokensLeft() >= MIN_DELEGATED_TOKENS || this.store.planTasks.some((task) => task.type === 'delegated');
+  }
+
+  /** What a carve could take now, which a child's limit overstates by what it keeps for its own turns. */
+  private tokensLeft(): number {
+    return this.funds.held()?.left ?? this.mandate().limits.tokens;
   }
 
   /** A line from Ordewell itself, kept in the transcript where it happened. */
@@ -2170,6 +2190,7 @@ export class Session {
         this.supervision.observe({ kind: 'running_long', taskId, runningLong });
       },
       onRunClosed: () => { this.closedUnannounced = true; },
+      onStartHeld: () => this.supervision.startHeld(),
       onWaitingOnUser: () => this.supervision.runIdle(),
       onIsolationHandoff: (handoff) => this.broadcast({ type: 'isolation_handoff', ...this.supervision.handoff(handoff) }),
       onExecutionComplete: () => {
@@ -3078,12 +3099,12 @@ export class Session {
     return outcome;
   }
 
-  /** What the prompt says of this node's limits, as it stands when the planner starts (ADR-0055 D19): what a carve could take then, which a child's limit overstates by what it keeps for its own turns. */
+  /** What the prompt says of this node's limits, as it stands when the planner starts (ADR-0055 D19). */
   private delegationBrief(): PlannerDelegation {
     const { limits, grants } = this.mandate();
     // A child one level up from the bottom has no depth to delegate with, so `delegate` is no grant its tasks can ask for.
     const grantable = [...grants].filter((grant) => grant === 'research' || grant === 'effect' || (grant === 'delegate' && limits.depth > 1));
-    return { tokens: this.funds.held()?.left ?? limits.tokens, depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
+    return { tokens: this.tokensLeft(), depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
   }
 
   /**
@@ -3120,6 +3141,8 @@ export class Session {
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.
     this.record.approve(this.commands.autorunApproves(this.turnActor(), writtenTasks(before, coerced)));
     this.adoptResearch(before);
+    // After the approvals above: a check this edit added in place of another is not one waiting on a person.
+    this.supervision.planEdited();
     return coerced.length;
   }
 

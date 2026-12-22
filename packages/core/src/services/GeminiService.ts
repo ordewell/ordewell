@@ -175,7 +175,7 @@ export class GeminiService extends BaseAiService implements IAiService {
       req.modelsByRunner,
       req.runners,
       req.runnerModes,
-      { isolatedExecution: req.isolatedExecution, skills: req.skills, execution: req.plannerTools !== undefined, autorun: req.autorun, subagents: false },
+      { isolatedExecution: req.isolatedExecution, skills: req.skills, execution: req.plannerTools !== undefined, autorun: req.autorun, subagents: false, ...(req.delegation ? { delegation: req.delegation } : {}), ...(req.subplanner ? { subplanner: req.subplanner } : {}) },
     );
 
     // Gemini requires strict user/model alternation, so consecutive same-role

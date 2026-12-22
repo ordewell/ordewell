@@ -24,7 +24,7 @@ import { handlePlanner, handlePlannerEffort } from './planner';
 import { handleModel } from './model';
 import { handleParallel } from './parallel';
 import { handleAutomerge, handleAutorun, handleDelegation, handleSupervisor, handleTrailer } from './runSettings';
-import { DELEGATION_OFFERED, containersOffered } from '@ordewell/core';
+import { containersOffered } from '@ordewell/core';
 import { handleContainers } from './containers';
 import { handleKey } from './key';
 import { handleAccounts } from './accounts';
@@ -74,8 +74,9 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   automerge: handleAutomerge,
   trailer: handleTrailer,
   autorun: handleAutorun,
-  // Not offered until a delegated task exists (ADR-0055 D21).
-  ...(DELEGATION_OFFERED ? { delegation: handleDelegation } : {}),
+  // Its daemon says whether it offers delegation (ADR-0055 D21), and the command asks it;
+  // this shell's ORDEWELL_DELEGATION counts for nothing here, --help included.
+  delegation: handleDelegation,
   // Only a checkout that asks for them gets them (ADR-0059 L5).
   ...(containersOffered() ? { containers: handleContainers } : {}),
   refresh: handleRefresh,

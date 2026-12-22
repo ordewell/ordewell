@@ -81,6 +81,19 @@ export function runsQuitStops(liveRuns: readonly LiveRun[] | undefined, owned: b
   return owned && liveRuns ? liveRuns.filter((run) => !run.elsewhere) : [];
 }
 
+/**
+ * Asks the daemon to stop each run quitting stops, waiting on each at most
+ * `boundMs`: the proxy waits up to 15 minutes on a write (#504), and quitting
+ * must not wait that long. The daemon's own shutdown follows.
+ */
+export async function stopRunsForQuit(runs: readonly LiveRun[], stop: (run: LiveRun) => Promise<unknown>, boundMs = 30_000): Promise<void> {
+  for (const run of runs) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([stop(run), new Promise<void>((resolve) => { timer = setTimeout(resolve, boundMs); })]);
+    clearTimeout(timer);
+  }
+}
+
 const inProgress = (count: number): string => (count === 1 ? 'A run is' : count > 1 ? `${count} runs are` : 'A run may be');
 /** The runs by name, or, with none to name because none could be read, that. */
 const named = (runs: readonly LiveRun[]): string => (runs.length > 0

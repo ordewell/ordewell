@@ -19,7 +19,7 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { seedSavedRunners, takeDefaultRunners, toggleRunner, windowRunners } from './enabledRunners';
-import { pickSession, recordSessionOpen } from './sessionPicker';
+import { pickSession, recordSessionOpen, unreadableSessionMessage } from './sessionPicker';
 import { sessionStatusWord } from './sessionStatusWord';
 import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
 
@@ -413,7 +413,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       if (!picked) return;
       const loaded = loadSession(picked, workspace);
       if (!loaded) {
-        vscode.window.showErrorMessage('Failed to load session.');
+        vscode.window.showErrorMessage(unreadableSessionMessage(picked));
         return;
       }
       if (!applyLoadedSession(loaded, deps)) return;
@@ -428,7 +428,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       if (!admitWorkspaceFolder()) return false;
       const loaded = loadSession(sessionId, deps.fsAdapter.getWorkspaceRoot());
       if (!loaded) {
-        vscode.window.showErrorMessage('Failed to load session.');
+        vscode.window.showErrorMessage(unreadableSessionMessage(sessionId));
         return false;
       }
       if (!applyLoadedSession(loaded, deps)) return false;

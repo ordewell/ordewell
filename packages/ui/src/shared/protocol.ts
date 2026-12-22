@@ -280,6 +280,12 @@ export interface SettingsChange {
 
 export type HostToWebview =
   | { type: 'children'; children: ChildPlanEntry[]; rootId: string }
+  /**
+   * A child plan was asked for, by any surface of this host: the views that
+   * follow are wanted, also by a chat that had left the last one. A host with
+   * one chat need not send it.
+   */
+  | { type: 'childOpening'; childId: string }
   | { type: 'childView'; view: ChildPlanView }
   | { type: 'childClosed' }
   | { type: 'childConversation'; childId: string; message: ConversationPatch }

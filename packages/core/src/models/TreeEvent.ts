@@ -1,12 +1,17 @@
 import type { BoardEntry } from './Board';
 
 /**
- * A live session's allowance for what it has in flight (ADR-0056 M5), which is
- * one model call: a long context's prompt, its cache reads included, and a reply.
- * An estimate: a runner's own subagents add requests nobody sees until their
- * usage arrives.
+ * The floor of a live session's allowance for what it has in flight (ADR-0056
+ * M5): what a node holds per session before it has seen a call, and never less.
+ * A node that has seen calls holds twice its largest, as a call's usage arrives
+ * with the next already sent, up to {@link SESSION_RESERVE_CAP_TOKENS}. A call is
+ * a long context's prompt, its cache reads included, and a reply: an estimate,
+ * as a runner's own subagents add requests nobody sees until their usage arrives.
  */
 export const SESSION_RESERVE_TOKENS = 200_000;
+
+/** The most a node holds per live session, however large its calls (ADR-0056 M5): twice a p99 call fits under it. */
+export const SESSION_RESERVE_CAP_TOKENS = 5 * SESSION_RESERVE_TOKENS;
 
 /*
  * What a tree's log holds (ADR-0058 S3). State is a fold of these, so an event
@@ -48,8 +53,8 @@ export type TreeFact = OfNode & (
   | { kind: 'node_opened'; sessionId: string; taskId?: string; limit: number; kept: number }
   /** `node` confirmed closed: its parent holds its `limit` no longer, and is charged what it spent. */
   | { kind: 'node_closed' }
-  /** Tokens as a runner or planner reported them. A turn spends what its node kept first. */
-  | { kind: 'tokens_spent'; tokens: number; turn?: true; taskId?: string; attempt?: number }
+  /** Tokens as a runner or planner reported them. A turn spends what its node kept first. `call`: one model call of `node`'s own sessions, not a sum, which sizes its reserve. */
+  | { kind: 'tokens_spent'; tokens: number; turn?: true; call?: true; taskId?: string; attempt?: number }
   /** A raise: `tokens` more on `node`'s limit, from its parent's room. */
   | { kind: 'budget_raised'; tokens: number }
   /** Its parent's own spending took `tokens` of `node`'s room: `node`'s limit and its parent's `committed` fall together. */

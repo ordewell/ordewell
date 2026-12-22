@@ -1,19 +1,15 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import App from '../../test/ChatApp';
-import { lastAnswerId, post as send } from './webview';
+import { lastAnswerId, post as send, hostOffersDelegation } from './webview';
 
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core/plan-utils')>();
-  return { ...real, get DELEGATION_OFFERED() { return true; } };
-});
 const task = { id: 'd1', title: 'Import ledger', type: 'delegated', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Round half up or to even?', subtasks: [] };
 const view = { type: 'runView' as const, view: { tasks: [task], runMerge: null, handoff: null, mergeResult: null } };
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 
 function asked() {
-  render(<App />);
+  render(<App />); hostOffersDelegation();
   send({ type: 'planUpdated', plan } as never);
   send(view as never);
 }

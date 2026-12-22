@@ -100,7 +100,9 @@ for (const offered of [true, false]) {
     await page.evaluate(() => { window.__posted.length = 0; });
     await page.click('.checkpoint-approve-btn');
     const posted = await page.evaluate(() => window.__posted.filter((m) => m.type === 'answerCheckpoint'));
-    check(JSON.stringify(posted) === JSON.stringify([{ type: 'answerCheckpoint', taskId: 'd', approved: true, reason: 'Half up.', raiseTokens: 700000 }]), 'the approval posts the words and the raise');
+    // `answerId` pairs the host's reply with this answer; the page makes it up, so only its being there is checked.
+    const [{ answerId, ...sent } = {}] = posted;
+    check(posted.length === 1 && typeof answerId === 'string' && answerId !== '' && JSON.stringify(sent) === JSON.stringify({ type: 'answerCheckpoint', taskId: 'd', approved: true, reason: 'Half up.', raiseTokens: 700000 }), 'the approval posts the words and the raise');
   }
 
   const done = task({ status: 'completed', handoff: { summary: 'Both files are written.', findings: [], findingCount: 0, subtree } });
@@ -108,6 +110,8 @@ for (const offered of [true, false]) {
   await send({ type: 'runView', view: view(done) });
   // The card opened above stays open as the task's status moves on; a card that is not open is opened.
   if (!(await page.$('.task-card.expanded'))) await page.click('.task-card-header');
+  // The handoff is folded to one line until it is opened.
+  await page.click('.task-fold-handoff .task-fold-head');
   await page.waitForTimeout(200);
   const handoff = await text(page, '.task-handoff-subtree');
   if (offered) {

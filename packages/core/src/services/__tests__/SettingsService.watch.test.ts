@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -26,7 +26,7 @@ describe('SettingsService.watch filesystem events', () => {
   let file: string;
   let service: SettingsService;
   let watching: { dispose(): void };
-  let listener: ReturnType<typeof vi.fn>;
+  let listener: Mock<(changedKeys: string[]) => void>;
   let watcher: EventEmitter;
 
   beforeEach(() => {

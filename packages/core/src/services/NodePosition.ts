@@ -18,7 +18,7 @@ import { SCRIPT_PAST_THE_RULES, heldMandate, mandateRefusalText, rootAuthority, 
 import { ChildFunding, RootFunding, type FundingHost, type NodeFunding } from './NodeFunding';
 import { ChildReading, RootReading, type NodeReading, type ReadingHost } from './NodeReading';
 import { ChildSeat, RootSeat, type ChildSeatHost, type NodeSeat } from './NodeSeat';
-import { runsSealed } from './PlanChangeCheck';
+import { runsSealed, unsealedEffects } from './PlanChangeCheck';
 import type { PlanStore } from './PlanStore';
 import type { SubplannerBrief } from './PlanPrompts';
 import type { PlannerToolHandler } from './mcp';
@@ -384,7 +384,8 @@ export abstract class NodePosition {
     const { mandate, budget } = carved;
     // A change at any level above reaches the subtree at its next check (ADR-0056 M1).
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner };
+    const effects = unsealedEffects(mandate);
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, ...(effects ? { effects } : {}) };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));

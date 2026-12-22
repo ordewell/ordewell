@@ -1,5 +1,5 @@
 import { createTask, reduceRun, serializePlan, type ChildPlanEntry, type ChildPlanView, EMPTY_RUN, type SurfacePlan } from '@ordewell/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { reduce, initialState, type Action, type Effect, type RunMessage } from '../reducer';
 import type { TuiState } from '../state';
 import { style } from '../ansi';
@@ -8,7 +8,6 @@ import { chatLayout, composerView, footerHints, helpLayout } from '../layout';
 import { render } from '../render';
 import { messagesOf } from './chat';
 
-vi.mock('@ordewell/core', async (importOriginal) => ({ ...await importOriginal<typeof import('@ordewell/core')>(), DELEGATION_OFFERED: true }));
 
 style.enabled = false;
 
@@ -45,7 +44,7 @@ function effectsOf(state: TuiState, action: Action): Effect[] {
 }
 
 const atRoot = (over: Partial<TuiState> = {}): TuiState =>
-  step(initialState({ sessionId: 'root', goal: 'The goal', rows: 40, cols: 100, focus: 'plan', ...over }), { type: 'planUpdated', sessionId: 'root', plan: plan({ id: 'd', title: 'Delegated', delegated: true }, { id: 'a', title: 'Plain' }) });
+  step(initialState({ sessionId: 'root', goal: 'The goal', rows: 40, cols: 100, focus: 'plan', delegationOffered: true, ...over }), { type: 'planUpdated', sessionId: 'root', plan: plan({ id: 'd', title: 'Delegated', delegated: true }, { id: 'a', title: 'Plain' }) });
 
 const tree = (state: TuiState, ...children: ChildPlanEntry[]): TuiState => step(state, { type: 'childTree', sessionId: 'root', children });
 
