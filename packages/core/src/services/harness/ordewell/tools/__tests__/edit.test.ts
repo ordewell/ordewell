@@ -124,6 +124,36 @@ describe('edit matching', () => {
     expect(readFileSync(t.file).equals(before)).toBe(true);
   });
 
+  // In Shift-JIS \x83\x41 is one character and \x95\x5c another: their second bytes are "A" and a backslash.
+  it.each([
+    ['a letter', '\x83\x41 = "A"\n', 'A'],
+    ['a backslash', '\x95\x5c\n', '\\'],
+  ])('refuses a match that may be the second half of a two-byte character: %s', async (_name, text, oldString) => {
+    const t = setup('');
+    const before = Buffer.from(text, 'latin1');
+    writeFileSync(t.file, before);
+    const result = await t.edit({ oldString, newString: 'B', replaceAll: true });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('two-byte character');
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  it('keeps a trailing 0xA0 of a file that is not UTF-8 when lines are matched by trailing whitespace', async () => {
+    const t = setup('');
+    const before = Buffer.from('abc\xa0\ndef\n\xe9\n', 'latin1');
+    writeFileSync(t.file, before);
+    const result = await t.edit({ oldString: 'abc\ndef', newString: 'x' });
+    expect(result.isError).toBe(true);
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  it('shows the closest lines of a file that is not UTF-8 as read shows them', async () => {
+    const t = setup('');
+    writeFileSync(t.file, Buffer.from('titre=Caf\xe9 au lait\n', 'latin1'));
+    const result = await t.edit({ oldString: 'titre=Cafe au lait', newString: 'x' });
+    expect(result.text).toContain('1: titre=Caf\uFFFD au lait');
+  });
+
   it('keeps a byte-order mark and characters past U+FFFF', async () => {
     const t = setup('\uFEFF// 😀 é\nport = 80\n');
     expect((await t.edit({ oldString: 'port = 80', newString: 'port = 81 // 😀' })).isError).toBe(false);
