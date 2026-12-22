@@ -35,6 +35,14 @@ describe('queued prompts', () => {
     expect(item.querySelector('.chat-msg-attachments-remove')).toBeNull();
   });
 
+  it('gives each file name an element of its own to shorten', () => {
+    post({ type: 'plannerTurn', active: true });
+    post({ type: 'sharedQueue', queue: [{ id: 'q1', text: 'see this', own: true, attachments: [{ name: 'shot.png', kind: 'image' }] }] });
+    const chip = document.querySelector('.pending-message .chat-msg-attachment') as HTMLElement;
+    expect(chip.title).toBe('shot.png');
+    expect(chip.querySelector('.chat-msg-attachment-name')?.textContent).toBe('shot.png');
+  });
+
   it('lists the files a held prompt was sent with', () => {
     const shot = { id: 'att-1', sha256: 'a'.repeat(64), name: 'shot.png', mime: 'image/png' as const, bytes: 3, width: 3, height: 2, kind: 'image' as const };
     post({ type: 'plannerTurn', active: true });

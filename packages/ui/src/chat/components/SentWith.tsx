@@ -12,7 +12,9 @@ export default function SentWith({ attachments, removable = true }: { attachment
     <div className="chat-msg-attachments-row">
       <ul className="chat-msg-attachments" aria-label="Sent with">
         {attachments.map((a, i) => (
-          <li key={i} className={`chat-msg-attachment chat-msg-attachment-${a.kind}`} title={a.name}>{a.name}</li>
+          <li key={i} className={`chat-msg-attachment chat-msg-attachment-${a.kind}`} title={a.name}>
+            <span className="chat-msg-attachment-name">{a.name}</span>
+          </li>
         ))}
       </ul>
       {removable && remove && (
