@@ -195,6 +195,24 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       expect(tasks[0].reportTo).toBeUndefined();
     });
 
+    it('sends it as an edit takes away the last check still to end, and not while another can', async () => {
+      vi.useFakeTimers();
+      const { supervision, tasks, host } = checked();
+      tasks.push(task('c2', 3, { dependencies: ['t1'], status: 'in_progress' }));
+      supervision.taskSettled(tasks[0]);
+      tasks.splice(1, 1);
+      supervision.planEdited();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(host.deliver).not.toHaveBeenCalled();
+
+      tasks.splice(1, 1);
+      supervision.planEdited();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(digests(host)).toHaveLength(1);
+      expect(digests(host)[0]).toContain('Handoff from #1');
+      expect(tasks[0].reportTo).toBeUndefined();
+    });
+
     it('sends it as the run stands idle with nothing to start, when the check cannot', async () => {
       vi.useFakeTimers();
       const { supervision, tasks, host } = checked();
