@@ -1,4 +1,4 @@
-import { DELEGATION_OFFERED, containersOffered } from '@ordewell/core';
+import { containersOffered } from '@ordewell/core';
 import { plannerIdList, runnerIdList } from './runnerNames';
 import { SCRIPTED } from './commands/demoView';
 
@@ -106,7 +106,7 @@ Tasks (<id> is an order number or a task ID):
   ordewell run-task <id>          Run only one task
   ordewell retry <id>             Re-run a failed task
   ordewell continue <id> <msg>    Continue a finished task in its saved runner session, resume one paused on a usage limit, or land the kept work git refused
-  ordewell checkpoint <id> approve|reject [reason]  Answer the checkpoint a task waits at${DELEGATION_OFFERED ? ' (a delegated task\'s approve takes --raise <tokens> and --answer <words>)' : ''}
+  ordewell checkpoint <id> approve|reject [reason]  Answer the checkpoint a task waits at (a delegated task's approve takes --raise <tokens> and --answer <words>)
   ordewell cancel <id>            Kill a running task
 
 Per-task assignment (omit the value to list the options):
@@ -128,7 +128,8 @@ Planner, models and runners:
                                   Custom takes its endpoint: set openai_compatible <base-url> [-]
                                   (- reads its key from stdin)
   ordewell runners [<id> on|off]  Enable or disable runners (${runnerIdList()})
-                                  for new sessions; --session-id <id> shows and changes that session's own list
+                                  for new sessions; --session-id <id> shows and changes that session's own list,
+                                  and the default for new sessions follows it
   ordewell allowlist set|clear|show       Limit which models the planner may assign to a runner's tasks
   ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner (add takes --id <id> and --home <folder>)
                                   (add claude-code Work [--home ~/.claude-work]; login claude-code:work)
@@ -139,7 +140,8 @@ Planner, models and runners:
   ordewell automerge [on|off]     (headless) Merge at merge gates and at the end of a run; /settings covers it
   ordewell trailer [on|off]       (headless) End Ordewell's commits with "Planned-with: Ordewell"; set only here or in settings.json
   ordewell autorun [on|off]       (headless) Start each plan the planner submits, without review; /settings covers it
-${DELEGATION_OFFERED ? "  ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it\n" : ''}  ordewell parallel [<n>]         (headless) How many AI tasks run at once, a live run included; /settings covers it
+  ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it
+  ordewell parallel [<n>]         (headless) How many AI tasks run at once, a live run included; /settings covers it
 ${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell refresh                Re-check runners and ask them for their models again
   ordewell models [--set <id>]    List every provider's catalog (works without a server); --set hands over to ordewell model set
 

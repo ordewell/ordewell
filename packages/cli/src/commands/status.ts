@@ -2,12 +2,13 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunView, type Task } from '@ordewell/core';
+import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
 import { taskHandoffLines } from './taskHandoff';
 import { sessionEnabledRunners } from './shared';
+import { childLines, readChildPlans, summaryLines, waitLines, type ChildPlans } from './delegatedStatus';
 
 export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const sessionId = flag(subArgs, '--session-id');
@@ -25,7 +26,12 @@ export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): 
       emitJson(session, outputPath);
       return;
     }
-    printOneSession(sessionId, session.meta, session.plan, await assignmentScope(api, sessionId, workspace), session.run);
+    const delegates = flattenTasks(allTasksOf(session.plan)).some((t) => t.type === 'delegated');
+    const [runnerScope, childPlans] = await Promise.all([
+      assignmentScope(api, sessionId, workspace),
+      delegates ? readChildPlans(api, sessionId) : undefined,
+    ]);
+    printOneSession(sessionId, session.meta, session.plan, runnerScope, session.run, childPlans, commandScope(subArgs, sessionId, workspace));
   } else {
     const sessions = await api.getSessions(workspace);
     if (asJson) {
@@ -63,6 +69,13 @@ function emitJson(payload: unknown, outputPath?: string): void {
   }
 }
 
+/** What a command printed here needs to reach this session: `ordewell checkpoint` acts on the last one unless told. */
+function commandScope(subArgs: string[], sessionId: string, workspace: string): string {
+  const last = readLastSession(workspace)?.sessionId === sessionId;
+  const named = flag(subArgs, '--workspace');
+  return `${last ? '' : ` --session-id ${sessionId}`}${named ? ` --workspace ${/\s/.test(named) ? JSON.stringify(named) : named}` : ''}`;
+}
+
 /**
  * The session's runners (ADR-0086) and the models the user allows, read as the
  * TUI reads them, so a task outside them is flagged here as on every surface
@@ -93,6 +106,8 @@ function printOneSession(
   plan: Record<string, unknown>,
   runnerScope: AssignmentScope | undefined,
   run: RunView | undefined,
+  childPlans: ChildPlans | undefined,
+  scope: string,
 ): void {
   const allTasks = allTasksOf(plan);
   const everyTask = flattenTasks(allTasks);
@@ -104,7 +119,9 @@ function printOneSession(
   const holds = new Map<string, string>();
   const repairs = new Map<string, string>();
   const stranded = new Set<string>();
+  const live = new Map<string, RunTask>();
   for (const { task } of walkPlan(run?.tasks ?? [])) {
+    live.set(task.id, task);
     if (task.holdReason) holds.set(task.id, task.holdReason);
     if (task.loopStranded) stranded.add(task.id);
     if (task.isolation?.state === 'conflict' && task.isolation.repairWaits) repairs.set(task.id, repairWaitLabel(task.isolation.repairWaits));
@@ -152,6 +169,17 @@ function printOneSession(
     if (row.status === 'skipped') console.log(`${detailIndent}${skippedLabel(row.skipReason)}`);
     const usage = row.usage && usageText(row.usage);
     if (usage) console.log(`${detailIndent}${usage}`);
+    const liveTask = live.get(t.id);
+    const delegated = row.kind === 'delegated';
+    const answers = {
+      checkpoint: `\`ordewell checkpoint ${label} approve|reject [reason]${scope}\` answers it${delegated ? ' (approve takes --answer <words> and --raise <tokens>)' : ''}.`,
+      other: `\`ordewell tui\`, then \`/open ${label}\`, answers it.`,
+    };
+    for (const line of [
+      ...summaryLines({ type: t.type ?? 'ai', goal: t.goal, handoff: t.handoff, delegation: liveTask?.delegation }),
+      ...waitLines(liveTask, run?.escalations ?? [], answers),
+      ...(delegated && childPlans ? childLines(childPlans, sessionId, t, [label]) : []),
+    ]) console.log(`${detailIndent}${line}`);
     if (t.handoff && (t.status === 'completed' || t.status === 'failed')) {
       for (const line of taskHandoffLines(t.handoff, detailIndent)) console.log(line);
     }

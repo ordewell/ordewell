@@ -116,6 +116,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
         ? withSession(state, (sessionId) => step(state, [{ type: 'cancelPlannerResend', sessionId }]))
         : step(say(state, 'system', "A planner turn that hits the planner's usage limit is sent again at the reset: /resend cancel keeps it for your next message instead."));
     case 'compact':
+      // A typo such as `retyr` must not spend a planner turn on a plain compaction.
+      if (args.length > 1 || (args.length === 1 && args[0] !== 'retry')) return fail(state, 'Usage: /compact [retry]');
       if (args[0] === 'retry') {
         // The daemon says why it refuses, nothing paused included: not pre-judged here.
         return withIdlePlanner(state, (sessionId) => step({ ...state, planner: 'planning' }, [{ type: 'retryPlannerCompaction', sessionId }]));

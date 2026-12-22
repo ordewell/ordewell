@@ -155,6 +155,11 @@ export interface OrchestratorObserver {
    * save the outcome before any surface is told.
    */
   onTaskSettled?(data: { taskId: string }): void;
+  /**
+   * A start that never ran left its task to do and on hold, where nothing of it
+   * settles: no `onTaskSettled` tells what waited for its end (ADR-0057 R4).
+   */
+  onStartHeld?(): void;
   onRunStarted?(data: { origin: RunOrigin }): void;
   /**
    * An automatic Merge all settled, at a gate or at the run's end; failures are
@@ -1864,6 +1869,7 @@ export class TaskOrchestrator {
       else this.tell(level, text);
     }
     if (failure.leaves !== 'held' || failure.settles) this.emit('onTaskSettled', { taskId: task.id });
+    else this.emit('onStartHeld');
     this.emit('onTaskChanged');
     await this.tick();
   }

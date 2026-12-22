@@ -7,9 +7,11 @@ export default defineConfig({
   test: {
     ...sharedTest,
     // Main and the pure renderer modules run in node; anything that renders gets a DOM.
-    environment: 'node',
-    environmentMatchGlobs: [['src/**/*.test.tsx', 'jsdom']],
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'e2e/**/*.test.ts'],
+    // environmentMatchGlobs is gone in vitest 4: one project per environment.
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.ts', 'e2e/**/*.test.ts'] } },
+      { extends: true, test: { name: 'dom', environment: 'jsdom', include: ['src/**/*.test.tsx'] } },
+    ],
     setupFiles: [...sharedTest.setupFiles, 'src/renderer/test/setup.ts'],
     coverage: {
       provider: 'v8',

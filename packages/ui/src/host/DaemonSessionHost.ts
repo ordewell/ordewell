@@ -6,7 +6,7 @@ import type {
   SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, DELEGATION_OFFERED, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
   runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -22,6 +22,7 @@ import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
+import { DaemonChildHost } from './DaemonChildHost';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -87,6 +88,8 @@ export interface SessionNavigator {
   openFile(path: string): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow for it. */
   showPlan(): void;
+  /** Bring the planner's conversation to the front: a child plan opens there, whichever surface asked for it. */
+  showPlanner?(): void;
   /** Show the workspace's sessions, for the chat's own Load session. */
   showSessions?(): void;
   /** Open the Settings tab, where the chat's /planner and /allowlist pick. */
@@ -324,6 +327,8 @@ export class DaemonSessionHost {
   private readonly view: SessionView;
   private readonly router: ChatRouter;
   private readonly chat: ChatSessionHost;
+  /** The plans below the open session (ADR-0055 D20), read through the daemon's child routes and the child's own socket. */
+  private readonly children: DaemonChildHost;
   private readonly ports = new Set<(msg: HostToWebview) => void>();
   private readonly sticky = new Map<HostToWebview['type'], HostToWebview>();
   private readonly taskLogs = new Map<string, TaskLogViewHost>();
@@ -447,6 +452,16 @@ export class DaemonSessionHost {
     this.options = options;
     this.watchMs = options.watchMs ?? WATCH_MS;
     this.view = new SessionView((msg) => this.emit(msg));
+    const subscribeChild = transport.subscribeChild?.bind(transport);
+    this.children = new DaemonChildHost({
+      call: (route, params, body) => this.call(route, params, body),
+      ...(subscribeChild ? { subscribeChild } : {}),
+      rootId: () => this.sessionId,
+      post: (message) => {
+        if (message.type === 'childOpening') this.navigator?.showPlanner?.();
+        this.emit(message);
+      },
+    });
     this.router = new ChatRouter(this.view.conversation, {
       generating: () => this.generating,
       answering: () => this.turnsIn(this.sessionId) > 0,
@@ -1172,6 +1187,8 @@ export class DaemonSessionHost {
   }
 
   dispose(): void {
+    // The plans below the session left go with it.
+    this.children.leave();
     this.cancelRejoin();
     this.cancelHolderWatch();
     this.stopWatching?.();
@@ -1253,7 +1270,7 @@ export class DaemonSessionHost {
       openFile: (path) => this.navigator?.openFile(path),
       openLink: (url) => this.env.openExternal(url),
       setPlanDockHeight: (height) => this.env.storage.set(PLAN_DOCK_HEIGHT_KEY, String(height)),
-      // No `children`: child plans are the frame's other views' (#16), so the router drops their messages.
+      children: this.children,
       failed: (_what, error) => this.showError(error),
     };
   }
@@ -2080,10 +2097,11 @@ export class DaemonSessionHost {
     const current = await this.call('settings.get', { workspace: this.workspace, sessionId: this.sessionId });
     const run = change.run && { ...change.run };
     if (run) {
-      // The panel shows no delegation row until it is offered (ADR-0055 D21), and never sets the kept budget.
-      if (!DELEGATION_OFFERED) delete run.delegationTokens;
+      // The panel shows no delegation row until the daemon offers it (ADR-0056 M9), and never sets the kept budget.
+      const offered = current.delegationOffered === true;
+      if (!offered) delete run.delegationTokens;
       delete run.delegationBudget;
-      for (const request of runSettingRiskConfirmations(run, current.run.delegationTokens, DELEGATION_OFFERED)) {
+      for (const request of runSettingRiskConfirmations(run, current.run.delegationTokens, offered)) {
         if (await this.env.confirm(request) === null) {
           this.emitRunSettings(current);
           return;
@@ -2143,7 +2161,7 @@ export class DaemonSessionHost {
       autonomous: settings.autonomousMode,
       run: settings.run,
       maxParallel: settings.maxParallel,
-      delegationOffered: DELEGATION_OFFERED,
+      delegationOffered: settings.delegationOffered === true,
     });
   }
 

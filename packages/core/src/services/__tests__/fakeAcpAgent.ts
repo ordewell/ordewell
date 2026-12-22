@@ -116,7 +116,7 @@ export interface FakeAcpSettingsRead {
   contents: string | null;
 }
 
-const REQUEST_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+const REQUEST_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   initialize: initializeRequestSchema,
   'session/new': newSessionRequestSchema,
   'session/load': loadSessionRequestSchema,

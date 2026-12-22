@@ -341,7 +341,7 @@ describe('a release that reuses main\'s proof', () => {
     assert.deepEqual(scope.workspaces, []);
     assert.deepEqual(coverageLegs(scope), []);
     assert.deepEqual(windowsRuns(scope), []);
-    assert.deepEqual(scope.proof, { url: URL, sha: SHA });
+    assert.deepEqual(scope.proof, { url: URL, sha: SHA, event: 'push' });
     assert.ok(scope.reason.includes(URL), scope.reason);
   });
 
@@ -375,18 +375,70 @@ describe('a release that reuses main\'s proof', () => {
     }
   });
 
-  it('never takes the merge queue\'s proof itself: without main\'s push run it runs everything, at a tag or on main', () => {
-    const queueRuns = [];
-    const findQueueRuns = (sha) => {
-      queueRuns.push(sha);
-      return JSON.stringify({ workflow_runs: [{ id: 1, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success', head_branch: 'gh-readonly-queue/main/pr-1-abc', path: '.github/workflows/ci.yml' }] });
+  describe('without main\'s push run, the merge queue\'s run of this exact commit', () => {
+    // What `gh api repos/{repo}/actions/workflows/ci.yml/runs?head_sha=…&event=merge_group` prints.
+    const QUEUE_URL = 'https://github.com/ordewell/ordewell/actions/runs/50835785147';
+    const queueRun = {
+      id: 50835785147, html_url: QUEUE_URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success',
+      head_branch: 'gh-readonly-queue/main/pr-620-42ff2e22c9a8d2ccc65c65e34b009a74b5f0a580', path: '.github/workflows/ci.yml',
     };
-    for (const [event, ref] of [['push', 'refs/tags/v0.14.0'], ['push', 'refs/heads/main'], ['workflow_dispatch', 'refs/heads/main']]) {
-      const scope = scopeForEvent(event, '.', workspaces, { reuseMainProof: true, sha: SHA, findMainRuns: () => '[]', ref, findQueueRuns });
-      assert.equal(scope.mode, 'full', `${event} ${ref}`);
-      assert.match(scope.reason, /no successful push run of ci\.yml on main/);
+    const fromQueue = (output, { mainRuns = '[]', ...over } = {}) => {
+      const asked = [];
+      const findQueueRuns = (sha) => {
+        asked.push(sha);
+        if (output instanceof Error) throw output;
+        return output;
+      };
+      const scope = scopeForEvent('push', '.', workspaces, { reuseMainProof: true, sha: SHA, findMainRuns: () => mainRuns, ref: 'refs/tags/v0.14.0', findQueueRuns, ...over });
+      return { scope, asked };
+    };
+    const runs = (...list) => JSON.stringify({ total_count: list.length, workflow_runs: list });
+
+    it('selects nothing when the queue\'s run passed at this commit, and names that run', () => {
+      const { scope, asked } = fromQueue(runs(queueRun));
+      assert.deepEqual(asked, [SHA]);
+      assert.equal(scope.mode, 'reused');
+      assert.deepEqual(onChecks(scope), []);
+      assert.deepEqual(scope.workspaces, []);
+      assert.deepEqual(coverageLegs(scope), []);
+      assert.deepEqual(windowsRuns(scope), []);
+      assert.deepEqual(scope.proof, { url: QUEUE_URL, sha: SHA, event: 'merge_group' });
+      assert.ok(scope.reason.includes(QUEUE_URL), scope.reason);
+      assert.match(scope.reason, /merge queue/);
+    });
+
+    it('still prefers main\'s push run, and then never asks the queue', () => {
+      const MAIN_URL = 'https://github.com/ordewell/ordewell/actions/runs/50852408386';
+      const { scope, asked } = fromQueue(runs(queueRun), { mainRuns: JSON.stringify([{ ...mainRun, url: MAIN_URL }]) });
+      assert.deepEqual(asked, []);
+      assert.deepEqual(scope.proof, { url: MAIN_URL, sha: SHA, event: 'push' });
+    });
+
+    for (const [title, output] of [
+      ['no queue run at that commit', runs()],
+      ['a failed queue run', runs({ ...queueRun, conclusion: 'failure' })],
+      ['a queue run still in progress', runs({ ...queueRun, status: 'in_progress', conclusion: null })],
+      ['a queue run for a different SHA', runs({ ...queueRun, head_sha: '0'.repeat(40) })],
+      ['a queue run of another workflow', runs({ ...queueRun, path: '.github/workflows/desktop-build.yml' })],
+      ['the queue lookup throwing', new Error('gh: HTTP 403: Resource not accessible by integration (HTTP 403)')],
+      ['output that is not JSON', 'gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable.'],
+    ]) {
+      it(`runs everything for ${title}, and says why`, () => {
+        const { scope } = fromQueue(output);
+        assert.equal(scope.mode, 'full');
+        assert.deepEqual(offChecks(scope), []);
+        assert.equal(scope.proof, undefined);
+        assert.match(scope.reason, /no successful push run of ci\.yml on main/);
+      });
     }
-    assert.deepEqual(queueRuns, []);
+
+    it('runs everything without asking the queue when it has no full SHA to ask about', () => {
+      for (const sha of [undefined, '', SHA.slice(0, 7)]) {
+        const { scope, asked } = fromQueue(runs(queueRun), { sha });
+        assert.equal(scope.mode, 'full', String(sha));
+        assert.deepEqual(asked, []);
+      }
+    });
   });
 
   it('keeps today\'s scope when the input is off, and never looks a run up', () => {
@@ -427,7 +479,7 @@ describe('a push to main the merge queue already proved', () => {
     assert.deepEqual(coverageLegs(scope), []);
     assert.deepEqual(coverageMerges(scope), []);
     assert.deepEqual(windowsRuns(scope), []);
-    assert.deepEqual(scope.proof, { url: URL, sha: SHA });
+    assert.deepEqual(scope.proof, { url: URL, sha: SHA, event: 'merge_group' });
     assert.ok(scope.reason.includes(URL), scope.reason);
   });
 
@@ -1300,6 +1352,9 @@ describe('ci-scope.mjs, as ci.yml runs it', () => {
     for (const check of CHECKS) assert.equal(outputs[check], 'true', check);
     assert.equal(outputs.proof, '');
     assert.match(stdout, /could not look up main's runs/);
+    assert.match(stdout, /could not look up the merge queue's runs/);
+    // A tag comes long after the queue's run finished: a release asks once, and never waits.
+    assert.doesNotMatch(stdout, /asking again/);
   });
 
   it('gates a reused release by the input the caller gave, which a plain push lacks', () => {
@@ -1369,6 +1424,35 @@ describe('ci-scope.mjs, as ci.yml runs it', () => {
         assert.deepEqual(args, [], JSON.stringify(env));
       }
     });
+  });
+
+  it('reuses the merge queue\'s run for a release main\'s push run has not proved yet, and names it as the queue\'s', { skip: process.platform === 'win32' && 'the fake gh is a POSIX shim' }, () => {
+    const SHA = '6523185e253b3df20c7fd51f137e1d10f3eb49eb';
+    const URL = 'https://github.com/ordewell/ordewell/actions/runs/50835785147';
+    const bin = scratch();
+    writeFileSync(join(bin, 'queue.json'), JSON.stringify({ total_count: 1, workflow_runs: [{
+      id: 50835785147, html_url: URL, head_sha: SHA, event: 'merge_group', status: 'completed', conclusion: 'success',
+      head_branch: 'gh-readonly-queue/main/pr-620-42ff2e22c9a8d2ccc65c65e34b009a74b5f0a580', path: '.github/workflows/ci.yml',
+    }] }));
+    // `gh run list` (main's push runs) finds none; `gh api` (the queue's runs) finds the one.
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$1" = api ]; then cat "$(dirname "$0")/queue.json"; else echo '[]'; fi\n`);
+    chmodSync(join(bin, 'gh'), 0o755);
+    const dir = scratch();
+    const GITHUB_OUTPUT = join(dir, 'output');
+    writeFileSync(GITHUB_OUTPUT, '');
+    const { status, stdout, stderr } = spawnSync(process.execPath, [cli, 'select'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY: join(dir, 'summary'), EVENT: 'push', REF: 'refs/tags/v0.14.0', REUSE_MAIN_PROOF: 'true', GITHUB_SHA: SHA, GITHUB_REPOSITORY: 'ordewell/ordewell' },
+    });
+    assert.equal(status, 0, stderr);
+    const outputs = Object.fromEntries(readFileSync(GITHUB_OUTPUT, 'utf8').split('\n').filter(Boolean).map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+    assert.equal(JSON.parse(outputs.scope).mode, 'reused');
+    assert.equal(outputs.proof, URL);
+    assert.equal(outputs.seed, 'false');
+    for (const check of CHECKS) assert.equal(outputs[check], 'false', check);
+    assert.match(stdout, /^reused: the merge queue's run https:\/\/\S+\/50835785147 already proved/m);
+    const summary = readFileSync(join(dir, 'summary'), 'utf8');
+    assert.ok(summary.includes(`Reused: [the merge queue's CI run](${URL}) proved \`${SHA}\`; nothing ran again.`), summary);
   });
 
   it('gates a seeded push by the ref it ran at, which only main may seed', () => {

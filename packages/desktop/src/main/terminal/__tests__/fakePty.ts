@@ -1,13 +1,13 @@
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import type { PtyProcess, PtySpawn } from '../TerminalHost';
 
 export interface FakePty extends PtyProcess {
   process: string;
   emit(data: string): void;
   exit(exitCode: number, signal?: number): void;
-  write: ReturnType<typeof vi.fn>;
-  resize: ReturnType<typeof vi.fn>;
-  kill: ReturnType<typeof vi.fn>;
+  write: Mock<(data: string) => void>;
+  resize: Mock<(cols: number, rows: number) => void>;
+  kill: Mock<() => void>;
 }
 
 /** A pty that is a pair of callbacks: what the shell prints and when it ends. */

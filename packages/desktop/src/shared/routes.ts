@@ -50,6 +50,9 @@ const RENDERER_ROUTES = [
   'children.taskLogAttempt',
   'children.message',
   'children.taskMessage',
+  // A person's answer to a question held by a task in a child plan, on that plan's own task.
+  'children.checkpointApprove',
+  'children.checkpointReject',
 
   'plans.generate',
   'plans.execute',

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { containersOffered, delegationOffered, DELEGATION_OFFERED, type DelegationPlace } from '../runSettingsText';
+import * as runSettingsText from '../runSettingsText';
+import * as planUtils from '../../plan-utils';
+import { containersOffered, delegationOffered, type DelegationPlace } from '../runSettingsText';
 
 const CHECKOUT = '/home/me/src/ordewell';
 const atCheckout = (moduleDir: string, files = [`${CHECKOUT}/.git`, `${CHECKOUT}/packages/core/package.json`]): Omit<DelegationPlace, 'env'> => ({
@@ -34,8 +36,9 @@ describe('the delegation kill switch', () => {
     expect(delegationOffered()).toBe(true);
   });
 
-  it('leaves the surfaces\' own gate where it was until each reads its daemon: off as these tests run', () => {
-    expect(DELEGATION_OFFERED).toBe(false);
+  it('keeps no gate of its own for the surfaces, which each read their daemon\'s word', () => {
+    expect(Object.keys(runSettingsText)).not.toContain('DELEGATION_OFFERED');
+    expect(Object.keys(planUtils)).not.toContain('DELEGATION_OFFERED');
   });
 });
 

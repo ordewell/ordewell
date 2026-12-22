@@ -1,14 +1,10 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChildPlanEntry, ChildPlanView } from '@ordewell/core';
 import App from '../../test/ChatApp';
-import { api, lastAnswerId, post } from './webview';
+import { api, lastAnswerId, post, hostOffersDelegation } from './webview';
 
-vi.mock('@ordewell/core/plan-utils', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core/plan-utils')>();
-  return { ...real, get DELEGATION_OFFERED() { return true; } };
-});
 
 const noRun = { tasks: [], runMerge: null, handoff: null, mergeResult: null };
 function entry(o: Partial<ChildPlanEntry> = {}): ChildPlanEntry {
@@ -33,7 +29,7 @@ const rootTask = (q: string) => ({ id: 'd1', title: 'Import ledger', type: 'dele
 const rootView = (q: string | null) => ({ type: 'runView' as const, view: { tasks: q ? [rootTask(q)] : [], runMerge: null, handoff: null, mergeResult: null } });
 const plan = { tasks: [{ id: 'd1', order: 1, title: 'Import ledger', description: '', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedRunner: 'claude-code', taskMode: 'build' }], generatedAt: new Date().toISOString(), status: 'draft' as const, runners: ['claude-code'], lastUpdated: new Date().toISOString() };
 const card = () => document.querySelector('.checkpoint-panel');
-const rootAsked = (q = 'Round half up?') => { render(<App />); post({ type: 'planUpdated', plan } as never); post(rootView(q) as never); };
+const rootAsked = (q = 'Round half up?') => { render(<App />); hostOffersDelegation(); post({ type: 'planUpdated', plan } as never); post(rootView(q) as never); };
 const rootRefused = (answerId = lastAnswerId()) => ({ type: 'checkpointResult', answerId, error: 'The budget is spent.' });
 const rootApprove = () => fireEvent.click(document.querySelector('.checkpoint-approve-btn')!);
 
@@ -41,7 +37,7 @@ describe('answers whose question has moved on or been edited', () => {
   beforeEach(() => { api.post.mockClear(); });
 
   it('an edit made after the refusal is not listed as the words that were sent', () => {
-    render(<App />);
+    render(<App />); hostOffersDelegation();
     post({ type: 'childView', view: asking('Which rounding?') });
     type('Half up.');
     fireEvent.click(approveBtn());
@@ -55,7 +51,7 @@ describe('answers whose question has moved on or been edited', () => {
   });
 
   it('the root list says the same while the form is still open', () => {
-    render(<App />);
+    render(<App />); hostOffersDelegation();
     post({ type: 'childView', view: asking('Which rounding?') });
     type('Half up.');
     fireEvent.click(approveBtn());
@@ -124,7 +120,7 @@ describe('answers whose question has moved on or been edited', () => {
   });
 
   it('words typed in a child plan that left the tree are reachable somewhere', () => {
-    render(<App />);
+    render(<App />); hostOffersDelegation();
     post({ type: 'children', rootId: 'root', children: [entry()] } as never);
     post({ type: 'childView', view: asking('Which rounding?') });
     type('Typed, unsent.');

@@ -1,19 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTask, DELEGATION_OFFERED, serializePlan } from '@ordewell/core';
+import { createTask, serializePlan } from '@ordewell/core';
 import { initialState, reduce } from '../reducer';
 import { planLayout } from '../layout';
 import { style } from '../ansi';
 
-/** With delegation not offered (everything published), a delegated task's row says nothing of its child, budget or Stop (ADR-0055 D21). */
+/** Until the daemon says it offers delegation (it does, bar the kill switch ORDEWELL_DELEGATION=0), a delegated task's row says nothing of its child, budget or Stop (ADR-0056 M9). */
 
 beforeAll(() => { style.enabled = false; });
 afterAll(() => { style.enabled = true; });
 
 describe('a delegated task\'s row where delegation is not offered', () => {
-  it('is switched off', () => {
-    expect(DELEGATION_OFFERED).toBe(false);
-  });
-
   it('shows no counts, budget or stopping line, whatever the daemon sent', () => {
     const plan = serializePlan({
       tasks: [createTask({ id: 'd', order: 1, title: 'Import ledger', type: 'delegated', goal: 'Move it', budget: { tokens: 2_000_000 } })],

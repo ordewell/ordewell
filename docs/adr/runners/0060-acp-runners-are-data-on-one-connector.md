@@ -82,7 +82,10 @@ sends none there, and no `usage_update` with counts, may put them in the
 answer's `_meta`: its profile names the key (`usage: { from: 'meta', key }`,
 Grok Build's `usage`), read in ACP's token-usage shape after the answer's
 own `usage` and never in its place, and a value of another shape records
-nothing. A profile without it reads `usage` alone.
+nothing. A profile without it reads `usage` alone. Either is the turn's total
+across its model calls, so it is recorded as an aggregate
+([ADR-0017](../surfaces/0017-shared-conversation-view.md) U1): it moves no context meter,
+which only `usage_update` fills, and sizes no budget's reserve.
 
 The minimum version is enforced twice, because the two moments answer different
 questions. The adapter's `initialize` check is the last word at start, on the
@@ -2181,3 +2184,4 @@ route's shape.
 - 2026-12-05 — R9: goose runs on Ordewell's OpenRouter key where it has no provider of its own, in a variable or any config file it reads (`ownSettings`), its host pinned (`pinnedAt`), telemetry and the keychain off, its home kept for a resume; its own models keep their ids (`standsIn`). Shown from goose 1.57.0's source and live: the key went to OpenRouter alone, models.dev got none.
 - 2026-12-18 — R9: each connector declares its key grant (`keyGrant`): `never` for Claude Code, Codex, OpenCode, Pi and every ACP agent without a route, `in-process` for the built-in runner, `route` for the rest. Cline's, Gemini CLI's and Qwen's credential hooks are key routes now, so `checkKeyRoute` holds them too, and the `credentials` hook is gone. Shown first by failing tests: Qwen was handed an Anthropic key as `OPENAI_API_KEY` at `api.anthropic.com/v1`, and a key over an auth type its settings chose; Cline was handed Ordewell's key over the provider `cline auth` chose; Gemini CLI was handed `GEMINI_API_KEY` over an auth type its settings chose, which 0.66 then takes over the key its own `/auth` kept; none turned telemetry off; and Qwen and Gemini read no key VS Code keeps in the shared store. Now Qwen reaches no Anthropic or Cohere key, the agent's own sign-in wins (`ownSettings`, Cline's `ownStore` ahead of the key), each route turns telemetry off, every route reads the shared store, and Cline and Gemini pin the endpoint themselves (`agentPinsEndpoint`).
 - 2026-12-18 — R4, R7: a profile may add extra `_meta` fields to `session/new` and `session/resume` or `session/load` (`sessionMeta`); Antigravity CLI sends `_meta.antigravity.eagerMcpServers: ["ordewell"]` so agy 1.5.30 exposes Ordewell's tools eagerly, and its binding also recognises agy 1.5.30's lazy `call_mcp_tool` by reading `ServerName` and `ToolName` from `rawInput` and `args`, requiring both copies and the request and report to agree on kind, server (`ordewell` exactly) and tool while leaving unknown-tool refusal in the binding and refusing other servers.
+- 2026-12-22 — a turn's tokens from its prompt answer are an aggregate: read as one call, a long turn filled the context meter and pinned a subplanner's reserve at its cap (ADR-0056 M5).

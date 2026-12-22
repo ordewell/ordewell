@@ -20,18 +20,24 @@ export interface ResumedTask {
 export interface LeftTask extends ResumedTask {
   kind: 'script' | 'ops' | 'landing' | 'continue';
   reason: string;
+  /** A landing whose read-only snapshot write was lost: landing again would complete it without that write, so only a fresh retry brings it back. */
+  retryOnly?: true;
 }
 
 /**
  * What one Resume run did (ADR-0081): the owed landings it landed, the tasks
  * it continued in their saved sessions, the tasks the run it began takes up,
  * each starting as its dependencies finish, and what it left for the user.
+ * `blocked` says why the run it began started nothing: a dirty checkout holds
+ * it until the user stashes or runs without isolation, so `started` and
+ * `continued` are empty then.
  */
 export interface ResumeRunResult {
   landed: ResumedTask[];
   continued: ResumedTask[];
   started: ResumedTask[];
   left: LeftTask[];
+  blocked?: string;
 }
 
 /** What a restored plan owes Resume run, read from the plan alone; live work is the caller's to leave out. */

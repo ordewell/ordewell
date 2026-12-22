@@ -83,6 +83,22 @@ async function capture(fn: () => Promise<void>) {
 const SESSION = ['--session-id', 'session-1'];
 const updates = (sent: Recorded[]) => sent.filter((r) => r.method === 'PUT');
 
+describe('a task number the plan does not have', () => {
+  it.each([
+    ['task-model', ['99', 'gpt-5']],
+    ['task-runner', ['99', 'codex']],
+  ])('%s says where to find the task numbers', async (command, args) => {
+    const d = await fakeDaemon();
+    const { handleTaskModel, handleTaskRunner } = await import('../task-assign');
+    const handle = command === 'task-model' ? handleTaskModel : handleTaskRunner;
+    const { stderr, exitCode } = await capture(() => handle([...SESSION, ...args], new ApiClient(d.port)));
+    expect(stderr.split('\n')).toEqual(['Task not found: "99"', 'Run ordewell status --session-id session-1 to see the task numbers, ids and titles.']);
+    expect(exitCode).toBe(1);
+    expect(updates(d.sent)).toEqual([]);
+    d.close();
+  });
+});
+
 describe('ordewell task-runner', () => {
   it('sends only the runner, leaving the retarget to the daemon', async () => {
     const d = await fakeDaemon();
