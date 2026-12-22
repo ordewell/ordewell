@@ -1,7 +1,7 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL,
-  autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parseCount, rememberDelegationBudget,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION,
+  autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parseCount, rememberDelegationBudget, treeBudgetWarning,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
 import { countFor, openStepper, reopenStepper, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
@@ -100,8 +100,9 @@ export const SETTINGS: StepperDefinition = {
     },
     // Offered where the daemon says so (ADR-0056 M9). The budget is a step of
     // its own, shown only while Subplanners is on, so Off leaves a single row;
-    // its box starts empty until the user has entered one, and turning on
-    // without one asks for it first (ADR-0056 M5). The tree's shape follows it.
+    // until the user has entered one its box offers core's suggestion, and
+    // turning on asks for it first (ADR-0056 M5, ADR-0055 D19). The tree's
+    // shape follows it.
     {
       id: 'subplanners',
       label: 'Subplanners',
@@ -117,9 +118,9 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'budget',
       label: 'Tree budget',
-      hint: `Tokens for the whole tree, as a whole number. ${SUBPLANNER_ACCOUNTING}`,
+      hint: `Tokens for the whole tree, as a whole number. ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`,
       skip: subplannersOff,
-      number: { min: 1, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings)) },
+      number: { min: 1, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings) ?? SUGGESTED_TREE_BUDGET) },
     },
     ...SHAPE_STEPS.map(({ id, label, hint, limit, field }): StepDefinition => ({
       id,
@@ -172,11 +173,15 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   // A step that is not offered has no choice, which leaves its setting as it is.
   if (choices.subplanners !== undefined) {
     // Turning on takes the budget on screen; without a whole number there is nothing to turn on at.
-    const tokens = choices.subplanners === 'on' ? parseCount(choices.budget, 1) : 0;
+    // A first budget is only offered until the user confirms it at its own step (ADR-0056 M5), so On alone saves nothing yet.
+    const stepper = state.overlay?.kind === 'stepper' ? state.overlay.stepper : null;
+    const offered = stepper?.definition.steps[stepper.current]?.id === 'subplanners' && state.runSettings.delegationTokens === 0 && keptDelegationBudget(state.runSettings) === null;
+    const tokens = choices.subplanners === 'on' ? (offered ? null : parseCount(choices.budget, 1)) : 0;
     if (tokens !== null && tokens !== state.runSettings.delegationTokens) {
       run.delegationTokens = tokens;
       const wasOn = state.runSettings.delegationTokens > 0;
-      changed.push(tokens === 0 ? 'Subplanners off' : wasOn ? `Tree budget ${tokens} tokens` : `Subplanners on, ${tokens} tokens`);
+      // Turning on asks, and its confirmation carries the warning; a change to a tree already on asks nothing, so its message does.
+      changed.push(tokens === 0 ? 'Subplanners off' : wasOn ? [`Tree budget ${tokens} tokens`, treeBudgetWarning(tokens)].filter(Boolean).join('. ') : `Subplanners on, ${tokens} tokens`);
     }
   }
   // The shape steps only apply while Subplanners is on; a skipped one leaves its limit as it is.
@@ -191,8 +196,11 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   if (changed.length === 0) return step(state);
   const effect: SaveSettingsEffect = { ...save, message: `Settings: ${changed.join(' · ')}` };
   const delegationOn = state.runSettings.delegationTokens === 0 && (run.delegationTokens ?? 0) > 0;
-  const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [DELEGATION_RISK] : [])];
+  const tooSmall = delegationOn ? treeBudgetWarning(run.delegationTokens ?? 0) : null;
+  const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [DELEGATION_RISK] : []), ...(tooSmall ? [tooSmall] : [])];
   if (risks.length === 0) return saveSettings(state, effect);
+  // Turning subplanners on is a save of its own, and no planner already open is taught to delegate (ADR-0055 D21).
+  const applies = delegationOn ? 'the next time a planner conversation opens' : "to this session's run now";
   // The same warning the headless `ordewell supervisor act` and
   // `ordewell autorun on` ask behind; picking the row in a list is no more
   // considered than typing the command.
@@ -202,7 +210,7 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
       kind: 'confirm',
       title: 'Save this setting?',
       message: effect.message,
-      note: `${risks.join('\n')}\nIt applies to this session's run now, and is the default for new ones.`,
+      note: `${risks.join('\n')}\nIt applies ${applies}, and is the default for new ones.`,
       action: { kind: 'save-settings', effect, ...(state.overlay?.kind === 'stepper' ? { menu: state.overlay.stepper } : {}) },
     },
   });

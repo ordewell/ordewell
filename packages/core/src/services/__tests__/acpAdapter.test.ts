@@ -320,7 +320,7 @@ describe('AcpAdapter turn', () => {
       { type: 'tool_result', id: 't1', name: 'Read a.ts', output: 'file body', success: true },
       { type: 'thinking', text: 'Reading the file.' },
       { type: 'assistant_text', runId: 'acp-msg-2', text: 'I will fix it.' },
-      { type: 'usage', record: { source: 'fake-acp', model: 'm-1', inputTokens: 20, outputTokens: 10 } },
+      { type: 'usage', record: { source: 'fake-acp', model: 'm-1', aggregate: true, inputTokens: 20, outputTokens: 10 } },
       { type: 'turn_end' },
     ]);
     const [prompt] = agent.requests('session/prompt');

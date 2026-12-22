@@ -7,6 +7,7 @@ import { join } from 'path';
 import { homeEnv, setEnv } from '@ordewell/core/testing';
 import { ApiClient } from '../../apiClient';
 import { loadEnvFile } from '../../utils/env';
+import { PLAN_TASKS } from './fixtures.delegated';
 
 const savedSessions: unknown[] = [];
 
@@ -314,6 +315,27 @@ describe('handlePlan', () => {
     expect(stdout).toContain(' 2. [ AI] Parent task');
     expect(stdout).toContain('    2.1. [ AI] Sub step A');
     expect(stdout).toContain('    2.2. [MAN] Sub step B');
+    srv.close();
+  });
+
+  it('prints a delegated task as [SUB] with its goal, budget and protected paths, counted apart', async () => {
+    const hits: string[] = [];
+    const plan = { tasks: PLAN_TASKS, runners: ['claude-code'], conversationHistory: SUBMITTED };
+    const srv = await planServer({ '/converse/start': { plan } }, hits);
+    const { handlePlan } = await import('../plan');
+    const { stdout } = await capture(() =>
+      handlePlan(['--goal', 'ship it', '--workspace', '/tmp'], { api: new ApiClient(srv.port) }),
+    );
+
+    expect(stdout).toContain('Plan: 2 tasks (1 AI, 1 Subplanner, 0 Manual): claude-code');
+    expect(stdout).toContain([
+      '   1. [SUB] Part A: reports (Sonnet)',
+      '        Goal: Build the reports module: read every ledger row, total it per account, and write one CSV per month. Keep the existing export format.',
+      '        Budget: 2M tokens',
+      '        Protected paths: tests/reports, package.json',
+      '   2. [ AI] Check the reports (Sonnet) ← task-reports',
+    ].join('\n'));
+    expect(stdout).toContain('[SUB] = subplanner task: plans its goal into a child plan of its own');
     srv.close();
   });
 

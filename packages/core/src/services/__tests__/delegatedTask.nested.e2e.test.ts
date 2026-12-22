@@ -31,7 +31,7 @@ afterEach(async () => {
 
 describe('two levels down (ADR-0056 M8, ADR-0055 D9, D14)', () => {
   const quiet = () => ({ signal: new AbortController().signal });
-  const nestedChild = { id: 'e', order: 1, title: 'Deeper subtree', description: 'deeper', type: 'delegated', goal: 'Write a', budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [] };
+  const nestedChild = { id: 'e', order: 1, title: 'Deeper subtree', description: 'deeper', type: 'delegated', goal: 'Write a', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [] };
   const nestedCheck = { id: 'f', order: 2, title: 'Check the deeper subtree', description: 'check', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['e'] };
 
   /** A root whose subplanner and sub-subplanner each read their own turns. */
@@ -45,7 +45,7 @@ describe('two levels down (ADR-0056 M8, ADR-0055 D9, D14)', () => {
       delegationOffered: true,
       childDeps: (task) => ({ aiService: { reset: vi.fn(), ...planners[task.id as 'd' | 'e'].service } as unknown as IAiService, fsAdapter: { ...fakeFs(), getWorkspaceRoot: () => root } }),
     });
-    parent.loadPlan({ ...planOf([delegated({ grants: ['delegate'] }), check()]), runners: ['claude-code'] }, 'the root goal', root, { sessionId: 'session-root' });
+    parent.loadPlan({ ...planOf([delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()]), runners: ['claude-code'] }, 'the root goal', root, { sessionId: 'session-root' });
     return { root, parent, planners };
   }
 

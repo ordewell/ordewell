@@ -26,7 +26,7 @@ afterEach(async () => {
 
 describe('a Continue below a Continue (ADR-0055 D15, D17)', () => {
   const NESTED = [
-    { id: 'n', order: 1, title: 'Nested', description: 'n', type: 'delegated', goal: 'Write a and b', budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', assignedRunner: 'claude-code', dependencies: [] },
+    { id: 'n', order: 1, title: 'Nested', description: 'n', type: 'delegated', goal: 'Write a and b', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', assignedRunner: 'claude-code', dependencies: [] },
     { id: 'nc', order: 2, title: 'Check nested', description: 'nc', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['n'] },
   ];
   /** Whichever subplanner it reaches ends, once it may: levels wake in no fixed order, and a report too soon is refused. */
@@ -47,7 +47,7 @@ describe('a Continue below a Continue (ADR-0055 D15, D17)', () => {
     return tree(turns, { root, plan: loadSession('session-root', root)!.plan, runner, leaseHost: new LeaseHost(), parallel, sessionless });
   }
 
-  const nestedTree = (turns: Turn[], runner: IRunner, over: Pick<TreeOptions, 'sessionless'> = {}) => tree([SUBMIT(NESTED), ...turns], { runner, tasks: [delegated({ grants: ['delegate'] }), check()], ...over });
+  const nestedTree = (turns: Turn[], runner: IRunner, over: Pick<TreeOptions, 'sessionless'> = {}) => tree([SUBMIT(NESTED), ...turns], { runner, tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()], ...over });
   const grandchildOf = (root: string, child: string) => childPlan(root, child)!.tasks.find((t) => t.id === 'n')!;
 
   /** The process dies here, as `tree.parent` runs. */
@@ -110,7 +110,7 @@ describe('a Continue below a Continue (ADR-0055 D15, D17)', () => {
     const carves = vi.spyOn(ledger, 'carve');
     expect(await goOn(parent)).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
-    expect(carves.mock.calls.map(([, , request]) => request.tokens)).toEqual([2_000_000 - 300_000, 800_000 - 300_000]);
+    expect(carves.mock.calls.map(([, , request]) => request.tokens)).toEqual([4_000_000 - 300_000, 3_000_000 - 300_000]);
     expect(ledger.spentOn('root', 'd')).toBe(300_000);
     parent.destroy();
   });
@@ -164,7 +164,7 @@ describe('a Continue below a Continue (ADR-0055 D15, D17)', () => {
     for (const request of planner.requests) expect(request.resume).toBeUndefined();
     expect(taskOf(parent, 'd').runnerSessionId).not.toBe(child);
     expect(grandchildOf(root, taskOf(parent, 'd').runnerSessionId!).runnerSessionId).not.toBe(grandchild);
-    expect(carves.mock.calls.map(([, , request]) => request.tokens)).toEqual([2_000_000 - 300_000, 800_000]);
+    expect(carves.mock.calls.map(([, , request]) => request.tokens)).toEqual([4_000_000 - 300_000, 3_000_000]);
     expect(ledger.spentOn('root', 'd')).toBe(300_000);
     parent.destroy();
   });

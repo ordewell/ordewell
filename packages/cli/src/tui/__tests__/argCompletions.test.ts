@@ -102,6 +102,14 @@ describe('argCompletions: fixed choices', () => {
     expect(offered('/handoff cl')).toEqual(['cleanup']);
   });
 
+  it('/compact offers retry and /resend offers cancel, for the first word only', () => {
+    expect(offered('/compact ')).toEqual(['retry']);
+    expect(offered('/compact r')).toEqual(['retry']);
+    expect(offered('/compact retry ')).toEqual([]);
+    expect(offered('/resend ')).toEqual(['cancel']);
+    expect(offered('/resend cancel ')).toEqual([]);
+  });
+
   it('commands that take no arguments complete nothing', () => {
     for (const c of ['/accounts ', '/refresh ', '/settings ', '/help ', '/quit ']) expect(offered(c)).toEqual([]);
   });

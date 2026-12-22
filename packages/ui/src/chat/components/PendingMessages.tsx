@@ -1,4 +1,6 @@
 import React from 'react';
+import type { AttachedName } from '@ordewell/core';
+import SentWith from './SentWith';
 
 /** Where a message typed during a turn stands (ADR-0023). */
 export type PendingState = 'queued' | 'waiting' | 'sending';
@@ -11,6 +13,7 @@ export interface PendingMessage {
   onRemove?: () => void;
   /** The ×'s tooltip, when removing it has a shortcut of its own. */
   removeTitle?: string;
+  attachments?: readonly AttachedName[];
 }
 
 const STATE_LABEL: Record<PendingState, string> = {
@@ -91,7 +94,8 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
               e.preventDefault();
               onSendAllNow();
             }}>
-            <div className="pending-message-text" title={m.text}>{m.text}</div>
+            {m.text && <div className="pending-message-text" title={m.text}>{m.text}</div>}
+            {m.attachments && m.attachments.length > 0 && <SentWith attachments={m.attachments} removable={false} />}
             <div className="pending-message-meta">
               <span className="pending-message-state" title={`${STATE_TITLE[m.state]}${hurried?.title ?? ''}`}>{STATE_LABEL[m.state]}{hurried?.label}</span>
               <span className="pending-message-actions">

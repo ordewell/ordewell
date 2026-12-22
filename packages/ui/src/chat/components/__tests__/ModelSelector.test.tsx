@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import ModelSelector from '../ModelSelector';
 import { ModelDiscoveryContext } from '../../modelLoading';
 import type { DiscoveredModel } from '@ordewell/core';
@@ -61,6 +61,91 @@ function openDropdown() {
   fireEvent.click(screen.getByText('Select model...'));
 }
 
+describe('ModelSelector keyboard access', () => {
+  it('exposes the picker as a named button and returns focus after Escape', () => {
+    render(<ModelSelector label="Planner model" models={MODELS} currentModel={undefined} onChange={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: /planner model/i });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const search = screen.getByPlaceholderText('Search models...');
+    expect(search).toHaveFocus();
+
+    const row = screen.getByRole('button', { name: /GPT-4o/i });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('restores focus to the picker after selecting a model', () => {
+    const onChange = vi.fn();
+    renderSelector({ onChange });
+    const trigger = screen.getByRole('button', { name: /select model/i });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(onChange).toHaveBeenCalledWith({
+      modelId: 'openai/gpt-4o',
+      modelLabel: 'GPT-4o',
+      thinkingEffort: undefined,
+      availableVariants: [],
+    });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('ModelSelector keyboard focus', () => {
+  const open = () => {
+    const trigger = screen.getByRole('button', { name: /select model/i });
+    trigger.focus();
+    fireEvent.click(trigger);
+    return trigger;
+  };
+
+  // Enter and Space activate a native button in the browser; jsdom synthesizes no click for them.
+  it('is built from native buttons, so Enter and Space activate the trigger and the rows', () => {
+    renderSelector();
+    const trigger = open();
+    for (const el of [trigger, screen.getByRole('button', { name: /GPT-4o/i })]) {
+      expect(el.tagName).toBe('BUTTON');
+      expect(el).toHaveAttribute('type', 'button');
+    }
+    expect(screen.getByRole('textbox', { name: 'Search models' })).toHaveFocus();
+  });
+
+  it('closes when focus moves out, and stays open while it moves inside', () => {
+    render(<><ModelSelector models={MODELS} currentModel={undefined} onChange={vi.fn()} /><button type="button">Next</button></>);
+    const trigger = open();
+    act(() => screen.getByRole('button', { name: /GPT-4o/i }).focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const next = screen.getByRole('button', { name: 'Next' });
+    act(() => next.focus());
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(next).toHaveFocus();
+  });
+
+  it('keeps focus on the trigger when it toggles the list closed', () => {
+    renderSelector();
+    const trigger = open();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('returns focus to the trigger when an open picker becomes unavailable', () => {
+    const props = { models: MODELS, currentModel: undefined, onChange: vi.fn() };
+    const { rerender } = render(<ModelSelector {...props} />);
+    open();
+    rerender(<ModelSelector {...props} unavailable="Switching to Codex…" />);
+    const trigger = screen.getByRole('button', { name: /switching to codex/i });
+    expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    expect(trigger).toHaveFocus();
+  });
+});
+
 describe('ModelSelector provider pill bar', () => {
   it('renders one pill per configured provider when there are 2', () => {
     renderSelector({ configuredProviders: ['openrouter', 'google'] });
@@ -95,7 +180,7 @@ describe('ModelSelector provider pill bar', () => {
   it('clicking the Gemini pill filters the list to Gemini models', () => {
     renderSelector({ configuredProviders: ['openrouter', 'google'] });
     openDropdown();
-    fireEvent.click(screen.getByRole('button', { name: /gemini/i }));
+    fireEvent.click(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }));
     expect(screen.getByText('Gemini 2.5 Pro')).toBeInTheDocument();
     expect(screen.queryByText('GPT-4o')).not.toBeInTheDocument();
   });
@@ -103,11 +188,11 @@ describe('ModelSelector provider pill bar', () => {
   it('highlights the active pill', () => {
     renderSelector({ configuredProviders: ['openrouter', 'google'] });
     openDropdown();
-    expect(screen.getByRole('button', { name: /openrouter/i }).className).toContain('active');
-    expect(screen.getByRole('button', { name: /gemini/i }).className).not.toContain('active');
-    fireEvent.click(screen.getByRole('button', { name: /gemini/i }));
-    expect(screen.getByRole('button', { name: /gemini/i }).className).toContain('active');
-    expect(screen.getByRole('button', { name: /openrouter/i }).className).not.toContain('active');
+    expect(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /openrouter/i }).className).toContain('active');
+    expect(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }).className).not.toContain('active');
+    fireEvent.click(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }));
+    expect(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }).className).toContain('active');
+    expect(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /openrouter/i }).className).not.toContain('active');
   });
 
   it('clicking the active pill deselects it and shows all models', () => {
@@ -115,11 +200,11 @@ describe('ModelSelector provider pill bar', () => {
     openDropdown();
     // default-selected openrouter hides Gemini
     expect(screen.queryByText('Gemini 2.5 Pro')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /openrouter/i }));
+    fireEvent.click(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /openrouter/i }));
     // now nothing is selected -> all known models from all providers visible
     expect(screen.getByText('GPT-4o')).toBeInTheDocument();
     expect(screen.getByText('Gemini 2.5 Pro')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /openrouter/i }).className).not.toContain('active');
+    expect(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /openrouter/i }).className).not.toContain('active');
   });
 
   it('shows unknown-provider models in the catch-all group regardless of pill selection', () => {
@@ -129,7 +214,7 @@ describe('ModelSelector provider pill bar', () => {
     const unknownGroup = screen.getByTestId('unknown-provider-group');
     expect(within(unknownGroup).getByText('Mystery')).toBeInTheDocument();
     // switch to gemini -> mystery still present
-    fireEvent.click(screen.getByRole('button', { name: /gemini/i }));
+    fireEvent.click(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }));
     expect(within(screen.getByTestId('unknown-provider-group')).getByText('Mystery')).toBeInTheDocument();
   });
 
@@ -142,7 +227,7 @@ describe('ModelSelector provider pill bar', () => {
     expect(screen.getByText('Claude Sonnet 4')).toBeInTheDocument();
     expect(screen.queryByText('GPT-4o')).not.toBeInTheDocument();
     // switch to gemini: search text retained, no gemini model matches 'claude'
-    fireEvent.click(screen.getByRole('button', { name: /gemini/i }));
+    fireEvent.click(within(screen.getByTestId('provider-pill-bar')).getByRole('button', { name: /gemini/i }));
     expect((screen.getByPlaceholderText('Search models...') as HTMLInputElement).value).toBe('claude');
     expect(screen.queryByText('Gemini 2.5 Pro')).not.toBeInTheDocument();
   });

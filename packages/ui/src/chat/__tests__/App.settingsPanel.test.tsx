@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within, fireEvent, cleanup } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, type GlobalRunSettings } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION, type GlobalRunSettings } from '@ordewell/core';
 
 import App from '../../test/ChatApp';
 import { api, post as send } from './webview';
@@ -126,11 +126,19 @@ describe('run settings in the Settings panel', () => {
       expect(block).not.toHaveTextContent(SUBPLANNER_ACCOUNTING);
     });
 
-    it('asks for a budget the first time, empty, and sends nothing until one is entered', () => {
+    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, which the user confirms or changes.
+    it('offers a first budget, says why, and sends nothing until the user turns it on', () => {
       enable();
       expect(api.post).not.toHaveBeenCalled();
-      expect(budgetBox()).toHaveValue(null);
-      expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent(SUBPLANNER_ACCOUNTING);
+      expect(budgetBox()).toHaveValue(100_000_000);
+      const block = screen.getByRole('region', { name: 'Run' });
+      expect(block).toHaveTextContent(SUBPLANNER_ACCOUNTING);
+      expect(block).toHaveTextContent(TREE_BUDGET_SUGGESTION);
+      expect(block).not.toHaveTextContent(/Under 10,000,000 tokens/);
+
+      fireEvent.change(budgetBox(), { target: { value: '2000000' } });
+      expect(block).toHaveTextContent('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
+      fireEvent.change(budgetBox(), { target: { value: '' } });
 
       fireEvent.keyDown(budgetBox(), { key: 'Enter' });
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
@@ -155,7 +163,7 @@ describe('run settings in the Settings panel', () => {
       expect(row('Subplanners').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
 
       enable();
-      expect(budgetBox()).toHaveValue(null);
+      expect(budgetBox()).toHaveValue(100_000_000);
     });
 
     it('turns back on at the kept budget without asking for one', () => {
@@ -169,6 +177,7 @@ describe('run settings in the Settings panel', () => {
     it('shows the budget while on, changes it, and turns off keeping it', () => {
       settings({ delegationTokens: 100, delegationBudget: 100 });
       expect(budgetBox()).toHaveValue(100);
+      expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent(/Under 10,000,000 tokens a tree may spend it all planning/);
       fireEvent.change(budgetBox(), { target: { value: '200' } });
       fireEvent.keyDown(budgetBox(), { key: 'Enter' });
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 200 } } });

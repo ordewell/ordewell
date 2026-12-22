@@ -6,7 +6,7 @@ import App, { type ChatLayout, type TaskSelection } from '../App';
 import { ChatBridgeContext } from '../../bridge';
 import type { HostToWebview, WebviewToHost } from '../../shared/protocol';
 import { testBridge } from '../../test/hostApi';
-import { api, post } from './webview';
+import { api, hostOffersDelegation, post } from './webview';
 
 const bridge = testBridge<WebviewToHost, HostToWebview>();
 
@@ -28,6 +28,37 @@ const said: DisplayBlock[] = [
   { type: 'message', id: 'm2', role: 'assistant', text: 'Here is a plan.', streaming: false },
 ];
 const converse = () => post({ type: 'conversationPatch', order: said.map((b) => b.id), changed: said });
+
+describe('App — a child plan asked for in the plan list (ADR-0055 D20)', () => {
+  beforeEach(() => api.post.mockClear());
+  const child = { sessionId: 'child', parent: 'root', node: '0/1', taskId: 'd', title: 'Delegate', depth: 1, state: 'working' as const };
+  const view = { type: 'childView' as const, view: { child, goal: 'Child goal', plan: null, run: { tasks: [], runMerge: null, handoff: null, mergeResult: null } } };
+
+  it('asks the host for the task\'s one child at once, and leaves drawing it to the conversation', () => {
+    mount('plan');
+    hostOffersDelegation();
+    post({ type: 'planUpdated', plan: plan('approved', [task('d', 1, { type: 'delegated', goal: 'Child goal' })]) } as never);
+    post({ type: 'children', rootId: 'root', children: [child] });
+    fireEvent.click(screen.getByRole('button', { name: 'Open subplanner' }));
+    expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'child' });
+    post({ type: 'childOpening', childId: 'child' });
+    post(view);
+    expect(screen.queryByText('Back to parent')).toBeNull();
+    expect(screen.getByText('Task 1')).toBeTruthy();
+  });
+
+  it('draws it in the conversation, also after the person had left the last one', () => {
+    mount('conversation');
+    post({ type: 'childOpening', childId: 'child' });
+    post(view);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to parent' }));
+    post(view);
+    expect(screen.queryByText('Child goal')).toBeNull();
+    post({ type: 'childOpening', childId: 'child' });
+    post(view);
+    expect(screen.getByText('Child goal')).toBeTruthy();
+  });
+});
 
 describe('App — the desktop planner tab (docs/desktop/design.md, W2/W3)', () => {
   beforeEach(() => api.post.mockClear());

@@ -1,3 +1,4 @@
+import { notOnADelegatedMessage } from '../models/Delegation';
 import { flipClears, isTaskType, presentForbiddenFields, unknownTypeRefusal } from '../models/TaskKind';
 import { Task, flattenTasksWithParents, waitsMidAttempt } from '../models/Task';
 import { canSetDependencies } from './PlanTree';
@@ -141,6 +142,15 @@ function scriptCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null
 }
 
 /**
+ * A delegated task's brief is its goal, which its child is started on (ADR-0055
+ * D1): a prompt written beside it would read as an edit and change nothing.
+ */
+function delegatedCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null {
+  if (target.type !== 'delegated' || !presentForbiddenFields('delegated', changes).includes('prompt')) return null;
+  return { ok: false, error: `"${target.title}" ${notOnADelegatedMessage(['prompt'])}` };
+}
+
+/**
  * Whether a task may become an ops task, or stop being one (ADR-0020). Only a
  * top-level AI task can be ops, and the flag decides where the task runs, so
  * once it has started it is fixed, like its runner session.
@@ -194,6 +204,9 @@ export function validateTaskEdit(
 
   const script = scriptCheck(target, changes);
   if (script && !script.ok) return script;
+
+  const delegated = delegatedCheck(target, changes);
+  if (delegated) return delegated;
 
   const ops = opsCheck(target, parent !== null, changes);
   if (ops) return ops;

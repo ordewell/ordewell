@@ -428,3 +428,24 @@ describe('Gemini turn budgets', () => {
     expect(second).toBe('in-process\n\nCONTEXT AND BUDGETS (this turn):\n- Web reads left this turn: 39.');
   });
 });
+
+describe('GeminiService delegation prompt (ADR-0055 D21)', () => {
+  beforeEach(() => generateContentStream.mockReset());
+
+  const delegation = { tokens: 2_000_000, depth: 2, delegatedTasks: 4, tasksPerPlan: 8, grantable: ['research' as const, 'delegate' as const] };
+
+  async function systemPromptFor(extra: Partial<import('../AiService').ConversationRequest>): Promise<string> {
+    generateContentStream.mockImplementation(async () => streamResult([{ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] }]));
+    await new GeminiService(fakeConfig({ aiProvider: 'gemini' })).startConversation({ goal: 'add a cache', runners: ['claude-code'], modelsByRunner: {}, fs: fakeFileSystem(), onProgress: () => {}, ...extra });
+    return systemOf(generateContentStream.mock.calls[0][0] as StreamRequest);
+  }
+
+  it('teaches delegation to a planner whose mandate holds delegate', async () => {
+    expect(await systemPromptFor({ delegation })).toContain('DELEGATED TASKS:');
+  });
+
+  it('leaves the prompt of a flat session untouched', async () => {
+    expect(await systemPromptFor({})).not.toContain('DELEGATED TASKS');
+    expect(await systemPromptFor({ delegation: undefined })).toBe(await systemPromptFor({}));
+  });
+});
