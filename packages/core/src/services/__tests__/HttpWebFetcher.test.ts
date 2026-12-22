@@ -94,6 +94,28 @@ describe('HttpWebFetcher.fetch', () => {
     expect(result.output).not.toContain('a{}');
   });
 
+  it('cuts out scripts, styles and noscript blocks wherever they open and close', async () => {
+    const html = '<p>one</p><SCRIPT type="x">a<b</script><p>two</p><style>c{}</STYLE><noscript>d</noscript><p>three</p><script>never closed<p>four</p>';
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe('one\ntwo\nthree\nnever closed four');
+  });
+
+  // A page is the web's, and the planner's process reads it: every opening tag
+  // a closing one never follows must not rescan the rest of the page.
+  it('stays linear on a page of tags that never close', async () => {
+    const N = 256 * 1024;
+    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>']) {
+      const html = motif.repeat(Math.ceil(N / motif.length));
+      const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+      const started = performance.now();
+      await fetcher.fetch('https://docs.rs/tokio');
+      expect(performance.now() - started, motif).toBeLessThan(1000);
+    }
+  });
+
   it('leaves non-HTML content alone', async () => {
     const json = '{"name":"tokio"}';
     const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(json, { contentType: 'application/json' }) });

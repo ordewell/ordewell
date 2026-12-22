@@ -85,16 +85,39 @@ function decodeEntities(text: string): string {
     .replace(/&#x27;/g, "'");
 }
 
+/**
+ * `html` without its `<name …>…</name>` elements, cut as
+ * `/<name\b[^>]*>[\s\S]*?<\/name>/gi` would cut them, in one pass. A page is
+ * the web's and may open thousands that never close: that regex scanned the
+ * rest of the page again from each, which held the process for minutes on a
+ * 2 MB page. Here no part of the page is scanned twice, and once no closing
+ * tag is left, no later opening can have one.
+ */
+function withoutElements(html: string, name: string): string {
+  const open = new RegExp(`<${name}\\b`, 'gi');
+  const close = new RegExp(`</${name}>`, 'gi');
+  let out = '';
+  let kept = 0;
+  let tagEnd = -1;
+  for (let at = open.exec(html); at; at = open.exec(html)) {
+    if (tagEnd < open.lastIndex) tagEnd = html.indexOf('>', open.lastIndex);
+    if (tagEnd < 0) break;
+    close.lastIndex = tagEnd + 1;
+    if (!close.exec(html)) break;
+    out += `${html.slice(kept, at.index)} `;
+    kept = close.lastIndex;
+    open.lastIndex = kept;
+  }
+  return out + html.slice(kept);
+}
+
 function htmlToText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
-      .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<[^>]+>/g, ' '),
-  )
+  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, html)
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n');
+  // A `<` after the last `>` opens no tag, and the tag regex would scan the rest of the page from each one.
+  const lastTag = shown.lastIndexOf('>') + 1;
+  return decodeEntities(shown.slice(0, lastTag).replace(/<[^>]+>/g, ' ') + shown.slice(lastTag))
     .replace(/[ \t\f\v]+/g, ' ')
     .replace(/\n\s*\n\s*\n+/g, '\n\n')
     .split('\n')

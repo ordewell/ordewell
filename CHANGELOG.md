@@ -59,6 +59,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   summarises, a provider error repeated to the model, wake-up lines, a
   script's handoff and task log lines. Half a character made the request
   invalid JSON, which Anthropic's API refuses, failing the turn.
+- A web page the planner or a read-only task fetches is turned into text in
+  one pass. A page with many `<script>`, `<style>` or other tags that never
+  close made each one rescan the rest of the page, holding the daemon for
+  minutes on a page at the 2 MB cap; the text read is the same as before.
 - The container guide's autonomy setting, the skill size guidance and the
   runner refresh row in the settings table now match the code (#572; thanks
   @GodBoii).
