@@ -65,7 +65,7 @@
     "react-dom": "^18.3.0",
     "tsup": "^8.3.0",
     "typescript": "^5.9.3",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vitest": "^4.1.12",
     "ws": "^8.23.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

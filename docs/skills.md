@@ -56,8 +56,8 @@ on, so prefer real folders in skills you commit.
 
 A skill body may have at most 2,000 words (the frontmatter is not counted). The
 body goes whole into a runner's prompt or the planner's context, so one large
-skill would bloat everything it is attached to. The largest built-in is about
-half the cap. Ordewell never truncates a skill; one over the cap is refused:
+skill would bloat everything it is attached to. Ordewell never truncates a
+skill; one over the cap is refused:
 
 - attaching it to a task is an error at plan check, naming its size and the
   cap, and a task that still names it fails before its runner starts;

@@ -178,6 +178,7 @@ function discoveryOver(empty: string[], errors: Record<string, string> = {}, unl
   const discovery = new ModelDiscovery(anything<ModelDiscoveryDeps>({
     vscodeApi: { window: { showWarningMessage } },
     codexSandbox: undefined,
+    log: () => {},
     enabledRunners: () => [],
     config: anything({ configuredProviders: [], orchestratorModel: '', rawOrchestratorModel: '', aiProvider: 'claude-code' }),
     runnerRegistry: registry,
@@ -227,6 +228,8 @@ describe('the empty-catalog warning', () => {
     expect(said).toContain('Ordewell discovered no models for installed runner: codex.');
     expect(said).toContain('The CLI may be cold');
     expect(said).not.toContain('built-in runner');
+    // An installed extension has no repo or npm script to run.
+    expect(said).not.toContain('npm run');
   });
 });
 

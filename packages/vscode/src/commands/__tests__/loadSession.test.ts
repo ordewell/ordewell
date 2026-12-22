@@ -80,6 +80,35 @@ describe('loading a session from history', () => {
     expect(chatProvider.restoreChat).not.toHaveBeenCalled();
   });
 
+  // A session that cannot be read must name itself and point to the list, not
+  // stop at a bare "Failed to load session."
+  it('names the session and points to /sessions when its file cannot be read', async () => {
+    registerCommand.mockClear();
+    const showErrorMessage = vscode.window.showErrorMessage as unknown as ReturnType<typeof vi.fn>;
+    showErrorMessage.mockClear();
+    const session = { loadPlan: vi.fn(), runSnapshot: vi.fn(), sessionId: 'window', enabledRunnerList: () => undefined };
+    registerCommands({ subscriptions: [] } as unknown as vscode.ExtensionContext, {
+      session,
+      chatProvider: { restoreChat: vi.fn(), showPlan: vi.fn(), adoptRun: vi.fn() },
+      fsAdapter: { getWorkspaceRoot: () => workspace },
+      setCurrentPlan: vi.fn(),
+      setCurrentGoal: vi.fn(),
+      persistState: vi.fn(),
+      sendRunSettings: vi.fn(),
+      sendRunners: vi.fn(),
+      settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
+      config: { enabledRunners: [] },
+      log: vi.fn(),
+    } as unknown as CommandDeps);
+    const loadById = registerCommand.mock.calls.find(([id]) => id === 'ordewell.loadSessionById')![1] as (id: string) => Promise<boolean>;
+
+    await expect(loadById('missing-session')).resolves.toBe(false);
+
+    expect(showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('missing-session'));
+    expect(showErrorMessage).toHaveBeenCalledWith(expect.stringContaining('/sessions'));
+    expect(session.loadPlan).not.toHaveBeenCalled();
+  });
+
   it('pushes this window\'s run settings once the loaded session is the one it shows', async () => {
     const meta = saveSession(plan(), 'build me a parser', workspace);
     registerCommand.mockClear();

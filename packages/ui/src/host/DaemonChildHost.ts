@@ -180,6 +180,7 @@ export class DaemonChildHost implements ChildPlanPort {
   async open(childId: string): Promise<void> {
     const generation = ++this.generation;
     this.closeSelection();
+    this.ports.post({ type: 'childOpening', childId });
     const selection = new Selection(childId, this, this.ports);
     this.selected = selection;
     if (!this.ports.subscribeChild) this.ports.post({ type: 'childNotice', childId, message: NO_SOCKET });

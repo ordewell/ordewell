@@ -434,9 +434,10 @@ Codex's Guarded mode is its own sandbox, which needs namespaces a hardened conta
 does not give, and loosening the container would give up more than that sandbox adds.
 So a change task on Codex asks for Full access in a container. There the container is
 what holds it: Full access switches off Codex's sandbox, not the limits on this page.
-Ordewell does not change a task's mode for you. A Codex task planned at Guarded, which
-is what a plan gets until you choose `/auto full`, waits with the reason and asks the
-model nothing: give it Full access or another runner, and start it again.
+Ordewell does not change a task's mode for you. A Codex task planned at Guarded
+waits with the reason and asks the model nothing: give it Full access or another
+runner, and start it again. For new plans, choose the autonomy level in `/settings`
+in the terminal UI, or use `ordewell auto full` from the shell.
 
 A setting Ordewell cannot use refuses every task rather than running it on your
 machine instead. The setting is read once, as a session starts, for it and every

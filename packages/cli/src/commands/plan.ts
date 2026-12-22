@@ -4,9 +4,9 @@ import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
-import type { SerializedTask, DiscoveredModel, RunnersResponse } from '@ordewell/core';
+import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
-import { AFTER_ALL, AFTER_ALL_TEXT, costText, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, scriptTaskText, taskOrderLabel, taskRowView } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint } from './shared';
 import { shellEnvValue } from '../utils/env';
@@ -142,9 +142,23 @@ async function withSpinner<T>(label: string, work: () => Promise<T>): Promise<T>
   }
 }
 
+/** As much of a goal as one screen of a plan needs; the whole of it is in the plan. */
+const GOAL_LIMIT = 200;
+
+/** What the user approves of a delegated task: the goal its child plans, what it may spend and what it may not change. */
+function delegatedLines(task: Pick<Task, 'type' | 'goal' | 'budget' | 'protectedPaths'>): string[] {
+  const goal = delegatedRowView(task)?.goal?.replace(/\s+/g, ' ');
+  return [
+    ...(goal ? [`Goal: ${goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1).trimEnd()}…` : goal}`] : []),
+    ...(task.budget ? [`Budget: ${formatTokenCount(task.budget.tokens)} tokens`] : []),
+    ...(task.protectedPaths?.length ? [`Protected paths: ${task.protectedPaths.join(', ')}`] : []),
+  ];
+}
+
 function printPlan(plan: PlanBody, sessionId: string, runners: string[], models: DiscoveredModel[]): void {
   const tasks = planTasks(plan);
-  const aiCount = tasks.filter((t: SerializedTask) => t.type !== 'user' && t.type !== 'script').length;
+  const aiCount = tasks.filter((t: SerializedTask) => t.type !== 'user' && t.type !== 'script' && t.type !== 'delegated').length;
+  const subCount = tasks.filter((t: SerializedTask) => t.type === 'delegated').length;
   const manCount = tasks.filter((t: SerializedTask) => t.type === 'user').length;
   const scriptCount = tasks.filter((t: SerializedTask) => t.type === 'script').length;
 
@@ -158,13 +172,14 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
       : ` (${task.assignedModel.modelLabel})`;
   };
 
-  console.log(`\nPlan: ${tasks.length} task${tasks.length === 1 ? '' : 's'} (${aiCount} AI${scriptCount > 0 ? `, ${scriptCount} Script` : ''}, ${manCount} Manual): ${runnersOf(plan, runners).join(', ')}`);
+  console.log(`\nPlan: ${tasks.length} task${tasks.length === 1 ? '' : 's'} (${aiCount} AI${subCount > 0 ? `, ${subCount} Subplanner` : ''}${scriptCount > 0 ? `, ${scriptCount} Script` : ''}, ${manCount} Manual): ${runnersOf(plan, runners).join(', ')}`);
   console.log(`Session: ${sessionId}\n`);
 
   for (const t of tasks) {
-    const typeIcon = t.type === 'user' ? '[MAN]' : t.type === 'script' ? '[SCR]' : t.ops ? '[OPS]' : t.research ? '[RES]' : '[ AI]';
+    const typeIcon = t.type === 'user' ? '[MAN]' : t.type === 'script' ? '[SCR]' : t.type === 'delegated' ? '[SUB]' : t.ops ? '[OPS]' : t.research ? '[RES]' : '[ AI]';
     const deps = t.dependencies?.length ? ` ← ${t.dependencies.map((d) => (d === AFTER_ALL ? AFTER_ALL_TEXT : d)).join(', ')}` : '';
     console.log(`  ${taskOrderLabel(t).padStart(2)}. ${typeIcon} ${t.title}${modelSuffix(t)}${deps}`);
+    for (const line of delegatedLines(t as unknown as Task)) console.log(`        ${line}`);
     // What the user approves and what runs: the body as the plan holds it, not a summary.
     if (t.type === 'script') {
       for (const line of scriptTaskText({ ...t, type: 'script' }).split('\n')) console.log(line ? `        ${line.replace(/\t/g, '    ')}` : '');
@@ -180,6 +195,9 @@ function printPlan(plan: PlanBody, sessionId: string, runners: string[], models:
 
   if (manCount > 0) {
     console.log('\n  [MAN] = manual step: run `ordewell tui` to work through it');
+  }
+  if (subCount > 0) {
+    console.log('  [SUB] = subplanner task: plans its goal into a child plan of its own, within the budget shown');
   }
   if (tasks.some((t) => t.ops)) {
     console.log('  [OPS] = ops task: runs in your checkout once the work it depends on is merged (`ordewell merge`)');

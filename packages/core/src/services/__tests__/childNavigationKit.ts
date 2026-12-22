@@ -8,6 +8,7 @@ import { join } from 'path';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
 import { LeaseHost } from '../sessionLease';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
+import { MIN_DELEGATED_TOKENS } from '../runSettingsDefaults';
 import type { SessionMessage } from '../SessionMessage';
 import type { IAiService } from '../AiService';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -73,11 +74,13 @@ export const planOf = (tasks: Task[]): LegacyPlanState => ({ tasks, runners: ['c
 export const delegated = (over: Partial<Task> = {}) => createTask({
   id: 'd', order: 1, title: 'Delegated subtree', type: 'delegated', goal: 'Write a', budget: { tokens: 2_000_000 }, protectedPaths: ['tests/'], ...over,
 });
+/** A root over one delegated task with room for a nested one: the least a delegated task may ask, and its subplanner's own turns. */
+export const deepTasks = (): Task[] => [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } })];
 export const childTask = (id: string, order: number, dependencies: string[] = []) => ({
   id, order, title: `Write ${id}`, description: id, type: 'ai', prompt: `write ${id}`, sliceType: 'AFK', autonomy: 'AFK', dependencies,
 });
 export const nestedTask = (id: string, order: number) => ({
-  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
+  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: MIN_DELEGATED_TOKENS }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
 });
 export const nestedCheck = (id: string, order: number, of: string) => ({ ...childTask(id, order, [of]), title: `Check ${of}`, readOnly: true });
 

@@ -108,10 +108,10 @@ describe('a Stop, read below it', () => {
   it('reaches every level: a grandchild\'s runner stops with its root, and its budget comes back', async () => {
     const runner = fakeRunner({ a: ['a.txt'] }, { held: ['a'] });
     const nested = [
-      { id: 'n', order: 1, title: 'Nested', description: 'n', type: 'delegated', goal: 'Write a', budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', assignedRunner: 'claude-code', dependencies: [] },
+      { id: 'n', order: 1, title: 'Nested', description: 'n', type: 'delegated', goal: 'Write a', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', assignedRunner: 'claude-code', dependencies: [] },
       { id: 'nc', order: 2, title: 'Check nested', description: 'nc', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['n'] },
     ];
-    const { parent } = tree([SUBMIT(nested), SUBMIT([childTask('a', 1)])], { runner, tasks: [delegated({ grants: ['delegate'] }), check()] });
+    const { parent } = tree([SUBMIT(nested), SUBMIT([childTask('a', 1)])], { runner, tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()] });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(runner.spawned).toContain('a'), { timeout: 20_000 });
 

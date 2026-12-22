@@ -1,5 +1,6 @@
 import type { SupervisorLevel } from '../models/Execution';
 import type { GlobalRunSettings } from './SettingsService';
+import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 
 /** How every surface words the run settings (ADR-0030), so they all say the same thing. */
 
@@ -114,6 +115,24 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner working on its own branch. A subplanner stays inside the mandate it is given and cannot widen it; this setting grants nothing else.';
 export const SUBPLANNER_ACCOUNTING = 'The budget is one allowance of tokens for the whole tree, counted approximately from what runners report: usage arrives after a call, so a tree can pass it a little.';
 export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it. You confirm once, when you turn Subplanners on.';
+
+/**
+ * The tree budget a surface offers the first time Subplanners is turned on
+ * (ADR-0055 D19), in the box where it has one and as a hint where it has none.
+ * Only offered: nothing is saved until the user confirms it, as before.
+ */
+export const SUGGESTED_TREE_BUDGET = 100_000_000;
+/** Below this a tree's subplanners may spend their budgets planning, and a surface warns (ADR-0055 D19). */
+export const LOW_TREE_BUDGET = 10_000_000;
+const tokens = (n: number): string => n.toLocaleString('en-US');
+export const TREE_BUDGET_SUGGESTION = `A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: ${tokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget for a tree.`;
+
+/** What a surface says of a tree budget too small to get past planning; null for none, or one big enough. */
+export function treeBudgetWarning(budget: number): string | null {
+  return budget > 0 && budget < LOW_TREE_BUDGET
+    ? `Under ${tokens(LOW_TREE_BUDGET)} tokens a tree may spend it all planning and stop blocked: each delegated task needs at least ${tokens(MIN_DELEGATED_TOKENS)}.`
+    : null;
+}
 
 /** `on`/`off` as a switch's value; null for anything else. */
 export function parseSwitch(arg: string): boolean | null {
