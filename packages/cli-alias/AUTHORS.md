@@ -93,6 +93,49 @@ record of who built what, rather than `git log`.
   fixed in 0.17.8: GHSA-8f54-p4wm-4j5x, GHSA-j33r-95qr-3rq4,
   GHSA-6cgq-f44m-5mgm and GHSA-3gmw-rwp9-rcxh.
 
+- [@AbiPasundan](https://github.com/AbiPasundan) — added the Indonesian README
+  (#555).
+- **Kiryl Pastukhou** ([@AlabaAclydiem](https://github.com/AlabaAclydiem)) —
+  made the help say that a session's runner toggle moves the default too (#556)
+  and made adding a task answer with the task it created (#557).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — gave the desktop
+  app's requests that change something the CLI's time limit (#561), made
+  `ordewell setup` and `models` read `--model=` and `--set=` (#562), said sizes
+  that round up in the next unit (#563), kept code fences and commas inside a
+  planner reply's strings (#544), matched `**/` in the grep fallback (#545),
+  made a fetched web page turn into text in one pass (#635), read `s-maxage`
+  (#637) and ssh config comments (#636) as they are meant, and kept characters
+  past U+FFFF whole where text is cut (#639).
+- **Nabeel Hassan** ([@nabeelbaghoor](https://github.com/nabeelbaghoor)) — made
+  the desktop Settings name the command palette's own shortcut (#580) and long
+  words wrap inside a task card (#593).
+- **Adam Amzar** ([@ADAMAMZAR](https://github.com/ADAMAMZAR)) — added tests for
+  the runner account id helpers (#585), made "Task not found" say how to see the
+  task numbers (#586), listed a queued message's files (#621) and ended a
+  clipped file name with an ellipsis (#647).
+- **Prajwal Ghadge** ([@GodBoii](https://github.com/GodBoii)) — aligned the
+  container, skill size and runner refresh docs with the code (#592).
+- [@teeps-heisenberg](https://github.com/teeps-heisenberg) — made the terminal
+  app refuse an unknown `/compact` argument and complete `/compact` and
+  `/resend` (#594).
+- [@himanshujain112](https://github.com/himanshujain112) — made the chat model
+  picker work from the keyboard (#605) and kept the CLI's session rows readable
+  (#662).
+- [@jay23606](https://github.com/jay23606) — made three VS Code messages say what
+  to do next (#619).
+- [@BalderSKY](https://github.com/BalderSKY) — kept runs of hyphens out of
+  sanitized names (#577).
+- **Advitiya Arya** ([@Advitiyyaaa](https://github.com/Advitiyyaaa)) — kept the
+  chat's `/help` list open until it is closed (#659).
+- **Lautaro Schiaffino** ([@lschiaffino](https://github.com/lschiaffino)) — made
+  `ordewell allowlist set` refuse a runner that does not exist (#661).
+- **Sujail Abdullah** ([@SujailXD](https://github.com/SujailXD)) — made `/delete`
+  in the terminal app open the list of saved sessions (#663).
+- **Utkarsh Chaudhary** ([@utkarsh623](https://github.com/utkarsh623)) — made
+  short session ids work with `resume-run` and `--session-id=<id>` (#664).
+- [@calvinl345](https://github.com/calvinl345) — suggested saying in plain words
+  why a run stopped and what each choice does (#505).
+
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Acknowledgements

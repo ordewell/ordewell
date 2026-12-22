@@ -8,8 +8,69 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-22
+
+- **Nested plans under one token budget:** hand a big task to a planner of its
+  own, a subplanner, then open its plan and answer its questions. Off by default.
+- **"Needs you" in plain words:** why a run stopped, what Ordewell recommends and
+  what each choice does.
+- **Resume run:** carry on a run after Ordewell stopped in the middle of it.
+
 ### Added
 
+- **Subplanners:** a task in a plan can be delegated to a subplanner, which
+  plans that part of the goal as a child plan on its own branch and runs it. The
+  work lands in the parent plan once every child task has passed (#33).
+  - **Off by default.** You turn them on by giving a tree of plans a token
+    budget: `/settings` in the terminal app; Settings, Advanced, Experimental,
+    Subplanners in the desktop app; the Run block of the chat in VS Code; or
+    `ordewell delegation <tokens>` from a shell. Ordewell asks you to confirm,
+    and the change applies the next time a planner conversation opens. A budget
+    saved by an earlier version stays off until you confirm it.
+  - **One budget for the tree.** It is counted approximately from what runners
+    report, so a tree can pass it a little. A delegated task needs at least
+    3,000,000 tokens, and the first time you turn subplanners on Ordewell
+    suggests 100,000,000.
+  - **Limits.** Subplanners nest up to 2 levels below your plan by default (at
+    most 4), with up to 8 delegated tasks in a plan (at most 30) and 30 tasks
+    in a child plan (at most 100).
+  - **Nobody reviews a child plan first.** A subplanner approves and runs its
+    own plan. Its change tasks keep the network they have in a normal run.
+  - **Questions.** A question that is passed up to a person waits for that
+    person, however many levels down it was asked. Otherwise it closes after 10
+    minutes and the subplanner is told that nobody answered.
+  - They need a run with worktree isolation, so a git repository with a commit.
+  - The desktop app, the terminal app and VS Code open a child plan, where you
+    can message the subplanner and answer its questions. `ordewell plan` and
+    `ordewell status` show each delegated task's goal, budget, progress and
+    what waits on you.
+  - Deleting a session is refused while one of its child plans holds work your
+    branch does not have, unless you pass `--discard-unmerged`.
+  - `ORDEWELL_DELEGATION=0` turns subplanners off entirely.
+- **Needs you in plain words:** each item that waits on you, and each
+  checkpoint card, says why the run stopped, what Ordewell recommends and why,
+  what each choice does and whether the run carries on by itself. In the
+  terminal app, press `?` in `/inbox` (#505; suggested by @calvinl345).
+- **Resume run:** after Ordewell stopped in the middle of a run, reopen the
+  session and use Resume run on the desktop app's "Restored from disk" banner,
+  `/resume-run` in the terminal app, or `ordewell resume-run [session]`. It
+  lands the work that was owed without a model turn, continues the tasks that
+  were cut off in their saved sessions and starts the rest. A script or ops
+  task that was cut off is not run again: it is listed with its reason for you
+  to decide (#31).
+- **Install or update on an SSH remote:** when a connection fails because
+  Ordewell is missing or older there, the desktop app and `ordewell tui --ssh`
+  offer to install or update it. They show the exact command and run it only
+  after you confirm. A Windows remote may need checking (#374).
+- `ordewell status` shows what a task waiting at a checkpoint asks and the
+  command that answers it, and says where to answer a task that waits for input
+  or an approval.
+- `ordewell add-task --json` prints the id and order of the task it created,
+  and the daemon's answer to adding a task carries them (#557; thanks
+  @AlabaAclydiem).
+- The README is now also in Indonesian ([README.id.md](README.id.md)), linked
+  from the language switcher of the other READMEs. The English README stays the
+  one to trust when they differ (#555; thanks @AbiPasundan).
 - **Contributors:** unit tests for the runner account id helpers in
   `runnerAccountIds.ts`, which name, split and label runner accounts (#568;
   thanks @ADAMAMZAR).
@@ -18,66 +79,121 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 - `ordewell --help` now says that toggling a runner with `--session-id <id>`
   changes that session's list and moves the default for new sessions with it,
-  as the command's own output and ADR-0086 already say.
+  as the command's own output and ADR-0086 already say (#556; thanks
+  @AlabaAclydiem).
+- The VS Code extension's messages say what to do next: a session that cannot
+  be read names its id and points to `/sessions`, `/rewind` with a bad argument
+  asks for a message number, and the empty-model-list warning no longer tells an
+  installed extension to run `npm run build:core` (that advice goes to the log)
+  (#571; thanks @jay23606).
+- **Contributors:** installing from a clone on Linux now needs Node 22.17 or
+  later, for the desktop app's native module.
 
 ### Fixed
 
+- The commands of every script task are shown before you approve a plan,
+  including a script nested under another task, in `ordewell run`, `ordewell
+  plan`, the terminal app, the desktop app and VS Code. A nested script's card
+  said "Manual" and showed no commands (#656).
+- A damaged or unreadable `pins.json` no longer makes the background cleanup
+  remove the logs of sessions you pinned (#660).
+- At Act, a retried task's checkpoint gets its own ten minutes instead of what
+  was left of the last attempt's (#649).
 - A setting saved, or an account renamed, on another surface in the moment a
   VS Code window or the TUI opens is shown there. On macOS the window kept the
-  old value until the next save.
-- A queued message in the planner chat lists the files it was sent with, as
-  the composer and the delivered message do, in the Desktop app and the VS Code
-  extension. A message with files and no text shows its files.
-- The chat model picker works from the keyboard: Tab reaches it, Enter or Space
-  opens it and picks a model, and Escape closes it (#569; thanks
-  @himanshujain112).
+  old value until the next save (#648).
 - The desktop app no longer says "The daemon did not answer in time" while a
   run it started is still starting, for example while worktree setup commands
   install dependencies. A request other than a read now waits as long as the
-  CLI's does, and quitting still stops runs without that wait (#504).
-- `ordewell setup --model=<id>` writes the model, and `ordewell models
-  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
-  Before, setup left the model out of the `.env` it wrote, and models listed
-  the catalogs instead.
-- Sizes and token counts just under the next unit are said in that unit: a
-  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
-  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
-  tells the model `1M` of context, not `1000k`.
-- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
-  `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
-  `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep.
+  CLI's does, and quitting still stops runs without that wait (#504; thanks
+  @FayazNoor).
+- Text that Ordewell cuts to length before sending it to a model, or keeping it
+  in a transcript, no longer splits an emoji or another character past U+FFFF in
+  two. Half a character could make the model API refuse the request, and every
+  turn after it (#639, #665; thanks @FayazNoor).
+- A web page the planner or a read-only task fetches is turned into text in
+  one pass. A page with many `<script>`, `<style>` or other tags that never
+  close made each one rescan the rest of the page, holding the daemon for
+  minutes on a page at the 2 MB cap; the text read is the same as before
+  (#635; thanks @FayazNoor).
+- A fetched web page whose server sets `s-maxage` is kept in the shared cache no
+  longer than that. It was read as a different directive, so the page stayed for
+  the full five minutes (#637; thanks @FayazNoor).
 - A plan, task edit or detail request the planner writes as text keeps the
   code fences and the commas before `]` or `}` inside its strings, so a task's
   prompt with a fenced command no longer loses its backticks (#544; thanks
   @FayazNoor).
+- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
+  `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
+  `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep (#545; thanks
+  @FayazNoor).
+- A comment at the end of a `Host` or `Include` line in `~/.ssh/config` is
+  ignored, as ssh ignores it. The desktop app offered its words as machines, and
+  a remote named like one of them was refused (#636; thanks @FayazNoor).
+- A queued message in the planner chat lists the files it was sent with, as
+  the composer and the delivered message do, in the Desktop app and the VS Code
+  extension. A message with files and no text shows its files (#575; thanks
+  @ADAMAMZAR).
+- A long file name on a sent or queued message ends in an ellipsis instead of
+  being cut mid-letter (#647; thanks @ADAMAMZAR).
+- The `/help` list in the Desktop and VS Code chat stays until you close it or
+  send something else, instead of disappearing after 6 seconds. It has a Close
+  button, and scrolls in a narrow or short panel (#655; thanks @Advitiyyaaa).
+- The chat model picker works from the keyboard: Tab reaches it, Enter or Space
+  opens it and picks a model, and Escape closes it (#569; thanks
+  @himanshujain112).
+- Desktop and VS Code: a task card's guide steps, description, review summary
+  and check details wrap a long word such as a file path inside the card,
+  instead of running past its edge and being cut off (#574; thanks
+  @nabeelbaghoor).
 - Desktop: the Theme hint in Settings names the command palette's shortcut
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
-  instead of ⌘K everywhere.
+  instead of ⌘K everywhere (#570; thanks @nabeelbaghoor).
+- Typing `/delete` in the terminal UI now opens the list of saved sessions and
+  asks before deleting the one you choose, so you no longer need its id. Thanks
+  @SujailXD. (#663, #651)
 - In the terminal UI, `/compact` with anything other than `retry` (a typo such as
   `/compact retyr`) now says `Usage: /compact [retry]` and starts nothing,
   instead of spending a planner turn on a compaction. Tab now offers `retry`
   after `/compact ` and `cancel` after `/resend ` (#566; thanks
   @teeps-heisenberg).
+- `ordewell status` and `ordewell sessions list` keep a goal with line breaks on
+  one row, and name a session's state as the terminal UI does: `running` while
+  its run is live, `started` instead of `approved` and `settled` instead of
+  `completed`. `--json` is unchanged (#654; thanks @himanshujain112).
+- `--session-id=<id>` and `ordewell resume-run <id>` accept the short session id
+  that `ordewell status` prints, as `--session-id <id>` does (#652; thanks
+  @utkarsh623).
+- `ordewell allowlist set` refuses a runner that does not exist, names the known
+  ones and saves nothing; it reported success and left the runner unrestricted.
+  `allowlist` also reads `--port` and `--workspace` wherever they stand (#653;
+  thanks @lschiaffino).
+- `ordewell setup --model=<id>` writes the model, and `ordewell models
+  --set=<id>` sets it, as the `--model <id>` and `--set <id>` spellings do.
+  Before, setup left the model out of the `.env` it wrote, and models listed
+  the catalogs instead (#562; thanks @FayazNoor).
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
-  --session-id <id>`, with the id of the session the command used (#565).
-- A web page the planner or a read-only task fetches is turned into text in
-  one pass. A page with many `<script>`, `<style>` or other tags that never
-  close made each one rescan the rest of the page, holding the daemon for
-  minutes on a page at the 2 MB cap; the text read is the same as before.
+  --session-id <id>`, with the id of the session the command used (#565; thanks
+  @ADAMAMZAR).
+- Sizes and token counts just under the next unit are said in that unit: a
+  session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
+  size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
+  tells the model `1M` of context, not `1000k` (#563; thanks @FayazNoor).
+- A sanitized name made from a title, for a PRD folder, a task branch or a
+  worktree, no longer keeps runs of hyphens: `Fix bug - part 2` becomes
+  `fix-bug-part-2`, not `fix-bug---part-2` (#567; thanks @BalderSKY).
+- Grok Build and DeepSeek Harness planners are no longer told to use agents of
+  their own, which they do not have while planning.
 - The container guide's autonomy setting, the skill size guidance and the
   runner refresh row in the settings table now match the code (#572; thanks
   @GodBoii).
 
-### Added
+### Security
 
-- The README is now also in Indonesian ([README.id.md](README.id.md)), linked
-  from the language switcher of the other READMEs. The English README stays the
-  one to trust when they differ (#555; thanks @AbiPasundan).
-- The VS Code extension's messages say what to do next: a session that cannot
-  be read names its id and points to `/sessions`, `/rewind` with a bad argument
-  asks for a message number, and the empty-model-list warning no longer tells an
-  installed extension to run `npm run build:core` (that advice goes to the log).
+- Dependencies are upgraded to versions with security fixes, among them zod
+  4.6, ws 8.23, Hono 4.13, DOMPurify 3.5 in the desktop app and js-yaml 4.3 in
+  its updater. Build and test tools are upgraded too.
 
 ## [0.17.11] - 2026-12-21
 
