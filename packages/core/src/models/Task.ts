@@ -1043,6 +1043,24 @@ export function wakeUpReply(history: readonly ConversationMessage[]): string | u
   return woke && !wrapUp ? reply?.timestamp : undefined;
 }
 
+/**
+ * Whether the plan itself says a reply to a wake-up asks nothing (ADR-0053):
+ * every task completed or was skipped, and none left the user anything to
+ * decide. Read from the plan and never from the reply's words, which may be in
+ * any language. What a task handed over keeps the reply waiting: a blocker, or
+ * what a delegated task left open. So does research that nothing finished
+ * after, since what to do about its result is still to be chosen.
+ */
+export function closedWithNothingLeft(tasks: readonly Task[]): boolean {
+  const all = flattenTasks(tasks);
+  if (all.length === 0 || !all.every((t) => t.status === 'completed' || t.status === 'skipped')) return false;
+  if (all.some((t) => t.handoff?.findings.some((f) => f.severity === 'blocker') || (t.handoff?.subtree?.open.length ?? 0) > 0)) return false;
+  const lastEnd = (research: boolean): string => all
+    .filter((t) => t.status === 'completed' && !!t.research === research)
+    .reduce((last, t) => ((t.verdict?.decidedAt ?? '') > last ? t.verdict!.decidedAt : last), '');
+  return !all.some((t) => t.research && t.status === 'completed') || lastEnd(false) > lastEnd(true);
+}
+
 /** A follow-up an older build queued behind a run's batch boundary; read only to carry it over as a {@link PendingPlanTurn}. */
 export interface QueuedMessage {
   id: string;

@@ -160,7 +160,7 @@ describe('Tasks total', () => {
       createTask({ attemptUsage: [attempt(1, 'claude-code', { source: 'claude-code', reportedCost: usd(3.2) })] }),
       createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] }),
     ];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: $3.20 · codex reports no cost');
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $3.20 · Codex reports no cost');
   });
 
   it('does not name a runner when any of its attempts reported a cost', () => {
@@ -168,12 +168,22 @@ describe('Tasks total', () => {
     expect(tasksTotalText(tasks)).toBe('Tasks total: $0.10');
   });
 
-  it('names several runners and carries no meter', () => {
+  it('says nothing when no attempt reported a cost: there is no total to show', () => {
     const tasks = [
-      createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10, contextWindow: 100 })] }),
+      createTask({ attemptUsage: [ended(1, 'claude-code', { source: 'claude-code', inputTokens: 10, contextWindow: 100 })] }),
       createTask({ attemptUsage: [ended(1, 'opencode', { source: 'opencode', inputTokens: 10 })] }),
     ];
-    expect(tasksTotalText(tasks)).toBe('Tasks total: codex and opencode report no cost');
+    expect(tasksTotalText(tasks)).toBeNull();
+  });
+
+  it('names several runners as people know them, an account by its agent and name, and carries no meter', () => {
+    const tasks = [
+      createTask({ attemptUsage: [ended(1, 'claude-code', { source: 'claude-code', reportedCost: usd(1), contextWindow: 100 })] }),
+      createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] }),
+      createTask({ attemptUsage: [ended(1, 'claude-code:work', { source: 'claude-code', inputTokens: 10 })] }),
+      createTask({ attemptUsage: [ended(1, 'my-plugin', { source: 'my-plugin', inputTokens: 10 })] }),
+    ];
+    expect(tasksTotalText(tasks)).toBe('Tasks total: $1.00 · Codex, Claude Code · work and my-plugin report no cost');
   });
 
   it('is nothing before any attempt ran', () => {
@@ -193,7 +203,7 @@ describe('Tasks total', () => {
     const unstarted = endAttemptUsage(startAttemptUsage(1, 'codex', at), at);
     expect(tasksTotalText([createTask({ attemptUsage: [unstarted] })])).toBeNull();
 
-    expect(tasksTotalText([...tasks, createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] })])).toBe('Tasks total: $0.40 · codex reports no cost');
+    expect(tasksTotalText([...tasks, createTask({ attemptUsage: [ended(1, 'codex', { source: 'codex', inputTokens: 10 })] })])).toBe('Tasks total: $0.40 · Codex reports no cost');
   });
 });
 

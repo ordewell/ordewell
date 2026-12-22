@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createTask, createEmptyPlan, migratePlanState, taskOrderLabel, flattenTasksWithParents, keepExecutionState, isAwaitingReason, migrateLoadedTasks, dropInvalidPlannerSession, wakeUpReply, isWrapUpWakeUp } from '../Task';
+import { createTask, createEmptyPlan, migratePlanState, taskOrderLabel, flattenTasksWithParents, keepExecutionState, isAwaitingReason, migrateLoadedTasks, dropInvalidPlannerSession, wakeUpReply, isWrapUpWakeUp, closedWithNothingLeft } from '../Task';
 import { serializeTask, serializeTaskStatus, surfaceTask } from '../../services/SessionMessage';
 import type { LegacyPlanState, Task, PlanState, Message, TaskSnapshot, ConversationMessage } from '../Task';
 
@@ -624,6 +624,27 @@ describe('the end-of-run wrap-up (ADR-0053)', () => {
   it('is not answered by the planner\'s or the supervisor\'s act', () => {
     const planner: ConversationMessage = { ...byUser(2), execution: { command: 'retry_task', actor: 'planner-turn', outcome: 'done', at: at(2) } };
     expect(wakeUpReply([wakeWith(0, failed), said(1, 'supervisor'), planner])).toBe(at(1));
+  });
+});
+
+describe('closedWithNothingLeft (ADR-0053)', () => {
+  const passed = (id: string, minute: number, over: Partial<Task> = {}): Task => createTask({
+    id, order: 1, title: id, status: 'completed',
+    verdict: { outcome: 'pass', reason: 'ok', checks: [], decidedAt: `2026-12-22T10:0${minute}:00.000Z` }, ...over,
+  });
+  const research = { research: true, readOnly: true } as const;
+
+  it.each<[string, Task[], boolean]>([
+    ['everything passed', [passed('a', 1), passed('b', 2)], true],
+    ['a skipped task beside passed ones', [passed('a', 1), createTask({ id: 'b', title: 'b', status: 'skipped' })], true],
+    ['research whose result later work built on', [passed('a', 1, research), passed('b', 2)], true],
+    ['research alone', [passed('a', 1, research)], false],
+    ['research that finished last', [passed('a', 1), passed('b', 2, research)], false],
+    ['a subtask still to run', [passed('a', 1, { subtasks: [createTask({ id: 'b', title: 'b' })] })], false],
+    ['a failed task', [passed('a', 1), createTask({ id: 'b', title: 'b', status: 'failed' })], false],
+    ['an empty plan', [], false],
+  ])('%s: %s', (_name, tasks, expected) => {
+    expect(closedWithNothingLeft(tasks)).toBe(expected);
   });
 });
 
