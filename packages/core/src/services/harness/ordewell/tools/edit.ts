@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { lockKey, withFileLock } from './fileLock';
 import { display, PathRefusal, resolveWritable } from './paths';
@@ -12,7 +13,12 @@ interface Span {
 }
 
 const NUL = '\0';
+const NON_ASCII = /[\u0080-\uFFFF]/;
 const CLOSEST_LINES = 3;
+/** Shift-JIS, GBK and Big5 write a character as a byte from 0x81 up and a second one that may be an ASCII digit, letter or bracket. */
+const LEAD_BYTE = /[\x81-\xfe]/;
+const TRAIL_BYTE = /[0-9\x40-\x7e]/;
+const UTF8_BOM_BYTES = '\xef\xbb\xbf';
 
 /**
  * Each of these maps one character to one, so a match found in the normalized
@@ -63,16 +69,23 @@ function fileLines(content: string): FileLine[] {
   return lines;
 }
 
+/** A loop, since a regex anchored at the end rescans a long run of spaces once per space. */
+function trimAsciiEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && ' \t\v\f\r'.includes(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
 /** Runs of lines equal to `oldString`'s once trailing whitespace is ignored; the span runs from the first line's start to the last line's end. */
-function lineMatches(content: string, oldString: string): Span[] {
+function lineMatches(content: string, oldString: string, trim: (line: string) => string): Span[] {
   const wanted = oldString.replace(/\r\n/g, '\n').split('\n');
   const trailingBreak = wanted.length > 1 && wanted[wanted.length - 1] === '';
   if (trailingBreak) wanted.pop();
-  const target = wanted.map((l) => l.trimEnd());
+  const target = wanted.map(trim);
   const lines = fileLines(content);
   const spans: Span[] = [];
   for (let i = 0; i + target.length <= lines.length; ) {
-    if (target.every((t, k) => lines[i + k].text.trimEnd() === t)) {
+    if (target.every((t, k) => trim(lines[i + k].text) === t)) {
       const last = lines[i + target.length - 1];
       spans.push({ start: lines[i].start, end: trailingBreak ? last.next : last.end });
       i += target.length;
@@ -83,12 +96,13 @@ function lineMatches(content: string, oldString: string): Span[] {
   return spans;
 }
 
-function findMatches(content: string, oldString: string): { tier: Tier; spans: Span[] } | null {
+function findMatches(content: string, oldString: string, encoding: 'utf8' | 'latin1'): { tier: Tier; spans: Span[] } | null {
   const exact = occurrences(content, oldString);
   if (exact.length) return { tier: 'exact', spans: exact };
-  const normalized = occurrences(normalizeChars(content), normalizeChars(oldString));
+  // Read as bytes, 0xA0 (a no-break space, which trimEnd also removes) may be the second half of another character.
+  const normalized = encoding === 'utf8' ? occurrences(normalizeChars(content), normalizeChars(oldString)) : [];
   if (normalized.length) return { tier: 'normalized', spans: normalized };
-  const byLine = lineMatches(content, oldString);
+  const byLine = lineMatches(content, oldString, encoding === 'utf8' ? (l) => l.trimEnd() : trimAsciiEnd);
   if (byLine.length) return { tier: 'trailing-whitespace', spans: byLine };
   return null;
 }
@@ -121,6 +135,12 @@ function closestLines(content: string, oldString: string): string | null {
     .slice(0, CLOSEST_LINES)
     .sort((a, b) => a.n - b.n);
   return scored.length ? scored.map((l) => `${l.n}: ${l.text}`).join('\n') : null;
+}
+
+/** Whether a match in a file read as bytes could begin at the second byte of a two-byte character. */
+function maySplitCharacter(content: string, at: number): boolean {
+  if (at === 0 || (at === UTF8_BOM_BYTES.length && content.startsWith(UTF8_BOM_BYTES))) return false;
+  return LEAD_BYTE.test(content[at - 1]) && TRAIL_BYTE.test(content[at]);
 }
 
 /** The line break the file mostly uses; LF for a file with none. */
@@ -174,14 +194,22 @@ export const editTool: OrdewellTool = {
       const info = await stat(file).catch(() => null);
       if (!info) return failure(`${raw} does not exist; to create it, use write.`);
       if (info.isDirectory()) return failure(`${raw} is a directory, not a file.`);
-      const content = await readFile(file, 'utf8');
+      const bytes = await readFile(file);
+      // Decoded as UTF-8, each byte of an older encoding (Windows-1252, Shift-JIS) that is not valid there is
+      // written back as U+FFFD, all over the file. As latin1 every byte is one character and goes back as it was.
+      const encoding = isUtf8(bytes) ? 'utf8' : 'latin1';
+      const content = bytes.toString(encoding);
       if (content.includes(NUL)) return failure(`${raw} is a binary file; edit changes text files only.`);
+      if (encoding === 'latin1' && NON_ASCII.test(oldString + newString)) {
+        return failure(`${raw} is not UTF-8, so edit can only match and write ASCII text in it. Leave other characters out of oldString and newString, or change the file with the shell tool, in its own encoding.`);
+      }
 
       const eol = dominantEol(content);
-      const found = findMatches(content, withEol(oldString, eol));
+      const found = findMatches(content, withEol(oldString, eol), encoding);
       if (!found) {
         const applied = content.includes(withEol(newString, eol));
-        const near = closestLines(content, oldString);
+        // Decoded as `read` shows it, so the hint never offers characters that edit would then refuse.
+        const near = closestLines(encoding === 'utf8' ? content : bytes.toString('utf8'), oldString);
         return failure([
           'No match for oldString in the file.',
           applied ? 'newString is already in the file, so the edit may already have been applied; read the file to check.' : '',
@@ -193,6 +221,11 @@ export const editTool: OrdewellTool = {
         return failure(`Found ${found.spans.length} matches (at lines ${where}${found.spans.length > 5 ? ', …' : ''}), but oldString must match once: found ${found.spans.length} matches, add surrounding context or set replaceAll.`);
       }
 
+      const unsafe = encoding === 'latin1' ? found.spans.find((s) => maySplitCharacter(content, s.start)) : undefined;
+      if (unsafe) {
+        return failure(`${raw} is not UTF-8, and the match at line ${content.slice(0, unsafe.start).split('\n').length} follows a non-ASCII byte, so it may begin in the middle of a two-byte character (Shift-JIS, GBK, Big5). Start oldString at a space or at the start of a line, or change the file with the shell tool, in its own encoding.`);
+      }
+
       const replacement = withEol(newString, eol);
       let next = '';
       let at = 0;
@@ -201,7 +234,7 @@ export const editTool: OrdewellTool = {
         at = span.end;
       }
       next += content.slice(at);
-      await writeFile(file, next);
+      await writeFile(file, next, encoding);
 
       const firstLine = content.slice(0, found.spans[0].start).split('\n').length;
       return {
