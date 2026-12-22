@@ -34,9 +34,12 @@ async function capture(fn: () => Promise<void>): Promise<{ stdout: string; stder
   return { stdout: logs.join('\n'), stderr: errs.join('\n'), exitCode };
 }
 
+/** The runners these tests name, as the daemon lists the installed ones. */
+const RUNNERS = ['claude-code', 'codex', 'opencode', 'doubao'];
+
 /**
- * A daemon that answers the catalog probe `set` makes before it writes, plus
- * the PATCH itself. `models` defaults to the ids the happy-path test sets.
+ * A daemon that answers the runner list `set` checks before it writes, the
+ * model catalog, and the PATCH itself.
  */
 function settingsServer(
   seen: unknown[],
@@ -50,6 +53,10 @@ function settingsServer(
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url?.startsWith('/api/runners')) {
+        res.end(JSON.stringify({ runners: RUNNERS.map((id) => ({ id, name: id, enabled: true })) }));
+        return;
+      }
       if (req.url?.startsWith('/api/models')) {
         res.end(JSON.stringify({ models: Object.values(modelsByRunner).flat(), modelsByRunner }));
         return;
@@ -184,6 +191,50 @@ describe('handleAllowlist', () => {
     const { stderr, exitCode } = await capture(() => handleAllowlist(['set', 'opencode'], {} as ApiClient));
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Usage');
+  });
+
+  // #653: `claude` is an easy guess for `claude-code`, and a list saved under it restricts nothing.
+  it('set refuses a runner the daemon does not know, names the known ones and saves nothing', async () => {
+    const seen: unknown[] = [];
+    const srv = await settingsServer(seen);
+    const api = new ApiClient(srv.port);
+    const { handleAllowlist } = await import('../allowlist');
+    const { exitCode, stderr } = await capture(() => handleAllowlist(['set', 'claude', 'haiku'], api));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Unknown runner: claude');
+    expect(stderr).toContain('claude-code, codex');
+    expect(seen).toEqual([]);
+    srv.close();
+  });
+
+  it('clear still takes any name, so a list saved under a wrong one can be removed', async () => {
+    const sent: unknown[] = [];
+    const api = { updateSettings: async (change: unknown) => { sent.push(change); return change; } } as unknown as ApiClient;
+    const { handleAllowlist } = await import('../allowlist');
+    await capture(() => handleAllowlist(['clear', 'claude'], api));
+    expect(sent).toEqual([{ modelAllowlist: { claude: [] } }]);
+  });
+
+  // #653: --port and --workspace are read as options wherever they stand, never as the runner or the subcommand.
+  it('reads --port and --workspace as options anywhere on the line', async () => {
+    const sent: unknown[] = [];
+    const api = {
+      getRunners: async () => ({ runners: [{ id: 'claude-code', enabled: true }, { id: 'codex', enabled: true }] }),
+      getSettings: async () => ({ modelAllowlist: { codex: ['gpt-5.5'] } }),
+      updateSettings: async (change: unknown) => { sent.push(change); return change; },
+    } as unknown as ApiClient;
+    const { handleAllowlist } = await import('../allowlist');
+
+    for (const args of [['show', '--port', '4000'], ['--port', '4000'], ['--port=4000', 'show']]) {
+      const { stdout, exitCode } = await capture(() => handleAllowlist(args, api));
+      expect(exitCode).toBeNull();
+      expect(stdout).toContain('codex: gpt-5.5');
+    }
+
+    const set = await capture(() => handleAllowlist(['--workspace', '/path/to/repo', 'set', 'codex', 'gpt-5.5'], api));
+    expect(set.exitCode).toBeNull();
+    await capture(() => handleAllowlist(['set', '--port', '4000', 'codex', 'gpt-5.5'], api));
+    expect(sent).toEqual([{ modelAllowlist: { codex: ['gpt-5.5'] } }, { modelAllowlist: { codex: ['gpt-5.5'] } }]);
   });
 
   it('defaults to show when no subcommand given', async () => {

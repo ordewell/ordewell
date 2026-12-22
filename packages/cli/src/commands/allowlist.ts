@@ -1,7 +1,8 @@
 import { typedRunnerModelId } from '@ordewell/core/plan-utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
-import { workspaceOf } from '../utils';
+import { positionals, workspaceOf } from '../utils';
+import { fail } from './shared';
 
 const USAGE = `Usage:
   ordewell allowlist set <runner> <id1,id2,…>    Set allowlist for a runner
@@ -11,19 +12,19 @@ const USAGE = `Usage:
 
 export async function handleAllowlist(subArgs: string[], _api?: ApiClient): Promise<void> {
   const api = _api ?? new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
-  const sub = subArgs[0];
+  const [sub, ...words] = positionals(subArgs);
 
   if (!sub || sub === 'show') {
-    await handleShow(subArgs.slice(1), api);
+    await handleShow(words, api);
     return;
   }
 
   if (sub === 'set') {
-    return handleSet(subArgs.slice(1), api);
+    return handleSet(words, api);
   }
 
   if (sub === 'clear') {
-    return handleClear(subArgs.slice(1), api);
+    return handleClear(words, api);
   }
 
   console.error(`Unknown subcommand: ${sub}`);
@@ -48,6 +49,12 @@ async function handleSet(args: string[], api: ApiClient): Promise<void> {
   if (ids.length === 0) {
     console.error('Usage: ordewell allowlist set <runner> <id1,id2,…>');
     process.exit(1);
+  }
+  // A list saved under a name no runner has restricts nothing. `clear` stays
+  // unchecked, so such a list can still be removed.
+  const { runners } = await api.getRunners();
+  if (!runners.some((r) => r.id === runner)) {
+    fail(`Unknown runner: ${runner}`, `Enabled or not, this daemon knows: ${runners.map((r) => r.id).join(', ')}`);
   }
   const result = await api.updateSettings({ modelAllowlist: { [runner]: ids } });
   const allowlist = (result.modelAllowlist as Record<string, string[] | undefined>)?.[runner];
