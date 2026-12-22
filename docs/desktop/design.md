@@ -664,10 +664,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     count.
 - **Actions.**
   - *Open subplanner* on a delegated task's row opens its child plan in the
-    planner tab, brought to the front, beside the plan it belongs to. *Back to
-    parent* goes up one level, and from the first gives the focus back to the
-    row. A retried task's several child plans are listed at the top of the
-    panel to pick from.
+    planner tab, brought to the front, beside the plan it belongs to. It reads
+    as the main plan does: the plans above it by name, its title, progress and
+    count, its tasks as the same rows by stage, then its conversation and a
+    message box. *Back* goes up one level, and from the first gives the focus
+    back to the row; the name of any plan above goes straight there. A retried
+    task's several child plans are listed at the top of the panel to pick from.
   - Select a row (↑ and ↓ with the panel focused). Its header is a toggle:
     a click, Enter or Space opens the card in place, and again closes it. A
     click inside the open card (a button, the prompt editor, a link, selecting
