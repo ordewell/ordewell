@@ -11,11 +11,17 @@ export interface SshConfigHosts {
 
 const PATTERN = /[*?!]/;
 
-/** One keyword line: `Host a b`, `Host=a`, with the value's quotes taken off. */
+/**
+ * One keyword line: `Host a b`, `Host=a`, with the value's quotes taken off.
+ * As ssh reads it, a word that starts with `#` outside quotes begins a comment
+ * that runs to the end of the line.
+ */
 function keywordOf(line: string): { keyword: string; values: string[] } | undefined {
   const match = /^\s*([A-Za-z]+)\s*(?:=\s*|\s+)(.*)$/.exec(line);
   if (!match) return undefined;
-  const values = match[2].match(/"[^"]*"|\S+/g) ?? [];
+  const words = match[2].match(/"[^"]*"|\S+/g) ?? [];
+  const comment = words.findIndex((word) => word.startsWith('#'));
+  const values = comment < 0 ? words : words.slice(0, comment);
   return { keyword: match[1].toLowerCase(), values: values.map((value) => value.replace(/^"(.*)"$/, '$1')) };
 }
 
