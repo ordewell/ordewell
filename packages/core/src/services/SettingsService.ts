@@ -232,6 +232,15 @@ export function runSettingsOf(settings: UserSettings): GlobalRunSettings {
 /** How many times a save is made afresh when another process keeps saving under it. */
 const SAVE_TRIES = 5;
 
+/**
+ * When a new watch looks at the file without being told to. macOS arms a
+ * directory watch in the background, tens of milliseconds after `fs.watch`
+ * returns and past a second on a loaded machine, and never reports a save made
+ * before that: a window that had just opened showed the old value until the
+ * next save.
+ */
+const WATCH_CATCH_UP_MS = [500, 2_000, 10_000];
+
 /** A file that cannot be read is reported once per process, not on every look. */
 const warnedSettingsProblems = new Set<string>();
 
@@ -302,7 +311,9 @@ export class SettingsService {
   /**
    * Calls `listener` when another process (or this one) saves the file. The
    * directory is watched, not the file: a write that swaps the file in leaves
-   * a watch on the old one pointing at nothing.
+   * a watch on the old one pointing at nothing. The file is also looked at a
+   * few times by the clock at first ({@link WATCH_CATCH_UP_MS}), for a save the
+   * watch was not listening for yet.
    */
   watch(listener: (changedKeys: string[]) => void): { dispose(): void } {
     const dir = path.dirname(this.filePath);
@@ -315,28 +326,37 @@ export class SettingsService {
     let timer: NodeJS.Timeout | undefined;
     let dead = false;
     let watcher: fs.FSWatcher;
+    // One save is several events; the stamp tells whether the file really moved.
+    const look = (): void => {
+      const stamp = this.fileStamp();
+      if (stamp === seen) return;
+      seen = stamp;
+      const current = snapshot(this.current());
+      const changedKeys = [...new Set([...previous.keys(), ...current.keys()])]
+        .filter((key) => previous.get(key) !== current.get(key));
+      previous = current;
+      listener(changedKeys);
+    };
+    let catchUps: NodeJS.Timeout[] = [];
+    const stopTimers = (): void => {
+      clearTimeout(timer);
+      for (const catchUp of catchUps) clearTimeout(catchUp);
+    };
     try {
       fs.mkdirSync(dir, { recursive: true });
       watcher = fs.watch(dir, (_event, changed) => {
         if (dead) return;
         // macOS can name the watched directory rather than the replaced file.
         if (changed && changed !== name && changed !== path.basename(dir)) return;
-        // One save is several events; the stamp tells whether the file really moved.
         clearTimeout(timer);
-        timer = setTimeout(() => {
-          const stamp = this.fileStamp();
-          if (stamp === seen) return;
-          seen = stamp;
-          const current = snapshot(this.current());
-          const changedKeys = [...new Set([...previous.keys(), ...current.keys()])]
-            .filter((key) => previous.get(key) !== current.get(key));
-          previous = current;
-          listener(changedKeys);
-        }, 50);
+        timer = setTimeout(look, 50);
       });
     } catch {
       return { dispose() {} };
     }
+    catchUps = WATCH_CATCH_UP_MS.map((ms) => setTimeout(look, ms));
+    // A look at the file is no reason to keep a process alive.
+    for (const catchUp of catchUps) catchUp.unref?.();
     // fs.watch reports a watch it can no longer keep asynchronously (ENOSPC,
     // EMFILE, the directory being removed), and an 'error' with no listener
     // takes the whole process down. A lost notification channel is not worth
@@ -344,7 +364,7 @@ export class SettingsService {
     const die = (reason: unknown): void => {
       if (dead) return;
       dead = true;
-      clearTimeout(timer);
+      stopTimers();
       try {
         watcher.close();
       } catch {
@@ -353,7 +373,7 @@ export class SettingsService {
       console.warn(`[SettingsService] stopped watching ${dir} for settings changes: ${String(reason)}`);
     };
     watcher.on('error', die);
-    return { dispose: () => { dead = true; clearTimeout(timer); watcher.close(); } };
+    return { dispose: () => { dead = true; stopTimers(); watcher.close(); } };
   }
 
   getModelAllowlist(runner: string): string[] | undefined {

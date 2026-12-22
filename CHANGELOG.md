@@ -10,10 +10,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Added
 
-- `ordewell add-task --json` prints the daemon's answer, which now names the
-  task the add created: its stable id and its order in the plan. The
-  human-readable line is unchanged; a script can reference its own task
-  without reading the whole plan back.
 - **Contributors:** unit tests for the runner account id helpers in
   `runnerAccountIds.ts`, which name, split and label runner accounts (#568;
   thanks @ADAMAMZAR).
@@ -26,6 +22,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Fixed
 
+- A setting saved, or an account renamed, on another surface in the moment a
+  VS Code window or the TUI opens is shown there. On macOS the window kept the
+  old value until the next save.
 - A queued message in the planner chat lists the files it was sent with, as
   the composer and the delivered message do, in the Desktop app and the VS Code
   extension. A message with files and no text shows its files.
@@ -44,6 +43,13 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
   size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
   tells the model `1M` of context, not `1000k`.
+- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
+  `src/App.tsx`, `**/*.tsx` finds files at the top of the workspace, and
+  `src/*.{ts,tsx}` reads as a choice, as they do with ripgrep.
+- A plan, task edit or detail request the planner writes as text keeps the
+  code fences and the commas before `]` or `}` inside its strings, so a task's
+  prompt with a fenced command no longer loses its backticks (#544; thanks
+  @FayazNoor).
 - Desktop: the Theme hint in Settings names the command palette's shortcut
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
   instead of ⌘K everywhere.
@@ -55,6 +61,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
+- A web page the planner or a read-only task fetches is turned into text in
+  one pass. A page with many `<script>`, `<style>` or other tags that never
+  close made each one rescan the rest of the page, holding the daemon for
+  minutes on a page at the 2 MB cap; the text read is the same as before.
 - The container guide's autonomy setting, the skill size guidance and the
   runner refresh row in the settings table now match the code (#572; thanks
   @GodBoii).
