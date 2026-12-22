@@ -1,5 +1,5 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
-import { iconFor } from '../utils/output';
+import { iconFor, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, scriptTaskText, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
@@ -46,7 +46,7 @@ export function resolveSessionId(subArgs: string[]): string {
     console.error(`No session specified. Use --session-id <id> or run \`ordewell plan\` in ${workspace} first.`);
     process.exit(1);
   }
-  console.error(`Using last session: ${last.sessionId} ("${last.goal}")`);
+  console.error(`Using last session: ${last.sessionId} ("${sessionGoalPreview(last.goal, 50)}")`);
   return last.sessionId;
 }
 
