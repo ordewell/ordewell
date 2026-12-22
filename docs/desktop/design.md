@@ -2251,8 +2251,10 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
 - **Advanced.** A disclosure, collapsed by default and last in the tab, with no
   Restore defaults. Whether it is open is a desktop preference
   (`settingsAdvancedOpen`), so it comes back as it was left. It holds
-  "Planned-with line in commits", "Wake-up reads" (only while the supervisor is
-  on) and the Experimental group, for settings that are not ready for everyone.
+  "Clean up logs of unused sessions" (on by default, with its "Clean up after"
+  Count field, 7 to 3650 days, while on), "Planned-with line in commits",
+  "Wake-up reads" (only while the supervisor is on) and the Experimental group,
+  for settings that are not ready for everyone.
   "Check for new versions", the daily version check's switch (ADR-0048), is
   in This app rather than here: it is on by default, and an off switch belongs
   where a person looks for it.
@@ -2701,7 +2703,7 @@ existing route that gains a field.
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
 | GET, POST | `/api/workspaces/leftovers`, `/leftovers/:sessionId/merge`, `/leftovers/:sessionId/discard`, `/leftovers/remove` | the Left over sidebar: earlier runs holding unmerged work, folders git can no longer read (`path`); each action, and the sweep at a workspace's first socket, says `leftovers_swept` | new — ADR-0013 |
-| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's 60-day trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
+| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's configured-inactivity trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
 | GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
 | PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |
 | POST | `/api/sessions/:id/open` | `lastOpenedAt`, when the user opens a session | new — contract 7 |

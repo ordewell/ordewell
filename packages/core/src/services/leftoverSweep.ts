@@ -7,6 +7,7 @@ import { listPins } from '../utils/sessionPins';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
 import { bytesUnder, trimDue, trimSession } from '../utils/sessionTrim';
 import { savedRunLooksLive } from './landingInterlock';
+import { TRIM_AFTER_DAYS } from './leftoverWords';
 import { mergePastChecksConfirmation } from './mergeWording';
 import type { RunnerModeInfo } from './ModeResolver';
 import { refusedRunLine, savedRunFault } from './savedRunCheck';
@@ -49,8 +50,8 @@ export interface LeftoverSweepResult extends Leftovers {
    * runs it kept, their bytes counted in too.
    */
   freed: { bytes: number; runs: number; worktrees?: number };
-  /** The sessions unopened for 60 days whose raw logs it removed, and the bytes those held (`sessionTrim`). */
-  trimmed: { bytes: number; sessions: number };
+  /** The sessions unopened for the configured days whose raw logs it removed, and the bytes those held (`sessionTrim`). */
+  trimmed: { bytes: number; sessions: number; days?: number };
 }
 
 export interface LeftoverSweepDeps {
@@ -70,6 +71,8 @@ export interface LeftoverSweepDeps {
   runnerModes?(runner: string): readonly RunnerModeInfo[] | undefined;
   /** The time a trim is judged by; the clock's, unless a test sets it. */
   now?(): Date;
+  /** Days an unused session keeps its logs; 0 turns cleanup off. Defaults to 60. */
+  trimAfterDays?(): number;
 }
 
 /** A Merge, Discard or Remove the sweep would not do, worded for the user. */
@@ -104,9 +107,9 @@ type Judged = { kind: 'none' } | { kind: 'held' } | Actionable | SavedRun & { ki
  * session's, one with an attempt left active or a child seated in it, or one
  * whose landing never finished.
  *
- * In the same pass, a session nobody holds, unpinned and unopened for 60
- * days, has its raw logs trimmed (`sessionTrim`): what reopening it needs
- * stays.
+ * In the same pass, a session nobody holds, unpinned and unopened for the
+ * configured number of days, has its raw logs trimmed (`sessionTrim`): what
+ * reopening it needs stays.
  *
  * One session at a time, each awaited, so a sweep shares git and the event
  * loop with whatever else the daemon is doing.
@@ -117,6 +120,7 @@ export class LeftoverSweep {
   /** Remove what is safe to, and say what is left for the user. */
   async run(): Promise<LeftoverSweepResult> {
     const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] };
+    const days = this.deps.trimAfterDays?.() ?? TRIM_AFTER_DAYS;
     const pins = this.pins();
     for (const meta of listSessions(this.deps.workspace)) {
       const { id } = meta;
@@ -129,7 +133,7 @@ export class LeftoverSweep {
         if (judged.kind === 'unmerged') await this.freeLanded(id, judged, result);
         this.list(id, judged, result);
       }
-      if (judged.kind !== 'held' && pins && trimDue(meta, pins.has(id), this.now())) await this.trim(id, result);
+      if (judged.kind !== 'held' && pins && trimDue(meta, pins.has(id), this.now(), days)) await this.trim(id, result, days);
     }
     return result;
   }
@@ -168,11 +172,12 @@ export class LeftoverSweep {
   }
 
   /** Asked again just before, as a free is: a session opened meanwhile is its holder's. */
-  private async trim(sessionId: string, into: LeftoverSweepResult): Promise<void> {
+  private async trim(sessionId: string, into: LeftoverSweepResult, days: number): Promise<void> {
     const saved = readSession(sessionId, this.deps.workspace);
     if (!saved || this.deps.held(sessionId, saved.plan)) return;
-    const trimmed = await trimSession(sessionId, this.deps.workspace, this.now());
+    const trimmed = await trimSession(sessionId, this.deps.workspace, this.now(), days);
     if (!trimmed) return;
+    into.trimmed.days = days;
     into.trimmed.sessions += 1;
     into.trimmed.bytes += trimmed.bytes;
   }

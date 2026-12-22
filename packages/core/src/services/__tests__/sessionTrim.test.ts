@@ -185,6 +185,39 @@ describe('the sweep trims sessions unopened for 60 days', () => {
     expect((await at(new Date(damagedAt + 61 * DAY))).trimmed.sessions).toBe(1);
   });
 
+  it('checks lost opens and pins over the configured days, not a fixed 60', async () => {
+    const dir = workspace();
+    const q = { warn: () => undefined };
+    const old = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 100);
+    writeFileSync(join(dir, '.ordewell', 'opened.json'), '{"session-aaaaaaaaaaaaaaaa": "');
+    markSessionOpened(dir, 'session-bbbbbbbbbbbbbbbb', new Date(NOW.getTime() - 80 * DAY), q);
+    const at = (days: number) => new LeftoverSweep({
+      workspace: dir, isolation: new FakeWorktreeIsolation(), held: () => false, now: () => NOW, trimAfterDays: () => days,
+    }).run();
+
+    expect((await at(90)).trimmed.sessions).toBe(0);
+    expect(existsSync(join(old, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+    expect((await at(60)).trimmed).toMatchObject({ sessions: 1, days: 60 });
+
+    const dirPins = workspace();
+    const oldPinned = savedSession(dirPins, 'session-cccccccccccccccc', 100);
+    pinSession(dirPins, 'session-cccccccccccccccc');
+    writeFileSync(join(dirPins, '.ordewell', 'pins.json'), '{"pins": ["s');
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW.getTime() - 80 * DAY });
+    try {
+      pinSession(dirPins, 'session-dddddddddddddddd');
+    } finally {
+      vi.useRealTimers();
+    }
+    const atPins = (days: number) => new LeftoverSweep({
+      workspace: dirPins, isolation: new FakeWorktreeIsolation(), held: () => false, now: () => NOW, trimAfterDays: () => days,
+    }).run();
+
+    expect((await atPins(90)).trimmed.sessions).toBe(0);
+    expect(existsSync(join(oldPinned, 'tasks', 'task-1', '1.jsonl'))).toBe(true);
+    expect((await atPins(60)).trimmed).toMatchObject({ sessions: 1, days: 60 });
+  });
+
   it('trims nothing while the pins cannot be read at all, and still says what earlier runs left', async () => {
     const dir = workspace();
     const old = savedSession(dir, 'session-aaaaaaaaaaaaaaaa', 365);

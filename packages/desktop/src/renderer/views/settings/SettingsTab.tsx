@@ -5,6 +5,7 @@ import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewe
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
+  MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, TRIM_AFTER_DAYS,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
 } from '@ordewell/core/plan-utils';
@@ -515,6 +516,24 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           </button>
         </h3>
         <div id="settings-advanced-body" className="settings-advanced-body" hidden={!advancedOpen}>
+          <Toggle
+            label="Clean up logs of unused sessions"
+            checked={settings.run.logCleanupDays > 0}
+            disabled={busy}
+            hint="Removes a session's raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up."
+            onChange={(cleanUp) => { void updateRun({ logCleanupDays: cleanUp ? TRIM_AFTER_DAYS : 0 }); }}
+          />
+          {settings.run.logCleanupDays > 0 && (
+            <NumberField
+              label="Clean up after"
+              value={settings.run.logCleanupDays}
+              min={MIN_LOG_CLEANUP_DAYS}
+              max={MAX_LOG_CLEANUP_DAYS}
+              busy={busy}
+              hint={(n) => `Logs are removed after ${n} day${n === 1 ? '' : 's'} without use.`}
+              onCommit={(logCleanupDays) => { void updateRun({ logCleanupDays }); }}
+            />
+          )}
           <Toggle label="Planned-with line in commits" checked={settings.run.plannedWithTrailer} onChange={(plannedWithTrailer) => { void updateRun({ plannedWithTrailer }); }} />
           {settings.run.supervisorLevel !== 'off' && (
             <NumberField

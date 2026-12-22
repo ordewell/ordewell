@@ -436,7 +436,7 @@ export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATIO
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
-export { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export {
   PlannerModelMemory,
   type PlannerModelChoice,

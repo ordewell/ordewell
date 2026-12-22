@@ -1,4 +1,5 @@
 import type { SupervisorLevel } from '../models/Execution';
+import { TRIM_AFTER_DAYS } from './leftoverWords';
 
 /*
  * Pure on purpose: no file system, no process. The desktop's renderer reads
@@ -45,6 +46,12 @@ export const SHAPE_LIMITS = {
  */
 export const MIN_DELEGATED_TOKENS = 3_000_000;
 
+/** The shortest log cleanup interval: a week. */
+export const MIN_LOG_CLEANUP_DAYS = 7;
+
+/** The longest log cleanup interval: ten years. */
+export const MAX_LOG_CLEANUP_DAYS = 3650;
+
 /** What a root's shape limits are read from: depth below the root, delegated tasks in any one plan, tasks in a child plan. */
 export interface TreeShape {
   depth: number;
@@ -58,6 +65,8 @@ export interface GlobalRunSettings {
   mergeAtGatesAutomatically: boolean;
   /** End the commits Ordewell writes with a `Planned-with: Ordewell` trailer (ADR-0013). */
   plannedWithTrailer: boolean;
+  /** Days an unused session keeps its raw logs; 0 turns cleanup off. */
+  logCleanupDays: number;
   /** Start a plan when the planner submits it, approved as if the user had pressed Execute. */
   autorun: boolean;
   /** Retries an Act supervisor may make of one task in a run (a loop guard). */
@@ -87,6 +96,7 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   supervisorLevel: 'watch',
   mergeAtGatesAutomatically: false,
   plannedWithTrailer: true,
+  logCleanupDays: TRIM_AFTER_DAYS,
   autorun: false,
   supervisorRetryLimit: DEFAULT_SUPERVISOR_RETRY_LIMIT,
   wakeUpReadBudget: DEFAULT_WAKE_UP_READ_BUDGET,

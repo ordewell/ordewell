@@ -4,6 +4,7 @@ import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { withFileLock } from './fileLock';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 import { movedAsideSince, moveAsideDamaged } from './movedAside';
+import { markSessionOpened } from './sessionOpened';
 
 /**
  * A workspace's pinned sessions, one list every surface shares: the desktop
@@ -148,12 +149,13 @@ export function migratePins(workspace: string, source: string, ids: readonly str
   return { migrated, pins };
 }
 
-/** Unpins `id`, the one way a pin goes. Answers the list as it now stands. */
+/** Unpins `id`, the one way a pin goes, and starts its cleanup window again. Answers the list as it now stands. */
 export function unpinSession(workspace: string, id: string, logger: ILogger = defaultLogger): string[] {
   // Nothing is pinned where there is no state folder, and an unpin makes none.
   if (!fs.existsSync(getStateDir(workspace))) return [];
   return update(workspace, logger, (record) => {
     if (!record.pins.includes(id)) return false;
+    markSessionOpened(workspace, id);
     record.pins = record.pins.filter((pin) => pin !== id);
     return true;
   }).pins;

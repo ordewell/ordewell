@@ -1,10 +1,10 @@
 /** What a sweep of earlier runs' leftovers, and of old sessions' logs, is said as, on every surface. */
 
-/** How long a session goes unopened before the sweep trims its raw logs (`sessionTrim`). */
+/** How long a session goes unopened before the sweep trims its raw logs, unless the user chose otherwise (`sessionTrim`). */
 export const TRIM_AFTER_DAYS = 60;
 
 /** What a trimmed session says where its logs were. */
-export const TRIMMED_LOGS_NOTE = `Logs removed after ${TRIM_AFTER_DAYS} days of inactivity.`;
+export const TRIMMED_LOGS_NOTE = 'Logs removed after a period of inactivity.';
 
 /** A size as the lists write it: `512 B`, `2.0 KB`, `9.0 MB`. */
 export function bytesWord(bytes: number): string {
@@ -29,15 +29,15 @@ export function freedWords(freed: { bytes: number; runs: number; worktrees?: num
   return from.length > 0 ? `Freed ${bytesWord(freed.bytes)} from ${from.join(' and ')}.` : null;
 }
 
-/** "Removed 3.0 MB of logs from 2 sessions unopened for 60 days.", or null when it trimmed none. */
-export function trimmedWords(trimmed: { bytes: number; sessions: number } | undefined): string | null {
+/** "Removed 3.0 MB of logs from 2 sessions unopened for 90 days.", or null when it trimmed none. */
+export function trimmedWords(trimmed: { bytes: number; sessions: number; days?: number } | undefined): string | null {
   return trimmed && trimmed.sessions > 0
-    ? `Removed ${bytesWord(trimmed.bytes)} of logs from ${counted(trimmed.sessions, 'session', 'sessions')} unopened for ${TRIM_AFTER_DAYS} days.`
+    ? `Removed ${bytesWord(trimmed.bytes)} of logs from ${counted(trimmed.sessions, 'session', 'sessions')} unopened for ${trimmed.days ?? TRIM_AFTER_DAYS} days.`
     : null;
 }
 
 /** A surface's one line for `leftovers_swept`: what went and how much waits for the user; null when neither. */
-export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number }; unmerged: number; unreadable: number }): string | null {
+export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number; days?: number }; unmerged: number; unreadable: number }): string | null {
   const waiting = [
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',
