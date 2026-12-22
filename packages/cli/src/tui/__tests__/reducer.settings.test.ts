@@ -357,6 +357,13 @@ describe('/settings', () => {
       expect(onScreen(confirmed.state)).toEqual({ step: 'Tree budget', highlighted: '5000000' });
     });
 
+    // ADR-0055 D21: a planner already open was not taught to delegate, so "this session's run now" would not be true of it.
+    it('confirms turning on as applying the next time a planner conversation opens, not to the run now', () => {
+      const asked = press(walk(atSubplanners(withBudget({ delegationBudget: 750000 })), 'up'), 'enter');
+      expect(note(asked.state)).toContain('It applies the next time a planner conversation opens, and is the default for new ones.');
+      expect(note(asked.state)).not.toContain('run now');
+    });
+
     it('saves nothing when the first enable is cancelled, at the budget step or at the confirmation', () => {
       const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
       const closed = press(type(budget, '5000000'), 'escape');

@@ -74,7 +74,8 @@ export function fakeRunner(files: Record<string, string[]>, { held = [], heldOnc
           mkdirSync(dirname(join(opts.cwd, file)), { recursive: true });
           writeFileSync(join(opts.cwd, file), `written by ${opts.taskId}\n`);
         }
-        if (usage > 0) session.emitEvent({ type: 'usage', record: { source: 'claude-code', inputTokens: usage, outputTokens: 0 } } as never);
+        // A task's whole spend, as one sum across its calls: no one call sizes its node's reserve (ADR-0056 M5).
+        if (usage > 0) session.emitEvent({ type: 'usage', record: { source: 'claude-code', inputTokens: usage, outputTokens: 0, aggregate: true } } as never);
         session.reportComplete({ status: 'done', summary: 'Done.' });
       };
       if (held.includes(opts.taskId) || (heldOnce.includes(opts.taskId) && spawned.filter((id) => id === opts.taskId).length === 1)) waiting.set(opts.taskId, finish);

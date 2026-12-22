@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { parsePlanJson, looksLikePlanAttempt, validatePlanTasks } from '../PlanValidator';
 import { generatePlanWithRepair, JSON_REPAIR_INSTRUCTION } from '../PlanRepair';
-import { extractJsonObject, PlanParseError } from '../JsonExtractor';
+import { extractJsonObject, PlanParseError, stripModelNoise, stripTrailingCommas } from '../JsonExtractor';
 import { parsePartialPlan } from '../PartialPlanParser';
 import { autonomyLevelLabel, parseAutonomyLevel } from '../ModeResolver';
 import { buildResearchPrompt, buildPlanWithResults } from '../PlanPrompts';
@@ -204,6 +204,13 @@ describe('parsePlanJson', () => {
     const tasks = parsePlanJson(raw, RUNNERS);
     expect(tasks).toHaveLength(1);
     expect(tasks[0].id).toBe('t1');
+  });
+
+  it('keeps code fences and commas before a bracket inside a fenced reply\'s strings', () => {
+    const prompt = 'Run:\n```bash\nnpm test\n```\nThen return [a, b,] and {x: 1,}.';
+    const raw = '```json\n{"tasks":[{"id":"t1","order":1,"title":"T","description":"d","type":"ai","dependencies":[],"sliceType":"AFK","autonomy":"AFK",'
+      + `"prompt":${JSON.stringify(prompt)},},],}\n\`\`\``;
+    expect(parsePlanJson(raw, RUNNERS)[0].prompt).toBe(prompt);
   });
 
   // Read as "ai" once, while submit_plan's schema refused it: the routes now agree, as an edit's type already did.
@@ -438,6 +445,17 @@ describe('parsePartialPlan', () => {
       { title: 'A', status: 'streaming' },
     ]);
   });
+
+  // A string cut off at the output limit or mid-stream once made each escaped quote rescan the rest: about 400 KB took minutes.
+  it('finishes quickly on a reply cut off inside a string full of escaped quotes', () => {
+    const raw = '{"tasks":[{"title":"A","prompt":"' + ' a \\"q\\" ```, ]'.repeat(25_000);
+    const started = performance.now();
+    expect(stripModelNoise(raw)).toBe(raw);
+    expect(stripTrailingCommas(raw)).toBe(raw);
+    expect(() => parsePlanJson(raw, RUNNERS)).toThrow(PlanParseError);
+    expect(parsePartialPlan(raw)).toEqual([{ title: 'A', status: 'streaming' }]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe('looksLikePlanAttempt', () => {
@@ -461,6 +479,10 @@ describe('looksLikePlanAttempt', () => {
 describe('extractJsonObject', () => {
   it('strips json code fences', () => {
     expect(extractJsonObject('```json\n{"a":1}\n```')).toBe('{"a":1}');
+  });
+
+  it('keeps a fence inside a string, raw line breaks and all', () => {
+    expect(extractJsonObject('```json\n{"a":"```sh\nls\n```"}\n```')).toBe('{"a":"```sh\nls\n```"}');
   });
 
   it('extracts a balanced object from surrounding prose', () => {

@@ -42,6 +42,17 @@ export function ChildQuestions({ tree, current, onOpen }: { tree: readonly Child
   </div>;
 }
 
+/** The child plans of one delegated task, to pick from. It takes the focus, which also scrolls it into view from a row far down the plan. */
+export function ChildChoice({ entries, onOpen, onClose }: { entries: readonly ChildPlanEntry[]; onOpen: (childId: string) => void; onClose: () => void }) {
+  const region = useRef<HTMLDivElement>(null);
+  useEffect(() => { region.current?.focus(); }, []);
+  return <div className="child-choice" role="region" aria-label="Subplanner sessions" tabIndex={-1} ref={region}>
+    <button type="button" onClick={onClose}>Close</button>
+    {entries.map((entry) => <button type="button" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>{entry.title} · {entry.state}</button>)}
+    {entries.length === 0 && <p>No child plan has started.</p>}
+  </div>;
+}
+
 const LABELS: Record<UndeliveredPart, Record<UndeliveredWords['field'], string>> = {
   refused: { words: 'Your answer:', reason: 'Your rejection reason:', raise: 'Your raise (tokens):' },
   unsent: { words: 'Your answer, not sent:', reason: 'Your rejection reason, not sent:', raise: 'Your raise (tokens), not sent:' },

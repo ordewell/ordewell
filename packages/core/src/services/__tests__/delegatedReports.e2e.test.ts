@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handoffReferenceText } from '../../models/Handoff';
-import { createTask } from '../../models/Task';
+import { createTask, type Task } from '../../models/Task';
 import { planUsage, taskUsageSummary } from '../../models/Usage';
+import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
+import { WAKE_DEBOUNCE_MS } from '../Supervisor';
+import { FakeRunnerSession } from '../../testing';
 import { listChildSessions, listSessions, loadSession } from '../../utils/sessionStore';
 import type { PlannerTurn as Turn } from './sessionTestKit';
 import { CALL, DONE, SUBMIT, childTask, delegated, check, removeRepos, taskOf, tree, writingRunner, type WorkerReport } from './delegationTestKit';
@@ -207,6 +210,192 @@ describe('a report by reference (ADR-0057 R1, R2)', () => {
     // What ran two levels down shows on the root's row, charged once: its task and the child's check.
     expect(taskUsageSummary(taskOf(parent, 'd')!).totals.inputTokens).toBe(200);
     expect(report?.counts).toMatchObject({ done: 3, tokens: 200 });
+    parent.destroy();
+  });
+});
+
+describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
+  const grandchild = (over: Record<string, unknown> = {}) => ({ id: 'g', order: 1, title: 'Grandchild', description: 'g', type: 'delegated', goal: 'Write a', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', autonomy: 'AFK', dependencies: [], ...over });
+  const gate = { id: 'gc', order: 2, title: 'Read the grandchild', description: 'c', type: 'ai', prompt: 'read it', taskMode: 'plan', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['g'] };
+  const ENDS = CALL({ status: 'done', summary: 'The child is done.', commit: { subject: 'Write a, once more' } });
+  /** The subplanner's turns after the one that planned: each a wake. */
+  const wakesOf = (planner: ReturnType<typeof tree>['planner']) => planner.asked.slice(1);
+
+  it('wakes it once for a child that ended done with a check: its report comes with the check\'s verdict', async () => {
+    // The check runs on until the subplanner is woken, or past the merge window (WAKE_DEBOUNCE_MS): a wake at the child's end finds it still running.
+    const seen: { asked: string[] } = { asked: [] };
+    const inner = writingRunner({ a: ['a.txt'] });
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => {
+        if (opts.taskId === 'gc') await vi.waitFor(() => expect(seen.asked.length).toBeGreaterThan(1), { timeout: WAKE_DEBOUNCE_MS + 1_000, interval: 25 }).catch(() => undefined);
+        return inner.spawn(opts);
+      }),
+    };
+    const { parent, planner } = tree([SUBMIT([grandchild(), gate]), ENDS, ENDS], {
+      runner,
+      tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
+      below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'The grandchild is done.', commit: { subject: 'Write a' } })] },
+    });
+    seen.asked = planner.asked;
+    await endsDone(parent);
+    const wakes = wakesOf(planner);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain('The grandchild is done.');
+    expect(wakes[0]).toMatch(/#2 "Read the grandchild"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it('does not wake it between the rounds of a check that loops: the report comes with the verdict the loop ends on', async () => {
+    const reports: Record<string, WorkerReport> = { gc: { status: 'failed', summary: 'It is wrong.', reason: 'a is wrong' } };
+    const inner = writingRunner({ a: ['a.txt'], fix: ['a2.txt'] }, { reports });
+    let rounds = 0;
+    const asked: { list: string[]; atSecond?: number } = { list: [] };
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => {
+        if (opts.taskId === 'gc' && ++rounds === 2) {
+          delete reports.gc;
+          await vi.waitFor(() => expect(asked.list.length).toBeGreaterThan(1), { timeout: WAKE_DEBOUNCE_MS + 1_000, interval: 25 }).catch(() => undefined);
+          asked.atSecond = asked.list.length - 1;
+        }
+        return inner.spawn(opts);
+      }),
+    };
+    const { parent, planner } = tree([SUBMIT([grandchild(), { ...gate, loop: { body: ['fix'], maxRounds: 3 } }, childTask('fix', 3, ['gc'])]), ENDS, ENDS], {
+      runner,
+      tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
+      below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'The grandchild is done.', commit: { subject: 'Write a' } })] },
+    });
+    asked.list = planner.asked;
+    await endsDone(parent);
+    expect(rounds).toBe(2);
+    expect(asked.atSecond).toBe(0);
+    const wakes = wakesOf(planner);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain('The grandchild is done.');
+    expect(wakes[0]).toMatch(/#2 "Read the grandchild"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it.each(['blocked', 'failed'] as const)('wakes it at once for a child that ended %s, with no check to wait for', async (status) => {
+    const { parent, planner } = tree([SUBMIT([grandchild(), gate]), CALL({ status: 'blocked', summary: 'Its child stopped.', reason: 'The grandchild could not write a.' })], {
+      tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
+      below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status, summary: 'The grandchild stopped.', reason: 'It could not write a.' })] },
+    });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(taskOf(parent, 'd')?.status).toBe('failed'), { timeout: 20_000 });
+    const wakes = wakesOf(planner);
+    expect(wakes[0]).toContain('The grandchild stopped.');
+    expect(wakes[0]).not.toMatch(/#2 "Read the grandchild"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it('wakes it for a done child whose check cannot be started, while unrelated work goes on', async () => {
+    const inner = writingRunner({ a: ['a.txt'] });
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => {
+        // Runs on past the test: nothing else settles, and the run is never idle.
+        if (opts.taskId === 'long') return new FakeRunnerSession('s-long', 'long');
+        if (opts.taskId === 'c') throw new Error('spawn claude ENOENT');
+        return inner.spawn(opts);
+      }),
+    };
+    const wakes: string[] = [];
+    const turn: Turn = async (_tools, text) => { wakes.push(text); };
+    const { parent } = tree([SUBMIT([childTask('a', 1)]), DONE], {
+      runner,
+      tasks: [delegated({ budget: { tokens: 4_000_000 } }), check({ readOnly: true, taskMode: 'plan' }), createTask({ id: 'long', order: 3, title: 'Unrelated', prompt: 'x' })],
+      settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', delegationTokens: 5_000_000 } },
+      rootTurns: [turn, turn],
+    });
+    await endsDone(parent);
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'c')?.status).toBe('pending');
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+});
+
+describe('a report whose check a plan edit takes away (ADR-0057 R4)', () => {
+  const EDITS = (ops: unknown[]): Turn => async (tools) => {
+    const reply = await tools.editPlan!({ ops: ops as never }, { signal: new AbortController().signal });
+    if (reply.isError) throw new Error(reply.text);
+  };
+  const checking = (id: string, order: number, dependencies: string[]) => check({ id, order, title: `Check ${id}`, readOnly: true, taskMode: 'plan', dependencies });
+  /** The session of `long`, which runs until a test ends it. */
+  let long: FakeRunnerSession | undefined;
+  /** `d` is done and its report owed: its check also waits for `long`, which runs on, so nothing else settles. */
+  async function owed(rootTurns: Turn[], tasks: Task[] = [], autorun = false) {
+    const inner = writingRunner({ a: ['a.txt'] });
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => (opts.taskId === 'long' ? (long = new FakeRunnerSession('s-long', 'long')) : inner.spawn(opts))),
+    };
+    const { parent } = tree([SUBMIT([childTask('a', 1)]), DONE], {
+      runner,
+      tasks: [delegated({ budget: { tokens: 4_000_000 } }), checking('c', 2, ['d', 'long']), createTask({ id: 'long', order: 3, title: 'Unrelated', prompt: 'x' }), ...tasks],
+      settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', delegationTokens: 5_000_000, autorun } },
+      rootTurns,
+    });
+    await endsDone(parent);
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    return parent;
+  }
+
+  it('goes as the user deletes the only check, while what it also waited for runs on', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    const parent = await owed([wake, wake]);
+    await parent.removeTask('c');
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+
+  it('goes as a planner\'s edit removes the only check still to end', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    // A planner may not leave a delegated task without a check: this one has passed.
+    const parent = await owed([EDITS([{ op: 'remove', taskId: 'c' }]), wake, wake], [checking('c0', 4, ['d'])]);
+    await vi.waitFor(() => expect(taskOf(parent, 'c0')?.status).toBe('completed'));
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    await parent.continueConversation('drop the check');
+    expect(taskOf(parent, 'c')).toBeUndefined();
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
+    expect(taskOf(parent, 'long')?.status).toBe('in_progress');
+    parent.destroy();
+  });
+
+  it('waits on for another check that can still end, and goes with its verdict', async () => {
+    const wakes: string[] = [];
+    const wake: Turn = async (_tools, text) => { wakes.push(text); };
+    const parent = await owed([wake, wake], [checking('c2', 4, ['d', 'long'])]);
+    await parent.removeTask('c');
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
+    long!.reportComplete({ status: 'done', summary: 'Done.' });
+    await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
+    expect(wakes[0]).toContain('Both files are written.');
+    expect(wakes[0]).toMatch(/"Check c2"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
+  it('waits on for the check a planner\'s edit puts in its place, where autorun approves it as it lands', async () => {
+    const parent = await owed([EDITS([
+      { op: 'remove', taskId: 'c' },
+      { op: 'add', task: { id: 'c2', title: 'Check c2', description: 'c2', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['d', 'long'] } },
+    ])], [], true);
+    await parent.continueConversation('check it another way');
+    expect(taskOf(parent, 'c')).toBeUndefined();
+    expect(parent.planTasks.map((t) => t.title)).toContain('Check c2');
+    expect(taskOf(parent, 'd')?.reportTo).toBeDefined();
     parent.destroy();
   });
 });

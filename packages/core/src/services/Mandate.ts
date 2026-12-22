@@ -77,7 +77,7 @@ export interface RootSettings {
   models: Readonly<Record<RunnerId, readonly string[]>>;
 }
 
-/** What a delegated task asks of the mandate it is given. `grants` names what it asks for past the floor; absent asks for `delegate` alone (M2). */
+/** What a delegated task asks of the mandate it is given. `grants` names what it asks for past the floor; absent asks for `delegate` and `research` (M2). */
 export interface MandateRequest {
   /** The level of the node narrowing, the root being 0: the one a refusal names. */
   level: number;
