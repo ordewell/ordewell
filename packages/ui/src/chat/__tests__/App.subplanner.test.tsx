@@ -69,6 +69,38 @@ describe('subplanner navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open subplanner: Nested/ }));
     expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested' });
   });
+  describe('the child plans of a retried task', () => {
+    const NAMES = ['Nested · attempt 1, failed', 'Nested · attempt 3, stopped', 'Nested · attempt 4, working'];
+    const usage = (attempt: number, over: object = {}) => ({ attempt, runner: 'claude-code', startedAt: '', wallTimeMs: 0, totals: {}, byModel: [], ...over });
+    // The second child was continued once, so two attempts are its; the last has not ended, so nothing names its session yet.
+    const attemptUsage = [
+      usage(1, { sessionId: 'n1', endedAt: '1', outcome: 'failed' }),
+      usage(2, { sessionId: 'n2', endedAt: '2', outcome: 'failed' }), usage(3, { sessionId: 'n2', endedAt: '3', outcome: 'stopped' }),
+      usage(4),
+    ];
+    const tries = (parent: string, taskId: string, depth: number) => (['ended', 'ended', 'working'] as const).map((state, i) => ({ sessionId: `n${i + 1}`, parent, node: `0/${i + 1}`, taskId, title: 'Nested', depth, state }));
+    const planned = (id: string) => ({ tasks: [{ id, order: 1, title: 'Nested', type: 'delegated', status: 'in_progress', description: '', dependencies: [], subtasks: [], attemptUsage }], generatedAt: '', lastUpdated: '', status: 'approved', runners: [] }) as never;
+
+    it('are told apart inside a child plan by attempt and how each ended', () => {
+      render(<App />);
+      const child = entry();
+      post({ type: 'children', rootId: 'root', children: [child, ...tries('child', 'n', 2)] });
+      post({ type: 'childView', view: { child, plan: planned('n'), run: noRun } });
+      expect(screen.getAllByRole('button', { name: /Open subplanner/ }).map((button) => button.textContent)).toEqual(NAMES.map((name) => `Open subplanner: ${name}`));
+      fireEvent.click(screen.getByRole('button', { name: 'Open subplanner: Nested · attempt 3, stopped' }));
+      expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'n2' });
+    });
+
+    it('are told apart the same way where the plan card lists them', () => {
+      render(<App />);
+      post({ type: 'setRunSettings', autonomous: false, run: {}, maxParallel: 1, delegationOffered: true } as never);
+      post({ type: 'planUpdated', plan: planned('d') } as never);
+      post({ type: 'children', rootId: 'root', children: tries('root', 'd', 1) });
+      fireEvent.click(screen.getByRole('button', { name: 'Open subplanner' }));
+      const list = screen.getByRole('region', { name: 'Subplanner sessions' });
+      expect([...list.querySelectorAll('button')].slice(1).map((button) => button.textContent)).toEqual(NAMES);
+    });
+  });
   it('opens a delegated child by session identity and returns to its parent', () => {
     render(<App />);
     post({ type: 'setRunSettings', autonomous: false, run: {}, maxParallel: 1, delegationOffered: true } as never);
@@ -301,9 +333,9 @@ describe('subplanner navigation', () => {
       const fresh = entry({ sessionId: 'second', parent: 'child', taskId: 'n', title: 'Nested', depth: 2, state: 'working' });
       post({ type: 'children', rootId: 'root', children: [parent, ended, fresh] });
       post({ type: 'childView', view: asking(parent, 'Which?', 'delegated') });
-      fireEvent.click(screen.getByRole('button', { name: /Nested · ended/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Nested · attempt 1, ended/ }));
       expect(api.post).toHaveBeenLastCalledWith({ type: 'openChild', childId: 'first' });
-      fireEvent.click(screen.getByRole('button', { name: /Nested · working/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Nested · attempt 2, working/ }));
       expect(api.post).toHaveBeenLastCalledWith({ type: 'openChild', childId: 'second' });
     });
     it('says when a nested delegated task has no child plan yet', () => {

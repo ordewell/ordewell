@@ -519,6 +519,8 @@ export class Attempts {
   private readonly host: AttemptsHost;
   /** At Act, when each waiting checkpoint is rejected if nobody has answered it (ADR-0029); in memory only. */
   private readonly checkpointDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
+  /** This plan's own planner waits on the plan above, so no checkpoint here is on a deadline: see {@link holdQuestions}. */
+  private questionsHeld = false;
 
   constructor(private readonly deps: AttemptsDeps) {
     this.host = deps.host;
@@ -759,6 +761,8 @@ export class Attempts {
     const { store } = this.deps;
     const attempt = this.live.get(taskId);
     this.live.delete(taskId);
+    // Its question goes with it: left running, this deadline would cut short what the next attempt asks.
+    this.endCheckpointDeadline(taskId);
     const session = attempt?.session ?? null;
     const nativeSessionId = session?.nativeSessionId() ?? null;
     // A spawn that ended its own attempt has left already, so nothing would take it off the list.
@@ -902,12 +906,26 @@ export class Attempts {
   }
 
   /**
+   * The planner that must answer this plan's checkpoints waits on the plan
+   * above, or no longer does (ADR-0056 M8). While it waits a deadline would
+   * reject a question a person still has in front of them, asked again one
+   * level up; once it does not, each one waiting has its whole time again. Only
+   * the planner right above a question counts: its own question is held in the
+   * same way while the one above it asks, so this holds at any depth.
+   */
+  holdQuestions(held: boolean): void {
+    this.questionsHeld = held;
+    if (held) for (const taskId of [...this.checkpointDeadlines.keys()]) this.endCheckpointDeadline(taskId);
+    else this.delegationChanged();
+  }
+
+  /**
    * At Act nobody may come to answer a checkpoint: one the supervisor left
    * is rejected after {@link ACT_DECISION_MS}, as a runner's request is
    * denied, so the runner goes on without that step or ends the task blocked.
    */
   private armCheckpointDeadline(taskId: string): void {
-    if (!this.deps.actsForUser?.() || this.checkpointDeadlines.has(taskId)) return;
+    if (!this.deps.actsForUser?.() || this.questionsHeld || this.checkpointDeadlines.has(taskId)) return;
     this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, ACT_DECISION_MS));
   }
 
@@ -922,7 +940,10 @@ export class Attempts {
         this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, away - Date.now() + ACT_DECISION_MS));
         return;
       }
-      this.rejectCheckpoint(taskId, CHECKPOINT_NO_DECISION, 'supervisor');
+      if (!this.awaitsCheckpoint(taskId)) return;
+      this.verifier.expireCheckpoint(taskId, CHECKPOINT_NO_DECISION);
+      this.deps.store.markInProgress(taskId);
+      this.host.emit('onTaskChanged');
     }, ms);
     // Never hold the process open on it.
     (timer as unknown as { unref?: () => void }).unref?.();

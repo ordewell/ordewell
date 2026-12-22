@@ -2201,7 +2201,9 @@ links to the
 evidence; a reason in plain words; and the options that wait's own card or
 command offers, each with the question its card asks first where it has one.
 It has no deadline and no default answer; at Act a runner approval and a
-checkpoint have a ten-minute deadline of their own, which only refuses. What resolves itself is left out, and
+checkpoint have a ten-minute deadline of their own, which only refuses, and which a
+checkpoint is not on while the planner that must answer it has asked the plan above
+(ADR-0056 M8). What resolves itself is left out, and
 a task whose cause is listed: a blocked task's failure is listed once, not its
 dependents, and a task held behind a *Mode refusal* is listed in the refused
 task's entry, not its own. Answered only by the user, through `answerEscalation` on the

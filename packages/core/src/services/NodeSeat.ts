@@ -58,6 +58,10 @@ export interface ChildSeatHost {
   plannerTurn(): PlannerTurnReplay | undefined;
   /** Its planner is in a turn, waiting for one, or a queued one is running. */
   working(): boolean;
+  /** Its planner is in a turn, not waiting for one. */
+  turnUnderWay(): boolean;
+  /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
+  limitWaits(): boolean;
   /** Its conversation is under way, or opening. */
   opened(): boolean;
   turns(): SeatTurns;
@@ -70,6 +74,8 @@ export interface ChildSeatHost {
   actor(): ExecutionActor;
   awaitsCheckpoint(taskId: string): boolean;
   checkpointQuestion(taskId: string): string | undefined;
+  /** Its planner waits on the plan above, or no longer does: what this plan's tasks ask waits with it (ADR-0056 M8). */
+  holdQuestions(held: boolean): void;
   /** What its children are owed on a Continue, which its subplanner hears with `text` (ADR-0055 D17). */
   owesChildren(text: string): string[];
   /** Why no claim and no planner turn may start here (ADR-0055 D16). */
@@ -136,6 +142,7 @@ export class ChildSeat implements NodeSeat {
       continueConversation: (text) => host.continueConversation(text),
       goOn: (text, goal) => this.goOn(text, goal, told),
       hear: (line) => { void host.turns().enqueue({ source: 'supervisor', text: line, rides: true }).catch(() => undefined); },
+      holdQuestions: (held) => host.holdQuestions(held),
       state: () => this.nodeState(),
       takeReport: (report) => host.takeReport(report),
       // Before the stop, which drops what a context pause held; halting closes the
@@ -272,6 +279,8 @@ export class ChildSeat implements NodeSeat {
       completed: tasks.filter((task) => task.status === 'completed').length,
       live,
       plannerBusy: host.working(),
+      plannerRunning: host.turnUnderWay(),
+      limitWaits: host.limitWaits(),
       wakeOwed: host.wakeOwed(),
       stoppedFor: this.stoppedFor(),
       withdrawn: host.withdrawn(),

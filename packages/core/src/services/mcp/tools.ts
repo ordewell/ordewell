@@ -299,11 +299,12 @@ export interface McpToolReply {
  * How a checkpoint call ended. `withdrawn` is the attempt going away under it
  * (verdict, cancel, retry, stop) or the call being refused, not a verdict on
  * the question. `by` is who answered, the user when it is absent: the
- * supervisor at Act answers for them (ADR-0029).
+ * supervisor at Act answers for them (ADR-0029). `unanswered` is a rejection
+ * nobody gave: the question's time ran out.
  */
 export type CheckpointAnswer =
   | { kind: 'continue'; note?: string; by?: TurnAuthority }
-  | { kind: 'rejected'; reason: string; by?: TurnAuthority }
+  | { kind: 'rejected'; reason: string; by?: TurnAuthority; unanswered?: true }
   | { kind: 'withdrawn'; why: string };
 
 /** A command's outcome as `run_command` answers it, the planner's and a read-only task's alike. */

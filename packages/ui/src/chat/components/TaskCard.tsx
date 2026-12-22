@@ -643,6 +643,13 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
       Approve
     </button>
   );
+  // On a card it goes in the footer with the other actions: beside the title it left a narrow sidebar no room for one.
+  const openSubplanner = delegated && onOpenChild && (
+    <button type="button" className={asRow ? 'task-row-action' : 'task-log-open-btn'}
+      onClick={(e) => { e.stopPropagation(); onOpenChild(task.id); }}>
+      Open subplanner
+    </button>
+  );
   // Approvals arrive mid-turn and leave the status alone (ADR-0018, A1), so
   // waiting on one is a badge beside it, which opens the log where the
   // request is answered.
@@ -664,7 +671,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
         <TaskSummary task={task} row={row} expanded={expanded} ariaExpanded={ariaExpanded} onToggle={() => setExpanded(!expanded)}
           onOpenChat={onOpenLog && (() => onOpenLog(task.id))} badges={asRow}
           density={asRow ? 'row' : undefined} idleSince={idleSince} status={statusLook}>
-          {delegated && onOpenChild && <button type="button" className={asRow ? 'task-row-action' : undefined} onClick={(e) => { e.stopPropagation(); onOpenChild(task.id); }}>Open subplanner</button>}
+          {asRow && openSubplanner}
           {delegated && (delegated.counts || delegated.tokens || delegated.stopping) && (
             <span className="task-delegated-meta">
               {(delegated.counts || delegated.tokens) && <span className="task-delegated-line">{[delegated.counts, delegated.tokens].filter(Boolean).join(' · ')}</span>}
@@ -948,6 +955,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             {row.waitsForApproval}
           </span>
         )}
+        {!asRow && openSubplanner}
         {!asRow && approveButton}
         {!asRow && <TaskSummaryBadges row={row} />}
         {!asRow && approvalsButton}

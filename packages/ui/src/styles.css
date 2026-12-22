@@ -3661,6 +3661,24 @@ body.vscode-high-contrast-light .task-card.expanded {
   margin-left: 0;
 }
 
+/* In a narrow sidebar the kind badge and Open chat leave a delegated card's
+   title a few letters, so the title and its counts go below the badges. Rows
+   have lines of their own. */
+@media (max-width: 420px) {
+  .task-with-controls-top > .task-card.task-delegated:not(.task-row-card) > .task-card-header {
+    row-gap: 6px;
+  }
+
+  .task-with-controls-top > .task-card.task-delegated:not(.task-row-card) > .task-card-header > :is(.task-card-lead, .task-heading-block),
+  .task-with-controls-top:has(> .task-card.task-delegated:not(.task-row-card)) > .task-footer-controls {
+    grid-column: 1 / -1;
+  }
+
+  .task-with-controls-top:has(> .task-card.task-delegated:not(.task-row-card)) > .task-footer-controls {
+    padding-left: 14px;
+  }
+}
+
 /* TaskSummary. Inside a card's subgrid its badges take the title's column. */
 .task-summary-badges {
   grid-column: -2 / -1;
