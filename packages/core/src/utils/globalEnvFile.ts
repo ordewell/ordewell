@@ -25,12 +25,24 @@ function unquote(value: string): string {
 }
 
 /**
- * `raw` as the file reads it back once written: surrounding space and quotes
- * dropped. A value set in a process as typed (`/key-set anthropic "sk-..."`)
- * and the same value read from the file compare equal only through this.
+ * What `raw`, the text after a line's `=`, sets: a comment at its end, the
+ * space around it and its quotes dropped. A `#` starts a comment only after a
+ * space and outside quotes, as in a shell and in `.ordewell/env`, so a `#`
+ * inside a key or a URL stays.
  */
 export function envFileValue(raw: string): string {
-  return unquote(raw.trim());
+  const value = raw.trim();
+  const closing = value[0] === '"' || value[0] === "'" ? value.indexOf(value[0], 1) : -1;
+  if (closing > 0) return /^\s+#/.test(value.slice(closing + 1)) ? value.slice(1, closing) : unquote(value);
+  const comment = raw.search(/\s#/);
+  return comment === -1 ? value : raw.slice(0, comment).trim();
+}
+
+/** `value` as a line holds it: in quotes where a `#` in it would otherwise be read as a comment. */
+function lineValue(value: string): string {
+  if (envFileValue(value) === unquote(value.trim())) return value;
+  const quote = value.includes('"') ? "'" : '"';
+  return `${quote}${value}${quote}`;
 }
 
 /**
@@ -52,11 +64,11 @@ function assignmentOf(line: string): { key: string; value: string; exported: boo
 }
 
 /**
- * The file's variables, `export` and surrounding quotes dropped, comments
- * skipped; none when it is missing. A name set twice reads as its last line,
- * as a shell sourcing the file reads it. The CLI and the daemon both load the
- * file through this, and both keep a variable their environment already holds
- * over it, so every reader agrees on which line holds a key.
+ * The file's variables, `export`, surrounding quotes and comments dropped;
+ * none when it is missing. A name set twice reads as its last line, as a shell
+ * sourcing the file reads it. The CLI and the daemon both load the file through
+ * this, and both keep a variable their environment already holds over it, so
+ * every reader agrees on which line holds a key.
  */
 export function readEnvFile(file: string): Record<string, string> {
   if (!existsSync(file)) return {};
@@ -109,8 +121,8 @@ export function writeEnvFileVars(file: string, vars: Readonly<Record<string, str
     const first = at[0];
     for (const index of at.slice(value === undefined ? 0 : 1).reverse()) lines.splice(index, 1);
     if (value === undefined) continue;
-    if (first === undefined) lines.push(`${key}=${value}`);
-    else lines[first] = `${assignmentOf(lines[first])?.exported ? 'export ' : ''}${key}=${value}`;
+    if (first === undefined) lines.push(`${key}=${lineValue(value)}`);
+    else lines[first] = `${assignmentOf(lines[first])?.exported ? 'export ' : ''}${key}=${lineValue(value)}`;
   }
   writePrivateFile(file, lines.length > 0 ? `${lines.join(eol)}${eol}` : '');
 }

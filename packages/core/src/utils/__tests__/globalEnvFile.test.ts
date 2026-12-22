@@ -53,6 +53,28 @@ describe('readEnvFile', () => {
     expect(readEnvFile(file)).toEqual({ exported: 'fine' });
   });
 
+  // Bug: a comment after a value was read as part of it, so the provider was sent `sk-or # work` as the key.
+  it.each([
+    ['a bare value', 'sk-or # work key', 'sk-or'],
+    ['a tab before it', 'sk-or\t# work key', 'sk-or'],
+    ['a double-quoted value', '"sk-or" # work key', 'sk-or'],
+    ['a single-quoted value', "'sk-or'  # don't share", 'sk-or'],
+    ['no value', ' # not set yet', ''],
+  ])('leaves out a comment after %s', (_label, value, read) => {
+    written(`A_KEY=${value}\r\nNEXT=1\r\n`);
+    expect(readEnvFile(file)).toEqual({ A_KEY: read, NEXT: '1' });
+  });
+
+  it.each([
+    ['inside a word', 'http://127.0.0.1:1/v1#frag', 'http://127.0.0.1:1/v1#frag'],
+    ['first in the value', '#abc', '#abc'],
+    ['inside double quotes', '"notify # done"', 'notify # done'],
+    ['inside single quotes, before a comment', "'notify # done' # mine", 'notify # done'],
+  ])('keeps a # %s', (_label, value, read) => {
+    written(`A=${value}\n`);
+    expect(readEnvFile(file)).toEqual({ A: read });
+  });
+
   it('reads a name set twice as its last line, as a shell sourcing the file does', () => {
     written('OPENROUTER_API_KEY=first\nOPENROUTER_API_KEY=last\n');
     expect(readEnvFile(file)).toEqual({ OPENROUTER_API_KEY: 'last' });
@@ -95,6 +117,12 @@ describe('writeEnvFileVars', () => {
     written('OPENROUTER_API_KEY=one\nOTHER=kept\nexport OPENROUTER_API_KEY=two\nOPENROUTER_API_KEY=three\n');
     writeEnvFileVars(file, { OPENROUTER_API_KEY: 'new' });
     expect(content()).toBe('OPENROUTER_API_KEY=new\nOTHER=kept\n');
+  });
+
+  it.each([['notify # done'], ['say "hi" #1'], ['a#b'], ["it's"]])('writes %j so that it is read back whole', (value) => {
+    written('A=old\n');
+    writeEnvFileVars(file, { A: value, B: value });
+    expect(readEnvFile(file)).toEqual({ A: value, B: value });
   });
 
   it('keeps a CRLF file CRLF', () => {
