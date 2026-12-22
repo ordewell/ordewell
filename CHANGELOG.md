@@ -40,6 +40,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   session of 1,048,575 bytes is `1.0 MB` in the session lists, a saved patch's
   size and the desktop file viewer, not `1024.0 KB`, and the built-in runner
   tells the model `1M` of context, not `1000k`.
+- A plan, task edit or detail request the planner writes as text keeps the
+  code fences and the commas before `]` or `}` inside its strings, so a task's
+  prompt with a fenced command no longer loses its backticks (#544; thanks
+  @FayazNoor).
 - Desktop: the Theme hint in Settings names the command palette's shortcut
   for the computer it is on, Ctrl+K on Windows and Linux and ⌘K on a Mac,
   instead of ⌘K everywhere.
@@ -51,11 +55,6 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - `ordewell task-model`, `task-runner` and the other task commands now follow
   `Task not found` with how to see the task numbers: `ordewell status
   --session-id <id>`, with the id of the session the command used (#565).
-- A web page fetched by the planner or a read-only task is kept in the
-  shared cache no longer than its `s-maxage`, the lifetime a server gives
-  shared caches. The directive was read as `s-max-age`, which no server
-  sends, so `Cache-Control: max-age=600, s-maxage=10` kept the page for the
-  cache's full five minutes.
 - A web page the planner or a read-only task fetches is turned into text in
   one pass. A page with many `<script>`, `<style>` or other tags that never
   close made each one rescan the rest of the page, holding the daemon for
