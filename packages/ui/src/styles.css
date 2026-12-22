@@ -155,6 +155,7 @@ body {
 .child-plan-view > form button,
 .child-plan-view > form textarea,
 .child-questions button,
+.child-choice button,
 .child-task button:not(.checkpoint-panel *) {
   color: var(--text-primary);
   background: var(--bg-input);
@@ -177,7 +178,9 @@ body {
 .child-plan-view > nav { display: flex; flex-wrap: wrap; gap: 6px; }
 .child-task { width: 100%; }
 .child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
-.child-questions { display: flex; flex-direction: column; gap: 4px; }
+.child-questions,
+.child-choice { display: flex; flex-direction: column; gap: 4px; }
+.child-choice:focus { outline: none; }
 
 /* Mouse focus targets only (App.tsx, ChildPlanPanel.tsx); a ring around the whole view would be noise. */
 .chat-container:focus,

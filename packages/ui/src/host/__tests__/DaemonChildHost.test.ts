@@ -97,6 +97,13 @@ describe('the child plans the daemon lists', () => {
 });
 
 describe('opening a child plan', () => {
+  it('says a child was asked for before anything of it, so a chat that had left the last one shows this one', async () => {
+    const t = setup({ 'children.get': () => viewOf() });
+    await t.host.open('child');
+    expect(t.posted[0]).toEqual({ type: 'childOpening', childId: 'child' });
+    expect(t.ofType('childView')).not.toEqual([]);
+  });
+
   it('follows its socket, reads it, and shows the plan and the run without the read\'s position', async () => {
     const t = setup({ 'children.get': () => viewOf() });
     await t.host.open('child');
