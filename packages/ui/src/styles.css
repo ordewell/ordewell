@@ -3782,6 +3782,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: color-mix(in srgb, var(--text-secondary) 30%, var(--text-primary));
   font-size: 12px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .task-output-peek {
@@ -3994,6 +3995,10 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .user-step-text {
+  /* A long path or command has no space to break at: without these the flex
+     child grows to the word's width and .task-card's overflow: hidden cuts it. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--text-primary);
   line-height: 1.5;
@@ -5085,6 +5090,7 @@ body.vscode-high-contrast-light .task-card.expanded {
 
 .task-review-summary {
   margin-bottom: 6px;
+  overflow-wrap: anywhere;
 }
 
 .task-review-checks {
@@ -5142,6 +5148,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   width: 100%;
   line-height: 1.4;
   margin-top: 1px;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Execution Prompt (read-only) ---- */
@@ -5260,7 +5267,7 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--green);
 }
 
-.step-text { flex: 1; }
+.step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Mark complete / Mark not done: the last thing in a card's expanded details. */
 .task-mark-control {
