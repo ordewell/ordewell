@@ -509,7 +509,8 @@ everything below applies per repo of the group.
   listed apart, with Remove, and holds its run back: nothing removes it but
   the user. Each sweep and action tells the workspace's sockets
   `leftovers_swept`, with the bytes, runs and landed worktrees freed and what waits. The same
-  pass trims the raw logs of each session unopened for 60 days, unpinned and
+  pass trims the raw logs of each session unopened for the configured number
+  of days (60 by default; 0 turns cleanup off), unpinned and
   held by nobody ([ADR-0018](../runners/0018-structured-runner-transport.md)
   P1), counted in the frame's `trimmed`, and a sweep that trimmed any says
   `sessions_changed` (`trimmed`) so every list reads its sizes again.
@@ -848,3 +849,4 @@ literal git command lines or private fields.
 - 2026-12-12 — the same sweep trims the raw logs of sessions unopened for 60 days (ADR-0018 P1), counts them in `leftovers_swept`, and says `sessions_changed` once it trimmed any.
 - 2026-12-12 — in a run the sweep keeps for the user, a passed, landed task's worktree still left is removed once it is clean and its commits are on the integration branch; its branch, commits and record stay, and `leftovers_swept` counts it in `freed.worktrees`.
 - 2026-12-12 — a file a group task wrote in its task folder outside every repo, which no git status sees, is work: a kept record holding one keeps a merged run from clearing up and from the sweep, as it keeps a landed worktree (the run's own shared links aside). The sweep also judges all else a discard would keep on a branch: a landed task's worktree left behind holding an edit or a later commit, and a task folder or branch of the run no record names. Such a run is listed for the user's Merge or Discard, which names the branches it keeps, rather than freed with that work moved to a branch no one is told of, or deleted.
+- 2026-12-22 — the days before that trim are the user's `logCleanupDays`, 60 unless changed and 0 for off (ADR-0030), and a session pinned or opened while a sweep runs keeps its logs.

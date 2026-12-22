@@ -292,13 +292,13 @@ describe('ConversationViewHost', () => {
       ]);
     });
 
-    it('says, after the conversation, that a trimmed session\'s logs went after 60 days unopened', () => {
+    it('says, after the conversation, that a trimmed session\'s logs were removed after inactivity', () => {
       host.reload({ ...saved, trimmedAt: '2026-12-01T00:00:00.000Z' });
       vi.runAllTimers();
 
       // The token line stays last, as it does under every message.
       expect(screen.blocks().map((b) => b.type)).toEqual(['message', 'tool', 'plan', 'message', 'usage']);
-      expect(screen.blocks()[3]).toMatchObject({ type: 'message', role: 'system', text: 'Logs removed after 60 days of inactivity.' });
+      expect(screen.blocks()[3]).toMatchObject({ type: 'message', role: 'system', text: 'Logs removed after a period of inactivity.' });
     });
 
     it('says nothing of logs for a session never trimmed', () => {

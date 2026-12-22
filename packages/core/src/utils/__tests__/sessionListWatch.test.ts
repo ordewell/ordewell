@@ -34,10 +34,10 @@ describe('watching a workspace\'s session list', () => {
     await vi.waitFor(() => expect(heard).toEqual(['pins']));
 
     unpinSession(workspace, 'session-a');
-    await vi.waitFor(() => expect(heard).toEqual(['pins', 'pins']));
+    await vi.waitFor(() => expect(heard).toEqual(['pins', 'pins', 'opened']));
 
     markSessionOpened(workspace, 'session-a');
-    await vi.waitFor(() => expect(heard).toEqual(['pins', 'pins', 'opened']));
+    await vi.waitFor(() => expect(heard).toEqual(['pins', 'pins', 'opened', 'opened']));
   });
 
   // Another process (VS Code, another daemon) may be the first to write there: the folder and the pins come at once.

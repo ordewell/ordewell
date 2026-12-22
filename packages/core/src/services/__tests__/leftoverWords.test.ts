@@ -31,9 +31,9 @@ describe('leftoverWords', () => {
     expect(trimmedWords({ bytes: 0, sessions: 0 })).toBeNull();
     expect(trimmedWords({ bytes: 2048, sessions: 1 }))
       .toBe(`Removed 2.0 KB of logs from 1 session unopened for ${TRIM_AFTER_DAYS} days.`);
-    expect(trimmedWords({ bytes: 3 * 1024 ** 2, sessions: 2 }))
-      .toBe(`Removed 3.0 MB of logs from 2 sessions unopened for ${TRIM_AFTER_DAYS} days.`);
-    expect(TRIMMED_LOGS_NOTE).toBe(`Logs removed after ${TRIM_AFTER_DAYS} days of inactivity.`);
+    expect(trimmedWords({ bytes: 3 * 1024 ** 2, sessions: 2, days: 90 }))
+      .toBe('Removed 3.0 MB of logs from 2 sessions unopened for 90 days.');
+    expect(TRIMMED_LOGS_NOTE).toBe('Logs removed after a period of inactivity.');
   });
 
   it('points to ordewell leftovers and the desktop Left over list when items wait for the user', () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -83,5 +83,14 @@ describe('OrchestratorPool run settings', () => {
 
     expect(pool.getSettings('closed').run).toEqual({ ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' });
     expect(pool.getSettings().run).toEqual({ ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' });
+  });
+
+  it('reports the globally saved log cleanup days for an open session', () => {
+    const run = { ...RUN_SETTINGS_DEFAULTS, logCleanupDays: 30 };
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, destroy: vi.fn(), plannerChoice: () => undefined });
+    new SettingsService().updateRunSettings({ logCleanupDays: 90 });
+
+    expect(pool.getSettings('s1').run.logCleanupDays).toBe(90);
+    expect(pool.getSettings().run.logCleanupDays).toBe(90);
   });
 });

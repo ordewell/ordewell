@@ -623,6 +623,7 @@ export class OrchestratorPool {
       held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
       // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
       runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
+      trimAfterDays: () => this.settingsService.getRunSettings().logCleanupDays,
     });
   }
 
@@ -1242,6 +1243,7 @@ export class OrchestratorPool {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     const config = this.plannerConfig(undefined, this.settingsWorkspace(sessionId, workspace), undefined, live ? () => live : undefined);
     const userSettings = this.settingsService.getAll();
+    const savedRun = this.settingsService.getRunSettings();
     const unusedPlanningKey = config.unusedPlanningKey();
     return {
       orchestratorModel: config.orchestratorModel,
@@ -1264,7 +1266,8 @@ export class OrchestratorPool {
       plannerModels: userSettings.plannerModels,
       // An open session shows what it was opened with; a closed or unknown id
       // falls back to the file, which is what a new session starts from (ADR-0030).
-      run: live?.runSettings() ?? this.settingsService.getRunSettings(),
+      // Cleanup is one setting for every session, so it always comes from the file.
+      run: live ? { ...live.runSettings(), logCleanupDays: savedRun.logCleanupDays } : savedRun,
       // Read here, where the kill switch lives: a renderer or webview cannot read this process's environment (ADR-0055 D21).
       delegationOffered: delegationOffered(),
       ...(this.unsavedChoices.size > 0 ? { unsavedEnvKeys: [...this.unsavedChoices] } : {}),
