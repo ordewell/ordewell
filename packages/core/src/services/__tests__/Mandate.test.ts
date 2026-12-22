@@ -266,6 +266,32 @@ describe('narrow is one pure function that cannot widen (ADR-0056 M4)', () => {
   });
 });
 
+describe('a chain of children at depth 3 (ADR-0056 M2, M5, ADR-0055 D19)', () => {
+  const top = root({ delegationTokens: 1_000_000, shape: { depth: 3, delegatedTasks: 6, tasksPerPlan: 20 } });
+  const below = (parent: Mandate, level: number, tokens: number): Mandate => {
+    const result = narrow(parent, { level, tokens });
+    if (!result.ok) throw new Error(mandateRefusalText(result.refusal));
+    return result.mandate;
+  };
+
+  it('nests by default until the last level, its limits never past its parent\'s', () => {
+    const one = below(top, 0, 600_000);
+    const two = below(one, 1, 300_000);
+    const three = below(two, 2, 100_000);
+    expect([one, two, three].map((m) => [m.limits.depth, m.grants.has('delegate'), m.limits.tokens, m.limits.delegatedTasks, m.limits.tasksPerPlan]))
+      .toEqual([[2, true, 600_000, 6, 20], [1, true, 300_000, 6, 20], [0, false, 100_000, 6, 20]]);
+    expect(narrow(three, { level: 3, tokens: 1 })).toEqual({ ok: false, refusal: { level: 3, field: 'limits.depth', asked: 'a child', there: 'no depth left' } });
+  });
+
+  it('refuses a level a budget past what its parent has, at every level', () => {
+    const one = below(top, 0, 600_000);
+    const two = below(one, 1, 300_000);
+    expect(narrow(top, { level: 0, tokens: 1_000_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '1000000' } });
+    expect(narrow(one, { level: 1, tokens: 600_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '600000' } });
+    expect(narrow(two, { level: 2, tokens: 300_001 })).toMatchObject({ ok: false, refusal: { field: 'limits.tokens', there: '300000' } });
+  });
+});
+
 describe('narrow, each rule on its own (ADR-0056 M4)', () => {
   const delegating = root({ delegationTokens: 1000, effects: RULES, runners: ['claude-code', 'codex'], models: { 'claude-code': ['m1', 'm2'] } });
   const child = (request: Partial<MandateRequest> = {}) => {
@@ -280,11 +306,42 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
   };
 
   it('holds the floor without asking, at a root whose level holds none of it', () => {
-    expect(names(child().grants)).toEqual(['approve', 'control', 'merge', 'observe', 'replan', 'steer']);
+    expect(names(child({ grants: [] }).grants)).toEqual(['approve', 'control', 'merge', 'observe', 'replan', 'steer']);
   });
 
-  it('gives `research`, `delegate` and `effect` only by name', () => {
+  it('hands `delegate` down unasked while the child has depth left, and `research` with it (M2)', () => {
+    expect(names(child().grants)).toEqual(['approve', 'control', 'delegate', 'merge', 'observe', 'replan', 'research', 'steer']);
+    expect(child().grantable.has('delegate')).toBe(true);
+  });
+
+  it('hands `delegate` to no child that has no depth left, even by name (M2)', () => {
+    const shallow = root({ delegationTokens: 1000, shape: { depth: 1 } });
+    for (const grants of [undefined, ['delegate' as const]]) {
+      const result = narrow(shallow, { level: 0, tokens: 100, ...(grants ? { grants } : {}) });
+      expect(result.ok && result.mandate.limits.depth).toBe(0);
+      expect(result.ok && result.mandate.grants.has('delegate')).toBe(false);
+      expect(result.ok && result.mandate.grantable.has('delegate')).toBe(false);
+    }
+  });
+
+  it('withholds `delegate` where the task writes its grants and leaves it out (M2)', () => {
+    expect(child({ grants: ['research'] }).grants.has('delegate')).toBe(false);
+    expect(child({ grants: [] }).grantable.has('delegate')).toBe(false);
+    expect(child({ grants: ['delegate'] }).grants.has('delegate')).toBe(true);
+  });
+
+  it('hands `delegate` on only where the parent may (M2)', () => {
+    const parent = child({ grants: [] });
+    const result = narrow(parent, { level: 1, tokens: 10 });
+    expect(result.ok && result.mandate.grants.has('delegate')).toBe(false);
+  });
+
+  // A child is taught research tasks as how it explores, and they only read, within its own budget.
+  it('gives `research` unasked and `effect` only by name, and a written list without `research` withholds it', () => {
     expect(names(child({ grants: ['research', 'effect'] }).grants)).toEqual(['approve', 'control', 'effect', 'merge', 'observe', 'replan', 'research', 'steer']);
+    expect(names(child().grants)).toContain('research');
+    expect(names(child({ grants: ['delegate'] }).grants)).not.toContain('research');
+    expect(names(child().grants)).not.toContain('effect');
   });
 
   it('hands on what it holds', () => {
@@ -300,7 +357,7 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
 
   it('refuses a mandate that would lose a floor grant', () => {
     const noDelegation = root();
-    expect(refusal(noDelegation, {})).toEqual({ level: 1, field: 'grants', asked: 'approve, control, merge, observe, replan, steer', there: 'nothing' });
+    expect(refusal(noDelegation, {})).toEqual({ level: 1, field: 'grants', asked: 'approve, control, delegate, merge, observe, replan, research, steer', there: 'nothing' });
   });
 
   it('takes the lower autonomy', () => {

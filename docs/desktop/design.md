@@ -2257,13 +2257,20 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   bordered `inset` box under the label: "Turn Subplanners on?", what a
   subplanner may do with no person reading its plan, and how the budget is
   counted, then Turn on and Cancel. With no budget kept, the box holds a Tree
-  budget field and Turn on stays disabled until it holds a number above 0;
-  Cancel saves nothing. Turning off writes only the budget's 0, so the daemon
+  budget field filled with 100,000,000, under a line that says why that is a
+  reasonable first budget, and Turn on is disabled while it holds no number above
+  0; under the field, a budget below 10,000,000 is warned of. Cancel saves
+  nothing. Turning off writes only the budget's 0, so the daemon
   keeps the budget and the shape for next time. While it is on, four Count fields
   sit indented under it, each with a hint that names its value: Tree budget
-  (tokens, at least 1), Maximum depth (1 to 4), Delegated tasks per plan (1 to
-  30) and Tasks per child plan (1 to 100); the ceilings are core's
+  (tokens, at least 1, with the same warning below 10,000,000), Maximum depth
+  (1 to 4), Delegated tasks per plan (1 to 30) and Tasks per child plan (1 to 100); the ceilings are core's
   `SHAPE_LIMITS`.
+  The whole group shows only where the daemon says it offers delegation
+  (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
+  the hint, a second line says a change applies the next time a planner
+  conversation opens (a new session, or one reopened), and, while it is off with a
+  budget kept, a third says the budget is kept and turning it on asks first.
 
 ### Radii, elevation and motion
 

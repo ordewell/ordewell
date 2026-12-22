@@ -1099,6 +1099,19 @@ describe('DaemonHost sign-in, keys and planner controls', () => {
     expect(later.find((m) => m.type === 'setRunSettings')).toMatchObject({ autonomous: true, maxParallel: 3 });
   });
 
+  it('tells a chat from the daemon whether delegation is offered, and nothing where it does not say', async () => {
+    for (const [offered, told] of [[true, true], [undefined, false]] as const) {
+      fakeDaemon({
+        'runners.list': ok({ runners: [], orchestratorModel: '' }),
+        'settings.get': ok({ ...SETTINGS, delegationOffered: offered }),
+      });
+      const host = hostWithOptions({});
+      const seen = watch(host);
+      await act(() => host.handle({ type: 'ready' }));
+      expect(seen.find((m) => m.type === 'setRunSettings')).toMatchObject({ delegationOffered: told });
+    }
+  });
+
   it('shows the workspace isolation preview the startup view and approval card draw', async () => {
     const preview = { status: 'ready' as const, repos: [{ path: '.', top: false }], shared: [] };
     fakeDaemon({

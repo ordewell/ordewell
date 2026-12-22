@@ -49,14 +49,16 @@ jobs:
   # Coverage floors, the integration test, the artifact checks and the real
   # engine are what main's CI proves, and a tag is not always a commit main
   # proved. Nothing publishes until the tagged commit has passed all of them:
-  # here, or, when main's push run already proved this exact commit, there.
+  # here, or, when main's push run or else the merge queue's run already
+  # proved this exact commit, there.
   # ci.yml then skips every job but its scope and `Required checks`, both of
   # which still pass, so this job's result is still success.
   ci:
     uses: ./.github/workflows/ci.yml
     needs: release-source
-    # The lookup of main's runs reads Actions; checkout reads contents. A
-    # called workflow's token cannot exceed this grant, and ci.yml writes nothing.
+    # The lookups of main's and the queue's runs read Actions; checkout reads
+    # contents. A called workflow's token cannot exceed this grant, and ci.yml
+    # writes nothing.
     permissions:
       contents: read
       actions: read
@@ -202,9 +204,12 @@ jobs:
     needs: github-release
     if: vars.ORDEWELL_RELEASE_DESKTOP == 'true'
     uses: ./.github/workflows/desktop-build.yml
-    # A called workflow's token cannot exceed the caller's grant.
+    # A called workflow's token cannot exceed the caller's grant. Its legs job
+    # reads Actions, for the queue's run a push to main may reuse; with `attach`
+    # it looks nothing up and builds every leg.
     permissions:
       contents: write
+      actions: read
     with:
       attach: true
       tag: ${{ inputs.tag || github.ref_name }}
@@ -236,9 +241,12 @@ jobs:
   cli:
     needs: github-release
     uses: ./.github/workflows/cli-build.yml
-    # A called workflow's token cannot exceed the caller's grant.
+    # A called workflow's token cannot exceed the caller's grant. Its legs job
+    # reads Actions, for the queue's run a push to main may reuse; with `attach`
+    # it looks nothing up and builds every leg.
     permissions:
       contents: write
+      actions: read
     with:
       attach: true
       tag: ${{ inputs.tag || github.ref_name }}

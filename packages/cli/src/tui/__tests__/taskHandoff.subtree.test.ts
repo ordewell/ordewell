@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EMPTY_TASK_LOG_FOLLOW, replayTaskLog, type StoredHandoff, type SubtreeReport, type TaskLogEvent } from '@ordewell/core';
 import { stripAnsi, style } from '../ansi';
 import { render } from '../render';
@@ -9,12 +9,6 @@ import { initialState, type TaskLogState, type TaskView, type TuiState } from '.
  * task view: Ordewell's counts, what the parent must decide, and what the
  * subplanner passed up, each by the reference that names it.
  */
-
-const offered = vi.hoisted(() => ({ value: true }));
-vi.mock('@ordewell/core', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@ordewell/core')>();
-  return { ...real, get DELEGATION_OFFERED() { return offered.value; } };
-});
 
 beforeAll(() => { style.enabled = false; });
 afterAll(() => { style.enabled = true; });
@@ -47,15 +41,6 @@ describe('a delegated task\'s handoff in its view', () => {
     expect(out).toContain('1:#2 "Write b"@1/F1');
     expect(out).toContain('Passed up by its subplanner:');
     expect(out).toContain('F1 · Minor · A flaky timer');
-  });
-
-  it('draws nothing of it where delegation is not offered', () => {
-    offered.value = false;
-    try {
-      expect(plain(opened([{ type: 'handoff', handoff }]))).not.toMatch(/Subtree:|Open, for you|Passed up/);
-    } finally {
-      offered.value = true;
-    }
   });
 
   it('draws nothing of it on a handoff that has no subtree', () => {

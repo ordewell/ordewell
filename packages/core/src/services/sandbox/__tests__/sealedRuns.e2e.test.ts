@@ -512,7 +512,9 @@ describe('sealed runs', async () => {
           expect(result.out).toContain('1 passed');
           expect(result.out).not.toContain('EPERM');
           expect(result.code).toBe(0);
-          expect(existsSync(join(project, 'node_modules', '.vite', 'vitest', 'results.json'))).toBe(true);
+          // vitest 4 keeps its results under a directory named for its cache key.
+          const cache = join(project, 'node_modules', '.vite', 'vitest');
+          expect(readdirSync(cache).some((key) => existsSync(join(cache, key, 'results.json')))).toBe(true);
           expect(lstatSync(join(project, 'node_modules', '.vite')).isDirectory()).toBe(true);
           expect(readdirSync(install, { withFileTypes: true }).map((entry) => entry.name)).toEqual(before);
 

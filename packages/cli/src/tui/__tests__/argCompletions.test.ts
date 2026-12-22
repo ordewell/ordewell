@@ -102,6 +102,14 @@ describe('argCompletions: fixed choices', () => {
     expect(offered('/handoff cl')).toEqual(['cleanup']);
   });
 
+  it('/compact offers retry and /resend offers cancel, for the first word only', () => {
+    expect(offered('/compact ')).toEqual(['retry']);
+    expect(offered('/compact r')).toEqual(['retry']);
+    expect(offered('/compact retry ')).toEqual([]);
+    expect(offered('/resend ')).toEqual(['cancel']);
+    expect(offered('/resend cancel ')).toEqual([]);
+  });
+
   it('commands that take no arguments complete nothing', () => {
     for (const c of ['/accounts ', '/refresh ', '/settings ', '/help ', '/quit ']) expect(offered(c)).toEqual([]);
   });
@@ -140,6 +148,13 @@ describe('argCompletions: task ids', () => {
 
   it('/continue takes a message after the id: nothing there', () => {
     expect(offered('/continue 3 ')).toEqual([]);
+  });
+});
+
+describe('argCompletions: /resume-run', () => {
+  it('takes no argument, so it offers none, not even a task', () => {
+    expect(offered('/resume-run ')).toEqual([]);
+    expect(offered('/resume-run 2')).toEqual([]);
   });
 });
 

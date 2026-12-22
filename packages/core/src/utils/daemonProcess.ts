@@ -21,6 +21,14 @@ import { processAlive } from './processTree';
 export const DEFAULT_DAEMON_PORT = 3742;
 
 /**
+ * How long a client waits on a daemon call that is not a planner turn before
+ * it gives up: the socket's idle bound. A call that starts work, such as
+ * `POST /execute`, answers only once the starts are done, and opening a
+ * worktree may run its setup command for minutes.
+ */
+export const DAEMON_CALL_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
  * The daemon contract's number, answered by `GET /api/server` and compared by
  * a client before it drives a daemon it did not start (ADR-0063 H3). Raise it
  * whenever a body in `daemonContract.ts` or a socket frame changes in a way an

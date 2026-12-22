@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { TerminalEvent } from '../../../shared/bridge';
 import { TerminalHost, validSize, type StartOptions, type WordChannel } from '../TerminalHost';
 import { fakeSpawn } from './fakePty';
@@ -141,7 +141,7 @@ describe('TerminalHost', () => {
   it('sends a linked shell\'s keys and chords through its word link, and closes the link with the shell (ADR-0069)', () => {
     const { host, fake, sent, options } = setup();
     let linked: (() => void) | undefined;
-    const words = (): WordChannel & { [K in keyof WordChannel]: ReturnType<typeof vi.fn> } => ({
+    const words = (): WordChannel & { attach: Mock<WordChannel['attach']>; write: Mock<WordChannel['write']>; word: Mock<WordChannel['word']>; dispose: Mock<WordChannel['dispose']> } => ({
       attach: vi.fn((_pty, done: () => void) => { linked = done; }), write: vi.fn(), word: vi.fn(), dispose: vi.fn(),
     });
     const first = words();

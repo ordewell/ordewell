@@ -516,7 +516,22 @@ the child cannot reach follows it in the parent's plan.**
   | delegated tasks per plan | `delegatedTasksPerPlan` | 8 | 30 |
   | tasks per child plan | `tasksPerChildPlan` | 30 | 100 |
 
-  A root plan has no task limit, so a flat run does not change.
+  A root plan has no task limit, so a flat run does not change. A planner that may
+  delegate is told its limits as it starts: what it has left to budget, how many
+  levels may still open below it, how many delegated tasks its plan may hold, and how
+  many tasks a child plan may hold, and its own plan too below the root. A node with
+  no depth left is neither offered delegation nor taught it, and a delegated task it
+  writes is refused by its depth (ADR-0056 M2). Nor is one whose conversation opens with
+  less left than a delegated task takes, unless its plan already holds one; a raise that
+  makes room is seen at its next opening. Every subplanner is told how many
+  tasks its own plan may hold, one with no depth left included, since it is held to
+  that limit all the same. A delegated task's budget is at least 3,000,000 tokens,
+  refused below that as it is written, and one an edit leaves as it stood is not that
+  edit's to answer for: every call is charged its whole context, so a
+  subplanner's planning alone takes much of that, and a smaller budget ended blocked
+  having run nothing. A surface first offers 100,000,000 for the tree, and warns below
+  10,000,000. A subplanner is told its own limits, runner and paths last, beside its
+  goal, so siblings' prompts share everything before them as a cached prefix.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`. Its status carries a `delegation` row, derived each time one goes out and
   kept nowhere: where its child's tasks stand now, what is left of what the tree granted
@@ -595,12 +610,17 @@ the child cannot reach follows it in the parent's plan.**
   in the settings file, the one that turns it off removes it, and a saved budget
   without it reads as delegation off with that budget kept. So a budget saved while
   delegation was inert, as the desktop's was, or written in by hand, gives no
-  planner delegation until the user turns it on again and confirms. Until each
-  surface reads its daemon's word, the surfaces still show the setting and a tree's
-  views by the old build switch, `DELEGATION_OFFERED`, on only with
-  `ORDEWELL_DELEGATION=1` in a build run from a git checkout; the desktop shows it as
-  **Subplanners** in Advanced's Experimental group, with the tree budget and D19's
-  limits beside it. A saved plan that holds a delegated task under the kill switch
+  planner delegation until the user turns it on again and confirms. Every surface
+  shows the setting and a tree's views from its daemon's word, not from a constant of
+  its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
+  the tree budget and D19's limits beside it and the note that a change applies the
+  next time a planner conversation opens; the TUI's `/settings` and
+  `ordewell delegation` set the same fields; the chat's Run block in the desktop and
+  in VS Code does too. A daemon that does not say reads as not offering it. Only
+  `ordewell --help` and the usage lines of `ordewell checkpoint` and
+  `ordewell merge`, printed with no daemon asked, read the shell's own
+  `ORDEWELL_DELEGATION` to leave delegation's words out: `ordewell delegation`
+  itself runs anywhere and asks its daemon. A saved plan that holds a delegated task under the kill switch
   ends it `blocked`. The planner is taught delegation only where its mandate holds
   `delegate`: anywhere else its prompts and its tools do not change by a byte, and
   a flat root's change is refused in the words a build without delegation used. A flat plan
@@ -832,4 +852,9 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-11-24 — the stray `.ordewell/.gitignore` swept into a landing (above) is gone: the generated rules file now ignores itself (ADR-0013, ADR-0024).
 - 2026-12-11 — D11: deleting a root discards its own run too, unless it is live; one holding work the user's branch lacks refuses the delete without `discardUnmerged`.
 - 2026-12-12 — from review: D11 asks about unmerged work before the tree stops, so a refused delete leaves a session at work running, and a run still live on another host refuses the delete without `discardUnmerged` rather than outliving the only record that names it.
+- 2026-12-21 — D21: the desktop, the TUI, the CLI and VS Code read the daemon's `delegationOffered` and show Subplanners with the tree's depth, delegated tasks per plan and tasks per child plan, each within its hard cap; the desktop's chat opens a child plan and answers its questions over the child routes.
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
+- 2026-12-21 — D19: each planner that may delegate is told its budget, its depth left and its two task limits; a node with no depth left is not offered delegation, and a delegated task it writes is refused by its depth. Subplanners nest by default (ADR-0056 M2).
+- 2026-12-21 — from review: D19 tells every subplanner its own plan's task limit, one with no depth left included; D21's surfaces read only the daemon's word, so `ordewell delegation` refuses a daemon that does not say, is a command whatever the shell's `ORDEWELL_DELEGATION`, the TUI waits for a daemon it did not start to say, and keeps that word when only a session's run values of an answer apply; the old switch's `DELEGATION_OFFERED`, which no surface read any more, is gone.
+- 2026-12-21 — D19: a delegated task's budget is at least 3,000,000 tokens, and the planner is taught what calls and change tasks cost; the surfaces suggest a tree budget and warn below 10,000,000. D4: a subplanner's prompt leaves out in place what does not exist below the root (ops and manual tasks, the outline, a push), and tells it its own limits last, beside its goal.
+- 2026-12-22 — D19: from review: a planner whose conversation opens with less left than the 3,000,000 a delegated task takes is not offered delegation, as every one it wrote would be refused; the least is held where a budget is written, not at every edit of its task. D4: a child that holds `effect` keeps the push and the CI wait in its examples.

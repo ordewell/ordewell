@@ -1,11 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE } from '@ordewell/core';
+import { describe, it, expect } from 'vitest';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION } from '@ordewell/core';
 import { initialState, reduce, type Step } from '../reducer';
 import type { StepperState } from '../reducers/stepper';
 import type { TuiState } from '../state';
 import { lastMessage } from './chat';
-
-vi.mock('@ordewell/core', async (importOriginal) => ({ ...await importOriginal<typeof import('@ordewell/core')>(), DELEGATION_OFFERED: true }));
 
 const key = (name: string, char?: string) => ({ type: 'key' as const, key: { name, char } });
 const press = (state: TuiState, name: string, char?: string): Step => reduce(state, key(name, char));
@@ -13,7 +11,7 @@ const typed = (state: TuiState, text: string): Step =>
   reduce({ ...state, focus: 'chat', editor: { ...state.editor, text, cursor: text.length } }, key('enter'));
 
 const base = (over: Partial<TuiState> = {}): TuiState => initialState({
-  sessionId: 's1', rows: 40, cols: 120, autonomous: true, maxParallel: 5,
+  sessionId: 's1', rows: 40, cols: 120, autonomous: true, maxParallel: 5, delegationOffered: true,
   runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', supervisorRetryLimit: 2, wakeUpReadBudget: 12 },
   ...over,
 });
@@ -274,10 +272,44 @@ describe('/settings', () => {
     const withBudget = (over: Partial<typeof RUN_SETTINGS_DEFAULTS>) => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', ...over } });
     const note = (state: TuiState): string => (state.overlay?.kind === 'confirm' ? state.overlay.note ?? '' : '');
 
+    it('is no step at all where the daemon does not offer it, whatever budget is stored', () => {
+      const labels = (state: TuiState): string[] => stepper(state).trail.map((t) => t.label);
+      const hidden = typed(base({ delegationOffered: false, runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100 } }), '/settings').state;
+      expect(labels(hidden)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel']);
+      expect(JSON.stringify(stepper(hidden).definition.hint)).not.toMatch(/subplanner/i);
+    });
+
+    it('learns whether the daemon offers it from each settings answer, and takes it back when it stops', () => {
+      const answer = (delegationOffered?: boolean) => reduce(base({ delegationOffered: false }), {
+        type: 'settingsLoaded', settings: { run: RUN_SETTINGS_DEFAULTS, ...(delegationOffered === undefined ? {} : { delegationOffered }) },
+      }).state.delegationOffered;
+      expect(answer(true)).toBe(true);
+      expect(answer(false)).toBe(false);
+      expect(answer()).toBe(false);
+      const later = reduce(base({ delegationOffered: true }), { type: 'settingsLoaded', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: false } }).state;
+      expect(later.delegationOffered).toBe(false);
+    });
+
+    it('keeps the daemon\'s word when only this session\'s run values of an older read still apply', () => {
+      const workspaceWide = reduce(base({ delegationOffered: false }), {
+        type: 'settingsLoaded', read: 6, settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true },
+      }).state;
+      expect(workspaceWide.delegationOffered).toBe(true);
+      const ownOlder = reduce(workspaceWide, {
+        type: 'settingsLoaded', read: 5, sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true },
+      }).state;
+      expect(ownOlder.delegationOffered).toBe(true);
+    });
+
     it('is Off by default, with no budget step to show', () => {
       expect(onScreen(atSubplanners())).toEqual({ step: 'Subplanners', highlighted: 'Off' });
       expect(stepper(atSubplanners()).trail.map((t) => t.label)).not.toContain('Tree budget');
       expect(walk(atSubplanners(), 'right')).toSatisfy((s: TuiState) => onScreen(s).step === 'Subplanners');
+    });
+
+    it('says a change applies the next time a planner conversation opens', () => {
+      const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
+      expect(hint(atSubplanners())).toContain('applies the next time a planner conversation opens');
     });
 
     it('says where delegated work stops, how it is counted and what runs unread', () => {
@@ -288,17 +320,28 @@ describe('/settings', () => {
       expect(hint(budget)).toContain(SUBPLANNER_ACCOUNTING);
     });
 
-    it('asks for the budget the first time, with nothing filled in, and saves nothing until it is typed', () => {
+    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, which the user confirms or changes.
+    it('offers a first budget the first time, saying why, and saves nothing until the confirmation', () => {
+      const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
       const asked = press(walk(atSubplanners(), 'up'), 'enter');
       expect(asked.effects).toEqual([]);
       expect(asked.state.overlay).toMatchObject({ kind: 'stepper' });
-      expect(onScreen(asked.state)).toEqual({ step: 'Tree budget', highlighted: '' });
+      expect(onScreen(asked.state)).toEqual({ step: 'Tree budget', highlighted: '100000000' });
+      expect(hint(asked.state)).toContain(TREE_BUDGET_SUGGESTION);
 
-      // Neither Enter, nor the arrows, nor a non-number invents a budget.
-      const idle = walk(asked.state, 'enter', 'up', 'down');
-      expect(onScreen(idle)).toEqual({ step: 'Tree budget', highlighted: '' });
-      expect(onScreen(walk(type(asked.state, 'x'), 'enter')).highlighted).toBe('');
+      const confirm = press(asked.state, 'enter');
+      expect(confirm.effects).toEqual([]);
+      expect(confirm.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 100000000 tokens' });
+      expect(note(confirm.state)).not.toContain('Under 10,000,000');
       expect(onScreen(walk(type(asked.state, '0'), 'enter')).highlighted).toBe('0');
+    });
+
+    it('warns of a budget too small to get past planning, as it turns on and as it changes', () => {
+      const warning = 'Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.';
+      const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
+      expect(note(press(type(budget, '5000000'), 'enter').state)).toContain(warning);
+      const on = withBudget({ delegationTokens: 100_000_000, delegationBudget: 100_000_000 });
+      expect(press(type(walk(atSubplanners(on), 'right'), '2000000'), 'enter').effects).toEqual([save({ delegationTokens: 2000000 }, `Settings: Tree budget 2000000 tokens. ${warning}`)]);
     });
 
     it('turns on at the typed budget after a confirmation that says what it accepts, and keeps that budget', () => {
@@ -348,8 +391,55 @@ describe('/settings', () => {
       const on = withBudget({ delegationTokens: 100, delegationBudget: 100 });
       const open = walk(atSubplanners(on), 'right');
       expect(onScreen(open)).toEqual({ step: 'Tree budget', highlighted: '100' });
-      expect(press(type(open, '200'), 'enter').effects).toEqual([save({ delegationTokens: 200 }, 'Settings: Tree budget 200 tokens')]);
+      expect(press(type(open, '20000000'), 'enter').effects).toEqual([save({ delegationTokens: 20000000 }, 'Settings: Tree budget 20000000 tokens')]);
       expect(press(type(open, '0'), 'enter').effects).toEqual([]);
+    });
+  });
+
+  describe('the tree\'s shape, while Subplanners is on', () => {
+    const on = () => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 } });
+    const at = (label: string, state: TuiState = on()): TuiState => {
+      let s = typed(state, '/settings').state;
+      for (let i = 0; i < 12 && onScreen(s).step !== label; i += 1) s = walk(s, 'tab');
+      expect(onScreen(s).step).toBe(label);
+      return s;
+    };
+    const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
+
+    it('follows the budget with its depth, delegated tasks per plan and tasks per child plan, as saved', () => {
+      expect(stepper(at('Tree budget')).trail.map((t) => t.label).slice(-4)).toEqual(['Tree budget', 'Depth', 'Delegated tasks', 'Child plan tasks']);
+      expect(onScreen(at('Depth'))).toEqual({ step: 'Depth', highlighted: '2' });
+      expect(onScreen(at('Delegated tasks'))).toEqual({ step: 'Delegated tasks', highlighted: '8' });
+      expect(onScreen(at('Child plan tasks'))).toEqual({ step: 'Child plan tasks', highlighted: '30' });
+    });
+
+    it('shows none of them while Subplanners is off', () => {
+      const off = base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationBudget: 100 } });
+      const labels = stepper(typed(off, '/settings').state).trail.map((t) => t.label);
+      expect(labels).not.toContain('Depth');
+      expect(labels).not.toContain('Delegated tasks');
+      expect(labels).not.toContain('Child plan tasks');
+    });
+
+    it('saves each, within its hard cap, saying what the cap is', () => {
+      expect(hint(at('Depth'))).toContain('at most 4');
+      expect(hint(at('Delegated tasks'))).toContain('at most 30');
+      expect(hint(at('Child plan tasks'))).toContain('at most 100');
+      expect(press(type(at('Depth'), '3'), 'enter').effects).toEqual([save({ delegationDepth: 3 }, 'Settings: Depth 3')]);
+      expect(press(type(at('Delegated tasks'), '30'), 'enter').effects).toEqual([save({ delegatedTasksPerPlan: 30 }, 'Settings: Delegated tasks 30')]);
+      expect(press(type(at('Child plan tasks'), '100'), 'enter').effects).toEqual([save({ tasksPerChildPlan: 100 }, 'Settings: Child plan tasks 100')]);
+    });
+
+    it('takes nothing past the cap, or below one', () => {
+      expect(press(type(at('Depth'), '5'), 'enter').effects).toEqual([]);
+      expect(press(type(at('Depth'), '0'), 'enter').effects).toEqual([]);
+      expect(press(type(at('Delegated tasks'), '31'), 'enter').effects).toEqual([]);
+      expect(press(type(at('Child plan tasks'), '101'), 'enter').effects).toEqual([]);
+      expect(onScreen(walk(type(at('Depth'), '5'), 'enter'))).toEqual({ step: 'Depth', highlighted: '5' });
+    });
+
+    it('stops the arrows at the cap', () => {
+      expect(onScreen(walk(at('Depth'), 'up', 'up', 'up', 'up')).highlighted).toBe('4');
     });
   });
 

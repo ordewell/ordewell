@@ -5,6 +5,9 @@ import { FakeRunnerSession, fakeConfig } from '../../testing';
 import { listChildSessions, loadChildSession } from '../../utils/sessionStore';
 import { CALL, SUBMIT, check, childTask, delegated, removeRepos, tree } from './delegationTestKit';
 import type { PlannerTurn } from './sessionTestKit';
+import { parseEffectAllowlist } from '../effectAllowlist';
+import { rootMandate } from '../Mandate';
+import { unsealedEffects } from '../PlanChangeCheck';
 
 /*
  * ADR-0056 M1/M9: a change at the root reaches the subtree at once, and a
@@ -44,6 +47,28 @@ const STOP = CALL({ status: 'blocked', summary: 'The effect was withdrawn.' });
 const quiet = { signal: new AbortController().signal };
 const tasks = () => [delegated({ grants: ['effect'] }), check({ taskMode: 'plan', readOnly: true })];
 const pushScript = { id: 'push', order: 2, title: 'Push', description: 'push', type: 'script', sliceType: 'AFK', commands: [['git', 'push', 'origin', 'main']] };
+
+describe('what a child is told of the effects it may run (ADR-0056 M9)', () => {
+  it.each([
+    ['granted `effect`', ['effect'], [['git push origin *', 'gh run watch *']]],
+    ['not granted it', [], undefined],
+  ] as const)('is the rules a script of its is held to, for a child %s', async (_who, grants, effects) => {
+    const config = fakeConfig({ effectAllowlist: ['git push origin *', '!git push origin main', 'gh run watch *'] });
+    const { parent, planner } = tree([STOP], { config, tasks: [delegated({ grants: [...grants] }), check({ taskMode: 'plan', readOnly: true })] });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(planner.requests).toHaveLength(1), { timeout: 20_000 });
+    expect(planner.requests[0].subplanner?.effects).toEqual(effects);
+    parent.destroy();
+  });
+
+  it('is each level\'s rules once, and nothing where a level names no command: every script is sealed there', () => {
+    const holding = (...levels: string[][]) => unsealedEffects({ ...rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 5_000_000, runners: [], models: {} }), grants: new Set(['effect']), effectRules: levels.map((rules) => parseEffectAllowlist(rules)) });
+    expect(holding(['git tag *'], ['git tag *'])).toEqual([['git tag *']]);
+    expect(holding(['git tag *'], ['git tag v1'])).toEqual([['git tag *'], ['git tag v1']]);
+    expect(holding(['git tag *'], [])).toBeUndefined();
+    expect(holding()).toBeUndefined();
+  });
+});
 
 describe('a root effect rule changed under a running child (ADR-0056 M1, M9)', () => {
   it('seals a child script the root no longer covers, rather than running it unsealed', async () => {

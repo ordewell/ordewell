@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { RemoteConnectResult, RemoteDaemon } from '@ordewell/core/daemon-client';
+import type { RemoteConnectResult, RemoteDaemon, RemoteInstallOffer, RemoteInstallResult } from '@ordewell/core/daemon-client';
 import type { DaemonStatus } from '../../../shared/bridge';
 import type { HolderProxy } from '../../daemon/holders';
 import { RemoteMachines, type RemoteMachinesDeps } from '../RemoteMachines';
@@ -23,7 +23,7 @@ function connection(target: string, os: 'posix' | 'windows' = 'posix'): FakeConn
   return conn;
 }
 
-function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult | Promise<RemoteConnectResult>)> = [], restarts: Array<RemoteConnectResult | Promise<RemoteConnectResult>> = []) {
+function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult | Promise<RemoteConnectResult>)> = [], restarts: Array<RemoteConnectResult | Promise<RemoteConnectResult>> = [], installs: RemoteInstallResult[] = []) {
   const made: FakeConnection[] = [];
   const proxies: Array<{ port: number; hostPort: number; token: string }> = [];
   const deps: RemoteMachinesDeps = {
@@ -41,6 +41,14 @@ function setup(results: Array<RemoteConnectResult | (() => RemoteConnectResult |
       const conn = connection(target);
       made.push(conn);
       return { ok: true, connection: conn } as const;
+    }),
+    install: vi.fn(async (target: string, offer: RemoteInstallOffer, onOutput: (line: string) => void) => {
+      onOutput('npm install -g ordewell');
+      const next = installs.shift();
+      if (next) return next;
+      const conn = connection(target, offer.os);
+      made.push(conn);
+      return { ok: true, action: offer.action, version: '0.15.11', connection: conn } as const;
     }),
     listFolder: vi.fn(async (_target: string, path: string) => ({ ok: true as const, path, folders: [], repos: [] })),
     proxyOf: (conn) => {
@@ -152,6 +160,67 @@ describe('RemoteMachines', () => {
     expect((await machines.restart('devbox')).ok).toBe(false);
     expect((await machines.restart('never-connected')).ok).toBe(false);
     expect(deps.restart).not.toHaveBeenCalled();
+  });
+});
+
+describe('RemoteMachines, installing Ordewell there', () => {
+  const NOT_INSTALLED: RemoteConnectResult = {
+    ok: false, step: 'ssh',
+    problem: { kind: 'not-installed', message: 'Ordewell is not installed on devbox.', command: 'curl -fsSL https://ordewell.ai/install.sh | sh', install: { action: 'install', os: 'posix' } },
+  };
+  const OUTDATED: RemoteConnectResult = {
+    ok: false, step: 'contract',
+    problem: { kind: 'mismatch', message: 'devbox runs Ordewell 0.10.0.', command: 'ordewell update', install: { action: 'update', os: 'posix' } },
+  };
+
+  it('hands the offer on with the failed connect, beside the command to run by hand', async () => {
+    const { machines } = setup([NOT_INSTALLED, OUTDATED]);
+    expect(await machines.connect('devbox')).toEqual({
+      ok: false, message: 'Ordewell is not installed on devbox.', command: 'curl -fsSL https://ordewell.ai/install.sh | sh', install: { action: 'install', os: 'posix' },
+    });
+    expect(await machines.connect('devbox')).toMatchObject({ ok: false, command: 'ordewell update', install: { action: 'update', os: 'posix' } });
+  });
+
+  it('runs the offered install, streams what it prints, and connects like any connect', async () => {
+    const { machines, deps } = setup([NOT_INSTALLED]);
+    await machines.connect('devbox');
+    const lines: string[] = [];
+    expect(await machines.install('devbox', (line) => lines.push(line))).toEqual({ ok: true, target: 'devbox', home: '/home/me' });
+    expect(deps.install).toHaveBeenCalledWith('devbox', { action: 'install', os: 'posix' }, expect.any(Function));
+    expect(lines).toEqual(['npm install -g ordewell']);
+    expect(machines.status('devbox').state).toBe('connected');
+    expect(await machines.proxy('devbox').call({ method: 'GET', path: '/api/sessions' })).toMatchObject({ ok: true });
+  });
+
+  it('says why it failed, with the command to run by hand, and offers nothing it was not asked for', async () => {
+    const failed: RemoteInstallResult = {
+      ok: false, action: 'update', step: 'install',
+      problem: { kind: 'install-failed', message: 'Updating Ordewell on devbox failed (exit 1). Run this on devbox yourself, then connect again.', command: 'ordewell update' },
+    };
+    const { machines } = setup([OUTDATED], [], [failed]);
+    await machines.connect('devbox');
+    expect(await machines.install('devbox', () => {})).toEqual({
+      ok: false, message: 'Updating Ordewell on devbox failed (exit 1). Run this on devbox yourself, then connect again.', command: 'ordewell update',
+    });
+    expect(machines.status('devbox')).toMatchObject({ state: 'failed', host: 'devbox' });
+  });
+
+  it('installs only what the last connect offered', async () => {
+    const { machines, deps } = setup([{ ok: false, step: 'ssh', problem: { kind: 'unreachable', message: 'devbox did not answer.' } }]);
+    expect((await machines.install('never-connected', () => {})).ok).toBe(false);
+    await machines.connect('devbox');
+    expect(await machines.install('devbox', () => {})).toEqual({ ok: false, message: 'Ordewell has nothing to install on devbox.' });
+    await machines.connect('devbox');
+    expect((await machines.install('devbox', () => {})).ok).toBe(false);
+    expect(deps.install).not.toHaveBeenCalled();
+  });
+
+  it('offers it once: a second ask after it ran has nothing left to run', async () => {
+    const { machines, deps } = setup([NOT_INSTALLED]);
+    await machines.connect('devbox');
+    await machines.install('devbox', () => {});
+    expect((await machines.install('devbox', () => {})).ok).toBe(false);
+    expect(deps.install).toHaveBeenCalledTimes(1);
   });
 });
 

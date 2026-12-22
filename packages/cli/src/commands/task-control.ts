@@ -2,7 +2,7 @@ import { flag, hasFlag, positionals, readLastSession, resolveTaskId, workspaceOf
 import { askYesNo, fail } from './shared';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
-import { DELEGATION_OFFERED, parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
+import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
 
 type Action = Extract<TaskAction, 'run' | 'force-start' | 'retry' | 'cancel'>;
 
@@ -51,6 +51,10 @@ export async function withTaskRef(
   await run(api, sessionId, ref);
 }
 
+/** `ordewell status` alone lists sessions; the task numbers print only for one session. */
+export const taskNotFoundHint = (sessionId: string): string =>
+  `Run ordewell status --session-id ${sessionId} to see the task numbers, ids and titles.`;
+
 /**
  * A plan edit that names a task: not a control, so no seam resolves the name
  * and the task's id is looked up in the plan here.
@@ -72,10 +76,7 @@ export async function withResolvedTask(
   }
 
   const taskId = resolveTaskId(plan, ref);
-  if (!taskId) {
-    console.error(`Task not found: "${ref}"`);
-    process.exit(1);
-  }
+  if (!taskId) fail(`Task not found: "${ref}"`, taskNotFoundHint(sessionId));
 
   await run(api, sessionId, taskId, plan);
 }
@@ -151,7 +152,7 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  * dropped; a rejection's reason is the rest of the line.
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason]${DELEGATION_OFFERED ? ' [--raise <tokens>] [--answer <words>]' : ''} [--session-id <id>] [--workspace /path]`;
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
   const [, answer, ...words] = positionals(subArgs);
   const reason = words.join(' ').trim();
   if (answer !== 'approve' && answer !== 'reject') {

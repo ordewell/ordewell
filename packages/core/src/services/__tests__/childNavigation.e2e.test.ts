@@ -17,7 +17,7 @@ import { removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
 import { closeSessions, makeSession, type PlannerTurn as Turn } from './sessionTestKit';
-import { roots, heldTasks, isolation, planOf, delegated, childTask, nestedTask, nestedCheck, SUBMIT, DONE, REPLY, tree, WAIT, deferred, type TreeOptions } from './childNavigationKit';
+import { roots, heldTasks, isolation, planOf, delegated, deepTasks, childTask, nestedTask, nestedCheck, SUBMIT, DONE, REPLY, tree, WAIT, deferred, type TreeOptions } from './childNavigationKit';
 
 afterEach(async () => {
   await closeSessions();
@@ -27,7 +27,7 @@ afterEach(async () => {
 describe('selecting a child plan', () => {
   it('lists every plan below the root, at any depth, by ids that hold still', async () => {
     const { runner, release } = heldTasks(['a']);
-    const { parent } = tree({ d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE], n: [SUBMIT([childTask('a', 1)]), DONE] }, { runner });
+    const { parent } = tree({ d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE], n: [SUBMIT([childTask('a', 1)]), DONE] }, { runner, tasks: deepTasks() });
 
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
@@ -180,7 +180,7 @@ describe('selecting a child plan', () => {
 
   it('after a restart, shows every child of the tree as ended, nothing reseated by reading it', async () => {
     const { runner, release } = heldTasks(['a']);
-    const { parent, root } = tree({ d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE], n: [SUBMIT([childTask('a', 1)]), DONE] }, { runner });
+    const { parent, root } = tree({ d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE], n: [SUBMIT([childTask('a', 1)]), DONE] }, { runner, tasks: deepTasks() });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
     const before = await parent.children.list();
@@ -210,7 +210,7 @@ describe('watching a child plan', () => {
     const { parent, frames } = tree({
       d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE],
       n: [SUBMIT([childTask('a', 1)]), DONE],
-    }, { runner });
+    }, { runner, tasks: deepTasks() });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
 
@@ -346,7 +346,7 @@ describe('speaking to a child plan', () => {
         const reply = await tools.submitPlan!({ tasks: [nestedTask('z', 2)] as never }, { signal: new AbortController().signal });
         refused = reply.isError ? reply.text : 'allowed';
       }, DONE],
-    }, { tasks: [delegated()] });
+    }, { tasks: [delegated({ grants: [] })] });
     const [entry] = await parent.children.list();
     const child = await parent.children.find(entry.sessionId);
     await vi.waitFor(() => expect(child!.entry().state).toBe('parked'), WAIT);

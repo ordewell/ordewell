@@ -602,6 +602,22 @@ describe('execution', () => {
   });
 });
 
+describe('/resume-run', () => {
+  it('asks the daemon to resume the session on screen', () => {
+    expect(run('/resume-run', planned).effects).toEqual([{ type: 'resumeRun', sessionId: 'session-1' }]);
+  });
+
+  it('is not /resume, which opens the saved sessions', () => {
+    expect(run('/resume', planned).effects).not.toContainEqual(expect.objectContaining({ type: 'resumeRun' }));
+  });
+
+  it('says there is no plan to resume when no session is open', () => {
+    const { state, effects } = run('/resume-run');
+    expect(effects).toEqual([]);
+    expect(lastMessage(state)?.text).toMatch(/No active plan/);
+  });
+});
+
 describe('task control', () => {
   const cases: [string, Effect][] = [
     ['/skip task-a', { type: 'taskAction', sessionId: 'session-1', taskId: 'task-a', action: 'skip' }],
@@ -677,6 +693,24 @@ describe('/resend', () => {
 
   it('runs when typed with nothing waiting, and says what it is for', () => {
     expect(lastMessage(run('/resend').state)?.text).toContain('/resend cancel');
+  });
+});
+
+describe('/compact arguments', () => {
+  const session: Partial<TuiState> = { sessionId: 'session-1' };
+  const types = (text: string) => run(text, session).effects.map((e) => e.type);
+
+  it('compacts with no argument, and retries the compaction with retry', () => {
+    expect(types('/compact')).toEqual(['compactConversation']);
+    expect(types('/compact retry')).toEqual(['retryPlannerCompaction']);
+  });
+
+  it.each(['/compact retyr', '/compact now', '/compact retry extra'])('%s says the usage and starts nothing', (text) => {
+    const { state, effects } = run(text, session);
+
+    expect(effects).toEqual([]);
+    expect(state.planner).toBe('idle');
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text: 'Usage: /compact [retry]' });
   });
 });
 

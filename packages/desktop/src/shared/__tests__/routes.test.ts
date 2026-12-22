@@ -358,3 +358,20 @@ describe('the checkout group routes', () => {
     expect(buildRequest('git.discard', {}, discard)).toEqual({ ok: true, request: { method: 'POST', path: '/api/git/discard', body: JSON.stringify(discard) } });
   });
 });
+
+describe('the child plan routes (ADR-0055 D20)', () => {
+  // The chat's child pane reads a child, speaks to it and answers its questions: every route it calls is allowed.
+  it.each([
+    ['children.list', { id: 'root' }, undefined, 'GET', '/api/sessions/root/children'],
+    ['children.get', { id: 'root', childId: 'c1' }, undefined, 'GET', '/api/sessions/root/children/c1'],
+    ['children.message', { id: 'root', childId: 'c1' }, { message: 'hi' }, 'POST', '/api/sessions/root/children/c1/message'],
+    ['children.checkpointApprove', { id: 'root', childId: 'c1', taskId: 't1' }, { question: 'May I?' }, 'POST', '/api/sessions/root/children/c1/tasks/t1/checkpoint/approve'],
+    ['children.checkpointReject', { id: 'root', childId: 'c1', taskId: 't1' }, { question: 'May I?', reason: 'No.' }, 'POST', '/api/sessions/root/children/c1/tasks/t1/checkpoint/reject'],
+  ] as const)('builds %s', (route, params, body, method, path) => {
+    expect(isRouteId(route)).toBe(true);
+    const built = buildRequest(route, params, body);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.request).toMatchObject({ method, path });
+    expect(built.request.body === undefined ? undefined : JSON.parse(built.request.body)).toEqual(body);
+  });
+});

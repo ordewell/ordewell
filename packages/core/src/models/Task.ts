@@ -586,7 +586,7 @@ export interface Task {
   goal?: string;
   /** A delegated task's budget (ADR-0056 M5). */
   budget?: DelegatedBudget;
-  /** What a delegated task asks for past the floor; absent asks for nothing (ADR-0056 M2). */
+  /** What a delegated task asks for past the floor; absent asks for `delegate` and `research`, a written list for what it names (ADR-0056 M2). */
   grants?: Grant[];
   /** The paths a delegated task's child may not change, what its check runs among them (ADR-0055 D7). */
   protectedPaths?: string[];
