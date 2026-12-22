@@ -89,28 +89,60 @@ function allKeywords(): string[] {
 }
 
 /**
- * Build the definition pattern for `symbol`. Three shapes cover essentially
+ * After these a definition may name what it belongs to (`def self.run`, `fun String.toSlug`, `class A::B`). After any
+ * other keyword a qualified name is one being used: `const std::string&`, `let Enum::Variant(x)`, `package a.b.c`.
+ */
+const QUALIFYING_KEYWORDS = new Set(['def', 'defmodule', 'fun', 'function', 'class', 'struct', 'module', 'namespace', 'extension', 'val', 'var']);
+
+/** What may stand before a method whose return type follows its parameters: no `if`, `case` or `return`, which stand before a call. */
+const METHOD_MODIFIERS = ['public', 'private', 'protected', 'static', 'async', 'override', 'abstract', 'final', 'get', 'set', 'explicit', 'inline', 'constexpr'];
+
+/** `\b` on the side of a name that ends in a word character; beside `valid?`, `save!` or `$store` it would ask for one that is not there. */
+const nameStart = (symbol: string): string => (/^\w/.test(symbol) ? '\\b' : '');
+const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
+
+/**
+ * Build the definition pattern for `symbol`. These shapes cover essentially
  * every mainstream language:
  *
- *   1. `keyword Name`            — declarations across all of them
+ *   1. `keyword Name`            — declarations across all of them, `def self.Name` and `fun Type.Name` too
  *   2. `Name = function|(`       — assigned function expressions and arrows
- *   3. `… Name(args) {`          — C/Java/Go-style bodies with a return type
+ *   3. `… Name(args) {`          — C/Java-style bodies with a return type before the name
+ *   4. `Name(args): Type {`      — TypeScript methods, and C++ constructors with an initializer list
+ *   5. `func (r Type) Name(`     — Go methods
+ *   6. `Type::Name(args) {`      — C++ members defined outside the class; only unindented, as an
+ *                                  indented one is as likely Rust's `match Type::name(x) {`
  *
  * Passing a `language` narrows shape 1 to that language's keywords, which cuts
  * cross-language noise in polyglot repos.
  */
 export function definitionPattern(symbol: string, language?: SymbolLanguage): string {
   const name = escapeRegex(symbol);
-  const keywords = (language?.keywords ?? allKeywords()).map(escapeRegex).join('|');
+  const end = nameEnd(symbol);
+  const keywords = language?.keywords ?? allKeywords();
+  const oneOf = (words: string[]) => words.map(escapeRegex).join('|');
+  // `Type.`, `Type<T>::` or `String?.`; a `<` left open is a template argument (`formatter<std::byte>`), not an owner.
+  const owner = '(?:\\w+(?:<[\\w<>?]*>)?\\??(?:\\.|::))';
+  const qualifying = keywords.filter((k) => QUALIFYING_KEYWORDS.has(k));
 
-  const declaration = `(?:^|[\\s(,;])(?:${keywords})\\s+${name}\\b`;
-  const assignment = `\\b${name}\\s*[:=]\\s*(?:async\\s+)?(?:function\\b|\\()`;
-  const body = `^[\\t ]*(?:[\\w<>\\[\\]*&:.~]+[\\t ]+)*${name}[\\t ]*\\([^;{]*\\)[\\t ]*(?:const[\\t ]*)?\\{`;
+  const declaration = `(?:^|[\\s(,;])(?:(?:${oneOf(keywords)})\\s+|(?:${oneOf(qualifying)})\\s+${owner}+)${name}${end}`;
+  const assignment = `${nameStart(symbol)}${name}\\s*[:=]\\s*(?:async\\s+)?(?:function\\b|\\()`;
+  const word = '[\\w<>\\[\\]*&:.~,?]+[\\t ]+';
+  // Bounded, so that on a long minified line a backtracking grep does no more than read it.
+  const typeArgs = '(?:<[^()]{0,160}>)?';
+  const rest = '[^;{]{0,160}';
+  const args = '[\\t ]*\\([^;{]*\\)[\\t ]*';
+  const opens = `${args}(?:(?:const|noexcept|override|final|throws)\\b${rest})?\\{`;
+  // With nothing before it, `name<T>(x) {` is Kotlin's call with a lambda.
+  const body = `^[\\t ]*(?:(?:${word})+${name}${typeArgs}|${name})${opens}`;
+  const typedAfter = `^[\\t ]*(?:(?:${METHOD_MODIFIERS.join('|')})[\\t ]+)*(?:\\w+::)*${name}${typeArgs}${args}:[\\t ]*[^\\s;{:]${rest}\\{`;
+  const receiver = `^func[\\t ]*\\([^)]*\\)[\\t ]*${name}${end}`;
+  const member = `^(?:${word})*(?:[\\w<>]+::)+${name}${opens}`;
 
-  return `${declaration}|${assignment}|${body}`;
+  return [declaration, assignment, body, typedAfter, receiver, member].join('|');
 }
 
 /** Every mention of the symbol as a whole word — the reference side of the report. */
 export function referencePattern(symbol: string): string {
-  return `\\b${escapeRegex(symbol)}\\b`;
+  return `${nameStart(symbol)}${escapeRegex(symbol)}${nameEnd(symbol)}`;
 }
