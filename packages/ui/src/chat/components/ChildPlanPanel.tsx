@@ -3,13 +3,15 @@ import type { ChildPlanEntry, ChildPlanView, RunTask, SurfaceTask } from '@ordew
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, UndeliveredWords } from '../childDrafts';
+import { childNames, type ChildOwner } from '../childAttempts';
 import { ConversationBlocks } from './ChatMessage';
 import CheckpointPanel, { type CheckpointDraft } from './CheckpointPanel';
 
-function findRun(tasks: readonly RunTask[], id: string): RunTask | undefined {
+/** A task by id, its subtasks searched too. */
+export function findTask<T extends { id: string; subtasks: readonly NoInfer<T>[] }>(tasks: readonly T[], id: string): T | undefined {
   for (const task of tasks) {
     if (task.id === id) return task;
-    const found = findRun(task.subtasks, id);
+    const found = findTask(task.subtasks, id);
     if (found) return found;
   }
   return undefined;
@@ -20,7 +22,7 @@ function offeredQuestions(plan: ChildPlanView['plan'], run: readonly RunTask[]):
   const offered = new Set<string>();
   const walk = (tasks: readonly SurfaceTask[]) => {
     for (const task of tasks) {
-      const live = findRun(run, task.id);
+      const live = findTask(run, task.id);
       if (live?.awaitingReason === 'checkpoint' && live.checkpoint) offered.add(JSON.stringify([task.id, live.checkpoint]));
       walk(task.subtasks);
     }
@@ -43,12 +45,13 @@ export function ChildQuestions({ tree, current, onOpen }: { tree: readonly Child
 }
 
 /** The child plans of one delegated task, to pick from. It takes the focus, which also scrolls it into view from a row far down the plan. */
-export function ChildChoice({ entries, onOpen, onClose }: { entries: readonly ChildPlanEntry[]; onOpen: (childId: string) => void; onClose: () => void }) {
+export function ChildChoice({ entries, owner, onOpen, onClose }: { entries: readonly ChildPlanEntry[]; owner: ChildOwner; onOpen: (childId: string) => void; onClose: () => void }) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => { region.current?.focus(); }, []);
+  const names = childNames(entries, owner);
   return <div className="child-choice" role="region" aria-label="Subplanner sessions" tabIndex={-1} ref={region}>
     <button type="button" onClick={onClose}>Close</button>
-    {entries.map((entry) => <button type="button" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>{entry.title} · {entry.state}</button>)}
+    {entries.map((entry, i) => <button type="button" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>{names[i]}</button>)}
     {entries.length === 0 && <p>No child plan has started.</p>}
   </div>;
 }
@@ -147,18 +150,19 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
   const undelivered = answers.undelivered((taskId, question) => offered.has(JSON.stringify([taskId, question])));
 
   const drawTask = (task: SurfaceTask): React.ReactNode => {
-    const live = findRun(view.run.tasks, task.id);
+    const live = findTask(view.run.tasks, task.id);
     const question = live?.awaitingReason === 'checkpoint' ? live.checkpoint : undefined;
     // A retried task keeps its ended child alongside the fresh one: both read.
     const descendants = tree.filter((entry) => entry.parent === childId && entry.taskId === task.id);
+    const names = childNames(descendants, live ?? task);
     return <div className="child-task" key={task.id}>
       <span>{task.title} · {live?.status ?? task.status}</span>
       {question && (answerable
         ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
         : <p>{question}</p>)}
       {(task.attempted || live?.attempted) && <button type="button" onClick={() => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>Open chat</button>}
-      {task.type === 'delegated' && descendants.map((entry) =>
-        <button type="button" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>Open subplanner: {entry.title} · {entry.state}</button>)}
+      {task.type === 'delegated' && descendants.map((entry, i) =>
+        <button type="button" key={entry.sessionId} onClick={() => onOpen(entry.sessionId)}>Open subplanner: {names[i]}</button>)}
       {task.type === 'delegated' && descendants.length === 0 && <button type="button" onClick={() => setUnstarted(task.id)}>Open subplanner</button>}
       {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p>No child plan has started.</p>}
       {task.subtasks.length > 0 && <div>{task.subtasks.map(drawTask)}</div>}

@@ -32,6 +32,19 @@ describe('a delegated task\'s card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open subplanner' }));
     expect(open).toHaveBeenCalledWith('d');
   });
+  it('keeps it out of the title\'s line on a card, styled as the card\'s other actions', () => {
+    render(<TaskCard task={task()} models={[]} onOpenChild={vi.fn()} />);
+    const button = screen.getByRole('button', { name: 'Open subplanner' });
+    expect(button.className).toBe('task-log-open-btn');
+    expect(button.closest('.task-footer-controls')).not.toBeNull();
+    expect(button.closest('.task-heading-block')).toBeNull();
+  });
+  it('stays in a row\'s own line of actions, where the plan panel draws rows', () => {
+    render(<TaskCard task={task()} models={[]} onOpenChild={vi.fn()} variant="row" />);
+    const button = screen.getByRole('button', { name: 'Open subplanner' });
+    expect(button.className).toBe('task-row-action');
+    expect(button.closest('.task-summary-row')).not.toBeNull();
+  });
   it('says where its child stands and what is left of its budget, on the collapsed card', () => {
     render(<TaskCard task={task()} models={[]} isExecuting run={{ delegation }} />);
     const line = document.querySelector('.task-delegated-line') as HTMLElement;

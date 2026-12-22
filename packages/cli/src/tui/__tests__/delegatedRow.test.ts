@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTask, serializePlan } from '@ordewell/core';
 import { initialState, reduce } from '../reducer';
 import { render } from '../render';
-import { planLayout } from '../layout';
+import { footerHints, planLayout } from '../layout';
 import { style } from '../ansi';
 import type { TuiState } from '../state';
 
@@ -57,6 +57,19 @@ describe('a delegated task in the plan pane', () => {
 
     const entered = press(opened.state, 'enter');
     expect(entered.effects.filter((effect) => effect.type === 'updateTask')).toEqual([]);
+  });
+
+  it('names only what works on the open row: nothing there saves, and it has no runner or model', () => {
+    const open = (state: TuiState) => reduce(state, { type: 'key', key: { name: 'right' } }).state;
+    const waiting = lines(open(loaded()));
+    expect(waiting).toContain('esc collapse · f start · D deps · d remove');
+    expect(waiting).not.toMatch(/enter save|esc cancel|R runner|o model/);
+    // Under way, it starts no second time and takes no new dependencies.
+    const running = lines(open(update(loaded(), { delegation })));
+    expect(running).toContain('esc collapse');
+    expect(running).not.toMatch(/f start|D deps|enter save|R runner/);
+    expect(footerHints(loaded())).not.toEqual(expect.arrayContaining([expect.stringMatching(/model|effort/)]));
+    expect(footerHints(loaded())).toContain('f start');
   });
 
   it('draws nothing of it on a task that is not delegated', () => {

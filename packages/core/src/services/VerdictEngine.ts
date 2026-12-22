@@ -210,6 +210,13 @@ export class VerdictEngine {
     this.toolCheckpoints.get(taskId)?.({ kind: 'rejected', reason, ...answeredBy(by) });
   }
 
+  /** Nobody answered in time at Act (ADR-0029): a rejection, which says that nobody gave it. */
+  expireCheckpoint(taskId: string, reason: string): void {
+    this.checkpointQuestions.delete(taskId);
+    this.resumeIdle(taskId);
+    this.toolCheckpoints.get(taskId)?.({ kind: 'rejected', reason, ...answeredBy('supervisor'), unanswered: true });
+  }
+
   /**
    * An attempt's runner is being started, with no session to watch yet. Its
    * silence counts from here, so one whose start never resolves — stuck
