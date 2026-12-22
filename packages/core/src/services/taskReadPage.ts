@@ -1,5 +1,6 @@
 import { OUTPUT_LINES_DEFAULT, OUTPUT_LINES_MAX, OUTPUT_TAIL_MAX_CHARS } from './TaskQuery';
 import { redactAgentText } from '../utils/redactSecrets';
+import { textHead } from '../utils/textCut';
 
 export interface TaskReadPageOptions {
   lines?: number;
@@ -17,7 +18,7 @@ export function taskReadPage(text: string, { lines, since }: TaskReadPageOptions
     const newline = rest.indexOf('\n', end);
     end = newline < 0 ? rest.length : newline + 1;
   }
-  end = Math.min(end, OUTPUT_TAIL_MAX_CHARS);
+  end = textHead(rest, Math.min(end, OUTPUT_TAIL_MAX_CHARS)).length;
   const nextOffset = start + end;
   const hasMore = nextOffset < clean.length;
   return {

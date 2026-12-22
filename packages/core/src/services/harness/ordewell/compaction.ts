@@ -5,6 +5,7 @@ import type { ModelClient, ModelMessage, ModelRequest, ModelUsage, SystemPart, T
 import type { ModelInfo } from './models';
 import type { CompactionEntry, LoadedTranscript, TranscriptStore } from './transcript';
 import { clampTaskCompactAt, type TaskCompactAt } from '../../taskCompactWindow';
+import { textHead, textTail } from '../../../utils/textCut';
 
 /**
  * Context compaction for the built-in runner (ADR-0070): spend fewer tokens
@@ -255,7 +256,7 @@ const FILE_TAIL = '[output truncated]';
 
 /** The conversation as plain text for the summary call: no tool calls, so the call needs no tool list. */
 export function renderConversation(messages: readonly ModelMessage[], maxResultChars: number): string {
-  const clip = (text: string): string => (text.length > maxResultChars ? `${text.slice(0, maxResultChars)}\n${FILE_TAIL}` : text);
+  const clip = (text: string): string => (text.length > maxResultChars ? `${textHead(text, maxResultChars)}\n${FILE_TAIL}` : text);
   const blocks: string[] = [];
   for (const message of messages) {
     if (message.role === 'user') {
@@ -285,7 +286,7 @@ function fitConversation(messages: readonly ModelMessage[], maxChars: number): s
     if (text.length <= maxChars) return text;
   }
   const text = renderConversation(messages, 150);
-  return `[earlier conversation omitted]\n${text.slice(text.length - maxChars)}`;
+  return `[earlier conversation omitted]\n${textTail(text, maxChars)}`;
 }
 
 function summaryRequest(model: ModelInfo, conversation: string, followUps: readonly ModelMessage[]): ModelRequest {

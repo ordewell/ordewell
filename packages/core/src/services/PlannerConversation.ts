@@ -37,6 +37,7 @@ import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
 import { CATALOG_MODEL_CAP } from './PlanPrompts';
 import { turnFiles, type TurnFile } from './harness/turnFiles';
 import { attachmentFile, attachmentOnDisk, type AttachmentPlace } from '../utils/attachmentStore';
+import { textHead } from '../utils/textCut';
 
 /** Stands in for the catalog block where the planner pulls the catalog itself (ADR-0022, L3). */
 const PLANNER_TOOLS_REMINDER =
@@ -552,7 +553,7 @@ function unsafeReplay(pause: PlannerContextPause, liveContext: boolean): string 
   const done = pause.done ?? [];
   const more = done.length - Math.min(done.length, REFUSAL_LISTED);
   const listed = [
-    ...done.slice(0, REFUSAL_LISTED).map((line) => (line.length > REFUSAL_LINE_CHARS ? `${line.slice(0, REFUSAL_LINE_CHARS - 1)}…` : line)),
+    ...done.slice(0, REFUSAL_LISTED).map((line) => (line.length > REFUSAL_LINE_CHARS ? `${textHead(line, REFUSAL_LINE_CHARS - 1)}…` : line)),
     ...(more > 0 || pause.doneTruncated ? [`- (${pause.doneTruncated ? 'more' : `${more} more`})`] : []),
   ];
   const why = liveContext ? 'it cannot be continued where it paused' : 'its live context is gone';

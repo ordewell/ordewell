@@ -3,6 +3,7 @@ import { HANDOFF_LIMITS, storedHandoff, type StoredHandoff } from './Handoff';
 import { secondsText } from './TaskLog';
 import type { UserStep } from './Task';
 import { redactAgentText } from '../utils/redactSecrets';
+import { textHead, textTail } from '../utils/textCut';
 
 /*
  * The handoff of a task with no model to write one (ADR-0047): Ordewell
@@ -13,7 +14,7 @@ import { redactAgentText } from '../utils/redactSecrets';
 /** The end of a text within `max` characters, marked when the front was cut: a command says why it failed last. */
 function endOf(text: string, max: number): string {
   if (max <= 1) return '…'.slice(0, Math.max(0, max));
-  return text.length <= max ? text : `…${text.slice(-(max - 1))}`;
+  return text.length <= max ? text : `…${textTail(text, max - 1)}`;
 }
 
 /**
@@ -48,7 +49,7 @@ export function scriptHandoff(exit: ScriptExit, durationMs: number, output: stri
   const text = redactAgentText(output);
   const tail = text.trim();
   const statusBudget = HANDOFF_LIMITS.summary - (tail ? 2 : 0);
-  if (summary.length > statusBudget) summary = `${summary.slice(0, statusBudget - 1)}…`;
+  if (summary.length > statusBudget) summary = `${textHead(summary, statusBudget - 1)}…`;
   if (tail) summary += `\n${endOf(tail, HANDOFF_LIMITS.summary - summary.length - 1)}`;
   return storedHandoff({
     summary,

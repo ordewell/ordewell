@@ -125,6 +125,14 @@ describe('HttpWebFetcher.fetch', () => {
     expect(result.output).toBe(json);
   });
 
+  it('never cuts a long page inside a character past U+FFFF, which a model request cannot carry', async () => {
+    const fetcher = makeFetcher({ approval: allow, maxChars: 4, fetchImpl: async () => response('x😀😀😀', { contentType: 'text/plain' }) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe('x😀\n\n[... truncated to 4 chars, total 7]');
+  });
+
   it('reports an HTTP error as a failed tool result rather than throwing', async () => {
     const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response('nope', { status: 404 }) });
 

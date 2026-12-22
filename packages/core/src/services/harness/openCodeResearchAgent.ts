@@ -17,6 +17,7 @@ import { RunnerProcess } from './runnerProcess';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { SERVER_USERNAME } from './OpenCodeAdapter';
+import { textHead } from '../../utils/textCut';
 
 /*
  * The research agent an OpenCode 2.x planner gets by default (ADR-0066): it
@@ -509,7 +510,7 @@ async function runOne(deps: OpenCodeResearchAgentDeps, brief: string, subagentId
     const digest = (lastText || await readBack(serve, sessionId)).trim();
     if (!digest) return finish('failed', '[research agent returned no digest]');
     const max = SUBAGENT_LIMITS.digestMaxChars;
-    return finish('done', digest.length > max ? `${digest.slice(0, max)}\n[digest truncated to ${max} chars]` : digest);
+    return finish('done', digest.length > max ? `${textHead(digest, max)}\n[digest truncated to ${max} chars]` : digest);
   } finally {
     signal.removeEventListener('abort', onAbort);
     await stream.close().catch(() => undefined);

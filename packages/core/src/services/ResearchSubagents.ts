@@ -8,6 +8,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { ResearchChat, ToolResult } from './BaseAiService';
 import type { ResearchProgress, ResearchStep } from '../models/Task';
 import type { UsageRecord, UsageTotals } from '../models/Usage';
+import { textHead } from '../utils/textCut';
 
 /**
  * Read-only research subagents (issue #34), opencode-style: one stateless
@@ -196,7 +197,7 @@ async function runLoop(prompt: string, deps: SubagentDeps): Promise<string> {
       // waits out every one of them.
       const res = await executeTool(tc.name, args, fs, deps.fetcher, deps.signal);
       const output = res.output.length > SUBAGENT_LIMITS.toolOutputMaxChars
-        ? res.output.slice(0, SUBAGENT_LIMITS.toolOutputMaxChars) + `\n[... truncated to ${SUBAGENT_LIMITS.toolOutputMaxChars} chars, total ${res.output.length}]`
+        ? textHead(res.output, SUBAGENT_LIMITS.toolOutputMaxChars) + `\n[... truncated to ${SUBAGENT_LIMITS.toolOutputMaxChars} chars, total ${res.output.length}]`
         : res.output;
       const stepEntry: ResearchStep = {
         // The subagentId in the id: two concurrent subagents run the same
@@ -234,7 +235,7 @@ async function runLoop(prompt: string, deps: SubagentDeps): Promise<string> {
   const digest = turn.text;
   if (unread) return partialDigest(digest, unread);
   return digest.length > SUBAGENT_LIMITS.digestMaxChars
-    ? digest.slice(0, SUBAGENT_LIMITS.digestMaxChars) + `\n[... digest truncated to ${SUBAGENT_LIMITS.digestMaxChars} chars, total ${digest.length}]`
+    ? textHead(digest, SUBAGENT_LIMITS.digestMaxChars) + `\n[... digest truncated to ${SUBAGENT_LIMITS.digestMaxChars} chars, total ${digest.length}]`
     : digest;
 }
 
@@ -291,6 +292,6 @@ export async function confinedRead(name: string, args: Record<string, unknown>, 
   const res = await executeTool(name, call, confinedFs(fs), undefined, signal);
   const max = SUBAGENT_LIMITS.toolOutputMaxChars;
   return res.output.length > max
-    ? { ...res, output: res.output.slice(0, max) + `\n[... truncated to ${max} chars, total ${res.output.length}]`, truncated: true }
+    ? { ...res, output: textHead(res.output, max) + `\n[... truncated to ${max} chars, total ${res.output.length}]`, truncated: true }
     : res;
 }

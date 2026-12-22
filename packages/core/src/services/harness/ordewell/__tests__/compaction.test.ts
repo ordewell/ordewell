@@ -14,6 +14,7 @@ import {
   formatTokens,
   missingHeadings,
   normalizeSummary,
+  renderConversation,
   shouldCompact,
   splitForCompaction,
   summarize,
@@ -196,6 +197,15 @@ describe('the summary', () => {
     expect(request?.tools).toEqual([]);
     expect(request?.messages.every((m) => m.role === 'user')).toBe(true);
     expect(request?.messages[0]?.role === 'user' ? request.messages[0].text : '').toContain('[tool result read]\nfile contents');
+  });
+
+  it('never cuts the middle inside a character past U+FFFF, clipped or with its oldest part left out', async () => {
+    const client = scriptedClient([[{ type: 'text-delta', text: FULL_SUMMARY }, STOP]]);
+    await summarize(client, info, [withCall('c1'), result('c1', `x${'😀'.repeat(5_000)}`)], { maxInputChars: 100 });
+    const [request] = client.requests;
+    const text = request?.messages[0]?.role === 'user' ? request.messages[0].text : '';
+    expect(text).toContain(`[earlier conversation omitted]\n${'😀'.repeat(40)}\n[output truncated]`);
+    expect(renderConversation([result('c1', `x${'😀'.repeat(5_000)}`)], 150)).toContain(`x${'😀'.repeat(74)}\n[output truncated]`);
   });
 
   it('names each image of the middle in its place, however recent, and sends none of them', async () => {
