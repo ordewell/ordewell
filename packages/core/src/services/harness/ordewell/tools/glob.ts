@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
 import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
-import { applyHeadLimit, buildGlobArgs } from '../../../ripgrepArgs';
+import { applyHeadLimit, buildGlobArgs, globMatcher } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
 import { hasRipgrep, runSearch, searchTarget } from './search';
@@ -11,27 +11,6 @@ import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool } from './types';
 
 const MAX_FILES = 500;
-
-/** `**`, `*`, `?` and `{a,b}` against a `/`-separated path relative to the search root; a pattern with no `/` matches at any depth, as rg's does. */
-export function globToRegExp(pattern: string): RegExp {
-  const source = pattern.includes('/') ? pattern.replace(/^\.?\//, '') : `**/${pattern}`;
-  let out = '';
-  let braces = 0;
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i];
-    if (c === '*' && source[i + 1] === '*') {
-      const slash = source[i + 2] === '/';
-      out += slash ? '(?:.*/)?' : '.*';
-      i += slash ? 2 : 1;
-    } else if (c === '*') out += '[^/]*';
-    else if (c === '?') out += '[^/]';
-    else if (c === '{') { braces++; out += '(?:'; }
-    else if (c === '}' && braces > 0) { braces--; out += ')'; }
-    else if (c === ',' && braces > 0) out += '|';
-    else out += c.replace(/[.+^$()|[\]\\{}]/g, '\\$&');
-  }
-  return new RegExp(`^${out}$`);
-}
 
 /** Tracked and untracked-but-not-ignored files, which is what honouring .gitignore means without rg; null outside a git checkout. */
 function gitFiles(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[] | null> {
@@ -100,8 +79,8 @@ export const globTool: OrdewellTool = {
       engine = 'git ls-files, or a directory walk (ripgrep is not installed)';
       const listed = await gitFiles(target.root, env, context.signal);
       const candidates = (listed ?? await walk(target.root)).map((p) => p.split(path.sep).join('/'));
-      const wanted = globToRegExp(pattern);
-      files = await byNewest(target.root, candidates.filter((p) => wanted.test(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
+      const wanted = globMatcher(pattern);
+      files = await byNewest(target.root, candidates.filter((p) => wanted(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
     }
 
     const capped = applyHeadLimit(files.join('\n'), MAX_FILES);

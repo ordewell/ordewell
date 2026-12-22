@@ -235,14 +235,89 @@ export function buildFallbackGrepArgs(pattern: string, opts: GrepOptions, root: 
   return args;
 }
 
-function globSegmentToRegex(segment: string): string {
-  return segment.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '.');
+/** `*`, `?`, `**`, `**\/`, a `{a,b}` choice or one literal character. */
+type GlobPart = string | GlobPart[][];
+/** A state that reads one character when it has `test`, and otherwise moves on to every `next` without reading. */
+interface GlobState { test?: (c: string) => boolean; next: number[] }
+
+const notSlash = (c: string) => c !== '/';
+const anyChar = () => true;
+
+/** `src[from, to)` as parts. A `{` opens a choice only when `close` holds its `}`; otherwise it is text, as are `}` and `,` outside a choice. */
+function parseGlob(src: string, from: number, to: number, close: Map<number, number>): GlobPart[] {
+  const parts: GlobPart[] = [];
+  for (let i = from; i < to; i++) {
+    const end = close.get(i);
+    if (src[i] === '*' && src[i + 1] === '*') {
+      const slash = src[i + 2] === '/';
+      parts.push(slash ? '**/' : '**');
+      i += slash ? 2 : 1;
+    } else if (end !== undefined) {
+      const options: GlobPart[][] = [];
+      let start = i + 1;
+      for (let j = start; j <= end; j++) {
+        const inner = close.get(j);
+        if (inner !== undefined) j = inner;
+        else if (j === end || src[j] === ',') { options.push(parseGlob(src, start, j, close)); start = j + 1; }
+      }
+      parts.push(options);
+      i = end;
+    } else parts.push(src[i]);
+  }
+  return parts;
 }
 
-/** `subdir/*.txt`-style glob match against a path relative to the search root. */
-function matchesAnchoredGlob(relPath: string, pattern: string): boolean {
-  const regex = pattern.split('/').map((seg) => (seg === '**' ? '.*' : globSegmentToRegex(seg))).join('/');
-  return new RegExp(`^${regex}$`).test(relPath);
+/** Adds the states that match `parts` and then continue at `next`, and returns the first. */
+function buildGlob(parts: GlobPart[], next: number, states: GlobState[]): number {
+  const add = (state: GlobState) => states.push(state) - 1;
+  for (let k = parts.length - 1; k >= 0; k--) {
+    const part = parts[k];
+    const after = next;
+    if (Array.isArray(part)) next = add({ next: part.map((option) => buildGlob(option, after, states)) });
+    else if (part === '*' || part === '**' || part === '**/') {
+      // `**/` is nothing, or anything that ends in `/`.
+      const loop = add({ next: [part === '**/' ? add({ test: (c) => c === '/', next: [after] }) : after] });
+      states[loop].next.push(add({ test: part === '*' ? notSlash : anyChar, next: [loop] }));
+      next = part === '**/' ? add({ next: [after, loop] }) : loop;
+    } else next = add({ test: part === '?' ? notSlash : (c) => c === part, next: [after] });
+  }
+  return next;
+}
+
+/**
+ * `**`, `*`, `?` and `{a,b}` against a `/`-separated path relative to the search root; a pattern with no `/` matches at any depth, as rg's does.
+ * It tracks every place the pattern could be at once, so a path costs its length times the pattern's: a regex
+ * backtracked for seconds on repeated `**\/`, and the grep fallback runs this on every line it prints.
+ */
+export function globMatcher(pattern: string): (path: string) => boolean {
+  const source = pattern.includes('/') ? pattern.replace(/^\.?\//, '') : `**/${pattern}`;
+  const close = new Map<number, number>();
+  const open: number[] = [];
+  for (let i = 0; i < source.length; i++) {
+    const start = source[i] === '}' ? open.pop() : undefined;
+    if (source[i] === '{') open.push(i);
+    else if (start !== undefined) close.set(start, i);
+  }
+  const states: GlobState[] = [{ next: [] }]; // state 0: the whole pattern matched
+  const first = buildGlob(parseGlob(source, 0, source.length, close), 0, states);
+  const reach = (from: number[]): Set<number> => {
+    const seen = new Set<number>();
+    for (let s = from.pop(); s !== undefined; s = from.pop()) {
+      if (seen.has(s)) continue;
+      seen.add(s);
+      if (!states[s].test) from.push(...states[s].next);
+    }
+    return seen;
+  };
+  return (path) => {
+    let current = reach([first]);
+    for (let i = 0; i < path.length && current.size > 0; i++) {
+      const moved: number[] = [];
+      for (const s of current) if (states[s].test?.(path[i])) moved.push(states[s].next[0]);
+      current = reach(moved);
+    }
+    return current.has(0);
+  };
 }
 
 function extractFallbackGrepPath(line: string, outputMode?: GrepOptions['outputMode']): string {
@@ -260,6 +335,7 @@ function extractFallbackGrepPath(line: string, outputMode?: GrepOptions['outputM
  * from the grep invocation and filters matches by relative path here instead.
  */
 export function filterFallbackByAnchoredInclude(stdout: string, include: string, anchor: string, outputMode?: GrepOptions['outputMode']): string {
+  const matches = globMatcher(include);
   return stdout
     .split('\n')
     .filter((line) => {
@@ -268,7 +344,7 @@ export function filterFallbackByAnchoredInclude(stdout: string, include: string,
       const relPath = path.isAbsolute(reportedPath) ? path.relative(anchor, reportedPath) : reportedPath;
       // The glob's separator is `/`, and on Windows `path.relative` answers
       // with `\`, which left every anchored include matching nothing.
-      return matchesAnchoredGlob(relPath.split(path.sep).join('/'), include);
+      return matches(relPath.split(path.sep).join('/'));
     })
     .join('\n');
 }
