@@ -201,6 +201,18 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     expect(submitted(scopeOf(rich), [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])]).ok).toBe(true);
   });
 
+  it('leaves a budget that stood under the least alone, whatever else an edit changes of its task, and holds one an edit writes', () => {
+    const standing = checked([delegated('d', { budget: { tokens: 2_000_000 } }), readOnlyCheck('c', ['d'])]);
+    if (!standing.ok) throw new Error('expected a plan');
+    const edit = (changes: Record<string, unknown>) => {
+      const outcome = new PlanChangeCheck(scopeOf(root({ delegationTokens: 100_000_000 }), 0, standing.tasks)).checkNow({ kind: 'ops', ops: [{ op: 'update', taskId: 'd', changes }] as TaskOp[] }, 'submit');
+      return outcome.ok ? [] : outcome.errors.map((e) => e.message);
+    };
+    expect(edit({ title: 'Renamed' })).toEqual([]);
+    expect(edit({ budget: { tokens: 2_000_000, wallClockMs: 60_000 } })).toEqual([]);
+    expect(edit({ budget: { tokens: 2_500_000 } })).toEqual([expect.stringContaining('a delegated task needs at least 3000000')]);
+  });
+
   it('is narrowed as it is written: a budget past what is there is refused, naming the level', () => {
     const big = [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])];
     expect(messages(submitted(scopeOf(root()), big))[0]).toBe('Level 0 refused limits.tokens: asked 20000000, and there is 10000000.');

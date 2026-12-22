@@ -7,6 +7,8 @@ import { FakeEventStore, FakeRunnerSession, FakeWorktreeIsolation } from '../../
 import type { ChildPlacement, Session, SessionDeps } from '../createSession';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
 import { foldTree, SESSION_RESERVE_TOKENS as R, type NodeBudget } from '../TreeLedger';
+import { endTurn, newTurn } from '../harness/acpEvents';
+import { TurnOutcome } from '../harness/turnOutcome';
 import { fakeConfig, fakeFs, makeSession, memoryTaskLogs, sealingFs, taskOf } from './sessionTestKit';
 import { heldPlanner, NOW, plan, prose, recordingRunner, settled, task, until } from './supervisorTestKit';
 
@@ -158,6 +160,22 @@ describe('spending (ADR-0056 M5)', () => {
     const shown = spentTokens(taskUsageSummary(taskOf(a.session, 'a1')!).totals);
     expect(shown).toBe(1250);
     expect(ledger.numbers(a.budget.path).spent).toBe(shown);
+  });
+
+  it('takes an ACP runner\'s whole-turn total for no one call: it neither stops the node nor sizes its next start', async () => {
+    const { child } = await tree(20_000_000, ['a']);
+    const a = await child('a', 3_400_000, [task('a1', 1)]);
+    await run(a);
+    await until(() => started(a).includes('a1'));
+    const [usage] = endTurn(newTurn({ source: 'grok-build' }), 'end_turn', { inputTokens: 2_400_000, outputTokens: 20_000, cachedReadTokens: 2_200_000 }, new TurnOutcome());
+    if (usage.type !== 'usage') throw new Error(`the turn reported no usage first: ${usage.type}`);
+    report(a, 'a1', usage.record);
+    await settled();
+
+    expect(a.session.outOfBudget).toBeNull();
+    await pass(a, 'a1');
+    expect(a.budget.refusal()).toBeNull();
+    expect(a.budget.turnRefusal()).toBeNull();
   });
 
   it('counts what a stopped runner reports as it winds down', async () => {
@@ -339,6 +357,24 @@ describe('a subplanner\'s turn (ADR-0056 M5)', () => {
     expect(a.planner.calls).toEqual([]);
     expect(a.session.outOfBudget).toContain(`a turn here needs ${R} tokens to start`);
     expect(a.run.runner.stop.mock.calls.flat()).toEqual([a.run.of('a1').id]);
+  });
+
+  it.each([['calls of one size', 150_000], ['one far larger call among them', 423_000]])('is started for a finished child after %s: a task\'s calls size no turn', async (_calls, first) => {
+    const { root, child } = await tree(20_000_000, ['a']);
+    const a = await child('a', 3_000_000, [task('a1', 1)]);
+    await run(a);
+    await until(() => started(a).includes('a1'));
+    report(a, 'a1', used(first));
+    const ledger = await root.ledger();
+    while (ledger.numbers(a.budget.path).spent + 150_000 <= 2_250_000) report(a, 'a1', used(150_000));
+    await settled();
+    expect(a.session.outOfBudget).toBeNull();
+    await pass(a, 'a1');
+
+    void a.session.continueConversation('the run ended').catch(() => undefined);
+    await settled();
+    expect(a.session.outOfBudget).toBeNull();
+    expect(a.planner.calls).toHaveLength(1);
   });
 
   it('charges the root\'s turns nothing', async () => {

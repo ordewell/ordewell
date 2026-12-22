@@ -157,8 +157,7 @@ that turns nothing on and that the mandate never reads: turning on again uses it
 With none ever entered, a surface with a box offers 100,000,000 in it and one
 without says so (ADR-0055 D19), but the user confirms the budget, as typed or
 changed, before anything is saved, so no default stands in for it and cancelling
-saves nothing. The desktop, the chat and the TUI warn of a budget under
-10,000,000. A tree's three shape limits (ADR-0055 D19) are kept
+saves nothing. Every surface warns of a budget under 10,000,000. A tree's three shape limits (ADR-0055 D19) are kept
 the same way, and set wherever the switch is: the desktop's Settings beside it while
 it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, and
 `ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
@@ -647,4 +646,5 @@ the daemon reads it from there at generation.
 - 2026-12-14 — a daemon the desktop app starts moves an `ORDEWELL_AUTONOMOUS_MODE` line out of `~/.ordewell/.env` too, with the CLI's own code, before it loads the file ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
 - 2026-12-17 — a save keeps keys and values this build cannot read; only retired settings are dropped ([#454](https://github.com/ordewell/ordewell/issues/454)).
 - 2026-12-21 — a tree's shape limits are set on every surface that sets the switch, the headless `ordewell delegation depth|tasks|child-tasks <n>` included, as ADR-0055 D21 says; this ADR had still said only the desktop set them.
-- 2026-12-21 — a first Subplanners budget is offered, 100,000,000, in the desktop's, the chat's and the TUI's box, and confirmed by the user as before; each warns of a budget under 10,000,000 (ADR-0055 D19). `ordewell delegation` does neither yet.
+- 2026-12-21 — a first Subplanners budget is offered, 100,000,000, in the desktop's, the chat's and the TUI's box, and confirmed by the user as before; each warns of a budget under 10,000,000 (ADR-0055 D19).
+- 2026-12-22 — `ordewell delegation` names the suggested budget where none is kept, and warns of one under 10,000,000, as the other surfaces do.

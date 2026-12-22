@@ -654,12 +654,12 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
       const budget = child(ledger, ROOT_NODE, 60);
       budget.spent(used(8), { taskId: 't', attempt: 1 });
       budget.spent(used(3), { taskId: 't', attempt: 1 });
-      // Two holds of 16 each, beside 11 spent and 10 kept: 60 - 11 - 10 - 32 = 7. A claim also
-      // leaves the subplanner a whole session's 16 for its next turn: 60 - 11 - 16 - 32 = 1.
+      // Two holds of 16 each, beside 11 spent and the 10 kept for the subplanner's next turn,
+      // which no task's call sizes: 60 - 11 - 10 - 32 = 7.
       budget.hold();
       budget.hold();
       expect(ledger.left(budget.path)).toBe(7);
-      expect(budget.refusal()).toBe('Level 1 refused this start: a session here needs 16 tokens to start, and 1 of its 60 are left.');
+      expect(budget.refusal()).toBe('Level 1 refused this start: a session here needs 16 tokens to start, and 7 of its 60 are left.');
     });
 
     it('keeps twice its largest call for its next turn as it parks', async () => {
@@ -686,6 +686,32 @@ describe('a subplanner\'s own turns (ADR-0056 M5)', () => {
       budget.hold();
       expect(budget.refusal()).toBeNull();
       expect(ledger.left(budget.path)).toBe(20);
+    });
+
+    it('sizes a turn by the subplanner\'s own calls, and a session by any', async () => {
+      const ledger = await open(200);
+      const budget = child(ledger, ROOT_NODE, 100);
+      const claim = budget.hold();
+      budget.spent(used(20), { taskId: 't', attempt: 1 });
+      expect(ledger.numbers(budget.path).reserve).toBe(10 + 40);
+      claim.release();
+      budget.spent(used(50), { taskId: 't', attempt: 1 });
+      // 30 left: two calls of a task's size would not fit, and a turn's floor does.
+      expect(budget.refusal()).not.toBeNull();
+      expect(budget.turnRefusal()).toBeNull();
+
+      budget.turnSpent(used(12));
+      expect(budget.turnRefusal()).toBe('Level 1 refused this turn: a turn here needs 24 tokens to start, and 18 are left across this node and its children.');
+    });
+
+    it('stops at the allowance and no sooner on a sum of several calls, none of which it can size', async () => {
+      const ledger = await open(200);
+      const budget = child(ledger, ROOT_NODE, 100);
+      budget.hold();
+      budget.spent(used(80, { aggregate: true }), { taskId: 't', attempt: 1 });
+      expect(budget.stoppedFor()).toBeNull();
+      budget.spent(used(10, { aggregate: true }), { taskId: 't', attempt: 1 });
+      expect(budget.stoppedFor()).toContain('it has spent 90 of its 100 tokens');
     });
 
     it('sizes a parent by nothing a closed child\'s runner reports winding down', async () => {

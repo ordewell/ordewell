@@ -244,6 +244,38 @@ describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
     parent.destroy();
   });
 
+  it('does not wake it between the rounds of a check that loops: the report comes with the verdict the loop ends on', async () => {
+    const reports: Record<string, WorkerReport> = { gc: { status: 'failed', summary: 'It is wrong.', reason: 'a is wrong' } };
+    const inner = writingRunner({ a: ['a.txt'], fix: ['a2.txt'] }, { reports });
+    let rounds = 0;
+    const asked: { list: string[]; atSecond?: number } = { list: [] };
+    const runner: typeof inner = {
+      ...inner,
+      spawn: vi.fn(async (opts) => {
+        if (opts.taskId === 'gc' && ++rounds === 2) {
+          delete reports.gc;
+          await vi.waitFor(() => expect(asked.list.length).toBeGreaterThan(1), { timeout: WAKE_DEBOUNCE_MS + 1_000, interval: 25 }).catch(() => undefined);
+          asked.atSecond = asked.list.length - 1;
+        }
+        return inner.spawn(opts);
+      }),
+    };
+    const { parent, planner } = tree([SUBMIT([grandchild(), { ...gate, loop: { body: ['fix'], maxRounds: 3 } }, childTask('fix', 3, ['gc'])]), ENDS, ENDS], {
+      runner,
+      tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
+      below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'The grandchild is done.', commit: { subject: 'Write a' } })] },
+    });
+    asked.list = planner.asked;
+    await endsDone(parent);
+    expect(rounds).toBe(2);
+    expect(asked.atSecond).toBe(0);
+    const wakes = wakesOf(planner);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain('The grandchild is done.');
+    expect(wakes[0]).toMatch(/#2 "Read the grandchild"[^\n]*(passed|completed)/);
+    parent.destroy();
+  });
+
   it.each(['blocked', 'failed'] as const)('wakes it at once for a child that ended %s, with no check to wait for', async (status) => {
     const { parent, planner } = tree([SUBMIT([grandchild(), gate]), CALL({ status: 'blocked', summary: 'Its child stopped.', reason: 'The grandchild could not write a.' })], {
       tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],

@@ -3,6 +3,7 @@ import { createTask, type PendingPlanTurn, type RunSettings, type Task, type Tas
 import type { ExecutionRecord } from '../../models/Execution';
 import { RunSupervision, runOrigin, type RunSupervisionHost } from '../RunSupervision';
 import { withShapeNotes } from '../PlanFanOut';
+import type { StartWait } from '../readiness';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
 import type { SupervisorOptions } from '../Supervisor';
 
@@ -42,7 +43,7 @@ function harness(user: Partial<GlobalRunSettings> = {}, options: SupervisorOptio
     pump: vi.fn(),
     restartPlanner: vi.fn(),
     abandonTurn: vi.fn(),
-    startWaits: () => new Map(),
+    startWaits: (): ReadonlyMap<string, readonly StartWait[]> => new Map(),
     plannerCache: () => ({ requestAt: null }),
     notify: vi.fn(),
     ...extra,
@@ -179,14 +180,125 @@ describe('a child plan ending (ADR-0057 R4)', () => {
       const { supervision, tasks, host } = checked();
       supervision.runStarted('user');
       tasks[1] = { ...tasks[1], status: 'approved' };
-      host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['c', [{ kind: 'on-hold' as const }]]]);
       supervision.taskSettled(tasks[0]);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(host.deliver).not.toHaveBeenCalled();
 
+      // Its start could not reach a runner: a hold no task's end and no call tells of.
+      host.startWaits = () => new Map([['t1', [{ kind: 'started' as const }]], ['c', [{ kind: 'on-hold' as const }]]]);
       supervision.runIdle();
       await vi.advanceTimersByTimeAsync(10);
       expect(digests(host).join('\n')).toContain('Handoff from #1');
+    });
+
+    it('holds it between the rounds of a check that loops, and sends it with the verdict the loop ends on', async () => {
+      vi.useFakeTimers();
+      const { supervision, tasks, host } = checked();
+      tasks[1] = { ...tasks[1], loop: { body: ['fix'], maxRounds: 3 }, loopRound: 1 };
+      tasks.push(task('fix', 3, { dependencies: ['c'], status: 'approved' }));
+      supervision.runStarted('user');
+      supervision.taskSettled(tasks[0]);
+      tasks[1] = { ...tasks[1], status: 'failed', verdict: { ...passed, outcome: 'fail', reason: 'a is wrong', reported: 'failed' } };
+      supervision.taskSettled(tasks[1]);
+      tasks[2] = { ...tasks[2], status: 'completed', verdict: passed };
+      supervision.taskSettled(tasks[2]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(host.deliver).not.toHaveBeenCalled();
+
+      tasks[1] = { ...tasks[1], status: 'completed', loopRound: 2, verdict: passed };
+      supervision.taskSettled(tasks[1]);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(digests(host)).toHaveLength(1);
+      expect(digests(host)[0]).toContain('Handoff from #1');
+      expect(digests(host)[0]).toMatch(/#2 "Task c"[^\n]*passed/);
+    });
+
+    it('sends it as the fix of a check that loops fails: no round is left to come', async () => {
+      vi.useFakeTimers();
+      const { supervision, tasks, host } = checked();
+      tasks[1] = { ...tasks[1], loop: { body: ['fix'], maxRounds: 3 }, loopRound: 1, status: 'failed', verdict: { ...passed, outcome: 'fail', reason: 'a is wrong', reported: 'failed' } };
+      tasks.push(task('fix', 3, { dependencies: ['c'], status: 'in_progress' }));
+      supervision.taskSettled(tasks[0]);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(host.deliver).not.toHaveBeenCalled();
+
+      tasks[2] = { ...tasks[2], status: 'failed', verdict: { ...passed, outcome: 'fail', reason: 'could not fix it', reported: 'failed' } };
+      supervision.taskSettled(tasks[2]);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(digests(host).join('\n')).toContain('Handoff from #1');
+    });
+
+    describe('while unrelated work goes on', () => {
+      /** The check is not started and waits as `waits` say; `x` is what else it may wait for, and `long` the unrelated task. */
+      function waiting(x: Partial<Task>, waits: Record<string, StartWait[]>, c: Partial<Task> = {}) {
+        const built = checked();
+        built.tasks[1] = { ...built.tasks[1], status: 'approved', dependencies: ['t1', 'x'], ...c };
+        built.tasks.push(task('x', 3, x), task('long', 4, { status: 'in_progress' }));
+        const started: StartWait[] = [{ kind: 'started' }];
+        built.host.startWaits = () => new Map(Object.entries({ t1: started, long: started, x: started, c: [], ...waits }));
+        built.supervision.runStarted('user');
+        return built;
+      }
+
+      it.each<[string, Partial<Task>, Record<string, StartWait[]>, Partial<Task>?]>([
+        ['behind another task that failed', { status: 'failed' }, { c: [{ kind: 'blocked', failed: ['x'] }] }],
+        ['on hold', { status: 'completed' }, { c: [{ kind: 'on-hold' }] }],
+        ['outside the user\'s approval', { status: 'completed' }, { c: [{ kind: 'unapproved' }] }],
+        ['behind a task on hold', { status: 'approved' }, { c: [{ kind: 'dependencies', waiting: ['x'] }], x: [{ kind: 'on-hold' }] }],
+        ['behind a task waiting on a person', { status: 'awaiting_user', awaitingReason: 'input' }, { c: [{ kind: 'dependencies', waiting: ['x'] }] }],
+        ['waiting on a person itself', { status: 'completed' }, { c: [{ kind: 'started' }] }, { status: 'awaiting_user', awaitingReason: 'checkpoint' }],
+      ])('sends it at once where its check stands %s: no verdict comes without a decision', async (_how, x, waits, c) => {
+        vi.useFakeTimers();
+        const { supervision, tasks, host } = waiting(x, waits, c);
+        supervision.taskSettled(tasks[0]);
+        // A wake about what holds the check may go first, and the report in the next.
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(digests(host).filter((text) => text.includes('Handoff from #1'))).toHaveLength(1);
+        expect(tasks[0].reportTo).toBeUndefined();
+      });
+
+      it.each<[string, Partial<Task>, Record<string, StartWait[]>, Partial<Task>?]>([
+        ['behind a task at work', { status: 'in_progress' }, { c: [{ kind: 'dependencies', waiting: ['x'] }] }],
+        ['behind a task that starts by itself', { status: 'approved' }, { c: [{ kind: 'dependencies', waiting: ['x'] }], x: [{ kind: 'start-hold' }] }],
+        ['behind this task\'s own landing', { status: 'completed' }, { c: [{ kind: 'dependencies', waiting: ['t1'] }] }],
+        ['at a usage limit that resets', { status: 'completed' }, { c: [{ kind: 'started' }] }, { status: 'awaiting_user', awaitingReason: 'usage-limit', resumeAt: '2026-10-13T05:00:00Z' }],
+      ])('keeps it where its check stands %s', async (_how, x, waits, c) => {
+        vi.useFakeTimers();
+        const { supervision, tasks, host } = waiting(x, waits, c);
+        supervision.taskSettled(tasks[0]);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(host.deliver).not.toHaveBeenCalled();
+        expect(tasks[0].reportTo).toBeDefined();
+      });
+
+      it('sends it as another task\'s failure blocks its check, in the same wake', async () => {
+        vi.useFakeTimers();
+        const { supervision, tasks, host } = waiting({ status: 'in_progress' }, { c: [{ kind: 'dependencies', waiting: ['x'] }] });
+        supervision.taskSettled(tasks[0]);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(host.deliver).not.toHaveBeenCalled();
+
+        tasks[2] = { ...tasks[2], status: 'failed' };
+        host.startWaits = () => new Map<string, StartWait[]>([['c', [{ kind: 'blocked', failed: ['x'] }]]]);
+        supervision.taskSettled(tasks[2]);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(digests(host)).toHaveLength(1);
+        expect(digests(host)[0]).toContain('Handoff from #1');
+      });
+
+      it('sends it as a call stops its check', async () => {
+        vi.useFakeTimers();
+        const { supervision, tasks, host } = waiting({ status: 'completed' }, { c: [{ kind: 'started' }] }, { status: 'in_progress' });
+        supervision.taskSettled(tasks[0]);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(host.deliver).not.toHaveBeenCalled();
+
+        tasks[1] = { ...tasks[1], status: 'approved' };
+        host.startWaits = () => new Map<string, StartWait[]>([['c', [{ kind: 'on-hold' }]]]);
+        supervision.executed({ command: 'stop_task', actor: 'supervisor', level: 'act', outcome: 'done', task: { id: 'c', ref: '#2', title: 'Task c' }, at: '2026-10-13T00:00:00Z' });
+        await vi.advanceTimersByTimeAsync(10);
+        expect(digests(host).join('\n')).toContain('Handoff from #1');
+      });
     });
 
     it('owes it across a restart: what loads with the report owed sends it on its check\'s verdict', async () => {

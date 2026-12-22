@@ -1323,7 +1323,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('lets a subplanner, whose wake-ups always act, plan the rest of a research-only first plan on the reports', () => {
     const text = prompt({ subplanner: brief });
-    expect(text).toContain('- A first plan may be research tasks alone, when the plan cannot be outlined without their evidence: the outline is a line per task saying what it asks, and you plan the rest when their reports wake you.\n');
+    expect(text).toContain('- A first plan may be research tasks alone, when the plan cannot be outlined without their evidence: you plan the rest when their reports wake you.\n');
     expect(text).not.toMatch(/Below Act/);
     expect(text).toMatch(/a task establishes them and the briefs rest on its handoff, never a document that may be stale; a small job's one task checks them itself\.\n/);
   });
@@ -1429,6 +1429,40 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const root = prompt({ delegation });
     const unmatched = SUBPLANNER_WORDING.filter(([rule]) => root.match(rule) === null).map(([rule]) => String(rule));
     expect(unmatched).toEqual([]);
+  });
+
+  describe('a child granted `effect` (ADR-0056 M9)', () => {
+    const granted = (effects: string[][]) => prompt({ subplanner: { ...brief, effects } });
+    const told = (text: string) => text.split('\n').filter((line) => line.startsWith('- You were granted `effect`'));
+
+    it('is told the commands that run unsealed, each level\'s rules apart where they differ', () => {
+      expect(told(granted([['git push origin release/*', 'gh run watch *']]))).toEqual([
+        '- You were granted `effect`: a script task or run_script whose every one of "commands" matches one of these rules runs unsealed, and may act outside the repository, unless an exclusion covers it: `git push origin release/*`, `gh run watch *`. `*` stands for one word, never a flag. Anything else runs sealed, any "script" body among it.',
+      ]);
+      expect(told(granted([['git push origin *'], ['git push origin release/*']]))[0]).toContain('matches one rule of each of these lists runs unsealed, and may act outside the repository, unless an exclusion covers it: (`git push origin *`); (`git push origin release/*`).');
+    });
+
+    it('keeps the push and the CI wait as its script examples, and is not told to report every outside effect', () => {
+      const text = granted([['git push origin release', 'gh run watch *']]);
+      expect(text).toContain('"commands": [["git", "push", "origin", "release"]]');
+      expect(text).toContain('"title": "Wait for CI"');
+      expect(text).toContain('"outsideCheckout": true');
+      expect(text).not.toContain('CHANGE AND OPS TASKS');
+      expect(text).not.toContain('An effect outside the repository is for the plan above: report it.');
+      expect(text.match(/An effect outside the repository that YOUR TASK's effect rules do not cover is for the plan above: report it\./g)).toHaveLength(2);
+    });
+
+    it('leaves a child without it the text it had: every outside effect is the plan above\'s', () => {
+      const text = prompt({ subplanner: brief });
+      expect(told(text)).toEqual([]);
+      expect(text.match(/An effect outside the repository is for the plan above: report it\./g)).toHaveLength(2);
+    });
+  });
+
+  it('says the reserve grows with the calls, and when a child\'s report comes', () => {
+    const text = prompt({ delegation });
+    expect(text).toContain('Its subplanner keeps at least 200000 for its own turns and each task it starts needs at least 200000 more free to start, both growing to twice the largest call made so far, up to 1000000,');
+    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size');
   });
 
   it.each(shapes)('teaches a child no task it cannot write, nor an outline or a push (delegates: %s, researches: %s)', (delegates, researches) => {

@@ -1,6 +1,6 @@
 import { baseRunnerOf } from './runnerAccountIds';
 import { taughtForbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
-import { SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
+import { SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
 import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { onOneLine } from '../models/lineBreaks';
 import { DiscoveredModel, RunnerId, type Task } from '../models/Task';
@@ -324,15 +324,20 @@ export interface ConversationVariant {
  * What a conversation prompt teaches, decided once and written in place: a
  * subplanner (`below`, ADR-0055 D4) has no ops task, manual task, outline or
  * user to show one to, and a harness planner whose mandate withholds
- * `research` (ADR-0056 M6) has no research task to explore with. The root's
- * teaching leaves its prompt as it was, by a byte.
+ * `research` (ADR-0056 M6) has no research task to explore with. `effect`: a
+ * child holds the grant, so some of its scripts act outside the repository
+ * (M9). The root's teaching leaves its prompt as it was, by a byte.
  */
 interface Teaching {
   below: boolean;
   research: boolean;
+  effect: boolean;
 }
 
-const ROOT_TEACHING: Teaching = { below: false, research: true };
+const ROOT_TEACHING: Teaching = { below: false, research: true, effect: false };
+
+/** Whose an effect outside the repository is, as a child reads it. */
+const outsideEffect = (granted: boolean): string => `An effect outside the repository ${granted ? 'that YOUR TASK\'s effect rules do not cover ' : ''}is for the plan above: report it.`;
 
 /** What `run_command` speaks on Windows, for a planner whose own shell there is PowerShell. */
 function researchShellLine(shell: ConversationVariant['researchShell']): string[] {
@@ -362,6 +367,8 @@ export interface SubplannerBrief {
   runner: RunnerId;
   /** How many tasks its own plan may hold, subtasks included (D19): told at every depth, since a node that cannot delegate is held to it too. */
   tasksPerPlan: number;
+  /** The rules of the scripts it may run unsealed, a list for each level that holds its own (ADR-0056 M9); absent, all of them run sealed. */
+  effects?: readonly (readonly string[])[];
 }
 
 /**
@@ -551,7 +558,7 @@ export function buildConversationSystemPrompt(
   variant: ConversationVariant = {},
 ): string {
   // A harness planner's agents are withheld exactly when its mandate lacks `research` (ADR-0056 M6), so it has no research tasks to explore with either.
-  const teach: Teaching = { below: variant.subplanner !== undefined, research: !(variant.harness && variant.subagents === false) };
+  const teach: Teaching = { below: variant.subplanner !== undefined, research: !(variant.harness && variant.subagents === false), effect: variant.subplanner?.effects !== undefined };
   const body = buildConversationBody(goal, context, modelsByRunner, runners, readOnlyGuide(runnerModes, variant.harness ?? false, true, teach), variant, teach);
   return teach.below ? SUBPLANNER_WORDING.reduce((text, [rule, words]) => text.replace(rule, words), body) : body;
 }
@@ -575,7 +582,7 @@ export const SUBPLANNER_WORDING: readonly (readonly [RegExp, string])[] = [
   [/ the decisions agreed with the user and the plan\./, ' your brief and the plan.'],
   [/ Reads run at once; anything else is approved or refused by the user's settings\./, ' Reads run at once, and nothing asks: what the allowlist does not cover runs sealed, or is refused.'],
   [/^- Synthesize tool findings\b.*$/m, '- What you learn reaches the plan above only through your task_complete handoff.'],
-  [/^(- A first plan may be research tasks alone, .*? wake you), at any supervisor level\. A vague goal .*? ask first\./m, '$1.'],
+  [/^(- A first plan may be research tasks alone, .*? evidence: )the outline is a line per task saying what it asks, and (you plan .*? wake you), at any supervisor level\. A vague goal .*? ask first\./m, '$1$2.'],
   [/an absolute path into the workspace reaches the user's own checkout instead, where the earlier tasks' work is not merged yet/, 'an absolute path into the workspace reaches the delegated task\'s own checkout instead, where the earlier tasks\' work is not merged yet'],
   [/ Each task runs in its runner's mode for the user's autonomy level \(Full or Guarded\)/, ' Each task runs in its runner\'s mode for this node\'s autonomy level (Full or Guarded)'],
   [/^Three reads per user message;/m, 'Three reads per turn;'],
@@ -613,13 +620,13 @@ function subplannerCatalog(runner: RunnerId, models: readonly DiscoveredModel[])
   ];
 }
 
-/** What every subplanner is told of its place (ADR-0055 D4), the same for each, so sibling subplanners' prompts share it as a cached prefix. */
-function subplannerSection(): string[] {
+/** What every subplanner is told of its place (ADR-0055 D4), the same for each with the same grants, so sibling subplanners' prompts share it as a cached prefix. */
+function subplannerSection(effect: boolean): string[] {
   return [
     'YOU ARE A SUBPLANNER:',
     '- A plan above you gave you this goal as a delegated task, with a budget. No person reads this conversation. Your plan is approved and starts as it lands: nobody reviews it.',
     '- You plan and run; you never implement. Change no repository file yourself. Every change is a task of your plan.',
-    '- Your plan may hold change tasks, read-only tasks and loops, and script tasks, which run sealed unless you were granted `effect`. Research tasks and delegated tasks need `research` and `delegate`: a refusal says which you lack. Ops tasks and manual tasks do not exist here: they act on systems outside the repository or wait on a person, and a plan that holds one is refused. An effect outside the repository is for the plan above: report it.',
+    `- Your plan may hold change tasks, read-only tasks and loops, and script tasks, which run sealed unless you were granted \`effect\`. Research tasks and delegated tasks need \`research\` and \`delegate\`: a refusal says which you lack. Ops tasks and manual tasks do not exist here: they act on systems outside the repository or wait on a person, and a plan that holds one is refused. ${outsideEffect(effect)}`,
     '- Nobody wakes you but Ordewell: a run update opens your next turn when the run ends, a task fails, or something needs a decision. In that turn retry, fix, skip or replan as you see fit. When a run ends with its work done, call task_complete in that same turn: a check you cannot see judges the work, and every call you spend re-reading it comes out of your budget.',
     '- You end this one way: call task_complete. Status "done" is refused until your plan has settled: nothing running, every task completed or skipped, at least one completed, and, where your task lands work, what landed merged, with the branch changed. "blocked" and "failed" are taken at any time: that is how you give up, and how you say there was nothing to do. Give "commit" with "done", as a change task\'s runner does: its subject names the whole of this work. A turn that ends with nothing running and no call gets one reminder, and a second fails the task.',
     '- What you report is one size at every level, and the rest stays in the logs, to pull. Pass a finding of your subtree up by reference, never by retyping it: `promote` names at most 8, as "#4/F3", or "2:#4/F3" in a plan below, as a report shows it, and each reaches the plan above in its author\'s words. `open` names what the plan above must decide, the same way, or one of your own findings as "F2". Your own judgement is a finding of your own, and you cannot edit anyone else\'s. Ordewell counts the rest.',
@@ -636,16 +643,24 @@ function subplannerSection(): string[] {
  * from the cache: told after the first line, it left them a few thousand
  * characters to share.
  */
-function subplannerBrief({ protectedPaths, readOnly, runner, tasksPerPlan }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
+function subplannerBrief({ protectedPaths, readOnly, runner, tasksPerPlan, effects }: SubplannerBrief, models: readonly DiscoveredModel[], delegation: PlannerDelegation | undefined): string[] {
   return [
     ...subplannerCatalog(runner, models),
     'YOUR TASK:',
     `- Your plan may hold at most ${tasksPerPlan} tasks, subtasks included: a change that takes it past that is refused.`,
     `- ${readOnly ? 'This task lands nothing: its answer is your handoff.' : 'When your run ends, what landed merges into the delegated task\'s branch by itself, and the plan above lands that branch.'}`,
     ...(readOnly || protectedPaths.length === 0 ? [] : [`- These paths may not change: ${protectedPaths.join(', ')}. A check you cannot see judges this work by them, so a change to one fails the task, and nothing lands. Do not plan one, and tell each task so in its prompt.`]),
+    ...(effects ? [effectLine(effects)] : []),
     ...(delegation ? delegationLimits(delegation, true) : []),
     '',
   ];
+}
+
+/** The commands a child's scripts may run unsealed: each must be covered at every level that holds rules of its own (ADR-0056 M4, M9). */
+function effectLine(effects: readonly (readonly string[])[]): string {
+  const lists = effects.map((rules) => rules.map((rule) => `\`${rule}\``).join(', '));
+  const [matches, named] = lists.length === 1 ? ['one of these rules', lists[0]] : ['one rule of each of these lists', lists.map((list) => `(${list})`).join('; ')];
+  return `- You were granted \`effect\`: a script task or run_script whose every one of "commands" matches ${matches} runs unsealed, and may act outside the repository, unless an exclusion covers it: ${named}. \`*\` stands for one word, never a flag. Anything else runs sealed, any "script" body among it.`;
 }
 
 /**
@@ -709,10 +724,10 @@ function delegationSection(delegation: PlannerDelegation, below: boolean): strin
     'A delegated task hands one part of the goal to a child plan, with its own planner, worktree and budget. A flat plan stays the default: delegate only a separable subdomain with a clear boundary, such as a service, a package or a research question. One coherent feature, or a change with cross-cutting invariants, stays flat. Delegating is not how work goes parallel: a flat plan already fans out, and a child plan may be serial.',
     '{ "id": "api-1", "order": 3, "title": "Move the API to v2", "description": "The API serves v2", "type": "delegated", "goal": "What the child plan must achieve, standing alone: it sees nothing of this conversation", "budget": { "tokens": 20000000, "wallClockMs": 7200000 }, "protectedPaths": ["tests/", "package.json"], "dependencies": [], "sliceType": "AFK", "assignedRunner": "..." }',
     `- ${TASK_KINDS.delegated.topLevelOnly ? 'Only a top-level task can be one. ' : ''}It has "goal" in place of "prompt". Leave out ${forbidden.map((f) => `"${f}"`).join(', ')} and "subtasks". "assignedRunner" and "assignedModel" are its planner's, which runs on that runner. An edit adds one with these same fields, its check in the same batch; it cannot be merged or split, or become another type of task.`,
-    `- "budget" is required: "tokens" comes out of what this plan has left, and "wallClockMs" is a time limit, a day when left out. The budgets of its delegated tasks still to run cannot together pass what this plan has left: a change that takes them past it is refused, naming what is left then. A budget that runs out ends the task blocked. Every model call is charged its whole context, cache reads included, so a call often costs 100k tokens or more, a planning turn is many calls, and a change task 2 to 15 million. Its subplanner keeps ${SESSION_RESERVE_TOKENS} for its own turns and each task it starts needs ${SESSION_RESERVE_TOKENS} more free to start, so size a budget for those and for planning first, then for the work: a child plan with about 5 change tasks needs about 30 million. A budget under ${MIN_DELEGATED_TOKENS} is refused.`,
+    `- "budget" is required: "tokens" comes out of what this plan has left, and "wallClockMs" is a time limit, a day when left out. The budgets of its delegated tasks still to run cannot together pass what this plan has left: a change that takes them past it is refused, naming what is left then. A budget that runs out ends the task blocked. Every model call is charged its whole context, cache reads included, so a call often costs 100k tokens or more, a planning turn is many calls, and a change task 2 to 15 million. Its subplanner keeps at least ${SESSION_RESERVE_TOKENS} for its own turns and each task it starts needs at least ${SESSION_RESERVE_TOKENS} more free to start, both growing to twice the largest call made so far, up to ${SESSION_RESERVE_CAP_TOKENS}, so size a budget for those and for planning first, then for the work: a child plan with about 5 change tasks needs about 30 million. A budget under ${MIN_DELEGATED_TOKENS} is refused.`,
     '- "protectedPaths" is required unless "readOnly" is true: the paths its child may not change, from the repository\'s root, whatever their case. A folder covers everything in it. `*` is the one wildcard, `**` crossing folders, and a pattern with no slash matches that name at any depth, so "**/*.test.ts" and "*.test.ts" are the same rule. List what its check runs and the configuration that runs it, since a child that rewrites the check turns it green without the work. A change to one fails the task. A goal that must edit one of them needs a read-only AI check told to read that change.',
     `- Every delegated task needs a check: a task that depends on it directly and is a read-only AI task, or a script task with "readOnly": true, which runs sealed in a throwaway worktree cut from the integration tip, past no merge gate. Keep a check out of its child's reach: a goal never names it. On a "readOnly" delegated task, which answers a question and lands nothing, the check must be a read-only AI task, which reads its handoff.`,
-    '- When its child plan ends its report wakes you, one size however large its subtree: counts Ordewell derived, what its planner left open and promoted, each in its author\'s words, and how many findings show. It is that plan\'s words: its check judges the work, not its report. Read a reference it shows, `3/2:#4@2/F3`, with `read` where you have it, which on the delegated task lists what the report left out, or with task_output.',
+    '- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size however large its subtree: counts Ordewell derived, what its planner left open and promoted, each in its author\'s words, and how many findings show. It is that plan\'s words: its check judges the work, not its report. Read a reference it shows, `3/2:#4@2/F3`, with `read` where you have it, which on the delegated task lists what the report left out, or with task_output.',
     `- It is neither a loop's check nor its body, and it needs an isolated run: where a run shares the workspace it is refused as it starts. A loop body that fixes what a delegated task's check finds is a worktree task, never a script ${below ? 'task' : 'or an ops task'}.`,
     // Below the root a subplanner answers its children itself: no person or command stands there.
     `- A delegated task can stop at a checkpoint: its subplanner asks this plan and parks until it hears. Answer with answer_checkpoint: an approval with the answer in "reason", since a bare one tells it only to go on, and "raiseTokens" to give it more of what this plan has left. Answer it yourself where your goal decides it and you may; otherwise ask the plan above as your own question.${below ? '' : ' At the root only the supervisor at Act answers one: anywhere else say what you would answer, and the user answers it, with a raise by `ordewell checkpoint <task> approve --raise <tokens>`, or in the task view by typing the tokens and approving, and with words by `--answer <words>`.'} A question nobody answers ends with its time limit.`,
@@ -758,10 +773,10 @@ const PLANNER_TOOLS_CATALOG = [
  * check at its end. Research tasks (ADR-0037) are how a failure's hypotheses
  * and an open problem's rounds are explored: their reports wake the planner.
  */
-function strategySection(execution: boolean, { below, research }: Teaching): string[] {
+function strategySection(execution: boolean, { below, research, effect: granted }: Teaching): string[] {
   // Below the root a reply is read by nobody, so there is no outline to write before.
   const effect = below
-    ? '- A small effect you can state as exact commands: one script task, in the plan or with run_script. An effect outside the repository is for the plan above: report it.'
+    ? `- A small effect you can state as exact commands: one script task, in the plan or with run_script. ${outsideEffect(granted)}`
     : execution
       ? '- A small effect you can state as exact commands: one script task. In the user\'s turn, run it with run_script; when it belongs to a larger plan, make it a script task in that plan. An effect that needs judgment is an ops task.'
       : '- A small effect you can state as exact commands: one script task, in a plan of its own. An effect that needs judgment is an ops task.';
@@ -787,23 +802,23 @@ function strategySection(execution: boolean, { below, research }: Teaching): str
 
 /**
  * A script task's shape, with an example of each use: at the root a push and
- * a wait on CI, which a subplanner cannot run (it has no effect outside the
- * repository unless granted one, and no checkout of the user's), so its
+ * a wait on CI, which a subplanner without `effect` cannot run, so its
  * examples build and check the repository instead.
  */
-function scriptTaskFormat({ below, research }: Teaching): string[] {
+function scriptTaskFormat({ below, research, effect }: Teaching): string[] {
+  const outside = !below || effect;
   const probe = `- A script task is an effect or a check, never a probe: its verdict is its exit status, so one that exits non-zero by design fails. Research is for ${research ? 'your own reads, agents and research tasks' : 'your own reads and read-only tasks'} (WHO EXPLORES).`;
   const forbidden = taughtForbiddenFields('script').filter((field) => !below || (field !== 'userSteps' && field !== 'ops'));
   return [
     'A script task runs its body with no model and nobody to ask, so full test suites and privileged work (container or sandbox e2e, docker, sysctl, mounts) go in one. Its shape:',
-    below
+    !outside
       ? '{ "id": "build-1", "order": 3, "title": "Build the package", "description": "Passes when it builds", "type": "script", "dependencies": ["task-2"], "commands": [["npm", "run", "build"]], "sliceType": "AFK" }'
       : '{ "id": "push-1", "order": 3, "title": "Push the release branch", "description": "What it does", "type": "script", "dependencies": ["task-2"], "commands": [["git", "push", "origin", "release"]], "sliceType": "AFK" }',
     '- "commands" is a list of argument vectors, run in order with no shell, stopping at the first that fails. For an effect that needs a shell (a pipe, a loop), give "script" instead: one script, run by the shell your own commands use unless its first line is a #! line naming another shell (bash, zsh). Give exactly one of the two.',
     probe,
     '- "timeoutMs" is its time limit in milliseconds; ten minutes when left out.',
-    ...(below ? [] : [
-      '- "outsideCheckout": true (CHANGE AND OPS TASKS) runs it in a scratch folder, so it names what it reads in full: gh --repo owner/name.',
+    ...(!outside ? [] : [
+      `- "outsideCheckout": true${below ? '' : ' (CHANGE AND OPS TASKS)'} runs it in a scratch folder, so it names what it reads in full: gh --repo owner/name.`,
       '{ "id": "ci-1", "order": 4, "title": "Wait for CI", "description": "Passes when CI does", "type": "script", "dependencies": ["push-1"], "commands": [["gh", "run", "watch", "--repo", "owner/name", "--exit-status"]], "outsideCheckout": true, "sliceType": "AFK" }',
     ]),
     `- ${TASK_KINDS.script.topLevelOnly ? 'Only a top-level task can be one. ' : ''}Leave out ${forbidden.map((f) => `"${f}"`).join(', ')}.`,
@@ -842,7 +857,7 @@ function buildConversationBody(
   return [
     `You are Ordewell's project planner: the coordinator of a run, not its main worker. You work out the goal with the user, choose the approach, and hand the hands-on work to agents and tasks, submitting a plan ${tools ? 'with submit_plan' : 'as JSON'} when the goal needs one. Your own context is for the whole picture and for integration. Be direct: no preamble, summaries or explanations the user did not ask for.`,
     '',
-    ...(subplanner ? subplannerSection() : []),
+    ...(subplanner ? subplannerSection(teach.effect) : []),
     ...defaultsSection(agents, teach.research),
     'WORKFLOW:',
     '1. Orient yourself as WHO EXPLORES says: read only what decides your next step or question, and delegate the rest.',
