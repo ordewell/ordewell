@@ -624,7 +624,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
   });
 
   it('turns delegation on with the tree\'s budget, and off again, saying what it accepts', async () => {
-    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 3, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 } } });
+    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 3, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(d.port)));
@@ -645,7 +645,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
   });
 
   it('turns delegation on at the kept budget with `on`, and asks for a number when none was ever entered', async () => {
-    const kept = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 750000 } } });
+    const kept = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 750000 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(kept.port)));
@@ -656,12 +656,70 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     expect(on.stdout).toMatch(/a plan nobody read/);
     kept.close();
 
-    const none = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 0 } } });
+    const none = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 0 }, delegationOffered: true } });
     const refused = await capture(() => handleDelegation(['on'], new ApiClient(none.port)));
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain('ordewell delegation <tokens>');
     expect(none.sent).toEqual([]);
     none.close();
+  });
+
+  it('sets each limit of the tree\'s shape, for new sessions, kept while delegation is off', async () => {
+    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 }, delegationOffered: true } });
+    const { handleDelegation } = await import('../runSettings');
+
+    const shown = await capture(() => handleDelegation([], new ApiClient(d.port)));
+    expect(shown.stdout).toContain('depth <n> (1 to 4)');
+    expect(shown.stdout).toContain('tasks <n> (1 to 30)');
+    expect(shown.stdout).toContain('child-tasks <n> (1 to 100)');
+
+    const depth = await capture(() => handleDelegation(['depth', '3'], new ApiClient(d.port)));
+    expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationDepth: 3 } });
+    expect(depth.stdout).toContain('Tree shape: up to 3 levels below the root');
+    expect(depth.stdout).toContain('for new sessions');
+
+    await capture(() => handleDelegation(['tasks', '30'], new ApiClient(d.port)));
+    expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegatedTasksPerPlan: 30 } });
+    await capture(() => handleDelegation(['child-tasks', '100'], new ApiClient(d.port)));
+    expect(d.sent.at(-1)?.body).toMatchObject({ run: { tasksPerChildPlan: 100 } });
+    d.close();
+  });
+
+  it.each([
+    [['depth', '5']], [['depth', '0']], [['depth']], [['tasks', '31']], [['tasks', 'many']], [['child-tasks', '101']], [['child-tasks', '1.5']],
+  ] as const)('refuses the shape limit %j, sending nothing and naming the cap', async (args) => {
+    const d = await fakeDaemon({ settings: { run: RUN } });
+    const { handleDelegation } = await import('../runSettings');
+    const { exitCode, stderr } = await capture(() => handleDelegation([...args], new ApiClient(d.port)));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Usage: ordewell delegation');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('says it is switched off where the daemon does not offer delegation, and sends nothing', async () => {
+    const d = await fakeDaemon({ settings: { run: RUN, delegationOffered: false } });
+    const { handleDelegation } = await import('../runSettings');
+    for (const args of [[], ['5000000'], ['depth', '3']]) {
+      const { exitCode, stderr } = await capture(() => handleDelegation(args, new ApiClient(d.port)));
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain('ORDEWELL_DELEGATION=0');
+    }
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('reads a daemon that does not say it offers delegation as not offering it, and sends nothing', async () => {
+    const d = await fakeDaemon({ settings: { run: RUN } });
+    const { handleDelegation } = await import('../runSettings');
+    for (const args of [[], ['5000000'], ['on'], ['depth', '3']]) {
+      const { exitCode, stdout, stderr } = await capture(() => handleDelegation(args, new ApiClient(d.port)));
+      expect(exitCode).toBe(1);
+      expect(stderr).toMatch(/does not offer subplanners/);
+      expect(stdout).not.toContain('Delegation: on');
+    }
+    expect(d.sent).toEqual([]);
+    d.close();
   });
 
   it('says what Act and autorun allow when it turns them on', async () => {

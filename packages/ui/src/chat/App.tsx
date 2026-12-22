@@ -1213,6 +1213,8 @@ export default function App({ layout = 'chat', selection, goal }: {
           summary={checkpoint.summary}
           pausedAt={checkpoint.pausedAt}
           delegated={delegationOffered && checkpoint.delegated}
+          // Only a checkpoint a runner still hears offers Approve: a reloaded one's guide is written for a fresh start, not for this card's buttons.
+          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && e.task?.id === checkpoint.taskId && e.options.some((o) => o.id === 'approve'))?.guide}
           draft={rootAnswers.draft(checkpoint.taskId, checkpoint.summary)}
           onDraft={(draft) => rootAnswers.edit(checkpoint.taskId, checkpoint.summary, draft)}
           onApprove={handleApproveCheckpoint}

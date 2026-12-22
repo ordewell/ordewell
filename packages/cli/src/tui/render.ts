@@ -2,7 +2,7 @@ import { firstGrapheme, graphemes, pad, sanitize, stripAnsi, style, truncate, wi
 import { cursorInLines } from './editor';
 import { SLASH_COMMANDS, activeToken, argCompletions, argContext, composerCompletions, listingContext, runnerCommandFor, skillMatchKind, slashTokens, type ListingContext } from './slash';
 import {
-  approvalLayout, bodyPanes, bodyRows, composerView, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
+  approvalLayout, bodyPanes, bodyRows, composerView, explainLayout, selectionArea, selectionColumns, chatLayout, footerHints, helpLayout, recordLayout, type HelpSheet, packHints, planLayout, planOffset,
   stopHint,
   chatActivity,
   runnerStoppable,
@@ -16,9 +16,9 @@ import {
 import { chatEditorRoomFor, chatPromptLabel } from './geometry';
 import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
-import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerItem, type PickerState, type TuiState } from './state';
+import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
-import { DELEGATION_OFFERED, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
+import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
 
 /**
@@ -232,7 +232,7 @@ function runSettingsBadge(state: TuiState): string {
     paint(level, supervisorLevel === 'act'),
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
-    ...(DELEGATION_OFFERED && delegationTokens > 0 ? [style.yellow('delegation')] : []),
+    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation')] : []),
   ].join(style.grey(' · '));
 }
 
@@ -650,26 +650,68 @@ function paintDiffLine(line: string): string {
   return line;
 }
 
+/** An escalation's guide in full, in place of its choices (`?` brings them back). */
+function renderExplain(picker: PickerState, explain: PickerExplain, rows: number, cols: number): string[] {
+  const { shown, maxScroll } = explainLayout(explain, explain.scroll ?? 0, rows, cols);
+  const scrolls = maxScroll > 0 ? [['↑/↓', 'scroll'] as const] : [];
+  // A lead word is bold; the rest of its paragraph reads as it is.
+  const painted = shown.map((line) => {
+    const lead = explain.lines.find((l) => l.lead && line.trimStart().startsWith(l.lead));
+    return lead?.lead && line.trimStart() === line ? `${style.bold(lead.lead)}${line.slice(lead.lead.length)}` : line;
+  });
+  return frame(picker.title, [...painted, keyHints([...scrolls, ['?', 'back to the choices'], ['esc', 'goes back']])], rows, cols);
+}
+
+/** The rows of a picker's list its hint leaves free, at the least, where the list needs them. */
+const PICKER_ROWS_KEPT = 8;
+
 function renderPicker(picker: PickerState, rows: number, cols: number): string[] {
+  if (picker.explain?.open) return renderExplain(picker, picker.explain, rows, cols);
   const items = visibleItems(picker);
   const inner = Math.max(1, cols - 2);
-  const head = [
-    ...(picker.hint ? wrap(picker.hint, inner).map((line) => style.grey(line)) : []),
-    ...(picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : []),
-    '',
-  ];
-  const footer = keyHints([
+  const keys = (explains: string): string => keyHints([
     ...(picker.multi ? [['space', 'toggles'] as const] : []),
     ['enter', picker.multi ? 'confirms' : 'selects'],
     ...(picker.action.kind === 'load-session' || picker.action.kind === 'delete-session' ? [['ctrl-p', 'pins or unpins'] as const] : []),
+    ...(picker.explain ? [['?', explains] as const] : []),
     ['esc', 'cancels'],
     ...(picker.filterable ? [['type', 'to filter'] as const] : []),
   ]);
-  const room = Math.max(1, rows - head.length - 3);
+  // '? explains' says less, '? why', where saying it all wraps the keys onto another line.
+  const footer = picker.explain && wrap(keys('explains'), inner).length > wrap(keys('why'), inner).length ? keys('why') : keys('explains');
+  const listed = { index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
+  // The keys as the frame wraps them, under the title.
+  const tail = wrap(footer, inner).length;
+  const filter = picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : [];
+  const free = rows - 1 - tail - filter.length;
+  const hint = picker.hint ? wrap(picker.hint, inner) : [];
+  const brief = items.map((item) => (item.shortDetail === undefined ? item : { ...item, detail: item.shortDetail }));
+  const wanted = (list: PickerItem[]): number => (list.length === 0 ? 1 : pickerRows({ ...listed, items: list }, Number.MAX_SAFE_INTEGER, inner).length);
+  // A long hint gives way to the choices on a short terminal, never they nor the keys:
+  // it is cut to a line, then a row's short detail stands for its long one, the blank
+  // lines go, and the hint goes, as far as that leaves room for every choice. Short of
+  // that, the list scrolls under a hint of a line, as a list longer than the rows kept does.
+  const least = Math.min(1, hint.length);
+  const kept = (list: PickerItem[]): number => Math.min(wanted(list), PICKER_ROWS_KEPT);
+  const layouts = [
+    { list: items, spaced: true, least, needs: kept(items) },
+    { list: brief, spaced: true, least, needs: wanted(brief) },
+    { list: brief, spaced: false, least, needs: wanted(brief) },
+  ];
+  const layout = layouts.find((l) => free - (l.spaced ? 2 : 0) - l.needs >= l.least)
+    ?? { list: brief, spaced: false, least: 1, needs: kept(brief) };
+  const { list: shown, spaced } = layout;
+  const hintRoom = Math.max(layout.least, free - (spaced ? 2 : 0) - layout.needs);
+  const head = [
+    ...(hint.length <= hintRoom ? hint : hintRoom <= 0 ? [] : [...hint.slice(0, hintRoom - 1), truncate(hint.slice(hintRoom - 1).join(' '), inner)]).map((line) => style.grey(line)),
+    ...filter,
+    ...(spaced ? [''] : []),
+  ];
+  const room = Math.max(1, rows - 1 - tail - head.length - (spaced ? 1 : 0));
   const list = items.length === 0
     ? [style.grey(picker.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
-    : pickerRows({ items, index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined }, room, inner);
-  return frame(picker.title, [...head, ...list, '', footer], rows, cols);
+    : pickerRows({ ...listed, items: shown }, room, inner);
+  return frame(picker.title, [...head, ...list, ...(spaced ? [''] : []), footer], rows, cols);
 }
 
 function renderStepper(stepper: StepperState, rows: number, cols: number): string[] {
@@ -691,7 +733,7 @@ function renderStepper(stepper: StepperState, rows: number, cols: number): strin
   if (active.number) {
     const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(`At least ${active.number.min}.`), '', footer], rows, cols);
+    return frame(definition.title, [...top, '', input, style.grey(active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`), '', footer], rows, cols);
   }
   const head = [
     ...top,
@@ -782,23 +824,28 @@ function pickerRows(list: PickerRowList, room: number, inner: number): string[] 
 
   // Grow outward from the active row, one side then the other, so it stays
   // near the middle until one end of the list is reached.
-  const fit = Math.max(1, room - 2);
-  let lo = index;
-  let hi = index;
-  let used = blocks[index].length;
-  for (let grew = true; grew;) {
-    grew = false;
-    if (hi + 1 < blocks.length && used + blocks[hi + 1].length <= fit) {
-      hi += 1;
-      used += blocks[hi].length;
-      grew = true;
+  const grow = (fit: number) => {
+    let lo = index;
+    let hi = index;
+    let used = blocks[index].length;
+    for (let grew = true; grew;) {
+      grew = false;
+      if (hi + 1 < blocks.length && used + blocks[hi + 1].length <= fit) {
+        hi += 1;
+        used += blocks[hi].length;
+        grew = true;
+      }
+      if (lo > 0 && used + blocks[lo - 1].length <= fit) {
+        lo -= 1;
+        used += blocks[lo].length;
+        grew = true;
+      }
     }
-    if (lo > 0 && used + blocks[lo - 1].length <= fit) {
-      lo -= 1;
-      used += blocks[lo].length;
-      grew = true;
-    }
-  }
+    return { lo, hi, fit };
+  };
+  // A row for each "more" line the window needs: one at an end of the list, two in its middle.
+  const once = grow(Math.max(1, room - 1));
+  const { lo, hi, fit } = once.lo > 0 && once.hi < blocks.length - 1 ? grow(Math.max(1, room - 2)) : once;
   return [
     ...(lo > 0 ? [style.grey(`  ↑ … +${lo} more`)] : []),
     ...blocks.slice(lo, hi + 1).flat().slice(0, fit),

@@ -120,7 +120,11 @@ whose API stays the one contract every client uses.**
   output as it comes, then connects again. It never asks for or stores a
   password and never uses `sudo` itself; if anything fails it stops and shows
   the command to run by hand. The command is one of Ordewell's own, chosen by
-  the machine's shell, never text a caller passes (#374).
+  the machine's shell, never text a caller passes (#374). The desktop app's
+  connect dialog offers it as a button beside the error, and `ordewell tui
+  --ssh` as a yes or no question; each names the host and the command first.
+  The desktop's main process runs only the offer its own last failed connect
+  made, so a page names a machine and never a command.
 
 - **A remote folder is its own window (M5).** A desktop window shows one
   workspace on one machine (ADR-0063 H6, with the machine added to its key).
@@ -300,9 +304,6 @@ Slice 10 rewrites the item on the local API server for 0.16.0. Its substance:
 - **Keeping a run on Windows (M7).** There the TUI's daemon stays in the TUI's
   console and stops with the TUI, with no question and no rejoin.
 - **Env-held settings across daemons** (question 19 below).
-- **Offering the install or update in the surfaces (M4).** Core runs it
-  (`installRemote`, for the `install` a connect's problem carries); the desktop
-  app's button and the TUI's question are #374's second part.
 
 ## The questions the code answered
 
@@ -447,3 +448,6 @@ Later steps, each to get its own GitHub issue:
   stores a password, never uses `sudo` itself, and stops with the shown
   command if anything fails. Windows remotes take the npm install and
   `ordewell update` through PowerShell, unverified like the rest of them (#382).
+- 2026-12-21 — the desktop connect dialog and `ordewell tui --ssh` offer that
+  install or update after the person confirms (#374, second part); a Windows
+  host's confirm says it may need checking.

@@ -117,7 +117,7 @@ function installedMatchesLockfile() {
 export function testWithCoverage(runs) {
   const { workspaces } = JSON.parse(readFileSync('package.json', 'utf8'));
   const failed = (runs ?? workspaces.map((dir) => ({ dir, script: 'test:coverage' })))
-    .filter(({ dir, script }) => npm('run', script, '-w', dir, '--', '--maxWorkers=2', '--minWorkers=1') !== 0)
+    .filter(({ dir, script }) => npm('run', script, '-w', dir, '--', '--maxWorkers=2') !== 0)
     .map(({ dir }) => dir);
   if (failed.length) console.error(`\nCoverage run failed in: ${failed.join(', ')}`);
   return failed.length ? 1 : 0;
@@ -228,7 +228,7 @@ export const STEPS = {
     }
     return 0;
   },
-  'Repository-wide guards': () => npm('run', 'test:guards', '--', '--maxWorkers=2', '--minWorkers=1'),
+  'Repository-wide guards': () => npm('run', 'test:guards', '--', '--maxWorkers=2'),
   'Planner conversation loop — offline e2e (mock model, no API key)': plannerE2e,
   'Build the standalone CLI binary': seaStep(() => sh('node', ['scripts/sea/build.mjs'])),
   'CLI binary — offline e2e, no Node on PATH': seaStep(() => sh(SEA_BINARY, ['--version']) || sh('node', ['bench/live/drive-binary.mjs', '--bin', SEA_BINARY])),

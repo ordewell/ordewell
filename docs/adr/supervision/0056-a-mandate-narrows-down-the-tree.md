@@ -114,10 +114,17 @@ Judgment stays the planner's.
   not finish, so a child holds them without asking and `narrow` refuses a mandate that
   would lack one. So a child can hold a grant the root does not: what narrows is
   `grantable`, and turning delegation on is the user's consent to that. A delegated
-  task's `grants` names what it asks for past the floor, and absent asks for nothing.
-  `research`, `delegate` and `effect` are grantable only by name: a child holds one
-  only where its delegated task's `grants` names it, so a subtree fans out, grows
-  deeper, or reaches out, only where its parent wrote that down.
+  task's `grants` names what it asks for past the floor, and absent asks for
+  `delegate` and `research`. So a subtree grows deeper by default, within the depth
+  the user set: a child holds `delegate` while its own depth is above 0 and its
+  parent may hand it on, and never at 0, where every delegated task it wrote would be
+  refused. And it explores the way its prompt teaches, with research tasks: they only
+  read, and spend from the child's own budget. A written `grants` is the whole ask,
+  so a parent withholds `delegate` or `research` by writing a list that leaves it
+  out, `[]` included, and a child without `research` is taught no research task.
+  `effect` is grantable only by name: a child holds it only where its delegated
+  task's `grants` names it, so a subtree reaches out only where its parent wrote
+  that down.
 - **Limits (M3).**
 
   | limit | root | child |
@@ -197,12 +204,19 @@ Judgment stays the planner's.
     already on its way, so a node stops short of its limit. The
     reserve is an allowance per live session for what is in flight, held from the claim
     to the attempt's end, and what is left of the subplanner's own share beside it. A
-    claim that would breach it is refused. What is live is not logged: nothing is live
+    session's allowance is twice the largest single call its node's own sessions have
+    reported (an aggregate across calls is no call), since the call on its way and the one
+    after are each as large as a long context has grown: never under a floor of 200,000,
+    which is what a node that has seen no call holds and what a carve keeps for its
+    subplanner's first turn, and never over a cap of five floors, 1,000,000, so one
+    outsized call cannot hold a parent's whole budget. The size is read from the log as
+    the rest of the ledger is, so a restart keeps it. A claim, and a turn, that would
+    breach it is refused, naming the allowance asked. What is live is not logged: nothing is live
     after a restart, so a rebuilt `reserve` is that share alone. An attempt's spending
     past the node's room takes its children's room as a turn's does, so a node's own
     work cannot spend what they hold. When what a node can reach would no longer pay for
     what is on its way, two calls of the size just reported for each live session and
-    never more than the reserve, the node stops (ADR-0055 D16) and ends `blocked`. Ready work refused with nothing
+    never more than that session's allowance, the node stops (ADR-0055 D16) and ends `blocked`. Ready work refused with nothing
     live to free room is another thing, since no event would tick it again: its
     subplanner is woken once, so it can ask, and the node ends `blocked` with a derived
     report once a turn ends with no question waiting and still no room. One with no
@@ -435,9 +449,12 @@ Judgment stays the planner's.
   attempt that would spend it, naming a budget nobody had set.
 - **What a child leaves flows to its siblings.** Rejected: a return would wake them all, and
   replay would depend on the order children ended.
-- **`research` by default on a delegated task.** Dropped: a harness's subagents pass no
-  claim and their usage arrives afterwards, so a task that left `grants` out would have
-  turned on fan-out that nothing refuses.
+- **`research` by default on a delegated task.** Dropped at first: a harness's subagents
+  pass no claim and their usage arrives afterwards, so a task that left `grants` out would
+  have turned on fan-out that nothing refuses. Adopted on 2026-12-21 (see History): every
+  child's prompt teaches research tasks as how it explores, so a child without the grant
+  planned them and was refused, and what its subagents spend still counts against the
+  child's own budget, which stops it.
 - **Letting a parent allow a child's runner approval.** Rejected: it widens the mode the plan
   set (ADR-0001, ADR-0029).
 - **A separate URL per role's tool list.** Dropped: the MCP specification allows lists to vary
@@ -448,6 +465,11 @@ Judgment stays the planner's.
   call it counts, so a real run went past its grant by a call and could never have
   stopped in time. A stop at `limit` less the whole reserve was too early the other way,
   giving up work a node could pay for.
+- **A fixed allowance of 200,000 per session.** Dropped: over 12,660 real calls the median
+  was 132,000 tokens, p90 281,000 and p99 423,000, a quarter of them over 200,000, so a
+  start gate of 200,000 did not cover one p90 call and a node passed its limit by some
+  360,000 per live session. Twice the largest call seen keeps the next two covered; the
+  floor stays at 200,000, which the smallest delegated budget is sized from.
 - **A deadline or a default answer to a child's question.** Rejected: ADR-0053's reason.
   The checkpoint deadline of ADR-0029 is on a task's checkpoint, not on a
   subplanner's question to its parent.
@@ -495,3 +517,6 @@ Judgment stays the planner's.
 - 2026-11-02 — from an audit: `narrow` refuses a runner or model set that keeps nothing, a child's `SessionCatalog` assigns within its limits, and which of those limits a delegated task can ask for is said; a plan's budgets are held to its node's room together, not one by one, and its brief says that room.
 - 2026-11-02 — a person with a child plan open may answer what that plan holds, under its subplanner's `steer`; the list stays the root's (M8, ADR-0055 D20).
 - 2026-12-02 — absent is denial at the root at Act too, the root's Act supervisor may allow what the classifier allows, and a tripped wake-up rate pauses rather than ending a child ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-21 — a delegated task's absent `grants` ask for `delegate`, so subplanners nest by default while depth lasts, and a written list that leaves it out withholds it; a node with no depth left holds no `delegate`, is neither offered delegation nor taught it, and a delegated task it writes is refused by its depth (M2, ADR-0055 D19). Each planner that may delegate is told its budget, its depth left, and its delegated-task and child-plan task limits.
+- 2026-12-21 — a session's reserve is twice the largest call its node has seen, within a floor of 200,000 and a cap of 1,000,000, where it was 200,000 whatever the calls: at p90's 281,000 a node passed its limit (M5).
+- 2026-12-21 — absent `grants` ask for `research` too (M2): a child's prompt taught research tasks while its default mandate refused them. A child whose written list leaves `research` out is taught none: no research task, example or strategy that rests on one. A delegated task's budget is at least 3,000,000 tokens, refused below that as it is written, and the planner is told what calls and change tasks cost (ADR-0055 D19).

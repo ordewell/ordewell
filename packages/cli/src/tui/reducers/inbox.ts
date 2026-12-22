@@ -1,6 +1,6 @@
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { sanitize, truncate } from '../ansi';
-import type { PickerItem, PickerState, PromptAction, TuiState } from '../state';
+import type { PickerExplain, PickerItem, PickerState, PromptAction, TuiState } from '../state';
 import { say } from '../transcript';
 import { fail, step, type Effect, type Step } from './shared';
 import { openTaskView } from './taskView';
@@ -29,8 +29,15 @@ const oneLine = (state: TuiState, text: string): string => truncate(sanitize(tex
 const labelOf = (state: TuiState, e: Escalation): string =>
   e.task ? oneLine(state, `${e.task.ref} ${e.task.title}`) : 'The run';
 
+/** A guide's words are the daemon's and a task's title is a model's: sanitized, and one paragraph, where they are drawn. */
+const clean = (text: string): string => sanitize(text).replace(/\s+/g, ' ').trim();
+
+/** What a row says of an escalation: its reason, and the guide's why line when the daemon sent one (#505). */
+const detailOf = (state: TuiState, e: Escalation): string =>
+  e.guide ? truncate(clean(`${e.reason} ${e.guide.why}`), Math.max(1, 3 * state.cols)) : oneLine(state, e.reason);
+
 export function inboxItems(state: TuiState): PickerItem[] {
-  return listOf(state).map((e) => ({ id: e.id, label: labelOf(state, e), detail: oneLine(state, e.reason) }));
+  return listOf(state).map((e) => ({ id: e.id, label: labelOf(state, e), detail: detailOf(state, e) }));
 }
 
 function optionDetail(option: EscalationOption): string | undefined {
@@ -40,8 +47,23 @@ function optionDetail(option: EscalationOption): string | undefined {
   return undefined;
 }
 
+/**
+ * The recommended option's row says so, with the guide's reason for it. A
+ * terminal too short for every option keeps only the word: `?` reads the reason.
+ */
+function optionRow(e: Escalation, o: EscalationOption): PickerItem {
+  const join = (parts: (string | undefined)[]): string => parts.filter((d): d is string => d !== undefined).join(' · ');
+  const recommended = e.guide?.recommended.option === o.id;
+  const detail = join([recommended ? `recommended: ${clean(e.guide!.recommended.reason)}` : undefined, optionDetail(o)]);
+  return {
+    id: o.id, label: o.label,
+    ...(detail ? { detail } : {}),
+    ...(recommended ? { shortDetail: join(['recommended', optionDetail(o)]) } : {}),
+  };
+}
+
 function answerItems(state: TuiState, e: Escalation): PickerItem[] {
-  const options = e.options.map((o): PickerItem => ({ id: o.id, label: o.label, detail: optionDetail(o) }));
+  const options = e.options.map((o) => optionRow(e, o));
   return e.task ? [...options, { id: OPEN_TASK, label: 'Open the task', detail: oneLine(state, `${e.task.ref} ${e.task.title}`) }] : options;
 }
 
@@ -51,9 +73,39 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
   };
 }
 
-function answerPicker(state: TuiState, e: Escalation): PickerState {
+/** Under the title: the reason, then the guide's why, and when no option is safe to recommend, that and why. */
+function hintOf(state: TuiState, e: Escalation): string {
+  if (!e.guide) return oneLine(state, e.reason);
+  const { why, recommended } = e.guide;
+  // Whole, not cut to a line before the why: the picker cuts the hint short where the terminal has no room.
+  return [clean(e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
+}
+
+/** What `?` reads: why it stopped, what is recommended, what each offered option does, and what happens after. */
+function explanationOf(e: Escalation, open: boolean, scroll?: number): PickerExplain | undefined {
+  const guide = e.guide;
+  if (!guide) return undefined;
+  const label = (id: string | null): string => e.options.find((o) => o.id === id)?.label ?? String(id);
+  const effects = e.options.flatMap((o) => (guide.effects[o.id] ? [{ lead: `${sanitize(o.label)}:`, text: clean(guide.effects[o.id] ?? '') }] : []));
   return {
-    title: labelOf(state, e), hint: oneLine(state, e.reason), items: answerItems(state, e), filter: '', index: 0, multi: false, chosen: [], filterable: false,
+    open,
+    ...(scroll ? { scroll } : {}),
+    lines: [
+      { text: clean(guide.why) },
+      { text: guide.recommended.option === null
+        ? `No option is recommended: ${clean(guide.recommended.reason)}`
+        : `Recommended: ${sanitize(label(guide.recommended.option))}. ${clean(guide.recommended.reason)}` },
+      ...(effects.length > 0 ? [{ text: 'What each choice does:' }, ...effects] : []),
+      { text: clean(guide.afterwards.text) },
+    ],
+  };
+}
+
+function answerPicker(state: TuiState, e: Escalation, explain?: PickerExplain): PickerState {
+  const explanation = explanationOf(e, explain?.open ?? false, explain?.scroll);
+  return {
+    title: labelOf(state, e), hint: hintOf(state, e), items: answerItems(state, e), filter: '', index: 0, multi: false, chosen: [], filterable: false,
+    ...(explanation ? { explain: explanation } : {}),
     action: { kind: 'inbox-answer', escalationId: e.id },
   };
 }
@@ -172,5 +224,5 @@ export function refillInbox(state: TuiState): TuiState {
   const kept = overlay.picker.items[overlay.picker.index]?.id;
   const items = answerItems(state, e);
   const index = Math.max(0, items.findIndex((i) => i.id === kept));
-  return { ...state, overlay: { kind: 'picker', picker: { ...answerPicker(state, e), index } } };
+  return { ...state, overlay: { kind: 'picker', picker: { ...answerPicker(state, e, overlay.picker.explain), index } } };
 }

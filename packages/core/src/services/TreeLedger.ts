@@ -1,10 +1,10 @@
-import { childPath, isWithin, parentPath, ROOT_NODE, SESSION_RESERVE_TOKENS, type NodePath, type TreeFact } from '../models/TreeEvent';
+import { childPath, isWithin, parentPath, ROOT_NODE, SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS, type NodePath, type TreeFact } from '../models/TreeEvent';
 import { BOARD_LIMITS, type BoardDraft, type BoardEntry } from '../models/Board';
 import { spentTokens, type UsageRecord } from '../models/Usage';
 import type { EventStore } from './eventStore';
 import { narrow, type Mandate, type MandateRefusal, type MandateRequest } from './Mandate';
 
-export { SESSION_RESERVE_TOKENS };
+export { SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS };
 
 /** One node as the log leaves it. */
 export interface TreeNode {
@@ -132,7 +132,7 @@ export interface NodeBudget {
 }
 
 export interface TreeLedgerOptions {
-  /** {@link SESSION_RESERVE_TOKENS} unless a test works with smaller numbers. */
+  /** The floor of a session's reserve: {@link SESSION_RESERVE_TOKENS} unless a test works with smaller numbers. Its cap is five times it, {@link SESSION_RESERVE_CAP_TOKENS}. */
   sessionReserve?: number;
   /** The log refused a write. What it refused waits and goes with the next. */
   failed?: (err: unknown) => void;
@@ -158,7 +158,11 @@ const levelOf = (node: NodePath): number => node.split('/').length - 1;
  * What is live is held here and never logged: nothing is live after a restart.
  */
 export class TreeLedger {
-  private readonly reserve: number;
+  /** A session's reserve before its node has seen a call, and never less. */
+  private readonly reserveFloor: number;
+  private readonly reserveCap: number;
+  /** The largest call each node's own sessions reported, from the log as the rest is: what sizes its reserve. */
+  private readonly largestCall = new Map<NodePath, number>();
   private readonly failed: (err: unknown) => void;
   /** Sessions holding an allowance, by node. */
   private readonly live = new Map<NodePath, number>();
@@ -181,7 +185,8 @@ export class TreeLedger {
   private readonly tree: TreeState = new Map();
 
   private constructor(private readonly store: EventStore, options: TreeLedgerOptions) {
-    this.reserve = options.sessionReserve ?? SESSION_RESERVE_TOKENS;
+    this.reserveFloor = options.sessionReserve ?? SESSION_RESERVE_TOKENS;
+    this.reserveCap = this.reserveFloor * (SESSION_RESERVE_CAP_TOKENS / SESSION_RESERVE_TOKENS);
     this.failed = options.failed ?? (() => undefined);
   }
 
@@ -196,6 +201,7 @@ export class TreeLedger {
   /** One fact on the tree and on what answers for walking it. */
   private apply(fact: TreeFact): void {
     applyFact(this.tree, fact);
+    if (fact.kind === 'tokens_spent' && fact.call && fact.tokens > (this.largestCall.get(fact.node) ?? 0)) this.largestCall.set(fact.node, fact.tokens);
     const parent = parentPath(fact.node);
     if (fact.kind === 'node_closed' && parent !== null) this.openUnder.get(parent)?.delete(fact.node);
     if (fact.kind !== 'node_opened') return;
@@ -256,8 +262,19 @@ export class TreeLedger {
     return found;
   }
 
+  /**
+   * What one session at `node` holds for what it has in flight (M5): the call
+   * on its way and the one after, each sized as the largest call this node has
+   * seen, since a long context only grows. Never under the floor, which holds a
+   * node that has seen none, nor over the cap, which keeps one outsized call from
+   * holding a parent's whole budget.
+   */
+  private reserve(node: NodePath): number {
+    return Math.min(this.reserveCap, Math.max(this.reserveFloor, 2 * (this.largestCall.get(node) ?? 0)));
+  }
+
   private liveReserve(node: NodePath): number {
-    return (this.live.get(node) ?? 0) * this.reserve;
+    return (this.live.get(node) ?? 0) * this.reserve(node);
   }
 
   /** What `limit` leaves once its node's spending and children are paid: its reserve and room. */
@@ -277,7 +294,7 @@ export class TreeLedger {
    */
   private claimRoom(path: NodePath): number {
     const node = this.at(path);
-    return node.open ? Math.max(0, this.free(node) - Math.max(node.kept, this.reserve) - this.liveReserve(path)) : 0;
+    return node.open ? Math.max(0, this.free(node) - Math.max(node.kept, this.reserve(path)) - this.liveReserve(path)) : 0;
   }
 
   numbers(path: NodePath): BudgetNumbers {
@@ -299,15 +316,17 @@ export class TreeLedger {
       tree: this,
       refusal: () => {
         const left = this.claimRoom(path);
-        return left >= this.reserve ? null : `Level ${levelOf(path)} refused this start: a session here needs ${this.reserve} tokens to start, and ${left} of its ${this.at(path).limit} are left.`;
+        const needs = this.reserve(path);
+        return left >= needs ? null : `Level ${levelOf(path)} refused this start: a session here needs ${needs} tokens to start, and ${left} of its ${this.at(path).limit} are left.`;
       },
       hold: () => this.hold(path),
-      spent: (record, { taskId, attempt }) => this.spend(path, spentTokens(record), { taskId, attempt }),
+      spent: (record, { taskId, attempt }) => this.spend(path, spentTokens(record), { taskId, attempt }, record.aggregate !== true),
       turnRefusal: () => {
         const left = this.turnCover(path);
-        return left >= this.reserve ? null : `Level ${levelOf(path)} refused this turn: a turn here needs ${this.reserve} tokens to start, and ${left} are left across this node and its children.`;
+        const needs = this.reserve(path);
+        return left >= needs ? null : `Level ${levelOf(path)} refused this turn: a turn here needs ${needs} tokens to start, and ${left} are left across this node and its children.`;
       },
-      turnSpent: (record) => this.spend(path, spentTokens(record), { turn: true }),
+      turnSpent: (record) => this.spend(path, spentTokens(record), { turn: true }, record.aggregate !== true),
       woken: (child) => { this.wakers.set(path, child); },
       parked: () => this.park(path),
       stop: (why) => this.stopNode(path, why),
@@ -431,7 +450,7 @@ export class TreeLedger {
     }
     const limit = narrowed.mandate.limits.tokens;
     const path = childPath(parent, String(this.at(parent).opened + 1));
-    this.write({ kind: 'node_opened', node: path, sessionId: child.sessionId, taskId: child.taskId, limit, kept: Math.min(limit, this.reserve) });
+    this.write({ kind: 'node_opened', node: path, sessionId: child.sessionId, taskId: child.taskId, limit, kept: Math.min(limit, this.reserveFloor) });
     return { ok: true, mandate: narrowed.mandate, budget: this.node(path) };
   }
 
@@ -486,12 +505,14 @@ export class TreeLedger {
     return ROOT_NODE;
   }
 
-  private spend(path: NodePath, tokens: number, tag: { taskId?: string; attempt?: number; turn?: true }): void {
+  /** `oneCall`: the record is one model call, not a sum across several, so it can size its node's reserve. */
+  private spend(path: NodePath, tokens: number, tag: { taskId?: string; attempt?: number; turn?: true }, oneCall: boolean): void {
     if (tokens <= 0) return;
     // A runner winds down after its attempt: what it reports still has to be paid for, and not from a turn's share.
     const node = this.nearestOpen(path);
     const { turn, ...on } = tag;
-    this.write({ kind: 'tokens_spent', node, tokens, ...on, ...(turn && node === path ? { turn } : {}) });
+    const own = node === path;
+    this.write({ kind: 'tokens_spent', node, tokens, ...on, ...(turn && own ? { turn } : {}), ...(oneCall && own ? { call: true as const } : {}) });
     this.settle(node);
     this.stopShortOfLimit(node, tokens, turn === true);
   }
@@ -502,13 +523,14 @@ export class TreeLedger {
    * or more. It stops while what it can reach still pays for what is on its way:
    * the next call of each live session and the one after, each the size of the
    * one just reported, which a long context only grows from. An estimate, never
-   * more than the reserve that is held for it. No live session means a runner
+   * more than the reserve that is held for it, which twice the largest call
+   * sizes. No live session means a runner
    * winding down, with no call to follow.
    */
   private stopShortOfLimit(path: NodePath, call: number, turn: boolean): void {
     const sessions = (this.live.get(path) ?? 0) + (turn ? 1 : 0);
     if (sessions === 0) return;
-    const inFlight = sessions * Math.min(2 * call, this.reserve);
+    const inFlight = sessions * Math.min(2 * call, this.reserve(path));
     const reach = this.openChildren(path).reduce((total, child) => total + this.room(child), this.free(this.at(path)));
     if (reach <= inFlight) this.spentOut(path);
   }
@@ -539,7 +561,7 @@ export class TreeLedger {
   private park(path: NodePath): void {
     const node = this.at(path);
     if (node.open) {
-      const want = this.reserve - node.kept;
+      const want = this.reserve(path) - node.kept;
       if (want > 0) {
         const fromRoom = Math.min(want, this.room(node));
         const tokens = fromRoom + this.takeFromChildren(path, want - fromRoom);

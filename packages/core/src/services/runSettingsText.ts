@@ -1,5 +1,6 @@
 import type { SupervisorLevel } from '../models/Execution';
 import type { GlobalRunSettings } from './SettingsService';
+import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 
 /** How every surface words the run settings (ADR-0030), so they all say the same thing. */
 
@@ -28,10 +29,10 @@ export const treeShapeSummary = (run: GlobalRunSettings): string =>
 /** The budget turning delegation on again takes, or null where the user has entered none and must. */
 export const keptDelegationBudget = (run: GlobalRunSettings): number | null => (run.delegationBudget > 0 ? run.delegationBudget : null);
 
-/** What turns delegation on where it may be turned on at all (ADR-0055 D21). */
+/** Delegation's kill switch (ADR-0055 D21): `0` takes it out of a build, and the daemon tells its surfaces so. */
 export const DELEGATION_ENV = 'ORDEWELL_DELEGATION';
 
-/** What {@link delegationSwitchedOn} reads of the place it runs in, so a test can put it anywhere. */
+/** What a switch reads of the place it runs in, so a test can put it anywhere. */
 export interface DelegationPlace {
   /** The variable's value, as this process has it. */
   env: string | undefined;
@@ -41,15 +42,23 @@ export interface DelegationPlace {
 }
 
 /**
- * Whether delegation is offered here. It stays off in anything published
- * (ADR-0055 D21): the rest of the feature is unbuilt, a subplanner approves a
- * plan nobody reads, and a variable a user can set in a shell must not reach
- * that from a package. So the variable counts only in a build run from a git
- * checkout of this repository: an installed package sits under `node_modules`,
- * however that project is kept, and a packaged extension has no checkout above
- * it. The stored setting stays inert everywhere else.
+ * Whether delegation is offered here: in every build, unless the kill switch
+ * `ORDEWELL_DELEGATION=0` is set (ADR-0055 D21). Offered turns nothing on:
+ * the user's delegation budget does, 0 by default, so a session stays flat
+ * until they set one and confirm it. Where it runs no longer counts. Read at
+ * each call, so a test can set the variable.
  */
-export function delegationSwitchedOn({ env, moduleDir, exists }: DelegationPlace): boolean {
+export function delegationOffered(place: DelegationPlace = placeHere(DELEGATION_ENV)): boolean {
+  return place.env !== '0';
+}
+
+/**
+ * Whether a variable set to `1` counts here: only in a build run from a git
+ * checkout of this repository. An installed package sits under `node_modules`,
+ * however that project is kept, and a packaged extension has no checkout above
+ * it, so a variable a user can set in a shell reaches nothing from a package.
+ */
+function checkoutSwitchedOn({ env, moduleDir, exists }: DelegationPlace): boolean {
   if (env !== '1' || moduleDir === null) return false;
   const parts = moduleDir.split(/[\\/]/);
   if (parts.includes('node_modules')) return false;
@@ -70,21 +79,18 @@ function placeHere(variable: string): DelegationPlace {
   return { env: process.env[variable], moduleDir: file.replace(/[\\/][^\\/]*$/, ''), exists: (path) => fs.existsSync(path) };
 }
 
-/** Whether any surface offers the delegation setting, and whether a planner may write a delegated task. */
-export const DELEGATION_OFFERED = delegationSwitchedOn(placeHere(DELEGATION_ENV));
-
 /** What turns containers on where they may be turned on at all (ADR-0059 L5). */
 export const CONTAINERS_ENV = 'ORDEWELL_CONTAINERS';
 
 /**
  * Whether the `containers` setting is read at all. Containers are held out of
- * a published build like delegation (ADR-0055 D21), by the same test of a git
- * checkout and its own variable: the container review's findings are not all
- * closed, and a setting a user can type must not promise an isolation this
+ * a published build, as delegation once was (ADR-0055 D21), by a test of a
+ * git checkout and their own variable: the container review's findings are not
+ * all closed, and a setting a user can type must not promise an isolation this
  * build does not yet prove. Read at call time, so a test can set the variable.
  */
 export function containersOffered(place: DelegationPlace = placeHere(CONTAINERS_ENV)): boolean {
-  return delegationSwitchedOn(place);
+  return checkoutSwitchedOn(place);
 }
 
 export const ACT_RISK = 'Tasks it adds run too, ops tasks included, which can act on real systems unattended.';
@@ -109,6 +115,24 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner working on its own branch. A subplanner stays inside the mandate it is given and cannot widen it; this setting grants nothing else.';
 export const SUBPLANNER_ACCOUNTING = 'The budget is one allowance of tokens for the whole tree, counted approximately from what runners report: usage arrives after a call, so a tree can pass it a little.';
 export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it. You confirm once, when you turn Subplanners on.';
+
+/**
+ * The tree budget a surface offers the first time Subplanners is turned on
+ * (ADR-0055 D19), in the box where it has one and as a hint where it has none.
+ * Only offered: nothing is saved until the user confirms it, as before.
+ */
+export const SUGGESTED_TREE_BUDGET = 100_000_000;
+/** Below this a tree's subplanners may spend their budgets planning, and a surface warns (ADR-0055 D19). */
+export const LOW_TREE_BUDGET = 10_000_000;
+const tokens = (n: number): string => n.toLocaleString('en-US');
+export const TREE_BUDGET_SUGGESTION = `A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: ${tokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget for a tree.`;
+
+/** What a surface says of a tree budget too small to get past planning; null for none, or one big enough. */
+export function treeBudgetWarning(budget: number): string | null {
+  return budget > 0 && budget < LOW_TREE_BUDGET
+    ? `Under ${tokens(LOW_TREE_BUDGET)} tokens a tree may spend it all planning and stop blocked: each delegated task needs at least ${tokens(MIN_DELEGATED_TOKENS)}.`
+    : null;
+}
 
 /** `on`/`off` as a switch's value; null for anything else. */
 export function parseSwitch(arg: string): boolean | null {

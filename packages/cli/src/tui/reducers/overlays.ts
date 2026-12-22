@@ -1,6 +1,6 @@
 import { DISCONNECT_NOTE } from '@ordewell/core';
 import { endpointUrlProblem, isApiProvider, noModelListMessage, overrideNeedsConfirmation, runnerHasNoModelList } from '@ordewell/core';
-import { bodyRows, helpScrollMax, recordScrollMax } from '../layout';
+import { bodyRows, explainScrollMax, helpScrollMax, recordScrollMax } from '../layout';
 import { findTask, refFor, visibleItems, type PickerItem, type PickerState, type TuiState } from '../state';
 import type { Key } from '../keys';
 import { handleApprovalKey, scrollApproval } from './approvals';
@@ -42,6 +42,8 @@ export function handleOverlayKey(state: TuiState, overlay: NonNullable<TuiState[
   if (key.name === 'escape' && overlay.kind === 'picker' && overlay.picker.action.kind === 'isolation-blocked') {
     return chooseBlocked(state, 'cancel');
   }
+  // An open explanation is read, not answered: esc goes back to the choices it explains, and only the next esc closes them.
+  if (overlay.kind === 'picker' && overlay.picker.explain?.open) return handleExplainKey(state, overlay.picker, key);
   if (key.name === 'escape') return step({ ...state, overlay: null });
   if (overlay.kind === 'prompt') return handlePromptKey(state, overlay, key);
   return handlePickerKey(state, overlay.picker, key);
@@ -172,9 +174,22 @@ function handlePromptKey(
   return step({ ...state, overlay: { ...overlay, value } });
 }
 
+/** The explanation a picker carries (an escalation's guide, #505): `?` or esc puts the choices back, the arrows scroll it, and nothing is answered meanwhile. */
+function handleExplainKey(state: TuiState, picker: PickerState, key: Key): Step {
+  const explain = picker.explain;
+  if (!explain) return step(state);
+  const show = (next: PickerState['explain']): Step => step({ ...state, overlay: { kind: 'picker', picker: { ...picker, explain: next } } });
+  if (key.name === 'escape' || (key.name === 'char' && key.char === '?')) return show({ lines: explain.lines, open: false });
+  const delta = ({ up: -1, scrollup: -WHEEL_NOTCH, down: 1, scrolldown: WHEEL_NOTCH, pageup: -bodyRows(state), pagedown: bodyRows(state) } as Record<string, number | undefined>)[key.name];
+  if (delta === undefined) return step(state);
+  return show({ ...explain, scroll: clamp((explain.scroll ?? 0) + delta, explainScrollMax(state)) });
+}
+
 function handlePickerKey(state: TuiState, picker: PickerState, key: Key): Step {
   const items = visibleItems(picker);
   const reopen = (next: PickerState): Step => step({ ...state, overlay: { kind: 'picker', picker: next } });
+  // Only a picker with something to explain takes the key: elsewhere a ? is filter text, as it was.
+  if (key.name === 'char' && key.char === '?' && picker.explain) return reopen({ ...picker, explain: { lines: picker.explain.lines, open: true } });
 
   if (key.name === 'up' || key.name === 'scrollup') return reopen({ ...picker, index: Math.max(0, picker.index - 1) });
   if (key.name === 'down' || key.name === 'scrolldown') {

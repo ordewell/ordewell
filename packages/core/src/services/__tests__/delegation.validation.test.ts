@@ -3,7 +3,7 @@ import { validatePlanTasks } from '../PlanValidator';
 import { applyTaskOps, type TaskOp } from '../TaskOps';
 import { checkPlanInvariants } from '../PlannedTask';
 import { PlanChangeCheck, type NodeFunds, type PlanChangeScope } from '../PlanChangeCheck';
-import { rootMandate, type Mandate } from '../Mandate';
+import { delegatedRequest, narrow, rootMandate, type Grant, type Mandate } from '../Mandate';
 import { createTask, keepExecutionState, type Task } from '../../models/Task';
 
 /**
@@ -17,7 +17,7 @@ const spec = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const delegated = (id: string, over: Record<string, unknown> = {}) => ({
   id, order: 1, title: `Task ${id}`, description: id, type: 'delegated', goal: `reach ${id}`, sliceType: 'AFK', dependencies: [],
-  budget: { tokens: 500_000 }, protectedPaths: ['tests/'], ...over,
+  budget: { tokens: 5_000_000 }, protectedPaths: ['tests/'], ...over,
 });
 const readOnlyCheck = (id: string, on: string[]) => spec(id, { readOnly: true, dependencies: on });
 const scriptCheck = (id: string, on: string[], over: Record<string, unknown> = {}) => ({
@@ -42,7 +42,7 @@ describe('a delegated task on a submitted plan', () => {
 
     if (!result.ok) throw new Error(result.errors.map((e) => e.message).join('; '));
     expect(result.tasks[0]).toMatchObject({
-      type: 'delegated', goal: 'reach d', budget: { tokens: 500_000 }, protectedPaths: ['tests/'], grants: ['research'], scope: { paths: ['packages/api/'] },
+      type: 'delegated', goal: 'reach d', budget: { tokens: 5_000_000 }, protectedPaths: ['tests/'], grants: ['research'], scope: { paths: ['packages/api/'] },
     });
     expect(result.tasks[0].prompt).toBeUndefined();
     expect(result.tasks[0].taskMode).toBeUndefined();
@@ -169,7 +169,7 @@ describe('an edit', () => {
 });
 
 describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
-  const root = (over: Partial<Parameters<typeof rootMandate>[0]> = {}) => rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 1_000_000, runners, models: {}, ...over });
+  const root = (over: Partial<Parameters<typeof rootMandate>[0]> = {}) => rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 10_000_000, runners, models: {}, ...over });
 
   const scopeOf = (mandate: Mandate | undefined, level = 0, before: Task[] = [], asChild = false, budget?: NodeFunds): PlanChangeScope => ({
     tasks: () => before,
@@ -184,18 +184,26 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
 
   const pair = [delegated('d'), readOnlyCheck('c', ['d'])];
 
-  it('passes for a node that holds `delegate`, and is refused with delegation off', () => {
+  it('passes for a node that holds `delegate`, and is refused with delegation off, a root in the words a build without delegation used (D21)', () => {
     expect(submitted(scopeOf(root()), pair).ok).toBe(true);
-    expect(messages(submitted(scopeOf(root({ delegationTokens: 0 })), pair))[0]).toBe('Level 0 refused this: it needs the delegate grant, and this node holds observe, research.');
+    expect(messages(submitted(scopeOf(root({ delegationTokens: 0 })), pair))[0]).toBe('Task "Task d" is a delegated task, and delegation is not available in this session.');
   });
 
   it('is refused for a planner with no node behind it, a one-shot plan', () => {
     expect(messages(submitted(scopeOf(undefined), pair))[0]).toMatch(/delegation is not available/);
   });
 
+  // A subplanner's own planning is a few million tokens: a smaller budget is spent before its first task starts.
+  it('refuses a budget too small to plan with, naming the least it takes', () => {
+    const rich = root({ delegationTokens: 100_000_000 });
+    const small = [delegated('d', { budget: { tokens: 1_000_000 } }), readOnlyCheck('c', ['d'])];
+    expect(messages(submitted(scopeOf(rich), small))).toEqual(['Task "Task d" asks a budget of 1000000 tokens, and a delegated task needs at least 3000000: its subplanner spends much of that planning. Give it more, or keep the work in this plan.']);
+    expect(submitted(scopeOf(rich), [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])]).ok).toBe(true);
+  });
+
   it('is narrowed as it is written: a budget past what is there is refused, naming the level', () => {
-    const big = [delegated('d', { budget: { tokens: 2_000_000 } }), readOnlyCheck('c', ['d'])];
-    expect(messages(submitted(scopeOf(root()), big))[0]).toBe('Level 0 refused limits.tokens: asked 2000000, and there is 1000000.');
+    const big = [delegated('d', { budget: { tokens: 20_000_000 } }), readOnlyCheck('c', ['d'])];
+    expect(messages(submitted(scopeOf(root()), big))[0]).toBe('Level 0 refused limits.tokens: asked 20000000, and there is 10000000.');
   });
 
   describe('the budgets of a plan together (ADR-0056 M5)', () => {
@@ -207,11 +215,11 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     };
 
     it('refuses budgets each of which passes alone and that together pass what is there, once', () => {
-      expect(messages(submitted(scopeOf(root()), asking(600_000, 600_000)))).toEqual(['Level 0 refused limits.tokens: asked 1200000, and there is 1000000.']);
+      expect(messages(submitted(scopeOf(root()), asking(6_000_000, 6_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 12000000, and there is 10000000.']);
     });
 
     it('takes budgets that come to exactly what is there', () => {
-      expect(submitted(scopeOf(root()), asking(600_000, 400_000)).ok).toBe(true);
+      expect(submitted(scopeOf(root()), asking(6_000_000, 4_000_000)).ok).toBe(true);
     });
 
     const edited = (scope: PlanChangeScope, ...ops: unknown[]) => new PlanChangeCheck(scope).checkNow({ kind: 'ops', ops: ops as TaskOp[] }, 'land');
@@ -221,39 +229,39 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     ];
 
     it('holds an edit to what the plan\'s other tasks still ask', () => {
-      const scope = scopeOf(root(), 0, standing(700_000));
-      expect(messages(edited(scope, ...added('more', 400_000)))).toEqual(['Level 0 refused limits.tokens: asked 1100000, and there is 1000000.']);
-      expect(edited(scope, ...added('more', 300_000)).ok).toBe(true);
+      const scope = scopeOf(root(), 0, standing(7_000_000));
+      expect(messages(edited(scope, ...added('more', 4_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 11000000, and there is 10000000.']);
+      expect(edited(scope, ...added('more', 3_000_000)).ok).toBe(true);
     });
 
     it('leaves a plan already past what is there free to come down, and to change what asks no more', () => {
-      const scope = scopeOf(root(), 0, standing(600_000, 600_000));
-      expect(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 500_000 } } }).ok).toBe(true);
+      const scope = scopeOf(root(), 0, standing(6_000_000, 6_000_000));
+      expect(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 5_000_000 } } }).ok).toBe(true);
       expect(edited(scope, { op: 'update', taskId: 'd1', changes: { goal: 'another' } }).ok).toBe(true);
-      expect(messages(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 700_000 } } }))).toEqual(['Level 0 refused limits.tokens: asked 1300000, and there is 1000000.']);
+      expect(messages(edited(scope, { op: 'update', taskId: 'd1', changes: { budget: { tokens: 7_000_000 } } }))).toEqual(['Level 0 refused limits.tokens: asked 13000000, and there is 10000000.']);
     });
 
     it('counts nothing for a task that has finished, whatever a whole plan\'s JSON says of it', () => {
-      const done = standing(600_000, 300_000).map((task) => (task.id === 'd0' ? { ...task, status: 'completed' as const } : task));
+      const done = standing(6_000_000, 3_000_000).map((task) => (task.id === 'd0' ? { ...task, status: 'completed' as const } : task));
       const scope = scopeOf(root(), 0, done);
-      expect(edited(scope, ...added('more', 600_000)).ok).toBe(true);
-      expect(submitted(scope, [...asking(600_000, 300_000), ...added('more', 600_000).map((op) => ({ ...op.task, order: 9 }))]).ok).toBe(true);
+      expect(edited(scope, ...added('more', 6_000_000)).ok).toBe(true);
+      expect(submitted(scope, [...asking(6_000_000, 3_000_000), ...added('more', 6_000_000).map((op) => ({ ...op.task, order: 9 }))]).ok).toBe(true);
     });
 
     it('reads what a ledger says is left over the mandate\'s limit, and a task\'s own ask from it', () => {
-      const budget = { limit: 1_000_000, left: 500_000, stillAsks: (task: Pick<Task, 'id'>) => (task.id === 'd0' ? 100_000 : 400_000) };
+      const budget = { limit: 10_000_000, left: 5_000_000, stillAsks: (task: Pick<Task, 'id'>) => (task.id === 'd0' ? 1_000_000 : 4_000_000) };
       const held = (tasks: Task[]) => scopeOf(root(), 0, tasks, false, budget);
-      expect(submitted(held([]), asking(900_000, 900_000)).ok).toBe(true);
-      const three = { ...budget, stillAsks: () => 300_000 };
-      expect(messages(submitted(scopeOf(root(), 0, [], false, three), asking(10, 10)))).toEqual(['Level 0 refused limits.tokens: asked 600000, and there is 500000.']);
+      expect(submitted(held([]), asking(9_000_000, 9_000_000)).ok).toBe(true);
+      const three = { ...budget, stillAsks: () => 3_000_000 };
+      expect(messages(submitted(scopeOf(root(), 0, [], false, three), asking(3_000_000, 3_000_000)))).toEqual(['Level 0 refused limits.tokens: asked 6000000, and there is 5000000.']);
     });
 
     it('holds one task to a raised limit, which its saved mandate does not know of, and to a lowered one', () => {
-      const raised = { limit: 1_500_000, left: 1_500_000, stillAsks: (task: Pick<Task, 'budget'>) => task.budget?.tokens ?? 0 };
+      const raised = { limit: 15_000_000, left: 15_000_000, stillAsks: (task: Pick<Task, 'budget'>) => task.budget?.tokens ?? 0 };
       const child = root({ level: 'act' });
-      expect(submitted(scopeOf(child, 1, [], true, raised), asking(1_200_000)).ok).toBe(true);
-      const lowered = { limit: 400_000, left: 900_000, stillAsks: () => 0 };
-      expect(messages(submitted(scopeOf(child, 1, [], true, lowered), asking(500_000)))).toEqual(['Level 1 refused limits.tokens: asked 500000, and there is 400000.']);
+      expect(submitted(scopeOf(child, 1, [], true, raised), asking(12_000_000)).ok).toBe(true);
+      const lowered = { limit: 4_000_000, left: 9_000_000, stillAsks: () => 0 };
+      expect(messages(submitted(scopeOf(child, 1, [], true, lowered), asking(5_000_000)))).toEqual(['Level 1 refused limits.tokens: asked 5000000, and there is 4000000.']);
     });
   });
 
@@ -280,6 +288,18 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     expect(messages(submitted(scopeOf(child, 1, [], true), [spec('a', { ops: true })]))).toContain('Level 1 refused Task "Task a": an ops task acts on the user\'s systems from their checkout, so none runs below the root.');
     const manual = { id: 'u', order: 1, title: 'Task u', description: 'u', type: 'user', sliceType: 'HITL', userSteps: [{ order: 1, instruction: 'x' }], dependencies: [] };
     expect(messages(submitted(scopeOf(child, 1, [], true), [manual]))).toContain('Level 1 refused Task "Task u": a manual task waits on a person, and none is below the root.');
+  });
+
+  it('takes a research task from a child whose task wrote no grants, and refuses one whose list left `research` out (ADR-0056 M2)', () => {
+    const parent = root({ level: 'act', delegationTokens: 100_000_000 });
+    const carved = (grants?: Grant[]) => {
+      const narrowed = narrow(parent, delegatedRequest({ budget: { tokens: 20_000_000 }, ...(grants ? { grants } : {}) }, 0));
+      if (!narrowed.ok) throw new Error('expected a mandate');
+      return narrowed.mandate;
+    };
+    const scout = [spec('scout', { readOnly: true, research: true })];
+    expect(submitted(scopeOf(carved(), 1, [], true), scout).ok).toBe(true);
+    expect(messages(submitted(scopeOf(carved(['delegate']), 1, [], true), scout))[0]).toMatch(/^Level 1 refused this: it needs the research grant/);
   });
 
   it('refuses a delegated task where the depth has run out', () => {

@@ -2,7 +2,7 @@ import http from 'http';
 import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { DEFAULT_PORT, isConnectionRefused } from './daemon';
-import { type ClientSurface, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
+import { type ClientSurface, DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
   Attachment,
@@ -48,6 +48,7 @@ import type {
   EscalationsResponse,
   ExecuteCommandResponse,
   ExecuteResponse,
+  ResumeRunResponse,
   ExecutionCommand,
   FileContentResponse,
   FileFindResponse,
@@ -103,8 +104,6 @@ import type {
   TaskMessageResponse,
   TaskRevertPreviewResponse,
 } from '@ordewell/core';
-
-const DEFAULT_HTTP_TIMEOUT_MS = 15 * 60 * 1000;
 
 /**
  * The one agent every daemon call uses. `http.globalAgent` carries a 5000 ms
@@ -369,7 +368,7 @@ export class ApiClient {
       const token = this.token();
       // The env override is explicit, so it bounds a turn too; without it a
       // turn has no idle bound (see `turn`) and anything else gets the default.
-      const idleBoundMs = hasConfiguredTimeout ? configuredTimeout : turn ? undefined : DEFAULT_HTTP_TIMEOUT_MS;
+      const idleBoundMs = hasConfiguredTimeout ? configuredTimeout : turn ? undefined : DAEMON_CALL_TIMEOUT_MS;
       const options: http.RequestOptions = {
         hostname: url.hostname,
         port: url.port,
@@ -548,6 +547,14 @@ export class ApiClient {
 
   executePlan(sessionId: string): Promise<ExecuteResponse> {
     return this.call('plans.execute', 'Execute failed', { params: { sessionId } });
+  }
+
+  /**
+   * Resume run (ADR-0081): land what is owed, continue what a restart cut in its
+   * saved session and start the rest, answering what it did and what it left.
+   */
+  resumeRun(sessionId: string): Promise<ResumeRunResponse> {
+    return this.call('plans.resumeRun', 'Resume run failed', { params: { sessionId } });
   }
 
   /**

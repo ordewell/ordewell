@@ -1,27 +1,30 @@
 import { describe, it, expect, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import type { IAiService } from '../AiService';
+import { rootMandate, type Mandate, type NodeAuthority } from '../Mandate';
 import { makeSession, scriptedPlanner, type PlannerTurn } from './sessionTestKit';
 
 /**
  * Who a Session lets write a delegated task, on the routes a planner has
- * (ADR-0055 D21, ADR-0056 M2): a delegated task exists only where the build
- * offers delegation and the mandate grants it, and a flat session's planner is
- * handed nothing new.
+ * (ADR-0055 D21, ADR-0056 M2): every build offers delegation unless its kill
+ * switch is set, the user's budget is what grants it, and a flat session's
+ * planner is handed nothing new and refused as it always was. `offered` left
+ * out is the session's own default, as a published build runs it.
  */
 
 const signal = new AbortController().signal;
 const SPEC = {
   id: 'd', order: 1, title: 'A subtree', description: 'd', type: 'delegated', goal: 'Reach it', sliceType: 'AFK', dependencies: [],
-  budget: { tokens: 1_000_000 }, protectedPaths: ['tests/'],
+  budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'],
 };
 const CHECK = { id: 'c', order: 2, title: 'Check it', description: 'c', type: 'ai', prompt: 'read it', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: ['d'] };
 
-function sessionWith(turns: PlannerTurn[], { tokens = 0, offered = false }: { tokens?: number; offered?: boolean } = {}) {
+function sessionWith(turns: PlannerTurn[], { tokens = 0, offered, child }: { tokens?: number; offered?: boolean; child?: NodeAuthority } = {}) {
   const planner = scriptedPlanner(turns);
   const session = makeSession({
+    ...(child ? { child } : {}),
     aiService: { reset: vi.fn(), ...planner.service } as unknown as Partial<IAiService>,
-    delegationOffered: offered,
+    ...(offered === undefined ? {} : { delegationOffered: offered }),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: tokens } }),
     modelResolver: { modelsForRunners: vi.fn().mockResolvedValue({}) },
   });
@@ -39,19 +42,44 @@ describe('a planner\'s conversation', () => {
     session.destroy();
   });
 
-  it('hands nothing either where a setting asks for it and the build does not offer it (D21)', async () => {
-    const { session, planner } = sessionWith([async () => undefined], { tokens: 5_000_000 });
+  it('hands nothing either where a budget asks for it and the kill switch is set (D21)', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { tokens: 5_000_000, offered: false });
     await session.startPlanning('A goal');
     expect(planner.requests[0].delegation).toBeUndefined();
     expect(planner.requests[0].plannerTools?.delegates).toBeUndefined();
     session.destroy();
   });
 
-  it('teaches it, with the tree\'s budget, where the build offers it and the mandate grants it', async () => {
-    const { session, planner } = sessionWith([async () => undefined], { tokens: 5_000_000, offered: true });
+  it('teaches it, with the tree\'s budget, in any build once the user sets a budget', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { tokens: 5_000_000 });
     await session.startPlanning('A goal');
     expect(planner.requests[0].plannerTools?.delegates).toBe(true);
     expect(planner.requests[0].delegation).toMatchObject({ tokens: 5_000_000, delegatedTasks: 8 });
+    session.destroy();
+  });
+});
+
+describe('a subplanner\'s conversation (ADR-0055 D19)', () => {
+  /** A child holding `delegate`, saved before its depth ran out or written by hand: only its depth tells it apart. */
+  const node = (depth: number): NodeAuthority => {
+    const held = rootMandate({ level: 'act', autorun: true, autonomous: true, delegationTokens: 400_000, runners: ['claude-code'], models: {} });
+    const mandate: Mandate = { ...held, grants: held.grantable, limits: { ...held.limits, depth, delegatedTasks: 5, tasksPerPlan: 20, wallClockMs: 3_600_000 } };
+    return { depth: 1, mandate: () => mandate };
+  };
+
+  it('neither offers nor teaches delegation to a node with no depth left', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { child: node(0) });
+    await session.startPlanning('A goal');
+    expect(planner.requests[0].plannerTools?.delegates).toBeUndefined();
+    expect(planner.requests[0].delegation).toBeUndefined();
+    session.destroy();
+  });
+
+  it('tells a node with depth left how deep it may still go and how many tasks it may write', async () => {
+    const { session, planner } = sessionWith([async () => undefined], { child: node(2) });
+    await session.startPlanning('A goal');
+    expect(planner.requests[0].plannerTools?.delegates).toBe(true);
+    expect(planner.requests[0].delegation).toEqual({ tokens: 400_000, depth: 2, delegatedTasks: 5, tasksPerPlan: 20, grantable: ['research', 'delegate'] });
     session.destroy();
   });
 });
@@ -64,30 +92,35 @@ describe('submit_plan and edit_plan', () => {
     replies.push(await tools.editPlan!({ ops: [{ op: 'add', task: { ...SPEC, id: undefined, order: undefined } }] as never }, { signal }));
   };
 
-  it('write a delegated task where it is granted', async () => {
+  it('write a delegated task where the user\'s budget grants it', async () => {
     replies.length = 0;
-    const { session } = sessionWith([SUBMIT], { tokens: 5_000_000, offered: true });
+    const { session } = sessionWith([SUBMIT], { tokens: 5_000_000 });
     await session.startPlanning('A goal');
     expect(replies[0].isError).toBeFalsy();
-    expect(session.planTasks[0]).toMatchObject({ type: 'delegated', goal: 'Reach it', budget: { tokens: 1_000_000 } });
+    expect(session.planTasks[0]).toMatchObject({ type: 'delegated', goal: 'Reach it', budget: { tokens: 3_000_000 } });
     session.destroy();
   });
 
-  it('refuse one where delegation is off, naming the grant, as an edit does', async () => {
-    replies.length = 0;
-    const { session } = sessionWith([SUBMIT], { tokens: 0, offered: true });
-    await session.startPlanning('A goal');
-    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('it needs the delegate grant') });
-    session.destroy();
-
-    replies.length = 0;
-    const edited = sessionWith([ADD_FIRST], { tokens: 0, offered: true });
-    await edited.session.startPlanning('A goal');
-    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('it needs the delegate grant') });
-    edited.session.destroy();
+  it('refuse one with no budget word for word as a build that did not offer delegation did, as an edit does', async () => {
+    const refusals = async (offered: boolean | undefined) => {
+      const texts: string[] = [];
+      for (const turn of [SUBMIT, ADD_FIRST]) {
+        replies.length = 0;
+        const { session } = sessionWith([turn], { tokens: 0, offered });
+        await session.startPlanning('A goal');
+        expect(replies[0].isError).toBe(true);
+        expect(session.planTasks.some((task) => task.type === 'delegated')).toBe(false);
+        texts.push(replies[0].text);
+        session.destroy();
+      }
+      return texts;
+    };
+    const flat = await refusals(undefined);
+    for (const text of flat) expect(text).toContain('is a delegated task, and delegation is not available in this session');
+    expect(flat).toEqual(await refusals(false));
   });
 
-  it('refuse one in a build that does not offer it, whatever a setting says', async () => {
+  it('refuse one where the kill switch is set, whatever a setting says', async () => {
     replies.length = 0;
     const { session } = sessionWith([SUBMIT], { tokens: 5_000_000, offered: false });
     await session.startPlanning('A goal');

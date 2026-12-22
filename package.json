@@ -52,16 +52,21 @@
     "@types/node": "^25.9.1",
     "@typescript-eslint/eslint-plugin": "^8.64.0",
     "@typescript-eslint/parser": "^8.64.0",
-    "@vitest/coverage-v8": "^2.1.9",
-    "@vscode/vsce": "^3.9.2",
-    "esbuild": "^0.27.7",
+    "@vitest/coverage-v8": "^4.1.12",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.1",
     "eslint": "^8.57.1",
-    "js-yaml": "^4.3.0",
+    "js-yaml": "^4.3.2",
     "postject": "1.0.0-alpha.6",
     "tsup": "^8.3.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
   },
   "overrides": {
-    "dompurify": "^3.4.17"
+    "dompurify": "^3.4.17",
+    "tsup": {
+      "esbuild": "$esbuild"
+    },
+    "zod": "^4.6.6"
   }
 }

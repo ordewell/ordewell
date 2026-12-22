@@ -1,42 +1,41 @@
 import React from 'react';
 import { describe, it, expect } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { DELEGATION_OFFERED, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import App from '../../test/ChatApp';
 import { post as send } from './webview';
 
 /*
- * A webview cannot read the checkout it was built from, so its own
- * DELEGATION_OFFERED is false wherever it runs: its host says whether
- * delegation is offered, with the run settings (ADR-0055 D21).
+ * A webview cannot read its daemon's environment: the host says whether
+ * delegation is offered, with the run settings, and the view shows it from
+ * that alone (ADR-0056 M9).
  */
 
-const settings = (delegationOffered?: boolean) => send({
-  type: 'setRunSettings', autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5_000_000 }, maxParallel: 5,
+const settings = (run: Partial<typeof RUN_SETTINGS_DEFAULTS>, delegationOffered?: boolean) => send({
+  type: 'setRunSettings', autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS, ...run }, maxParallel: 5,
   ...(delegationOffered === undefined ? {} : { delegationOffered }),
 } as never);
 
 describe('delegation, as the host tells the webview', () => {
-  it('has the webview\'s own switch off, as it is in any build', () => {
-    expect(DELEGATION_OFFERED).toBe(false);
+  it('shows the Subplanners switch, off by default, once the host says it is offered', () => {
+    render(<App />);
+    settings({}, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(within(screen.getByRole('group', { name: 'Subplanners' })).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('spinbutton', { name: 'Tree budget' })).toBeNull();
   });
 
-  it('shows the Tree budget and the summary once the host says it is offered', () => {
+  it('shows the Tree budget and the summary once the host says it is offered and a budget is set', () => {
     render(<App />);
-    settings(true);
+    settings({ delegationTokens: 5_000_000 }, true);
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     expect(screen.getByRole('spinbutton', { name: 'Tree budget' })).toBeInTheDocument();
   });
 
-  it('shows nothing of it when the host does not say so, or says it is not offered', () => {
-    const { unmount } = render(<App />);
-    settings();
-    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    expect(screen.queryByRole('spinbutton', { name: 'Tree budget' })).toBeNull();
-    unmount();
-
+  it('takes the fact back when a later reading says the daemon no longer offers it', () => {
     render(<App />);
-    settings(false);
+    settings({ delegationTokens: 5_000_000 }, true);
+    settings({ delegationTokens: 5_000_000 }, false);
     expect(screen.queryByText(/delegation/i)).toBeNull();
   });
 });

@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
+import type { EscalationOption } from '@ordewell/core';
 import { truncateCheckpointSummary } from '@ordewell/core/plan-utils';
+import { type EscalationGuide, GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
 
 interface CheckpointPanelProps {
   /** The paused task: a host that sends a person here finds the panel by it. */
@@ -17,6 +19,8 @@ interface CheckpointPanelProps {
    */
   draft?: CheckpointDraft;
   onDraft?: (draft: CheckpointDraft) => void;
+  /** The escalation's plain-words guide (#505), when the daemon sends one. */
+  guide?: EscalationGuide;
   onApprove: (words?: string, raiseTokens?: number) => void;
   onReject: (reason: string) => void;
 }
@@ -42,7 +46,13 @@ function raiseOf(text: string): number | undefined | null {
 
 const TIMEOUT_MINUTES = 3;
 
-export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, onApprove, onReject }: CheckpointPanelProps) {
+/** The two answers the panel offers, as the escalation's options name them. */
+const OPTIONS: readonly EscalationOption[] = [
+  { id: 'approve', label: 'Approve & Continue' },
+  { id: 'reject', label: 'Reject' },
+];
+
+export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, delegated = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
   const { words, reason, rejecting: showRejectInput, raise = '' } = draft ?? own;
   const write = (patch: Partial<CheckpointDraft>) => {
@@ -53,6 +63,7 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
   const [elapsed, setElapsed] = useState(0);
   const [showFull, setShowFull] = useState(false);
   const raiseTokens = raiseOf(raise);
+  const recommendedId = useId();
 
   useEffect(() => {
     const tick = () => setElapsed(Math.floor((Date.now() - pausedAt) / 60000));
@@ -93,6 +104,8 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
         )}
       </div>
 
+      {guide && <GuideWhy guide={guide} />}
+
       {delegated && !showRejectInput && (
         <div className="checkpoint-delegated">
           <label>
@@ -110,14 +123,36 @@ export default function CheckpointPanel({ taskId, taskTitle, summary, pausedAt, 
       )}
 
       {!showRejectInput ? (
-        <div className="checkpoint-actions">
-          <button className="checkpoint-approve-btn" disabled={raiseTokens === null} onClick={() => (delegated ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}>
-            Approve &amp; Continue
-          </button>
-          <button className="checkpoint-reject-btn" onClick={() => write({ rejecting: true })}>
-            Reject
-          </button>
-        </div>
+        <>
+          <div className="checkpoint-actions">
+            <button
+              className="checkpoint-approve-btn"
+              aria-describedby={isRecommended(guide, 'approve') ? recommendedId : undefined}
+              title={guide?.effects.approve}
+              disabled={raiseTokens === null}
+              onClick={() => (delegated ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
+            >
+              Approve &amp; Continue
+              {isRecommended(guide, 'approve') && <RecommendedTag />}
+            </button>
+            <button
+              className="checkpoint-reject-btn"
+              aria-describedby={isRecommended(guide, 'reject') ? recommendedId : undefined}
+              title={guide?.effects.reject}
+              onClick={() => write({ rejecting: true })}
+            >
+              Reject
+              {isRecommended(guide, 'reject') && <RecommendedTag />}
+            </button>
+          </div>
+          {guide && (
+            <>
+              <GuideRecommended guide={guide} options={OPTIONS} id={recommendedId} />
+              <GuideEffects guide={guide} options={OPTIONS} />
+              <GuideAfterwards guide={guide} />
+            </>
+          )}
+        </>
       ) : (
         <div className="checkpoint-reject-form">
           <textarea

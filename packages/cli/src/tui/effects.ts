@@ -18,6 +18,7 @@ import { closeChildLink, openChildLink, sessionLink, shownSession } from './sess
 import { FIRST_RUN_FEEDBACK_LINE } from './firstRunFeedback';
 import { CLIPBOARD_IMAGE_NAME, droppedPaths, hostClipboardHelpers, keptFile, readClipboardImage, takeDroppedFile, takeFile, type ClipboardHelpers, type ComposerFile, type TakenFile } from './attachFiles';
 import { SHARE_HINT } from '@ordewell/core';
+import { OWES_RESUME_NOTE, owesResume, resumeRunLines } from '../resumeRunView';
 
 /**
  * The slice of the daemon client the TUI needs. Derived from `ApiClient` rather
@@ -25,7 +26,7 @@ import { SHARE_HINT } from '@ordewell/core';
  * a test double is checked against what the client really returns.
  */
 export type OrdewellApi = Pick<ApiClient,
-  | 'startConversation' | 'sendConversationMessage' | 'uploadAttachment' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'cancelPlanning'
+  | 'startConversation' | 'sendConversationMessage' | 'uploadAttachment' | 'forceSendPlannerMessage' | 'queuePlannerMessage' | 'unqueuePlannerMessage' | 'executePlan' | 'stopExecution' | 'resumeRun' | 'cancelPlanning'
   | 'execute' | 'cancelPlannerResend' | 'retryPlannerCompaction'
   | 'getTaskLogAttempts' | 'getTaskLog'
   | 'invokeTaskCommand' | 'answerEscalation' | 'approveTaskCheckpoint' | 'rejectTaskCheckpoint'
@@ -442,6 +443,16 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'stopExecution':
       await api.stopExecution(effect.sessionId);
       return;
+
+    // Listening first, so the run it starts is shown from its first task. No
+    // wait on the run, as Execute has: a resume that only landed work starts none.
+    case 'resumeRun': {
+      await sessionLink(deps, effect.sessionId).ensure();
+      const { result } = await api.resumeRun(effect.sessionId);
+      dispatch({ type: 'notice', message: resumeRunLines(result, { retry: (ref) => `/retry ${ref}`, resume: '/resume-run' }).join('\n'), sessionId: effect.sessionId });
+      await refreshPlan(deps, effect.sessionId);
+      return;
+    }
 
     case 'cancelPlanning': {
       const { cancelled, returned, returnedAttachments } = await api.cancelPlanning(effect.sessionId);
@@ -921,6 +932,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const link = sessionLink(deps, effect.sessionId);
       let goal: string | undefined;
       let trimmed = false;
+      let owes = false;
       try {
         await link.openFrom(async () => {
           // Adopting registers the session with the daemon, which is what makes the
@@ -935,6 +947,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
             apply: () => {
               goal = adopted.goal;
               trimmed = adopted.trimmedAt !== undefined;
+              // A rejoined session's run went on in the daemon: nothing stopped, so nothing was left owed by a stop.
+              owes = !effect.rejoined && owesResume(plan);
               dispatch({ type: 'sessionLoaded', sessionId: effect.sessionId, goal: adopted.goal });
               dispatch(restoredChat(plan ? beforeOpenTurn(plan, turn) : plan, effect.sessionId));
               dispatch({ type: 'planUpdated', plan, sessionId: effect.sessionId });
@@ -963,7 +977,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const name = goal || effect.sessionId;
       const said = effect.rejoined ? `Rejoined "${name}" on the daemon an earlier TUI left running.` : `Loaded "${name}".`;
       // Its task logs open empty: the session says why as it opens.
-      dispatch({ type: 'notice', message: trimmed ? `${said} ${TRIMMED_LOGS_NOTE}` : said });
+      dispatch({ type: 'notice', message: [said, ...(trimmed ? [TRIMMED_LOGS_NOTE] : []), ...(owes ? [OWES_RESUME_NOTE] : [])].join(' ') });
       return;
     }
 

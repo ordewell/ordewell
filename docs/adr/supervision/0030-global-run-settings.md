@@ -137,6 +137,7 @@ row.
 | `ordewell trailer [on\|off]` | Planned-with line in commits Ordewell writes |
 | `ordewell autorun [on\|off]` | autorun |
 | `ordewell delegation [on\|off\|<tokens>]` | Subplanners on or off (`on` uses the kept budget), and a tree's token budget |
+| `ordewell delegation depth\|tasks\|child-tasks <n>` | a tree's depth, delegated tasks per plan and tasks per child plan |
 | `ordewell parallel [<n>]` | tasks that run at once |
 
 Parallel is the exception to the one store: the TUI keeps it in `.env` and
@@ -152,12 +153,16 @@ of a tree already on accepts nothing new, so it does not. One value holds both, 
 budget in tokens with 0 for off, so delegation is never on with no budget. The
 surfaces show it as a Subplanners switch with the budget as a row only while on.
 The budget last entered is kept while off and across restarts, in its own field
-that turns nothing on and that the mandate never reads: turning on again uses it,
-and with none ever entered the user must type one, so no default stands in for it
-and cancelling saves nothing. A tree's three shape limits (ADR-0055 D19) are kept
-the same way, and only the desktop's Settings sets them, beside the switch while it
-is on: the TUI and VS Code panels have no row for them, and `ordewell delegation`
-with no argument prints them read-only. A value past its cap is refused when saved.
+that turns nothing on and that the mandate never reads: turning on again uses it.
+With none ever entered, a surface with a box offers 100,000,000 in it and one
+without says so (ADR-0055 D19), but the user confirms the budget, as typed or
+changed, before anything is saved, so no default stands in for it and cancelling
+saves nothing. The desktop, the chat and the TUI warn of a budget under
+10,000,000. A tree's three shape limits (ADR-0055 D19) are kept
+the same way, and set wherever the switch is: the desktop's Settings beside it while
+it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, and
+`ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
+when saved.
 The plan pane's `G`, `W` and `L` and VS
 Code's plan-card controls are removed: one route per setting. `L` had no job
 left, since lowering the supervisor now lowers the run at once.
@@ -641,3 +646,5 @@ the daemon reads it from there at generation.
 - 2026-12-03 — every value the run's record holds is the run's, as the level is: a reopened plan shows its record's automatic merging, retries and wake-up reads, and a change between runs is the record's at once. A wake-up rate pause shows in Settings and the planner's settings line, with Resume now. Settings had shown the session's copy of those three, and nothing of a pause announced only in chat.
 - 2026-12-14 — a daemon the desktop app starts moves an `ORDEWELL_AUTONOMOUS_MODE` line out of `~/.ordewell/.env` too, with the CLI's own code, before it loads the file ([ADR-0087](../platform/0087-every-daemon-loads-the-whole-saved-env-file-at-start.md)).
 - 2026-12-17 — a save keeps keys and values this build cannot read; only retired settings are dropped ([#454](https://github.com/ordewell/ordewell/issues/454)).
+- 2026-12-21 — a tree's shape limits are set on every surface that sets the switch, the headless `ordewell delegation depth|tasks|child-tasks <n>` included, as ADR-0055 D21 says; this ADR had still said only the desktop set them.
+- 2026-12-21 — a first Subplanners budget is offered, 100,000,000, in the desktop's, the chat's and the TUI's box, and confirmed by the user as before; each warns of a budget under 10,000,000 (ADR-0055 D19). `ordewell delegation` does neither yet.

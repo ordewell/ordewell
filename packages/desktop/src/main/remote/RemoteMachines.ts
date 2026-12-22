@@ -1,10 +1,12 @@
-import type { ConnectStep, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteOs } from '@ordewell/core/daemon-client';
+import type { ConnectStep, RemoteConnectResult, RemoteDaemon, RemoteFolder, RemoteInstallOffer, RemoteInstallResult, RemoteOs } from '@ordewell/core/daemon-client';
 import type { ActionResult, DaemonStatus, RemoteConnectView } from '../../shared/bridge';
 import type { HolderProxy } from '../daemon/holders';
 
 export interface RemoteMachinesDeps {
   /** `connectRemote` over the system's ssh (core's remote module). */
   connect(target: string, onStep: (step: ConnectStep) => void): Promise<RemoteConnectResult>;
+  /** `installRemote` over the same ssh: runs the install or update a failed connect offered, streams its output, and connects again. */
+  install(target: string, offer: RemoteInstallOffer, onOutput: (line: string) => void): Promise<RemoteInstallResult>;
   listFolder(target: string, path: string, os: RemoteOs): Promise<RemoteFolder>;
   /** `restartRemoteDaemon` over the same ssh: restarts that machine's daemon and connects to the new one. */
   restart(target: string): Promise<RemoteConnectResult>;
@@ -17,6 +19,8 @@ interface Machine {
   proxy?: HolderProxy;
   status: DaemonStatus;
   pending?: Promise<RemoteConnectView>;
+  /** What the last failed connect offered to run there, once the person says so; it is used up by running it. */
+  offer?: RemoteInstallOffer;
   /** A window has used it, so it closes once none does; until then it is the picker's. */
   held: boolean;
 }
@@ -52,6 +56,26 @@ export class RemoteMachines {
     if (machine.connection) return Promise.resolve(this.view(target, machine.connection));
     if (machine.pending) return machine.pending;
     return this.pending(machine, this.connectOnce(target, machine, () => this.deps.connect(target, () => {})));
+  }
+
+  /**
+   * The Install or Update button (#374): runs the offer the last connect made,
+   * after the person confirmed in the page. The page names only the machine,
+   * never a command, and nothing runs on a machine that offered none.
+   */
+  install(target: string, onOutput: (line: string) => void): Promise<RemoteConnectView> {
+    const machine = this.machines.get(target);
+    const offer = machine?.offer;
+    if (!machine || machine.status.state !== 'failed' || offer === undefined) {
+      return Promise.resolve({ ok: false, message: `Ordewell has nothing to install on ${target}.` });
+    }
+    if (machine.pending) return machine.pending;
+    machine.offer = undefined;
+    const attempt = async (): Promise<RemoteConnectResult> => {
+      const done = await this.deps.install(target, offer, onOutput);
+      return done.ok ? { ok: true, connection: done.connection } : { ok: false, step: done.step === 'install' ? 'ssh' : done.step, problem: done.problem };
+    };
+    return this.pending(machine, this.connectOnce(target, machine, attempt));
   }
 
   /** A remote window's Retry: connect again after a drop. */
@@ -150,9 +174,11 @@ export class RemoteMachines {
     if (!result.ok) {
       const { message, command, restartable } = result.problem;
       this.set(target, machine, { state: 'failed', port: 0, message, logPath: '', host: target, ...(restartable ? { restartable } : {}) });
-      return { ok: false, message, ...(command !== undefined ? { command } : {}) };
+      machine.offer = result.problem.install;
+      return { ok: false, message, ...(command !== undefined ? { command } : {}), ...(result.problem.install ? { install: result.problem.install } : {}) };
     }
     const connection = result.connection;
+    machine.offer = undefined;
     machine.connection = connection;
     machine.proxy = this.deps.proxyOf(connection);
     void connection.closed.then((reason) => {

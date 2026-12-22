@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, delegationSummary, keptDelegationBudget, parseDelegation, treeShapeSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { sessionRuntimeSettings } from '../createSession';
 import { makeSession, testWorkspace } from './sessionTestKit';
 import { task } from './supervisorTestKit';
 
@@ -61,12 +62,13 @@ describe('the delegation setting (ADR-0055 D21)', () => {
       expect(new SettingsService(file).updateRunSettings({ delegationTokens: 750_000 })).toMatchObject({ delegationTokens: 750_000 });
     });
 
-    it('follows a new budget typed while on, and reads a file written before it existed as the budget in force', () => {
+    it('follows a new budget typed while on, and reads a file written before it existed as the budget it keeps', () => {
       const file = fresh();
       fs.writeFileSync(file, JSON.stringify({ delegationTokens: 400 }));
       const service = new SettingsService(file);
-      expect(service.getRunSettings()).toMatchObject({ delegationTokens: 400, delegationBudget: 400 });
+      expect(service.getRunSettings()).toMatchObject({ delegationTokens: 0, delegationBudget: 400 });
 
+      service.updateRunSettings({ delegationTokens: 400 });
       expect(service.updateRunSettings({ delegationTokens: 900 }).delegationBudget).toBe(900);
       service.updateRunSettings({ delegationTokens: 0 });
       expect(new SettingsService(file).getRunSettings().delegationBudget).toBe(900);
@@ -83,6 +85,65 @@ describe('the delegation setting (ADR-0055 D21)', () => {
       session.applyRunSettings({ delegationTokens: 1000 });
       session.applyRunSettings({ delegationTokens: 0 });
       expect(session.runSettings()).toMatchObject({ delegationTokens: 0, delegationBudget: 1000 });
+    });
+  });
+
+  /**
+   * ADR-0055 D21, ADR-0056 M9: a budget saved where delegation was inert (the
+   * desktop's Subplanners before every build offered it) was never confirmed,
+   * so it waits for the confirmation turning on asks, once, before any
+   * planner is offered delegation; a write that turns delegation on, which
+   * every surface asks before it sends, records it in the file.
+   */
+  describe('a budget saved before every build offered delegation', () => {
+    const saved = (settings: Record<string, unknown>): string => {
+      const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-delegation-')), 'settings.json');
+      fs.writeFileSync(file, JSON.stringify(settings));
+      return file;
+    };
+    const sessionFrom = (file: string) => makeSession({ settings: () => sessionRuntimeSettings(new SettingsService(file).getAll()) });
+    const onDisk = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
+
+    it('reads as delegation off with that budget kept, so no planner is offered delegation until the user confirms it', () => {
+      const file = saved({ delegationTokens: 5_000_000, delegationDepth: 3 });
+      expect(new SettingsService(file).getRunSettings()).toMatchObject({ delegationTokens: 0, delegationBudget: 5_000_000, delegationDepth: 3 });
+      expect(runSettingsOf({ delegationTokens: 5_000_000, delegationBudget: 7 })).toMatchObject({ delegationTokens: 0, delegationBudget: 7 });
+
+      const session = sessionFrom(file);
+      expect(session.mandate().grants.has('delegate')).toBe(false);
+      expect(session.mandate().limits.tokens).toBe(0);
+      session.destroy();
+      expect(onDisk(file).delegationTokens).toBe(5_000_000);
+    });
+
+    it('is on once confirmed: turning it on records that in the file, and every session after reads it on', () => {
+      const file = saved({ delegationTokens: 5_000_000 });
+      expect(new SettingsService(file).updateRunSettings({ delegationTokens: 5_000_000 }).delegationTokens).toBe(5_000_000);
+      expect(onDisk(file)).toMatchObject({ delegationTokens: 5_000_000, delegationConfirmed: true });
+
+      expect(new SettingsService(file).getRunSettings().delegationTokens).toBe(5_000_000);
+      const session = sessionFrom(file);
+      expect(session.mandate().grants.has('delegate')).toBe(true);
+      expect(session.mandate().limits.tokens).toBe(5_000_000);
+      session.destroy();
+    });
+
+    it('asks again after it is turned off: off forgets the confirmation, so a budget written in by hand is not one', () => {
+      const file = saved({ delegationTokens: 5_000_000, delegationConfirmed: true });
+      const service = new SettingsService(file);
+      expect(service.getRunSettings().delegationTokens).toBe(5_000_000);
+
+      service.updateRunSettings({ delegationTokens: 0 });
+      expect(onDisk(file).delegationConfirmed).toBeUndefined();
+      fs.writeFileSync(file, JSON.stringify({ ...onDisk(file), delegationTokens: 9_000 }));
+      expect(new SettingsService(file).getRunSettings()).toMatchObject({ delegationTokens: 0, delegationBudget: 9_000 });
+    });
+
+    it('records nothing for a write that leaves delegation where it was', () => {
+      const file = saved({ delegationTokens: 5_000_000 });
+      new SettingsService(file).updateRunSettings({ delegationDepth: 1, autorun: true });
+      expect(onDisk(file).delegationConfirmed).toBeUndefined();
+      expect(new SettingsService(file).getRunSettings().delegationTokens).toBe(0);
     });
   });
 
@@ -118,6 +179,16 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(SUBPLANNER_CHILD).toMatch(/Act/);
     expect(SUBPLANNER_CHILD).toMatch(/autorun/);
     expect(`${SUBPLANNER_SCOPE}${SUBPLANNER_ACCOUNTING}${SUBPLANNER_CHILD}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
+  });
+
+  // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
+  it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
+    expect(SUGGESTED_TREE_BUDGET).toBe(100_000_000);
+    expect(TREE_BUDGET_SUGGESTION).toBe('A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: 100,000,000 is a reasonable first budget for a tree.');
+    expect(treeBudgetWarning(9_999_999)).toBe('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
+    expect(treeBudgetWarning(10_000_000)).toBeNull();
+    expect(treeBudgetWarning(0)).toBeNull();
+    expect(`${TREE_BUDGET_SUGGESTION}${treeBudgetWarning(1)}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
   });
 
   it('says what M9 says its confirmation must: no person reads the plan, and it runs with the network', () => {

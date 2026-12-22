@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { changeText, checkHandoff, handoffDigest, handoffPreviewLines, totalChange, withChange, handoffReferenceText, handoffWakeLines, parseFindingRef, readableTaskIds, savedPatchOf, severityLabel, storedHandoff, withPatch, worstSeverity, type HandoffDigest, type HandoffPatch } from '../Handoff';
+import { byteSize, changeText, checkHandoff, handoffDigest, handoffPreviewLines, totalChange, withChange, handoffReferenceText, handoffWakeLines, parseFindingRef, readableTaskIds, savedPatchOf, severityLabel, storedHandoff, withPatch, worstSeverity, type HandoffDigest, type HandoffPatch } from '../Handoff';
 import { createTask } from '../Task';
 
 describe('the tasks a task may read (ADR-0047)', () => {
@@ -303,5 +303,12 @@ describe('what a landed task changed, as Ordewell counts it', () => {
   it('adds up a repo group\'s shares, leaving out a repo git could not count', () => {
     expect(totalChange([change, undefined, { files: 2, added: 13, removed: 0, binary: 1 }])).toEqual({ files: 3, added: 14, removed: 1, binary: 1 });
     expect(totalChange([undefined])).toBeUndefined();
+  });
+});
+
+describe('a saved patch\'s size', () => {
+  it('is said in MB once the KB round up to 1024.0', () => {
+    expect(byteSize(1_048_524)).toBe('1023.9 KB');
+    expect(byteSize(1024 ** 2 - 1)).toBe('1.0 MB');
   });
 });

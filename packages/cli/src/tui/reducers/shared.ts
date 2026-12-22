@@ -100,6 +100,8 @@ export type Effect =
   | { type: 'closeSession'; sessionId: string }
   | { type: 'execute'; sessionId: string }
   | { type: 'stopExecution'; sessionId: string }
+  /** Resume run (ADR-0081): what a restart left owed, landed, continued and started. */
+  | { type: 'resumeRun'; sessionId: string }
   | { type: 'cancelPlanning'; sessionId: string }
   /** Schedules the stop-arm expiry; the runtime owns the timer, not the reducer. */
   | { type: 'disarmStop'; afterMs: number; arm: number }

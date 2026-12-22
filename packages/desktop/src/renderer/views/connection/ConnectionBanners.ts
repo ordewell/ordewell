@@ -1,6 +1,9 @@
+import type { ResumedTask, ResumeRunResult } from '@ordewell/core';
+import { DaemonRefusal } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../../shared/bridge';
 import { cardFor } from '../../DaemonBar';
 import type { Banner, FrameApi, Unregister } from '../../frame/api';
+import { callDaemon, messageOf } from '../../session/daemon';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { checkAgain, holderShort, joinedName } from '../../session/holder';
 
@@ -38,6 +41,37 @@ function holderTitle(held: NonNullable<ReturnType<DaemonHost['getSnapshot']>['he
   return `Held by ${kind} (pid ${held.holder.pid})`;
 }
 
+const LEFT_KINDS = { script: 'script', ops: 'ops', landing: 'landing', continue: 'saved session' } as const;
+
+/** How many left tasks get an Open button of their own; the rest are in the plan, each with its own controls. */
+const OPEN_BUTTONS = 3;
+
+const refs = (tasks: readonly ResumedTask[]): string => tasks.map(({ ref, title }) => `${ref} ${title}`).join(', ');
+
+/** What Resume run did, one line each, and the tasks it did not run again with why (ADR-0081). */
+function resumedWords(result: ResumeRunResult): { title: string; tone: 'info' | 'warning'; lines: string[] } {
+  const done = [
+    result.landed.length > 0 ? `Landed: ${refs(result.landed)}. Their kept work is in, and they did not run again.` : '',
+    result.continued.length > 0 ? `Continued in its saved session: ${refs(result.continued)}.` : '',
+    result.started.length > 0 ? `Started: ${refs(result.started)}.` : '',
+  ].filter((line) => line !== '');
+  const left = result.left.map((task) => `${task.ref} ${task.title} (${LEFT_KINDS[task.kind]}): ${task.reason}`);
+  // A dirty checkout held the run it began: nothing of it started, and the run waits on the user's choice.
+  if (result.blocked) {
+    return { title: 'Run not started', tone: 'warning', lines: [...done, result.blocked, ...(left.length > 0 ? ['Not re-run:', ...left] : [])] };
+  }
+  if (left.length === 0) {
+    return done.length > 0
+      ? { title: 'Run resumed', tone: 'info', lines: done }
+      : { title: 'Nothing to resume', tone: 'info', lines: ['Nothing was left to resume.'] };
+  }
+  return {
+    title: done.length > 0 ? 'Run resumed, with tasks left for you' : 'Tasks left for you',
+    tone: 'warning',
+    lines: [...done, 'Not re-run:', ...left],
+  };
+}
+
 /**
  * The connection and the session's two quiet states as banners above the
  * window (W15, W16, W17): Reconnecting with the last time the daemon
@@ -71,6 +105,33 @@ export function register(api: FrameApi): Unregister {
   const hide = (id: string): void => {
     shown.get(id)?.dismiss();
     shown.delete(id);
+  };
+
+  /**
+   * The user's Resume run (ADR-0081): the daemon lands what is owed, continues
+   * what the restart cut in its saved session and starts the rest, and names
+   * what it left for the user. A daemon without the route gets today's Execute.
+   */
+  const resume = async (sessionId: string): Promise<void> => {
+    const outcome = (banner: Omit<Banner, 'id' | 'actions'>, actions: Banner['actions'] = []): void => {
+      show('resumed', { ...banner, id: 'resumed', actions: [...actions, { label: 'Dismiss', run: () => hide('resumed') }] });
+    };
+    try {
+      const { result } = await callDaemon('plans.resumeRun', { sessionId, workspace: api.workspace });
+      const words = resumedWords(result);
+      const open = result.left.slice(0, OPEN_BUTTONS).map((task) => ({ label: `Open ${task.ref}`, run: () => host.openTask(task.id, 'chat') }));
+      outcome({ tone: words.tone, title: words.title, body: words.lines.join('\n') }, open);
+      api.announce(words.lines.join(' '));
+      host.resync();
+    } catch (error) {
+      if (error instanceof DaemonRefusal && error.status === 404 && error.code === undefined) {
+        await host.handle({ type: 'sendSystemCommand', command: 'executePlan' });
+        return;
+      }
+      const message = messageOf(error);
+      outcome({ tone: 'error', title: 'Resume run refused', body: message }, [{ label: 'Try again', run: async () => { hide('resumed'); await resume(sessionId); } }]);
+      api.announce(message);
+    }
   };
 
   const sync = (): void => {
@@ -201,7 +262,7 @@ export function register(api: FrameApi): Unregister {
             run: async () => {
               dismissedRestored.add(snapshot.sessionId);
               hide('restored');
-              await host.handle({ type: 'sendSystemCommand', command: 'executePlan' });
+              await resume(snapshot.sessionId);
             },
           },
           {

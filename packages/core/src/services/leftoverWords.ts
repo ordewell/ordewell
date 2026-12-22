@@ -9,8 +9,9 @@ export const TRIMMED_LOGS_NOTE = `Logs removed after ${TRIM_AFTER_DAYS} days of 
 /** A size as the lists write it: `512 B`, `2.0 KB`, `9.0 MB`. */
 export function bytesWord(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  // From 1023.95 of a unit the tenth rounds to 1024.0, which is 1.0 of the next.
+  if (bytes < 1023.95 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1023.95 * 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
 
