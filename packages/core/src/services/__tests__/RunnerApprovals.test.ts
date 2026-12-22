@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, type Mock } from 'vitest';
 import { ACT_DECISION_MS, RunnerApprovals } from '../RunnerApprovals';
 import { PendingApprovals } from '../PendingApprovals';
 import type { SessionMessage } from '../SessionMessage';
@@ -26,7 +26,7 @@ const spawnOpts = { taskId: 't1', runner: 'claude-code', prompt: 'Do it', cwd: '
 const WRITE = { file_path: '/repo/a.txt', content: 'a' };
 const SUGGESTIONS = [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }];
 
-function handing(session: IRunnerSession): IRunner & { stop: ReturnType<typeof vi.fn>; stopAll: ReturnType<typeof vi.fn> } {
+function handing(session: IRunnerSession): IRunner & { stop: Mock<(sessionId: string) => Promise<void>>; stopAll: Mock<() => void> } {
   return { spawn: vi.fn(async () => session), stop: vi.fn(), stopAll: vi.fn(), activeCount: 0 };
 }
 
@@ -95,7 +95,7 @@ describe('RunnerApprovals', () => {
     task.requestPermission('s1-perm-1', 'Write', WRITE);
     task.requestPermission('s1-perm-2', 'Bash', { command: 'npm test' });
     let answeredAtStop = -1;
-    inner.stop.mockImplementation(() => { answeredAtStop = task.answers.length; });
+    inner.stop.mockImplementation(async () => { answeredAtStop = task.answers.length; });
 
     runner.stop('s1');
     expect(answeredAtStop).toBe(2);
@@ -155,7 +155,7 @@ describe('a session\'s runner approvals', () => {
 
   async function running() {
     const sessions: FakeRunnerSession[] = [];
-    const runner: IRunner & { stop: ReturnType<typeof vi.fn>; stopAll: ReturnType<typeof vi.fn> } = {
+    const runner: IRunner & { stop: Mock<(sessionId: string) => Promise<void>>; stopAll: Mock<() => void> } = {
       spawn: vi.fn(async (opts: RunnerSpawnOptions) => {
         const session = new FakeRunnerSession(`s${sessions.length + 1}`, opts.taskId);
         sessions.push(session);
@@ -211,7 +211,7 @@ describe('a session\'s runner approvals', () => {
     const { session, sessions, runner } = await running();
     sessions[0].requestPermission('s1-perm-1', 'Bash', { command: 'npm test' });
     const answeredWhenStopped: number[] = [];
-    runner.stop.mockImplementation(() => { answeredWhenStopped.push(sessions[0].answers.length); });
+    runner.stop.mockImplementation(async () => { answeredWhenStopped.push(sessions[0].answers.length); });
     runner.stopAll.mockImplementation(() => { answeredWhenStopped.push(sessions[0].answers.length); });
 
     await end(session);

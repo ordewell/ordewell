@@ -88,6 +88,8 @@ export interface SessionNavigator {
   openFile(path: string): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow for it. */
   showPlan(): void;
+  /** Bring the planner's conversation to the front: a child plan opens there, whichever surface asked for it. */
+  showPlanner?(): void;
   /** Show the workspace's sessions, for the chat's own Load session. */
   showSessions?(): void;
   /** Open the Settings tab, where the chat's /planner and /allowlist pick. */
@@ -455,7 +457,10 @@ export class DaemonSessionHost {
       call: (route, params, body) => this.call(route, params, body),
       ...(subscribeChild ? { subscribeChild } : {}),
       rootId: () => this.sessionId,
-      post: (message) => this.emit(message),
+      post: (message) => {
+        if (message.type === 'childOpening') this.navigator?.showPlanner?.();
+        this.emit(message);
+      },
     });
     this.router = new ChatRouter(this.view.conversation, {
       generating: () => this.generating,

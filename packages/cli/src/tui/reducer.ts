@@ -473,10 +473,14 @@ function reduceAction(state: TuiState, action: Action): Step {
       const ownPlanner = forThisSession && (read === undefined || read >= state.plannerRead);
       const plannerFresh = ownPlanner || !state.plannerKnown;
       if (!workspaceFresh && !runFresh && !plannerFresh) return step(state);
+      // Whether the daemon offers delegation is its process's word, not the
+      // workspace's, so it rides with the run values: an answer with `run` and
+      // without it reads as a daemon too old to offer it.
+      const { delegationOffered } = action.settings;
       const answer = {
         ...(workspaceFresh ? withoutPlanner(action.settings) : {}),
         ...(plannerFresh ? plannerOf(action.settings) : {}),
-        ...(runFresh ? { run: action.settings.run } : {}),
+        ...(runFresh ? { run: action.settings.run, ...(delegationOffered === undefined ? {} : { delegationOffered }) } : {}),
       };
       const applied = applySettings(state, answer, runFresh);
       const next = workspaceFresh || plannerFresh ? showPickedPlanner(applied) : applied;

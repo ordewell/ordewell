@@ -19,7 +19,7 @@ function run(env, { bwrapStatus = 0 } = {}) {
   for (const name of ['npm', 'sudo', 'apt-get', 'sysctl']) stub(name, 0);
   stub('bwrap', bwrapStatus);
   try {
-    const result = spawnSync('/bin/bash', [SCRIPT, '--maxWorkers=2', '--minWorkers=1'], { encoding: 'utf8', env: { PATH: dir, ...env } });
+    const result = spawnSync('/bin/bash', [SCRIPT, '--maxWorkers=2'], { encoding: 'utf8', env: { PATH: dir, ...env } });
     const recorded = (name) => (existsSync(join(dir, `${name}.args`)) ? readFileSync(join(dir, `${name}.args`), 'utf8').trim().split('\n') : undefined);
     const calls = Object.fromEntries(['npm', 'sudo', 'apt-get', 'sysctl', 'bwrap'].map((name) => [name, recorded(name)]));
     return { result, calls: (name) => calls[name] };
@@ -35,7 +35,7 @@ describe('the sandbox script test:changed runs (#71 F4)', { skip: process.platfo
     assert.equal(calls('sudo'), undefined, 'sudo ran');
     assert.equal(calls('apt-get'), undefined, 'apt-get ran');
     assert.deepEqual(calls('bwrap'), ['--ro-bind', '/', '/', 'true']);
-    assert.deepEqual(calls('npm'), ['run', 'test:sandbox', '-w', 'packages/core', '--', '--maxWorkers=2', '--minWorkers=1']);
+    assert.deepEqual(calls('npm'), ['run', 'test:sandbox', '-w', 'packages/core', '--', '--maxWorkers=2']);
   });
 
   it('with its setup off, fails before the suite when bubblewrap cannot start', () => {

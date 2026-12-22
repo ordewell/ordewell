@@ -354,6 +354,8 @@ const FIXED_CHOICES: Record<string, readonly string[]> = {
   merge: ['review', 'discard', 'cleanup'],
   mouse: ['on', 'off'],
   decisions: ['all'],
+  compact: ['retry'],
+  resend: ['cancel'],
   remote: SSH_OSES,
 };
 

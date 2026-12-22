@@ -1,7 +1,8 @@
 import { taughtForbiddenFields } from '../../models/TaskKind';
 import { describe, it, expect } from 'vitest';
-import { buildConflictRepairPrompt, buildConflictResolutionPrompt, buildConversationSystemPrompt, buildPlanWithResults, buildResearchPrompt, buildResearchToolsPrompt, buildSubagentSystemPrompt, inTurnAgents, NATIVE_SHELL_GUIDE, PARALLELISM_RULE, whoExploresSection } from '../PlanPrompts';
+import { buildConflictRepairPrompt, buildConflictResolutionPrompt, buildConversationSystemPrompt, buildPlanWithResults, buildResearchPrompt, buildResearchToolsPrompt, buildSubagentSystemPrompt, inTurnAgents, NATIVE_SHELL_GUIDE, PARALLELISM_RULE, SUBPLANNER_WORDING, whoExploresSection } from '../PlanPrompts';
 import { TASK_SEALED_LIMITS } from '../sandbox/plannerSandbox';
+import { SESSION_RESERVE_TOKENS } from '../../models/TreeEvent';
 import type { RepoGroupLayout } from '../../interfaces/IWorktreeIsolation';
 import { createTask, type DiscoveredModel, type RunnerId } from '../../models/Task';
 
@@ -436,7 +437,7 @@ describe('research tasks (ADR-0037)', () => {
 });
 
 describe('who explores: three tiers, search (ADR-0037 R5)', () => {
-  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'kimi-code'] as const;
+  const NO_AGENT_PLANNERS = ['pi', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'goose', 'antigravity-cli', 'kimi-code', 'grok-build', 'deepseek-harness'] as const;
   const noAgents = /- A research task, for the rest: .*You have no agents of your own here: research tasks are how you delegate\./;
   const awaited = (agents: string) => new RegExp(`Use ${agents} and wait for its results inside this reply, never in the background: once your turn ends, nothing you say reaches the user\\.`);
   const backends = [
@@ -1282,7 +1283,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   const base = { harness: true, runner: 'claude-code', execution: true, autorun: true, isolatedExecution: { repos: ['.'], shared: [] } };
   const prompt = (variant: Parameters<typeof buildConversationSystemPrompt>[5] = {}) => buildConversationSystemPrompt('The goal', 'context', {}, ['claude-code'], modes, { ...base, ...variant });
   const delegation = { tokens: 3_000_000, depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['research', 'delegate'] };
-  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const };
+  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 12 };
 
   it('says nothing of delegation when it is off, and adds one section when it is on: nothing else moves', () => {
     const off = prompt();
@@ -1291,7 +1292,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const section = on.slice(on.indexOf('DELEGATED TASKS:'), on.indexOf('RULES:'));
     expect(section).toContain('"type": "delegated"');
     expect(section).toContain('this plan has 3000000 tokens left');
-    expect(section).toMatch(/budgets of its delegated tasks still to run cannot together pass that/);
+    expect(section).toMatch(/budgets of its delegated tasks still to run cannot together pass what this plan has left/);
     expect(on.replace(section, '')).toBe(off);
   });
 
@@ -1322,7 +1323,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
 
   it('lets a subplanner, whose wake-ups always act, plan the rest of a research-only first plan on the reports', () => {
     const text = prompt({ subplanner: brief });
-    expect(text).toContain('- A first plan may be research tasks alone, when the plan cannot be outlined without their evidence: the outline is a line per task saying what it asks, and you plan the rest when their reports wake you.\n');
+    expect(text).toContain('- A first plan may be research tasks alone, when the plan cannot be outlined without their evidence: you plan the rest when their reports wake you.\n');
     expect(text).not.toMatch(/Below Act/);
     expect(text).toMatch(/a task establishes them and the briefs rest on its handoff, never a document that may be stale; a small job's one task checks them itself\.\n/);
   });
@@ -1338,8 +1339,14 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(text).not.toMatch(/plan_complete|ask_parent/);
   });
 
+  it('tells a subplanner how many tasks its plan may hold, whether or not it may delegate (ADR-0055 D19)', () => {
+    const limit = '- Your plan may hold at most 12 tasks, subtasks included: a change that takes it past that is refused.';
+    expect(prompt({ subplanner: brief }).split('\n')).toContain(limit);
+    expect(prompt({ subplanner: brief, delegation: { ...delegation, tasksPerPlan: 12 } }).split('\n')).toContain(limit);
+  });
+
   it('asks a read-only subplanner for no change and names no paths', () => {
-    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code' } });
+    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', tasksPerPlan: 30 } });
     expect(text).toMatch(/This task lands nothing/);
     expect(text).not.toMatch(/These paths may not change/);
   });
@@ -1379,18 +1386,121 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     const limits = (text: string) => text.split('\n').filter((line) => line.startsWith('- Your limits') || line.includes('"grants" names'));
     expect(limits(prompt({ delegation }))).toEqual([
       '- Your limits as you start: this plan has 3000000 tokens left to budget, may hold at most 8 delegated tasks, and each child plan at most 30 tasks. You may go 2 levels deep: a child plan may delegate again, one level fewer each time, within the budget you give it.',
-      '- "grants" names what a delegated task may do past planning and running its own plan, from: research, delegate. Left out, its child may delegate again and asks for nothing else. A written list is all it asks for: leave "delegate" out of it to keep that child plan flat.',
+      '- "grants" names what a delegated task may do past planning and running its own plan, from: research, delegate. Left out, its child may delegate again and run research tasks, and asks for nothing else. A written list is all it asks for: what it leaves out, that child plan may not do, so leave "delegate" out of it to keep that child plan flat.',
     ]);
     expect(limits(prompt({ subplanner: brief, delegation: { tokens: 400_000, depth: 1, delegatedTasks: 3, tasksPerPlan: 12, grantable: ['research'] } }))).toEqual([
       '- Your limits as you start: this plan has 400000 tokens left to budget, may hold at most 3 delegated tasks, and it and each child plan at most 12 tasks. You may go 1 level deep: a child plan cannot delegate again.',
-      '- "grants" names what a delegated task may do past planning and running its own plan, from: research. Left out it asks for none of them.',
+      '- "grants" names what a delegated task may do past planning and running its own plan, from: research. Left out, its child may run research tasks, and asks for nothing else. A written list is all it asks for: what it leaves out, that child plan may not do.',
     ]);
+  });
+
+  // Measured over real attempts: a call is 100k+ tokens, a change task 2-15M; a child sized from a 2M example ended blocked.
+  it('sizes a budget from what calls really cost: an example well past the reserve, and the least a child takes', () => {
+    const section = prompt({ delegation });
+    const example = JSON.parse(section.split('\n').find((line) => line.includes('"type": "delegated"'))!);
+    expect(example.budget.tokens).toBeGreaterThanOrEqual(10 * SESSION_RESERVE_TOKENS);
+    expect(example.budget.tokens).toBe(20_000_000);
+    expect(section).toMatch(/a call often costs 100k tokens or more/);
+    expect(section).toMatch(/a change task 2 to 15 million/);
+    expect(section).toMatch(/a child plan with about 5 change tasks needs about 30 million/);
+    expect(section).toMatch(/A budget under 3000000 is refused/);
+    expect(section).not.toMatch(/tens of thousands of tokens/);
   });
 
   it('teaches a subplanner that holds `delegate` too', () => {
     const text = prompt({ subplanner: brief, delegation });
     expect(text).toContain('DELEGATED TASKS:');
     expect(text.startsWith('You are a subplanner')).toBe(true);
+  });
+
+  /** A section up to the next one's header, the blank lines of its examples included. */
+  const section = (text: string, header: string): string => {
+    const at = text.indexOf(`\n${header}\n`);
+    expect(at).toBeGreaterThan(-1);
+    const next = text.slice(at + header.length + 2).search(/\n\n[A-Z][A-Z &'-]+:\n/);
+    return text.slice(at + 1, next === -1 ? undefined : at + header.length + 2 + next);
+  };
+  const childDelegation = { tokens: 20_000_000, depth: 1, delegatedTasks: 3, tasksPerPlan: 12, grantable: ['research'] };
+  const child = (delegates: boolean, researches: boolean) => prompt({ subplanner: brief, ...(delegates ? { delegation: childDelegation } : {}), ...(researches ? {} : { subagents: false }) });
+  const shapes = [[false, true], [true, true], [false, false], [true, false]] as const;
+
+  // Each rule rewrites a sentence of the root prompt: one whose sentence was reworded stops matching and leaves it, unrewritten, in every child's prompt.
+  it('holds every rewrite of the root\'s words to a sentence the root prompt still says', () => {
+    const root = prompt({ delegation });
+    const unmatched = SUBPLANNER_WORDING.filter(([rule]) => root.match(rule) === null).map(([rule]) => String(rule));
+    expect(unmatched).toEqual([]);
+  });
+
+  describe('a child granted `effect` (ADR-0056 M9)', () => {
+    const granted = (effects: string[][]) => prompt({ subplanner: { ...brief, effects } });
+    const told = (text: string) => text.split('\n').filter((line) => line.startsWith('- You were granted `effect`'));
+
+    it('is told the commands that run unsealed, each level\'s rules apart where they differ', () => {
+      expect(told(granted([['git push origin release/*', 'gh run watch *']]))).toEqual([
+        '- You were granted `effect`: a script task or run_script whose every one of "commands" matches one of these rules runs unsealed, and may act outside the repository, unless an exclusion covers it: `git push origin release/*`, `gh run watch *`. `*` stands for one word, never a flag. Anything else runs sealed, any "script" body among it.',
+      ]);
+      expect(told(granted([['git push origin *'], ['git push origin release/*']]))[0]).toContain('matches one rule of each of these lists runs unsealed, and may act outside the repository, unless an exclusion covers it: (`git push origin *`); (`git push origin release/*`).');
+    });
+
+    it('keeps the push and the CI wait as its script examples, and is not told to report every outside effect', () => {
+      const text = granted([['git push origin release', 'gh run watch *']]);
+      expect(text).toContain('"commands": [["git", "push", "origin", "release"]]');
+      expect(text).toContain('"title": "Wait for CI"');
+      expect(text).toContain('"outsideCheckout": true');
+      expect(text).not.toContain('CHANGE AND OPS TASKS');
+      expect(text).not.toContain('An effect outside the repository is for the plan above: report it.');
+      expect(text.match(/An effect outside the repository that YOUR TASK's effect rules do not cover is for the plan above: report it\./g)).toHaveLength(2);
+    });
+
+    it('leaves a child without it the text it had: every outside effect is the plan above\'s', () => {
+      const text = prompt({ subplanner: brief });
+      expect(told(text)).toEqual([]);
+      expect(text.match(/An effect outside the repository is for the plan above: report it\./g)).toHaveLength(2);
+    });
+  });
+
+  it('says the reserve grows with the calls, and when a child\'s report comes', () => {
+    const text = prompt({ delegation });
+    expect(text).toContain('Its subplanner keeps at least 200000 for its own turns and each task it starts needs at least 200000 more free to start, both growing to twice the largest call made so far, up to 1000000,');
+    expect(text).toContain('- When its child plan ends its report wakes you: a done one\'s with its check\'s verdict, or once no verdict can come by itself, and any other at once. It is one size');
+  });
+
+  it.each(shapes)('teaches a child no task it cannot write, nor an outline or a push (delegates: %s, researches: %s)', (delegates, researches) => {
+    const text = child(delegates, researches);
+    for (const absent of ['ops task', 'OUTLINE PHASE', 'userSteps', 'HITL', 'git", "push', 'Wait for CI', 'CHANGE AND OPS TASKS', 'Before outlining']) expect(text).not.toContain(absent);
+    expect(text).not.toMatch(/"type": "ai\|user/);
+    expect(text).toContain('"type": "ai|script"');
+  });
+
+  it('keeps the words of a plan\'s fields whole for a subplanner: user stories stay user stories', () => {
+    expect(child(false, true)).toContain('"userStoriesCovered" links a slice to the user stories it delivers');
+  });
+
+  it('teaches a child whose grants leave out `research` no research task at all (ADR-0056 M6)', () => {
+    const text = child(true, false);
+    expect(text).not.toContain('"research": true');
+    expect(text).not.toContain('"research": false');
+    expect(text).not.toMatch(/explore skill|scout-1/);
+    // Only the line that says it has none names them.
+    for (const name of ['DEFAULTS:', 'STRATEGY:', 'WHO EXPLORES:', 'PLAN FORMAT:', 'READ-ONLY TASKS:']) {
+      expect(section(text, name).split('\n').filter((line) => /research task/i.test(line))).toEqual(name === 'WHO EXPLORES:' ? [expect.stringMatching(/no agents of your own here and no research tasks/)] : []);
+    }
+    expect(section(text, 'STRATEGY:')).toMatch(/read-only tasks that each report on one question/);
+    expect(child(true, true)).toContain('"research": true');
+  });
+
+  it('keeps what differs between sibling children at the end, so their prompts share a cacheable prefix', () => {
+    const models = { 'claude-code': [{ modelId: 'sonnet', modelLabel: 'Sonnet', variants: [{ id: 'medium', label: 'Medium' }] }] };
+    const sibling = (goal: string, protectedPaths: string[], tasksPerPlan: number, tokens: number) => buildConversationSystemPrompt(goal, 'context', models, ['claude-code'], modes, {
+      ...base, subplanner: { protectedPaths, readOnly: false, runner: 'claude-code', tasksPerPlan }, delegation: { ...childDelegation, tokens, tasksPerPlan },
+    });
+    const a = sibling('Move the API to v2', ['tests/', 'package.json'], 12, 20_000_000);
+    const b = sibling('Port the CLI to the new config loader', ['packages/cli/test/'], 8, 35_000_000);
+    let shared = 0;
+    while (shared < a.length && a[shared] === b[shared]) shared++;
+    expect(shared).toBeGreaterThanOrEqual(0.9 * Math.max(a.length, b.length));
+    expect(a.slice(shared)).toContain('These paths may not change: tests/, package.json.');
+    expect(a.slice(shared)).toContain('YOUR GOAL: Move the API to v2');
   });
 });
 

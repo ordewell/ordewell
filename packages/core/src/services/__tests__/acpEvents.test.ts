@@ -419,15 +419,15 @@ describe('endTurn', () => {
   });
 
   describe('usage', () => {
-    it('reports the tokens the agent counted, with cache reads as cached input', () => {
+    it('reports the tokens the agent counted for the turn, a sum and no one call, with cache reads as cached input', () => {
       const events = endTurn(newTurn({ source: 'acp-agent' }), 'end_turn', { totalTokens: 30, inputTokens: 20, outputTokens: 10, cachedReadTokens: 5 }, new TurnOutcome());
-      expect(events[0]).toEqual({ type: 'usage', record: { source: 'acp-agent', inputTokens: 20, outputTokens: 10, cachedInputTokens: 5 } });
+      expect(events[0]).toEqual({ type: 'usage', record: { source: 'acp-agent', aggregate: true, inputTokens: 20, outputTokens: 10, cachedInputTokens: 5 } });
     });
 
     it('leaves a measure the agent did not report absent, never zero', () => {
       const events = endTurn(newTurn({ source: 'acp-agent' }), 'end_turn', { inputTokens: 20 }, new TurnOutcome());
       const record: Record<string, unknown> = { ...(events[0] as Extract<AgentEvent, { type: 'usage' }>).record };
-      expect(record).toEqual({ source: 'acp-agent', inputTokens: 20 });
+      expect(record).toEqual({ source: 'acp-agent', aggregate: true, inputTokens: 20 });
       expect('outputTokens' in record).toBe(false);
       expect('cachedInputTokens' in record).toBe(false);
     });
@@ -439,7 +439,7 @@ describe('endTurn', () => {
 
     it('keeps a reported zero beside a measure', () => {
       const events = endTurn(newTurn({ source: 's' }), 'end_turn', { inputTokens: 5, outputTokens: 0 }, new TurnOutcome());
-      expect(events[0]).toEqual({ type: 'usage', record: { source: 's', inputTokens: 5, outputTokens: 0 } });
+      expect(events[0]).toEqual({ type: 'usage', record: { source: 's', aggregate: true, inputTokens: 5, outputTokens: 0 } });
     });
 
     it.each([[undefined], [null], [{}], [{ totalTokens: 9 }], [{ inputTokens: null }]])('reports nothing for %j', (usage) => {

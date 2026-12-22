@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blobProblems, CHECKS, coverageLegs, coverageMerges, coverageSummaries, electronCacheDir, gateFailures, missedSteps, parseScope, readWorkspaces, scopeForEvent, setupPlan, shasumsText, waitingForQueue, windowsRuns } from './change-scope.mjs';
+import { blobProblems, CHECKS, coverageLegs, coverageMerges, coverageSummaries, electronCacheDir, gateFailures, listQueueRuns, missedSteps, parseScope, readWorkspaces, scopeForEvent, setupPlan, shasumsText, waitingForQueue, windowsRuns } from './change-scope.mjs';
 import { packFiles, parseShard, suiteFiles } from './windows-shards.mjs';
 import { npm } from './npm.mjs';
 
@@ -41,16 +41,7 @@ function findMainRuns(sha) {
 }
 
 /** The REST list of ci.yml's merge-queue runs at `sha`; change-scope.mjs checks every field. */
-function findQueueRuns(sha) {
-  try {
-    return execFileSync('gh', [
-      'api', '--method', 'GET', `repos/${GITHUB_REPOSITORY ?? ''}/actions/workflows/ci.yml/runs`,
-      '-f', `head_sha=${sha}`, '-f', 'event=merge_group', '-f', 'per_page=100',
-    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
-  } catch (error) {
-    throw new Error(String(error.stderr ?? '').trim() || error.message);
-  }
-}
+const findQueueRuns = (sha) => listQueueRuns(GITHUB_REPOSITORY, 'ci.yml', sha);
 
 // The queue's run is marked complete seconds after `Required checks` lets it
 // merge; seven waits fit well inside the scope job's timeout.
@@ -81,7 +72,9 @@ const commands = {
       sha: GITHUB_SHA,
       findMainRuns,
       ref: REF,
-      findQueueRuns: waitingForQueue(findQueueRuns, {
+      // A push to main can land seconds before the queue's run is marked
+      // complete, so it waits; a release's tag comes long after, so it asks once.
+      findQueueRuns: reuseMainProof ? findQueueRuns : waitingForQueue(findQueueRuns, {
         tries: QUEUE_TRIES,
         wait: (attempt) => {
           console.log(`The merge queue's run at ${GITHUB_SHA} is unfinished or could not be looked up; asking again in ${QUEUE_WAIT_MS / 1000}s (${attempt} of ${QUEUE_TRIES - 1}).`);
@@ -104,7 +97,7 @@ const commands = {
     ]);
     const off = CHECKS.filter((check) => !scope.checks[check]);
     if (GITHUB_STEP_SUMMARY) {
-      const prover = scope.mode === 'seed' ? 'the merge queue\'s CI run' : 'main\'s CI run';
+      const prover = scope.proof?.event === 'merge_group' ? 'the merge queue\'s CI run' : 'main\'s CI run';
       const reran = scope.mode === 'seed' ? 'only the seed jobs run, to save the caches pull requests restore' : 'nothing ran again';
       const reused = scope.proof ? `\n\nReused: [${prover}](${scope.proof.url}) proved \`${scope.proof.sha}\`; ${reran}.` : '';
       appendFileSync(GITHUB_STEP_SUMMARY, `**${scope.mode}**: ${scope.reason}\n\nLeft out: ${off.join(', ') || 'nothing'}${reused}\n`);
@@ -152,7 +145,7 @@ const commands = {
         if (!selected.length) continue;
         // Keep longest-first order within each suite as well as between shards.
         writeFileSync(assignment, JSON.stringify(shards[index - 1].files.filter((file) => selected.includes(file)).map((file) => resolve(...file.split('/')))));
-        // Vitest 2 accepts a sequencer constructor in config, not a CLI path.
+        // Vitest takes a sequencer constructor in config, not a CLI path.
         // Import the suite's own config so plugins, setup and limits stay intact.
         writeFileSync(config, [
           `import { mergeConfig } from ${JSON.stringify(fileURLToPath(import.meta.resolve('vitest/config')))};`,
@@ -161,7 +154,7 @@ const commands = {
           'export default async (env) => mergeConfig(await (typeof original === "function" ? original(env) : original), { test: { sequence: { sequencer } } });',
         ].join('\n'));
         console.log(`::group::${script} in ${dir} (shard ${SHARD}, ${selected.length} files)`);
-        const status = npm(['run', script, '-w', dir, '--', `--shard=${SHARD}`, `--config=${config}`, `--root=${resolve(dir)}`, '--maxWorkers=2', '--minWorkers=1'], { ORDEWELL_WINDOWS_FILES: assignment });
+        const status = npm(['run', script, '-w', dir, '--', `--shard=${SHARD}`, `--config=${config}`, `--root=${resolve(dir)}`, '--maxWorkers=2'], { ORDEWELL_WINDOWS_FILES: assignment });
         console.log('::endgroup::');
         if (status !== 0) failed.push(`${script} failed in ${dir}`);
       }

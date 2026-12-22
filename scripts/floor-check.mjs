@@ -293,7 +293,7 @@ function runVitest({ dir, files, tests, reports }) {
   const vitest = join(path.dirname(createRequire(path.resolve(dir, 'package.json')).resolve('vitest/package.json')), 'vitest.mjs');
   // --no-cache: no write to node_modules/.vite, which worktrees may share or a sandbox may refuse (#302 F7).
   const { status } = spawnSync(process.execPath, [vitest, 'run', `--config=${config}`, `--root=${path.resolve(dir)}`, '--no-cache',
-    '--maxWorkers=2', '--minWorkers=1', ...tests], { cwd: dir, stdio: 'inherit' });
+    '--maxWorkers=2', ...tests], { cwd: dir, stdio: 'inherit' });
   return status;
 }
 
