@@ -661,7 +661,7 @@ export class ApiClient {
     return this.call('sessions.unpin', 'Failed to unpin the session', { params: { id: sessionId }, query: { workspace: workspace || undefined } });
   }
 
-  /** `discardUnmerged` gives up what the session's run holds that the user's branch lacks; without it, such a run refuses the delete. */
+  /** `discardUnmerged` gives up what the session's run or its child plans hold that the user's branch lacks; without it, such work refuses the delete. */
   deleteSession(sessionId: string, workspace?: string, opts: { discardUnmerged?: boolean } = {}): Promise<OkResponse> {
     return this.call('sessions.delete', 'Delete session failed', {
       params: { id: sessionId },

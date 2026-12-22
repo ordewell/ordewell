@@ -117,7 +117,7 @@ export class LeftoverSweep {
   /** Remove what is safe to, and say what is left for the user. */
   async run(): Promise<LeftoverSweepResult> {
     const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] };
-    const pins = new Set(listPins(this.deps.workspace));
+    const pins = this.pins();
     for (const meta of listSessions(this.deps.workspace)) {
       const { id } = meta;
       const judged = await this.judge(id);
@@ -129,9 +129,19 @@ export class LeftoverSweep {
         if (judged.kind === 'unmerged') await this.freeLanded(id, judged, result);
         this.list(id, judged, result);
       }
-      if (judged.kind !== 'held' && trimDue(meta, pins.has(id), this.now())) await this.trim(id, result);
+      if (judged.kind !== 'held' && pins && trimDue(meta, pins.has(id), this.now())) await this.trim(id, result);
     }
     return result;
+  }
+
+  /** The pinned sessions, or null while they cannot be read: any session may be pinned then, so none is trimmed. */
+  private pins(): Set<string> | null {
+    try {
+      return new Set(listPins(this.deps.workspace));
+    } catch (err) {
+      console.warn(`The pinned sessions could not be read, so no session's logs were removed: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
   }
 
   private now(): Date {

@@ -215,7 +215,7 @@ Report options:
 Sessions options:
   --workspace /path   Workspace to list sessions from (default: cwd)
   --json              Output the list as JSON
-  --discard-unmerged  delete: give up work the session's run holds that your branch lacks
+  --discard-unmerged  delete: give up work the session's run or its child plans hold that your branch lacks
   --list              restore: list each session file as sealed, pre-sealing, foreign or stripped (read-only; --json too)
   --from <copy>       restore: the .unsealed-* copy beside the file to restore from (default: the newest)
   --dry-run           restore: print what it would do, and change nothing

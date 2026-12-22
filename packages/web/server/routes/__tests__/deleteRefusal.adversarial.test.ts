@@ -60,7 +60,8 @@ describe('DELETE /api/sessions/:id when a child cannot be let go', () => {
       const app = new Hono();
       app.route('/api/sessions', sessionsRoute(pool));
 
-      const res = await app.request(`/api/sessions/root?workspace=${encodeURIComponent(ws)}`, { method: 'DELETE' });
+      // With the flag: without it the child's work refuses the delete before anything stops.
+      const res = await app.request(`/api/sessions/root?workspace=${encodeURIComponent(ws)}&discardUnmerged=true`, { method: 'DELETE' });
       const body = (await res.json()) as { ok: boolean; message?: string };
 
       expect(body.ok).toBe(false);

@@ -323,9 +323,11 @@ the child cannot reach follows it in the parent's plan.**
     stop comes first, and the delete waits for it (D16). What git could not let go
     stops the delete, the Session left open and stopped. The root's own run goes
     after its children's, integration branch and all. Before anything goes, a run
-    holding work the user's branch lacks refuses the delete, unless the request
-    sets `discardUnmerged`; a task's work that never landed is still kept on a
-    branch, which the answer names. That is asked before the tree stops, a read
+    holding work the user's branch lacks, the root's or a child's
+    (`unmergedChildPlans`), refuses the delete, the child plans and their tasks
+    named, unless the request sets `discardUnmerged`; a task's work that never
+    landed is still kept on a branch, and the answer names every one, the
+    children's too. That is asked before the tree stops, a read
     of git a run at work can bear, so a refused delete leaves a session at work
     running, and asked again once it has stopped, since a closing attempt brings
     its work back. A run still live once this host's tree has stopped (ADR-0062
@@ -852,6 +854,7 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-11-24 — the stray `.ordewell/.gitignore` swept into a landing (above) is gone: the generated rules file now ignores itself (ADR-0013, ADR-0024).
 - 2026-12-11 — D11: deleting a root discards its own run too, unless it is live; one holding work the user's branch lacks refuses the delete without `discardUnmerged`.
 - 2026-12-12 — from review: D11 asks about unmerged work before the tree stops, so a refused delete leaves a session at work running, and a run still live on another host refuses the delete without `discardUnmerged` rather than outliving the only record that names it.
+- 2026-12-22 — D11: the delete asks the same of the child plans' runs, whose landed work went with their integration branches unasked, and names every branch it kept.
 - 2026-12-21 — D21: the desktop, the TUI, the CLI and VS Code read the daemon's `delegationOffered` and show Subplanners with the tree's depth, delegated tasks per plan and tasks per child plan, each within its hard cap; the desktop's chat opens a child plan and answers its questions over the child routes.
 - 2026-12-21 — D21: the build switch is retired. Every build offers delegation unless `ORDEWELL_DELEGATION=0`, the user's budget turns it on, a budget saved without its confirmation reads as off until turned on again, and the daemon tells its clients `delegationOffered`; the surfaces keep the old switch until each reads it.
 - 2026-12-21 — D19: each planner that may delegate is told its budget, its depth left and its two task limits; a node with no depth left is not offered delegation, and a delegated task it writes is refused by its depth. Subplanners nest by default (ADR-0056 M2).

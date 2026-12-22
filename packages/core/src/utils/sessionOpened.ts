@@ -3,6 +3,7 @@ import * as path from 'path';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { withFileLock } from './fileLock';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
+import { movedAsideSince, moveAsideDamaged } from './movedAside';
 
 /**
  * When the user last opened each session of a workspace, as a surface says
@@ -19,8 +20,6 @@ import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers
  */
 
 const OPENED_FILE = 'opened.json';
-/** `opened.json.<ms>.corrupt`: a record that would not parse, moved aside at that time. */
-const MOVED_ASIDE = /^opened\.json\.(\d+)\.corrupt$/;
 
 function openedPath(workspace: string): string {
   return path.join(getStateDir(workspace), OPENED_FILE);
@@ -67,9 +66,8 @@ export function markSessionOpened(workspace: string, id: string, at: Date = new 
   withFileLock(file, () => {
     let times = readTimes(workspace);
     if (times === 'malformed') {
-      const aside = `${file}.${at.getTime()}.corrupt`;
-      fs.renameSync(file, aside);
-      logger.warn('sessionOpened', `${OPENED_FILE} is not valid JSON; moved aside to ${path.basename(aside)} rather than overwritten`);
+      const aside = moveAsideDamaged(file, at);
+      logger.warn('sessionOpened', `${OPENED_FILE} is not valid JSON; moved aside to ${aside} rather than overwritten`);
       times = {};
     }
     Object.defineProperty(times, id, { value: stamp, enumerable: true, writable: true, configurable: true });
@@ -89,14 +87,5 @@ export function opensRecordedSince(workspace: string, since: Date): boolean {
   } catch {
     return false;
   }
-  let names: string[];
-  try {
-    names = fs.readdirSync(getStateDir(workspace));
-  } catch (err: unknown) {
-    return (err as NodeJS.ErrnoException).code === 'ENOENT';
-  }
-  return !names.some((name) => {
-    const moved = MOVED_ASIDE.exec(name);
-    return moved !== null && Number(moved[1]) >= since.getTime();
-  });
+  return !movedAsideSince(openedPath(workspace), since);
 }

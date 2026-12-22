@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createWorktreeIsolation, listSessions, saveSession, type IsolationRun } from '@ordewell/core';
+import { createWorktreeIsolation, listSessions, saveChildSession, saveSession, type IsolationRun } from '@ordewell/core';
 import { fakeConfig } from '@ordewell/core/testing';
 import { sessionsRoute } from '../sessions';
 import type { OrchestratorPool } from '../../pool/orchestratorPool';
@@ -215,5 +215,125 @@ describe('DELETE /api/sessions/:id and the session\'s own run', () => {
 
     expect(await res.json()).toEqual({ ok: true });
     expect(existsSync(worktree)).toBe(true);
+  });
+});
+
+/**
+ * A child plan's run is named only by a file under its root's, so the delete
+ * takes it too, and owes its work the same question (ADR-0055 D11).
+ */
+describe('DELETE /api/sessions/:id and what its child plans hold', () => {
+  /**
+   * Session `root`, whose delegated task made nothing of its own yet, over a
+   * child plan with one task landed on the child's integration branch and one
+   * stopped with a commit in its worktree.
+   */
+  async function sessionWithChildWork(rootRun: 'saved' | 'gone' = 'saved') {
+    const iso = createWorktreeIsolation({ config: fakeConfig({ worktreeIsolation: true }), resolvePath: async () => process.env.PATH ?? '' });
+    const task = (order: number, title: string, type = 'ai') => ({ id: `t${order}`, order, title, description: '', type, status: 'failed', dependencies: [], subtasks: [], assignedRunner: 'claude-code' });
+    const plan = (tasks: unknown[], run?: IsolationRun) => ({
+      tasks, generatedAt: '2026-12-11T00:00:00.000Z', lastUpdated: '2026-12-11T00:00:00.000Z', status: 'failed', runners: ['claude-code'], conversationHistory: [],
+      ...(run ? { isolation: { run, resolvers: {} } } : {}),
+    }) as never;
+    const run = await iso.startRun(ws);
+    run.session = 'root';
+    const delegated = task(1, 'Delegated', 'delegated');
+    const { cwd: codeRoot } = await iso.prepare(delegated as never, run);
+    await iso.release(run, delegated.id, { keep: true });
+    run.tasks[delegated.id].childSession = 'child';
+
+    const childRun = await iso.startRun(codeRoot, ws);
+    childRun.session = 'child';
+    const landed = task(1, 'Landed leaf');
+    const { cwd: landedCwd } = await iso.prepare(landed as never, childRun);
+    writeFileSync(join(landedCwd, 'landed.txt'), 'landed on the child\n');
+    await iso.integrate(landed as never, childRun, () => undefined, { subject: 'Add the leaf' });
+    await iso.release(childRun, landed.id, { keep: false });
+    const open = task(2, 'Open leaf');
+    const { cwd: worktree } = await iso.prepare(open as never, childRun);
+    writeFileSync(join(worktree, 'open.txt'), 'never landed\n');
+    git(worktree, 'add', '-A');
+    git(worktree, 'commit', '-q', '-m', 'Open work');
+    await iso.release(childRun, open.id, { keep: true });
+
+    saveSession(plan([delegated], rootRun === 'saved' ? run : undefined), 'goal', ws, 'root');
+    saveChildSession(plan([landed, open], childRun), 'Build the parser', { baseDir: ws, rootSessionId: 'root', sessionId: 'child' });
+    return { run, childRun, codeRoot, worktree, integration: childRun.repos[0].integrationBranch };
+  }
+
+  it.each(['saved', 'gone'] as const)('refuses before it stops the tree, naming the child plan and its task, the root\'s own run %s', async (rootRun) => {
+    const { worktree, integration } = await sessionWithChildWork(rootRun);
+    const { hono, pool } = app();
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('"Build the parser" ("Open leaf")');
+    expect(body.message).toContain('--discard-unmerged');
+    expect(pool.stopTree).not.toHaveBeenCalled();
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
+    expect(existsSync(worktree)).toBe(true);
+    expect(ownBranches(ws)).toContain(integration);
+  });
+
+  it('names the root\'s own run and the child plan together when both hold work', async () => {
+    const { codeRoot, worktree } = await sessionWithChildWork();
+    writeFileSync(join(codeRoot, 'own.txt'), 'the delegated task\'s own\n');
+    const { hono } = app();
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('its run and its child plan "Build the parser" ("Open leaf") hold work');
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('discards both with discardUnmerged, naming every branch it kept', async () => {
+    const { run, childRun, codeRoot, worktree } = await sessionWithChildWork();
+    writeFileSync(join(codeRoot, 'own.txt'), 'the delegated task\'s own\n');
+    const { hono } = app();
+
+    const body = await (await del(hono, '&discardUnmerged=true')).json();
+
+    const kept = [`ordewell-preserved/${childRun.id}/2-open-leaf`, `ordewell-preserved/${run.id}/1-delegated`];
+    expect(body).toEqual({ ok: true, message: `Work that never landed was kept on ${kept.join(', ')}.` });
+    expect(listSessions(ws)).toEqual([]);
+    expect(existsSync(worktree)).toBe(false);
+    expect(ownBranches(ws).sort()).toEqual([...kept].sort());
+  });
+
+  it('deletes with no flag once the user\'s branch has the child plan\'s work', async () => {
+    const { childRun, integration, worktree } = await sessionWithChildWork();
+    for (const branch of [integration, childRun.tasks.t2.branch]) git(ws, 'merge', '-q', '--no-ff', '-m', 'Take it in', branch);
+    const { hono } = app();
+
+    expect(await (await del(hono)).json()).toEqual({ ok: true });
+    expect(existsSync(worktree)).toBe(false);
+    expect(ownBranches(ws)).toEqual([]);
+  });
+
+  it('asks again once the tree has stopped: work a child\'s stopping attempt brought back refuses the delete', async () => {
+    const { childRun, integration, worktree } = await sessionWithChildWork();
+    for (const branch of [integration, childRun.tasks.t2.branch]) git(ws, 'merge', '-q', '--no-ff', '-m', 'Take it in', branch);
+    const { hono, pool } = app({ stopTree: vi.fn(async () => { writeFileSync(join(worktree, 'late.txt'), 'brought back\n'); }) } as Partial<OrchestratorPool>);
+
+    const body = (await (await del(hono)).json()) as { ok: boolean; message?: string };
+
+    expect(body.ok).toBe(false);
+    expect(body.message).toContain('"Build the parser" ("Open leaf")');
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(existsSync(join(worktree, 'late.txt'))).toBe(true);
+  });
+
+  // The next delete no longer finds that worktree, so a branch not named here is named nowhere.
+  it('names the branches already kept when the delete fails after them', async () => {
+    const { childRun } = await sessionWithChildWork();
+    const { hono } = app({ close: vi.fn(async () => { throw new Error('The session would not close.'); }) } as Partial<OrchestratorPool>);
+
+    const body = await (await del(hono, '&discardUnmerged=true')).json();
+
+    expect(body).toEqual({ ok: false, message: `The session would not close. Work that never landed was kept on ordewell-preserved/${childRun.id}/2-open-leaf.` });
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
   });
 });

@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'os';
 import { dirname, join, relative } from 'path';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
-import { discardChildRuns } from '../childRuns';
+import { discardChildRuns, unmergedChildPlans } from '../childRuns';
 import { defaultExecFile } from '../gitExec';
 import { LEASE_STALE_MS, LeaseHost } from '../sessionLease';
 import type { Session, SessionDeps } from '../createSession';
@@ -330,6 +330,18 @@ describe('deleting a root (ADR-0055 D11)', () => {
 
     expect(existsSync(openCwd)).toBe(false);
     expect(branches(root).filter((b) => b.startsWith(`ordewell/${childRun.id}/`))).toEqual([]);
+  });
+
+  it('says first which child plans hold work the user\'s branch lacks, and in which tasks, taking nothing', async () => {
+    const root = repo(tempDir());
+    expect(await unmergedChildPlans(ROOT_SESSION, root, isolation())).toEqual([]);
+    const { openCwd } = await saved(root);
+
+    expect(await unmergedChildPlans(ROOT_SESSION, root, isolation())).toEqual([{ goal: 'a sub goal', tasks: ['open work'] }]);
+    expect(existsSync(join(openCwd, 'open.txt'))).toBe(true);
+    // What git cannot say counts as held, never as clear.
+    const silent = { holdsUnmergedWork: async () => { throw new Error('git is gone'); } };
+    expect(await unmergedChildPlans(ROOT_SESSION, root, silent)).toEqual([{ goal: 'a sub goal', tasks: ['open work'] }]);
   });
 
   it('says what it could not take, and has nothing to do for a root with no children', async () => {

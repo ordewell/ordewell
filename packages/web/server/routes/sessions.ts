@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { OrchestratorPool, getSessionList, removeSession, type RemovedSession } from '../pool/orchestratorPool';
+import { OrchestratorPool, getSessionList, keptWorkLine, removeSession, type RemovedSession } from '../pool/orchestratorPool';
 import {
   assertWorkspaceExists,
   hasSavedSession,
@@ -284,8 +284,8 @@ export function sessionsRoute(pool: OrchestratorPool) {
   // session the id names at each step, not here: the tree stop can take long
   // enough for another workspace to open its own session of the id.
   // `discardUnmerged`, as a query parameter or in a JSON body, gives up what
-  // the session's run holds that the user's branch lacks; without it, such a
-  // run refuses the delete, and so does a run still at work on another host.
+  // the session's run or a child plan's holds that the user's branch lacks;
+  // without it, such work refuses the delete, and so does a run still at work on another host.
   // That refusal is judged before the tree stops, so a session at work is left
   // running; one that comes only once it has stopped (work a closing attempt
   // brought back, a child's worktree git could not let go) leaves the session
@@ -306,7 +306,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       return c.json({ ok: false, message: err instanceof Error ? err.message : String(err) } satisfies OkResponse);
     }
     const ok = held || removed.removed;
-    const kept = removed.preserved ? `Work that never landed was kept on ${removed.preserved.join(', ')}.` : undefined;
+    const kept = removed.preserved ? keptWorkLine(removed.preserved) : undefined;
     return c.json({
       ok,
       ...(ok ? (kept ? { message: kept } : {}) : { message: `No session "${id}" was found in ${ws}.` }),
