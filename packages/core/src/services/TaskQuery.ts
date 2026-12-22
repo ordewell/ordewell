@@ -6,6 +6,7 @@ import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { commandLine, scriptBodyOf, type ScriptBody } from '../models/ScriptTask';
 import { betweenRounds, checkOf, loopRoundOf } from '../models/Loop';
 import { handoffLines, namedHandoff, type HandoffDigest } from '../models/Handoff';
+import { textTail } from '../utils/textCut';
 
 /**
  * The planner's read channel: a `{"taskQuery":{...}}` reply asking Ordewell to
@@ -297,7 +298,7 @@ export function fitTail(text: string, budget: number): { text: string; trimmed: 
     kept.unshift(lines[i]);
     total += cost;
   }
-  if (kept.length === 0) return { text: text.slice(text.length - budget), trimmed: true };
+  if (kept.length === 0) return { text: textTail(text, budget), trimmed: true };
   return { text: kept.join('\n'), trimmed: true };
 }
 

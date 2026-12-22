@@ -652,3 +652,32 @@ describe('ScriptRunner: #! lines the kernel runs (review 132)', () => {
     expect(run.output()).toBe('hi\n');
   });
 });
+
+describe('ScriptRunner: a character past U+FFFF at a cut', () => {
+  const halfCharacter = /\p{Surrogate}/u;
+
+  it('splits none between the head and the tail of its log, and counts what it left out', async () => {
+    // Two writes: the head is one short of full when the first one ends, and the second must not fill it past the pair.
+    const run = await start({ commands: [js("process.stdout.write('x'.repeat(31999) + '😀' + 'm'.repeat(100), () => setTimeout(() => process.stdout.write('m'.repeat(100) + '😀' + 'z'.repeat(15999)), 200))")] });
+
+    expect(await run.exit).toEqual({ outcome: 'passed' });
+    const logged = ofType(run.events, 'script_output');
+    const kept = logged.map((e) => e.text).join('');
+    expect(kept).not.toMatch(halfCharacter);
+    expect(kept).toBe('x'.repeat(31999) + 'z'.repeat(15999));
+    expect(logged.at(-1)!.omittedChars).toBe(run.output().length - kept.length);
+  });
+
+  it('splits none at the start of the output it keeps', async () => {
+    const run = await start({ commands: [js("process.stdout.write('😀' + 'z'.repeat(256 * 1024 - 1))")] });
+
+    expect(await run.exit).toEqual({ outcome: 'passed' });
+    expect(run.session.getOutput()).toBe('z'.repeat(256 * 1024 - 1));
+  });
+
+  it('splits none at the start of the error tail of a failed step', async () => {
+    const run = await start({ commands: [js("process.stderr.write('😀' + 'z'.repeat(3999)); process.exitCode = 1")] });
+
+    expect(await run.exit).toMatchObject({ outcome: 'failed', errorTail: 'z'.repeat(3999) });
+  });
+});

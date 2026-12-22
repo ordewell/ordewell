@@ -29,6 +29,7 @@ import { sameMessage } from '../utils/sameMessage';
 import { glued } from '../conversation/promptHold';
 import { checkHandoff, type HandoffCheck } from '../models/Handoff';
 import { runnerLabel, unregisteredRunnerMessage } from './RunnerAccounts';
+import { textHead } from '../utils/textCut';
 
 /**
  * How long a soft interrupt may take before the runner is killed and resumed
@@ -78,7 +79,7 @@ function toolLine(name: string, args: Record<string, unknown>): string {
     if (typeof value !== 'string') continue;
     const oneLine = value.replace(/\s+/g, ' ').trim();
     if (!oneLine) continue;
-    const shown = oneLine.length > TOOL_ARG_MAX_CHARS ? `${oneLine.slice(0, TOOL_ARG_MAX_CHARS)}…` : oneLine;
+    const shown = oneLine.length > TOOL_ARG_MAX_CHARS ? `${textHead(oneLine, TOOL_ARG_MAX_CHARS)}…` : oneLine;
     return `› ${name}(${shown})`;
   }
   return `› ${name}`;

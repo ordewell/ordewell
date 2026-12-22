@@ -4,6 +4,7 @@ import { HANDOFF_PUSH_CHARS, handoffWakeLines, heldHandoff, heldWords, wordsFrom
 import { fitTail } from './TaskQuery';
 import { redactAgentText } from '../utils/redactSecrets';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { textHead } from '../utils/textCut';
 
 /** How much of a task's output a report carries: enough to read what happened by, never the log, which `task_output` pages. */
 export const REPORT_TAIL_LINES = 30;
@@ -72,7 +73,7 @@ export function researchReport(task: Reported & Pick<Task, 'outputSummary' | 'ha
   const report = task.outputSummary?.report ?? task.outputSummary?.logTail ?? tail;
   if (!report) return `${verdict}\nIt supplied no report.`;
   // Within a pushed handoff's ceiling, as a handoff would be: the report's whole length is the attempt's log's (ADR-0047).
-  const pushed = report.length > HANDOFF_PUSH_CHARS ? report.slice(0, HANDOFF_PUSH_CHARS).trimEnd() : report;
+  const pushed = report.length > HANDOFF_PUSH_CHARS ? textHead(report, HANDOFF_PUSH_CHARS).trimEnd() : report;
   const rest = pushed === report ? '' : `\n${REPORT_REST}`;
   return `${verdict}\n${wordsFrom('Report', whose)}\n${heldBlock(task, pushed)}${rest}`;
 }

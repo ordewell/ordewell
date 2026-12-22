@@ -1,4 +1,5 @@
 import { RESEARCH_TOOLS, SPAWN_RESEARCH_AGENT } from './researchTools';
+import { textHead } from '../utils/textCut';
 
 /**
  * Research-context compaction: raw workspace reads are pruned to stubs so the
@@ -174,7 +175,7 @@ export class ChatHistory<M extends CompactableMessage> {
       if (m.content.length <= COMPACTION_LIMITS.minPrunableChars || protectedIds.has(m.tool_call_id)) continue;
       const name = nameById.get(m.tool_call_id);
       if (!name || !RECOVERABLE_READ_TOOLS.has(name)) continue;
-      const stub = m.content.slice(0, COMPACTION_LIMITS.keepHeadChars)
+      const stub = textHead(m.content, COMPACTION_LIMITS.keepHeadChars)
         + `\n[... ${name} output pruned (${m.content.length} chars) to free context: read it again if you need it]`;
       const next = { ...m, content: stub };
       const size = this.sizeOf(next);
@@ -232,7 +233,7 @@ export function compactResearchResults(
     for (const [i, b] of blocks.entries()) {
       if (total <= maxChars) break;
       if (!shouldPrune(b) || texts[i].length <= COMPACTION_LIMITS.minPrunableChars) continue;
-      const stub = texts[i].slice(0, COMPACTION_LIMITS.keepHeadChars)
+      const stub = textHead(texts[i], COMPACTION_LIMITS.keepHeadChars)
         + `\n[... pruned ${texts[i].length} chars to fit the research budget]`;
       total -= texts[i].length - stub.length;
       texts[i] = stub;

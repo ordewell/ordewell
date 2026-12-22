@@ -66,6 +66,7 @@ import { TurnReply } from './turnReply';
 import { nativeShellOffer } from './nativeShell';
 import type { IApproval } from '../../interfaces/IApproval';
 import { withTurnBudgets, type TurnBudgets } from '../PlannerBudgets';
+import { textHead } from '../../utils/textCut';
 
 /**
  * How many times a turn that backgrounded a subagent may be asked to wait for
@@ -779,7 +780,7 @@ export class CliAgentAiService implements IAiService {
     const commandCallIds = new Set<string>();
 
     const truncate = (value: string) =>
-      value.length > LOG_MAX_CHARS ? `${value.slice(0, LOG_MAX_CHARS)}\n[... truncated, total ${value.length} chars]` : value;
+      value.length > LOG_MAX_CHARS ? `${textHead(value, LOG_MAX_CHARS)}\n[... truncated, total ${value.length} chars]` : value;
 
     /** The log the turn leaves behind, in the order the calls were announced. */
     const settledLog = () => logSlots.filter((s): s is ResearchStep => s !== null);

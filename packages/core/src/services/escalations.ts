@@ -19,6 +19,7 @@ import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
+import { textHead } from '../utils/textCut';
 
 /**
  * What an escalation waits on (ADR-0053). `approval`, `checkpoint`, `input`,
@@ -400,7 +401,7 @@ function inputReason(failure: string | undefined): string {
   // The runner's words, so redacted as all its text is, and before the cut, so no key is left half-shown.
   const error = failure === undefined ? undefined : redactAgentText(failure).trim();
   if (!error) return 'Waiting for your input.';
-  return `Waiting for your input. Its turn failed: ${error.length > TURN_FAILURE_CLIP ? `${error.slice(0, TURN_FAILURE_CLIP)}…` : error}`;
+  return `Waiting for your input. Its turn failed: ${error.length > TURN_FAILURE_CLIP ? `${textHead(error, TURN_FAILURE_CLIP)}…` : error}`;
 }
 
 /**

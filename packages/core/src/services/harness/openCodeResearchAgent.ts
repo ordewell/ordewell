@@ -185,7 +185,7 @@ export async function startResearchServe(opts: StartResearchServeOptions): Promi
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           ...(deadline.signal ? { signal: deadline.signal } : {}),
         });
-        if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${proc.redact((await res.text()).slice(0, 300))}`);
+        if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${proc.redact(textHead(await res.text(), 300))}`);
         const text = await res.text();
         return (text ? JSON.parse(text) : {}) as T;
       } finally { deadline.clear(); }
@@ -613,7 +613,7 @@ export function loginResearchAgent(deps: LoginResearchAgentDeps): LoginResearchA
   });
   const refusal = async (): Promise<McpToolReply> => {
     await serves.close();
-    const why = (unavailable ?? '').slice(0, 300);
+    const why = textHead(unavailable ?? '', 300);
     return { text: `[research agent unavailable: ${why}. Delegate this research with a research task instead.]`, isError: true };
   };
   return {
