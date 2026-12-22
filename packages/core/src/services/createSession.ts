@@ -2185,6 +2185,7 @@ export class Session {
         this.supervision.observe({ kind: 'running_long', taskId, runningLong });
       },
       onRunClosed: () => { this.closedUnannounced = true; },
+      onStartHeld: () => this.supervision.startHeld(),
       onWaitingOnUser: () => this.supervision.runIdle(),
       onIsolationHandoff: (handoff) => this.broadcast({ type: 'isolation_handoff', ...this.supervision.handoff(handoff) }),
       onExecutionComplete: () => {

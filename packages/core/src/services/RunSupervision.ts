@@ -543,6 +543,11 @@ export class RunSupervision {
     }
   }
 
+  /** A failed start put a task on hold and settled nothing: it may be the check a report waits for, or one that check waits on. */
+  startHeld(): void {
+    this.reportChecked();
+  }
+
   /**
    * Whatever a task ended as, a blocker it found in another task's landed work
    * is owed a fix while the run can still land one. Its files are matched
