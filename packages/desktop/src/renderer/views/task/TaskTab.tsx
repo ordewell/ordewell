@@ -8,6 +8,7 @@ import {
 } from '@ordewell/ui/design';
 import type { FrameApi, Tab, Unregister } from '../../frame/api';
 import { SETTINGS_TAB } from '../../frame/commands';
+import { PLANNER_TAB } from '../../frame/layout';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
 import { signedOutByRunner } from '../../signIn';
@@ -273,6 +274,7 @@ export function register(api: FrameApi): Unregister {
       openFileTab(api, path);
     },
     showPlan: () => api.showPlan(),
+    showPlanner: () => api.openTab(PLANNER_TAB),
     showSessions: () => api.showActivity('sessions'),
     showSettings: () => api.openTab(SETTINGS_TAB),
   });

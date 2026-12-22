@@ -19,9 +19,11 @@ send them.
 
 ## Setup
 
-Node.js **≥ 20.3** on Linux, macOS, or Windows. To run every check, use the
-Node 22 that `.nvmrc` names, 22.17 or later: the standalone binary step of
-`npm run ci` and `npm run test:changed` refuses any other line.
+Node.js **≥ 20.3** on macOS or Windows. On Linux, install with Node 22.17 or
+later: there `npm install` compiles the desktop app's `node-pty` with a
+`node-gyp` that does not run on Node 20. To run every check, use the Node 22
+that `.nvmrc` names, 22.17 or later: the standalone binary step of `npm run ci`
+and `npm run test:changed` refuses any other line.
 
 ```bash
 git clone https://github.com/ordewell/ordewell.git

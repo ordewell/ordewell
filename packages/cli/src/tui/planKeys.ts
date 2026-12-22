@@ -24,7 +24,7 @@ export interface PlanKey {
 export const PLAN_KEYS = {
   move: { keys: 'up / down', meaning: 'move between tasks', group: 'Navigation' },
   scroll: { keys: 'pgup / pgdn', meaning: 'scroll the plan', group: 'Navigation' },
-  expand: { keys: '→', meaning: "reveal a task's subtasks, then edit its prompt, or show a script task's body", group: 'Navigation', hint: '→ expand' },
+  expand: { keys: '→', meaning: "reveal a task's subtasks, then edit its prompt, or show a script task's body or a delegated task's goal", group: 'Navigation', hint: '→ expand' },
   log: {
     keys: 'enter',
     meaning: "open the task: its output for a script task, its subplanner for a delegated task, or the chat with its runner (and, at a checkpoint, its answer)",

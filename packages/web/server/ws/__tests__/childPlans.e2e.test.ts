@@ -71,10 +71,10 @@ const aiTask = (id: string, order: number, dependencies: string[] = []) => ({
   id, order, title: `Write ${id}`, description: id, type: 'ai', prompt: `write ${id}`, sliceType: 'AFK', autonomy: 'AFK', dependencies,
 });
 const nested = (id: string, order: number) => ({
-  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 800_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
+  id, order, title: `Nested ${id}`, description: id, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'], sliceType: 'AFK', dependencies: [],
 });
 const delegated = (over: Partial<Task> = {}) => createTask({
-  id: 'd', order: 1, title: 'Delegated subtree', type: 'delegated', goal: 'Write a', budget: { tokens: 2_000_000 }, protectedPaths: ['tests/'], grants: ['delegate'], ...over,
+  id: 'd', order: 1, title: 'Delegated subtree', type: 'delegated', goal: 'Write a', budget: { tokens: 4_000_000 }, protectedPaths: ['tests/'], grants: ['delegate'], ...over,
 });
 
 const env = () => {
@@ -789,7 +789,7 @@ describe('two children and one slot', () => {
     const { session, spawned, running, parked, message, planners, release } = await daemon({
       x: [SUBMIT([aiTask('p', 1)]), REPLY, DONE],
       y: [SUBMIT([aiTask('q', 1)]), REPLY, DONE],
-    }, { held: ['p', 'q'], parallel: 2, tasks: [delegated({ id: 'x', order: 1, goal: 'Write x' }), delegated({ id: 'y', order: 2, goal: 'Write y' })] });
+    }, { held: ['p', 'q'], parallel: 2, tasks: [delegated({ id: 'x', order: 1, goal: 'Write x', budget: { tokens: 2_000_000 } }), delegated({ id: 'y', order: 2, goal: 'Write y', budget: { tokens: 2_000_000 } })] });
     await session.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(spawned.sort()).toEqual(['p', 'q']), WAIT);
     const children = await running(2);

@@ -10,6 +10,7 @@ import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog }
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 import { planSize, scopeOverlaps } from '../models/Delegation';
+import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
@@ -335,10 +336,16 @@ export class PlanChangeCheck {
     const said = ({ status: _status, ...task }: Task) => JSON.stringify(task);
     const was = new Map(flattenTasks(before).map((task) => [task.id, said(task)]));
     const written = flattenTasks(after).filter((task) => was.get(task.id) !== said(task));
+    const stood = new Map(flattenTasks(before).map((task) => [task.id, task.budget?.tokens]));
     const errors: PlanChangeError[] = [];
     const past = (field: string, asked: number, there: number) => errors.push({ field: 'tasks', message: mandateRefusalText({ level, field, asked: String(asked), there: String(there) }) });
     const delegated = written.filter((task) => task.type === 'delegated');
     for (const task of delegated) {
+      const tokens = task.budget?.tokens ?? 0;
+      if (tokens > 0 && tokens < MIN_DELEGATED_TOKENS && tokens !== stood.get(task.id)) {
+        errors.push({ taskId: task.id, field: 'budget', message: `Task "${task.title}" asks a budget of ${tokens} tokens, and a delegated task needs at least ${MIN_DELEGATED_TOKENS}: its subplanner spends much of that planning. Give it more, or keep the work in this plan.` });
+        continue;
+      }
       const narrowed = narrow(mandate, delegatedRequest(task, level));
       if (!narrowed.ok) errors.push({ taskId: task.id, field: 'budget', message: mandateRefusalText(narrowed.refusal) });
     }
@@ -440,6 +447,17 @@ function broughtOverlaps(before: readonly Task[], after: readonly Task[]): strin
 export function runsSealed({ grants, effectRules }: Mandate, task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>): boolean {
   const body = scriptBodyOf({ ...task, type: 'script' });
   return !grants.has('effect') || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body));
+}
+
+/**
+ * The commands a child's script may run unsealed, as {@link runsSealed} reads
+ * them: one list of rules for each level's, each named once. Undefined where
+ * every script runs sealed.
+ */
+export function unsealedEffects({ grants, effectRules }: Mandate): string[][] | undefined {
+  if (!grants.has('effect') || effectRules.length === 0 || effectRules.some(({ rules }) => rules.length === 0)) return undefined;
+  const lists = effectRules.map(({ rules }) => rules.map(({ text }) => text));
+  return [...new Map(lists.map((list) => [JSON.stringify(list), list])).values()];
 }
 
 /** A landing plan's tasks: its phase's type says they are tasks, not JSON. */

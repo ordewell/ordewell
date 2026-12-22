@@ -474,6 +474,15 @@ export class ExecutionCommands {
    * the work it is landing, which was judged against a plan with no run.
    */
   private readonly overriding = new Set<string>();
+  /**
+   * When each Resume run's landing began, on a clock each Resume run also
+   * reads as it plans (ADR-0081). A run skips an owed landing another began
+   * after it planned, even one git has since refused: that run reports it, and
+   * git is asked once. Cleared once no Resume run is live.
+   */
+  private readonly resumeLandings = new Map<string, number>();
+  private resumeClock = 0;
+  private resumeRuns = 0;
 
   constructor(private readonly deps: ExecutionCommandsDeps) {
     this.orchestrator = deps.orchestrator;
@@ -1279,63 +1288,77 @@ export class ExecutionCommands {
   private prepareResumeRun(actor: ExecutionActor): Prepared {
     return {
       act: async (stopped) => {
-        const tasks = this.host.tasks() ?? [];
-        // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
-        const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
-        const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id));
-        const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
-        for (const task of owed.land) {
-          if (stopped()) break;
-          // While this act landed the ones before it, another may have landed this one, or begun to: that act reports it.
-          const before = this.located(task.id)?.task;
-          if (before?.status === 'completed') continue;
-          if (before && waitOf(this.orchestrator.startWaits(before), 'completing')) {
-            landing.add(task.id);
-            continue;
-          }
-          let refused: string | undefined;
-          try {
-            await this.controls.landKeptWork(task.id);
-          } catch (err) {
-            refused = err instanceof Error ? err.message : String(err);
-          }
-          const now = this.located(task.id)?.task;
-          const why = notLandedWhy(now, USER_VOICE.landKept);
-          if (now?.status === 'completed') result.landed.push(task);
-          else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && lostWriteOnly(now) ? { retryOnly: true as const } : {}) });
+        const planned = ++this.resumeClock;
+        this.resumeRuns++;
+        try {
+          return await this.resumeRun(actor, stopped, planned);
+        } finally {
+          if (--this.resumeRuns === 0) this.resumeLandings.clear();
         }
-        const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
-        if (!stopped() && !underWay) {
-          const keep = new Set([...result.left, ...owed.resume].map((t) => t.id).concat([...landing]));
-          const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id)));
-          const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
-          if (rest.length > 0) {
-            await this.host.runPlan(actor, keep);
-            if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
-          }
-        }
-        for (const task of owed.resume) {
-          // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
-          if (stopped() || this.host.runBlocked()) break;
-          try {
-            await this.controls.continueTask(task.id, RESUME_MESSAGE, runOrigin(actor));
-            result.continued.push(task);
-          } catch (err) {
-            result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
-          }
-        }
-        if (this.host.runBlocked()) {
-          result.started = [];
-          result.continued = [];
-          result.blocked = USER_VOICE.blockedRun;
-        }
-        const acted = result.landed.length + result.continued.length + result.started.length > 0;
-        return {
-          message: result.blocked ?? resumeLine(result),
-          payload: { kind: 'resume', result },
-          ...(acted ? {} : { startedNothing: true }),
-        };
       },
+    };
+  }
+
+  /** One Resume run's act, `planned` its reading of the Resume run clock as it read the plan. */
+  private async resumeRun(actor: ExecutionActor, stopped: () => boolean, planned: number): Promise<Acted> {
+    const tasks = this.host.tasks() ?? [];
+    // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
+    const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
+    const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id));
+    const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
+    for (const task of owed.land) {
+      if (stopped()) break;
+      // While this act landed the ones before it, another may have landed this one, or begun to, or had git refuse it: that act reports it.
+      const before = this.located(task.id)?.task;
+      if (before?.status === 'completed') continue;
+      if ((this.resumeLandings.get(task.id) ?? 0) > planned || (before && waitOf(this.orchestrator.startWaits(before), 'completing'))) {
+        landing.add(task.id);
+        continue;
+      }
+      this.resumeLandings.set(task.id, ++this.resumeClock);
+      let refused: string | undefined;
+      try {
+        await this.controls.landKeptWork(task.id);
+      } catch (err) {
+        refused = err instanceof Error ? err.message : String(err);
+      }
+      const now = this.located(task.id)?.task;
+      const why = notLandedWhy(now, USER_VOICE.landKept);
+      if (now?.status === 'completed') result.landed.push(task);
+      else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && lostWriteOnly(now) ? { retryOnly: true as const } : {}) });
+    }
+    const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
+    if (!stopped() && !underWay) {
+      const keep = new Set([...result.left, ...owed.resume].map((t) => t.id).concat([...landing]));
+      // What waits on a landing another act had git refuse cannot start, as what waits on one this run left cannot.
+      const refusedElsewhere = [...landing].filter((id) => { const t = this.located(id)?.task; return t !== undefined && landingRefused(t); });
+      const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id).concat(refusedElsewhere)));
+      const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
+      if (rest.length > 0) {
+        await this.host.runPlan(actor, keep);
+        if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+      }
+    }
+    for (const task of owed.resume) {
+      // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
+      if (stopped() || this.host.runBlocked()) break;
+      try {
+        await this.controls.continueTask(task.id, RESUME_MESSAGE, runOrigin(actor));
+        result.continued.push(task);
+      } catch (err) {
+        result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (this.host.runBlocked()) {
+      result.started = [];
+      result.continued = [];
+      result.blocked = USER_VOICE.blockedRun;
+    }
+    const acted = result.landed.length + result.continued.length + result.started.length > 0;
+    return {
+      message: result.blocked ?? resumeLine(result),
+      payload: { kind: 'resume', result },
+      ...(acted ? {} : { startedNothing: true }),
     };
   }
 

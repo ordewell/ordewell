@@ -499,6 +499,65 @@ describe('Resume run after a crash', () => {
     after.session.destroy();
   });
 
+  /** Independent tasks whose landings git refused before the crash, and `waiting` that never started; the new host's landing of each waits until its release. */
+  async function owedLandings(ids: string[], waiting: Task[] = []) {
+    const isolation = new Isolation();
+    for (const id of ids) isolation.outcomes.set(id, 'failed');
+    const before = host(isolation);
+    before.session.loadPlan(plan([...ids.map((id, i) => task(id, i + 1)), ...waiting]), 'goal', workspace, { persist: true });
+    await before.start();
+    await vi.waitFor(() => expect([...before.spawned()].sort()).toEqual([...ids].sort()));
+    for (const id of ids) before.latest(id).reportComplete(DONE);
+    await vi.waitFor(() => {
+      for (const id of ids) expect(taskOf(before.session, id)).toMatchObject({ status: 'awaiting_user', awaitingReason: 'landing-failed' });
+    });
+    before.crash();
+    const landing = new Isolation();
+    const release: Record<string, () => void> = Object.fromEntries(ids.map((id) => [id, landing.holdIntegration(id)]));
+    return { after: restarted(before, landing), landing, release };
+  }
+
+  const resumed = (out: Awaited<ReturnType<typeof resume>>, part: 'landed' | 'left' | 'started') =>
+    out.payload?.kind === 'resume' ? out.payload.result[part].map((t) => t.id) : [];
+
+  it('a landing the other Resume run had git refuse is reported by that run alone, and tried once', async () => {
+    const { after, landing, release } = await owedLandings(['t1', 't2']);
+    landing.outcomes.set('t2', 'failed');
+    const first = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1']));
+    const second = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1', 't2']));
+
+    release.t2!();
+    const b = await second;
+    expect(resumed(b, 'left')).toEqual(['t2']);
+    release.t1!();
+    const a = await first;
+
+    expect(resumed(a, 'landed')).toEqual(['t1']);
+    expect({ aLeft: resumed(a, 'left'), integrate: landing.taskIdsFor('integrate') }).toEqual({ aLeft: [], integrate: ['t1', 't2'] });
+    after.session.destroy();
+  });
+
+  it('says nothing started that waits on a landing the other Resume run had git refuse', async () => {
+    const { after, landing, release } = await owedLandings(['t1', 't2'], [task('t3', 3, { dependencies: ['t2'] })]);
+    landing.outcomes.set('t2', 'failed');
+    const first = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1']));
+    const second = resume(after);
+    await vi.waitFor(() => expect(landing.taskIdsFor('integrate')).toEqual(['t1', 't2']));
+
+    release.t2!();
+    const b = await second;
+    release.t1!();
+    const a = await first;
+
+    expect({ aStarted: resumed(a, 'started'), bStarted: resumed(b, 'started'), bLeft: resumed(b, 'left') }).toEqual({ aStarted: [], bStarted: [], bLeft: ['t2'] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
   it('lands once and starts what waited once when Execute comes during its landing', async () => {
     const { after, landing, release } = await owedLanding();
     const resumed = resume(after);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IRunner } from '../../interfaces/IRunner';
+import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { git, removeRepos, check, childTask, delegated, taskOf, tree, writingRunner, CALL, SUBMIT } from './delegationTestKit';
 import type { PlannerTurn as Turn } from './sessionTestKit';
 
@@ -15,7 +16,7 @@ const integrationOf = (session: ReturnType<typeof tree>['parent']) => session.pl
 
 const grandchild = (over: Record<string, unknown> = {}) => ({
   id: 'g', order: 1, title: 'Grandchild', description: 'g', type: 'delegated', goal: 'Write a',
-  budget: { tokens: 1_000_000 }, protectedPaths: ['docs/'], sliceType: 'AFK', autonomy: 'AFK', dependencies: [], ...over,
+  budget: { tokens: 3_000_000 }, protectedPaths: ['docs/'], sliceType: 'AFK', autonomy: 'AFK', dependencies: [], ...over,
 });
 const gate = (id: string, on: string) => ({ id, order: 2, title: `Read ${on}`, description: 'c', type: 'ai', prompt: 'read it', taskMode: 'plan', readOnly: true, sliceType: 'AFK', autonomy: 'AFK', dependencies: [on] });
 
@@ -32,7 +33,7 @@ describe('a nested subtree cannot reach past its ancestors\' protected paths', (
       [SUBMIT([grandchild(), gate('gc', 'g')]), DONE],
       {
         runner,
-        tasks: [delegated({ grants: ['delegate'] }), check()],
+        tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
         below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'Wrote it.', commit: { subject: 'Write a' } })] },
       },
     );
@@ -55,13 +56,14 @@ describe('a subplanner\'s plan is held to what its tree has left (ADR-0056 M5)',
     const submitting = (tasks: unknown[]) => async (tools: Parameters<ReturnType<typeof SUBMIT>>[0]) => {
       replies.push(await tools.submitPlan!({ tasks: tasks as never }, { signal: new AbortController().signal }));
     };
-    // Its 2,000,000 less the 200,000 a subplanner keeps for its own turns.
+    // Its 8,000,000 less the 200,000 a subplanner keeps for its own turns.
     const twins = (tokens: number) => [grandchild({ budget: { tokens } }), gate('gc', 'g'), grandchild({ id: 'h', order: 3, title: 'Second', budget: { tokens } }), gate('hc', 'h')];
     const { parent, planner } = tree(
-      [submitting(twins(1_000_000)), submitting(twins(900_000)), DONE],
+      [submitting(twins(4_000_000)), submitting(twins(3_900_000)), DONE],
       {
         runner: writingRunner({ a: ['a.txt'], b: ['b.txt'] }),
-        tasks: [delegated({ grants: ['delegate'] }), check()],
+        tasks: [delegated({ grants: ['delegate'], budget: { tokens: 8_000_000 } }), check()],
+        settings: { run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: 20_000_000 } },
         below: {
           g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'Wrote it.', commit: { subject: 'Write a' } })],
           h: [SUBMIT([childTask('b', 1)]), CALL({ status: 'done', summary: 'Wrote it.', commit: { subject: 'Write b' } })],
@@ -70,8 +72,8 @@ describe('a subplanner\'s plan is held to what its tree has left (ADR-0056 M5)',
     );
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(replies.length).toBe(2), { timeout: 30_000 });
-    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('Level 1 refused limits.tokens: asked 2000000, and there is 1800000.') });
-    expect(planner.requests[0].delegation?.tokens).toBe(1_800_000);
+    expect(replies[0]).toMatchObject({ isError: true, text: expect.stringContaining('Level 1 refused limits.tokens: asked 8000000, and there is 7800000.') });
+    expect(planner.requests[0].delegation?.tokens).toBe(7_800_000);
     expect(replies[1].isError).toBeFalsy();
     await vi.waitFor(() => expect(['failed', 'completed']).toContain(statusOf(parent, 'd')), { timeout: 30_000 });
     parent.destroy();
@@ -111,7 +113,7 @@ describe('a tree runs with one slot', () => {
       {
         parallel: 1,
         runner: writingRunner({ a: ['a.txt'] }),
-        tasks: [delegated({ grants: ['delegate'] }), check()],
+        tasks: [delegated({ grants: ['delegate'], budget: { tokens: 4_000_000 } }), check()],
         below: { g: [SUBMIT([childTask('a', 1)]), CALL({ status: 'done', summary: 'Wrote it.', commit: { subject: 'Write a' } })] },
       },
     );

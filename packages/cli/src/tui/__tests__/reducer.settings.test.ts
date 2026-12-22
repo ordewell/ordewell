@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION } from '@ordewell/core';
 import { initialState, reduce, type Step } from '../reducer';
 import type { StepperState } from '../reducers/stepper';
 import type { TuiState } from '../state';
@@ -320,17 +320,28 @@ describe('/settings', () => {
       expect(hint(budget)).toContain(SUBPLANNER_ACCOUNTING);
     });
 
-    it('asks for the budget the first time, with nothing filled in, and saves nothing until it is typed', () => {
+    // A budget sized from a guess spent itself planning (ADR-0055 D19): the box offers one, which the user confirms or changes.
+    it('offers a first budget the first time, saying why, and saves nothing until the confirmation', () => {
+      const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
       const asked = press(walk(atSubplanners(), 'up'), 'enter');
       expect(asked.effects).toEqual([]);
       expect(asked.state.overlay).toMatchObject({ kind: 'stepper' });
-      expect(onScreen(asked.state)).toEqual({ step: 'Tree budget', highlighted: '' });
+      expect(onScreen(asked.state)).toEqual({ step: 'Tree budget', highlighted: '100000000' });
+      expect(hint(asked.state)).toContain(TREE_BUDGET_SUGGESTION);
 
-      // Neither Enter, nor the arrows, nor a non-number invents a budget.
-      const idle = walk(asked.state, 'enter', 'up', 'down');
-      expect(onScreen(idle)).toEqual({ step: 'Tree budget', highlighted: '' });
-      expect(onScreen(walk(type(asked.state, 'x'), 'enter')).highlighted).toBe('');
+      const confirm = press(asked.state, 'enter');
+      expect(confirm.effects).toEqual([]);
+      expect(confirm.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on, 100000000 tokens' });
+      expect(note(confirm.state)).not.toContain('Under 10,000,000');
       expect(onScreen(walk(type(asked.state, '0'), 'enter')).highlighted).toBe('0');
+    });
+
+    it('warns of a budget too small to get past planning, as it turns on and as it changes', () => {
+      const warning = 'Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.';
+      const budget = press(walk(atSubplanners(), 'up'), 'enter').state;
+      expect(note(press(type(budget, '5000000'), 'enter').state)).toContain(warning);
+      const on = withBudget({ delegationTokens: 100_000_000, delegationBudget: 100_000_000 });
+      expect(press(type(walk(atSubplanners(on), 'right'), '2000000'), 'enter').effects).toEqual([save({ delegationTokens: 2000000 }, `Settings: Tree budget 2000000 tokens. ${warning}`)]);
     });
 
     it('turns on at the typed budget after a confirmation that says what it accepts, and keeps that budget', () => {
@@ -344,6 +355,13 @@ describe('/settings', () => {
       expect(confirmed.effects).toEqual([save({ delegationTokens: 5000000 }, 'Settings: Subplanners on, 5000000 tokens')]);
       expect(confirmed.state.runSettings).toMatchObject({ delegationTokens: 5000000, delegationBudget: 5000000 });
       expect(onScreen(confirmed.state)).toEqual({ step: 'Tree budget', highlighted: '5000000' });
+    });
+
+    // ADR-0055 D21: a planner already open was not taught to delegate, so "this session's run now" would not be true of it.
+    it('confirms turning on as applying the next time a planner conversation opens, not to the run now', () => {
+      const asked = press(walk(atSubplanners(withBudget({ delegationBudget: 750000 })), 'up'), 'enter');
+      expect(note(asked.state)).toContain('It applies the next time a planner conversation opens, and is the default for new ones.');
+      expect(note(asked.state)).not.toContain('run now');
     });
 
     it('saves nothing when the first enable is cancelled, at the budget step or at the confirmation', () => {
@@ -380,7 +398,7 @@ describe('/settings', () => {
       const on = withBudget({ delegationTokens: 100, delegationBudget: 100 });
       const open = walk(atSubplanners(on), 'right');
       expect(onScreen(open)).toEqual({ step: 'Tree budget', highlighted: '100' });
-      expect(press(type(open, '200'), 'enter').effects).toEqual([save({ delegationTokens: 200 }, 'Settings: Tree budget 200 tokens')]);
+      expect(press(type(open, '20000000'), 'enter').effects).toEqual([save({ delegationTokens: 20000000 }, 'Settings: Tree budget 20000000 tokens')]);
       expect(press(type(open, '0'), 'enter').effects).toEqual([]);
     });
   });

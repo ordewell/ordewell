@@ -2,7 +2,7 @@ import type { GlobalRunSettings } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeShapeSummary,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TREE_BUDGET_SUGGESTION, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
 } from '@ordewell/core';
 import { connect, fail } from './shared';
 
@@ -121,7 +121,7 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
   if (turnOn) {
     // The budget is the user's to enter once (ADR-0056 M5); `on` only brings back the one they kept.
     tokens = keptDelegationBudget(settings.run);
-    if (tokens === null) fail('No tree budget is kept yet: enter one with `ordewell delegation <tokens>`.');
+    if (tokens === null) fail(`No tree budget is kept yet: enter one with \`ordewell delegation <tokens>\`. ${TREE_BUDGET_SUGGESTION}`);
   }
   if (tokens === null) {
     console.log(delegationSummary(settings.run));
@@ -134,6 +134,8 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
   }
   await save(api, { delegationTokens: tokens });
   console.log(`${delegationSummary((await api.getSettings()).run)}, for new sessions.`);
+  const tooSmall = treeBudgetWarning(tokens);
+  if (tooSmall) console.log(tooSmall);
   if (tokens > 0) {
     console.log(`${SUBPLANNER_SCOPE} ${SUBPLANNER_ACCOUNTING}`);
     console.log(DELEGATION_RISK);

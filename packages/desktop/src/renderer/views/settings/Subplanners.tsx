@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import { Badge, Button } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, keptDelegationBudget, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetWarning } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
 
 const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-const budgetHint = (n: number): string => `A tree of plans may spend up to ${plural(n, 'token', 'tokens')}.`;
+/** A budget too small to get past planning carries its warning wherever the budget is shown (ADR-0055 D19). */
+const budgetHint = (n: number): string => [`A tree of plans may spend up to ${plural(n, 'token', 'tokens')}.`, treeBudgetWarning(n)].filter(Boolean).join(' ');
 
 /**
  * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
  * Turning off writes only the budget, so the daemon keeps it and the tree's
  * shape for next time. Turning on asks first, and a first budget is the
- * user's to type: the daemon offers no default for it.
+ * user's to confirm: the box offers core's suggestion, and nothing is saved
+ * until Turn on.
  */
 export function Subplanners({ run, busy, onChange }: {
   run: GlobalRunSettings;
@@ -54,7 +56,7 @@ export function Subplanners({ run, busy, onChange }: {
             value={run.delegationTokens}
             min={1}
             busy={busy}
-            hint={(n) => `${budgetHint(n)} Shared by every plan in the tree.`}
+            hint={(n) => [`A tree of plans may spend up to ${plural(n, 'token', 'tokens')}. Shared by every plan in the tree.`, treeBudgetWarning(n)].filter(Boolean).join(' ')}
             onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }}
           />
           <NumberField
@@ -92,13 +94,14 @@ export function Subplanners({ run, busy, onChange }: {
 
 /** The confirmation CONTEXT.md's Delegation entry asks for: what a subplanner may do unread, and how the budget is counted. */
 function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel(): void; onTurnOn(tokens: number): void }): JSX.Element {
-  const [typed, setTyped] = useState('');
+  const [typed, setTyped] = useState(String(SUGGESTED_TREE_BUDGET));
   const tokens = kept ?? Number(typed);
   return (
     <div className="settings-confirm settings-subplanners-confirm" role="group" aria-label="Turn Subplanners on">
       <span className="settings-confirm-text">Turn Subplanners on?</span>
       <p className="settings-hint">{SUBPLANNER_CHILD} {DELEGATION_NETWORK_RISK}</p>
       <p className="settings-hint">{SUBPLANNER_ACCOUNTING}</p>
+      {kept === null && <p className="settings-hint">{TREE_BUDGET_SUGGESTION}</p>}
       {kept === null ? (
         <label className="settings-field">
           <span className="settings-label">Tree budget</span>

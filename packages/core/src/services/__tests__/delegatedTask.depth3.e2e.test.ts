@@ -41,19 +41,19 @@ describe('three levels down, at a depth limit of 3 (ADR-0055 D19, ADR-0056 M2)',
     const root = repo();
     const refused: string[] = [];
     const planners = {
-      d: scriptedPlanner([SUBMIT([subtree('e', 1_000_000), checkOf('f', 'e')]), landed('Land level 1')]),
+      d: scriptedPlanner([SUBMIT([subtree('e', 10_000_000), checkOf('f', 'e')]), landed('Land level 1')]),
       e: scriptedPlanner([
         async (tools, text) => {
           // A level can never hand a child more than it has.
-          const past = await tools.submitPlan!({ tasks: [subtree('g', 1_000_001), checkOf('h', 'g')] as never }, quiet());
+          const past = await tools.submitPlan!({ tasks: [subtree('g', 10_000_001), checkOf('h', 'g')] as never }, quiet());
           refused.push(past.isError ? past.text : 'accepted');
-          await SUBMIT([subtree('g', 400_000), checkOf('h', 'g')])(tools, text);
+          await SUBMIT([subtree('g', 4_000_000), checkOf('h', 'g')])(tools, text);
         },
         landed('Land level 2'),
       ]),
       g: scriptedPlanner([
         async (tools, text) => {
-          const deeper = await tools.submitPlan!({ tasks: [subtree('z', 100_000), checkOf('y', 'z')] as never }, quiet());
+          const deeper = await tools.submitPlan!({ tasks: [subtree('z', 3_000_000), checkOf('y', 'z')] as never }, quiet());
           refused.push(deeper.isError ? deeper.text : 'accepted');
           await SUBMIT([childTask('a', 1)])(tools, text);
         },
@@ -63,19 +63,19 @@ describe('three levels down, at a depth limit of 3 (ADR-0055 D19, ADR-0056 M2)',
     const parent = makeSession({
       runner: writingRunner({ a: ['a.txt'] }), isolation: isolation(), workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root',
       config: fakeConfig({ maxParallelSessions: 3 }),
-      settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: 5_000_000, delegationDepth: 3 } }),
+      settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: 50_000_000, delegationDepth: 3 } }),
       delegationOffered: true,
       childDeps: (task) => ({ aiService: { reset: vi.fn(), ...planners[task.id as 'd' | 'e' | 'g'].service } as unknown as IAiService, fsAdapter: { ...fakeFs(), getWorkspaceRoot: () => root } }),
     });
-    parent.loadPlan({ ...planOf([delegated(), check()]), runners: ['claude-code'] }, 'the root goal', root, { sessionId: 'session-root' });
+    parent.loadPlan({ ...planOf([delegated({ budget: { tokens: 20_000_000 } }), check()]), runners: ['claude-code'] }, 'the root goal', root, { sessionId: 'session-root' });
     const main = git(root, 'rev-parse', 'main');
 
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
 
     // Each level is told how deep it may still go; the bottom one is told nothing of delegation, but still its plan's size.
-    expect(planners.d.requests[0].delegation).toMatchObject({ depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['delegate'] });
-    expect(planners.e.requests[0].delegation).toMatchObject({ depth: 1, grantable: [] });
+    expect(planners.d.requests[0].delegation).toMatchObject({ depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['delegate', 'research'] });
+    expect(planners.e.requests[0].delegation).toMatchObject({ depth: 1, grantable: ['research'] });
     expect(planners.g.requests[0].delegation).toBeUndefined();
     expect(planners.g.requests[0].plannerTools?.delegates).toBeUndefined();
     expect(planners.g.requests[0].subplanner?.tasksPerPlan).toBe(30);

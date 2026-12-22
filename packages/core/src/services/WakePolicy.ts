@@ -1,4 +1,5 @@
-import { flattenTasks, type Task, type TurnAuthority } from '../models/Task';
+import { flattenTasks, resumesOnItsOwn, type Task, type TurnAuthority } from '../models/Task';
+import { repeatingChecks } from './blocking';
 import type { StartWait, StartWaitKind } from './readiness';
 import type { RunningLongEvent } from './RunningLong';
 import type { LandedBlockerFacts } from './LandedBlockers';
@@ -268,6 +269,49 @@ export function planWakeFacts(plan: readonly Task[], waits: ReadonlyMap<string, 
     if (otherwise) for (const id of failed) blocksWork.add(id);
   }
   return { nothingCanStart: !tasks.some(moves), cohortDone, blocksWork, blocksAny };
+}
+
+/**
+ * Whether a task's end can still come with nobody deciding anything: it is
+ * under way, or what it waits for passes by itself, however far back. A task
+ * failed, on hold, unapproved or waiting on a person ends that, for it and for
+ * what waits on it. A loop's check between rounds is stored as failed, and
+ * comes again while its loop goes on (ADR-0045 L3). `gatesMerge`: a merge gate
+ * opens by itself (ADR-0030).
+ */
+export function endsUnaided(plan: readonly Task[], waits: ReadonlyMap<string, readonly StartWait[]>, gatesMerge: boolean): (taskId: string) => boolean {
+  const byId = new Map(flattenTasks([...plan]).map((task) => [task.id, task]));
+  const repeating = repeatingChecks(plan);
+  const judged = new Map<string, boolean>();
+  const passes = (wait: StartWait): boolean => {
+    switch (wait.kind) {
+      case 'started': return true;
+      case 'dependencies':
+      case 'queued':
+      case 'repeating': return wait.waiting.every(ends);
+      case 'loop-check': return ends(wait.check);
+      case 'resolver': return ends(wait.resolver);
+      case 'merge-gate': return gatesMerge;
+      default: return PASSING_WAITS.has(wait.kind);
+    }
+  };
+  const judge = (task: Task): boolean => {
+    if (task.status === 'in_progress' || task.status === 'completed' || task.status === 'skipped') return true;
+    if (task.status === 'awaiting_user') return resumesOnItsOwn(task);
+    if (task.status === 'failed' && !repeating.has(task.id)) return false;
+    return (waits.get(task.id) ?? []).every(passes);
+  };
+  const ends = (taskId: string): boolean => {
+    const known = judged.get(taskId);
+    if (known !== undefined) return known;
+    // Provisional, so a malformed plan cannot recurse through it.
+    judged.set(taskId, true);
+    const task = byId.get(taskId);
+    const answer = !task || judge(task);
+    judged.set(taskId, answer);
+    return answer;
+  };
+  return ends;
 }
 
 export interface WakePolicyOptions {
