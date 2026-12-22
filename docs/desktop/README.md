@@ -273,8 +273,9 @@ build differs from the copy in `node_modules`. On Linux that rebuild needs
 "Spectre-mitigated libraries" component.
 
 A pull request to `main` that touches the packaging builds the installers on
-macOS, Windows and Linux, and every merge-queue entry builds them (Linux in
-`ci.yml`), so a packaging break shows up before a release
+macOS, Windows and Linux, and so does its merge-queue entry (Linux in
+`ci.yml`). Any other entry builds them on Windows and Linux, and a nightly run
+builds `main` on all three, so a packaging break shows up before a release
 (`.github/workflows/desktop-build.yml`).
 Run it by hand from the Actions tab (**Desktop build**, Run workflow); the
 installers are kept as workflow artifacts for a week. A release tag runs the

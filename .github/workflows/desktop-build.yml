@@ -7,10 +7,14 @@ name: Desktop build
 #   - a pull request to main or feature/remote-control that touches how the app
 #     is packaged (PACKAGING_PATHS in scripts/build-legs.mjs) or carries the
 #     `build-all` label, on every OS. Any other builds nothing here: ci.yml
-#     packages it on Linux, and main's queue builds the rest;
-#   - the merge queue, on macOS and Windows (ci.yml's full run packages Linux);
-#   - a push to main, on macOS, unless the queue's run of this workflow passed
-#     at that exact commit: then it builds nothing and seeds the macOS npm cache;
+#     packages it on Linux, and main's queue and nightly run build the rest;
+#   - the merge queue, on Windows, and on macOS too when what it would land
+#     touches those paths (ci.yml's run packages Linux). macOS runners are few,
+#     and this workflow is not required;
+#   - a push to main that touches those paths, on macOS, unless the queue's run
+#     of this workflow passed at that exact commit: then it builds nothing and
+#     seeds the macOS npm cache;
+#   - every night, main on every OS;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
 #   - release.yml, which calls it with `attach` and the tag to put the
 #     installers on the GitHub Release (ADR-0063). The fixed-name copies and
@@ -104,6 +108,10 @@ on:
     branches: [ "main" ]
   merge_group:
     types: [checks_requested]
+  # Every target of main each night, when macOS runners are free: what a change
+  # to sources alone, which no macOS runner built, broke there shows by morning.
+  schedule:
+    - cron: '37 3 * * *'
 
 # Read-only unless a job below asks for more; only `attach` writes.
 permissions:
@@ -121,8 +129,9 @@ jobs:
   # the commit the workflow itself is from, never `inputs.tag`: it builds
   # nothing, and an older tag has no such script.
   #
-  # A push to main of the commit the merge queue's run of this workflow passed
-  # builds nothing: the queue built macOS, and Windows, at that very commit.
+  # A push to main that touches no packaging path builds nothing. Nor does one of
+  # the commit the merge queue's run of this workflow passed: the queue built
+  # macOS, and Windows, at that very commit.
   # The legs job names that run, and `seed` the macOS legs whose npm cache
   # seed-macos-npm-cache saves in the build's place. Anything short of finding
   # that run, a failed lookup included, builds macOS as before. The lookup
@@ -152,6 +161,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
+          # What the queue's commit, or a push, is compared with.
+          BASE: ${{ github.event.merge_group.base_ref || github.event.before }}
           ATTACH: ${{ inputs.attach }}
           BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
           LEGS: >-

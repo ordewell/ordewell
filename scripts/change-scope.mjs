@@ -2,8 +2,9 @@
 // path is judged the same way in a pull request and on a laptop.
 //
 // Selection only ever narrows from everything: a path no owner here claims, a
-// git failure and every event but a pull request all mean the full run. So a
-// new root config or a new package costs time, never a missed check.
+// git failure and every event but a pull request all mean the full run, less,
+// in the merge queue, the checks QUEUE_MAY_SKIP names. So a new root config or
+// a new package costs time, never a missed check.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
@@ -65,6 +66,14 @@ export const STEPS_BY_JOB = {
 
 /** Step ids that every change owes, all in build-and-test. */
 export const ALWAYS_STEPS = STEPS_BY_JOB['build-and-test'].always;
+
+/**
+ * The checks a merge-queue run leaves out when the commit it would land differs
+ * from main in nothing they read; it runs every other one. ios alone: its job
+ * waits for a macOS runner, of which there are few, and nothing outside what
+ * selectScope judges it by can break it.
+ */
+export const QUEUE_MAY_SKIP = ['ios'];
 
 /** The step ids each check stands for, whichever job runs them. */
 export const STEPS_BY_CHECK = Object.fromEntries(CHECKS.flatMap((check) => {
@@ -486,6 +495,19 @@ export function changedInPullRequest(root = '.') {
   return fields(git(root, 'diff', '--name-only', '-z', '--no-renames', 'HEAD^1', 'HEAD'));
 }
 
+/**
+ * Every path at which HEAD differs from `ref` (a full branch ref or a commit's
+ * SHA) as origin holds it now, and the commit that was. The two trees are
+ * compared, so a path left out is one whose content at HEAD is that commit's,
+ * however many merges lie between. Throws when either cannot be read.
+ */
+export function changedSince(ref, root = '.') {
+  if (!/^(refs\/heads\/\w[\w./-]*|[0-9a-f]{40})$/.test(ref ?? '')) throw new Error(`no branch or commit to compare with (${ref || 'none'})`);
+  git(root, 'fetch', '--quiet', '--no-tags', '--depth=1', 'origin', ref);
+  const base = git(root, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}').trim();
+  return { base, paths: fields(git(root, 'diff', '--name-only', '-z', '--no-renames', base, 'HEAD')) };
+}
+
 /** Staged, unstaged and untracked, each file by name. */
 export function uncommittedPaths(root = '.') {
   return fields(git(root, 'status', '--porcelain=v1', '-z', '--no-renames', '-uall')).map((entry) => entry.slice(3));
@@ -610,14 +632,39 @@ const reusedQueueScope = (sha, url) => provenScope('reused', `the merge queue's 
 const seedScope = (sha, url) => provenScope('seed', `the merge queue's run ${url} already proved ${sha}: this push only seeds main's caches`, sha, url, 'merge_group');
 
 /**
- * Only a pull request may narrow. A push to main, a release and whatever event
- * comes next run everything: they are the last chance to catch what a stale
- * pull request's selection could not see.
+ * A merge-queue run: everything, less the QUEUE_MAY_SKIP checks that nothing
+ * different from main reaches. It is compared with main (`queueBase`, the
+ * branch the queue merges into) and not with the entry ahead of it: the queue
+ * may land several entries on the last one's run alone, so that run answers for
+ * all of them. What main holds was proved the same way, so what is left out
+ * has a proof on main. A change that cannot be read runs everything.
+ */
+function queueScope(root, workspaces, queueBase) {
+  let since;
+  let left;
+  try {
+    since = changedSince(queueBase, root);
+    const { checks } = selectScope(since.paths, workspaces);
+    left = QUEUE_MAY_SKIP.filter((check) => !checks[check]);
+  } catch (error) {
+    return fullScope(`merge_group runs everything: could not read what changed: ${String(error.message).split('\n')[0]}`, workspaces);
+  }
+  if (!left.length) return fullScope(`merge_group runs everything, judged against main at ${since.base}`, workspaces);
+  const scope = fullScope(`merge_group runs everything but ${left.join(', ')}: nothing it reads differs from main at ${since.base}`, workspaces);
+  return { ...scope, checks: { ...scope.checks, ...Object.fromEntries(left.map((check) => [check, false])) } };
+}
+
+/**
+ * Only a pull request may narrow, and the merge queue by QUEUE_MAY_SKIP alone
+ * (queueScope). A push to main, a release and whatever event comes next run
+ * everything: they are the last chance to catch what a stale pull request's
+ * selection could not see.
  *
  * The one exception is a release (`reuseMainProof`, ci.yml's workflow_call
  * input) of a commit main's push run proved, or failing that the merge queue's
  * run (`findQueueRuns`): either was the full run, of this commit and this
- * ci.yml, and main's push run passes only on that same queue run. Anything
+ * ci.yml, less at most a QUEUE_MAY_SKIP check main had already passed, and
+ * main's push run passes only on that same queue run. Anything
  * short of finding one, a lookup's own failure included, falls through to the
  * full run.
  *
@@ -625,7 +672,7 @@ const seedScope = (sha, url) => provenScope('seed', `the merge queue's run ${url
  * (`findQueueRuns`), which seeds the caches and proves nothing again. A release
  * never seeds: its ref is a tag, and its proof is a full run of its commit.
  */
-export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns, ref, findQueueRuns } = {}) {
+export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns, ref, findQueueRuns, queueBase } = {}) {
   if (reuseMainProof === true) {
     const proof = mainProof(sha, findMainRuns);
     if (proof.url) return reusedScope(sha, proof.url);
@@ -636,6 +683,7 @@ export function scopeForEvent(event, root, workspaces, { reuseMainProof = false,
     const proof = queueProof(sha, findQueueRuns);
     return proof.url ? seedScope(sha, proof.url) : fullScope(`push runs everything: ${proof.why}`, workspaces);
   }
+  if (event === 'merge_group') return queueScope(root, workspaces, queueBase);
   if (event !== 'pull_request') return fullScope(`${event || 'an unnamed event'} runs everything`, workspaces);
   try {
     return selectScope(changedInPullRequest(root), workspaces);
@@ -814,11 +862,17 @@ export function gateFailures(event, needs, { reuseMainProof = false, ref } = {})
   // The seed jobs run in that mode alone, so elsewhere they owe nothing.
   mayBeSkipped(SEED_JOBS);
 
-  if (event !== 'pull_request' && scope?.mode !== 'full') failures.push(`${event} ran a narrowed scope`);
+  // A pull request may leave out whatever its scope does, the merge queue only
+  // QUEUE_MAY_SKIP, and any other run nothing.
+  const leftOut = (check) => scope?.checks[check] === false
+    && (event === 'pull_request' || (event === 'merge_group' && QUEUE_MAY_SKIP.includes(check)));
+  if (event !== 'pull_request' && scope) {
+    const narrowed = CHECKS.filter((check) => scope.checks[check] !== true && !leftOut(check));
+    if (scope.mode !== 'full' || narrowed.length) failures.push(`${event} ran a narrowed scope${narrowed.length ? `: ${narrowed.join(', ')}` : ''}`);
+  }
 
-  // Only a pull request may leave a job out, and only when its scope owes it nothing.
-  const owes = (job) => event !== 'pull_request' || !scope
-    || Object.keys(STEPS_BY_JOB[job]).some((check) => check === 'always' || scope.checks[check]);
+  // A job may be skipped only when every check it names is left out.
+  const owes = (job) => Object.keys(STEPS_BY_JOB[job]).some((check) => !leftOut(check));
   for (const job of Object.keys(STEPS_BY_JOB)) {
     const outcome = result(job);
     if (!owes(job)) {
@@ -829,8 +883,7 @@ export function gateFailures(event, needs, { reuseMainProof = false, ref } = {})
 
   const owed = (job, check) => {
     const outcome = result(job);
-    const mayBeSkipped = event === 'pull_request' && scope?.checks[check] === false;
-    if (outcome !== 'success' && !(outcome === 'skipped' && mayBeSkipped)) failures.push(`${job}: ${outcome}`);
+    if (outcome !== 'success' && !(outcome === 'skipped' && leftOut(check))) failures.push(`${job}: ${outcome}`);
   };
   owed('real-engine', 'engine');
   for (const [job, check] of Object.entries(WINDOWS_JOBS)) owed(job, check);
