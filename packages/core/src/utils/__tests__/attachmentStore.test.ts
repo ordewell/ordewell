@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { attachedFiles, attachmentFile, copyAttachments, storeAttachment, type AttachmentPlace } from '../attachmentStore';
+import { attachedFiles, attachmentFile, copyAttachments, readAttachmentBytes, storeAttachment, type AttachmentPlace } from '../attachmentStore';
 import { AttachmentError } from '../../models/Attachment';
 
 const FIXTURES = path.join(__dirname, '..', '..', 'models', '__tests__', 'fixtures', 'attachments');
@@ -71,6 +71,24 @@ describe('attachmentStore', () => {
     expect(() => storeAttachment(where, { name: 'a.png', mime: 'image/png', bytes: fixture('2001x1.png') })).toThrow(AttachmentError);
     expect(() => storeAttachment(where, { name: 'a.gif', mime: 'image/gif', bytes: fixture('3x2.png') })).toThrow(AttachmentError);
     expect(fs.existsSync(path.join(baseDir, '.ordewell'))).toBe(false);
+  });
+
+  it('reads a kept attachment back by its validated sha256 and mime', () => {
+    const png = storeAttachment(where, { name: 'screen.png', mime: 'image/png', bytes: fixture('3x2.png') });
+    expect(readAttachmentBytes(where, png)).toEqual(fixture('3x2.png'));
+
+    const pdf = storeAttachment(where, { name: 'spec.pdf', mime: 'application/pdf', bytes: fixture('one-page.pdf') });
+    expect(readAttachmentBytes(where, pdf)).toEqual(fixture('one-page.pdf'));
+  });
+
+  it('refuses invalid or missing references in readAttachmentBytes and never reads outside attachments', () => {
+    const outside = path.join(baseDir, '.ordewell', 'sessions', 'session-abc', 'secret.png');
+    fs.mkdirSync(path.dirname(outside), { recursive: true });
+    fs.writeFileSync(outside, 'secret');
+
+    expect(readAttachmentBytes(where, { sha256: '../secret', mime: 'image/png' })).toBeNull();
+    expect(readAttachmentBytes(where, { sha256: PNG_SHA, mime: 'text/html' as 'image/png' })).toBeNull();
+    expect(readAttachmentBytes(where, { sha256: PNG_SHA, mime: 'image/png' })).toBeNull();
   });
 
   it.each([
