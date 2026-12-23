@@ -1,4 +1,4 @@
-import { accountEnv, childEnv, isAccountRunnerId, planDirectLaunch, remoteLoginArgv, runnerSignIn, sshTerminalArgs, workspaceEnvOf, type RemoteLogin, type RemoteShell } from '@ordewell/core';
+import { accountEnv, childEnv, clearAugmentedPathCache, isAccountRunnerId, planDirectLaunch, remoteLoginArgv, runnerSignIn, sshTerminalArgs, workspaceEnvOf, type RemoteLogin, type RemoteShell } from '@ordewell/core';
 import type { TerminalEvent, TerminalOpenResult } from '../../shared/bridge';
 import type { RouteId, RouteParams } from '../../shared/routes';
 import { TerminalHost, validSize, type WordChannel } from './TerminalHost';
@@ -187,6 +187,8 @@ export class TerminalChannel {
 
     let plan;
     try {
+      // This process has held its PATH since launch, and the agent may have been installed since.
+      clearAugmentedPathCache();
       plan = await planDirectLaunch(argv[0], argv.slice(1));
     } catch (err) {
       return { ok: false, message: `Could not start ${argv[0]}: ${err instanceof Error ? err.message : String(err)}` };

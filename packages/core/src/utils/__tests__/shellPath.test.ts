@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as path from 'path';
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
-import { augmentedPath, clearAugmentedPathCache, wellKnownBinDirs, withPath } from '../shellPath';
+import { augmentedPath, clearAugmentedPathCache, wellKnownBinDirs, windowsRegistryPath, withPath } from '../shellPath';
 
 const posixOnly = process.platform === 'win32' ? describe.skip : describe;
 
@@ -90,6 +90,12 @@ describe('wellKnownBinDirs on Windows', () => {
     expect(dirs()).toContain('C:\\Users\\me\\.opencode\\bin');
   });
 
+  // The installer the first screen gives for Codex writes here (its
+  // `$defaultVisibleBinDir`), and amends only the registry PATH.
+  it('covers the folder the Codex installer writes to', () => {
+    expect(dirs()).toContain('C:\\Users\\me\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin');
+  });
+
   it('covers the Node package managers, which do not share a prefix', () => {
     const d = dirs();
     expect(d).toContain('C:\\Users\\me\\AppData\\Roaming\\npm');
@@ -140,6 +146,49 @@ describe('wellKnownBinDirs on Windows', () => {
     const d = wellKnownBinDirs({ platform: 'linux', env: ENV, home: HOME });
     expect(d).toContain('/opt/homebrew/bin');
     expect(d.some((p) => p.includes('scoop'))).toBe(false);
+  });
+});
+
+/** What a running app cannot see in its own environment: the PATH an installer has just written. */
+describe('windowsRegistryPath', () => {
+  const ENV: NodeJS.ProcessEnv = { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me' };
+  const reg = (value: string, type = 'REG_EXPAND_SZ') => ({ stdout: `\r\nHKEY\r\n    Path    ${type}    ${value}\r\n\r\n` });
+
+  it('reads the machine and the user PATH, with their variables expanded', async () => {
+    const asked: string[] = [];
+    const found = await windowsRegistryPath(async (command) => {
+      asked.push(command);
+      return command.includes('HKLM')
+        ? reg('%SystemRoot%\\system32;C:\\Program Files\\nodejs\\')
+        : reg('%userprofile%\\tools;%NOT_SET%\\bin', 'REG_SZ');
+    }, ENV);
+
+    expect(found).toBe('C:\\Windows\\system32;C:\\Program Files\\nodejs\\;C:\\Users\\me\\tools;%NOT_SET%\\bin');
+    // By its full path: cmd looks in the current folder first, which may be a cloned repository.
+    for (const command of asked) expect(command.startsWith('"C:\\Windows\\System32\\reg.exe" query ')).toBe(true);
+  });
+
+  it('keeps the one that answers when the other is not set', async () => {
+    const found = await windowsRegistryPath(async (command) => {
+      if (command.includes('HKCU')) throw new Error('unable to find the specified registry key or value');
+      return reg('C:\\only');
+    }, ENV);
+    expect(found).toBe('C:\\only');
+  });
+
+  it.runIf(process.platform === 'win32')('is part of the PATH a runner is looked for on', async () => {
+    clearAugmentedPathCache();
+    const segments = (await augmentedPath(async (command) => {
+      if (command.includes('HKCU')) return reg('C:\\just installed\\bin', 'REG_SZ');
+      throw new Error('not set');
+    })).split(path.delimiter);
+    clearAugmentedPathCache();
+    expect(segments).toContain('C:\\just installed\\bin');
+  });
+
+  it.runIf(process.platform === 'win32')('reads this machine\'s own', async () => {
+    clearAugmentedPathCache();
+    expect((await windowsRegistryPath())?.toLowerCase()).toContain('system32');
   });
 });
 

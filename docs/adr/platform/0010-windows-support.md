@@ -270,12 +270,15 @@ nothing there.
   the same value under both keys, so this was latent rather than live —
   `withPath` makes it impossible rather than unlikely.
 - **`augmentedPath`** gains a Windows arm. There is no login shell to query, so
-  the well-known-directory list is the whole safety net — and a directory
+  the machine's and the user's PATH are read from the registry in its place: a
+  running app keeps the PATH it started with, and an installer amends the
+  registry. The well-known-directory list is the safety net under both, and a directory
   missing from it is a runner the picker greys out while the user is looking at
   the install that just succeeded. It therefore has to cover every route the
   three built-in runners actually arrive by: the PowerShell one-liner
   installers (`%USERPROFILE%\.local\bin` for Claude Code,
-  `%USERPROFILE%\.opencode\bin` for OpenCode), the Node package managers (npm's
+  `%USERPROFILE%\.opencode\bin` for OpenCode,
+  `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` for Codex), the Node package managers (npm's
   global prefix, and pnpm's and Yarn's, which are not under it), the Windows
   package managers (Scoop and Chocolatey shims, WinGet's `Links` folder for
   portable packages — distinct from `WindowsApps`, which is MSIX only), and
@@ -423,3 +426,4 @@ lower-case drive letter.
 - 2026-11-04 — a Codex planner's own shell is off on Windows, a harness planner is told which shell runs its commands, and a change task asks whether Codex's sandbox is set up and says what Codex granted it.
 - 2026-11-04 — the TUI changes the mouse modes only in raw mode, and says at start when Node cannot pass the mouse or a paste; both were measured in a Windows pseudo console.
 - 2026-11-16 — no prompt rides a runner's command line: Claude Code's system prompt, task contract and settings go in files the process owns, so a Claude planner starts on Windows again, and the OS-ceiling message calls a runner's long command line a bug to report.
+- 2026-12-23 — the PATH a runner is looked for on takes in the registry's, and the Codex installer's folder joins the well-known list.
