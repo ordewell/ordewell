@@ -975,7 +975,7 @@ describe('the Settings view', () => {
       const values = within(planner).getAllByRole('option').map((option) => option.getAttribute('value'));
       expect(values.filter((value) => value === 'openrouter')).toHaveLength(1);
       // Every coding agent that plans, then the one OpenRouter API planner.
-      expect(values).toHaveLength(RUNNER_CATALOG.filter((runner) => runner.plans).length + 1);
+      expect(values).toHaveLength(RUNNER_CATALOG.filter((runner) => !runner.taskOnly).length + 1);
     });
 
     it('leaves the OpenRouter API planner its own catalog, not the runner\'s under the same id', async () => {
