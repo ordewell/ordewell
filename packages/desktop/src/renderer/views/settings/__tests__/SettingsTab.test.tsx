@@ -570,6 +570,7 @@ describe('the Settings view', () => {
 
     const parallel = screen.getByRole('textbox', { name: /Parallel tasks/ });
     fireEvent.change(parallel, { target: { value: '4' } });
+    expect(screen.getByText(/^Up to 4 tasks at once in a run\. .*Scripts that only wait outside the checkout don't count\. Each open run has its own limit\.$/)).toBeInTheDocument();
     fireEvent.blur(parallel);
     await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_MAX_PARALLEL: '4' } }));
 
@@ -1246,7 +1247,7 @@ describe('the Settings view', () => {
     it('leaves Subplanners alone: they are no longer Run\'s to show or restore', async () => {
       await mount('dark', { settings: { maxParallel: DEFAULT_MAX_PARALLEL, run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5000, delegationBudget: 5000, delegationDepth: 3 } } });
       expect(await screen.findByRole('button', { name: 'Restore defaults' })).toBeDisabled();
-      expect(within(runSection()).queryByText(/subplanner|tree budget/i)).toBeNull();
+      expect(within(runSection()).queryByText(/^subplanners|tree budget/i)).toBeNull();
     });
 
     it('asks first, and Cancel leaves everything as it was', async () => {

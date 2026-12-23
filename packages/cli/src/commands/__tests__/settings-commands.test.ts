@@ -532,10 +532,10 @@ describe('ordewell planner-effort', () => {
 
 describe('ordewell parallel', () => {
   it('shows the limit the daemon runs with', async () => {
-    const d = await fakeDaemon({ settings: { maxParallel: 3 } });
+    const d = await fakeDaemon({ settings: { maxParallel: 3, delegationOffered: true } });
     const { handleParallel } = await import('../parallel');
     const { stdout } = await capture(() => handleParallel([], new ApiClient(d.port)));
-    expect(stdout).toContain('Up to 3 AI tasks run at once');
+    expect(stdout).toContain("Up to 3 tasks at once in a run. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit. Change with: ordewell parallel <n>");
     d.close();
   });
 
@@ -544,7 +544,7 @@ describe('ordewell parallel', () => {
     const { handleParallel } = await import('../parallel');
     const { stdout } = await capture(() => handleParallel(['12'], new ApiClient(d.port)));
     expect(d.sent.find((r) => r.method === 'PATCH')!.body.env).toEqual({ ORDEWELL_MAX_PARALLEL: '12' });
-    expect(stdout).toContain('Up to 12 AI tasks now run at once.');
+    expect(stdout).toContain("Saved, for a live run too. Up to 12 tasks at once in a run. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
     d.close();
   });
 

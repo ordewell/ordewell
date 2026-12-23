@@ -616,6 +616,11 @@ export class Attempts implements AttemptReads {
     return [...this.live.values()].filter((a) => a.lease.holdsSlot).length;
   }
 
+  /** How many are scripts that work outside the checkout, which hold no slot (ADR-0059 L1). */
+  get waits(): number {
+    return [...this.live.values()].filter((a) => outsideCheckout(a.kind)).length;
+  }
+
   taskIds(): string[] {
     return [...this.live.keys()];
   }

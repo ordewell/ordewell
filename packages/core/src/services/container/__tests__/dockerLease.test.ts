@@ -344,6 +344,10 @@ describe('what runs in a container (ADR-0059 L5)', () => {
     expect(whereItRuns({ ...taskRequest, role: 'script' }, changeSpec)).toBe('container');
   });
 
+  it('runs a script that only waits there too: holding no slot changes nothing about where it runs', () => {
+    expect(whereItRuns({ ...taskRequest, role: 'wait' }, checkoutSpec)).toBe('container');
+  });
+
   it('runs a read-only script there too: a check runs what landed', () => {
     expect(whereItRuns({ ...taskRequest, role: 'script' }, readOnlySpec)).toBe('container');
   });

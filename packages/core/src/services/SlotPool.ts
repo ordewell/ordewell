@@ -14,7 +14,7 @@ export interface PoolNode {
 
 /** What a node asks of the pool: only a role tells it what a claim takes. */
 export interface SlotRequest {
-  role: 'planner' | 'task' | 'script' | 'child-plan' | 'merge';
+  role: 'planner' | 'task' | 'script' | 'wait' | 'child-plan' | 'merge';
   taskId?: string;
 }
 
@@ -33,8 +33,16 @@ interface Holder {
   rootTurn: boolean;
 }
 
-/** What holds a node in the tree and no slot of it (ADR-0059 L1). */
+/** What holds a node in the tree and no slot of it (ADR-0059 L1). A `wait` holds none either, under a bound of its own. */
 const SLOTLESS: ReadonlySet<SlotRequest['role']> = new Set<SlotRequest['role']>(['child-plan', 'merge']);
+
+/** How many `wait` scripts, those that work outside the checkout, a tree runs at once: a bound on a runaway plan, not a setting. */
+export const MAX_WAITS_AT_ONCE = 16;
+
+/** Why one more `wait` is refused with `live` of them running, or null. */
+export function waitsRefusal(live: number): string | null {
+  return live < MAX_WAITS_AT_ONCE ? null : `${live} scripts that only wait outside the checkout are already running, the most at once. Wait for one to finish, or stop one first.`;
+}
 
 /**
  * One pool of slots across a tree (ADR-0055 D18, ADR-0058 S4), the root's and
@@ -49,10 +57,14 @@ export class SlotPool {
   private readonly nodes = new Set<PoolNode>();
   private root: PoolNode | null = null;
   private readonly holders = new Set<Holder>();
+  /** How many `wait` scripts run. */
+  private waits = 0;
   /** Nodes whose subplanner turn was refused, oldest first. */
   private readonly keptTurns: PoolNode[] = [];
   /** Sessions a start was refused, oldest first. */
   private readonly keptStarts: PoolNode[] = [];
+  /** Sessions a `wait` was refused, oldest first: the end of another is what they wait for, not a slot. */
+  private readonly keptWaits: PoolNode[] = [];
   /** The one turn past the limit: see {@link turnPasses}. */
   private passing: Holder | null = null;
   /** The turn being offered: out of {@link keptTurns}, so it would otherwise queue behind the turns it was chosen ahead of. */
@@ -76,6 +88,7 @@ export class SlotPool {
       this.nodes.delete(node);
       drop(this.keptTurns, node);
       drop(this.keptStarts, node);
+      drop(this.keptWaits, node);
       this.offer();
     };
   }
@@ -95,6 +108,7 @@ export class SlotPool {
 
   /** Why `node` may not take this now, or null. Changes nothing: a claim's refusal is also asked with no claim to follow. */
   refusal(node: PoolNode, request: SlotRequest): string | null {
+    if (request.role === 'wait') return waitsRefusal(this.waits);
     if (SLOTLESS.has(request.role) || (request.role === 'planner' && node === this.root) || !this.full) return null;
     if (request.role === 'planner' && this.turnPasses(node)) return null;
     const live = this.counted.length;
@@ -111,9 +125,10 @@ export class SlotPool {
   take(node: PoolNode, request: SlotRequest): HeldSlot | { refused: string } {
     const refused = this.refusal(node, request);
     if (refused) {
-      keep(request.role === 'planner' ? this.keptTurns : this.keptStarts, node);
+      keep(request.role === 'planner' ? this.keptTurns : request.role === 'wait' ? this.keptWaits : this.keptStarts, node);
       return { refused };
     }
+    if (request.role === 'wait') return this.takeWait();
     if (SLOTLESS.has(request.role)) return { holdsSlot: false, free: () => undefined };
     const turn = request.role === 'planner';
     if (turn) drop(this.keptTurns, node);
@@ -127,6 +142,21 @@ export class SlotPool {
         if (!this.holders.delete(holder)) return;
         if (this.passing === holder) this.passing = null;
         this.offer();
+      },
+    };
+  }
+
+  private takeWait(): HeldSlot {
+    let live = true;
+    this.waits += 1;
+    return {
+      holdsSlot: false,
+      free: () => {
+        if (!live) return;
+        live = false;
+        this.waits -= 1;
+        // A flat run's own events already do this (D18).
+        if (this.shared) for (const kept of this.keptWaits.splice(0)) void kept.tick().catch(() => undefined);
       },
     };
   }

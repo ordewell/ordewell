@@ -23,6 +23,15 @@ export const TASK_CONNECTORS_LABEL = 'Let tasks use my claude.ai connectors';
 // Names no subplanner: a surface that offers no delegation says nothing of one (ADR-0056 M9).
 export const TASK_CONNECTORS_HINT = 'Claude Code tasks load your claude.ai connectors, such as mail and documents, only when this is on. Your planner has them either way.';
 export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK_CONNECTORS_LABEL}: ${onOff(run.tasksUseClaudeAiConnectors)}`;
+/**
+ * What the Parallel limit counts, on every surface (ADR-0059 L1). `subplanners`:
+ * whether the surface offers delegation; one that does not says nothing of a
+ * subplanner (ADR-0056 M9).
+ */
+export const parallelScope = (subplanners: boolean): string =>
+  `${subplanners ? 'The tasks of its subplanners and their planning turns count too. ' : ''}Scripts that only wait outside the checkout don't count. Each open run has its own limit.`;
+export const parallelHint = (limit: number, subplanners: boolean): string =>
+  `Up to ${limit} task${limit === 1 ? '' : 's'} at once in a run. ${parallelScope(subplanners)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>
   `Delegation: ${run.delegationTokens > 0 ? `on, ${run.delegationTokens} tokens for a tree` : run.delegationBudget > 0 ? `off, ${run.delegationBudget} tokens kept for a tree` : 'off'}`;
 

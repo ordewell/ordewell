@@ -103,7 +103,7 @@ interface Box {
  * a user who asked for a container does not get the host instead (L3).
  */
 export function whereItRuns({ role }: LeaseRequest, { workspace }: LeaseSpec): 'host' | 'container' | { refused: string } {
-  if (role === 'script') return 'container';
+  if (role === 'script' || role === 'wait') return 'container';
   if (role !== 'task') return 'host';
   if (workspace.kind === 'checkout') return { refused: "this task works in your checkout, which a container cannot reach, so it did not start: turn containers off for it, or make it a task that runs in a worktree" };
   return workspace.intent === 'readOnly' ? 'host' : 'container';

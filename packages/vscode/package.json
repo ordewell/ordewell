@@ -314,7 +314,7 @@
           "type": "integer",
           "default": 5,
           "minimum": 1,
-          "description": "How many AI tasks run at once (1 or more). A change applies to a run already going."
+          "description": "How many tasks run at once in a run (1 or more). The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit. A change applies to a run already going."
         },
         "ordewell.plannerApprovals": {
           "scope": "application",
