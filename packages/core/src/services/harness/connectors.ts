@@ -51,9 +51,20 @@ export type KeyGrant =
   | { kind: 'in-process' };
 
 /**
+ * The agents a runner's planner explores with inside its own turn (ADR-0037
+ * R5). `own`: its own subagent tool, confirmed inside the envelope, by the name
+ * its model knows it by. `ordewell`: its own are withheld and Ordewell's
+ * research agent stands in, served over MCP where the session can run one
+ * (ADR-0026, ADR-0066). `none`: it has none, or each start withholds them, so
+ * it delegates to research tasks.
+ */
+export type PlannerAgents = { kind: 'own'; name: string } | { kind: 'ordewell' } | { kind: 'none' };
+
+/**
  * One runner's connector: the adapter that drives it over its programmatic
  * protocol, as a task's runner (ADR-0018, C1) and, where `plans` says so, as a
- * planner (ADR-0009).
+ * planner (ADR-0009). It answers every question core asks about a runner, so a
+ * field is optional only where its absence is itself the answer for most.
  */
 export interface RunnerConnector {
   create(deps: AgentProcessDeps): TaskModeAgentAdapter;
@@ -65,6 +76,8 @@ export interface RunnerConnector {
    * so a runner without them gets no harness planner and says why.
    */
   plans: boolean;
+  /** The agents its planner explores with in its turn; `none` for a runner that does not plan. */
+  plannerAgents: PlannerAgents;
   /** How the adapter hands its runner the Ordewell MCP server (ADR-0022), without which it can neither run a task nor plan. */
   ordewellTools: OrdewellToolBinding;
   /** What the runner would load from a repository, which Ordewell reads for its planner instead (ADR-0028). */
@@ -127,6 +140,7 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     create: (deps) => new OrdewellAdapter(provider, deps),
     keyGrant: { kind: 'in-process' },
     plans: false,
+    plannerAgents: { kind: 'none' },
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
   };
@@ -154,11 +168,46 @@ const NEVER = {
  * runner plans only when its profile claims the role on evidence (ADR-0060, R3).
  */
 export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
-  'claude-code': { create: (deps) => new ClaudeCodeAdapter(deps), keyGrant: NEVER.claude, plans: true, ordewellTools: CLAUDE_ORDEWELL, repoConfig: CLAUDE_REPO_CONFIG, usageLimitReset: claudeUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  codex: { create: (deps) => new CodexAdapter(deps), keyGrant: NEVER.codex, plans: true, ordewellTools: CODEX_ORDEWELL, repoConfig: CODEX_REPO_CONFIG, usageLimitReset: codexUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  opencode: { create: (deps) => new OpenCodeAdapter(deps), keyGrant: NEVER.opencode, plans: true, ordewellTools: OPENCODE_ORDEWELL, repoConfig: OPENCODE_REPO_CONFIG },
-  // Checked against Pi 1.5.2, the version its recordings were made with (#78).
-  pi: { create: (deps) => new PiAdapter(deps), keyGrant: NEVER.pi, plans: true, ordewellTools: PI_ORDEWELL, repoConfig: PI_REPO_CONFIG, minVersion: '1.5.2' },
+  'claude-code': {
+    create: (deps) => new ClaudeCodeAdapter(deps),
+    keyGrant: NEVER.claude,
+    plans: true,
+    plannerAgents: { kind: 'own', name: 'your Agent tool' },
+    ordewellTools: CLAUDE_ORDEWELL,
+    repoConfig: CLAUDE_REPO_CONFIG,
+    usageLimitReset: claudeUsageLimitReset,
+    promptCacheTtlMs: FIVE_MINUTES,
+  },
+  codex: {
+    create: (deps) => new CodexAdapter(deps),
+    keyGrant: NEVER.codex,
+    plans: true,
+    // Its multi-agent tool, on by default (codex-cli 0.167.0; its `features.multi_agent`).
+    plannerAgents: { kind: 'own', name: 'your spawn_agent tool' },
+    ordewellTools: CODEX_ORDEWELL,
+    repoConfig: CODEX_REPO_CONFIG,
+    usageLimitReset: codexUsageLimitReset,
+    promptCacheTtlMs: FIVE_MINUTES,
+  },
+  opencode: {
+    create: (deps) => new OpenCodeAdapter(deps),
+    keyGrant: NEVER.opencode,
+    plans: true,
+    plannerAgents: { kind: 'ordewell' },
+    ordewellTools: OPENCODE_ORDEWELL,
+    repoConfig: OPENCODE_REPO_CONFIG,
+  },
+  pi: {
+    create: (deps) => new PiAdapter(deps),
+    keyGrant: NEVER.pi,
+    plans: true,
+    // Pi has none to withhold: it starts with read/grep/find/ls and Ordewell's tools.
+    plannerAgents: { kind: 'none' },
+    ordewellTools: PI_ORDEWELL,
+    repoConfig: PI_REPO_CONFIG,
+    // The version its recordings were made with (#78).
+    minVersion: '1.5.2',
+  },
   'copilot-cli': acpConnector(COPILOT_CLI_PROFILE),
   'qwen-code': acpConnector(QWEN_CODE_PROFILE),
   cline: acpConnector(CLINE_PROFILE),

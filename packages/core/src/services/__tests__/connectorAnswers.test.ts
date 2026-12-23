@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { CONNECTORS } from '../harness/connectors';
+import { inTurnAgents } from '../PlanPrompts';
+
+/**
+ * Every question core asks about a runner is answered by its connector
+ * (ADR-0060, R1), so a new runner cannot be left out of a table that lives
+ * somewhere else: Grok Build and DeepSeek Harness once shipped as planners
+ * told to use agents of their own that their start withholds.
+ */
+const runners = Object.keys(CONNECTORS);
+const planners = runners.filter((runner) => CONNECTORS[runner].plans);
+
+describe.each(runners)('the %s connector answers', (runner) => {
+  it('which agents its planner explores with', () => {
+    expect(['own', 'ordewell', 'none']).toContain(CONNECTORS[runner].plannerAgents.kind);
+  });
+});
+
+it.each(planners)('a %s planner is told of its agents by its connector, never by the words for an unknown harness', (runner) => {
+  const unknown = inTurnAgents(true, 'no-such-runner');
+  expect(unknown).toBe('your own agents, if you have any');
+  for (const research of [true, false]) expect(inTurnAgents(true, runner, true, research)).not.toBe(unknown);
+});

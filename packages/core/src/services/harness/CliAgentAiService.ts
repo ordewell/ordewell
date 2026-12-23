@@ -474,7 +474,7 @@ export class CliAgentAiService implements IAiService {
     if (firstUse) req.notice?.('info', firstUse);
 
     // Only a runner whose own agents are withheld gets Ordewell's (ADR-0066); a session refused agents gets none.
-    if (baseRunnerOf(this.runner) === 'opencode' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
+    if (connectorFor(this.runner)?.plannerAgents.kind === 'ordewell' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
     const contextStr = await collectResearchContext(req.fs, req.runners);
     const researchShell = this.researchShell();
     const systemPrompt = buildConversationSystemPrompt(
