@@ -8,7 +8,7 @@ function provider() {
   const chat = new ChatViewProvider({ toString: () => 'file:///ext' } as unknown as vscode.Uri);
   chat.postMessage = (message) => { posted.push(message); };
   const runnerLists = () => posted.flatMap((m) => (m.type === 'setRunners' ? [m.runners] : []));
-  return { chat, runnerLists };
+  return { chat, posted, runnerLists };
 }
 
 /**
@@ -22,6 +22,14 @@ describe('ChatViewProvider tells the webview which runners are installed', () =>
     chat.setRunnerList([]);
 
     expect(runnerLists()).toEqual([[]]);
+  });
+
+  it('says which system the extension host, and so its agents, run on', () => {
+    const { chat, posted } = provider();
+
+    chat.setRunnerList([]);
+
+    expect(posted).toContainEqual({ type: 'setRunners', runners: [], platform: process.platform });
   });
 
   it('sends it again to a reloaded webview', () => {
