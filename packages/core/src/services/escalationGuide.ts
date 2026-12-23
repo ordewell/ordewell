@@ -117,7 +117,7 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
     case 'usage-limit':
       return `${who} hit its runner's usage limit, and no resume is scheduled.${held} It waits for you to go on, once the limit allows.`;
     case 'failed':
-      return `${who} did not pass, so the tasks that need it cannot start.${ended}`;
+      return `${who} did not pass, so the tasks that need it cannot start.${facts.byHand ? ' It waits for you to do it and mark it complete, or set it aside.' : ended}`;
     case 'out-of-rounds':
       return `${who} is a loop that used all its rounds without passing.${ended}`;
     case 'merge-gate':
@@ -188,6 +188,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
       return pick('move-change', 'The change is kept as a task of its own, so this one can run as briefed.')
         ?? none('Only you know whether that change should stay: look at it first.');
     case 'failed':
+      if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
       return pick('switch-mode', 'Its runner cannot start in the mode asked, and this is a mode it can start in.')
         ?? pick('run', 'Its fix has landed, so its next round can run.')
         ?? pick('retry', 'A fresh attempt is the usual next step, once you have read why it failed.')

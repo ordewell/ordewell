@@ -120,6 +120,18 @@ describe('a task that failed before it reached a verdict', () => {
   });
 });
 
+describe('a manual task that failed', () => {
+  // No runner can try it again, so its row offers no Retry and neither does the list.
+  it('offers no Retry, and stays the user\'s to skip or mark complete', () => {
+    const [entry] = listFor([task('t1', 1, { type: 'user', status: 'failed' })]);
+
+    expect(entry.kind).toBe('failed');
+    expect(entry.options.map((o) => o.id)).toEqual(['skip', 'complete']);
+    expect(entry.guide?.why).toBe('#1 "Task t1" did not pass, so the tasks that need it cannot start. It waits for you to do it and mark it complete, or set it aside.');
+    expect(entry.guide?.recommended).toEqual({ option: null, reason: 'Mark it complete only once you have done it yourself.' });
+  });
+});
+
 describe('a loop\'s check between rounds that nothing will run (ADR-0045 L5)', () => {
   const check = (bodyStatus: Task['status'] = 'completed') => [
     task('c', 1, { status: 'failed', verdict: failedVerdict('failed'), loop: { body: ['b'], maxRounds: 3 } }),

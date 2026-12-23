@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { isRunnerApproval } from '../interfaces/IApproval';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { flattenTasksWithParents, type Task, type TaskWithParent } from '../models/Task';
+import { taskRowActions } from '../taskRow/actions';
 import { manualOverrideConfirmation, pastGateConfirmation } from '../taskRow/texts';
 import { holdLabel } from '../taskRow/status';
 import { canContinue } from './continuation';
@@ -275,8 +276,9 @@ function inFront(row: TaskWithParent, input: EscalationInput): string[] {
   return [...new Set((input.waits.get(row.task.id) ?? []).flatMap((w) => (w.kind === 'dependencies' || w.kind === 'queued' ? w.waiting : w.kind === 'merge-gate' ? w.unmerged : w.kind === 'loop-check' ? [w.check] : [])))];
 }
 
-/** A fresh attempt, offered unless something holds any start of the task. */
+/** A fresh attempt, offered unless something holds any start of the task, and for a failed one only where its row offers it. */
 function retry(row: TaskWithParent, input: EscalationInput): EscalationOption[] {
+  if (row.task.status === 'failed' && !taskRowActions(row.task).includes('retry')) return [];
   return inFront(row, input).length === 0 ? [RETRY] : [];
 }
 
