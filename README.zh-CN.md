@@ -29,11 +29,11 @@
 </p>
 
 <p align="center">
-  编辑计划，让每个任务使用自己的 Agent，任务只有凭证据才能通过。
+  编辑计划，让每个任务使用自己的 Agent，或者把大任务交给它自己的 Planner。
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="A real run in the Ordewell terminal app: one goal becomes a plan of five tasks, Claude Code, Codex and OpenCode run three of them in parallel, each on its own git branch, a failing test check is fixed, and the work merges.">
+  <a href="https://ordewell.ai/terminal#watch"><img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Ordewell in the terminal: one goal becomes four tasks run by Claude Code, Codex and OpenCode at once; a failing check is fixed; the merged result is a finished web page."></a>
 </p>
 
 | 使用方式 | 安装 |
@@ -79,12 +79,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-run-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-run-light.png">
-    <img src="assets/readme/desktop-run-light.png" width="900" alt="The Ordewell desktop app showing a plan graph of six tasks in three stages. The three stage 1 tasks are running side by side, on Claude Code, Codex and GitHub Copilot CLI, each with its own model and effort; the later stages wait for them. The plan list sits on the right.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-own-plan-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-own-plan-light.webp">
+    <img src="assets/readme/desktop-own-plan-light.webp" width="900" alt="The Ordewell desktop app with a plan of seven tasks, four of them running. The first task, Build the trail map, is opened and shows a plan of its own: four tasks on Claude Code, Codex and OpenCode, which pass one after another. It closes back into its card, and the whole plan has passed.">
   </picture>
   <br>
-  <sub>Ordewell 桌面应用。</sub>
+  <sub>大任务可以有自己的 Planner。打开它就能看到它的计划。</sub>
 </p>
 
 从 [ordewell.ai/download](https://ordewell.ai/download) 获取适合你电脑的安装包，或者直接从最新版本下载：
