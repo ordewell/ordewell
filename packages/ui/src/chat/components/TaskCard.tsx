@@ -265,11 +265,11 @@ export function TaskRevertControl({ taskId, title, row, onRevert }: {
 }
 
 const ACTION_CLASS: Record<TaskRowAction, string> = {
-  cancel: 'cancel', 'resume-now': 'start', 'cancel-resume': 'cancel', skip: 'skip', 'force-start': 'start', complete: 'start', uncomplete: 'skip',
+  retry: 'start', cancel: 'cancel', 'resume-now': 'start', 'cancel-resume': 'cancel', skip: 'skip', 'force-start': 'start', complete: 'start', uncomplete: 'skip',
 };
 
 const ACTION_LABELS: Record<TaskRowAction, string> = {
-  cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
+  retry: 'Retry', cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
 };
 
 /**
@@ -308,17 +308,12 @@ export function UsageLimitControls({ taskId, row, onResumeNow, onCancelResume }:
   );
 }
 
-/**
- * The buttons a running plan offers on a card, in the order core lays them out.
- * `onRetry` is a failed task's fresh retry, first as in the TUI: core refuses
- * Run Task on a failed task, so it is the task's own way back.
- */
-export function TaskActions({ taskId, actions, labels, handlers, onRetry, signIn }: {
+/** The buttons a running plan offers on a card, in the order core lays them out. */
+export function TaskActions({ taskId, actions, labels, handlers, signIn }: {
   taskId: string;
   actions: TaskRowAction[];
   labels: Record<TaskRowAction, string>;
   handlers: Partial<Record<TaskRowAction, (taskId: string) => void>>;
-  onRetry?: (taskId: string) => void;
   /** The way into the signed-out agent a failed task ran on: a retry before it would fail the same way. */
   signIn?: RunnerSignInView;
 }) {
@@ -329,11 +324,6 @@ export function TaskActions({ taskId, actions, labels, handlers, onRetry, signIn
         <button className="task-action-btn start" aria-label={`Log in to ${signIn.label}`} title={signIn.hint}
           onClick={(e) => { e.stopPropagation(); logIn(); }}>
           Log in
-        </button>
-      )}
-      {onRetry && (
-        <button className="task-action-btn start" onClick={(e) => { e.stopPropagation(); onRetry(taskId); }}>
-          Retry
         </button>
       )}
       {actions.filter((action) => action !== 'complete' && action !== 'uncomplete').map((action) => {
@@ -919,8 +909,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                 still needs its Retry and Skip. */}
             {(isExecuting || paused || failed) && (
               <TaskActions taskId={task.id} actions={row.actions} labels={ACTION_LABELS}
-                handlers={{ cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
-                onRetry={failed && task.type !== 'user' ? onRetry : undefined}
+                handlers={{ retry: onRetry, cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
                 signIn={failed && task.assignedRunner ? runnerSignIn?.[task.assignedRunner] : undefined} />
             )}
 

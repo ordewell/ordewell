@@ -70,13 +70,11 @@ export function orderLabelItems(plan: LegacyPlanState): { label: string; descrip
 }
 
 /**
- * Whether a task's card offers `action`: a fresh retry on a failed task, else
- * what its row offers, read against the plan as the card reads it, so a task
+ * Whether a task's card offers `action`: what its row offers, read against the plan as the card reads it, so a task
  * held up by a failed dependency is blocked and offers Skip. `gateOf` is the
  * run's merge gate, which the card reads off the run too.
  */
 function offers(action: Exclude<TaskAction, 'run' | 'complete' | 'uncomplete'>, task: Task, parent: Task | null, plan: LegacyPlanState, gateOf?: (taskId: string) => readonly string[]): boolean {
-  if (action === 'retry') return task.status === 'failed' && task.type !== 'user';
   const mergeGate = gateOf?.(task.id);
   return taskRowView({ ...task, ...(mergeGate ? { mergeGate } : {}) }, { parent, tasks: plan.tasks }).actions.includes(action);
 }

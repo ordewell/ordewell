@@ -183,7 +183,7 @@ describe('actions per status', () => {
     ['in_progress', 'ai', ['cancel'], ['cancel', 'complete']],
     ['awaiting_user', 'ai', ['skip', 'complete'], ['complete']],
     ['completed', 'ai', ['uncomplete'], ['uncomplete']],
-    ['failed', 'ai', ['skip'], ['skip']],
+    ['failed', 'ai', ['retry', 'skip'], ['retry', 'skip']],
     ['skipped', 'ai', ['complete'], ['complete']],
     ['pending', 'user', ['complete', 'skip'], ['skip']],
     ['approved', 'user', ['complete', 'skip'], ['skip']],
@@ -200,6 +200,14 @@ describe('actions per status', () => {
     expect(taskRowActions({ status, type }, 'subtask')).toEqual(asSubtask);
     expect(taskRowView(subject({ status, type })).actions).toEqual(asTask);
     expect(taskRowView(subject({ status, type }), { parent: { order: 1 } }).actions).toEqual(asSubtask);
+  });
+
+  // Only a manual task has no runner to try again: Mark complete is its way on.
+  it.each(['ai', 'script', 'delegated', 'user'] as const)('offers Retry on a failed %s task unless it is manual, and on no other status', (type) => {
+    for (const placement of ['task', 'subtask'] as const) {
+      expect(taskRowActions({ status: 'failed', type }, placement).includes('retry')).toBe(type !== 'user');
+      for (const status of STATUSES.filter((s) => s !== 'failed')) expect(taskRowActions({ status, type }, placement)).not.toContain('retry');
+    }
   });
 
   // The user's Skip of a top-level task not started (ADR-0029), and where it stays off.

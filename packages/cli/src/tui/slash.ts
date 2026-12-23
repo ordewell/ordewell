@@ -1,4 +1,4 @@
-import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
+import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, taskRowActions, walkPlan, type RunnerCommand, type TaskType } from '@ordewell/core';
 import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
@@ -329,6 +329,7 @@ export interface ArgTask {
   id: string;
   order: number;
   title: string;
+  type: TaskType;
   status: string;
   awaitingReason?: string;
   subtasks?: readonly ArgTask[];
@@ -361,7 +362,7 @@ const FIXED_CHOICES: Record<string, readonly string[]> = {
 
 /** The tasks a command is for come first; the rest stay, because the daemon, not this list, decides what a command accepts. */
 const TASK_FIRST: Record<string, (task: ArgTask) => boolean> = {
-  retry: (t) => t.status === 'failed',
+  retry: (t) => taskRowActions(t).includes('retry'),
   cancel: (t) => t.status === 'in_progress',
   skip: (t) => t.status === 'pending' || t.status === 'approved' || t.status === 'failed',
   complete: (t) => t.status !== 'completed' && t.status !== 'skipped',
