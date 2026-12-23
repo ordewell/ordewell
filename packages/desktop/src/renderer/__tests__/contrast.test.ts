@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { RUNNER_IDS } from '@ordewell/core/plan-utils';
 import { LANE_COLORS } from '../views/git/lanes';
 
 /**
@@ -41,7 +42,7 @@ const SURFACES = ['bg-chrome', 'bg', 'bg-sidebar', 'bg-widget', 'bg-overlay', 'b
 const INSETS = ['bg-input', 'bg-code', 'surface-inset'];
 const STATUSES = ['idle', 'running', 'attention', 'passed', 'failed', 'blocked', 'merge', 'warning', 'warning-text', 'error'];
 const AREAS = ['planner', 'sessions', 'explorer', 'changes', 'git'];
-const RUNNERS = ['claude-code', 'codex', 'opencode', 'copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent', 'pi'];
+const RUNNERS = RUNNER_IDS;
 const LANES = Array.from({ length: LANE_COLORS }, (_, at) => `lane-${at}`);
 
 const TEXT: Array<[string, string[]]> = [
@@ -134,7 +135,7 @@ describe.each(['light', 'dark'] as const)('the %s theme\'s runner colours', (nam
     expect(distance(hex(`runner-${runner}`), hex(`runner-${other}`))).toBeGreaterThanOrEqual(5);
   });
 
-  // Claude Code's clay predates this check and sits near blocked's orange; the five newer runners keep clear of every status.
+  // Claude Code's clay predates this check and sits near blocked's orange; every runner after the first three keeps clear of every status.
   it.each(RUNNERS.slice(3).flatMap((runner) => STATUSES.map((status): [string, string] => [runner, status])))('tells %s from status %s', (runner, status) => {
     expect(distance(hex(`runner-${runner}`), hex(`status-${status}`))).toBeGreaterThanOrEqual(5);
   });

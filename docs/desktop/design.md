@@ -1922,12 +1922,26 @@ heading.
 | `--ow-runner-cursor-agent-tint` | `#363635` | `#F0EFEB` |
 | `--ow-runner-pi` | `#99B3FF` periwinkle | `#4256A6` |
 | `--ow-runner-pi-tint` | `#2E3442` | `#ECEEF6` |
+| `--ow-runner-goose` | `#FEC766` honey | `#533F19` |
+| `--ow-runner-goose-tint` | `#3C372C` | `#EEECE8` |
+| `--ow-runner-antigravity-cli` | `#64F5C9` jade | `#1A4D3D` |
+| `--ow-runner-antigravity-cli-tint` | `#263D3A` | `#E8EDEC` |
+| `--ow-runner-deepseek-harness` | `#E1C3F9` lilac | `#643185` |
+| `--ow-runner-deepseek-harness-tint` | `#383641` | `#F0EAF3` |
+| `--ow-runner-grok-build` | `#FAA9C1` blush | `#724151` |
+| `--ow-runner-grok-build-tint` | `#3B3239` | `#F1ECEE` |
+| `--ow-runner-kimi-code` | `#FF7EF6` magenta | `#853E80` |
+| `--ow-runner-kimi-code-tint` | `#3C2C41` | `#F3ECF2` |
 
 The six added later keep clear of the status colours and of each other (the
 test measures the distance in OKLab and fails under 5). A badge is a name on a
 tint, so none of them is read as a status shape. Their text against their tint, dark then light:
 Copilot 5.36 and 5.74, Qwen Code 6.96 and 5.38, Cline 5.55 and 5.34, Gemini
-6.86 and 5.32, Cursor 6.98 and 5.81, Pi 6.08 and 5.82. The mark (the colour as a graphic) reaches
+6.86 and 5.32, Cursor 6.98 and 5.81, Pi 6.08 and 5.82. The last five keep the
+same distances: goose 7.65 and 8.50, Antigravity CLI 8.53 and 8.17, DeepSeek
+Harness 7.55 and 7.66, Grok Build 6.77 and 6.94, Kimi Code 5.87 and 6.03. Every
+agent of core's runner catalog has a colour, which the badge and contrast tests
+check from the catalog itself. The mark (the colour as a graphic) reaches
 3:1 on every surface it sits on.
 
 Badge text against its tint, at its lowest of the first three (drawn on raised

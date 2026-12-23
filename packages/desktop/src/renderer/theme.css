@@ -100,6 +100,16 @@
     --ow-runner-cursor-agent-tint: #f0efeb;
     --ow-runner-pi: #4256a6;
     --ow-runner-pi-tint: #eceef6;
+    --ow-runner-goose: #533f19;
+    --ow-runner-goose-tint: #eeece8;
+    --ow-runner-antigravity-cli: #1a4d3d;
+    --ow-runner-antigravity-cli-tint: #e8edec;
+    --ow-runner-deepseek-harness: #643185;
+    --ow-runner-deepseek-harness-tint: #f0eaf3;
+    --ow-runner-grok-build: #724151;
+    --ow-runner-grok-build-tint: #f1ecee;
+    --ow-runner-kimi-code: #853e80;
+    --ow-runner-kimi-code-tint: #f3ecf2;
 
     /* The commit graph's lanes (lanes.ts LANE_COLORS). Only the desktop draws a graph, so tokens.css declares none. */
     --ow-lane-0: #008bc7;
@@ -213,6 +223,16 @@
     --ow-runner-cursor-agent-tint: #363635;
     --ow-runner-pi: #99b3ff;
     --ow-runner-pi-tint: #2e3442;
+    --ow-runner-goose: #fec766;
+    --ow-runner-goose-tint: #3c372c;
+    --ow-runner-antigravity-cli: #64f5c9;
+    --ow-runner-antigravity-cli-tint: #263d3a;
+    --ow-runner-deepseek-harness: #e1c3f9;
+    --ow-runner-deepseek-harness-tint: #383641;
+    --ow-runner-grok-build: #faa9c1;
+    --ow-runner-grok-build-tint: #3b3239;
+    --ow-runner-kimi-code: #ff7ef6;
+    --ow-runner-kimi-code-tint: #3c2c41;
 
     --ow-lane-0: #52d6ff;
     --ow-lane-1: #ecb6a0;
