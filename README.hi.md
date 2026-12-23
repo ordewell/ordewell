@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.hi.md">हिन्दी</a>
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.bn.md">বাংলা</a> · <a href="README.hi.md">हिन्दी</a>
 </p>
 
 यह README.md का हिन्दी अनुवाद है। अगर दोनों में कोई अंतर हो, तो मूल अंग्रेज़ी README.md को आधार मानें।
@@ -32,12 +32,12 @@
 </p>
 
 <p align="center">
-  आप प्लान बदल सकते हैं और हर टास्क के लिए अलग एजेंट चुन सकते हैं।
-  कोई टास्क तभी पास होता है जब उसके पूरा होने का प्रमाण मिले।
+  आप प्लान बदल सकते हैं, हर टास्क के लिए अलग एजेंट चुन सकते हैं, या किसी बड़े
+  टास्क को उसके अपने प्लानर को सौंप सकते हैं।
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Ordewell के टर्मिनल ऐप में एक असली रन। एक लक्ष्य से पाँच टास्क का प्लान बनता है। Claude Code, Codex और OpenCode अपनी-अपनी Git ब्रांच पर एक साथ तीन टास्क चलाते हैं। एक टेस्ट फ़ेल होता है। गड़बड़ी ठीक होने के बाद बदलाव मर्ज हो जाते हैं।">
+  <a href="https://ordewell.ai/terminal#watch"><img src="assets/readme/hero-plan-to-run.webp" width="800" alt="टर्मिनल में Ordewell: एक लक्ष्य से चार टास्क बनते हैं, जिन्हें Claude Code, Codex और OpenCode एक साथ चलाते हैं; एक फ़ेल हुई जाँच ठीक की जाती है; मर्ज होने पर जो नतीजा मिलता है, वह एक तैयार वेब पेज है।"></a>
 </p>
 
 | कहाँ इस्तेमाल करें | कैसे इंस्टॉल करें |
@@ -114,12 +114,12 @@ Ordewell को [डेस्कटॉप ऐप](#डेस्कटॉप-ऐ�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-run-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-run-light.png">
-    <img src="assets/readme/desktop-run-light.png" width="900" alt="Ordewell के डेस्कटॉप ऐप में छह टास्क का प्लान तीन चरणों वाले ग्राफ़ में दिख रहा है। पहले चरण के तीन टास्क Claude Code, Codex और GitHub Copilot CLI पर एक साथ चल रहे हैं। हर टास्क का अपना मॉडल और एफर्ट लेवल है। बाकी चरण इनके पूरा होने के बाद शुरू होंगे। दाईं ओर प्लान की सूची है।">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-own-plan-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-own-plan-light.webp">
+    <img src="assets/readme/desktop-own-plan-light.webp" width="900" alt="Ordewell के डेस्कटॉप ऐप में सात टास्क का एक प्लान है, जिनमें से चार चल रहे हैं। पहला टास्क, Build the trail map, खोलने पर उसका अपना प्लान दिखता है: Claude Code, Codex और OpenCode पर चार टास्क, जो एक के बाद एक पास होते हैं। फिर वह वापस अपने कार्ड में बंद हो जाता है और पूरा प्लान पास हो चुका होता है।">
   </picture>
   <br>
-  <sub>Ordewell का डेस्कटॉप ऐप</sub>
+  <sub>किसी बड़े टास्क का अपना प्लानर हो सकता है। उसका प्लान देखने के लिए टास्क खोलें।</sub>
 </p>
 
 अपने कंप्यूटर के लिए इंस्टॉलर [ordewell.ai/download](https://ordewell.ai/download)
