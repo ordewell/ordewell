@@ -7,7 +7,7 @@ import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
 import { confirmRisks } from './commands/runSettings';
-import { handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
+import { handleNewSession, handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
 import { ChildViewHost } from './providers/ChildViewHost';
 import { ChildTaskLogs } from './providers/ChildTaskLogs';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from './plan/webviewRouter';
@@ -251,6 +251,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     },
     modelResolver: services.modelResolver,
     settings: () => sessionRuntimeSettings(services.settingsService.getAll()),
+    // The restore snapshot goes with it, or the next window would save the session back (ADR-0049 L9).
+    onDeletedElsewhere: () => handleNewSession(managerDeps),
   });
 
   childViews.start();

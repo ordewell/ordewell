@@ -179,6 +179,26 @@ describe('the session lease (ADR-0049)', () => {
     session.destroy();
   });
 
+  it.each([
+    ['started on its own', 'pending', { command: 'force_start', task: 't1' }],
+    ['retried', 'failed', { command: 'retry_task', task: 't1', from: 'fresh' }],
+  ] as const)('publishes a single task %s the moment it is pending, whether or not its runner has a process group (ADR-0062 G7)', async (_how, status, command) => {
+    const saved = savedPlan();
+    saved.tasks[0].status = status;
+    sessionStore.saveSession(saved, GOAL, workspace, SESSION);
+    const session = sessionOn(host({ id: 'host-a', runnerGroups: () => [] }));
+    adopt(session);
+    const reader = host({ id: 'host-b' });
+    expect(reader.peek(SESSION, workspace)?.holder.runLive).toBe(false);
+
+    const starting = session.execute(command, { kind: 'user' });
+
+    await vi.waitFor(() => expect(reader.peek(SESSION, workspace)?.holder.runLive).toBe(true), { timeout: 2_000 });
+    await starting;
+    expect(session.planState?.tasks[0].status).toBe('in_progress');
+    session.destroy();
+  });
+
   it('lets the lease go when the session closes', () => {
     const first = sessionOn(host({ id: 'host-a', pid: 37797, alive: () => true }));
     adopt(first);
@@ -226,6 +246,74 @@ describe('the session lease (ADR-0049)', () => {
     first.releaseAll();
 
     expect(fs.existsSync(path.join(sessionStore.sessionDataDir(SESSION, workspace), 'lease.json'))).toBe(false);
+  });
+
+  describe('a session deleted from another host', () => {
+    const dataDir = () => sessionStore.sessionDataDir(SESSION, workspace);
+    const listed = () => sessionStore.listSessions(workspace).some((s) => s.id === SESSION);
+
+    function holding(leaseHost: LeaseHost) {
+      const notices: string[] = [];
+      const onDeletedElsewhere = vi.fn();
+      const session = makeSession({ saveSession: sessionStore.saveSession, leaseHost, workspaceRoot: () => workspace, onNotice: (n) => { notices.push(n.message); }, onDeletedElsewhere });
+      adopt(session);
+      return { session, notices, onDeletedElsewhere };
+    }
+
+    it.each([
+      ['its next save', async (_host: LeaseHost, session: ReturnType<typeof sessionOn>) => { await session.addTask({ title: 'Added after', prompt: 'p', assignedRunner: 'claude-code' }).catch(() => undefined); }],
+      ['its next heartbeat', async (holder: LeaseHost) => { holder.beat(); }],
+    ])('is closed by its holder at %s, and never written back', async (_when, notice) => {
+      const holder = host({ id: 'host-a', pid: 37797 });
+      const { session, notices, onDeletedElsewhere } = holding(holder);
+      const deleter = host({ id: 'host-b', pid: 4242, alive: () => true, kind: () => ({ kind: 'daemon', port: 49558 }) });
+
+      expect(deleter.markDeleted(SESSION, workspace)).toBeNull();
+      expect(sessionStore.deleteSession(SESSION, workspace)).toBe(true);
+      await notice(holder, session);
+
+      await vi.waitFor(() => expect(onDeletedElsewhere).toHaveBeenCalledTimes(1));
+      expect(notices).toEqual(['This session was deleted in the Ordewell daemon on port 49558 (pid 4242), so it is closed here.']);
+      await session.addTask({ title: 'Later still', prompt: 'p', assignedRunner: 'claude-code' }).catch(() => undefined);
+      expect(listed()).toBe(false);
+      await vi.waitFor(() => expect(fs.existsSync(dataDir())).toBe(false));
+      session.destroy();
+      expect(fs.existsSync(dataDir())).toBe(false);
+    });
+
+    it('stops a task its holder starts before it has heard', async () => {
+      const { session } = holding(host({ id: 'host-a', pid: 37797 }));
+      const deleter = host({ id: 'host-b', alive: () => true });
+      deleter.markDeleted(SESSION, workspace);
+      sessionStore.deleteSession(SESSION, workspace);
+
+      const answer = await session.execute({ command: 'force_start', task: 't1' }, { kind: 'user' }).catch((err: unknown) => ({ message: String(err) }));
+
+      expect(answer.message).toContain('This session was deleted in');
+      await vi.waitFor(() => expect(session.runIsLive).toBe(false));
+      expect(listed()).toBe(false);
+      session.destroy();
+    });
+
+    it('is refused, and its holder left alone, while a run is at work there', () => {
+      const holder = host({ id: 'host-a', pid: 37797 });
+      const lost = vi.fn();
+      holder.lease(lost, () => true).claim(SESSION, workspace);
+
+      expect(host({ id: 'host-b', alive: () => true }).markDeleted(SESSION, workspace)).toMatchObject({ hostId: 'host-a' });
+
+      holder.beat();
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it('leaves no word for a holder that is gone', () => {
+      host({ id: 'host-a', pid: 37797 }).lease(() => undefined).claim(SESSION, workspace);
+
+      expect(host({ id: 'host-b', alive: () => false }).markDeleted(SESSION, workspace)).toBeNull();
+      sessionStore.deleteSession(SESSION, workspace);
+
+      expect(fs.existsSync(dataDir())).toBe(false);
+    });
   });
 
   it('a host whose lease was taken over saves nothing more of the session', async () => {

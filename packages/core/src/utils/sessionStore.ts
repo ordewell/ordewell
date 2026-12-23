@@ -11,6 +11,7 @@ import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from '
 import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
+import { leaseFile, readLeaseRecord } from './leaseRecord';
 import { sessionTrimmedAt } from './sessionTrim';
 import { distrustPlan, holdsConversation, keepUnsealedCopy, savedOnThisMachine, sealJson, withoutSeal } from './sessionSeal';
 
@@ -596,11 +597,24 @@ export function getLatestSession(baseDir?: string, logger: ILogger = defaultLogg
   return loadSession(sessions[0].id, baseDir, logger);
 }
 
+/** A record that tells the session's holder of this delete stays for it to read, and to remove (ADR-0049 L9). */
+function removeSessionData(sessionId: string, baseDir?: string): void {
+  const dir = sessionDataDir(sessionId, baseDir);
+  const lease = leaseFile(sessionId, baseDir);
+  if (!readLeaseRecord(lease)?.deleted) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  for (const name of fs.readdirSync(dir)) {
+    if (name !== path.basename(lease)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
 export function deleteSession(sessionId: string, baseDir?: string, logger: ILogger = defaultLogger): boolean {
   const sessionsDir = getSessionsDir(baseDir);
   if (!fs.existsSync(sessionsDir)) return false;
   try {
-    fs.rmSync(sessionDataDir(sessionId, baseDir), { recursive: true, force: true });
+    removeSessionData(sessionId, baseDir);
   } catch (err: unknown) {
     logger.warn('sessionStore', `failed to remove the task logs of ${sessionId}`, err);
   }

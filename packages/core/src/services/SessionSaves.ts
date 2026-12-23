@@ -25,6 +25,8 @@ export interface SessionSavesDeps {
   /** The relay's status updates, held and let go only from here: what holds them saves as it ends. */
   status: StatusGate;
   notice(message: string): void;
+  /** Tell the other hosts whether the run is live, as a control begins and as it ends (ADR-0062 G7). */
+  publishRun(): void;
 }
 
 /**
@@ -224,13 +226,17 @@ export class SessionSaves {
   async control<T>(op: () => Promise<T>): Promise<T> {
     this.controlsInFlight++;
     try {
-      const result = await op();
+      const under = op();
+      // A start it admitted is said before its first await, not at the next heartbeat.
+      this.deps.publishRun();
+      const result = await under;
       this.after();
       // The user's own act shows as it ends: nothing of it waits for the second to run out.
       this.deps.status.flushStatus(this.deps.plan());
       return result;
     } finally {
       this.controlsInFlight--;
+      this.deps.publishRun();
     }
   }
 
