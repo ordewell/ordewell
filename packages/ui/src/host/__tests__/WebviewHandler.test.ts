@@ -1,29 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandOutcome, IsolationMergeBlock } from '@ordewell/core';
+import type { CommandOutcome, IsolationMergeBlock, TaskLogEvent } from '@ordewell/core';
 import type { HostToWebview, WebviewToHost } from '../../protocol';
+import { messageOf } from '../daemonTransport';
 import { WebviewHandler, type WebviewSession } from '../WebviewHandler';
 
 const DONE: CommandOutcome = { ok: true, message: 'Done.' };
 const NOT_WAITING = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]> } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
+  /** What the host said outside a card, in its own place for a refusal. */
+  const refused: string[] = [];
+  const window = { shows: 's1' };
   const answer = async (...call: unknown[]): Promise<CommandOutcome> => {
     calls.push(call);
     const outcome = answers.outcome ?? DONE;
     if (outcome instanceof Error) throw outcome;
     return outcome;
   };
-  const session: WebviewSession = {
+  const session = (): WebviewSession => ({
+    id: window.shows,
     awaitsCheckpoint: () => ('waits' in answers ? answers.waits : true),
     execute: (command) => answer('execute', command),
     answerEscalation: (...given) => answer('answerEscalation', ...given),
-  };
-  const handler = new WebviewHandler({ session, post: (message) => posts.push(message), refused: (message) => refusals.push(message) });
-  return { handler, calls, posts, refusals };
+    decideApproval: (...given) => answer('decideApproval', ...given),
+    invokeTaskCommand: async (...given) => { await answer('invokeTaskCommand', ...given); },
+    taskLogAttempts: async () => Object.keys(answers.logs ?? {}).map(Number),
+    taskLog: async (_taskId, attempt) => answers.logs![attempt]!,
+  });
+  const handler = new WebviewHandler(
+    { get session() { return session(); }, post: (message) => posts.push(message), refused: (message) => refusals.push(message) },
+    { refuse: (error) => refused.push(messageOf(error)) },
+  );
+  return { handler, calls, posts, refusals, refused, window };
 }
 
 type Checkpoint = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
@@ -99,5 +111,92 @@ describe('WebviewHandler: an escalation answer', () => {
     const h = harness({ outcome: { ok: false, outcome: 'refused', message: 'It conflicts.', payload: { kind: 'merge', result: { outcome: 'conflict', files: ['a.ts'], branch: 'b' } } } });
     await h.handler.answerEscalation(escalation({ option: 'merge' }));
     expect(h.posts).toEqual([{ type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: false, message: 'It conflicts.' }]);
+  });
+});
+
+/** Every way a control can come to nothing: the session's refusal, and a call that brought no answer. */
+const COMES_TO_NOTHING: Array<[string, CommandOutcome | Error]> = [
+  ['the session refuses it', { ok: false, outcome: 'refused', message: 'The task is not running.' }],
+  ['the call fails', new Error('The task is not running.')],
+];
+
+describe('WebviewHandler: an approval', () => {
+  it('goes to the session as the yes or no it is, and is told of by the session alone', async () => {
+    const h = harness();
+    await h.handler.resolveApproval({ type: 'resolveApproval', id: 'ap-1', granted: true });
+    await h.handler.resolveApproval({ type: 'resolveApproval', id: 'ap-1', granted: false });
+    expect(h.calls).toEqual([['decideApproval', 'ap-1', true], ['decideApproval', 'ap-1', false]]);
+    expect([h.posts, h.refused]).toEqual([[], []]);
+  });
+
+  it.each(COMES_TO_NOTHING)('says why when %s', async (_what, outcome) => {
+    const h = harness({ outcome });
+    await h.handler.resolveApproval({ type: 'resolveApproval', id: 'ap-1', granted: true });
+    expect(h.refused).toEqual(['The task is not running.']);
+  });
+});
+
+describe('WebviewHandler: talking to a task', () => {
+  it.each([
+    [{ type: 'sendTaskMessage', text: 'use zod' }, { command: 'message_task', task: 't1', text: 'use zod' }],
+    [{ type: 'sendTaskMessageNow', text: 'stop' }, { command: 'message_task', task: 't1', text: 'stop', force: true }],
+    [{ type: 'removeQueuedTaskMessage', id: 'm1' }, { command: 'remove_queued', task: 't1', id: 'm1' }],
+    [{ type: 'sendQueuedTaskMessageNow', id: 'm1' }, { command: 'force_send_queued', task: 't1', id: 'm1' }],
+    [{ type: 'interruptTask' }, { command: 'interrupt_task', task: 't1' }],
+  ] as const)('sends %o as one command at the seam', async (message, command) => {
+    const h = harness();
+    await h.handler.taskMessage({ ...message, taskId: 't1' });
+    expect(h.calls).toEqual([['execute', command]]);
+    expect(h.refused).toEqual([]);
+  });
+
+  it('runs one of the runner\'s own commands', async () => {
+    const h = harness();
+    await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: 'all' });
+    expect(h.calls).toEqual([['invokeTaskCommand', 't1', 'compact', 'all']]);
+  });
+
+  it.each(COMES_TO_NOTHING)('says why a message went nowhere when %s', async (_what, outcome) => {
+    const h = harness({ outcome });
+    await h.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
+    expect(h.refused).toEqual(['The task is not running.']);
+  });
+
+  it('says why a runner\'s command was not run', async () => {
+    const h = harness({ outcome: new Error('The runner has no such command.') });
+    await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: '' });
+    expect(h.refused).toEqual(['The runner has no such command.']);
+  });
+});
+
+describe('WebviewHandler: the commands a task\'s runner offers', () => {
+  const loaded = (name: string): TaskLogEvent => ({ type: 'runner_loaded', commands: [{ name, description: '', kind: 'command' }], mcpServers: [] }) as unknown as TaskLogEvent;
+  const offered = (h: ReturnType<typeof harness>) => h.posts.flatMap((m) => (m.type === 'taskCommands' ? [m.commands.map((c) => c.name)] : []));
+
+  it('are what the latest attempt loaded last', async () => {
+    const h = harness({ logs: { 1: [loaded('old')], 2: [loaded('plan'), loaded('review')] } });
+    await h.handler.taskCommands('t1');
+    expect(offered(h)).toEqual([['review']]);
+  });
+
+  it.each<[string, Record<number, TaskLogEvent[]>]>([['no attempt', {}], ['an attempt that loaded none', { 1: [] }]])('are none for %s', async (_what, logs) => {
+    const h = harness({ logs });
+    await h.handler.taskCommands('t1');
+    expect(offered(h)).toEqual([[]]);
+  });
+
+  it('are none, and no error, where the log cannot be read', async () => {
+    const h = harness({ logs: { 1: undefined as unknown as TaskLogEvent[] } });
+    await h.handler.taskCommands('t1');
+    expect(offered(h)).toEqual([[]]);
+    expect(h.refused).toEqual([]);
+  });
+
+  it('are not drawn in a session the window moved to meanwhile', async () => {
+    const h = harness({ logs: { 1: [loaded('review')] } });
+    const asked = h.handler.taskCommands('t1');
+    h.window.shows = 's2';
+    await asked;
+    expect(offered(h)).toEqual([]);
   });
 });

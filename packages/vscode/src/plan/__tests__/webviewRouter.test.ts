@@ -357,37 +357,6 @@ describe('webview messages reach the session through one entry point each', () =
       expect(showWarningMessage).not.toHaveBeenCalled();
     });
 
-    it('sends a message, a removal, an interrupt and a force send through the command seam as the user', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
-
-      await h.route({ type: 'sendTaskMessage', taskId: 't1', text: 'use Postgres' });
-      await h.route({ type: 'removeQueuedTaskMessage', taskId: 't1', id: 'msg-1' });
-      await h.route({ type: 'interruptTask', taskId: 't1' });
-      await h.route({ type: 'sendTaskMessageNow', taskId: 't1', text: 'stop now' });
-      await h.route({ type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'msg-1' });
-
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'message_task', task: 't1', text: 'use Postgres' }, { kind: 'user' }],
-        [{ command: 'remove_queued', task: 't1', id: 'msg-1' }, { kind: 'user' }],
-        [{ command: 'interrupt_task', task: 't1' }, { kind: 'user' }],
-        [{ command: 'message_task', task: 't1', text: 'stop now', force: true }, { kind: 'user' }],
-        [{ command: 'force_send_queued', task: 't1', id: 'msg-1' }, { kind: 'user' }],
-      ]);
-    });
-
-    it('tells the user when a queued message could not be taken back or sent now', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The runner has already read that message.' });
-      showWarningMessage.mockClear();
-
-      await h.route({ type: 'removeQueuedTaskMessage', taskId: 't1', id: 'msg-1' });
-      await h.route({ type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'msg-1' });
-
-      expect(showWarningMessage.mock.calls.map((c) => String(c[0]))).toEqual([
-        'The runner has already read that message.',
-        'The runner has already read that message.',
-      ]);
-    });
-
     describe('a runner request\'s card', () => {
       const runnerRequest = { id: 'ap-1', createdAt: '', request: { kind: 'runner_tool' as const, subject: 'Bash(npm test)', scope: 'Bash', taskId: 't1' } };
 
@@ -405,16 +374,6 @@ describe('webview messages reach the session through one entry point each', () =
         expect(resolve).not.toHaveBeenCalled();
       });
 
-      it('shows a refused answer instead of dropping it', async () => {
-        vi.spyOn(h.session, 'outstandingApprovals').mockReturnValue([runnerRequest]);
-        vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'Task #1 "Parse JSON" has no request waiting for an answer.' });
-        showWarningMessage.mockClear();
-
-        await h.route({ type: 'resolveApproval', id: 'ap-1', granted: false });
-
-        expect(showWarningMessage).toHaveBeenCalledWith('Task #1 "Parse JSON" has no request waiting for an answer.');
-      });
-
       it('leaves a request that is not a runner\'s to the approval path', async () => {
         vi.spyOn(h.session, 'outstandingApprovals').mockReturnValue([{ id: 'ap-2', createdAt: '', request: { kind: 'task_start', subject: 'Start #1', scope: 'task_start' } }]);
         const execute = vi.spyOn(h.session, 'execute');
@@ -424,6 +383,12 @@ describe('webview messages reach the session through one entry point each', () =
 
         expect(resolve).toHaveBeenCalledWith('ap-2', true);
         expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('says so when nothing waits for the answer any more', async () => {
+        await h.route({ type: 'resolveApproval', id: 'gone', granted: true });
+
+        expect(showWarningMessage.mock.calls.map((c) => c[0])).toEqual(['Approval is no longer outstanding: it timed out or was already answered.']);
       });
     });
 

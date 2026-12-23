@@ -1,11 +1,14 @@
-import type { CheckpointCommand, CommandOutcome } from '@ordewell/core';
+import type { CommandOutcome, ExecutionCommand, RunnerCommand, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { checkpointCommand, checkpointNotWaiting } from '@ordewell/core/plan-utils';
 import type { HostToWebview, WebviewToHost } from '../shared/protocol';
 import { messageOf } from './daemonTransport';
+import type { TaskActionPort } from './TaskControls';
+import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
 
-export type CheckpointAnswerMessage = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
-export type EscalationAnswerMessage = Extract<WebviewToHost, { type: 'answerEscalation' }>;
+type Message<T extends WebviewToHost['type']> = Extract<WebviewToHost, { type: T }>;
+export type CheckpointAnswerMessage = Message<'answerCheckpoint'>;
+export type EscalationAnswerMessage = Message<'answerEscalation'>;
 
 /**
  * The session a webview's messages act on, in the Session's own terms. Two
@@ -14,6 +17,8 @@ export type EscalationAnswerMessage = Extract<WebviewToHost, { type: 'answerEsca
  * Session's; an adapter throws only when it got none.
  */
 export interface WebviewSession {
+  /** Whose session this is. One adapter speaks for one session, wherever the window is by the time it is used. */
+  readonly id: string;
   /**
    * Whether a runner waits at the task's checkpoint now. Undefined where only
    * the session's own host can say: it is sent the answer, and refuses it in
@@ -21,13 +26,24 @@ export interface WebviewSession {
    */
   awaitsCheckpoint(taskId: string): boolean | undefined;
   /** One command at the seam, as the user (ADR-0029). */
-  execute(command: CheckpointCommand): Promise<CommandOutcome>;
+  execute(command: ExecutionCommand): Promise<CommandOutcome>;
   /** The user's answer to an escalation (ADR-0053). */
   answerEscalation(id: string, option: string, note?: string, confirmed?: boolean): Promise<CommandOutcome>;
+  /** The user's yes or no to an outstanding request, a runner's or the planner's own. */
+  decideApproval(id: string, granted: boolean): Promise<CommandOutcome>;
+  /** Runs one of the runner's own commands (ADR-0018, R1). A refusal is thrown. */
+  invokeTaskCommand(taskId: string, name: string, args: string): Promise<void>;
+  /** The attempts whose log is saved, oldest first. */
+  taskLogAttempts(taskId: string): Promise<readonly number[]>;
+  taskLog(taskId: string, attempt: number): Promise<readonly TaskLogEvent[]>;
 }
 
 export interface WebviewHandlerPort {
-  /** The session on screen when it is called: a host may show another by the next message. */
+  /**
+   * The session on screen when it is read: a host may show another by the next
+   * message, so what a message does goes to the one read as it came in, a
+   * question the user takes their time over included.
+   */
   readonly session: WebviewSession;
   post(message: HostToWebview): void;
   /** A card's answer was refused: a host that says so outside the chat too does it here. */
@@ -39,7 +55,11 @@ export interface WebviewHandlerPort {
  * of it, once for every host (ADR-0063 H7).
  */
 export class WebviewHandler {
-  constructor(private readonly port: WebviewHandlerPort) {}
+  constructor(
+    private readonly port: WebviewHandlerPort,
+    /** What the task controls ask the same host for: its place to say no. */
+    private readonly surface: Pick<TaskActionPort, 'refuse'>,
+  ) {}
 
   /**
    * A rejection resumes the paused agent with the reason, rather than
@@ -73,6 +93,60 @@ export class WebviewHandler {
     const stopped = outcome.payload?.kind === 'merge' && outcome.payload.result.outcome === 'blocked' ? outcome.payload.result.blocked : undefined;
     port.post({ type: 'escalationAnswered', requestId, id, ok: false, message: outcome.message, ...(stopped ? { heldBy: stopped } : {}) });
   }
+
+  /** Nothing is told of an answer that landed: the session broadcasts `approval_settled`, which redraws the card with its outcome. */
+  async resolveApproval({ id, granted }: Message<'resolveApproval'>): Promise<void> {
+    const { session } = this.port;
+    this.said(await settled(() => session.decideApproval(id, granted)));
+  }
+
+  /** Talking to a task from its card: a task not running, or a message already read, is the seam's refusal to word. */
+  async taskMessage(message: TaskComposerAction & { taskId: string }): Promise<void> {
+    const { session } = this.port;
+    this.said(await settled(() => session.execute(taskMessageCommand(message.taskId, message))));
+  }
+
+  async invokeTaskCommand({ taskId, name, args }: Message<'invokeTaskCommand'>): Promise<void> {
+    const { session } = this.port;
+    try {
+      await session.invokeTaskCommand(taskId, name, args);
+    } catch (error) {
+      this.surface.refuse(error);
+    }
+  }
+
+  /** The commands a task's card offers, when the card asks and again when its runner loads them. */
+  async taskCommands(taskId: string): Promise<void> {
+    const { session } = this.port;
+    const commands = await latestTaskCommands(session, taskId);
+    if (this.shown(session)) this.port.post({ type: 'taskCommands', taskId, commands });
+  }
+
+  private said(outcome: Settled): void {
+    if (!outcome.ok) this.surface.refuse(new Error(outcome.message));
+  }
+
+  private shown(session: WebviewSession): boolean {
+    return session.id === this.port.session.id;
+  }
+}
+
+/**
+ * The commands a task's runner loaded, read off its latest attempt's log,
+ * which holds a batch before the frame that cues this is sent. A log that
+ * cannot be read offers none: the card still sends what is typed.
+ */
+export async function latestTaskCommands(session: Pick<WebviewSession, 'taskLogAttempts' | 'taskLog'>, taskId: string): Promise<readonly RunnerCommand[]> {
+  try {
+    const latest = (await session.taskLogAttempts(taskId)).at(-1);
+    if (latest === undefined) return [];
+    const events = await session.taskLog(taskId, latest);
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index];
+      if (event?.type === 'runner_loaded') return event.commands;
+    }
+  } catch { /* as with a log that holds none */ }
+  return [];
 }
 
 type Settled = { ok: true } | Pick<Extract<CommandOutcome, { ok: false }>, 'ok' | 'message' | 'payload'>;

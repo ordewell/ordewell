@@ -1,13 +1,12 @@
-import { latestTaskCommands } from '../shared/taskCommands';
 import type { RunnerId } from '@ordewell/core';
 import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
-import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort, type TaskComposerMessage } from '@ordewell/ui/host';
+import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
 import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationAction, mergePort } from './isolation';
 import {
-  handleAddTask, handleAttachFiles, handleResolveApproval, handleNewSession, handleRemoveAttachments, handleRemoveTask,
-  handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskControl, handleTaskEdit, showRefusal, taskControlPort, type PlanManagerDeps,
+  handleAddTask, handleAttachFiles, handleNewSession, handleRemoveAttachments, handleRemoveTask,
+  handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskEdit, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
 /** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
@@ -101,7 +100,7 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
 function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHostPort {
   const { extension } = deps;
   return {
-    session: inProcessWebviewSession(deps.session),
+    get session() { return inProcessWebviewSession(deps.session); },
     post: (message) => deps.chatProvider.postMessage(message),
     refused: showRefusal,
     ready: () => extension.ready(),
@@ -117,23 +116,9 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     // Awaited on purpose: the flow waits on the user's own terminal, and a
     // poll that throws must still reach the user instead of vanishing.
     loginPlanner: (runner) => extension.loginPlanner(runner),
-    // A failed resolution is logged, not shown: the card redraws from the
-    // session's `approval_settled`, whichever surface settled it.
-    resolveApproval: async (id, granted) => {
-      try {
-        await handleResolveApproval(id, granted, deps);
-      } catch (err) {
-        deps.log(`Approval ${id} could not be resolved: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
     editTask: (taskId, edit) => handleTaskEdit(taskId, edit, deps),
     removeTask: (taskId) => handleRemoveTask(taskId, deps),
     addTask: (draft) => handleAddTask(draft, deps),
-    taskMessage: (message) => handleTaskControl(taskControlOf(message), message.taskId, deps),
-    taskCommands: (taskId) => {
-      deps.chatProvider.postMessage({ type: 'taskCommands', taskId, commands: latestTaskCommands(deps.session, taskId) });
-    },
-    invokeTaskCommand: (taskId, name, args) => { deps.session.invokeTaskCommand(taskId, name, args); },
     isolationAction: (action, taskId) => handleIsolationAction(action, taskId, deps, chat()),
     openTaskLog: (taskId) => extension.openTaskLog(taskId),
     openFile: (path) => extension.openFile(path),
@@ -149,14 +134,4 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     },
     failed: (what, err) => reportFailure(what, err, deps),
   };
-}
-
-function taskControlOf(message: TaskComposerMessage): Parameters<typeof handleTaskControl>[0] {
-  switch (message.type) {
-    case 'sendTaskMessage': return { kind: 'message', text: message.text };
-    case 'sendTaskMessageNow': return { kind: 'messageNow', text: message.text };
-    case 'removeQueuedTaskMessage': return { kind: 'removeQueued', id: message.id };
-    case 'sendQueuedTaskMessageNow': return { kind: 'queuedNow', id: message.id };
-    case 'interruptTask': return { kind: 'interrupt' };
-  }
 }

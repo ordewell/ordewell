@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
-import { latestTaskCommands } from '../shared/taskCommands';
 import {
   Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel,
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
-  createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
+  createEmptyPlan, installedPlannerAnswered, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
@@ -13,11 +12,12 @@ import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 import {
-  removeAttachmentsConfirmation, removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
+  latestTaskCommands, removeAttachmentsConfirmation, removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
 } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import { showPickRefusal } from '../runnerPick';
 import { markWalkthroughStep } from '../firstRun';
+import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationBlocked } from './isolation';
 import { takeDefaultRunners, userSpokeHere, windowRunners } from '../commands/enabledRunners';
 import { taskFromDraft } from './taskEdit';
@@ -443,51 +443,6 @@ export function showRefusal(err: unknown): void {
 }
 
 /**
- * Talking to a task (ADR-0018, M1). Every control is a command at the seam,
- * so a refusal (a task not running, a message already read) is the seam's
- * answer, shown rather than swallowed.
- */
-export async function handleTaskControl(
-  control:
-    | { kind: 'message' | 'messageNow'; text: string }
-    | { kind: 'removeQueued' | 'queuedNow'; id: string }
-    | { kind: 'interrupt' },
-  taskId: string,
-  deps: Pick<PlanManagerDeps, 'session'>,
-): Promise<void> {
-  try {
-    switch (control.kind) {
-      case 'message': return await executeUserCommand(deps.session, { command: 'message_task', task: taskId, text: control.text });
-      case 'messageNow': return await executeUserCommand(deps.session, { command: 'message_task', task: taskId, text: control.text, force: true });
-      case 'removeQueued': return await executeUserCommand(deps.session, { command: 'remove_queued', task: taskId, id: control.id });
-      case 'queuedNow': return await executeUserCommand(deps.session, { command: 'force_send_queued', task: taskId, id: control.id });
-      case 'interrupt': return await executeUserCommand(deps.session, { command: 'interrupt_task', task: taskId });
-    }
-  } catch (err) {
-    showRefusal(err);
-  }
-}
-
-/**
- * A runner's request answered from its chat card goes through the seam as the
- * user, so the timeline keeps it and the supervisor hears of it (ADR-0029).
- * Any other request (a planner's, a task start's) is not a task's to answer
- * there, and keeps the approval path.
- */
-export async function handleResolveApproval(id: string, granted: boolean, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
-  const request = deps.session.outstandingApprovals().find((pending) => pending.id === id)?.request;
-  if (request && isRunnerApproval(request) && request.taskId) {
-    try {
-      await executeUserCommand(deps.session, { command: 'answer_approval', task: request.taskId, approval: id, answer: granted ? 'allow' : 'deny' });
-    } catch (err) {
-      showRefusal(err);
-    }
-    return;
-  }
-  deps.session.resolveApproval(id, granted);
-}
-
-/**
  * Stop aborts the current planner turn only — never the plan, the dialogue or
  * the persisted state; that is a new session. The session stays busy until the
  * turn has unwound, so a prompt sent meanwhile is held, not raced against it.
@@ -655,7 +610,9 @@ function applySessionCue(cue: SessionCue, deps: PlanManagerDeps): void {
       void handleIsolationBlocked(cue.request, deps);
       return;
     case 'commands':
-      chatProvider.postMessage({ type: 'taskCommands', taskId: cue.taskId, commands: latestTaskCommands(session, cue.taskId) });
+      void latestTaskCommands(inProcessWebviewSession(session), cue.taskId).then((commands) => {
+        chatProvider.postMessage({ type: 'taskCommands', taskId: cue.taskId, commands });
+      });
       return;
     case 'passed':
       deps.firstRunFeedback?.(cue.summary);

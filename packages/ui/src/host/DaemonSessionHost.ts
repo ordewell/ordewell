@@ -2,7 +2,7 @@ import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, 
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
   AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
-  SessionHeld, SessionMessage, SessionPlannerChoice, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
+  SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
@@ -1202,8 +1202,9 @@ export class DaemonSessionHost {
 
   /** What the shared chat router asks of this window: the daemon's routes, and the frame for what only it can open. */
   private chatHostPort(): ChatHostPort {
+    const shown = () => daemonWebviewSession((route, params, body) => this.call(route, params, body), { id: this.sessionId, workspace: this.workspace });
     return {
-      session: daemonWebviewSession((route, params, body) => this.call(route, params, body), () => this.sessionId),
+      get session() { return shown(); },
       post: (message) => this.emit(message),
       ready: async () => {
         this.view.conversation.resync();
@@ -1227,9 +1228,6 @@ export class DaemonSessionHost {
       setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
       changeSettings: (change) => this.changeSettings(change),
       loginPlanner: (runner) => this.loginPlanner(runner),
-      resolveApproval: async (id, granted) => {
-        await this.call('approvals.decide', { sessionId: this.sessionId, approvalId: id }, { granted });
-      },
       editTask: (taskId, edit, revision) => {
         const { sessionId } = this;
         // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
@@ -1240,12 +1238,6 @@ export class DaemonSessionHost {
       addTask: (draft, revision) => {
         const { sessionId } = this;
         return this.planEdit(revision, (on) => this.call('plans.addTask', { sessionId, ...on }, draft));
-      },
-      // The log is the task's composer; the card's box speaks through the same host.
-      taskMessage: (message) => { this.taskLog(message.taskId).post(message); },
-      taskCommands: (taskId) => this.postTaskCommands(taskId),
-      invokeTaskCommand: async (taskId, name, args) => {
-        await this.call('plans.taskCommands', { sessionId: this.sessionId, taskId }, { name, args });
       },
       isolationAction: (action, taskId) => this.isolation(action, taskId),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
@@ -2360,7 +2352,7 @@ export class DaemonSessionHost {
         void this.isolationBlocked(cue.request);
         return;
       case 'commands':
-        void this.postTaskCommands(cue.taskId);
+        void this.router.taskCommands(cue.taskId);
         return;
       case 'passed':
         for (const listener of [...this.passedListeners]) listener(cue.summary);
@@ -2387,32 +2379,6 @@ export class DaemonSessionHost {
   private planStatusMoved(): boolean {
     const activity = this.view.run.current.activity;
     return !activity || activity.scheduled !== (this.snapshot.state.plan?.status === 'running');
-  }
-
-  /**
-   * The commands a task's runner loaded, read off its latest attempt's log as
-   * the extension's latestTaskCommands does. The daemon writes a batch before
-   * it sends the frame that cued this, so the read already holds it. A log
-   * that cannot be read offers none: the card still sends what is typed.
-   */
-  private async postTaskCommands(taskId: string): Promise<void> {
-    const sessionId = this.sessionId;
-    const params = { id: sessionId, workspace: this.workspace, taskId };
-    let commands: readonly RunnerCommand[] = [];
-    try {
-      const { attempts } = await this.call('sessions.taskLog', params);
-      const latest = attempts.at(-1);
-      if (latest !== undefined) {
-        const { events } = await this.call('sessions.taskLogAttempt', { ...params, attempt: String(latest) });
-        for (let index = events.length - 1; index >= 0; index -= 1) {
-          const event = events[index];
-          if (event?.type === 'runner_loaded') { commands = event.commands; break; }
-        }
-      }
-    } catch {
-      commands = [];
-    }
-    if (sessionId === this.sessionId) this.emit({ type: 'taskCommands', taskId, commands });
   }
 
   private async isolationBlocked(request: Extract<SessionCue, { type: 'confirm' }>['request']): Promise<void> {

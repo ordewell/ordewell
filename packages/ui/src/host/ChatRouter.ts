@@ -7,11 +7,6 @@ import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { WebviewHandler, type WebviewHandlerPort } from './WebviewHandler';
 
-/** The messages a task's composer sends, from its card or its log: the task log host answers the same ones. */
-export type TaskComposerMessage = Extract<WebviewToHost, {
-  type: 'sendTaskMessage' | 'sendTaskMessageNow' | 'removeQueuedTaskMessage' | 'sendQueuedTaskMessageNow' | 'interruptTask';
-}>;
-
 /**
  * The child plans a host shows beside its own (ADR-0055). A host with no
  * child view (the desktop app's chat today) has none, and their messages are
@@ -53,15 +48,10 @@ export interface ChatHostPort extends WebviewHandlerPort {
   changeSettings(change: SettingsChange): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
-  resolveApproval(id: string, granted: boolean): Promise<void>;
   /** `revision`: the plan the edit was made on; a session with one client may ignore it. */
   editTask(taskId: string, edit: TaskEdit, revision?: string): Promise<void>;
   removeTask(taskId: string, revision?: string): Promise<void>;
   addTask(draft: TaskDraft, revision?: string): Promise<void>;
-  taskMessage(message: TaskComposerMessage): void | Promise<void>;
-  /** Answered back with `taskCommands`. */
-  taskCommands(taskId: string): void | Promise<void>;
-  invokeTaskCommand(taskId: string, name: string, args: string): void | Promise<void>;
   isolationAction(action: IsolationActionKind, taskId: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
   openFile(path: string): void;
@@ -91,7 +81,7 @@ export class ChatRouter {
     private readonly port: ChatHostPort,
   ) {
     this.chat = new ChatSessionHost(conversation, session);
-    this.handler = new WebviewHandler(port);
+    this.handler = new WebviewHandler(port, session);
   }
 
   /** Never rejects: a host's listener drops the promise, so a failure is the port's to say. */
@@ -113,6 +103,11 @@ export class ChatRouter {
     } catch (error) {
       this.port.failed('sendMessage', error);
     }
+  }
+
+  /** A runner loaded its commands: the task's card is told, as when it asks. */
+  taskCommands(taskId: string): Promise<void> {
+    return this.handler.taskCommands(taskId);
   }
 
   private async dispatch(msg: WebviewToHost): Promise<void> {
@@ -180,10 +175,8 @@ export class ChatRouter {
       case 'changeSettings':
         await port.changeSettings(msg.change);
         return;
-      // The same resolution every surface funnels through: the session
-      // broadcasts `approval_settled`, which redraws the card with its outcome.
       case 'resolveApproval':
-        await port.resolveApproval(msg.id, msg.granted);
+        await this.handler.resolveApproval(msg);
         return;
       case 'answerCheckpoint':
         await this.handler.answerCheckpoint(msg);
@@ -205,13 +198,13 @@ export class ChatRouter {
       case 'removeQueuedTaskMessage':
       case 'sendQueuedTaskMessageNow':
       case 'interruptTask':
-        await port.taskMessage(msg);
+        await this.handler.taskMessage(msg);
         return;
       case 'getTaskCommands':
-        await port.taskCommands(msg.taskId);
+        await this.taskCommands(msg.taskId);
         return;
       case 'invokeTaskCommand':
-        await port.invokeTaskCommand(msg.taskId, msg.name, msg.args);
+        await this.handler.invokeTaskCommand(msg);
         return;
       case 'isolationAction':
         await port.isolationAction(msg.action, msg.taskId);
