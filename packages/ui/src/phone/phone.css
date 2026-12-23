@@ -14,11 +14,13 @@
   --ow-font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
   /* 44 pt at the app's base scale (SessionScreen.swift). */
   --phone-hit: 34px;
-  --phone-side: 15px;
-  --phone-card: 16px;
+  /* The system's margins do not grow with the text. */
+  --phone-side: calc(20px / var(--phone-scale));
+  --phone-inset: calc(16px / var(--phone-scale));
+  --phone-card: calc(22px / var(--phone-scale));
   --phone-scale: 1.3077;
-  /* Labels in a row that cannot wrap: they grow to 20 pt with the person's text and stop, as the system's own bars do. */
-  --phone-bar-type: min(12px, calc(20px / var(--phone-scale)));
+  /* Labels in a row that cannot wrap: they grow to 17 pt with the person's text and stop, as the system's own bars do. */
+  --phone-bar-type: min(12px, calc(17px / var(--phone-scale)));
 }
 
 /* The system's grounds, labels and separators, and the app's own accent (AccentColor, OnAccent). */
@@ -103,7 +105,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* The system's segmented control. */
 .phone-tabs { flex: none; display: flex; margin: var(--ow-space-1) var(--phone-side) var(--ow-space-2); padding: 2px; border-radius: var(--ow-radius-pill); background: var(--phone-fill); }
-.phone-tab { position: relative; flex: 1 1 auto; min-width: 0; min-height: 28px; padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-radius-pill); background: none; color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
+.phone-tab { position: relative; flex: 1 1 auto; min-width: 0; min-height: calc(36px / var(--phone-scale)); padding: 0 calc(6px / var(--phone-scale)); border: 0; border-radius: var(--ow-radius-pill); background: none; color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
 /* The finger's 44 pt, past the pill it sees. */
 .phone-tab::after { content: ''; position: absolute; inset: -4px 0; }
 .phone-tab[aria-selected='true'] { background: var(--phone-thumb); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
@@ -113,7 +115,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 .phone-empty { margin: auto; padding: var(--ow-space-6) var(--phone-side); color: var(--ow-fg-secondary); text-align: center; overflow-wrap: anywhere; }
 .phone-empty p { margin-bottom: var(--ow-space-3); }
-.phone-notice { flex: none; margin: 0 var(--phone-side) var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-radius: var(--ow-space-3); background: var(--ow-surface-card); color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.phone-notice { flex: none; margin: 0 var(--phone-side) var(--ow-space-2); padding: var(--ow-space-2) var(--phone-inset); border-radius: var(--ow-space-3); background: var(--ow-surface-card); color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .phone-problem { display: flex; align-items: center; gap: var(--ow-space-2); color: var(--ow-fg); }
 .phone-problem > span { flex: 1; min-width: 0; }
 .phone-link { min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
@@ -127,7 +129,6 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-task-status { flex: 1 1 auto; display: flex; align-items: center; gap: var(--ow-space-1); min-width: 0; margin: 0; color: var(--ow-fg-secondary); font: 400 var(--phone-bar-type)/1.4 var(--ow-font-sans); }
 .phone-task-status > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }
-.phone-task-actions .ow-button { font-size: var(--phone-bar-type); }
 .phone-task-head .phone-tabs { margin-inline: 0; }
 
 .phone-files { margin: var(--ow-space-1) var(--phone-side) var(--ow-space-4); padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); list-style: none; }
@@ -150,8 +151,9 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* Sections as the system groups them: a quiet heading over a card of rows. */
 .phone-details { padding: var(--ow-space-2) var(--phone-side) var(--ow-space-6); }
-.phone-details section { margin-bottom: var(--ow-space-5); padding: 0 var(--ow-space-3); border-radius: var(--phone-card); background: var(--ow-surface-card); }
-.phone-details section:has(> h3) { margin-top: 28px; }
+.phone-details section { margin-bottom: var(--ow-space-5); padding: 0 var(--phone-inset); border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone-details section:has(> h3) { margin-top: 40px; }
+.phone-details > section:first-child:has(> h3) { margin-top: 28px; }
 .phone-details h3 { margin: 0; padding: 0 0 6px; height: 0; transform: translateY(-24px); color: var(--ow-fg-secondary); font: 600 12px/18px var(--ow-font-sans); white-space: nowrap; }
 .phone-details h3 + * { margin-top: -6px; }
 .phone-details section > :is(p, pre, ul, div:not([class])) { padding-block: var(--ow-space-2); }
@@ -164,7 +166,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-field + .phone-field { border-top: 1px solid var(--ow-border); }
 .phone-field > label, .phone-row, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--ow-space-3); min-height: var(--phone-hit); }
 .phone-field-label { flex: 0 1 auto; color: var(--ow-fg); }
-.phone-field .ow-select.ow-select { flex: 0 1 auto; field-sizing: content; max-width: 100%; min-height: var(--phone-hit); padding-block: 0; padding-inline-start: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ow-fg-secondary); font: inherit; text-align: end; text-align-last: end; text-overflow: ellipsis; }
+.phone-field .ow-select.ow-select { flex: 1 1 7em; min-width: 0; max-width: 100%; min-height: var(--phone-hit); padding-block: 0; padding-inline-start: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ow-fg-secondary); font: inherit; text-align: end; text-align-last: end; text-overflow: ellipsis; }
 .phone-row { width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
 .phone-row-value { flex: 1 1 0; min-width: 6em; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
 .phone-row > svg { flex: none; color: var(--ow-fg-muted); margin-inline-start: calc(-1 * var(--ow-space-2)); }
@@ -184,7 +186,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* The goal is the screen: the first thing on it, and nothing drawn around the words but their card. */
 .phone-goal { display: block; margin-bottom: var(--ow-space-5); }
-.phone-goal textarea.ow-input { display: block; width: 100%; max-width: none; padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); outline: 0; box-shadow: none; background: var(--ow-surface-card); color: var(--ow-fg); font: inherit; resize: none; }
+.phone-goal textarea.ow-input { display: block; width: 100%; max-width: none; padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); outline: 0; box-shadow: none; background: var(--ow-surface-card); color: var(--ow-fg); font: inherit; resize: none; }
 .phone-start-problem { margin: 0 0 var(--ow-space-3); padding: 0 var(--ow-space-3); color: var(--ow-status-failed); overflow-wrap: anywhere; }
 .phone-start .phone-empty { padding: var(--ow-space-3) 0; }
 
@@ -196,6 +198,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone :is(.ow-button-danger, .task-action-btn.cancel, .approval-card-deny) { color: var(--ow-status-failed); }
 .phone .ow-button-lg { min-height: 38px; font-weight: 600; }
 .phone .ow-button-label { white-space: normal; }
+.phone .phone-task-actions .ow-button { min-height: calc(44px / var(--phone-scale)); padding: 0 calc(18px / var(--phone-scale)); font-size: var(--phone-bar-type); }
 
 /* The conversation: the planner on a card, the person on a tint of the accent. */
 .phone .message-list { padding-block: var(--ow-space-1) var(--ow-space-3); }
@@ -226,21 +229,25 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .plan-head { padding: var(--ow-space-1) var(--ow-space-3) 0; }
 .phone .plan-head-segment.ow-status-idle { background: var(--ow-border); }
 .phone .plan-stage-head { margin: var(--ow-space-4) 0 var(--ow-space-1); padding: 0 var(--ow-space-3); font: 600 12px/18px var(--ow-font-sans); letter-spacing: normal; text-transform: none; }
-.phone .task-list-rows { gap: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); }
-.phone .task-list-rows > * + * { border-top: 1px solid var(--ow-border); }
+.phone .task-list-rows { gap: 0; }
+.phone .task-list-rows > :not(.plan-stage-head) { flex: none; overflow: hidden; background: var(--ow-surface-card); }
+.phone .task-list-rows > :not(.plan-stage-head) + :not(.plan-stage-head) { border-top: 1px solid var(--ow-border); }
+.phone .task-list-rows > :is(:first-child, .plan-stage-head + *):not(.plan-stage-head) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
+.phone .task-list-rows > :is(:last-child, :has(+ .plan-stage-head)) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
 .phone .task-card.task-row-card, .phone .task-card.task-row-card:hover { border: 0; border-radius: 0; background: none; }
 .phone .task-with-controls-top > .task-card > .task-card-header.task-summary-row { min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); }
 .phone .task-row-head { align-items: flex-start; }
 .phone .task-row-head > :not(.task-heading) { margin-top: 3px; }
 .phone .task-row-head .task-title-text { white-space: normal; overflow: visible; font: 500 13px/20px var(--ow-font-sans); }
-.phone .task-row-head > .task-heading { overflow: visible; }
+.phone .task-row-head > .task-heading { height: auto; max-height: none; overflow: visible; }
+.phone .task-row-line { flex: none; }
 .phone .task-row-assignment { flex-wrap: wrap; white-space: normal; font: var(--ow-type-small); }
 .phone .task-row-status { min-height: 0; font: var(--ow-type-small); }
 .phone .task-row-status-text { white-space: normal; }
 /* The ring says so, and the row opens the task. */
 .phone :is(.task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-action) { display: none; }
 
-.phone .plan-approval-card, .phone .isolation-handoff { margin: var(--ow-space-2) var(--phone-side); padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); box-shadow: none; }
+.phone .plan-approval-card, .phone .isolation-handoff { margin: var(--ow-space-2) var(--phone-side); padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); box-shadow: none; }
 .phone .plan-approval-size { color: var(--ow-fg-secondary); font-weight: 400; }
 .phone .plan-approval-where > summary, .phone .escalation-guide-effects > summary { min-height: var(--phone-hit); display: flex; align-items: center; color: var(--ow-fg-link); font: var(--ow-type-label); list-style: none; }
 .phone :is(.plan-approval-where, .escalation-guide-effects) > summary::-webkit-details-marker { display: none; }
@@ -253,7 +260,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-needs .escalation-inbox-bar { display: none; }
 .phone-needs .escalation-inbox-body { position: static; width: auto; max-width: none; max-height: none; padding: var(--ow-space-1) var(--phone-side) var(--ow-space-4); overflow: visible; border: 0; background: none; box-shadow: none; animation: none; font: var(--ow-type-body); }
 .phone-needs .escalation-list { gap: var(--ow-space-3); }
-.phone-needs .escalation-entry { padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone-needs .escalation-entry { padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); }
 .phone-needs .escalation-entry-head { flex-wrap: wrap; gap: 0 var(--ow-space-2); }
 .phone-needs .escalation-entry-task { flex: 1 1 8em; white-space: normal; overflow: visible; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 .phone-needs .escalation-entry-head .task-log-open-btn { padding: 0; background: none; }
@@ -264,12 +271,16 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* The filled button says which one, and the line under it why. */
 .phone-needs .escalation-guide-tag { display: none; }
 
+/* What a task handed over. */
+.phone .task-handoff { margin: var(--ow-space-2) var(--phone-side); padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone-details .task-handoff { margin: 0; padding: var(--ow-space-2) 0; }
+
 /* A task's log: its head has said who works on it and how it stands. */
 .phone .task-log-header { border: 0; background: none; padding: 0 var(--phone-side); }
 .phone .task-log-header:not(:has(button, select)), .phone .task-log-header > :is(.task-log-runner:first-child, .task-log-state) { display: none; }
 .phone .task-log-body { background: none; }
 .phone .task-log-activity { padding-inline: calc(var(--phone-side) + var(--ow-space-1)); }
-.phone .approval-card { margin: var(--ow-space-2) var(--phone-side); padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); font: var(--ow-type-body); }
+.phone .approval-card { margin: var(--ow-space-2) var(--phone-side); padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); font: var(--ow-type-body); }
 .phone .approval-card-subject { margin-block: var(--ow-space-2); padding: var(--ow-space-2); border-radius: var(--ow-radius-lg); background: var(--ow-bg-code); font: var(--ow-type-code-small); }
 .phone .approval-card-note { width: 100%; min-height: var(--phone-hit); padding: 0 var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
 .phone .approval-card-actions { flex-direction: column; }

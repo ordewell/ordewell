@@ -36,15 +36,13 @@ const requestId = (): string => `phone-${requests += 1}`;
 
 export const settingsKnown = (state: HostState): boolean => state.plannerKnown && state.runnersKnown;
 
-/** Who plans, in one line. */
+/** Who plans, in a word or two: the model, or the agent that picks its own. */
 export function plannerLine(state: HostState): string {
   const { planner } = state;
   const { current } = plannerModelsOf(state);
-  const backend = planner.backends.find((b) => b.id === planner.provider);
-  return [
-    backend?.label ?? planner.provider,
-    ...(current ? [modelLabel(current)] : []),
-  ].filter(Boolean).join(' · ');
+  // Its name alone: a model no list has named goes by its id, which leads with its maker.
+  if (current) return modelLabel(current)?.split('/').at(-1) ?? '';
+  return planner.backends.find((b) => b.id === planner.provider)?.label ?? planner.provider;
 }
 
 /**

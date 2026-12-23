@@ -8,6 +8,7 @@ struct SessionsView: View {
     @EnvironmentObject private var links: ComputerLinks
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var list: SessionList
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(computer: PairedComputer, channel: ComputerChannel, path: Binding<[Route]>) {
         self.computer = computer
@@ -37,18 +38,23 @@ struct SessionsView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
             }
-            // A session starts in a folder that has one already, so with none there is nothing to offer.
-            if !list.sessions.isEmpty, !connection.isFinal {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Spacer()
-                    Button { path.append(.newSession(room: computer.room)) } label: { Label("New session", systemImage: "square.and.pencil") }
-                        .labelStyle(.titleAndIcon)
-                        .disabled(!connection.isOpen)
-                }
+        }
+        .safeAreaInset(edge: .bottom) {
+            // A session starts in a folder that has one already, so with none there is nothing to offer; nor without the connection.
+            if !list.sessions.isEmpty, connection.isOpen {
+                Button { path.append(.newSession(room: computer.room)) } label: { newLabel }
+                    .mainAction()
+                    .padding(.bottom, 8)
             }
         }
         .onAppear { list.setShowing(true) }
         .onDisappear { list.setShowing(false) }
+    }
+
+    /// At the largest text its words would cover the list; VoiceOver still says them.
+    @ViewBuilder private var newLabel: some View {
+        let label = Label("New session", systemImage: "square.and.pencil")
+        if textSize.isAccessibilitySize { label.labelStyle(.iconOnly) } else { label }
     }
 
     @ViewBuilder private var empty: some View {
@@ -82,7 +88,7 @@ struct SessionsView: View {
     private func row(_ session: SessionSummary) -> some View {
         NavigationLink(value: Route.session(room: computer.room, session.ref, title: session.goal)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.goal).lineLimit(3)
+                Text(session.goal).lineLimit(textSize.isAccessibilitySize ? nil : 3)
                 // Side by side while it fits, one under the other at the largest text sizes.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
@@ -94,6 +100,7 @@ struct SessionsView: View {
                         if session.status.says { StatusText(status: session.status) }
                         Text(about(session))
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -135,7 +142,7 @@ private struct StatusText: View {
     private var color: Color {
         switch status {
         case .failed: return .red
-        case .needsYou: return .orange
+        case .needsYou: return .attention
         case .running, .planning: return .blue
         case .resting: return .secondary
         }

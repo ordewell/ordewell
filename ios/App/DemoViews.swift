@@ -106,7 +106,7 @@ struct DemoSessionView: View {
         switch status {
         case .todo: return .secondary
         case .running: return .blue
-        case .awaiting: return .orange
+        case .awaiting: return .attention
         case .done: return .green
         case .failed: return .red
         }
@@ -138,7 +138,7 @@ private struct EventRow: View {
         case .user: return .primary
         case .planner: return .accentColor
         case .task: return .secondary
-        case .needsYou: return .orange
+        case .needsYou: return .attention
         }
     }
 }

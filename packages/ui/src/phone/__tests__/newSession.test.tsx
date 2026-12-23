@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createTask, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer, PhoneSessionStart } from '../bridge';
+import { PhoneNavigation } from '../navigation';
 import { PhoneRoot } from '../PhoneRoot';
 import { PhoneTransport } from '../phoneTransport';
 import { projectNames } from '../StartScreen';
@@ -88,6 +89,7 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
     unfollow: vi.fn<PhoneBridge['unfollow']>(async (stream) => { streams.delete(stream); }),
     ask: vi.fn<PhoneBridge['ask']>(async () => null),
     openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
+    screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
     project: vi.fn<PhoneBridge['project']>(async () => undefined),
     started: vi.fn<PhoneBridge['started']>(async () => undefined),
   } satisfies PhoneBridge;
@@ -97,13 +99,14 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
   const listeners = new Set<() => void>();
   const onSettings = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
   const frame = (data: unknown) => { for (const stream of streams.keys()) transport.events.frame(stream, JSON.stringify(data)); };
-  return { asked, of, held, sessions, instead, bridge, transport, session, onSettings, frame, answer, openSettings: () => { for (const l of [...listeners]) l(); } };
+  const navigation = new PhoneNavigation(bridge);
+  return { asked, of, held, sessions, instead, navigation, bridge, transport, session, onSettings, frame, answer, openSettings: () => { for (const l of [...listeners]) l(); } };
 }
 type Computer = ReturnType<typeof computer>;
 
 const tick = (ms = 0) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 async function show(pc: Computer): Promise<Computer> {
-  render(<PhoneRoot start={pc.session} bridge={pc.bridge} transport={pc.transport} onSettings={pc.onSettings} />);
+  render(<PhoneRoot start={pc.session} bridge={pc.bridge} transport={pc.transport} navigation={pc.navigation} onSettings={pc.onSettings} />);
   await tick(5);
   return pc;
 }
@@ -118,9 +121,9 @@ beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
 afterEach(() => { cleanup(); });
 
 describe('a new session', () => {
-  it('asks for a goal alone, with the last planner, model and runners said in one line', async () => {
+  it('asks for a goal alone, with the last planner and model said in one line', async () => {
     await show(computer());
-    expect((await ready()).textContent).toBe('Claude Code · Opus · high · 1 runner');
+    expect((await ready()).textContent).toBe('PlannerOpus');
     expect((select('Project')).selectedOptions[0]?.textContent).toBe('site');
     expect(startButton().disabled).toBe(true);
     goal('  \n ');
@@ -253,13 +256,15 @@ describe('a new session', () => {
   it('starts with another planner and runner when they are chosen, and changes no default', async () => {
     const pc = await show(computer());
     fireEvent.click(await ready());
-    await act(async () => { pick('Planner', 'codex'); });
-    await waitFor(() => expect((select('Planner')).disabled).toBe(false));
+    await act(async () => { pick('Plans with', 'codex'); });
+    await waitFor(() => expect((select('Plans with')).disabled).toBe(false));
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Codex' })); });
     await waitFor(() => expect((screen.getByRole('switch', { name: 'Codex' }) as HTMLInputElement).checked).toBe(true));
     expect(screen.queryByText('Autonomy')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }));
-    expect((await ready()).textContent).toMatch(/^Codex .*2 runners$/);
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Planner and runners');
+    act(() => pc.navigation.goBack());
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect((await ready()).textContent).toMatch(/Codex|gpt/i);
     goal('Ship it');
     fireEvent.click(startButton());
     await chat();
@@ -285,7 +290,7 @@ describe('the settings of a session', () => {
     const pc = await show(computer(null));
     await chat();
     act(() => pc.openSettings());
-    await screen.findByRole('combobox', { name: 'Planner model' });
+    await screen.findByRole('combobox', { name: 'Model' });
     await screen.findByRole('group', { name: 'Autonomy' });
     return pc;
   }
@@ -296,9 +301,9 @@ describe('the settings of a session', () => {
     const pc = await settings();
     await act(async () => { pick('Thinking effort', 'low'); });
     await waitFor(() => expect(update(pc)).toEqual([{ env: { AI_PROVIDER: 'claude-code' }, orchestratorModel: 'opus', plannerThinkingEffort: 'low', workspace: '/p/site', sessionId: 's1' }]));
-    await waitFor(() => expect((select('Planner')).disabled).toBe(false));
-    await act(async () => { pick('Planner', 'codex'); });
-    await waitFor(() => expect((select('Planner model')).value).toBe('gpt'));
+    await waitFor(() => expect((select('Plans with')).disabled).toBe(false));
+    await act(async () => { pick('Plans with', 'codex'); });
+    await waitFor(() => expect((select('Model')).value).toBe('gpt'));
     expect(update(pc)[1]).toEqual({ env: { AI_PROVIDER: 'codex' }, workspace: '/p/site', sessionId: 's1' });
   });
 
@@ -359,15 +364,17 @@ describe('the settings of a session', () => {
   it('holds every control while the computer is away, and says so', async () => {
     const pc = await settings();
     act(() => { pc.transport.events.status(false); });
-    expect(screen.getByText('Settings can be changed once the computer is connected.')).toBeTruthy();
+    expect(screen.getByText('You can change these once the computer is connected.')).toBeTruthy();
     for (const control of [...screen.getAllByRole('combobox'), ...screen.getAllByRole('switch')]) expect((control as HTMLInputElement).disabled).toBe(true);
     act(() => { pc.transport.events.status(true); });
-    expect((select('Planner')).disabled).toBe(false);
+    expect((select('Plans with')).disabled).toBe(false);
   });
 
   it('goes back to the session it covered', async () => {
-    await settings();
-    fireEvent.click(button('Session'));
+    const pc = await settings();
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Settings');
+    act(() => pc.navigation.goBack());
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
     expect(screen.queryByRole('heading', { name: 'Session settings' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy();
   });

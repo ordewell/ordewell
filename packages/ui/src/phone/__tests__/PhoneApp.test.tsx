@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createTask, RUN_SETTINGS_DEFAULTS, type Escalation, type RunView } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer } from '../bridge';
 import { PhoneApp } from '../PhoneApp';
+import { PhoneNavigation } from '../navigation';
 import { PhoneSessionHost } from '../phoneSessionHost';
 import { PhoneTransport } from '../phoneTransport';
 
@@ -44,18 +45,19 @@ function computer(connected = true) {
     unfollow: vi.fn<PhoneBridge['unfollow']>(async () => undefined),
     ask: vi.fn<PhoneBridge['ask']>(async () => null),
     openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
+    screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
   } satisfies PhoneBridge;
   const start = { sessionId: 's1', workspace: '/w', connected, scale: 1 };
   const transport: PhoneTransport = new PhoneTransport(bridge, start);
   const host = new PhoneSessionHost(start, transport, bridge);
   const count = (route: string) => asked.filter((a) => a.route === route).length;
-  return { asked, answers, held, bridge, transport, host, count };
+  return { asked, answers, held, bridge, transport, host, count, navigation: new PhoneNavigation(bridge) };
 }
 
 let open: ReturnType<typeof computer>;
 async function show(phone = computer()): Promise<typeof open> {
   open = phone;
-  render(<PhoneApp host={open.host} transport={open.transport} />);
+  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} />);
   await act(async () => { await open.host.show(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
   return open;
 }
@@ -128,10 +130,12 @@ describe('the session screen on a phone', () => {
 
   it('waits for the connection, then opens by itself', async () => {
     const phone = await show(computer(false));
-    expect(screen.getByText('Opening the session…')).toBeTruthy();
+    // Nothing of its own to show: the app's wait stays until the page says where it is.
+    expect(phone.bridge.screen).not.toHaveBeenCalled();
     expect(phone.asked).toEqual([]);
     await act(async () => { phone.transport.events.status(true); });
     await waitFor(() => expect(tab(/^Chat/)).toBeTruthy());
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
   });
 
   it('opens a link in a message only when it is tapped, through the app', async () => {

@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension Color {
+    /// What waits on the person, dark enough to read as text on white: the session page's own.
+    static let attention = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0xE8 / 255, green: 0xAE / 255, blue: 0x55 / 255, alpha: 1) : UIColor(red: 0x99 / 255, green: 0x5C / 255, blue: 0, alpha: 1)
+    })
+}
+
 extension View {
     /// The one thing to do on a screen.
     func mainAction() -> some View {

@@ -45,7 +45,7 @@ struct SessionWebViewTests {
     private static let script = """
     globalThis.heard = [];
     globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
-    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
     post({ type: 'ready' }).then((start) => { globalThis.start = start; });
     """
 
@@ -246,15 +246,30 @@ let told = try await begun(web) ?? ""
         #expect(answer?.contains("not-made") == true)
     }
 
+    /// The page says which of its screens it shows; the app draws the title and asks it back.
+    @Test func aScreenInsideTheSessionIsTitledAndLeftByTheApp() async throws {
+        var inner: [String?] = []
+        web.onScreen = { _, screen in inner.append(screen?.title) }
+        _ = try await post("{ type: 'screen', title: 'Task 1' }")
+        _ = try await post("{ type: 'screen' }")
+        #expect(inner == ["Task 1", nil])
+        #expect(try await post("{ type: 'screen', title: 7 }") == "refused")
+        #expect(try await post("{ type: 'screen', title: 'x'.repeat(201) }") == "refused")
+        #expect(inner.count == 2)
+        web.goBack()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "back" })
+    }
+
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.
     @Test func aPageThatIsReplacedLetsGoOfItsStreamsAndSendsNothing() async throws {
         _ = try await post("{ type: 'follow', stream: 1 }")
         #expect(await waitUntil { phone.daemon.streams.count == 1 })
         _ = try await Self.run("globalThis.old = 1; return ''", in: web)
-        var ready: [Bool] = []
-        web.onReady = { ready.append($0) }
+        var shown: [Bool] = []
+        web.onScreen = { there, _ in shown.append(there) }
         web.webViewWebContentProcessDidTerminate(web.view)
-        #expect(await waitUntil { ready == [false, true] })
+        #expect(await waitUntil { shown == [false] })
         #expect(await waitUntil { phone.daemon.letGo == 1 })
         #expect(try await Self.run("return String(globalThis.old)", in: web) == "undefined")
         #expect(phone.daemon.calls.isEmpty)
