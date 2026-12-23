@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-23
+
+No changes to the extension. This release changes how the desktop app opens files
+and links.
+
 ## [0.18.2] - 2026-12-23
 
 ### Changed

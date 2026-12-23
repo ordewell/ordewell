@@ -8,6 +8,33 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-23
+
+### Added
+
+- **Choose the program that Open in editor uses.** In the desktop app, Settings
+  has **Open files with**: the system default, an editor found on your computer
+  (VS Code, Cursor, Windsurf, VSCodium, Zed, Sublime Text or a JetBrains IDE),
+  or **Other program…**. The action takes that program's name, such as **Open in
+  Cursor**, and from a file's tab it opens at your cursor's line where the
+  program allows it. In a window on another machine only VS Code and Cursor can
+  open a file (#718, #720).
+- The README is now also in Bangla ([README.bn.md](README.bn.md)) and Hindi
+  ([README.hi.md](README.hi.md)). The English README stays the one to trust when
+  they differ (#711, #714; thanks @SujailXD and @utkarsh623).
+
+### Fixed
+
+- **Links now open in the desktop app's Explorer.** Clicking a link, as
+  `CLAUDE.md` and `AGENTS.md` often are, did nothing. It now opens the file it
+  points to, and a line under its name says that edits change that file. A link
+  to a folder selects that folder in the tree, and a link that cannot be followed
+  says why (#719).
+- **Discarding a new link in the changes list no longer deletes the file it
+  points to.** Only the link is removed (#719).
+- On macOS and Windows, a path or link spelled `.GIT/…` or `.ORDEWELL/…` no
+  longer opens or saves git's config or Ordewell's own files (#720).
+
 ## [0.18.2] - 2026-12-23
 
 ### Changed
