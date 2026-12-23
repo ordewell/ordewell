@@ -527,7 +527,9 @@ In *Your checkout* it is editable and `⌘S`/`Ctrl+S` saves it, refusing to
 overwrite a file that changed on disk since you read it. Worktrees and the
 integration branch are read-only; the banner offers to open the same path in
 your checkout. Quick open is `⌘P`/`Ctrl+P`; **Open in editor** hands the file to
-your own editor.
+the program chosen in [Settings](#settings), whose name the action then takes,
+such as **Open in Cursor**. From a file's tab it opens at the line your cursor is
+on, where that program takes one.
 
 Markdown, images, video, PDF, Word documents and spreadsheets open in a
 preview, and `⌘⇧V`/`Ctrl+Shift+V` switches a Markdown, CSV or SVG file
@@ -577,8 +579,8 @@ printed.
 
 `⌘,`/`Ctrl+,` opens Settings: the planner and its model, the enabled runners and
 their model allowlists, the run rules (autonomy, supervisor, autorun, parallel
-tasks, merge at gates), and this app's own preferences — theme, desktop
-notifications, and keeping the app in the tray. The run rules are the shared
+tasks, merge at gates), and this app's own preferences — theme, the program files
+open with, desktop notifications, and keeping the app in the tray. The run rules are the shared
 ones; the app's preferences stay on this machine.
 
 Parallel tasks is how many tasks run at once in a run. The tasks of its
@@ -590,6 +592,15 @@ Settings (Dark, Light, System); System follows your computer's light or dark
 setting. The command palette has the same choice as `Theme: Dark`,
 `Theme: Light` and `Theme: System`. A choice applies at once and is kept; a
 theme you saved earlier, including System, is never rewritten.
+
+**Open files with**, under *This app*, is the program **Open in editor** uses:
+the system's text editor, one of the editors found on this computer (VS Code,
+Cursor, Windsurf, VSCodium, Zed, Sublime Text and the JetBrains IDEs), or
+**Other program…**, which opens your system's file picker. A choice applies at
+once in every window. If the program is gone or does not start, the app says so
+and offers Settings; it opens the file in nothing else. In a window on another
+machine only VS Code and Cursor can open a file: whichever you chose is used,
+or else the one installed, and the row says which.
 
 ### Command palette and status bar
 
@@ -695,6 +706,12 @@ recent workspaces are in its user-data folder, which Electron names after the
 package rather than the product: `~/Library/Application Support/@ordewell/desktop`
 on macOS, `%APPDATA%\@ordewell\desktop` on Windows and
 `~/.config/@ordewell/desktop` on Linux.
+
+For an editor that needs arguments of its own, add an `editorCommand` to
+`prefs.json` in that folder, such as `"editorCommand": "code --goto {file}:{line}"`.
+`{file}` and `{line}` are filled in, and without `{file}` the file goes last. No
+shell reads the command. **Open files with** in Settings lists it as **Custom
+command (prefs.json)** and uses it until you choose something else there.
 
 While a project window waits for the daemon the app starts, it says so over
 the dimmed window, and after about five seconds names that log, as

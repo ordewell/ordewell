@@ -17,7 +17,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, fn: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => { handlers.set(channel, fn); } },
   nativeTheme: { on: () => undefined, shouldUseDarkColors: false },
   BrowserWindow: { fromWebContents: () => ({ isFocused: () => true }) },
-  dialog: { showMessageBox: async () => ({ response: 1 }) },
+  dialog: { showMessageBox: async () => ({ response: 1 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
   clipboard: { readText: () => '', writeText: () => undefined },
   shell: { openPath: local.openPath, showItemInFolder: local.showItemInFolder, trashItem: local.trashItem, openExternal: local.openExternal },
   app: { getApplicationNameForProtocol: (url: string) => (url === 'vscode://' ? 'Visual Studio Code' : '') },
@@ -82,6 +82,8 @@ describe('a remote window acts on its machine, never on this one', () => {
     remoteHosts: [[]], remoteConnect: [[HOST]], remoteListFolder: [[HOST, '~']], remoteInstall: [[HOST]], remoteRelease: [[HOST]], remoteOpenFolder: [[HOST, '~']],
     // The setup helper writes this computer's ssh config, so a window on another machine never drives it.
     remoteSetupStart: [['me@box', 'box']], remoteSetupStatus: [[]], remoteSetupTest: [[]], remoteSetupCancel: [[]],
+    // Choosing starts nothing, and a path in the place of an id is refused.
+    editorsState: [[]], editorsChoose: [['default'], ['/bin/sh']], editorsPickOther: [[]],
     shellOpenInEditor: [[target], [{ repo: '.' }], [{ repo: '..', path: 'x' }]],
     shellReveal: [[target], [{ repo: '.' }]],
     // A web link the person clicked opens here, and nothing else does (M10).
@@ -131,7 +133,7 @@ describe('a remote window acts on its machine, never on this one', () => {
           },
         }),
       },
-      windows: { contextOf: () => ({ kind: 'workspace', path: WORKSPACE, host: HOST }), all: () => [], openWelcome: vi.fn(), openRemoteWorkspace: vi.fn() },
+      windows: { contextOf: () => ({ kind: 'workspace', path: WORKSPACE, host: HOST }), all: () => [], openWelcome: vi.fn(), openRemoteWorkspace: vi.fn(), broadcast: vi.fn() },
       remotes,
       sshHosts: () => [],
       setup,

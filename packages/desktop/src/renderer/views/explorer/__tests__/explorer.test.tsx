@@ -130,8 +130,60 @@ describe('the file tree', () => {
     expect(harness.shell.reveal).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
   });
 
+  it('names the program chosen in Settings, at once when it changes in another window', async () => {
+    const { harness } = workspace();
+    await mount();
+    await screen.findByRole('treeitem', { name: 'README.md' });
+    act(() => harness.setEditors({ choices: [], current: 'zed', opensIn: 'Zed', remoteEditor: 'Cursor' }));
+    fireEvent.click(within(row('README.md')).getByRole('button', { name: 'Open in Zed: README.md' }));
+    expect(harness.shell.openInEditor).toHaveBeenCalledWith({ repo: '.', path: 'README.md' });
+    act(() => harness.setEditors({ choices: [], current: 'default' }));
+    expect(within(row('README.md')).getByRole('button', { name: 'Open in editor: README.md' })).toBeInTheDocument();
+  });
+
+  it('names, on another machine, the editor main says opens it there, not the one chosen for this computer', async () => {
+    const { harness } = workspace();
+    await mount({ host: 'devbox', remoteEditor: 'VS Code' });
+    await screen.findByRole('treeitem', { name: 'README.md' });
+    act(() => harness.setEditors({ choices: [], current: 'zed', opensIn: 'Zed', remoteEditor: 'Cursor' }));
+    expect(within(row('README.md')).getByRole('button', { name: 'Open in Cursor: README.md' })).toBeInTheDocument();
+    act(() => harness.setEditors({ choices: [], current: 'custom' }));
+    expect(within(row('README.md')).queryByRole('button', { name: /Open in/ })).not.toBeInTheDocument();
+  });
+
+  it('shows a program that did not start, with a way to Settings, until one does', async () => {
+    const { harness } = workspace();
+    harness.shell.openInEditor.mockResolvedValueOnce({ ok: false, message: 'Zed was not found on this computer.', inSettings: true });
+    await mount();
+    await screen.findByRole('treeitem', { name: 'README.md' });
+    const open = () => fireEvent.click(within(row('README.md')).getByRole('button', { name: 'Open in editor: README.md' }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Settings' }));
+    expect(tabs().some((t) => t.kind === 'settings')).toBe(true);
+    expect(store.getSnapshot().banners.map((banner) => banner.title)).toEqual(['Zed was not found on this computer.']);
+    open();
+    await waitFor(() => expect(store.getSnapshot().banners).toEqual([]));
+  });
+
+  it('opens a file tab\'s file at the line its cursor is on, once it has been moved', async () => {
+    const { harness } = workspace();
+    await mount();
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'new.ts' }));
+    await waitFor(() => expect(editors).toHaveLength(1));
+    const open = await waitFor(() => {
+      const tab = document.querySelector<HTMLElement>('.ft');
+      return within(tab as HTMLElement).getByRole('button', { name: 'Open in editor' });
+    });
+    fireEvent.click(open);
+    expect(harness.shell.openInEditor).toHaveBeenLastCalledWith({ repo: '.', path: 'new.ts' });
+    editors[0]!.revealLine(12);
+    fireEvent.click(open);
+    expect(harness.shell.openInEditor).toHaveBeenLastCalledWith({ repo: '.', path: 'new.ts', line: 12 });
+  });
+
   it('offers, on another machine, only the editor that can open it there, by its name, and never Reveal', async () => {
     const { harness } = workspace();
+    harness.setEditors({ choices: [], current: 'default', remoteEditor: 'Cursor' });
     await mount({ host: 'devbox', remoteEditor: 'Cursor' });
     await screen.findByRole('treeitem', { name: 'README.md' });
     fireEvent.click(within(row('README.md')).getByRole('button', { name: 'Open in Cursor: README.md' }));

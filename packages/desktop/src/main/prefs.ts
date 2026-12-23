@@ -12,6 +12,8 @@ export const DEFAULT_PREFS: Prefs = {
   openProjects: [],
   settingsAdvancedOpen: false,
   editorCommand: '',
+  editor: '',
+  otherEditor: '',
   /** On by default (ADR-0048): a desktop that never hears of a release keeps the person on an old one. */
   versionCheck: true,
   sessionPins: {},
@@ -130,11 +132,20 @@ function mergeLayouts(stored: Record<string, SavedLayout>, change: Record<string
 }
 
 /**
- * `editorCommand` is deliberately not in `validPref`: it is a program to run,
- * so only the user's own file sets it. `openProjects` is main's own record of
- * the windows it had open, which no page may rewrite.
+ * What "Open in editor" starts is deliberately not in `validPref`: a page may
+ * not name a program to run. `editorCommand` is set by the user's own file
+ * alone; `editor` and `otherEditor` by main, from an id it offered or the
+ * system's file picker (editors/EditorChoices.ts). `openProjects` is main's own
+ * record of the windows it had open, which no page may rewrite.
  */
-const FILE_ONLY: ReadonlySet<string> = new Set(['editorCommand']);
+function mainOnly(key: string, value: unknown): Partial<Prefs> | undefined {
+  if (key === 'openProjects') return { openProjects: openProjects(value) ?? [] };
+  if (typeof value !== 'string') return undefined;
+  if (key === 'editorCommand' && value.length <= 500) return { editorCommand: value };
+  if (key === 'editor' && /^[a-z]{1,32}$/.test(value)) return { editor: value };
+  if (key === 'otherEditor' && value.length <= MAX_PATH && !value.includes('\0') && isAbsolute(value)) return { otherEditor: value };
+  return undefined;
+}
 
 /** A key and value as a renderer sent them, checked before anything is written. */
 export function validPref(key: unknown, value: unknown): Partial<Prefs> | undefined {
@@ -164,9 +175,7 @@ export class PrefsStore {
     const prefs: Prefs = { ...DEFAULT_PREFS };
     if (typeof stored === 'object' && stored !== null) {
       for (const [key, value] of Object.entries(stored)) {
-        Object.assign(prefs, validPref(key, value));
-        if (FILE_ONLY.has(key) && typeof value === 'string' && value.length <= 500) Object.assign(prefs, { [key]: value });
-        if (key === 'openProjects') Object.assign(prefs, { openProjects: openProjects(value) ?? [] });
+        Object.assign(prefs, validPref(key, value), mainOnly(key, value));
       }
     }
     return prefs;

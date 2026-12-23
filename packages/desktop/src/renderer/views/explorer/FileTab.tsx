@@ -4,6 +4,7 @@ import { Badge, Button, EmptyState, IconButton } from '@ordewell/ui/design';
 import { describeError, filesApi, FilesError, type FileContent, type ReadTarget } from '../../files/api';
 import type { FrameApi, Tab, Unregister, ViewScope } from '../../frame/api';
 import type { EditorHandle } from '../../monaco';
+import { useEditors } from '../../editors';
 import { daemonHost } from '../../session/DaemonHost';
 import { scopeName } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
@@ -16,6 +17,7 @@ import { isBinaryDelimited } from './preview/sheet/delimited';
 import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
 import { onPreviewToggle, requestPreviewToggle, setViewOf, viewOf } from './preview/toggle';
 import type { PreviewEntry, PreviewFile, PreviewView } from './preview/types';
+import { openInEditor } from './openInEditor';
 import { editorLabel, revealLabel } from './shellLabels';
 import './explorer.css';
 
@@ -45,7 +47,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
   const editable = scope.kind === 'checkout';
   // Reveal acts on this machine, where a remote window's file is not (ADR-0084 M10).
   const local = api.host === undefined;
-  const openLabel = editorLabel(api);
+  const openLabel = editorLabel(api, useEditors());
   const { store, state } = useScope(api);
   const target: ReadTarget = { workspace: api.workspace, repo, scope };
   const targetRef = useRef(target);
@@ -205,9 +207,14 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     void read();
   };
 
-  const shell = async (action: 'reveal' | 'openInEditor'): Promise<void> => {
-    const result = await window.ordewell.shell[action]({ repo, path });
+  const reveal = async (): Promise<void> => {
+    const result = await window.ordewell.shell.reveal({ repo, path });
     if (!result.ok) api.announce(result.message ?? 'That did not work.');
+  };
+  const openOutside = (): void => {
+    const line = editor.current?.line();
+    // The cursor starts on line 1: there, the user has not said where, and the editor keeps its own place in the file.
+    void openInEditor(api, { repo, path, ...(line !== undefined && line > 1 ? { line } : {}) });
   };
 
   const openTask = async (): Promise<void> => {
@@ -265,8 +272,8 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
             {toggle?.node}
             {canEdit && dirty && <Button size="sm" onClick={discardEdits}>Revert</Button>}
             {canEdit && <Button variant="primary" size="sm" icon={Save} disabled={!dirty || saving} onClick={() => void save()}>Save</Button>}
-            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={() => void shell('openInEditor')} />}
-            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
+            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={openOutside} />}
+            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void reveal()} />}
           </>
         )}
       />
@@ -309,7 +316,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           }}
         />
       ) : (
-        <FileNotice content={content} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button> : undefined} />
+        <FileNotice content={content} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={openOutside}>{openLabel}</Button> : undefined} />
       )}
     </div>
   );
@@ -378,7 +385,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   const scope = tab.scope ?? CHECKOUT;
   const editable = scope.kind === 'checkout';
   const local = api.host === undefined;
-  const openLabel = editorLabel(api);
+  const openLabel = editorLabel(api, useEditors());
   const { store, state } = useScope(api);
   const target: ReadTarget = { workspace: api.workspace, repo, scope };
   const targetRef = useRef(target);
@@ -438,10 +445,11 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
 
   if (load.status === 'source') return <SourceTab api={api} tab={tab} />;
 
-  const shell = async (action: 'reveal' | 'openInEditor'): Promise<void> => {
-    const result = await window.ordewell.shell[action]({ repo, path });
+  const reveal = async (): Promise<void> => {
+    const result = await window.ordewell.shell.reveal({ repo, path });
     if (!result.ok) api.announce(result.message ?? 'That did not work.');
   };
+  const openOutside = (): void => { void openInEditor(api, { repo, path }); };
   const checkout = (): void => openFile(api, repo, path, CHECKOUT, { preview: false });
   const label = `${repo === '.' ? '' : `${repo}/`}${path}`;
   const scopeLabel = scopeName(scope, state.session);
@@ -449,7 +457,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   const ways = (
     <>
       {toggle && <Button size="sm" onClick={toggle.showSource}>Show source</Button>}
-      {editable && openLabel && <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button>}
+      {editable && openLabel && <Button size="sm" icon={SquareArrowOutUpRight} onClick={openOutside}>{openLabel}</Button>}
       {!editable && <Button size="sm" onClick={checkout}>Open Your checkout</Button>}
     </>
   );
@@ -492,8 +500,8 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
         actions={(
           <>
             {toggle?.node}
-            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={() => void shell('openInEditor')} />}
-            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void shell('reveal')} />}
+            {editable && openLabel && <IconButton icon={SquareArrowOutUpRight} label={openLabel} onClick={openOutside} />}
+            {editable && local && <IconButton icon={FolderOpen} label={revealLabel(api.platform)} onClick={() => void reveal()} />}
           </>
         )}
       />

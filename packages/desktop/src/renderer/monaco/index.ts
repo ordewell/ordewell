@@ -118,6 +118,8 @@ export interface EditorHandle {
   setText(text: string): void;
   setReadOnly(readOnly: boolean): void;
   revealLine(line: number): void;
+  /** The line the cursor is on. */
+  line(): number;
   focus(): void;
   dispose(): void;
 }
@@ -136,6 +138,7 @@ export function createEditor(monaco: MonacoApi, host: HTMLElement, options: Edit
     setText: (text) => { applying = true; try { model.setValue(text); } finally { applying = false; } },
     setReadOnly: (readOnly) => { editor.updateOptions({ readOnly, domReadOnly: readOnly }); },
     revealLine: (line) => { editor.revealLineInCenter(line); editor.setPosition({ lineNumber: line, column: 1 }); },
+    line: () => editor.getPosition()?.lineNumber ?? 1,
     focus: () => { editor.focus(); },
     dispose: () => { subscription.dispose(); editor.dispose(); model.dispose(); },
   };
