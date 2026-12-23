@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clearAugmentedPathCache, remoteShellForPath } from '@ordewell/core';
+import { augmentedPath, clearAugmentedPathCache, remoteShellForPath } from '@ordewell/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalEvent } from '../../../shared/bridge';
 import { fileSystemPlacement } from '../placement';
@@ -160,6 +160,17 @@ describe('TerminalChannel (ADR-0062 G11)', () => {
     expect(Object.keys(host).filter((name) => env[name] !== undefined)).toEqual(['CODEX_HOME']);
     expect(env.PATH).toBe('/fixed/path:/usr/bin');
     expect(env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
+  });
+
+  it('looks for the agent on the PATH as it is now, since it may have been installed while the app was open', async () => {
+    const { channel, caller } = setup();
+    const installed = join(root, 'installed-since');
+    await onBarePath(async () => {
+      expect(await augmentedPath()).not.toContain(installed);
+      process.env.PATH = installed;
+      await channel.open(caller(), spec({ login: { runner: 'codex' } }));
+      expect(await augmentedPath()).toContain(installed);
+    });
   });
 
   it('runs a launcher\'s login in home, with no checkout to open', async () => {
