@@ -12,3 +12,5 @@ xcuserdata
 *.xcresult
 # XcodeGen downloaded by hand, as ios/README.md suggests.
 .tools
+# Your own team and bundle id.
+Local.xcconfig

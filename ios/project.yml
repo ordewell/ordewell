@@ -7,12 +7,14 @@ options:
   # The current and the previous major iOS.
   deploymentTarget:
     iOS: "18.0"
+# Your team and bundle id go in Local.xcconfig, which git ignores (README.md).
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 settings:
   base:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # A placeholder: set your Apple team id to run on a device. The simulator needs none.
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -36,8 +38,8 @@ targets:
         # The second is shared with the Notification Service Extension (a later
         # task), which reads the push-decryption key.
         keychain-access-groups:
-          - $(AppIdentifierPrefix)ai.ordewell.app
-          - $(AppIdentifierPrefix)ai.ordewell.shared
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)
+          - $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared
     info:
       path: App/Info.plist
       properties:
@@ -45,6 +47,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        # The second group above, with the team id filled in, for PhoneKeyStore.
+        OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -64,10 +68,11 @@ targets:
               - ordewell
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ai.ordewell.app
+        PRODUCT_BUNDLE_IDENTIFIER: $(ORDEWELL_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 schemes:
   Ordewell:
     build:

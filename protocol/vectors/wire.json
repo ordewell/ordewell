@@ -668,9 +668,67 @@
           "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
           "expires": 1797500300
         }
+      },
+      {
+        "name": "with the computer's name",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=Alex%E2%80%99s%20Mac%20Studio",
+        "now": 1797500000,
+        "decoded": {
+          "relay": "wss://relay.ordewell.ai",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300,
+          "name": "Alex’s Mac Studio"
+        }
+      },
+      {
+        "name": "with a name of 64 UTF-8 bytes",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9",
+        "now": 1797500000,
+        "decoded": {
+          "relay": "wss://relay.ordewell.ai",
+          "room": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+          "noise": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+          "pairing": "EBESExQVFhcYGRobHB0eHw",
+          "secret": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8",
+          "expires": 1797500300,
+          "name": "éééééééééééééééééééééééééééééééé"
+        }
       }
     ],
     "invalid": [
+      {
+        "name": "an empty name",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=",
+        "now": 1797500000,
+        "error": "bad-field"
+      },
+      {
+        "name": "a name over 64 UTF-8 bytes",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9%C3%A9a",
+        "now": 1797500000,
+        "error": "bad-field"
+      },
+      {
+        "name": "a name with a right-to-left override",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=Mac%E2%80%AE",
+        "now": 1797500000,
+        "error": "bad-field"
+      },
+      {
+        "name": "a name before the expiry",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&name=Studio&exp=1797500300",
+        "now": 1797500000,
+        "error": "malformed"
+      },
+      {
+        "name": "a name with a space written as +",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=Mac+Studio",
+        "now": 1797500000,
+        "error": "malformed"
+      },
       {
         "name": "expired at the second",
         "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
@@ -727,7 +785,7 @@
       },
       {
         "name": "an unknown parameter",
-        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&name=x",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300&label=x",
         "now": 1797500000,
         "error": "malformed"
       },

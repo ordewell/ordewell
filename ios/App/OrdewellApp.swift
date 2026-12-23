@@ -3,25 +3,36 @@ import SwiftUI
 
 @main
 struct OrdewellApp: App {
-    @StateObject private var computers = ComputerStore.standard()
-    @StateObject private var lock = AppLock()
-    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var computers: ComputerStore
+    @StateObject private var links: ComputerLinks
+    @StateObject private var lock: AppLock
+
+    init() {
+        // The group project.yml entitles the app to, filled in with the team that signed it.
+        let group = Bundle.main.object(forInfoDictionaryKey: "OrdewellSharedKeychainGroup") as? String
+        let keys = PhoneKeyStore(sharedAccessGroup: group)
+        let store = ComputerStore.standard()
+        _computers = StateObject(wrappedValue: store)
+        _links = StateObject(wrappedValue: ComputerLinks(store: store, keys: keys))
+        _lock = StateObject(wrappedValue: AppLock { gated, passed in
+            // Off the main thread: the Keychain may wait for Face ID.
+            try await Task.detached { try keys.setConnectionKeyGated(gated, authentication: passed) }.value
+        })
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(computers)
+                .environmentObject(links)
                 .environmentObject(lock)
-                .onChange(of: scenePhase) { _, phase in
-                    // Relay sockets live only while the app is active (RelayConnection.setForeground).
-                    if phase == .background { lock.appDidEnterBackground() }
-                }
         }
     }
 }
 
-/// Where the app is: the computers list, a pairing in progress, or the demo.
+/// Where the app is: the computers list, one computer, a pairing in progress, or the demo.
 enum Route: Hashable {
+    case computer(room: String)
     case scan
     case invite(String)
     case demo
@@ -30,28 +41,57 @@ enum Route: Hashable {
 }
 
 struct RootView: View {
+    @EnvironmentObject private var links: ComputerLinks
     @EnvironmentObject private var lock: AppLock
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Route] = []
 
     var body: some View {
+        ZStack {
+            // Taken away, not covered, while locked: a dialog would stay above a cover.
+            if lock.isLocked { LockView() } else { screens }
+            if lock.isCovered { CoverView() }
+        }
+        .onOpenURL { url in
+            // An ordewell://pair link, from the Camera app or anywhere else: it only opens the question.
+            path = [.invite(url.absoluteString)]
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active:
+                lock.appDidBecomeActive()
+                Task { await lock.unlockOnReturn() }
+            case .background: lock.appDidEnterBackground()
+            default: lock.appDidBecomeInactive()
+            }
+            connect()
+        }
+        .onChange(of: lock.isLocked) { connect() }
+        .onChange(of: lock.isEnabled) { connect() }
+        .task {
+            for await _ in NetworkChanges.stream() { links.networkChanged() }
+        }
+    }
+
+    /// Connected while the app is in front, Control Center over it included, and unlocked.
+    private func connect() {
+        links.setActive(scenePhase != .background && !lock.isLocked, authentication: lock.authentication)
+    }
+
+    private var screens: some View {
         NavigationStack(path: $path) {
             ComputersView(path: $path)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
+                    case .computer(let room): ComputerView(room: room, path: $path)
                     case .scan: ScannerView(path: $path)
-                    case .invite(let uri): InviteView(uri: uri, path: $path)
+                    // A second link is a new question, not the first one's answer.
+                    case .invite(let uri): InviteView(uri: uri, path: $path).id(uri)
                     case .demo: DemoSessionsView(path: $path)
                     case .demoSession(let id): DemoSessionView(sessionID: id)
                     case .settings: SettingsView()
                     }
                 }
-        }
-        .onOpenURL { url in
-            // An ordewell://pair link scanned with the Camera app.
-            path = [.invite(url.absoluteString)]
-        }
-        .overlay {
-            if lock.isLocked { LockView() }
         }
     }
 }

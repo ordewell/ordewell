@@ -3,26 +3,6 @@ import Security
 import Testing
 @testable import OrdewellKit
 
-/// A keychain in memory that records how each item was stored.
-private final class MockKeychain: KeychainBackend, @unchecked Sendable {
-    private(set) var items: [String: (item: KeychainItem, data: Data)] = [:]
-    private(set) var deletes: [String] = []
-
-    func write(_ data: Data, as item: KeychainItem) throws {
-        items[item.account] = (item, data)
-    }
-
-    func read(_ item: KeychainItem) throws -> Data? {
-        guard let stored = items[item.account], stored.item.accessGroup == item.accessGroup else { return nil }
-        return stored.data
-    }
-
-    func delete(_ item: KeychainItem) throws {
-        deletes.append(item.account)
-        items[item.account] = nil
-    }
-}
-
 @Suite("the phone's keys in the Keychain")
 struct KeyStoreTests {
     private let group = "TEAMID.ai.ordewell.shared"
@@ -80,9 +60,10 @@ struct KeyStoreTests {
         let lines = yaml.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let start = try #require(lines.firstIndex(of: "keychain-access-groups:"))
         let groups = lines[(start + 1)...].prefix { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
-        #expect(groups.first == "$(AppIdentifierPrefix)ai.ordewell.app")
-        #expect(groups.contains("$(AppIdentifierPrefix)ai.ordewell.shared"))
-        #expect(yaml.contains("PRODUCT_BUNDLE_IDENTIFIER: ai.ordewell.app\n"))
+        #expect(groups.first == "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)")
+        #expect(groups.contains("$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared"))
+        // The group the app asks for is the one it is entitled to.
+        #expect(yaml.contains("OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared\n"))
     }
 
     @Test func forgettingTheIdentityDeletesBothKeys() throws {
@@ -100,6 +81,37 @@ struct KeyStoreTests {
         _ = try store.loadOrCreateIdentity()
         try keychain.write(Data([1, 2, 3]), as: keychain.items[PhoneKeyStore.noiseAccount]!.item)
         #expect(throws: (any Error).self) { try store.identity() }
+    }
+
+    @Test(arguments: [PhoneKeyStore.noiseAccount, PhoneKeyStore.relayAccount])
+    func oneMissingKeyIsReportedAndTheOtherIsKept(missing: String) throws {
+        let keychain = MockKeychain()
+        let store = PhoneKeyStore(backend: keychain, sharedAccessGroup: group)
+        _ = try store.loadOrCreateIdentity()
+        try keychain.delete(keychain.items[missing]!.item)
+        let kept = keychain.items.mapValues(\.data)
+        #expect(throws: KeyStoreError.lost) { try store.loadOrCreateIdentity() }
+        #expect(keychain.items.mapValues(\.data) == kept)
+    }
+
+    @Test func aNewFaceTakesTheGatedKeyAndTheAppMakesNoOtherByItself() throws {
+        let keychain = MockKeychain()
+        let store = PhoneKeyStore(backend: keychain, sharedAccessGroup: group)
+        let identity = try store.loadOrCreateIdentity(gated: true)
+        #expect(keychain.items[PhoneKeyStore.relayAccount]?.item.requiresBiometry == true)
+        keychain.enrolAnotherFace()
+        #expect(throws: KeyStoreError.lost) { try store.loadOrCreateIdentity(gated: true) }
+        #expect(keychain.items[PhoneKeyStore.noiseAccount]?.data == identity.noisePrivateKey)
+    }
+
+    @Test func aKeyThatCannotBeGatedIsPutBack() throws {
+        let keychain = MockKeychain()
+        let store = PhoneKeyStore(backend: keychain, sharedAccessGroup: group)
+        let identity = try store.loadOrCreateIdentity()
+        keychain.refuseGatedWrites()
+        #expect(throws: (any Error).self) { try store.setConnectionKeyGated(true) }
+        let relay = try #require(keychain.items[PhoneKeyStore.relayAccount])
+        #expect(relay.data == identity.relayKey.seed && !relay.item.requiresBiometry)
     }
 
     @Test func theSystemKeychainQuerySaysWhatTheItemAsks() throws {
