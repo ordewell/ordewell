@@ -4,7 +4,7 @@ The Ordewell iOS app (#376): a phone that reaches a computer's sessions through
 the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
 It pairs with a computer, remembers it and stays connected to it, lists the
-computer's sessions, and follows and controls each one. Demo mode shows a
+computer's sessions, starts new ones, and follows and controls each one. Demo mode shows a
 recorded sample session with no computer needed. No released version of Ordewell
 shows a pairing code yet.
 
@@ -52,7 +52,8 @@ OrdewellKit holds:
   `ComputerChannel` is what a screen holds: it calls and follows over whichever link the computer has now, keeps
   the clocks, and says what is known of a call the connection cut off. It never
   sends one again.
-- `Sessions/`: the sessions list, and `SessionRoutes`, the one place a daemon
+- `Sessions/`: the sessions list, `NewSession` (a session still to be started: its
+  id, and the projects it may start in), and `SessionRoutes`, the one place a daemon
   route becomes a request. Its table, `Resources/session-routes.json`, is
   written from `packages/ui/src/phone/routes.ts` (`npx vitest run src/phone -u`
   in `packages/ui`).
@@ -114,9 +115,36 @@ are these, and `SessionWebViewTests.swift` attacks each:
   which alone has the bridge.
 - A content policy and a content rule list block every load but the page's own
   two files, and no navigation but the app's own is let through.
-- The bridge takes six messages. A call names a route by its id, and
+- The bridge takes eight messages. A call names a route by its id, and
   `SessionRoutes` holds it to the session on screen and to the table.
 - A link opens outside the app, after a tap, when it is `https`.
+
+### New session and settings
+
+*New session* on the list asks for a project and a goal. The projects are the
+folders the computer has saved sessions in, the last used first, and the
+computer refuses a phone every other folder. Nothing is typed as a path and
+nothing of the disk is browsed. The planner, model and runners are the last
+session's, in one line that opens onto the choice. The app makes the session's
+id once and the computer takes each id once, so a double tap or a lost
+connection cannot start it twice.
+
+The sliders button in a session opens its settings, in the words of Desktop's
+Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,
+Autorun and merging at gates are confirmed first. A task's runner and model are
+under *Details* on the task, for as long as Desktop's card lets them change. All
+names, their order and what is chosen come from the computer.
+
+Left to the computer on purpose:
+
+- API keys, runner accounts and sign-ins, containers, the relay and the paired
+  phones, updates, and the claude.ai connectors of the account. The computer
+  refuses a phone all of these.
+- Skills are neither added nor removed from a phone, which has no route for it.
+  It does read their names, for the composer's `/` list.
+- What Desktop keeps under *Advanced* (Subplanners, log cleanup, the commit
+  trailer, wake-up reads), the models each runner may offer, and typing a model
+  id that is not listed.
 
 ## Build and run the app
 

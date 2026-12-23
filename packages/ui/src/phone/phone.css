@@ -95,6 +95,8 @@ body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -
 .phone-field > label { display: block; }
 .phone-field-label { display: block; margin-bottom: var(--ow-space-1); color: var(--ow-fg-secondary); font: var(--ow-type-label); }
 .phone-field .ow-select, .phone-field .ow-input { width: 100%; max-width: none; min-height: var(--phone-hit); font-size: 14px; }
+/* iOS draws a select in its own grey and blue: here it is a field like the others, with ui's arrow. */
+.phone-field .ow-select { padding-block: var(--ow-space-1); padding-inline-start: var(--ow-space-2); border: 1px solid var(--ow-border-control); border-radius: var(--ow-radius-md); background-color: var(--ow-bg-input); color: var(--ow-fg); text-overflow: ellipsis; }
 .phone-field textarea.ow-input { display: block; padding: var(--ow-space-2); resize: none; line-height: 1.4; }
 .phone-field > label.phone-switch, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-1) var(--ow-space-3); min-height: var(--phone-hit); }
 .phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
@@ -120,3 +122,4 @@ body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -
 .phone-start-bar { flex: none; padding: var(--ow-space-2) var(--ow-space-3) var(--ow-space-3); }
 .phone-start-bar .ow-button { width: 100%; }
 .phone-start-bar .phone-hint { margin-bottom: var(--ow-space-2); }
+.phone-settings h3 { color: var(--ow-fg); font: var(--ow-type-heading); }

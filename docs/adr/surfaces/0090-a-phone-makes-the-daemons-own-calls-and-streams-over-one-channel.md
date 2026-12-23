@@ -221,6 +221,14 @@ that bug existed:
 - **It names a route, not a request.** The app holds the table of routes the
   screen needs, a small part of what a phone may call, and writes the path
   itself: the session and its folder are the screen's, whatever the page says.
+- **A session still to be started has a screen of its own kind.** The app makes
+  its id once and gives the page the computer's projects. The page may name
+  another of those until a start was sent that may stand, and says when the
+  session is there; the app then holds it to that session like any other. A
+  start whose answer was lost is looked for under its id and never sent again by
+  itself, and the computer takes each id once (ADR-0084).
+- **A change of a setting names the session.** The app refuses one that does not,
+  since it would change the computer's default.
 - **An answer that never came is told apart from a call never made.** What the
   person typed goes back to the composer in the second case. In the first the
   session is read again, and the text goes back only if the computer does not
@@ -308,3 +316,5 @@ stream at once.
 - 2026-12-23: the app's session client and its session screen built. A restarted
   daemon greets a session it has not loaded with `connected` alone, so the phone
   reads the session as soon as a stream is opened again.
+- 2026-12-24: a session is started from the phone, and its planner, runners and
+  run settings, and a task's runner and model, are changed there.
