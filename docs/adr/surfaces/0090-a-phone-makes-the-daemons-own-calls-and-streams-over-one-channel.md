@@ -1,0 +1,266 @@
+---
+status: accepted
+implemented: partial
+amends: ["0088"]
+note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json). Not built: the daemon's relay link and the app's session client, which each hold one end."
+---
+
+# 0090 — A phone makes the daemon's own calls and follows its own streams over one channel
+
+## Problem
+
+[ADR-0088](0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)
+settles how a phone and its computer reach each other and encrypt: an ordered
+Noise session whose frames the relay forwards. It leaves open what travels
+inside. The daemon speaks HTTP and WebSocket on loopback, and a phone has one
+session for all of it: several calls and session streams at once, over a
+mobile network, with an app iOS suspends at any moment. The daemon's relay
+link and the iOS app are built apart, in two languages, so both need one
+answer, and everything a phone sends is untrusted.
+
+## Decision
+
+**Inside a phone's Noise session runs one channel that carries the daemon's
+existing routes and session sockets unchanged, many at once, each named by the
+phone with a number; a stream that breaks always starts again from the
+daemon's own snapshot.**
+
+- **No second API.** A call is a method and a path of `DAEMON_ROUTES` with its
+  JSON body, answered with the daemon's status and body. A stream is a path of
+  the daemon's socket, `/ws/session/:id` or a child plan's, and carries each of
+  its frames as sent. No header travels: the relay link adds what the daemon
+  wants, so a phone cannot name a host, a token or another machine.
+- **A native screen and a web view use the same two verbs.** Call a route,
+  follow a stream. A native screen uses them directly. The shared views in a
+  web view reach them through a `DaemonTransport` whose native half holds the
+  channel, so no key and no socket is in the web view.
+- **Each side runs `PhoneChannel`.** It is handed each decrypted message and
+  asked for the next to send. It holds no socket, timer or key. The computer's
+  end and the phone's run one set of rules, and one file of vectors plays both.
+- **What a conforming peer could not have sent ends the channel.** There is no
+  repair: the phone opens a new one and reads the state again, which it must be
+  able to do anyway.
+
+## Messages
+
+A message is one byte of kind, an exchange id (32 bits, big-endian) and a body.
+It fits one Noise frame, so it is at most 65518 bytes and is always sent as one
+frame of kind `0x01` (ADR-0088, "Noise inside DATA"). A call and a stream are
+each an *exchange*; id 0 is the channel itself.
+
+| Kind | Name | From | Body |
+|---|---|---|---|
+| `0x01` | HELLO | phone | `{ versions, contract, since }` |
+| `0x02` | WELCOME | computer | `{ version, contract, since }` |
+| `0x03` | CALL | phone | `{ method, path, body? }`, `body` the length of the request body that follows |
+| `0x04` | STREAM | phone | `{ path }` |
+| `0x05` | ANSWER | computer | `{ status }`; the response body follows |
+| `0x06` | MORE | either | a piece of a body or of a stream's frame, with more to follow |
+| `0x07` | END | either | the last or only piece |
+| `0x08` | CREDIT | either | 32 bits: how many more bytes of this exchange may be sent |
+| `0x09` | CLOSE | either | `{ code, detail?, socket? }` |
+| `0x0a` | PING | phone | none |
+| `0x0b` | PONG | computer | none |
+
+JSON is read as ADR-0088 reads it: a key twice in one object is refused, a field
+the reader does not know is ignored. An unknown kind is refused, so a new kind
+needs a new channel version. A path is a strict request target under `/api/` or
+`/ws/` with one spelling: printable ASCII with whole escapes, and before the
+query no fragment, backslash, empty segment, dot segment, or escape of a letter,
+a digit or one of `-._~`. A URL parser or the router would turn those into
+another path or host than the one the phone's access was judged by. A client
+that escapes each segment as `encodeURIComponent` does writes none of them.
+
+A call goes CALL, its body in MORE and END if it announced one, then ANSWER and
+the response body, whose END ends the exchange. A stream goes STREAM, then
+MORE and END for each frame, until a CLOSE. A daemon that refuses or closes the
+socket is a CLOSE of code `ended` with its close code in `socket`, after the
+last frame.
+
+## Order and several at once
+
+Messages arrive in the order sent, or the Noise session ends. Ids start at 1 and
+rise by one, so an id is never used twice and a repeated or skipped one ends the
+channel. A message for an exchange its reader already closed is dropped: the
+sender had not heard. CALL, CREDIT, CLOSE and the other short messages go ahead
+of pieces, and pieces go one from each exchange in turn, so a large file does
+not hold up a session's stream. Nothing orders two exchanges against each other:
+a phone that needs one call done before another waits for its answer.
+
+## Limits and flow control
+
+| Limit | Value |
+|---|---|
+| Exchanges open at once | 64 |
+| Request bodies still arriving, together, by announced length | 32 MiB |
+| One response body, or one frame of a stream | 64 MiB |
+| Unread bytes of one exchange, each way | 256 KiB |
+| Frames of a stream waiting on the computer | 1 MiB |
+| A path | 16384 bytes |
+| `detail` | 512 bytes |
+
+Each side may have 256 KiB of an exchange on its way. The reader grants more
+once it has read half of that, and never more than it read. Sending past
+it, or granting past it, ends the channel. Credit counts a grant only when it is
+written, so a link whose socket is full slows the phone down, and a link takes
+the next message only when its socket has room.
+
+A phone that reads a stream more slowly than the session writes it is behind,
+not broken: the computer holds up to 1 MiB of frames, then closes the stream
+with `behind`. It never drops a frame from a stream that goes on. A single frame
+over 1 MiB, a large plan's snapshot, still goes whole.
+
+The daemon's own caps still apply below these, an attachment's larger one
+included. The link enforces them, since a request it hands the app in process
+does not pass `createRequestListener`.
+
+## Errors, close and cancel
+
+A route's own refusal is an ANSWER with its status and `ErrorBody`, as on
+loopback. CLOSE is for what has no answer:
+
+| Code | Meaning | The phone then |
+|---|---|---|
+| `cancelled` | The phone no longer wants it. | |
+| `ended` | The daemon closed the socket, with `socket` its code. | Reads the code as any client does: 4410 (Disconnect) is not reopened by itself. |
+| `refused` | Not something a phone may open. | Says so; does not retry. |
+| `behind` | The phone read the stream too slowly. | Opens it again. |
+| `too-large` | A response or a frame over the limit. | Says so. |
+| `unavailable` | The daemon that holds the session did not answer. | Retries later. |
+| `failed` | Anything else, and any code the reader does not know. | Retries later. |
+
+With id 0 a CLOSE ends the channel: `protocol` (the peer broke it, `detail` says
+how), `version`, `contract`, or `going-away` (the daemon stops, or another took
+the relay link). Its sender then closes the Noise session.
+
+Cancelling drops the answer and undoes nothing. The daemon finishes what it took,
+as it does when a loopback client hangs up, and a planner turn is stopped with
+`plans.stopPlanning`. A request whose body had not all arrived is never made. A
+call that was sent and got no answer may have been carried out, so the app
+never repeats one that is not a GET by itself: it reads the state and lets
+the person decide.
+
+## Versions
+
+Two things are settled in the first round trip, and the phone sends nothing
+else until the WELCOME.
+
+- **The channel.** HELLO lists the channel versions the phone speaks, and WELCOME
+  names the one to use. With none in common the computer closes with `version`.
+- **The daemon contract.** Each side sends its own contract number and `since`,
+  the oldest of the other side's it works with. They fit when each number is at
+  least the other's `since`. Otherwise both know which side is old, the app says
+  which to update, and the channel closes with `contract`.
+
+A phone cannot follow the rule other clients use, the same number or nothing
+([ADR-0063](0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
+H3), since it can neither replace the daemon nor be updated with it: each
+contract raise would lock every phone out until its app was reviewed and
+installed. So a raise of `DAEMON_CONTRACT` says separately whether an older
+phone would misread the new daemon, and only then raises `OLDEST_PHONE_CONTRACT`
+beside it.
+
+## Sleeping, waking and gaps
+
+One Noise session belongs to one relay socket of the phone at most. The phone
+handshakes when its socket opens with the computer online, when `presence` says
+the computer came online, and after a channel ends, waiting as
+`ReconnectBackoff` says; after a `version` or `contract` end it waits for the
+person or a new `presence`, since nothing else would change the answer. The computer drops a phone's
+session and closes its daemon sockets when the relay reports that phone in any
+`presence`, and on its own new `ready`. A frame that does not decrypt ends the
+session, and the computer reads that same frame once as a first handshake
+message, since a phone that lost its session has no other way to say so. A
+pairing's session carries the confirmation and nothing else: the computer closes
+it once the phone is listed, and the phone connects.
+
+iOS suspends the app, which closes its socket first when it can. On return it
+connects, handshakes, says HELLO and opens again each stream a screen still
+shows. **There is no resume.** A stream opened again begins as every daemon
+socket does, with `connected` and a `run_snapshot`, and the client reads the
+session over `sessions.get`, whose `position` says which numbered frames it
+already holds ([ADR-0017](0017-shared-conversation-view.md)). `DaemonStream`
+does this today for a dropped socket, and a native screen follows the same rule:
+open the stream, hold its frames, read, then apply those past `position`.
+
+So a gap is never silent:
+
+- A frame lost, changed or reordered fails the Noise session.
+- A stream that ends says so, by its CLOSE or with the channel.
+- A frame the relay drops with nothing sent after it is found by PING: while the
+  app is in the foreground it sends one every 20 seconds, and takes the channel
+  as over when nothing at all comes within 10. Any message will do, since one
+  that decrypts proves that none before it was lost. The handshake's reply and
+  the WELCOME have the same 10 seconds.
+- A number skipped inside a stream makes the client read again (`StreamOrder`).
+
+## What the next tasks build on
+
+| Task | Uses | Must |
+|---|---|---|
+| The daemon's relay link (`packages/web/server`) | From `@ordewell/core`: `PhoneChannel` with `party: 'computer'`, `DAEMON_CONTRACT` and `OLDEST_PHONE_CONTRACT`; `acceptConnect` and `acceptPairing` with `maxMessageBytes: CHANNEL_LIMITS.maxMessageBytes`; `decodeRelayFrame`, `encodeRelayFrame`, `E2eStore`; `machineHeaders`. From the daemon: `markPhoneOrigin`, `decidePhoneRoute`, `decidePhoneSocket`. | Judge every call and stream with `decidePhoneRoute` and `decidePhoneSocket` before it leaves the link, whichever daemon serves it: another daemon that holds the session (ADR-0063 H8) sees a local caller. Add the token and `Host`, and the phone's id and name as `machineHeaders`. Apply the daemon's body caps. Check the phone is still listed before acting on a message. |
+| `ordewell pair`, and Desktop's Phones | `E2eStore.openPairing`, `encodePairingUri`, `E2eStore.phones` and `removePhone`. | Go through the files alone: write the pairing, show the code, and see the phone appear in `devices.json`. The link watches `pairing/` and `devices.json` and tells the relay. |
+| The app's session client (`ios/OrdewellKit`) | `PhoneChannel(contract:since:)`, `PhoneHandshake.connect`, `NoiseSession`, `RelayConnection`. | Offer call and stream to native screens, and to the web view as `DaemonTransport` (`packages/ui/src/host/daemonTransport.ts`): `call` builds its path from `DAEMON_ROUTES`, and a CLOSE becomes `closed` with `socket`, or 1006 without one. Keep the clock for the handshake, WELCOME and PING. |
+
+Either end is one loop: `receive` each message the Noise session yields and act
+on its events; while the socket has room, `take` a message and send the frames
+`NoiseSession.send` makes of it; when `ended` and `take` has no more, close the
+session.
+
+## Testing decisions
+
+`protocol/vectors/channel.json` is the seam. `messages` are single messages,
+valid and refused, and `conversations` play one end step by step: what it does,
+what it reads, what it then sends. Core's tests and the app's run every entry of
+both, for both ends, so either can also stand in for the other in a later test.
+Two ends joined in core's tests carry a large upload, a large answer and a busy
+stream at once.
+
+## Out of scope
+
+- The relay link, pairing's surfaces and the app's session client, each its own
+  task.
+- Which of several daemons holds the relay link (ADR-0088).
+- Push, which is sealed on its own and needs no channel.
+- Compressing bodies. A length that follows a secret beside chosen text leaks,
+  and the relay sees lengths.
+
+## Considered options
+
+- **Tunnel HTTP/1.1 and WebSocket bytes to the daemon's port.** Rejected: the
+  link would parse a phone's raw HTTP to judge it, two parsers that disagree are
+  a way past the phone marks, and the app would write HTTP by hand.
+- **HTTP/2 or yamux over the Noise session.** Rejected: node's `http2` can run
+  over any stream, but iOS's own APIs offer no HTTP/2 client over one, and both
+  bring far more surface than the eleven messages here.
+- **Route ids in place of paths.** Rejected: the daemon, its phone marks and
+  every existing client meet at method and path, and an id would be a second
+  name for each route that an older daemon might not know.
+- **JSON for every message, bodies inside it.** Rejected: a body that is JSON
+  text would be escaped into a string, and a piece could cut a character.
+- **Resuming a stream from the last frame seen.** Rejected: the daemon would keep
+  frames for phones that may not return, while every stream already begins with a
+  snapshot and every client already knows how to go on from one.
+- **One Noise session per stream.** Rejected: the relay forwards one ordered
+  sequence per phone, so sessions would still need telling apart, with a
+  handshake each.
+- **Credit for the whole channel too.** Rejected: 64 exchanges of 256 KiB bound
+  it already.
+- **Dropping frames for a slow phone.** Rejected: that is the silent gap.
+- **Messages longer than one Noise frame.** Rejected: one would hold every other
+  exchange until its last piece.
+
+## Consequences
+
+- A route or socket frame added to the daemon reaches the phone with no change
+  here, once its row is marked.
+- Waking costs a handshake, a HELLO and a read per session on screen. A session
+  whose transcript is large is read whole again each time.
+- A change to the messages changes `channel.json`, and both implementations fail
+  until they follow.
+- Whoever raises `DAEMON_CONTRACT` has one more question to answer, for phones.
+
+## History
+
+- 2026-12-23: accepted; the messages, the channel and their vectors built in
+  core and OrdewellKit.

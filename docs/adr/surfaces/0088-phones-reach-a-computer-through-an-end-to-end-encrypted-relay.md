@@ -2,10 +2,14 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, and demo mode. Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's pairing with a daemon, its sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, and demo mode; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534). Not built: the push endpoint, the daemon's relay link, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's pairing with a daemon, its sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
+
+*Pending:* [ADR-0090](0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)
+says what travels inside the Noise session, once the daemon's relay link and the
+app's session client are built on it.
 
 ## Problem
 
@@ -64,9 +68,10 @@ ciphertext and stores no message.**
   phone starts in Full or Guarded runs as you, as any run does, and its agent
   can read keys or add a phone to `devices.json`; the phone answers Guarded's
   approvals itself. Every `DAEMON_ROUTES` row carries a fail-closed *reachable
-  from a phone* mark, so a new route is refused from a phone until someone
-  marks it (another task builds the marks). Access levels per phone (#381)
-  are not in the first version.
+  from a phone* mark (`phone`), so a new route is refused from a phone until
+  someone marks it, and the settings update is judged by its keys
+  (`phoneSettingsRefusal`). Access levels per phone (#381) are not in the first
+  version.
 - **Push.** One official endpoint, on the Ordewell relay. A phone registers its
   APNs token there and gets back a push credential, which it hands, end to end,
   to its paired computers. A push needs that credential, is rate-limited and
@@ -223,8 +228,8 @@ The nonce is implicit, so the first frame that fails to decrypt (dropped,
 replayed, reordered, changed or cut short) ends the session, and the phone
 handshakes again. In a pairing, the phone's first message is the
 confirmation, `{ "v": 1, "name": <the phone's name> }` as UTF-8 JSON, and
-only it lists the phone. What else travels inside the session is the
-daemon's own contract, defined with the relay link.
+only it lists the phone. What else travels inside the session is
+[ADR-0090](0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)'s.
 
 ### Pairing
 
@@ -333,6 +338,7 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 
 - The relay Worker, the daemon's relay link, the routes' phone marks, every
   UI and the iOS app: each its own task.
+- What a phone and the daemon say inside the Noise session (ADR-0090).
 - Access levels per phone (#381).
 - Android.
 - A laptop through the relay: it uses SSH (ADR-0084).
@@ -401,3 +407,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   phone's half of the codec and the Noise layer to Swift and CryptoKit and runs
   both vector files; the app opens in demo mode and checks a scanned pairing
   code, and the `ios` CI job builds and tests it on macOS.
+- 2026-12-23: what travels inside the Noise session is ADR-0090; the status
+  note corrected: the routes' phone marks were built on 2026-12-18 (#534).

@@ -70,6 +70,15 @@ export const DAEMON_CALL_TIMEOUT_MS = 15 * 60 * 1000;
  */
 export const DAEMON_CONTRACT = 11;
 
+/**
+ * The oldest contract of a phone app this daemon still answers (ADR-0090). A
+ * phone can neither replace the daemon nor be updated with it, so it is not
+ * held to the same number: raise this with {@link DAEMON_CONTRACT} only when
+ * an app built for the last one would misread this daemon, never for a route
+ * or a value only added.
+ */
+export const OLDEST_PHONE_CONTRACT = 11;
+
 // Paths are read at call time, not import time: a test (and a shell that
 // re-exports HOME) changes the home directory after this module loads.
 
