@@ -724,6 +724,52 @@ describe('VersionCheck', () => {
     });
   });
 
+  describe('a copy that is not counted', () => {
+    it('with ping: false shows no notice, mints no ID and sends nothing, at start or later', async () => {
+      vi.useFakeTimers();
+      const net = fakeFetch(reply(204));
+      const { check, notices } = start({ fetch: net.fetch, ping: false });
+      now += 2 * DAY;
+      await vi.advanceTimersByTimeAsync(2 * DAY);
+      await check.settled();
+      expect(notices).toEqual([]);
+      expect(net.calls).toEqual([]);
+      expect(fs.readdirSync(stateDir)).toEqual([]);
+    });
+
+    it('with ping: false names a version an installed copy remembered, and leaves its day and ID alone', async () => {
+      // A day and an ID both overdue: a counted copy would ping and rotate.
+      seenNotice(3 * DAY);
+      fs.writeFileSync(stateFile(), JSON.stringify({ ...readState(), installIdAt: new Date(T0 - 40 * DAY).toISOString(), latest: '0.11.0' }));
+      const before = fs.readFileSync(stateFile(), 'utf8');
+      const net = fakeFetch(reply(204));
+      const { check, updates } = start({ fetch: net.fetch, ping: false });
+      await check.settled();
+      expect(updates).toEqual(['Ordewell 0.11.0 is out (you have 0.10.12) — npm i -g ordewell']);
+      expect(net.calls).toEqual([]);
+      expect(fs.readFileSync(stateFile(), 'utf8')).toBe(before);
+    });
+
+    it.each(['true', '1', 'TRUE', 'woodpecker'])('with CI=%j sends nothing, with a notice long seen or never', async (CI) => {
+      const net = fakeFetch(reply(204));
+      const fresh = start({ fetch: net.fetch, env: { CI } });
+      await fresh.check.settled();
+      expect(fresh.notices).toEqual([]);
+      expect(fs.readdirSync(stateDir)).toEqual([]);
+
+      seenNotice();
+      await start({ fetch: net.fetch, env: { CI } }).check.settled();
+      expect(net.calls).toEqual([]);
+    });
+
+    it.each(['', '0', 'false', 'no'])('with CI=%j is counted as before', async (CI) => {
+      seenNotice();
+      const net = fakeFetch(reply(204));
+      await start({ fetch: net.fetch, env: { CI } }).check.settled();
+      expect(net.calls).toHaveLength(1);
+    });
+  });
+
   it('names a release newer than the running prerelease of it', async () => {
     seenNotice();
     const { check, updates } = start({ version: '0.11.0-beta.2', fetch: fakeFetch(reply(200, '{"latest":"0.11.0"}')).fetch });

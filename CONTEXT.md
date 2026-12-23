@@ -2033,8 +2033,10 @@ first start on a machine shows a notice, naming the version and install ID it
 sends and the IP address the request reveals, and sends nothing.
 `ORDEWELL_NO_VERSION_CHECK`, `DO_NOT_TRACK`, VS Code's telemetry setting or
 the desktop's "Check for new versions" turn it off entirely; otherwise it is
-on. It runs in the process the user started (the CLI, the extension host, the
-desktop's main process), never in the daemon, and never holds up a start.
+on. Only installs send it: a copy run from a source checkout, a development
+run of the desktop app or the extension, and CI send nothing and show no
+notice. It runs in the process the user started (the CLI, the extension host,
+the desktop's main process), never in the daemon, and never holds up a start.
 *Avoid:* "telemetry" or "analytics" (nothing about use is sent), "auto-update"
 (it only tells; it installs nothing), "phone home".
 

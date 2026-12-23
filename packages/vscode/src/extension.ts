@@ -115,6 +115,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // waits on the network, so it cannot hold the extension back.
     versionCheck = startExtensionVersionCheck(vscode, String(context.extension?.packageJSON?.version ?? 'unknown'), {
       extensionId: context.extension?.id,
+      // A development or test host is someone working on the extension, not an install.
+      ping: context.extensionMode === vscode.ExtensionMode.Production,
       // globalState is one for every window, so the popup comes once a day, not once a window.
       popupStore: {
         get: () => context.globalState.get<number>(UPDATE_POPUP_KEY),

@@ -42,21 +42,52 @@ describe('the CLI version check (ADR-0048)', () => {
     expect(stderr[1]).toBe(`Ordewell 999.0.0 is out (you have ${cliVersion()}) — run \`ordewell update\``);
   });
 
+  /** A machine that saw the notice and last checked three days ago. */
+  const remember = (state: Record<string, unknown> = {}): void => {
+    const at = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    writeFileSync(join(stateDir, 'version-check.json'), JSON.stringify({ installId: '3f0c1d9e-0000-4000-8000-000000000000', installIdAt: at, noticeShownAt: at, ...state }));
+  };
+
+  const here = { sea: null, realpath: (p: string) => p };
+  const sourceCopy = { sea: here, entry: join(sep, 'home', 'me', 'ordewell', 'packages', 'cli', 'dist', 'main.js') };
+
   it.each([
     ['a Homebrew binary', { sea: { sea: fakeSea('1.0.0'), execPath: '/opt/homebrew/Cellar/ordewell/1.0.0/bin/ordewell', realpath: (p: string) => p } }, 'run `ordewell update`'],
     ['an installer binary', { sea: { sea: fakeSea('1.0.0'), execPath: '/home/me/.local/bin/ordewell', realpath: (p: string) => p } }, 'run `ordewell update`'],
-    ['an npx run', { sea: { sea: null, realpath: (p: string) => p }, entry: join(sep, 'home', 'me', '.npm', '_npx', '0a1b', 'node_modules', 'ordewell', 'bin', 'ordewell.js') }, '`npx ordewell@latest` runs it'],
-    ['a source checkout', { sea: { sea: null, realpath: (p: string) => p }, entry: join(sep, 'home', 'me', 'ordewell', 'packages', 'cli', 'dist', 'main.js') }, 'pull and rebuild this checkout'],
-  ])('tells %s how to update', async (_, copy, how) => {
+    ['a global npm install', npmCopy, 'run `ordewell update`'],
+    ['a global install of @ordewell/cli', { sea: here, entry: join(sep, 'usr', 'lib', 'node_modules', '@ordewell', 'cli', 'bin', 'ordewell.js') }, 'run `ordewell update`'],
+    ['an npx run', { sea: here, entry: join(sep, 'home', 'me', '.npm', '_npx', '0a1b', 'node_modules', 'ordewell', 'bin', 'ordewell.js') }, '`npx ordewell@latest` runs it'],
+  ])('counts %s and tells it how to update', async (_, copy, how) => {
+    remember();
+    const urls: string[] = [];
     const lines: string[] = [];
     const write = { onNotice: (line: string) => lines.push(line), onUpdate: (line: string) => lines.push(line) };
 
-    await startCliVersionCheck(write, { stateDir, env: {}, fetch: answering('999.0.0') }, copy).settled();
-    const check = startCliVersionCheck(write, { stateDir, env: {}, fetch: answering('999.0.0') }, copy);
+    const check = startCliVersionCheck(write, { stateDir, env: {}, fetch: answering('999.0.0', urls) }, copy);
     await check.settled();
     check.stop();
 
-    expect(lines[1]).toMatch(new RegExp(`^Ordewell 999\\.0\\.0 is out \\(you have [^)]+\\) — ${how.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    expect(urls).toEqual([expect.stringMatching(/^https:\/\/ordewell\.ai\/api\/v1\/ping\?v=[^&]+&id=3f0c1d9e-0000-4000-8000-000000000000$/)]);
+    expect(lines).toEqual([expect.stringMatching(new RegExp(`^Ordewell 999\\.0\\.0 is out \\(you have [^)]+\\) — ${how.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))]);
+  });
+
+  it('sends nothing from a source checkout, which an installed copy’s answer still tells to pull and rebuild', async () => {
+    const urls: string[] = [];
+    const lines: string[] = [];
+    const write = { onNotice: (line: string) => lines.push(line), onUpdate: (line: string) => lines.push(line) };
+    const start = async () => {
+      const check = startCliVersionCheck(write, { stateDir, env: {}, fetch: answering('999.0.0', urls) }, sourceCopy);
+      await check.settled();
+      check.stop();
+    };
+
+    await start();
+    expect(lines).toEqual([]);
+
+    remember({ latest: '999.0.0' });
+    await start();
+    expect(lines).toEqual([`Ordewell 999.0.0 is out (you have ${cliVersion()}) — pull and rebuild this checkout`]);
+    expect(urls).toEqual([]);
   });
 
   describe('for a headless command', () => {
@@ -99,11 +130,6 @@ describe('the CLI version check (ADR-0048)', () => {
       await start(tty.stderr, now + 2 * 60_000);
       expect(tty.written).toEqual([`Ordewell 999.0.0 is out (you have ${cliVersion()}) — run \`ordewell update\`\n`]);
     });
-
-    const remember = (state: Record<string, unknown>): void => {
-      const at = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-      writeFileSync(join(stateDir, 'version-check.json'), JSON.stringify({ installId: '3f0c1d9e-0000-4000-8000-000000000000', installIdAt: at, noticeShownAt: at, ...state }));
-    };
 
     it('writes the line for a version an earlier answer remembered, sending nothing within the day', async () => {
       const now = new Date().toISOString();

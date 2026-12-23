@@ -369,6 +369,8 @@ export const window = {
   }) as never,
 };
 
+export const ExtensionMode = { Production: 1, Development: 2, Test: 3 } as const;
+
 export const env = {
   isTelemetryEnabled: true,
   onDidChangeTelemetryEnabled: vi.fn(() => ({ dispose: vi.fn() })) as never,
