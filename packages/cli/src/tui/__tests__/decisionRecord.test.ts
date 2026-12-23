@@ -67,13 +67,24 @@ describe('the record sheet', () => {
     expect(text).toContain('Open questions');
     expect(text).toContain('Q1 Which migration tool?');
     expect(text).not.toContain('Use SQLite');
-    expect(text).toContain('1 superseded (/decisions all shows them)');
+    expect(text).toContain('1 closed (/decisions all shows them)');
   });
 
   it('marks a superseded entry with what replaced it when asked for all', () => {
     const text = sheet(true).join('\n');
     expect(text).toContain('D1 Use SQLite (superseded by D2)');
     expect(text).toContain('D2 Use LMDB');
+  });
+
+  it('marks every merged entry and each retired one when asked for all', () => {
+    const text = sheet(true, [
+      ...RECORD,
+      entry({ id: 'D3', kind: 'decision', text: 'Released v1', why: 'it was ready', retired: { reason: 'the release is out', at: 1, timestamp: 't' } }),
+      entry({ id: 'D4', kind: 'decision', text: 'LMDB, migrated by hand', why: 'one table', supersedes: 'D2', alsoSupersedes: ['Q1'] }),
+    ]).join('\n');
+    expect(text).toContain('3 standing · 4 closed (shown)');
+    expect(text).toContain('Q1 Which migration tool? (superseded by D4)');
+    expect(text).toContain('D3 Released v1 (retired)');
   });
 
   it('says when nothing is recorded', () => {

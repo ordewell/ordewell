@@ -11,7 +11,7 @@ import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './Se
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
-import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
+import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange, type UserWords } from './decisionRecord';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -944,14 +944,15 @@ export class PlannerConversation {
     return this.cleanup !== null;
   }
 
-  private changeRecord(change: RecordChange, cleanup = false): RecordAnswer {
+  private changeRecord(change: RecordChange, cleanup?: { detached: boolean }): RecordAnswer {
     const held = this.openTurn?.writes.entries ?? [];
-    const result = changeRecord(this.requirePlan().decisionRecord ?? [], change, {
+    const before = this.requirePlan().decisionRecord ?? [];
+    const result = changeRecord(before, change, {
       at: Math.min(this.transcript.length, ...held.map(({ at }) => at)),
       timestamp: new Date().toISOString(),
       userWords: this.userWords(),
       redact: (text) => this.redactSummary(text),
-      cleanup,
+      cleanup: cleanup !== undefined,
     });
     if (!result.ok) return result;
     const outgrown = !cleanup && !this.requirePlan().decisionRecordOverBudget && overBudget(result.record);
@@ -961,14 +962,21 @@ export class PlannerConversation {
       if (outgrown) plan.decisionRecordOverBudget = true;
       return true;
     }, () => this.host.broadcastPlan());
-    this.blocks.recorded();
+    if (cleanup?.detached) this.blocks.recordedUnseen(before);
+    else this.blocks.recorded();
     return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}) };
   }
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
-  private userWords(): string[] {
-    const held = this.openTurn?.writes.entries.map(({ entry }) => entry) ?? [];
-    return [...this.transcript, ...held].filter(isUserMessage).map(({ content }) => content);
+  private userWords(): UserWords[] {
+    let at = 0;
+    const landed = this.transcript.map((entry, index) => {
+      // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
+      if (this.transcript[index - 1]?.kind !== 'wake_up') at = index;
+      return { at, entry };
+    });
+    return [...landed, ...(this.openTurn?.writes.entries ?? [])]
+      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({ at, text: entry.content }));
   }
 
   /**
@@ -978,10 +986,10 @@ export class PlannerConversation {
    * is shown the user's words.
    */
   private openCleanup(current: () => boolean, detached: boolean): OpenCleanup | null {
-    const request = cleanupRequest(this.host.plan()?.decisionRecord ?? [], this.planRows()?.rows.map(({ line }) => line) ?? null, detached ? this.userWords() : undefined);
+    const request = cleanupRequest(this.host.plan()?.decisionRecord ?? [], this.planRows()?.rows.map(({ line }) => line) ?? null, detached ? this.userWords().map(({ text }) => text) : undefined);
     if (request === null) return null;
     let open = true;
-    const change = (asked: RecordChange): RecordAnswer => (open && current() ? this.changeRecord(asked, true) : { ok: false, errors: [PLANNER_TURN_ENDED] });
+    const change = (asked: RecordChange): RecordAnswer => (open && current() ? this.changeRecord(asked, { detached }) : { ok: false, errors: [PLANNER_TURN_ENDED] });
     return {
       request,
       change,
