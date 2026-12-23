@@ -220,7 +220,7 @@ describe('openTerminal', () => {
     terminal.reset();
     const written = output.writes.join('');
 
-    for (const mode of ['\x1b[?1049h', '\x1b[?25l', '\x1b[?2004h', '\x1b[>1u', '\x1b[?1007l', '\x1b[?1000h', '\x1b[?1002h', '\x1b[?1006h']) {
+    for (const mode of ['\x1b[?1049h', '\x1b[?25l', '\x1b[?2004h', '\x1b[>5u', '\x1b[?1007l', '\x1b[?1000h', '\x1b[?1002h', '\x1b[?1006h']) {
       expect(written).toContain(mode);
     }
   });
@@ -288,7 +288,7 @@ describe('openTerminal', () => {
     terminal.resume();
     const written = output.writes.join('');
 
-    for (const on of ['\x1b[?1049h', '\x1b[?25l', '\x1b[?2004h', '\x1b[>1u', '\x1b[?1007s', '\x1b[?1007l', '\x1b[?1000h', '\x1b[?1002h', '\x1b[?1006h']) {
+    for (const on of ['\x1b[?1049h', '\x1b[?25l', '\x1b[?2004h', '\x1b[>5u', '\x1b[?1007s', '\x1b[?1007l', '\x1b[?1000h', '\x1b[?1002h', '\x1b[?1006h']) {
       expect(written, on).toContain(on);
     }
     expect(written).toContain('\x1b[2J');
@@ -370,7 +370,7 @@ describe('openTerminal', () => {
       onResize: vi.fn(),
     });
 
-    expect(output.writes.join('')).toContain('\x1b[>1u');
+    expect(output.writes.join('')).toContain('\x1b[>5u');
     terminal.close();
     expect(output.writes.join('')).toContain('\x1b[<u');
   });

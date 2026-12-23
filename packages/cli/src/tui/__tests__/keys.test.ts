@@ -76,9 +76,72 @@ describe('decodeKey', () => {
     ['\x1b[99;5u', 'ctrl-c'],
     ['\x1b[115;5u', 'ctrl-s'],
     ['\x1b[97;5u', 'ctrl-a'],
-    ['\x1b[98;3u', 'alt-b'],
+    ['\x1b[120;3u', 'alt-x'],
   ])('decodes the kitty CSI-u form %j as %s', (seq, name) => {
     expect(decodeKey(seq).name).toBe(name);
+  });
+
+  // Alt+B, F and D move and delete by word as `ESC b` does, so the protocol must not take them away.
+  it.each([
+    ['\x1b[98;3u', '\x1bb', 'alt-left'],
+    ['\x1b[102;3u', '\x1bf', 'alt-right'],
+    ['\x1b[100;3u', '\x1bd', 'alt-delete'],
+  ])('reads the kitty form %j as the key %j is: %s', (kitty, legacy, name) => {
+    expect(decodeKey(kitty).name).toBe(name);
+    expect(decodeKey(legacy).name).toBe(name);
+  });
+
+  // Bug: the protocol reports Caps Lock (64) and Num Lock (128) as modifiers of every key that types no text,
+  // and only the bare form was known, so with either on the arrows, Home, End, Page Up and Delete did nothing.
+  it.each([
+    ['A', 'up'], ['B', 'down'], ['C', 'right'], ['D', 'left'], ['H', 'home'], ['F', 'end'],
+  ])('reads CSI %s under Caps Lock, Num Lock or both as %s', (final, name) => {
+    for (const mods of [65, 129, 193]) expect(decodeKey(`\x1b[1;${mods}${final}`)).toEqual({ name });
+  });
+
+  it.each([
+    ['\x1b[3;129~', 'delete'],
+    ['\x1b[5;65~', 'pageup'],
+    ['\x1b[6;193~', 'pagedown'],
+    ['\x1b[1;131D', 'alt-left'],
+    ['\x1b[1;67C', 'alt-right'],
+    ['\x1b[3;131~', 'alt-delete'],
+    ['\x1b[27;129u', 'escape'],
+    ['\x1b[13;130u', 'shift-enter'],
+    ['\x1b[57414;130u', 'shift-enter'],
+    ['\x1b[99;133u', 'ctrl-c'],
+  ])('keeps the other modifiers of %j under a lock: %s', (seq, name) => {
+    expect(decodeKey(seq)).toEqual({ name });
+  });
+
+  it.each([['\x1b[1;5A'], ['\x1b[1;133A'], ['\x1b[12;40R'], ['\x1b[1;0A'], ['\x1b[5;129A']])('still reads %j, which is no key here, as unknown', (seq) => {
+    expect(decodeKey(seq)).toEqual({ name: 'unknown' });
+  });
+
+  // Bug: the protocol gives the keypad codes of its own, so its Enter sent nothing.
+  it.each([
+    [57414, 'enter'], [57417, 'left'], [57418, 'right'], [57419, 'up'], [57420, 'down'],
+    [57421, 'pageup'], [57422, 'pagedown'], [57423, 'home'], [57424, 'end'], [57426, 'delete'],
+  ])('reads the keypad code %i as %s, Num Lock on or off', (code, name) => {
+    expect(decodeKey(`\x1b[${code}u`)).toEqual({ name });
+    expect(decodeKey(`\x1b[${code};129u`)).toEqual({ name });
+  });
+
+  // Bug: under the protocol a Ctrl shortcut carries the layout's own letter, so Ctrl+C on a Cyrillic layout was
+  // `CSI 1089;5u`, no key at all. The base key after the colons is the one at that place on a US keyboard.
+  it.each([
+    ['\x1b[1089::99;5u', 'ctrl-c'],
+    ['\x1b[1089:1057:99;6u', 'ctrl-c'],
+    ['\x1b[1099::115;133u', 'ctrl-s'],
+    ['\x1b[968::99;5u', 'ctrl-c'],
+  ])('reads the shortcut %j of a layout that is not Latin as %s', (seq, name) => {
+    expect(decodeKey(seq)).toEqual({ name });
+  });
+
+  it('goes by the letter, not its place, on a Latin layout that moves the letters', () => {
+    // AZERTY: the A key is where Q is on a US keyboard.
+    expect(decodeKey('\x1b[97::113;5u')).toEqual({ name: 'ctrl-a' });
+    expect(decodeKey('\x1b[99:67;6u')).toEqual({ name: 'ctrl-c' });
   });
 
   it('reads a kitty CSI-u text key as its character, shift included', () => {
@@ -251,6 +314,11 @@ describe('splitKeys', () => {
   it('keeps kitty CSI-u keys whole', () => {
     expect(splitKeys('\x1b[27u\x1b[99;5u\x1b[13;2u').map((k) => k.name))
       .toEqual(['escape', 'ctrl-c', 'shift-enter']);
+  });
+
+  it('keeps a key under a lock, or with its alternates, whole', () => {
+    expect(splitKeys('\x1b[1;129A\x1b[57414;129u\x1b[1089::99;5u').map((k) => k.name))
+      .toEqual(['up', 'enter', 'ctrl-c']);
   });
 
   it('keeps Alt+Arrow and Alt+Delete sequences together', () => {
