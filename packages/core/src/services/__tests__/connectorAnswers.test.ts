@@ -15,6 +15,10 @@ describe.each(runners)('the %s connector answers', (runner) => {
   it('which agents its planner explores with', () => {
     expect(['own', 'ordewell', 'none']).toContain(CONNECTORS[runner].plannerAgents.kind);
   });
+
+  it('whether its planner may be offered its own shell', () => {
+    expect(['settled', 'checked', 'unchecked']).toContain(CONNECTORS[runner].nativeShell.kind);
+  });
 });
 
 it.each(planners)('a %s planner is told of its agents by its connector, never by the words for an unknown harness', (runner) => {

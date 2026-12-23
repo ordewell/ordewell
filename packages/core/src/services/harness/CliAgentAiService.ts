@@ -48,7 +48,6 @@ import { workspaceEnvOf } from '../workspaceEnv';
 import { augmentedPath } from '../../utils/shellPath';
 import { childEnv } from './childEnv';
 import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
-import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
 import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitSignal } from './AgentAdapter';
@@ -1249,9 +1248,9 @@ export class CliAgentAiService implements IAiService {
    */
   private noticeNativeShell(session: PlannerSession, adapter: AgentAdapter): void {
     if (!this.config.plannerNativeShell || session.nativeShellNoticed) return;
-    // Codex already has its own shell (N1), so the setting changes nothing and
-    // there is no loss to explain.
-    if (baseRunnerOf(this.runner) === 'codex') return;
+    // The setting changes nothing for a runner settled without it, as Codex
+    // with its own shell is (N1), so there is no loss to explain.
+    if (connectorFor(this.runner)?.nativeShell.kind === 'settled') return;
     const version = adapter.version?.() ?? null;
     const offer = nativeShellOffer({ runner: this.runner, version, platform: this.processDeps.platform ?? process.platform });
     if (offer.offered) return;

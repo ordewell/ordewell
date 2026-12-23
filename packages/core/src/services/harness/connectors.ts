@@ -35,6 +35,7 @@ import { PROVIDER_RUNNER_IDS } from '../providerRunners';
 import { accountEnv, runnerLabel } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { workspaceEnvOf } from '../workspaceEnv';
+import type { NativeShellSupport } from './nativeShell';
 
 /**
  * How, if ever, a key saved in Ordewell reaches a runner (ADR-0060, R9).
@@ -78,6 +79,8 @@ export interface RunnerConnector {
   plans: boolean;
   /** The agents its planner explores with in its turn; `none` for a runner that does not plan. */
   plannerAgents: PlannerAgents;
+  /** Whether its planner may be offered its own shell (ADR-0036 N2); `unchecked` until its live checks have run. */
+  nativeShell: NativeShellSupport;
   /** How the adapter hands its runner the Ordewell MCP server (ADR-0022), without which it can neither run a task nor plan. */
   ordewellTools: OrdewellToolBinding;
   /** What the runner would load from a repository, which Ordewell reads for its planner instead (ADR-0028). */
@@ -141,6 +144,7 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     keyGrant: { kind: 'in-process' },
     plans: false,
     plannerAgents: { kind: 'none' },
+    nativeShell: { kind: 'unchecked' },
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
   };
@@ -173,6 +177,8 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     keyGrant: NEVER.claude,
     plans: true,
     plannerAgents: { kind: 'own', name: 'your Agent tool' },
+    // Checked live on 2026-10-21 on macOS 26, as OpenCode's was.
+    nativeShell: { kind: 'checked', since: '2.1.304', before: '2.2.0', platforms: ['darwin'] },
     ordewellTools: CLAUDE_ORDEWELL,
     repoConfig: CLAUDE_REPO_CONFIG,
     usageLimitReset: claudeUsageLimitReset,
@@ -184,6 +190,12 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     plans: true,
     // Its multi-agent tool, on by default (codex-cli 0.167.0; its `features.multi_agent`).
     plannerAgents: { kind: 'own', name: 'your spawn_agent tool' },
+    nativeShell: {
+      kind: 'settled',
+      why: (platform) => (platform === 'win32'
+        ? "On Windows Codex plans with its own shell off, since its sandbox there cannot keep a command off the network, and runs every command through Ordewell's (ADR-0010)."
+        : 'Codex already runs its own shell, read-only and without the network (ADR-0026), so this setting changes nothing for it.'),
+    },
     ordewellTools: CODEX_ORDEWELL,
     repoConfig: CODEX_REPO_CONFIG,
     usageLimitReset: codexUsageLimitReset,
@@ -194,6 +206,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     keyGrant: NEVER.opencode,
     plans: true,
     plannerAgents: { kind: 'ordewell' },
+    nativeShell: { kind: 'checked', since: '2.0.32', before: '2.1.0', platforms: ['darwin'], unreported: 'OpenCode 1.x' },
     ordewellTools: OPENCODE_ORDEWELL,
     repoConfig: OPENCODE_REPO_CONFIG,
   },
@@ -203,6 +216,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     plans: true,
     // Pi has none to withhold: it starts with read/grep/find/ls and Ordewell's tools.
     plannerAgents: { kind: 'none' },
+    nativeShell: { kind: 'unchecked' },
     ordewellTools: PI_ORDEWELL,
     repoConfig: PI_REPO_CONFIG,
     // The version its recordings were made with (#78).
