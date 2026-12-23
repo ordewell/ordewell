@@ -7,6 +7,8 @@ import { sessionsRoute } from './routes/sessions';
 import { plansRoute } from './routes/plans';
 import { runnersRoute } from './routes/runners';
 import { accountsRoute } from './routes/accounts';
+import { phonesRoute } from './routes/phones';
+import { Phones } from './phone/phones';
 import { skillsRoute } from './routes/skills';
 import { modelsRoute } from './routes/models';
 import { workspacesRoute } from './routes/workspaces';
@@ -21,7 +23,7 @@ import {
   type AdmissionContext,
   type AdmissionDecision,
 } from './security/admission';
-import { decidePhoneRoute, decidePhoneSocket } from './security/phoneGate';
+import { decidePhoneRequest, decidePhoneSocket } from './security/phoneGate';
 import { isPhoneOrigin } from './security/phoneOrigin';
 import { OrchestratorPool } from './pool/orchestratorPool';
 import {
@@ -29,7 +31,6 @@ import {
   createUserGit,
   createWorkspaceReader,
   landingRuns,
-  phoneAccessFor,
   type OkResponse,
   type ServerInfoResponse,
   type UserGit,
@@ -56,6 +57,7 @@ export function createApp(
   userGit: UserGit = userGitFor(pool, reader),
   /** The daemon's own shutdown; absent, as in an app a test builds, nothing serves a stop. */
   stop?: () => void,
+  phones: Phones = new Phones({ relay: undefined }),
 ) {
   const app = new Hono();
 
@@ -81,10 +83,9 @@ export function createApp(
   // request is not asked.
   app.use('*', async (c, next) => {
     if (!isPhoneOrigin(c.req.raw)) return next();
-    let body: unknown;
-    // Read here only for the row that is judged by its body; Hono keeps it for the route.
-    if (phoneAccessFor(c.req.method, c.req.path) === 'by-key') body = await c.req.json().catch(() => undefined);
-    const decision = decidePhoneRoute(c.req.method, c.req.path, body);
+    // Hono keeps what is read here for the route.
+    const body: unknown = c.req.method === 'GET' ? undefined : await c.req.json().catch(() => undefined);
+    const decision = decidePhoneRequest({ method: c.req.method, path: c.req.path, workspaces: c.req.queries('workspace') ?? [], body });
     if (!decision.allow) return c.json({ error: decision.reason }, decision.status);
     return next();
   });
@@ -125,6 +126,7 @@ export function createApp(
   app.route('/api/plans', plansRoute(pool));
   app.route('/api/runners', runnersRoute(pool));
   app.route('/api/accounts', accountsRoute(pool));
+  app.route('/api/phones', phonesRoute(phones));
   app.route('/api/skills', skillsRoute());
   app.route('/api/models', modelsRoute(pool));
   app.route('/api/settings', settingsRoute(pool));
@@ -157,7 +159,7 @@ export function attachWsHandler(server: Server, pool: OrchestratorPool, admissio
 
     const url = new URL(request.url ?? '', `http://${request.headers.host}`);
     // The relay link marks a phone's upgrade in process; it may follow a session and nothing else.
-    const phone = isPhoneOrigin(request) ? decidePhoneSocket(url.pathname) : undefined;
+    const phone = isPhoneOrigin(request) ? decidePhoneSocket(url.pathname, url.searchParams.getAll('workspace')) : undefined;
     if (phone && !phone.allow) {
       refuseUpgrade(socket, { admit: false, status: phone.status, reason: phone.reason });
       return;

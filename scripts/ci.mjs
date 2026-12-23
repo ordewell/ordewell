@@ -217,6 +217,15 @@ function relayNpm(...args) {
   return spawnSync(file, argv, { cwd: 'relay', stdio: 'inherit', shell }).status ?? 1;
 }
 
+/** The phone e2e runs the relay from its own install, named and not repaired when missing, as above. */
+function phoneE2e() {
+  if (!existsSync('relay/node_modules')) {
+    console.error('relay/node_modules is missing: run `npm ci` in relay/ first.');
+    return 1;
+  }
+  return npm('exec', '-w', 'packages/web', '--', 'vitest', 'run', 'server/phone/__tests__/phoneLink.relay.test.ts');
+}
+
 /** Run here, keyed by the step's name in ci.yml, and handed that step. */
 export const STEPS = {
   // CI installs exactly the lockfile here; a local run checks what it has against it instead.
@@ -229,6 +238,7 @@ export const STEPS = {
     return 0;
   },
   'Repository-wide guards': () => npm('run', 'test:guards', '--', '--maxWorkers=2'),
+  'A phone through the real relay, offline e2e': phoneE2e,
   'Planner conversation loop — offline e2e (mock model, no API key)': plannerE2e,
   'Build the standalone CLI binary': seaStep(() => sh('node', ['scripts/sea/build.mjs'])),
   'CLI binary — offline e2e, no Node on PATH': seaStep(() => sh(SEA_BINARY, ['--version']) || sh('node', ['bench/live/drive-binary.mjs', '--bin', SEA_BINARY])),
@@ -257,6 +267,7 @@ const CI_ONLY = {
   // `npm ci` would wipe the node_modules you are working in.
   'Use Node.js 22.19': 'the relay needs Node 22.19 or newer (its package.json says so); a local run uses the node on PATH',
   'Install the relay\'s dependencies': 'run `npm ci` in relay/ yourself, as for the root: it would replace the node_modules you work in',
+  'Install the relay for the phone e2e': 'the same install as the relay job\'s, above',
   // The iOS app's steps need macOS and Xcode; ios/README.md runs the same ones by hand.
   'Show the Xcode and simulators in use': 'the ios job\'s log only',
   'Generate the Xcode project': 'needs XcodeGen on macOS: ios/README.md',

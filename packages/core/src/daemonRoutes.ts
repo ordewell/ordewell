@@ -68,6 +68,8 @@ import type {
   MigratePinsResponse,
   ModelsResponse,
   OkResponse,
+  PairPhoneResponse,
+  PhonesResponse,
   PlanEditResponse,
   QueueMessageResponse,
   PlanResponse,
@@ -328,6 +330,12 @@ export const DAEMON_ROUTES = {
   'accounts.rename': row<AccountChangeResponse, { label: string }>()({ method: 'PATCH', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.login': row<AccountLoginResponse>()({ method: 'POST', path: '/api/accounts/:id/login', query: WS, phone: 'computer-only' }),
+
+  // Phones (ADR-0088): the computer's own user alone, so no phone invites, lists or removes another. The relay itself is no route: only the computer's environment names it.
+  'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
+  // Answers the pairing code, which is a secret: to be shown, never kept or logged.
+  'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
+  'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'], phone: 'allowed' }),
   // `encoding=base64` asks for the bytes, for a preview: added without a contract raise (ADR-0063 H3), since an

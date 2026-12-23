@@ -4,7 +4,7 @@
  * transport session over the relay's DATA frames, and the files under
  * `~/.ordewell/e2e/` every daemon on the computer shares.
  */
-export { NoiseError, generateEd25519, generateX25519, x25519PublicKey } from './crypto';
+export { NoiseError, generateEd25519, generateX25519, signEd25519, x25519PublicKey } from './crypto';
 export type { NoiseErrorCode, RawKeyPair } from './crypto';
 export { acceptConnect, acceptPairing, noisePrologue, openPush, sealPush, startConnect, startPairing } from './handshakes';
 export type { AcceptedConnection, AcceptedPairing, StartedHandshake } from './handshakes';

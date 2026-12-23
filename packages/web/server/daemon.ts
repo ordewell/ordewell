@@ -2,6 +2,7 @@ import { createApp, attachWsHandler } from './app';
 import { createRequestListener } from './nodeAdapter';
 import { OrchestratorPool } from './pool/orchestratorPool';
 import { exitWhenIdle } from './idleExit';
+import { startRelayLink } from './phone/start';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
@@ -92,6 +93,7 @@ export function runDaemon(args: string[]): void {
   void pool.detectInstalledPlanner();
   const server = createServer();
   let ownsToken = false;
+  let relay: ReturnType<typeof startRelayLink> | undefined;
 
   server.listen(port, '127.0.0.1', () => {
     // A losing startup must not replace the listening daemon's credential.
@@ -106,7 +108,8 @@ export function runDaemon(args: string[]): void {
       ownsPidFile = true;
     }
     const admission = { port, token, tokenFile };
-    const app = createApp(pool, admission, undefined, undefined, shutdown);
+    relay = startRelayLink(server, admission);
+    const app = createApp(pool, admission, undefined, undefined, shutdown, relay.phones);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
     const sockets = attachWsHandler(server, pool, admission);
@@ -143,7 +146,9 @@ export function runDaemon(args: string[]): void {
     }
     pool.destroyAll();
     server.close();
-    process.exit(0);
+    // Without a link, at once: with one, the phones are told and another daemon may take it.
+    if (!relay?.link) process.exit(0);
+    void relay.link.stop().finally(() => process.exit(0));
   }
 
   // A stray rejection in one session's background work must not take every

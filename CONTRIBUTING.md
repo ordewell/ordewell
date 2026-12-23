@@ -202,7 +202,7 @@ behind a cache, with retries.
 
 | Job | What it proves |
 | --- | --- |
-| `build-and-test` | What needs proving once, on Linux: the bubblewrap sandbox, the verify scripts and repository-wide guards, the offline planner loop, the standalone binary, the bench harnesses, the VS Code integration test and the desktop app's e2e |
+| `build-and-test` | What needs proving once, on Linux: the bubblewrap sandbox, the verify scripts and repository-wide guards, the offline planner loop, a phone through the real relay, the standalone binary, the bench harnesses, the VS Code integration test and the desktop app's e2e |
 | `desktop-tour (n/2)` | The desktop app's visual tour and layout checks, in two legs: each walks every state and shoots and judges its share of the (theme, size) pairs, and together they are one walk |
 | `coverage (<workspace>)` | Each workspace's suite with coverage, one leg per workspace, under that workspace's own floors; a `<workspace>-quick` leg runs `test:quick` and judges no floor. Core's full suite is split into three shard legs, each judging no floor |
 | `coverage merge (<workspace>)` | After the coverage legs: each sharded workspace's blobs merged with `vitest --merge-reports`, which fails on a shard's failed test and judges the workspace's per-file floors over the whole |
@@ -312,7 +312,7 @@ When you change CI itself:
 - Add a new `ci.yml` step to `scripts/ci.mjs` too, or `npm run ci` refuses to
   start. A step a verdict rests on needs an `id`, listed under its job in
   `STEPS_BY_JOB` (`scripts/change-scope.mjs`).
-- `relay/` has its own lockfile and installs on its own: the `relay` job sets Node up with `actions/setup-node` and not the setup action, which would install the root's `node_modules` for nothing. A change under `relay/` owes only that job (and lint for its `.ts`), and one under `protocol/` owes it beside core's suites.
+- `relay/` has its own lockfile and installs on its own: the `relay` job sets Node up with `actions/setup-node` and not the setup action, which would install the root's `node_modules` for nothing. A change under `relay/` owes that job, `build-and-test`'s phone e2e (and lint for its `.ts`), and one under `protocol/` owes them beside core's suites. The phone e2e (`packages/web/server/phone/__tests__/phoneLink.relay.test.ts`) installs `relay/` beside the root's `node_modules` and runs the Worker with `wrangler dev`; it is owed by the daemon's relay link and core's `remote/` wire code too, and skips where `relay/` is not installed unless `ORDEWELL_REQUIRE_RELAY` is set.
 - `ios/` is Swift and installs nothing from npm: the `ios` job runs on macOS, sets Node up with `actions/setup-node` only for its confirm step, and fetches XcodeGen at the version and SHA-256 it pins. Its checkout is `ios/`, `protocol/` and `scripts/` alone: a file it comes to read from elsewhere goes in that list, and out of `IOS_NEVER_HAS` (`scripts/change-scope.mjs`). A change under `ios/` owes only that job, one under `protocol/` owes it too, and `ios/README.md` owes nothing. `npm run ci` skips its steps and `npm run test:changed` names them unverified; `ios/README.md` runs them by hand.
 - A new job goes in `STEPS_BY_JOB` and in `Required checks`' needs, and sets up
   through `.github/actions/setup` rather than `npm ci`. `Required checks` must

@@ -428,7 +428,8 @@ Not a vulnerability:
 
 A phone will reach your computer's sessions through a relay
 ([ADR-0088](docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md)).
-It is not in a release yet; the wire format is. The ADR's threat model says
+It is not in a release yet, and no relay is run for everyone: until
+`ORDEWELL_RELAY_URL` names one, the daemon connects to nothing. The ADR's threat model says
 what the relay's operator, Cloudflare, Apple, a lost phone, a photographed
 pairing code and another user on your computer can and cannot do. In short:
 
@@ -441,7 +442,7 @@ pairing code and another user on your computer can and cannot do. In short:
   drops the phone's sessions itself, whatever the relay does.
 - A paired phone controls your sessions, but the daemon refuses its requests
   to add or remove keys or runner accounts, pair or remove phones, stop the
-  daemon or install updates. That refuses the phone's own requests, not what a
+  daemon, install updates or open Ordewell's own folder. That refuses the phone's own requests, not what a
   run does: a run it starts in Full or Guarded runs as you, and its agent can
   do what [a task's agent](#what-a-tasks-agent-can-reach) can, reading your
   keys or pairing another phone included. After removing a lost phone, check
