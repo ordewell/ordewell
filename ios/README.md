@@ -3,15 +3,15 @@
 The Ordewell iOS app (#376): a phone that reaches a computer's sessions through
 the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
-This is its foundation: the app installs on a simulator and opens in demo mode
-(a recorded sample session, no computer needed). It reads and checks a pairing
-code, but pairing finishes only once a computer runs a version of Ordewell that
-supports phones.
+It pairs with a computer, remembers it and stays connected to it, and opens in
+demo mode (a recorded sample session, no computer needed). It shows no real
+session yet, and no released version of Ordewell shows a pairing code yet.
 
 | Path | What |
 |---|---|
+| `Signing.xcconfig` | The team and bundle id the app is signed with, and where your own go (below). |
 | `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, `App/Info.plist` and `App/Ordewell.entitlements` are generated from it and never committed. |
-| `App/` | The SwiftUI app: the computers list, the QR scanner, demo mode and settings. |
+| `App/` | The SwiftUI app: the computers list, one computer, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
 OrdewellKit holds:
@@ -27,15 +27,23 @@ OrdewellKit holds:
 - `Keychain/`: the phone's keys. The Noise static key also decrypts pushes, so
   it is readable after first unlock, never biometry-gated, and stored in an
   access group the Notification Service Extension will share; the relay key
-  signs connects, stays in the app, and can be Face ID-gated. It is stored in
-  the app's default group, the first `keychain-access-groups` lists, so
-  `project.yml` keeps the app's own group (`ai.ordewell.app`) ahead of the
-  shared one (`ai.ordewell.shared`).
+  signs connects, stays in the app, and is Face ID-gated while *Require Face ID*
+  is on. It is stored in the app's default group, the first
+  `keychain-access-groups` lists, so `project.yml` keeps the app's own group
+  (its bundle id) ahead of the shared one (its bundle id and `.shared`). A key
+  that is missing is never replaced by itself: new keys are a new phone to every
+  computer. iOS deletes the gated key when a face or finger is added or removed,
+  and the app then offers to start over.
 - `Relay/`: the relay WebSocket on `URLSessionWebSocketTask`: a fresh signed
   connect for every attempt, only while the app is in the foreground,
-  WebSocket pings, and a jittered reconnect.
-- `Pairing/`: the phone's side of the pairing handshake, and the list of
-  paired computers.
+  WebSocket pings, and a jittered reconnect that a network change skips. A phone
+  the computer removed (HTTP 403, or close code 4003) stops asking.
+- `Pairing/`: the phone's side of the pairing handshake, the list of paired
+  computers, and a `ComputerLink` for each: it handshakes with the computer when
+  the relay says it is there, and says *connected* only once the computer has
+  answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
+  session. `ComputerLinks` holds them all, and the phone's keys, only while the
+  app is in front and unlocked.
 - `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
 - `Security/AppLock.swift`: the optional Face ID lock.
 
@@ -57,6 +65,16 @@ default search paths; this script adds them:
 
 ```sh
 ios/OrdewellKit/scripts/swift-test-clt.sh
+```
+
+`FakeComputer.swift` is a computer on the vectors' test keys, behind a relay in
+memory. To run it behind the real relay too, start one and name it (this needs
+Node, so CI skips it):
+
+```sh
+(cd relay && npm ci && npx wrangler dev --port 8787)   # in another terminal
+cd ios/OrdewellKit
+ORDEWELL_TEST_RELAY=ws://127.0.0.1:8787 swift test --filter RealRelayTests
 ```
 
 On a simulator, as CI does:
@@ -90,8 +108,32 @@ xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 ```
 
-To run on a device, set `DEVELOPMENT_TEAM` in `project.yml` to your team id
-(it is empty: the simulator needs none) and generate again.
+## Run it on your own iPhone
+
+A free Apple ID is enough.
+
+1. In Xcode, open *Settings > Accounts* and add your Apple ID.
+2. Find your team id: in *Keychain Access*, open your *Apple Development*
+   certificate and read *Organizational Unit*. If there is none yet, select your
+   team in Xcode's *Accounts*, then *Manage Certificates > + > Apple Development*.
+3. Create `ios/Local.xcconfig`, which git ignores, with that id and a bundle id
+   nobody else uses:
+
+   ```
+   DEVELOPMENT_TEAM = ABCDE12345
+   ORDEWELL_BUNDLE_ID = com.example.yourname.ordewell
+   ```
+
+4. Run `xcodegen generate` in `ios/`, and open `Ordewell.xcodeproj`.
+5. Connect the iPhone, turn on *Settings > Privacy & Security > Developer Mode*
+   on it, choose it in Xcode and press Run.
+6. The first time, trust yourself on the iPhone under *Settings > General > VPN &
+   Device Management*.
+
+With a free Apple ID the app stops opening after 7 days: press Run again.
+The app needs one capability, Keychain Sharing, which Apple's
+[table of capabilities](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
+lists for free teams too.
 
 The deployment target is iOS 18, the previous major release, so the app runs
 on iOS 18 and iOS 26.
@@ -110,6 +152,6 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-The daemon's side of pairing and the relay link, the shared web views and
-their phone-width styles, push and the Notification Service Extension, and App
+The daemon's side of pairing and the relay link, sessions, the shared web views
+and their phone-width styles, push and the Notification Service Extension, and App
 Store and TestFlight builds are later tasks.

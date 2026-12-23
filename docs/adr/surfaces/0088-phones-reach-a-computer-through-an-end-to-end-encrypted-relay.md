@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, and demo mode. Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's pairing with a daemon, its sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer. Not built: the push endpoint, the daemon's relay link, the routes' phone marks, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -47,9 +47,11 @@ ciphertext and stores no message.**
 - **Pairing.** Desktop's *Settings > Phones > Pair a phone*, or `ordewell
   pair`, shows a QR code with the relay URL, the computer's two public keys, a
   pairing id and a one-time secret. The secret is single use and valid five
-  minutes, and one pairing is pending at a time. Scanning pairs at once, with
-  no confirmation code. The computer then shows a notice and lists the phone
-  with *Remove*, which takes effect at once in every daemon. The keys live in
+  minutes, and one pairing is pending at a time. The code can carry the
+  computer's name. The phone shows it and pairs once you tap *Pair*, with no
+  confirmation code: any web page or message can open an `ordewell://pair`
+  link. The computer then shows a notice and lists the phone with *Remove*,
+  which takes effect at once in every daemon. The keys live in
   `~/.ordewell/e2e/` (0700, each file 0600), shared by every daemon on the
   computer, Desktop's and each TUI's private one. The device list is re-read on
   every handshake and watched by the daemon holding the relay link, which ends
@@ -219,6 +221,8 @@ byte of kind: `0x01` the last or only piece of a message, `0x02` a piece with
 more to follow, `0x03` REKEY, with no body. A sender rekeys its sending key
 (Noise's `Rekey()`) right after a REKEY frame, and the receiver its receiving
 key right after decrypting one; a session rekeys by itself every 2^20 frames.
+A phone with nothing to say yet sends a REKEY as its first transport frame, so
+the computer counts it as connected.
 The nonce is implicit, so the first frame that fails to decrypt (dropped,
 replayed, reordered, changed or cut short) ends the session, and the phone
 handshakes again. In a pairing, the phone's first message is the
@@ -234,7 +238,7 @@ daemon's own contract, defined with the relay link.
    clock), sends `pairing.open` and shows the QR code:
 
    ```
-   ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=<key>&noise=<key>&id=<16 bytes>&secret=<32 bytes>&exp=<unix s>
+   ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=<key>&noise=<key>&id=<16 bytes>&secret=<32 bytes>&exp=<unix s>&name=<the computer's name>
    ```
 
    `relay` is a `wss://` URL with a host and an optional path, with no
@@ -242,7 +246,9 @@ daemon's own contract, defined with the relay link.
    for development). The parameters come in this order, each once, and each
    value is written as JavaScript's `encodeURIComponent` writes it: every byte
    but `A-Z a-z 0-9 - _ . ! ~ * ' ( )` as `%` and two upper-case hex digits,
-   so only `relay` has escapes. A phone refuses any other spelling, the code
+   so only `relay` and `name` have escapes. `name` may be absent, and is held to
+   the rules of a phone's name in `devices.json`; the phone then asks for one.
+   A phone refuses any other spelling, the code
    from the second `exp` names, and one that expires more than five minutes
    and 60 seconds ahead.
 2. The phone connects with `pairing` and sends the IKpsk1 first message. The
@@ -367,9 +373,10 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   endpoint serves both.
 - **Self-hosted relays sending APNs themselves.** Rejected: the APNs key belongs
   to the app's publisher and cannot be handed out.
-- **A confirmation code at pairing.** Rejected by the owner: scanning pairs at
-  once. The secret's five minutes, single use, one pending pairing, the notice
-  and *Remove* bound what a photographed code gives.
+- **A confirmation code at pairing.** Rejected by the owner: the phone asks
+  which computer it is, and nothing is typed or compared. The secret's five
+  minutes, single use, one pending pairing, the notice and *Remove* bound what
+  a photographed code gives.
 - **A port on the computer, or a mesh VPN.** Rejected: the daemon listens on
   loopback only, and a phone on a carrier network cannot reach a port anyway.
 - **Data frames as JSON text.** Rejected: base64 inflates every frame, and the
@@ -401,3 +408,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   phone's half of the codec and the Noise layer to Swift and CryptoKit and runs
   both vector files; the app opens in demo mode and checks a scanned pairing
   code, and the `ios` CI job builds and tests it on macOS.
+- 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
+  pairing code gained an optional `name`, so the phone can ask which computer it
+  is about to pair with.

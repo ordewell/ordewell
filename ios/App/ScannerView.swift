@@ -22,7 +22,7 @@ struct ScannerView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
-                Button("Check") { found(pasted) }
+                Button("Continue") { found(pasted) }
                     .disabled(pasted.isEmpty)
             }
             Spacer()

@@ -1,0 +1,6 @@
+// Who signs the app. These are the defaults, which the simulator and CI use;
+// to run on your own iPhone, set both in Local.xcconfig (README.md).
+DEVELOPMENT_TEAM =
+ORDEWELL_BUNDLE_ID = ai.ordewell.app
+
+#include? "Local.xcconfig"

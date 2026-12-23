@@ -1,14 +1,25 @@
 // The optional Face ID lock (Settings > Require Face ID): off by default; when
-// on, the app opens locked and locks again whenever it leaves the foreground.
+// on, the app opens locked and locks again whenever it goes to the background,
+// and the key that signs connects is itself Face ID-gated (PhoneKeyStore).
 // A lost, unlocked phone drives every session on its computers (ADR-0088,
 // threat model), so this is the person's second line after the passcode.
 import Foundation
 import LocalAuthentication
 
+/// A Face ID or Touch ID check the person passed. While it is kept, the
+/// Keychain gives a gated key without asking again.
+public struct DeviceAuthentication: @unchecked Sendable {
+    let context: LAContext?
+
+    public init(context: LAContext?) {
+        self.context = context
+    }
+}
+
 public protocol DeviceAuthenticator: Sendable {
     func biometryAvailable() -> Bool
-    /// Asks for Face ID or Touch ID; true when the person passed.
-    func authenticate(reason: String) async -> Bool
+    /// Asks for Face ID or Touch ID; nil when the person did not pass.
+    func authenticate(reason: String) async -> DeviceAuthentication?
 }
 
 /// LocalAuthentication, biometrics only: a lock the passcode alone opens
@@ -20,9 +31,10 @@ public struct BiometricAuthenticator: DeviceAuthenticator {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
-    public func authenticate(reason: String) async -> Bool {
+    public func authenticate(reason: String) async -> DeviceAuthentication? {
         let context = LAContext()
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) ?? false
+        let passed = (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) ?? false
+        return passed ? DeviceAuthentication(context: context) : nil
     }
 }
 
@@ -30,15 +42,30 @@ public struct BiometricAuthenticator: DeviceAuthenticator {
 public final class AppLock: ObservableObject {
     static let key = "ordewell.requireFaceID"
 
+    /// Moves the connection key behind Face ID, or out from behind it.
+    public typealias KeyGate = @Sendable (_ gated: Bool, DeviceAuthentication) async throws -> Void
+
     @Published public private(set) var isEnabled: Bool
     @Published public private(set) var isLocked: Bool
+    /// Hides the screen while the app is inactive, as it is in the app
+    /// switcher. Not locked: Control Center and Face ID's own prompt make it
+    /// inactive too, and asking again after each would never end.
+    @Published public private(set) var isCovered = false
+    /// The check that unlocked the app, for the Keychain. Gone once it locks.
+    public private(set) var authentication: DeviceAuthentication?
 
     private let defaults: UserDefaults
     private let authenticator: DeviceAuthenticator
+    private let gateKey: KeyGate
+    private var asking = false
+    private var askedOnReturn = false
 
-    public init(defaults: UserDefaults = .standard, authenticator: DeviceAuthenticator = BiometricAuthenticator()) {
+    public init(
+        defaults: UserDefaults = .standard, authenticator: DeviceAuthenticator = BiometricAuthenticator(), gateKey: @escaping KeyGate
+    ) {
         self.defaults = defaults
         self.authenticator = authenticator
+        self.gateKey = gateKey
         let enabled = defaults.bool(forKey: Self.key)
         isEnabled = enabled
         isLocked = enabled
@@ -46,25 +73,68 @@ public final class AppLock: ObservableObject {
 
     public var isAvailable: Bool { authenticator.biometryAvailable() }
 
-    /// Turning the lock on asks for Face ID first, so it cannot lock out
-    /// someone whose Face ID does not work. Returns the setting it ended with.
+    /// Either way asks for Face ID first: on, so it cannot lock out someone
+    /// whose Face ID does not work, and off, since the key has to be read to be
+    /// moved. The setting changes only once the key has. Returns the setting it
+    /// ended with.
     @discardableResult
     public func setEnabled(_ enabled: Bool) async -> Bool {
-        if enabled {
-            guard isAvailable, await authenticator.authenticate(reason: "Turn on the Face ID lock") else { return isEnabled }
+        guard enabled != isEnabled, !asking, isAvailable else { return isEnabled }
+        asking = true
+        defer { asking = false }
+        let reason = enabled ? "Turn on the Face ID lock" : "Turn off the Face ID lock"
+        guard let passed = await authenticator.authenticate(reason: reason) else { return isEnabled }
+        do {
+            try await gateKey(enabled, passed)
+        } catch {
+            return isEnabled
         }
         isEnabled = enabled
-        isLocked = false
+        authentication = enabled ? passed : nil
         defaults.set(enabled, forKey: Self.key)
         return isEnabled
     }
 
+    public func appDidBecomeInactive() {
+        isCovered = isEnabled
+    }
+
+    public func appDidBecomeActive() {
+        isCovered = false
+    }
+
     public func appDidEnterBackground() {
-        if isEnabled { isLocked = true }
+        guard isEnabled else { return }
+        isCovered = true
+        isLocked = true
+        askedOnReturn = false
+        authentication = nil
+    }
+
+    /// Asks as the app comes back, once: a prompt the person dismissed also
+    /// brings the app back, and the Unlock button is there for a second try.
+    public func unlockOnReturn() async {
+        guard isLocked, !askedOnReturn else { return }
+        askedOnReturn = true
+        await unlock()
     }
 
     public func unlock() async {
-        guard isLocked else { return }
-        if await authenticator.authenticate(reason: "Unlock Ordewell") { isLocked = false }
+        guard isLocked, !asking else { return }
+        asking = true
+        defer { asking = false }
+        guard let passed = await authenticator.authenticate(reason: "Unlock Ordewell") else { return }
+        authentication = passed
+        isLocked = false
+    }
+
+    /// Turns the lock off without Face ID. Only for starting over, once the
+    /// keys it guarded are deleted.
+    func reset() {
+        isEnabled = false
+        isLocked = false
+        isCovered = false
+        authentication = nil
+        defaults.set(false, forKey: Self.key)
     }
 }

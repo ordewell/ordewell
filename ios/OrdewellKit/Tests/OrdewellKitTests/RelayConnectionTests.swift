@@ -3,122 +3,34 @@ import Foundation
 import Testing
 @testable import OrdewellKit
 
-/// A socket that records what the connection does with it. `receive` returns
-/// what the test delivers, and otherwise waits until the socket fails or closes.
-private final class FakeSocket: RelaySocket, @unchecked Sendable {
-    let request: URLRequest
-    private let failPings: Bool
-    private let lock = NSLock()
-    private var inbox: [Data] = []
-    private var pending: CheckedContinuation<Data, Error>?
-    private var failure: Error?
-    private var closedCode: Int?
-    private var pingCount = 0
-    private var sentFrames: [Data] = []
-
-    init(request: URLRequest, failPings: Bool) {
-        self.request = request
-        self.failPings = failPings
-    }
-
-    var closedWith: Int? { lock.withLock { closedCode } }
-    var pings: Int { lock.withLock { pingCount } }
-    var sent: [Data] { lock.withLock { sentFrames } }
-
-    func send(_ frame: Data) async throws { lock.withLock { sentFrames.append(frame) } }
-
-    func receive() async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            lock.withLock {
-                if !inbox.isEmpty {
-                    continuation.resume(returning: inbox.removeFirst())
-                } else if let failure {
-                    continuation.resume(throwing: failure)
-                } else {
-                    pending = continuation
-                }
-            }
-        }
-    }
-
-    func ping() async throws {
-        lock.withLock { pingCount += 1 }
-        if failPings { throw RelayConnectionError.closed(code: RelayClose.goingAway) }
-    }
-
-    func close(code: Int) {
-        lock.withLock { closedCode = code }
-        fail(RelayConnectionError.closed(code: code))
-    }
-
-    /// The relay sends a frame.
-    func deliver(_ frame: Data) {
-        let waiting = lock.withLock { () -> CheckedContinuation<Data, Error>? in
-            if pending == nil { inbox.append(frame) }
-            defer { pending = nil }
-            return pending
-        }
-        waiting?.resume(returning: frame)
-    }
-
-    /// The network drops the socket.
-    func fail(_ error: Error) {
-        let waiting = lock.withLock { () -> CheckedContinuation<Data, Error>? in
-            failure = failure ?? error
-            defer { pending = nil }
-            return pending
-        }
-        waiting?.resume(throwing: error)
-    }
-}
-
 private final class FakeSockets: RelaySocketFactory, @unchecked Sendable {
+    enum Answer { case accept, wait, refuse(Int) }
+
     private let failPings: Bool
+    private let answers: [Answer]
     private let lock = NSLock()
     private var opened: [FakeSocket] = []
 
-    init(failPings: Bool = false) {
+    /// `answers` is what each upgrade meets, the last one for every later one.
+    init(failPings: Bool = false, answers: [Answer] = [.accept]) {
         self.failPings = failPings
+        self.answers = answers
     }
 
     var all: [FakeSocket] { lock.withLock { opened } }
 
     func open(_ request: URLRequest) -> RelaySocket {
         let socket = FakeSocket(request: request, failPings: failPings)
-        lock.withLock { opened.append(socket) }
-        return socket
-    }
-}
-
-/// A sleep that returns at once for reconnects, records each delay, and lets
-/// `pingRounds` ping intervals pass before it waits until cancelled.
-private actor Sleeps {
-    private(set) var reconnectDelays: [Double] = []
-    private var pingRounds: Int
-
-    init(pingRounds: Int = 0) {
-        self.pingRounds = pingRounds
-    }
-
-    func sleep(_ seconds: Double, _ reason: RelayConnection.SleepReason) async throws {
-        switch reason {
-        case .reconnect:
-            reconnectDelays.append(seconds)
-        case .ping:
-            if pingRounds > 0 {
-                pingRounds -= 1
-                return
-            }
-            try await Task.sleep(for: .seconds(3600))
+        let answer = lock.withLock {
+            opened.append(socket)
+            return answers[min(opened.count, answers.count) - 1]
         }
-    }
-}
-
-@MainActor
-private func waitUntil(_ condition: @MainActor () async -> Bool) async {
-    for _ in 0..<500 {
-        if await condition() { return }
-        try? await Task.sleep(for: .milliseconds(2))
+        switch answer {
+        case .accept: socket.accept()
+        case .wait: break
+        case .refuse(let status): socket.refuse(RelayConnectionError.refused(status: status))
+        }
+        return socket
     }
 }
 
@@ -201,6 +113,7 @@ struct RelayConnectionTests {
         connection.setForeground(false)
         connection.setForeground(true)
         await waitUntil { sockets.all.count == 2 }
+        await waitUntil { connection.state == .connected }
         try await Task.sleep(for: .milliseconds(50))
         #expect(sockets.all.count == 2)
         #expect(sockets.all[0].closedWith == RelayClose.goingAway)
@@ -218,7 +131,7 @@ struct RelayConnectionTests {
             endpoint: endpoint(), signer: signer, sockets: sockets, sleep: { try await sleeps.sleep($0, $1) }
         )
         connection.setForeground(true)
-        await waitUntil { sockets.all.count == 1 }
+        await waitUntil { connection.state == .connected }
         sockets.all[0].fail(URLError(.networkConnectionLost))
         await waitUntil { sockets.all.count == 2 }
         #expect(sockets.all.count == 2)
@@ -264,7 +177,7 @@ struct RelayConnectionTests {
         var frames: [RelayFrame] = []
         connection.onFrame = { frames.append($0) }
         connection.setForeground(true)
-        await waitUntil { sockets.all.count == 1 }
+        await waitUntil { connection.state == .connected }
 
         let data = RelayFrame.data(peer: keys.computerRelay.public, payload: Data([1, 2, 3]))
         try await connection.send(data)
@@ -278,5 +191,121 @@ struct RelayConnectionTests {
         #expect(frames == [data, .control(.presence(peer: keys.computerRelay.public, online: false))])
         connection.setForeground(false)
         await #expect(throws: RelayConnectionError.self) { try await connection.send(data) }
+    }
+
+    @MainActor private func connection(_ sockets: FakeSockets, _ sleeps: Sleeps) -> RelayConnection {
+        RelayConnection(endpoint: endpoint(), signer: signer, sockets: sockets, sleep: { try await sleeps.sleep($0, $1) })
+    }
+
+    @MainActor @Test func itSaysConnectedOnlyOnceTheRelayAcceptsTheUpgrade() async throws {
+        let sockets = FakeSockets(answers: [.wait])
+        let connection = connection(sockets, Sleeps())
+        connection.setForeground(true)
+        await waitUntil { sockets.all.count == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(connection.state == .connecting)
+        await #expect(throws: RelayConnectionError.notConnected) {
+            try await connection.send(.data(peer: keys.computerRelay.public, payload: Data([1])))
+        }
+        sockets.all[0].accept()
+        #expect(await waitUntil { connection.state == .connected })
+        connection.setForeground(false)
+    }
+
+    @MainActor @Test func anUpgradeThatIsNeverAnsweredIsGivenUpAndTriedAgain() async {
+        let sockets = FakeSockets(answers: [.wait, .accept])
+        let connection = connection(sockets, Sleeps(deadlines: 1))
+        connection.setForeground(true)
+        #expect(await waitUntil { connection.state == .connected })
+        #expect(sockets.all.count == 2)
+        #expect(sockets.all[0].closedWith == RelayClose.goingAway)
+        connection.setForeground(false)
+    }
+
+    @MainActor @Test func aPhoneTheComputerRemovedStopsAskingUntilItIsToldTo() async throws {
+        // Refused at the upgrade, as after the app was closed.
+        let refused = FakeSockets(answers: [.refuse(403), .accept])
+        let sleeps = Sleeps()
+        let first = connection(refused, sleeps)
+        first.setForeground(true)
+        #expect(await waitUntil { first.state == .stopped })
+        first.networkChanged()
+        first.setForeground(false)
+        first.setForeground(true)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(first.state == .stopped)
+        #expect(refused.all.count == 1)
+        #expect(await sleeps.reconnectDelays.isEmpty)
+        first.retry()
+        #expect(await waitUntil { first.state == .connected })
+        first.setForeground(false)
+
+        // Removed while connected.
+        let live = FakeSockets()
+        let second = connection(live, sleeps)
+        second.setForeground(true)
+        await waitUntil { second.state == .connected }
+        live.all[0].end(code: 4003)
+        #expect(await waitUntil { second.state == .stopped })
+        #expect(live.all.count == 1)
+    }
+
+    @MainActor @Test func eachRefusalIsToldApartAndWaitsAsLongAsItShould() async {
+        let cases: [(Int, RelayFailure, ClosedRange<Double>)] = [
+            (401, .clock, 30...30), (429, .rateLimited, 60...60), (404, .refused(status: 404), 30...30), (503, .unreachable, 0.5...1),
+        ]
+        for (status, failure, delays) in cases {
+            let sockets = FakeSockets(answers: [.refuse(status), .accept])
+            let sleeps = Sleeps()
+            let connection = connection(sockets, sleeps)
+            var seen: [RelayConnection.State] = []
+            connection.onState = { seen.append($0) }
+            connection.setForeground(true)
+            #expect(await waitUntil { connection.state == .connected })
+            let delay = await sleeps.reconnectDelays.first ?? -1
+            #expect(delays.contains(delay), "HTTP \(status) waited \(delay)")
+            #expect(seen == [.connecting, .waiting(delay, failure), .connecting, .connected])
+            connection.setForeground(false)
+        }
+    }
+
+    @MainActor @Test func aRelayThatAcceptsAndDropsIsAskedLessAndLess() async {
+        let sockets = FakeSockets()
+        let sleeps = Sleeps()
+        let connection = connection(sockets, sleeps)
+        connection.setForeground(true)
+        for round in 1...5 {
+            await waitUntil { sockets.all.count == round && connection.state == .connected }
+            sockets.all[round - 1].end(code: 1006)
+        }
+        await waitUntil { sockets.all.count == 6 }
+        connection.setForeground(false)
+        let delays = await sleeps.reconnectDelays
+        #expect(delays.count == 5 && delays.last! >= 8, "\(delays)")
+    }
+
+    @MainActor @Test func aNetworkChangeReplacesTheSocketAtOnce() async {
+        let sockets = FakeSockets()
+        let sleeps = Sleeps()
+        let connection = connection(sockets, sleeps)
+        connection.setForeground(true)
+        await waitUntil { connection.state == .connected }
+        connection.networkChanged()
+        #expect(await waitUntil { sockets.all.count == 2 && connection.state == .connected })
+        #expect(sockets.all[0].closedWith == RelayClose.goingAway)
+        #expect(await sleeps.reconnectDelays.isEmpty)
+        connection.setForeground(false)
+    }
+}
+
+@Suite("which network changes are worth a new connection")
+struct NetworkChangeTests {
+    @Test func aNewNetworkOrOneThatCameBackIsAndNothingElse() {
+        let wifi = NetworkPath(isUp: true, interfaces: ["en0", "pdp_ip0"])
+        let cellular = NetworkPath(isUp: true, interfaces: ["pdp_ip0"])
+        let none = NetworkPath(isUp: false, interfaces: [])
+        var filter = NetworkChangeFilter()
+        let reports = [wifi, wifi, cellular, none, none, cellular, wifi]
+        #expect(reports.map { filter.isChange($0) } == [false, false, true, false, false, true, true])
     }
 }

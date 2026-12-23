@@ -32,6 +32,14 @@ public final class ComputerStore: ObservableObject {
         try save(computers.filter { $0.room != room })
     }
 
+    /// Notes that the computer removed this phone, or, with nil, that it may be asked again.
+    public func setRemoved(room: String, at date: Date?) throws {
+        guard let index = computers.firstIndex(where: { $0.room == room }), computers[index].removedAt != date else { return }
+        var next = computers
+        next[index].removedAt = date
+        try save(next)
+    }
+
     private func save(_ list: [PairedComputer]) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Self.encoder.encode(list).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

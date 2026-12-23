@@ -37,7 +37,8 @@ public final class CipherState {
     /// at nonce 2^64-1. The nonce stays.
     public func rekey() throws {
         guard let key else { throw NoiseError(.state, "rekey before a key") }
-        self.key = try NoiseCrypto.encrypt(key: key, counter: UInt64.max, ad: Data(), plaintext: Data(count: 32)).prefix(32)
+        // A copy, not a slice: wipe() counts from zero.
+        self.key = Data(try NoiseCrypto.encrypt(key: key, counter: UInt64.max, ad: Data(), plaintext: Data(count: 32)).prefix(32))
     }
 
     func wipe() {
