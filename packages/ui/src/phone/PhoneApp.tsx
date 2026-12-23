@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
+import { planProgressCount, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
 import EscalationInbox from '../chat/components/EscalationInbox';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
@@ -8,8 +8,8 @@ import { runActions } from '../chat/runActions';
 import { TouchContext, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
-import { LoadingState } from '../design/LoadingState';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
+import { useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import type { OnSettings } from './PhoneRoot';
 import { SettingsScreen } from './SettingsScreen';
@@ -48,7 +48,7 @@ function NeedsYouList({ host, onOpenTask }: { host: PhoneSessionHost; onOpenTask
   const { state, readOnly } = useSession(host);
   const answers = useEscalationAnswers(useCallback((answer) => { void host.handle({ type: 'answerEscalation', ...answer }); }, [host]));
   const escalations = state.run.escalations ?? [];
-  if (readOnly) return <p className="phone-empty">Answer this session where it is open, on the computer.</p>;
+  if (readOnly) return <p className="phone-empty">Answer this on the computer, where the session is open.</p>;
   if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">Nothing needs you.</p>;
   return <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask} />;
 }
@@ -62,7 +62,7 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
     <div className="phone-run-bar">
       {state.starting && !actions.has('stop') && <Button size="lg" disabled aria-busy="true">Starting…</Button>}
       {actions.has('run') && <Button size="lg" variant="primary" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'executePlan' }); }}>Run</Button>}
-      {actions.has('stop') && <Button size="lg" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'stopExecution' }); }}>Stop</Button>}
+      {actions.has('stop') && <Button size="lg" variant="danger" onClick={() => { void host.handle({ type: 'sendSystemCommand', command: 'stopExecution' }); }}>Stop</Button>}
     </div>
   );
 }
@@ -71,9 +71,9 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
  * The session screen: Chat, Plan and Needs you, one at a time, and a task over
  * them. All three stay mounted, so a draft and a place in the conversation
  * outlive a look at the plan. The app draws the title, the way back and what
- * the connection is doing.
+ * the connection is doing (navigation.ts).
  */
-export function PhoneApp({ host, transport, onSettings }: { host: PhoneSessionHost; transport: PhoneTransport; onSettings?: OnSettings }): JSX.Element {
+export function PhoneApp({ host, transport, navigation, onSettings }: { host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings }): JSX.Element {
   const session = useSession(host);
   const { state } = session;
   const [view, setView] = useState<View>('chat');
@@ -104,12 +104,22 @@ export function PhoneApp({ host, transport, onSettings }: { host: PhoneSessionHo
     return () => host.setNavigator(null);
   }, [host, openTask]);
 
+  const failed = !host.showing && session.opening === undefined && Boolean(state.error);
+  const placed = taskId === null ? undefined : [...walkPlan(tasks)].find((p) => p.task.id === taskId);
+  const inner = settings ? 'Settings' : taskId !== null ? (placed ? `Task ${placed.label}` : 'Task') : undefined;
+  const leave = useCallback(() => { if (settings) setSettings(false); else setTaskId(null); }, [settings]);
+  useScreen(navigation, host.showing || failed, host.showing ? inner : undefined, leave);
+  // The session comes back from under the screen that left it, as the app's own screens do.
+  const covered = useRef(false);
+  const returns = covered.current && inner === undefined;
+  if (inner !== undefined) covered.current = true;
+
   if (!host.showing) {
     return (
       <main className="phone phone-wait">
-        {session.opening === undefined && state.error
+        {failed
           ? <div className="phone-empty" role="alert"><p>{state.error}</p><Button size="lg" onClick={() => { void host.show(); }}>Try again</Button></div>
-          : <LoadingState label="Opening the session…" />}
+          : null}
       </main>
     );
   }
@@ -127,13 +137,13 @@ export function PhoneApp({ host, transport, onSettings }: { host: PhoneSessionHo
         {problem && !inChat && (
           <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>
         )}
-        <div className="phone-session" hidden={taskId !== null || settings}>
+        <div className={returns ? 'phone-session phone-returns' : 'phone-session'} hidden={inner !== undefined}>
           <div className="phone-tabs" role="tablist" aria-label="Session">
             {tab('chat', 'Chat', undefined, 'Chat')}
             {tab('plan', 'Plan', total > 0 ? `${done}/${total}` : undefined, total > 0 ? `Plan, ${done} of ${total} done` : 'Plan')}
             {tab('needs', 'Needs you', waiting > 0 ? String(waiting) : undefined, waiting > 0 ? `Needs you, ${waiting} waiting` : 'Needs you')}
           </div>
-          {session.readOnly && <p className="phone-notice" role="note">Read only here: another Ordewell on the computer has this session open.</p>}
+          {session.readOnly && <p className="phone-notice" role="note">This session is open in another window on the computer, so you can only read it here.</p>}
           {session.disconnected !== null && (
             <p className="phone-notice" role="status">{session.disconnected}. <button type="button" className="phone-link" onClick={() => host.reconnectSession()}>Connect again</button></p>
           )}
@@ -141,20 +151,20 @@ export function PhoneApp({ host, transport, onSettings }: { host: PhoneSessionHo
             <Surface host={host} layout="conversation" onOpenTask={openTask} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>
-            <RunBar host={host} />
             <div className="phone-scroll"><Surface host={host} layout="plan" onOpenTask={openTask} /></div>
+            <RunBar host={host} />
           </section>
           <section className="phone-view" id="view-needs" role="tabpanel" aria-labelledby="tab-needs" hidden={view !== 'needs'}>
             <div className="phone-scroll phone-needs"><NeedsYou host={host} onOpenTask={openTask} /></div>
           </section>
         </div>
         {taskId !== null && (
-          <div className="phone-session" hidden={settings}>
-            <TaskScreen key={taskId} taskId={taskId} host={host} transport={transport} onBack={() => setTaskId(null)}
+          <div className="phone-session phone-enters" hidden={settings}>
+            <TaskScreen key={taskId} taskId={taskId} host={host} transport={transport}
               onAnswer={() => { setTaskId(null); choose('needs'); }} />
           </div>
         )}
-        {settings && <SettingsScreen host={host} transport={transport} back="Session" onBack={() => setSettings(false)} />}
+        {settings && <SettingsScreen host={host} transport={transport} />}
       </main>
     </TouchContext.Provider>
   );

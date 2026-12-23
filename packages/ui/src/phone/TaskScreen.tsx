@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SurfaceTask, Task, TaskModelAssignment, TaskType } from '@ordewell/core';
 import { cardEditable, scriptTaskText, taskRowView, titledTaskRefOf, walkPlan } from '@ordewell/core/plan-utils';
-import { ChevronLeft } from 'lucide-react';
 import { TaskLogBridgeContext } from '../bridge';
 import { checkLabel, verdictSummary } from '../chat/checkLabel';
 import TaskHandoff from '../chat/components/TaskHandoff';
@@ -30,11 +29,10 @@ type View = 'log' | 'changes' | 'details';
 const VIEWS: readonly { id: View; label: string }[] = [{ id: 'log', label: 'Log' }, { id: 'changes', label: 'Changes' }, { id: 'details', label: 'Details' }];
 
 /** One task: where it stands, what can be done to it, and its log, its changes or what it was asked and handed over. */
-export function TaskScreen({ taskId, host, transport, onBack, onAnswer }: {
+export function TaskScreen({ taskId, host, transport, onAnswer }: {
   taskId: string;
   host: PhoneSessionHost;
   transport: PhoneTransport;
-  onBack: () => void;
   /** Show the list its question is answered in. */
   onAnswer: () => void;
 }): JSX.Element {
@@ -46,10 +44,7 @@ export function TaskScreen({ taskId, host, transport, onBack, onAnswer }: {
   const tasks = state.plan?.tasks ?? [];
   const placed = [...walkPlan(tasks)].find((p) => p.task.id === taskId);
   const live = [...walkPlan(state.run.tasks)].find((p) => p.task.id === taskId)?.task;
-  const back = (
-    <button type="button" className="phone-back" onClick={onBack}><ChevronLeft size={20} aria-hidden="true" />Plan</button>
-  );
-  if (!placed) return <div className="phone-task">{back}<p className="phone-empty">This task is no longer in the plan.</p></div>;
+  if (!placed) return <div className="phone-task"><p className="phone-empty">This task is no longer in the plan.</p></div>;
 
   const { task } = placed;
   const subject = { ...(live ?? task), type: task.type as TaskType, assignedModel: (live ?? task).assignedModel ?? undefined };
@@ -62,18 +57,19 @@ export function TaskScreen({ taskId, host, transport, onBack, onAnswer }: {
   return (
     <div className="phone-task">
       <header className="phone-task-head">
-        {back}
-        <h2>#{placed.label} {task.title}</h2>
-        <p className="phone-task-status">
-          <StatusIndicator status={status.id} />
-          <span>{statusLineOf(row, status, live?.idleSince)}{task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}</span>
-        </p>
-        {(actions.length > 0 || waits) && (
-          <div className="phone-task-actions">
-            {waits && !readOnly && <Button variant="primary" onClick={onAnswer}>Answer…</Button>}
-            {actions.map((action) => <Button key={action.label} onClick={() => { void host.handle(action.message); }}>{action.label}</Button>)}
-          </div>
-        )}
+        <h2>{task.title}</h2>
+        <div className="phone-task-line">
+          <p className="phone-task-status">
+            <StatusIndicator status={status.id} />
+            <span>{statusLineOf(row, status, live?.idleSince)}{task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}</span>
+          </p>
+          {(actions.length > 0 || waits) && (
+            <div className="phone-task-actions">
+              {waits && !readOnly && <Button variant="primary" onClick={onAnswer}>Answer</Button>}
+              {actions.map((action) => <Button key={action.label} onClick={() => { void host.handle(action.message); }}>{action.label}</Button>)}
+            </div>
+          )}
+        </div>
         <div className="phone-tabs" role="tablist" aria-label="Task">
           {VIEWS.map(({ id, label }) => (
             <button key={id} type="button" role="tab" className="phone-tab" aria-selected={view === id} aria-controls="task-view" onClick={() => setView(id)}>{label}</button>

@@ -42,13 +42,18 @@ export function GuideRecommended({ guide, options, id }: { guide: EscalationGuid
   );
 }
 
-/** What each offered option does, behind a native disclosure: keyboard-operable with no script. */
-export function GuideEffects({ guide, options }: { guide: EscalationGuide; options: readonly EscalationOption[] }): React.ReactElement | null {
+/**
+ * What each offered option does, behind a native disclosure: keyboard-operable
+ * with no script. With `why` it holds the rest of the guide too, for a screen
+ * with room for the question and its answers alone.
+ */
+export function GuideEffects({ guide, options, label = 'What each choice does', why = false }: { guide: EscalationGuide; options: readonly EscalationOption[]; label?: string; why?: boolean }): React.ReactElement | null {
   const described = options.filter((o) => guide.effects[o.id]);
-  if (described.length === 0) return null;
+  if (described.length === 0 && !why) return null;
   return (
     <details className="escalation-guide-effects">
-      <summary>What each choice does</summary>
+      <summary>{label}</summary>
+      {why && <GuideWhy guide={guide} />}
       <dl>
         {described.map((o) => (
           <React.Fragment key={o.id}>
@@ -57,6 +62,7 @@ export function GuideEffects({ guide, options }: { guide: EscalationGuide; optio
           </React.Fragment>
         ))}
       </dl>
+      {why && <GuideAfterwards guide={guide} />}
     </details>
   );
 }

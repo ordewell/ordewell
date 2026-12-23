@@ -328,8 +328,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task's may come first.</span>
-          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>Approve or reject…</button>}
+          <span>{touch ? 'This task has a question for you.' : 'Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task\'s may come first.'}</span>
+          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}
 
@@ -379,8 +379,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
             <div className="chat-input-row">
-              <textarea className="task-log-input" value={text} rows={2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : 'Message the task…'}
+              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message this task' : 'Message the task…'}
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
               <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
                 disabled={!stops && !canSend}

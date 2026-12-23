@@ -3,6 +3,7 @@ import type { IsolationPreview } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
 import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 import { Button } from '../../design/Button';
+import { useTouch } from '../touch';
 
 interface PlanApprovalCardProps {
   tasks: readonly { assignedRunner?: string | null; subtasks?: readonly unknown[] }[];
@@ -23,6 +24,7 @@ interface PlanApprovalCardProps {
  * primary (checklist A2).
  */
 export default function PlanApprovalCard({ tasks, isolationPreview, runSettings, settings, onApprove, onAskForChanges, onEditSettings }: PlanApprovalCardProps) {
+  const touch = useTouch();
   const runners = new Set(tasks.map((task) => task.assignedRunner).filter(Boolean)).size;
   const size = [
     `${tasks.length} task${tasks.length === 1 ? '' : 's'}`,
@@ -31,15 +33,23 @@ export default function PlanApprovalCard({ tasks, isolationPreview, runSettings,
   return (
     <section className="plan-approval-card" aria-label="Plan ready to run">
       <h3 className="plan-approval-title">Plan ready to run <span className="plan-approval-size">· {size}</span></h3>
-      <IsolationNotice preview={isolationPreview} />
-      {settings && (
+      {touch
+        ? isolationPreview && (
+          // Open where the run would not go as usual: uncommitted changes, or no copy of its own.
+          <details className="plan-approval-where" open={isolationPreview.status !== 'ready'}>
+            <summary>Where it runs</summary>
+            <IsolationNotice preview={isolationPreview} />
+          </details>
+        )
+        : <IsolationNotice preview={isolationPreview} />}
+      {settings && !touch && (
         <div className="plan-approval-settings">
           <span className="plan-approval-label">Run</span>
           <span className="plan-approval-settings-words">{settings}</span>
           {onEditSettings && <Button variant="ghost" size="sm" onClick={onEditSettings}>Edit</Button>}
         </div>
       )}
-      <PlanApprovalNote runSettings={runSettings} />
+      {(!touch || runSettings?.run.autorun) && <PlanApprovalNote runSettings={runSettings} />}
       <div className="plan-approval-actions">
         <Button onClick={onAskForChanges}>Ask for changes</Button>
         <Button variant="primary" onClick={onApprove}>Run plan</Button>

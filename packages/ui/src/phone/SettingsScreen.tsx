@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TaskModelAssignment } from '@ordewell/core';
 import { AGENT_DEFAULT_MODEL, NO_PLANNER_MODEL, orderByChoice, parallelHint, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine } from '@ordewell/core/plan-utils';
-import { ChevronLeft } from 'lucide-react';
 import { runnersOn, type HostState } from '../chat/hostState';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf } from '../chat/plannerView';
-import { effortLabel, modelLabel } from '../design/assignment';
+import { modelLabel } from '../design/assignment';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import {
-  AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
+  AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
 } from '../design/runSettings';
 import type { SettingsChange } from '../shared/protocol';
 import { ChoiceField, ModelFields, SelectField, StepField, SwitchField } from './fields';
@@ -37,17 +36,14 @@ const requestId = (): string => `phone-${requests += 1}`;
 
 export const settingsKnown = (state: HostState): boolean => state.plannerKnown && state.runnersKnown;
 
-/** Who plans and what runs, in one line. */
+/** Who plans, in one line. */
 export function plannerLine(state: HostState): string {
   const { planner } = state;
   const { current } = plannerModelsOf(state);
   const backend = planner.backends.find((b) => b.id === planner.provider);
-  const count = runnersOn(state).filter((id) => state.runnerList.some((r) => r.id === id)).length;
   return [
     backend?.label ?? planner.provider,
     ...(current ? [modelLabel(current)] : []),
-    ...(current?.thinkingEffort ? [effortLabel(current.thinkingEffort)] : []),
-    `${count} runner${count === 1 ? '' : 's'}`,
   ].filter(Boolean).join(' · ');
 }
 
@@ -56,26 +52,24 @@ export function plannerLine(state: HostState): string {
  * and, once it is there, how its runs go. What a new session starts with is
  * chosen here too, held until it does.
  */
-export function SettingsScreen({ host, transport, onBack, back }: { host: PhoneSessionHost; transport: PhoneTransport; onBack: () => void; back: string }): JSX.Element {
+export function SettingsScreen({ host, transport }: { host: PhoneSessionHost; transport: PhoneTransport }): JSX.Element {
   const { state, readOnly } = useSession(host);
   const connected = useConnected(transport);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   const off = !connected || readOnly;
   return (
-    <div className="phone-task phone-settings">
-      <header className="phone-task-head">
-        <button type="button" className="phone-back" onClick={onBack}><ChevronLeft size={20} aria-hidden="true" />{back}</button>
-        <h2 ref={heading} tabIndex={-1}>{host.started ? 'Session settings' : 'Planner and runners'}</h2>
-      </header>
-      {!connected && <p className="phone-notice" role="status">Settings can be changed once the computer is connected.</p>}
-      {readOnly && <p className="phone-notice" role="note">Read only here: another Ordewell on the computer has this session open.</p>}
+    <div className="phone-task phone-settings phone-enters">
+      {/* The app draws the title; this one is where a screen reader starts. */}
+      <h2 className="visually-hidden" ref={heading} tabIndex={-1}>{host.started ? 'Session settings' : 'Planner and runners'}</h2>
+      {!connected && <p className="phone-notice" role="status">You can change these once the computer is connected.</p>}
+      {readOnly && <p className="phone-notice" role="note">This session is open in another window on the computer, so you can only read it here.</p>}
       <div className="phone-scroll phone-details">
         {settingsKnown(state)
           ? <><Planner host={host} state={state} off={off} /><Runners host={host} state={state} off={off} /></>
           : <Waiting host={host} state={state} />}
         {host.started && <Run host={host} state={state} off={off} />}
-        <p className="phone-hint">API keys, accounts, skills, containers and phones are set up on the computer.</p>
+        <p className="phone-hint">Keys, accounts and everything else are set up on the computer.</p>
       </div>
     </div>
   );
@@ -83,10 +77,10 @@ export function SettingsScreen({ host, transport, onBack, back }: { host: PhoneS
 
 /** Until the computer has said which planners and runners it has, or why it did not. */
 export function Waiting({ host, state }: { host: PhoneSessionHost; state: HostState }): JSX.Element {
-  if (state.detectionError === null) return <LoadingState label="Reading the planner and runners…" />;
+  if (state.detectionError === null) return <LoadingState label="Reading the settings…" />;
   return (
     <div className="phone-empty" role="alert">
-      <p>The planner and runners could not be read: {state.detectionError}</p>
+      <p>The settings could not be read. {state.detectionError}</p>
       <Button onClick={() => { void host.handle({ type: 'refreshModels' }); }}>Try again</Button>
     </div>
   );
@@ -108,7 +102,7 @@ function Planner({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   return (
     <section aria-label="Planner" aria-busy={saving}>
       <h3>Planner</h3>
-      <SelectField label="Planner" value={asked ?? planner.provider} disabled={off || saving} hint={PLANNER_HINT} onPick={(provider) => {
+      <SelectField label="Plans with" value={asked ?? planner.provider} disabled={off || saving} onPick={(provider) => {
         setAsked(provider);
         save(() => host.handle({ type: 'setPlanner', provider, requestId: requestId() }).finally(() => setAsked(undefined)));
       }}>
@@ -123,8 +117,8 @@ function Planner({ host, state, off }: { host: PhoneSessionHost; state: HostStat
       {/* Another planner's models are no choice for the one being switched to. */}
       {asked === undefined && (
         <ModelFields
-          label="Planner model" models={models.choices} current={models.current} unassigned={unassigned} disabled={off || saving}
-          hint={models.refused ?? (!loading && models.offered.length === 0 && failed ? failed : undefined)}
+          label="Model" models={models.choices} current={models.current} unassigned={unassigned} disabled={off || saving}
+          hint={models.refused ?? (!loading && models.offered.length === 0 && failed ? 'The list of models did not load. Check this planner on the computer.' : undefined)}
           onPick={(assignment: TaskModelAssignment) => save(() => host.handle({ type: 'setPlannerModel', provider: planner.provider, modelId: assignment.modelId, effort: assignment.thinkingEffort }))}
         />
       )}
@@ -147,7 +141,7 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   return (
     <section aria-label="Runners">
       <h3>Runners</h3>
-      <p className="phone-hint">{RUNNERS_HINT}</p>
+      <p className="phone-hint">What this session’s tasks may run on.</p>
       {state.runnerList.length === 0 && <p>No runner is set up on the computer yet.</p>}
       {orderByChoice(state.runnerList, (r) => choices[r.id] ?? READY_CHOICE).map((runner) => {
         const choice = choices[runner.id];
@@ -180,7 +174,7 @@ function Run({ host, state, off }: { host: PhoneSessionHost; state: HostState; o
   return (
     <section aria-label="Run" aria-busy={saving}>
       <h3>Run</h3>
-      <p className="phone-hint">How a run is started, watched and merged. Autonomy and Parallel tasks apply to every session on the computer; the rest to this one, and to the next new one.</p>
+      <p className="phone-hint">Autonomy and Parallel tasks apply to every session on the computer.</p>
       <ChoiceField label="Autonomy" options={AUTONOMY} value={settings.autonomous} disabled={disabled} onPick={(autonomous) => change({ autonomous })} />
       <ChoiceField label="Supervisor" options={SUPERVISOR_LEVELS.map((value) => ({ value, label: SUPERVISOR_LEVEL_LABEL[value], hint: SUPERVISOR_HINT[value] }))} value={run.supervisorLevel} disabled={disabled} onPick={(supervisorLevel) => change({ run: { supervisorLevel } })} />
       {unsupervised !== undefined && <p className="phone-hint">Stopped for this run: {unsupervised} <Button disabled={disabled} onClick={again}>Turn back on</Button></p>}

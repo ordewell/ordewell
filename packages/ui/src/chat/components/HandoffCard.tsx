@@ -1,5 +1,6 @@
 import React from 'react';
 import { capConflictFiles, changeText, handoffBaseLine, handoffBranchName, isRepoGroup, mergeOutcome, repoBaseLine, repairedLanded } from '@ordewell/core/plan-utils';
+import { useTouch } from '../touch';
 import type { IsolationHandoffRepo, IsolationLandedTask, IsolationMergeResult } from '@ordewell/core';
 
 /** What the task's landing changed, as Ordewell counted it from git: the runner's own account of it is not where this comes from. */
@@ -61,6 +62,7 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
   const isGroup = isRepoGroup({ repos });
   const branch = handoffBranchName({ repos });
   const base = handoffBaseLine({ repos }, 12);
+  const touch = useTouch();
   return (
     <div className="isolation-handoff">
       <div className="isolation-handoff-header">
@@ -68,9 +70,9 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
           {midRun
             ? midRun.paused ? 'Paused for Merge all: tasks wait for this work in your branch' : 'Tasks wait for Merge all: merge what has landed so far'
             : empty ? (failed > 0 ? `Run ended: ${failed} failed` : 'Run ended: nothing landed')
-            : <>Run complete: review the integration branch</>}
+            : touch ? 'Run complete: look over the changes, then merge' : <>Run complete: review the integration branch</>}
         </span>
-        <code className="isolation-handoff-branch">{branch}</code>
+        {!touch && <code className="isolation-handoff-branch">{branch}</code>}
       </div>
       {deferredTo === 'supervisor' && (
         <div className="isolation-handoff-deferred">The supervisor may merge this when it wakes. You can review or merge it yourself meanwhile.</div>

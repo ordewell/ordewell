@@ -861,6 +861,8 @@ export default function App({ layout = 'chat', selection, goal }: {
 
   // Only what is happening now; an idle composer shows a command tip instead (#137).
   const getPlaceholder = (): string | undefined => {
+    // One line on a phone; a message sent early is listed as waiting.
+    if (touch) return undefined;
     if (compacting) return 'Queue a message for when the context is compacted...';
     if (isResearchActive) return 'Queue a message for when the planner is done...';
     if (isExecuting) return 'AI is working...';
@@ -1618,7 +1620,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <div className="message-list" tabIndex={-1} ref={messageListCallbackRef}>
         {/* Before the host's first answer it is probing for coding agents, which a
             cold machine takes a while over: the wait is named, not "Loading…". */}
-        {!hasContent && !isReady && (
+        {!hasContent && !isReady && !touch && (
           <div className="loading-state">
             <div className="loading-pulse" />
             <p>{DETECTING_AGENTS}</p>
@@ -1627,7 +1629,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         )}
 
         {/* Who can plan comes from the probe for coding agents, which can answer after the catalog. */}
-        {!hasContent && isReady && !canPlan && !plannerKnown && (
+        {!hasContent && isReady && !canPlan && !plannerKnown && (!touch || detectionError !== null) && (
           <div className="loading-state">
             {detectionError === null && <div className="loading-pulse" />}
             <p><Detecting error={detectionError} onRetry={handleModelsRefresh} /></p>
@@ -1635,7 +1637,11 @@ export default function App({ layout = 'chat', selection, goal }: {
           </div>
         )}
 
-        {!hasContent && isReady && !canPlan && plannerKnown && (
+        {touch && !hasContent && isReady && plannerKnown && (
+          <p className="touch-empty">{canPlan ? 'No messages yet.' : 'Nothing on the computer can plan yet. Set up a coding agent or an API key there first.'}</p>
+        )}
+
+        {!touch && !hasContent && isReady && !canPlan && plannerKnown && (
           <GetStarted
             runnerNames={agentNames}
             onConfigure={handleConfigureApiKey}
@@ -1647,7 +1653,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           />
         )}
 
-        {emptyStateShown && (
+        {emptyStateShown && !touch && (
           <EmptyState
             onLoadSession={handleLoadSession}
             runSettings={host.runSettings}

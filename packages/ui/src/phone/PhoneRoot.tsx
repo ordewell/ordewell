@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
 import { PhoneApp } from './PhoneApp';
 import { PhoneSessionHost } from './phoneSessionHost';
+import type { PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import { StartScreen } from './StartScreen';
 import { useSession } from './useSession';
@@ -14,7 +15,7 @@ export type OnSettings = (listener: () => void) => () => void;
  * Until then its project may change, each with a host of its own, since
  * what plans and runs there is that folder's.
  */
-export function PhoneRoot({ start, bridge, transport, onSettings }: { start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; onSettings?: OnSettings }): JSX.Element {
+export function PhoneRoot({ start, bridge, transport, navigation, onSettings }: { start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings }): JSX.Element {
   const [host, setHost] = useState(() => new PhoneSessionHost(start, transport, bridge));
   const [goal, setGoal] = useState('');
   useSession(host);
@@ -48,7 +49,7 @@ export function PhoneRoot({ start, bridge, transport, onSettings }: { start: Pho
   };
 
   if (start.start && !started) {
-    return <StartScreen host={host} transport={transport} projects={start.start.projects} onProject={choose} goal={goal} onGoal={setGoal} />;
+    return <StartScreen host={host} transport={transport} navigation={navigation} projects={start.start.projects} onProject={choose} goal={goal} onGoal={setGoal} />;
   }
-  return <PhoneApp host={host} transport={transport} onSettings={onSettings} />;
+  return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} />;
 }

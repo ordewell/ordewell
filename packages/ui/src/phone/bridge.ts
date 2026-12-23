@@ -12,6 +12,8 @@ export type PhoneRequest =
   | { type: 'unfollow'; stream: number }
   | { type: 'ask'; message: string; detail?: string; choices: { id: string; label: string }[] }
   | { type: 'openLink'; url: string }
+  /** The page shows the session, or with a title a screen inside it: the app draws the title and the way back. */
+  | { type: 'screen'; title?: string }
   /** A new session is to start in another of the projects the app was given; refused once it has begun. */
   | { type: 'project'; workspace: string }
   /** The new session is there: the page is that session's from now on. */
@@ -41,6 +43,8 @@ export interface PhoneEvents {
   scale(scale: number): void;
   /** The app's own button for the session's settings. */
   settings(): void;
+  /** The app's own way back out of a screen inside the session. */
+  back(): void;
   frame(stream: number, text: string): void;
   closed(stream: number, code: number, reason: string): void;
 }
@@ -52,6 +56,7 @@ export interface PhoneBridge {
   unfollow(stream: number): Promise<void>;
   ask(message: string, detail: string | undefined, choices: { id: string; label: string }[]): Promise<string | null>;
   openLink(url: string): Promise<void>;
+  screen(title?: string): Promise<void>;
   project(workspace: string): Promise<void>;
   started(goal: string): Promise<void>;
 }
@@ -69,6 +74,7 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     unfollow: async (stream) => { await post({ type: 'unfollow', stream }); },
     ask: async (message, detail, choices) => await post({ type: 'ask', message, ...(detail !== undefined ? { detail } : {}), choices }) as string | null,
     openLink: async (url) => { await post({ type: 'openLink', url }); },
+    screen: async (title) => { await post({ type: 'screen', ...(title !== undefined ? { title } : {}) }); },
     project: async (workspace) => { await post({ type: 'project', workspace }); },
     started: async (goal) => { await post({ type: 'started', goal }); },
   };

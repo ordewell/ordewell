@@ -266,7 +266,7 @@ export default function ChatInput({
   // visually hidden description exposes the same words to assistive technology.
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? 'Message the planner' : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? 'Message' : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;

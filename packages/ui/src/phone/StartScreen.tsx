@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button } from '../design/Button';
 import { SelectField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
+import { useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import { plannerLine, SettingsScreen, settingsKnown, useConnected, Waiting } from './SettingsScreen';
 import { useSession } from './useSession';
@@ -15,12 +16,13 @@ export function projectNames(projects: readonly string[]): string[] {
 }
 
 /**
- * A new session: where, what, start. What it is planned and run with is the
+ * A new session: what, where, start. What it is planned and run with is the
  * last session's, said in one line that opens onto the choice.
  */
-export function StartScreen({ host, transport, projects, onProject, goal, onGoal }: {
+export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal }: {
   host: PhoneSessionHost;
   transport: PhoneTransport;
+  navigation: PhoneNavigation;
   projects: readonly string[];
   /** False when the app keeps the project it has: a start sent there may still stand. */
   onProject: (workspace: string) => Promise<boolean>;
@@ -33,7 +35,8 @@ export function StartScreen({ host, transport, projects, onProject, goal, onGoal
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState('');
   const line = useRef<HTMLButtonElement>(null);
-  const pathId = useId();
+  const leave = useCallback(() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }, []);
+  useScreen(navigation, true, choosing ? 'Planner and runners' : undefined, leave);
 
   useEffect(() => {
     // As a chat does when it can draw: the host reads the planner and runners for it.
@@ -62,7 +65,7 @@ export function StartScreen({ host, transport, projects, onProject, goal, onGoal
     return (
       <main className="phone">
         {problem && <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>}
-        <SettingsScreen host={host} transport={transport} back="New session" onBack={() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }} />
+        <SettingsScreen host={host} transport={transport} />
       </main>
     );
   }
@@ -70,23 +73,24 @@ export function StartScreen({ host, transport, projects, onProject, goal, onGoal
   return (
     <main className="phone phone-start">
       <div className="phone-scroll phone-details">
-        <SelectField label="Project" value={host.workspace} disabled={starting} onPick={(workspace) => {
-          setProblem('');
-          void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
-        }}>
-          {projects.map((path, at) => <option key={path} value={path}>{names[at]}</option>)}
-        </SelectField>
-        <p className="phone-hint phone-path" id={pathId}>{host.workspace}</p>
-        <label className="phone-field">
-          <span className="phone-field-label">Goal</span>
-          <textarea className="ow-input" rows={5} value={goal} disabled={starting} placeholder="Describe what you want done" onChange={(event) => onGoal(event.target.value)} />
+        <label className="phone-goal">
+          <span className="visually-hidden">Goal</span>
+          <textarea className="ow-input" rows={4} value={goal} disabled={starting} placeholder="What do you want done?" onChange={(event) => onGoal(event.target.value)} />
         </label>
-        {!known ? <Waiting host={host} state={state} />
-          : canPlan ? (
-            <button ref={line} type="button" className="phone-quiet" disabled={starting} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
-              <span>{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
-            </button>
-          ) : <p className="phone-notice" role="note">No planner is ready on the computer. Set up a coding agent or an API key there first.</p>}
+        <section aria-label="Where and with what">
+          <SelectField label="Project" value={host.workspace} disabled={starting} onPick={(workspace) => {
+            setProblem('');
+            void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
+          }}>
+            {projects.map((path, at) => <option key={path} value={path}>{names[at]}</option>)}
+          </SelectField>
+          {!known ? <Waiting host={host} state={state} />
+            : canPlan ? (
+              <button ref={line} type="button" className="phone-field phone-row" disabled={starting} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
+                <span className="phone-field-label">Planner</span><span className="phone-row-value">{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ) : <p className="phone-hint" role="note">Nothing on the computer can plan yet. Set up a coding agent or an API key there first.</p>}
+        </section>
         {problem && <p className="phone-start-problem" role="alert">{problem}</p>}
       </div>
       <div className="phone-start-bar">

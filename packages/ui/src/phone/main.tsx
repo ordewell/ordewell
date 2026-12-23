@@ -4,6 +4,7 @@ import '../scale.css';
 import '../styles.css';
 import '../design.css';
 import './phone.css';
+import { PhoneNavigation } from './navigation';
 import { phoneBridge, type PhoneEvents, type PostToApp } from './bridge';
 import { PhoneRoot } from './PhoneRoot';
 import { PhoneTransport } from './phoneTransport';
@@ -20,6 +21,7 @@ declare global {
 }
 
 let events: PhoneTransport['events'] | undefined;
+let navigation: PhoneNavigation | undefined;
 const settingsListeners = new Set<() => void>();
 
 /** What the app calls, by name; before the page is ready there is nothing to tell. */
@@ -27,6 +29,7 @@ export const status: PhoneEvents['status'] = (connected) => events?.status(conne
 export const frame: PhoneEvents['frame'] = (stream, text) => events?.frame(stream, text);
 export const closed: PhoneEvents['closed'] = (stream, code, reason) => events?.closed(stream, code, reason);
 
+export const back: PhoneEvents['back'] = () => navigation?.goBack();
 export const settings: PhoneEvents['settings'] = () => { for (const listener of [...settingsListeners]) listener(); };
 
 /**
@@ -50,6 +53,7 @@ function fit(): void {
   const width = Math.round(seen.width * seen.scale / drawnAt);
   const content = `width=${width}, initial-scale=${drawnAt}, minimum-scale=${drawnAt}, maximum-scale=${drawnAt}, viewport-fit=cover`;
   if (meta.getAttribute('content') !== content) meta.setAttribute('content', content);
+  document.documentElement.style.setProperty('--phone-scale', String(drawnAt));
 }
 
 async function begin(): Promise<void> {
@@ -63,8 +67,9 @@ async function begin(): Promise<void> {
   window.addEventListener('resize', fit);
   const transport = new PhoneTransport(bridge, start);
   events = transport.events;
+  navigation = new PhoneNavigation(bridge);
   createRoot(root).render(
-    <PhoneRoot start={start} bridge={bridge} transport={transport} onSettings={(listener) => {
+    <PhoneRoot start={start} bridge={bridge} transport={transport} navigation={navigation} onSettings={(listener) => {
       settingsListeners.add(listener);
       return () => { settingsListeners.delete(listener); };
     }} />,

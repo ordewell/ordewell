@@ -1,9 +1,11 @@
 /*
- * The session screen on a phone. The colours are the desktop app's, light and
- * dark by the phone's own setting; the sizes are ui's, which the app draws
+ * The session screen on a phone, drawn as the app around it is: the system's
+ * ground, cards, type and controls, with the desktop app's colours for what
+ * they mean (status, runners, diffs). The sizes are ui's, which the app draws
  * larger, by its base scale and the person's text size (main.tsx), so
  * everything grows together and still wraps to the screen. What is here is
- * the phone's own chrome, and what of the shared chat a finger needs bigger.
+ * the phone's own chrome, and what of the shared chat a finger needs bigger
+ * or a small screen has no room for.
  */
 @import '../../../desktop/src/renderer/theme.css';
 
@@ -11,56 +13,134 @@
   --ow-font-sans: -apple-system, system-ui, sans-serif;
   --ow-font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
   /* 44 pt at the app's base scale (SessionScreen.swift). */
-  --phone-hit: 36px;
+  --phone-hit: 34px;
+  --phone-side: 15px;
+  --phone-card: 16px;
+  --phone-scale: 1.3077;
+  /* Labels in a row that cannot wrap: they grow to 20 pt with the person's text and stop, as the system's own bars do. */
+  --phone-bar-type: min(12px, calc(20px / var(--phone-scale)));
+}
+
+/* The system's grounds, labels and separators, and the app's own accent (AccentColor, OnAccent). */
+@media (prefers-color-scheme: light) {
+  :root {
+    --ow-bg: #f2f2f7;
+    --ow-bg-chrome: #f2f2f7;
+    --ow-bg-sidebar: #ffffff;
+    --ow-bg-widget: #ffffff;
+    --ow-bg-overlay: #ffffff;
+    --ow-bg-input: #ffffff;
+    --ow-bg-code: #f2f2f7;
+    --ow-surface-card: #ffffff;
+    --ow-surface-card-hover: #ffffff;
+    --ow-surface-card-border: transparent;
+    --ow-surface-card-shadow: transparent;
+    --ow-surface-inset: #f2f2f7;
+    --ow-border: #dcdce0;
+    --ow-border-widget: #dcdce0;
+    --ow-fg: #000000;
+    --ow-fg-secondary: #636368;
+    --ow-fg-muted: #636368;
+    --ow-fg-link: #06677f;
+    --ow-accent-fill: #087e9b;
+    --phone-fill: #e6e6eb;
+    --phone-thumb: #ffffff;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ow-bg: #000000;
+    --ow-bg-chrome: #000000;
+    --ow-bg-sidebar: #1c1c1e;
+    --ow-bg-widget: #1c1c1e;
+    --ow-bg-overlay: #2c2c2e;
+    --ow-bg-input: #1c1c1e;
+    --ow-bg-code: #2c2c2e;
+    --ow-bg-hover: #2c2c2e;
+    --ow-surface-card: #1c1c1e;
+    --ow-surface-card-hover: #1c1c1e;
+    --ow-surface-card-border: transparent;
+    --ow-surface-card-shadow: transparent;
+    --ow-surface-card-highlight: transparent;
+    --ow-surface-inset: #2c2c2e;
+    --ow-border: #38383a;
+    --ow-border-widget: #38383a;
+    --ow-fg: #ffffff;
+    --ow-fg-secondary: #a1a1a8;
+    --ow-fg-muted: #a1a1a8;
+    --ow-fg-link: #22b8dc;
+    --ow-accent-fill: #22b8dc;
+    --ow-accent-on: #04191f;
+    --phone-fill: #2c2c2e;
+    --phone-thumb: #636366;
+  }
 }
 
 html, body, #root { height: 100%; }
 html { -webkit-text-size-adjust: 100%; }
-body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -webkit-tap-highlight-color: transparent; }
+body { overflow: hidden; overscroll-behavior: none; background: var(--ow-bg); font: var(--ow-type-body); letter-spacing: normal; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+button, summary, .phone-tab { -webkit-user-select: none; user-select: none; }
+button:not(:disabled):active, .phone-file:active { opacity: .6; }
+.touch-empty { margin: auto; padding: var(--ow-space-6) var(--phone-side); color: var(--ow-fg-secondary); text-align: center; }
 
 .phone, .phone-session, .phone-task, .phone-view { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
 .phone { height: 100%; }
 .phone [hidden] { display: none; }
 .phone-wait { align-items: center; justify-content: center; }
-.phone-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.phone-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.phone ::-webkit-scrollbar { display: none; }
+
+/* A screen inside the session comes and goes as the app's own do. */
+.phone-enters { animation: phone-enters 320ms cubic-bezier(.2, .85, .25, 1); }
+.phone-returns { animation: phone-returns 320ms cubic-bezier(.2, .85, .25, 1); }
+@keyframes phone-enters { from { transform: translateX(100%); } }
+@keyframes phone-returns { from { transform: translateX(-30%); } }
+@media (prefers-reduced-motion: reduce) { .phone-enters, .phone-returns { animation: none; } }
 
 /* ui sizes a chat to its window; here it fills its view. */
 .phone .chat-container, .phone .task-log-container { flex: 1; height: 100%; min-height: 0; }
 
-.phone-tabs { flex: none; display: flex; border-bottom: 1px solid var(--ow-border); }
-.phone-tab { flex: 1 1 auto; min-width: 0; min-height: var(--phone-hit); padding: var(--ow-space-1) var(--ow-space-2); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ow-fg-secondary); font: var(--ow-type-label); overflow-wrap: anywhere; }
-.phone-tab[aria-selected='true'] { color: var(--ow-fg); border-bottom-color: var(--ow-accent); }
-.phone-tab-note { margin-inline-start: var(--ow-space-1); color: var(--ow-fg-muted); font-variant-numeric: tabular-nums; }
-.phone-tab[data-attention] .phone-tab-note { padding: 1px 6px; border-radius: var(--ow-radius-pill); background: var(--ow-status-attention); color: var(--ow-bg); font-weight: 600; }
+/* The system's segmented control. */
+.phone-tabs { flex: none; display: flex; margin: var(--ow-space-1) var(--phone-side) var(--ow-space-2); padding: 2px; border-radius: var(--ow-radius-pill); background: var(--phone-fill); }
+.phone-tab { position: relative; flex: 1 1 auto; min-width: 0; min-height: 28px; padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-radius-pill); background: none; color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); white-space: nowrap; }
+/* The finger's 44 pt, past the pill it sees. */
+.phone-tab::after { content: ''; position: absolute; inset: -4px 0; }
+.phone-tab[aria-selected='true'] { background: var(--phone-thumb); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
+.phone-tab-note { margin-inline-start: .35em; color: var(--ow-fg-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
+.phone-tab[aria-selected='true'] .phone-tab-note { color: inherit; }
+.phone-tab[data-attention] .phone-tab-note { padding: .05em .5em; border-radius: var(--ow-radius-pill); background: var(--ow-status-attention); color: var(--ow-bg); font-weight: 600; }
 
-.phone-empty { margin: auto; padding: var(--ow-space-6) var(--ow-space-4); color: var(--ow-fg-secondary); text-align: center; overflow-wrap: anywhere; }
+.phone-empty { margin: auto; padding: var(--ow-space-6) var(--phone-side); color: var(--ow-fg-secondary); text-align: center; overflow-wrap: anywhere; }
 .phone-empty p { margin-bottom: var(--ow-space-3); }
-.phone-notice { flex: none; margin: 0; padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.phone-notice { flex: none; margin: 0 var(--phone-side) var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-radius: var(--ow-space-3); background: var(--ow-surface-card); color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .phone-problem { display: flex; align-items: center; gap: var(--ow-space-2); color: var(--ow-fg); }
 .phone-problem > span { flex: 1; min-width: 0; }
 .phone-link { min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
 
-.phone-run-bar { flex: none; display: flex; gap: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); }
-.phone-run-bar > * { flex: 1; }
+/* What a screen is for sits at its foot, under the thumb. */
+.phone-run-bar, .phone-start-bar { flex: none; display: flex; flex-direction: column; gap: var(--ow-space-2); padding: var(--ow-space-2) var(--phone-side) var(--ow-space-3); }
 
-.phone-back { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--phone-hit); margin-inline-start: calc(-1 * var(--ow-space-1)); padding: 0 var(--ow-space-2) 0 0; border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
-.phone-task-head { flex: none; display: flex; flex-direction: column; gap: var(--ow-space-1); padding: 0 var(--ow-space-3); }
-.phone-task-head h2 { margin: 0; font: var(--ow-type-heading); overflow-wrap: anywhere; }
-.phone-task-status { display: flex; align-items: center; gap: var(--ow-space-1); margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.phone-task-head { flex: none; padding: 0 var(--phone-side); }
+.phone-task-head h2 { margin: 0; font: 600 min(17px, calc(28px / var(--phone-scale)))/1.25 var(--ow-font-sans); overflow-wrap: anywhere; }
+.phone-task-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ow-space-2); min-height: var(--phone-hit); margin-bottom: var(--ow-space-1); }
+.phone-task-status { flex: 1 1 auto; display: flex; align-items: center; gap: var(--ow-space-1); min-width: 0; margin: 0; color: var(--ow-fg-secondary); font: 400 var(--phone-bar-type)/1.4 var(--ow-font-sans); }
 .phone-task-status > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); padding: var(--ow-space-1) 0; }
-.phone-task-head .phone-tabs { margin-inline: calc(-1 * var(--ow-space-3)); }
+.phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }
+.phone-task-actions .ow-button { font-size: var(--phone-bar-type); }
+.phone-task-head .phone-tabs { margin-inline: 0; }
 
-.phone-files { margin: 0; padding: 0; list-style: none; }
-.phone-files > li { border-bottom: 1px solid var(--ow-border); }
-.phone-file { display: flex; align-items: center; gap: var(--ow-space-2); width: 100%; min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
-.phone-file-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.phone-files { margin: var(--ow-space-1) var(--phone-side) var(--ow-space-4); padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); list-style: none; }
+.phone-files > li + li { border-top: 1px solid var(--ow-border); }
+.phone-file { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ow-space-2); width: 100%; min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.phone-file-name { flex: 1 1 8em; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.phone-file-name strong { font-weight: 500; }
 .phone-file-folder { color: var(--ow-fg-muted); font: var(--ow-type-small); }
-.phone-file-count { flex: none; font: var(--ow-type-code-small); }
+.phone-file-count { flex: none; font: var(--ow-type-small); font-variant-numeric: tabular-nums; }
 .phone-added { color: var(--ow-status-passed); }
 .phone-removed { color: var(--ow-status-failed); }
 /* A long line is scrolled to, in its own box, so it never widens the screen. */
-.phone-patch { margin: 0; padding: var(--ow-space-2) 0; overflow-x: auto; background: var(--ow-bg-code); font: var(--ow-type-code-small); }
+.phone-patch { margin: 0; padding: var(--ow-space-2) 0; overflow-x: auto; background: var(--ow-bg-code); font: 400 11px/17px var(--ow-font-mono); }
 .phone-patch code { display: inline-block; min-width: 100%; font: inherit; }
 .phone-patch code > span { display: block; padding-inline: var(--ow-space-2); white-space: pre; }
 .phone-patch-mark { display: inline-block; width: 1.4em; user-select: none; -webkit-user-select: none; }
@@ -68,58 +148,128 @@ body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -
 .phone-patch-added { background: var(--ow-diff-inserted); }
 .phone-patch-removed { background: var(--ow-diff-removed); }
 
-.phone-details { padding: var(--ow-space-3); }
-.phone-details section { margin-bottom: var(--ow-space-5); }
-.phone-details h3 { margin: 0 0 var(--ow-space-1); color: var(--ow-fg-secondary); font: var(--ow-type-label); }
+/* Sections as the system groups them: a quiet heading over a card of rows. */
+.phone-details { padding: var(--ow-space-2) var(--phone-side) var(--ow-space-6); }
+.phone-details section { margin-bottom: var(--ow-space-5); padding: 0 var(--ow-space-3); border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone-details section:has(> h3) { margin-top: 28px; }
+.phone-details h3 { margin: 0; padding: 0 0 6px; height: 0; transform: translateY(-24px); color: var(--ow-fg-secondary); font: 600 12px/18px var(--ow-font-sans); white-space: nowrap; }
+.phone-details h3 + * { margin-top: -6px; }
+.phone-details section > :is(p, pre, ul, div:not([class])) { padding-block: var(--ow-space-2); }
 .phone-details ul { padding-inline-start: var(--ow-space-4); }
 .phone-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ow-type-body); }
+.phone-details .task-assignment-label { display: none; }
+
+/* A row: what it is on the left, what it says on the right, and its hint under both. */
+.phone-field { display: block; padding: var(--ow-space-1) 0; }
+.phone-field + .phone-field { border-top: 1px solid var(--ow-border); }
+.phone-field > label, .phone-row, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--ow-space-3); min-height: var(--phone-hit); }
+.phone-field-label { flex: 0 1 auto; color: var(--ow-fg); }
+.phone-field .ow-select.ow-select { flex: 0 1 auto; field-sizing: content; max-width: 100%; min-height: var(--phone-hit); padding-block: 0; padding-inline-start: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ow-fg-secondary); font: inherit; text-align: end; text-align-last: end; text-overflow: ellipsis; }
+.phone-row { width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
+.phone-row-value { flex: 1 1 0; min-width: 6em; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
+.phone-row > svg { flex: none; color: var(--ow-fg-muted); margin-inline-start: calc(-1 * var(--ow-space-2)); }
+.phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill); }
+.phone-step { display: inline-flex; align-items: center; gap: var(--ow-space-2); }
+.phone-step .ow-button { min-width: var(--phone-hit); font-size: 16px; }
+.phone-step output { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.phone-choice { display: flex; margin-block: var(--ow-space-1); padding: 2px; border-radius: var(--ow-radius-pill); background: var(--phone-fill); }
+.phone-choice button { flex: 1 1 auto; min-height: 30px; padding: 0 var(--ow-space-2); border: 0; border-radius: var(--ow-radius-pill); background: none; color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); }
+.phone-choice button[aria-pressed='true'] { background: var(--phone-thumb); font-weight: 600; box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
+.phone-choice button:disabled { opacity: .6; }
+.phone-field > .phone-field-label { padding-top: var(--ow-space-1); }
+.phone-hint { margin: 0; padding-bottom: var(--ow-space-1); color: var(--ow-fg-muted); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.phone-hint .ow-button { margin-inline-start: var(--ow-space-2); }
+.phone-details > .phone-hint { padding: 0 var(--ow-space-3); }
+
+/* The goal is the screen: the first thing on it, and nothing drawn around the words but their card. */
+.phone-goal { display: block; margin-bottom: var(--ow-space-5); }
+.phone-goal textarea.ow-input { display: block; width: 100%; max-width: none; padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); outline: 0; box-shadow: none; background: var(--ow-surface-card); color: var(--ow-fg); font: inherit; resize: none; }
+.phone-start-problem { margin: 0 0 var(--ow-space-3); padding: 0 var(--ow-space-3); color: var(--ow-status-failed); overflow-wrap: anywhere; }
+.phone-start .phone-empty { padding: var(--ow-space-3) 0; }
+
+/* The system's buttons: a capsule, filled for the one that matters, tinted for the rest. */
+.phone :is(.ow-button, .task-log-open-btn, .task-action-btn, .plan-action-btn, .task-log-detail, .btn-secondary, .checkpoint-panel button, .approval-card button, .isolation-handoff button, .error-state button, .task-log-error button, .task-log-checkpoint-action) {
+  height: auto; min-height: var(--phone-hit); margin: 0; padding: var(--ow-space-1) var(--ow-space-4); border: 0; border-radius: var(--ow-radius-pill); background: var(--phone-fill); color: var(--ow-fg-link); font: var(--ow-type-label); white-space: normal;
+}
+.phone :is(.ow-button-primary, .task-action-btn.run, .escalation-option-recommended, .approval-card-allow, .task-log-checkpoint-action) { background: var(--ow-accent-fill); color: var(--ow-accent-on); font-weight: 600; }
+.phone :is(.ow-button-danger, .task-action-btn.cancel, .approval-card-deny) { color: var(--ow-status-failed); }
+.phone .ow-button-lg { min-height: 38px; font-weight: 600; }
+.phone .ow-button-label { white-space: normal; }
+
+/* The conversation: the planner on a card, the person on a tint of the accent. */
+.phone .message-list { padding-block: var(--ow-space-1) var(--ow-space-3); }
+.phone .chat-msg { padding: var(--ow-space-1) var(--phone-side); }
+.phone .chat-msg-bubble { padding: var(--ow-space-2) var(--ow-space-3); border: 0; border-radius: var(--phone-card); }
+.phone .chat-msg-planner .chat-msg-bubble { background: var(--ow-surface-card); }
+.phone .chat-msg-planner .chat-msg-bubble:has(> .chat-msg-content:empty) { display: none; }
+.phone .chat-msg-user { align-items: flex-end; }
+.phone .chat-msg-user .chat-msg-bubble { width: auto; max-width: 88%; background: color-mix(in srgb, var(--ow-accent-fill) 18%, var(--ow-bg)); }
+/* On whose side a message is says who wrote it. */
+.phone :is(.chat-msg-user .chat-msg-speaker, .chat-msg-machine) { display: none; }
+.phone .chat-msg-working { padding-inline: calc(var(--phone-side) + var(--ow-space-1)); }
+
+.phone .chat-input, .phone .task-log-composer { border: 0; background: var(--ow-bg); }
+.phone .chat-input-wrapper { padding: var(--ow-space-1) var(--phone-side) var(--ow-space-2); }
+.phone .task-log-composer { padding: var(--ow-space-1) var(--phone-side) var(--ow-space-2); }
+.phone .chat-input-inner { padding: 2px; border: 1px solid var(--ow-border); border-radius: 21px; background: var(--ow-surface-card); }
+.phone .chat-input-inner:focus-within { border-color: var(--ow-border); box-shadow: none; }
+.phone :is(.chat-input-inner textarea, .chat-input-highlight-backdrop) { min-height: 0; padding: 7px 4px 7px 12px; font-size: 13px; line-height: 1.5; letter-spacing: normal; }
+.phone .chat-input-inner textarea::placeholder { font-size: 13px; white-space: nowrap; }
+.phone .send-btn { position: relative; width: 28px; height: 28px; min-width: 28px; min-height: 28px; margin: 3px; padding: 0; border-radius: 50%; background: var(--ow-accent-fill); color: var(--ow-accent-on); opacity: 1; }
+.phone .send-btn::after { content: ''; position: absolute; inset: -5px; }
+.phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
+.phone :is(.slash-suggestion-item) { min-height: 44px; }
+
+/* The plan: a card for each stage's tasks, and a row that opens one. */
+.phone .plan-list { padding: 0 var(--phone-side) var(--ow-space-4); }
+.phone .plan-head { padding: var(--ow-space-1) var(--ow-space-3) 0; }
+.phone .plan-head-segment.ow-status-idle { background: var(--ow-border); }
+.phone .plan-stage-head { margin: var(--ow-space-4) 0 var(--ow-space-1); padding: 0 var(--ow-space-3); font: 600 12px/18px var(--ow-font-sans); letter-spacing: normal; text-transform: none; }
+.phone .task-list-rows { gap: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone .task-list-rows > * + * { border-top: 1px solid var(--ow-border); }
+.phone .task-card.task-row-card, .phone .task-card.task-row-card:hover { border: 0; border-radius: 0; background: none; }
+.phone .task-with-controls-top > .task-card > .task-card-header.task-summary-row { min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); }
+.phone .task-row-head { align-items: flex-start; }
+.phone .task-row-head > :not(.task-heading) { margin-top: 3px; }
+.phone .task-row-head .task-title-text { white-space: normal; overflow: visible; font: 500 13px/20px var(--ow-font-sans); }
+.phone .task-row-head > .task-heading { overflow: visible; }
+.phone .task-row-assignment { flex-wrap: wrap; white-space: normal; font: var(--ow-type-small); }
+.phone .task-row-status { min-height: 0; font: var(--ow-type-small); }
+.phone .task-row-status-text { white-space: normal; }
+/* The ring says so, and the row opens the task. */
+.phone :is(.task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-action) { display: none; }
+
+.phone .plan-approval-card, .phone .isolation-handoff { margin: var(--ow-space-2) var(--phone-side); padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); box-shadow: none; }
+.phone .plan-approval-size { color: var(--ow-fg-secondary); font-weight: 400; }
+.phone .plan-approval-where > summary, .phone .escalation-guide-effects > summary { min-height: var(--phone-hit); display: flex; align-items: center; color: var(--ow-fg-link); font: var(--ow-type-label); list-style: none; }
+.phone :is(.plan-approval-where, .escalation-guide-effects) > summary::-webkit-details-marker { display: none; }
+.phone .plan-approval-where .isolation-notice { margin: 0; padding: 0 0 var(--ow-space-3); border: 0; background: none; box-shadow: none; }
+.phone .isolation-notice-title { display: none; }
+.phone .plan-approval-actions { display: flex; flex-direction: column-reverse; gap: var(--ow-space-2); }
 
 /* Needs you is a screen here, not a list dropped over the chat from its usage line. */
 .phone-needs .escalation-inbox { display: block; position: static; }
 .phone-needs .escalation-inbox-bar { display: none; }
-.phone-needs .escalation-inbox-body { position: static; width: auto; max-width: none; max-height: none; padding: var(--ow-space-3); overflow: visible; border: 0; background: none; box-shadow: none; animation: none; font: var(--ow-type-body); }
-.phone-needs .escalation-entry { padding-block: var(--ow-space-3); }
-.phone-needs .escalation-entry-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }
+.phone-needs .escalation-inbox-body { position: static; width: auto; max-width: none; max-height: none; padding: var(--ow-space-1) var(--phone-side) var(--ow-space-4); overflow: visible; border: 0; background: none; box-shadow: none; animation: none; font: var(--ow-type-body); }
+.phone-needs .escalation-list { gap: var(--ow-space-3); }
+.phone-needs .escalation-entry { padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); }
+.phone-needs .escalation-entry-head { flex-wrap: wrap; gap: 0 var(--ow-space-2); }
+.phone-needs .escalation-entry-task { flex: 1 1 8em; white-space: normal; overflow: visible; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.phone-needs .escalation-entry-head .task-log-open-btn { padding: 0; background: none; }
+.phone-needs .escalation-entry-reason { color: var(--ow-fg); font: var(--ow-type-body); }
+.phone-needs .escalation-entry-actions { display: flex; flex-direction: column; gap: var(--ow-space-2); padding-top: var(--ow-space-2); }
+.phone-needs .escalation-entry-actions button { min-height: 38px; }
+.phone-needs .escalation-entry textarea { width: 100%; padding: var(--ow-space-2) var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
+/* The filled button says which one, and the line under it why. */
+.phone-needs .escalation-guide-tag { display: none; }
 
-/* What a finger presses: ui's buttons are a pointer's 22 to 28 px. */
-.phone :is(.ow-button, .task-log-open-btn, .task-action-btn, .plan-action-btn, .task-log-detail, .checkpoint-panel button, .approval-card button, .isolation-handoff button, .error-state button, .task-log-error button, .task-log-checkpoint-action) { min-height: var(--phone-hit); padding-inline: var(--ow-space-3); }
-.phone .send-btn { min-width: var(--phone-hit); min-height: var(--phone-hit); }
-.phone :is(.slash-suggestion-item, .plan-list .task-summary-row) { min-height: 44px; }
-.phone :is(textarea, select) { font-size: 14px; }
-.phone-needs .escalation-entry-task { white-space: normal; overflow: visible; }
-.phone .task-log-open-btn { margin: 0; border-color: var(--ow-border-control); background: transparent; color: var(--ow-fg); }
-
-/* A form on a phone: a label over its control, each as wide as the screen. */
-.phone-details h2:focus, .phone-task-head h2:focus { outline: none; }
-.phone-field { display: block; margin-bottom: var(--ow-space-4); }
-.phone-field > label { display: block; }
-.phone-field-label { display: block; margin-bottom: var(--ow-space-1); color: var(--ow-fg-secondary); font: var(--ow-type-label); }
-.phone-field .ow-select, .phone-field .ow-input { width: 100%; max-width: none; min-height: var(--phone-hit); font-size: 14px; }
-/* iOS draws a select in its own grey and blue: here it is a field like the others, with ui's arrow. */
-.phone-field .ow-select { padding-block: var(--ow-space-1); padding-inline-start: var(--ow-space-2); border: 1px solid var(--ow-border-control); border-radius: var(--ow-radius-md); background-color: var(--ow-bg-input); color: var(--ow-fg); text-overflow: ellipsis; }
-.phone-field textarea.ow-input { display: block; padding: var(--ow-space-2); resize: none; line-height: 1.4; }
-.phone-field > label.phone-switch, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-1) var(--ow-space-3); min-height: var(--phone-hit); }
-.phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent); }
-.phone-step { display: inline-flex; align-items: center; gap: var(--ow-space-2); }
-.phone-step .ow-button { min-width: var(--phone-hit); font-size: 16px; }
-.phone-step output { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }
-.phone-choice { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); padding: 2px; border: 1px solid var(--ow-border-control); border-radius: var(--ow-radius-md); }
-.phone-choice button { flex: 1 1 auto; min-height: var(--phone-hit); padding: 0 var(--ow-space-3); border: 0; border-radius: calc(var(--ow-radius-md) - 2px); background: none; color: var(--ow-fg-secondary); font: var(--ow-type-label); }
-.phone-choice button[aria-pressed='true'] { background: var(--ow-accent-fill); color: var(--ow-accent-on); }
-.phone-choice button:disabled { opacity: .6; }
-.phone-hint { margin: var(--ow-space-1) 0 0; color: var(--ow-fg-muted); font: var(--ow-type-small); overflow-wrap: anywhere; }
-.phone-details h3 + .phone-hint { margin: 0 0 var(--ow-space-3); }
-.phone-hint .ow-button { margin-inline-start: var(--ow-space-2); }
-.phone-settings .phone-task-head { padding-bottom: var(--ow-space-2); border-bottom: 1px solid var(--ow-border); }
-
-.phone-path { margin: calc(-1 * var(--ow-space-3)) 0 var(--ow-space-4); }
-/* What a new session is planned and run with: there to be read, not asked. */
-.phone-quiet { display: flex; align-items: center; justify-content: space-between; gap: var(--ow-space-2); width: 100%; min-height: var(--phone-hit); padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg-secondary); font: var(--ow-type-small); text-align: start; }
-.phone-quiet > span { min-width: 0; overflow-wrap: anywhere; }
-.phone-quiet > svg { flex: none; }
-.phone-start-problem { margin: var(--ow-space-3) 0 0; color: var(--ow-status-failed); overflow-wrap: anywhere; }
-.phone-start-bar { flex: none; padding: var(--ow-space-2) var(--ow-space-3) var(--ow-space-3); }
-.phone-start-bar .ow-button { width: 100%; }
-.phone-start-bar .phone-hint { margin-bottom: var(--ow-space-2); }
-.phone-settings h3 { color: var(--ow-fg); font: var(--ow-type-heading); }
+/* A task's log: its head has said who works on it and how it stands. */
+.phone .task-log-header { border: 0; background: none; padding: 0 var(--phone-side); }
+.phone .task-log-header:not(:has(button, select)), .phone .task-log-header > :is(.task-log-runner:first-child, .task-log-state) { display: none; }
+.phone .task-log-body { background: none; }
+.phone .task-log-activity { padding-inline: calc(var(--phone-side) + var(--ow-space-1)); }
+.phone .approval-card { margin: var(--ow-space-2) var(--phone-side); padding: var(--ow-space-3); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); font: var(--ow-type-body); }
+.phone .approval-card-subject { margin-block: var(--ow-space-2); padding: var(--ow-space-2); border-radius: var(--ow-radius-lg); background: var(--ow-bg-code); font: var(--ow-type-code-small); }
+.phone .approval-card-note { width: 100%; min-height: var(--phone-hit); padding: 0 var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
+.phone .approval-card-actions { flex-direction: column; }
