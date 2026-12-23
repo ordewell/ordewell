@@ -14,6 +14,12 @@ describe('the phone gate over every daemon route', () => {
     // A settings update with no keys at all stands for the by-key row: it is judged by what it carries, tested in app.phoneOrigin.test.ts.
     const decision = decidePhoneRoute(spec.method, requestOf(spec), {});
     expect(decision.allow).toBe(spec.phone !== 'computer-only');
+    // A start is allowed only as far as the daemon's own server, which judges its folder.
+    expect(decision.allow && decision.ownDaemonOnly === true).toBe(spec.phone === 'in-project');
+  });
+
+  it('starts sessions by the three routes that open a planner conversation, and marks no other so', () => {
+    expect(rows.filter(([, spec]) => spec.phone === 'in-project').map(([id]) => id)).toEqual(['plans.generate', 'plans.start', 'plans.converseStart']);
   });
 
   it('refuses a route the table lacks, and says so', () => {

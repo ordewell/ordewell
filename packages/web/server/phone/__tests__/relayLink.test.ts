@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
+import { DAEMON_CONTRACT, encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type DaemonProbe, type NoiseSession, type SessionLeaseRecord } from '@ordewell/core';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeDir } from '@ordewell/core/testing';
-import { startComputer, type Computer } from './linkHarness';
+import { PROJECT, startComputer, startDaemon, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
 import { PhoneSocket, TestPhone, until } from './testPhone';
 import { TestRelay } from './testRelay';
@@ -261,6 +261,63 @@ describe('a paired phone', () => {
     }
     expect(statuses).toContain(429);
     expect(statuses.slice(0, 200).every((status) => status === 200)).toBe(true);
+  });
+});
+
+describe('a session a phone starts', () => {
+  const at = (folder: string) => `/api/plans/new-1/converse/start?workspace=${encodeURIComponent(folder)}`;
+
+  it('starts in a project of this computer and nowhere else', async () => {
+    const phone = await computer.pairedPhone();
+    expect((await phone.call('GET', '/api/workspaces/projects')).body).toEqual({ projects: [{ path: PROJECT, lastUsedAt: '2026-01-01T00:00:00.000Z' }] });
+
+    expect(await phone.call('POST', at(join(PROJECT, 'elsewhere')), { goal: 'x' })).toMatchObject({ status: 403 });
+    expect(await phone.call('POST', '/api/plans/new-1/converse/start', { goal: 'x' })).toMatchObject({ status: 403 });
+    expect(computer.pool.startPlanning).not.toHaveBeenCalled();
+
+    expect((await phone.call('POST', at(PROJECT), { goal: 'Ship it' })).status).toBe(200);
+    expect(computer.pool.startPlanning).toHaveBeenCalledTimes(1);
+    expect(computer.pool.startOnce).toHaveBeenCalledWith('new-1', PROJECT, expect.any(Function));
+    expect(computer.local).toEqual([]);
+  });
+
+  it('is never handed to another daemon, which would take the phone for a local client', async () => {
+    const other = await startDaemon();
+    other.listen();
+    await computer.stopAll();
+    const host = { kind: 'daemon', port: other.port } as const;
+    computer = await startComputer(relay, {
+      holder: () => ({ hostId: 'h', pid: 42, since: '', heartbeatAt: '', host }) as unknown as SessionLeaseRecord,
+      token: () => other.token,
+      probe: async () => ({ kind: 'daemon', identity: { pid: 42, contract: DAEMON_CONTRACT } }) as unknown as DaemonProbe,
+    });
+    try {
+      const phone = await computer.pairedPhone();
+      // Its other calls do go to the session's holder.
+      await phone.call('POST', `/api/approvals/new-1/ap-1?workspace=${encodeURIComponent(PROJECT)}`, { granted: true });
+      expect(other.requests).toHaveLength(1);
+      expect((await phone.call('POST', at(PROJECT), { goal: 'x' })).status).toBe(200);
+      expect(other.requests).toHaveLength(1);
+      expect(computer.pool.startPlanning).toHaveBeenCalledTimes(1);
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('is not started for a phone that was removed, nor is a setting of it changed', async () => {
+    relay.dishonest = true;
+    const phone = await computer.pairedPhone();
+    computer.phones.remove(computer.store.phones()[0].id);
+    const before = computer.requests.length;
+    void phone.ask('GET', '/api/workspaces/projects');
+    void phone.ask('POST', at(PROJECT), { goal: 'x' });
+    void phone.ask('PATCH', '/api/settings', { run: { autorun: true } });
+    void phone.ask('PUT', '/api/runners/claude-code', { enabled: false, sessionId: 's1' });
+    void phone.ask('POST', `/api/plans/s1/tasks/t1/card-edit?workspace=${encodeURIComponent(PROJECT)}`, { kind: 'runner', runner: 'codex' });
+    await settled();
+    expect(computer.requests).toHaveLength(before);
+    expect(computer.pool.startPlanning).not.toHaveBeenCalled();
+    expect(computer.pool.updateRunSettings).not.toHaveBeenCalled();
   });
 });
 
