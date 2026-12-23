@@ -25,6 +25,10 @@
   character in the file with `�`. In such a file, text that is not ASCII, and a
   match that could start in the middle of a two-byte character, are refused with
   the reason (#673; thanks @FayazNoor).
+- When the planner looks up where a method is defined, it now finds Go methods,
+  TypeScript methods with a return type, Java methods with `throws`, C++ members
+  defined outside their class and Ruby names such as `valid?`, instead of being
+  told that nothing matched (#674; thanks @FayazNoor).
 
 ## [0.18.0] - 2026-12-22
 

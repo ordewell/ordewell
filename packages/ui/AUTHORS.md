@@ -139,7 +139,8 @@ record of who built what, rather than `git log`.
   the terminal app's `/delete` list show each session's short id and warn before
   stopping a run (#667).
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made the built-in
-  runner's edit tool keep the bytes of a file that is not UTF-8 (#673).
+  runner's edit tool keep the bytes of a file that is not UTF-8 (#673) and the
+  planner's symbol lookup find more method definitions (#674).
 - **Soubhagya Kumar Behera**
   ([@soubhagya-behera](https://github.com/soubhagya-behera)) — made the cleanup of
   unused sessions' logs configurable (#671).
