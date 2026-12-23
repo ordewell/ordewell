@@ -328,10 +328,12 @@ describe('PoolFileSystem', () => {
   });
 
   describe('bash (inherited tier policy)', () => {
-    it('refuses a mutating command outright', async () => {
-      const result = await fsAdapter.bash('rm -rf .');
+    // A host with a sandbox runs what it would refuse sealed, and words the result
+    // differently: what every host owes is a failed command and an untouched file.
+    it('keeps a mutating command from changing the workspace', async () => {
+      const result = await fsAdapter.bash('rm -rf hello.txt');
       expect(result.success).toBe(false);
-      expect(result.output).toContain('refused');
+      expect(fs.existsSync(path.join(tmpDir, 'hello.txt'))).toBe(true);
     });
 
     it('allows chaining when every stage is read-only', async () => {
@@ -340,10 +342,10 @@ describe('PoolFileSystem', () => {
       expect(result.output).toContain('hi');
     });
 
-    it('refuses a chain the moment one stage mutates', async () => {
-      const result = await fsAdapter.bash('ls && rm -rf .');
+    it('keeps a chain from changing the workspace when one stage mutates', async () => {
+      const result = await fsAdapter.bash('ls && rm -rf hello.txt');
       expect(result.success).toBe(false);
-      expect(result.output).toContain('refused');
+      expect(fs.existsSync(path.join(tmpDir, 'hello.txt'))).toBe(true);
     });
 
     it('allows safe commands', async () => {
