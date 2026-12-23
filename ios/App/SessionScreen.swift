@@ -20,6 +20,11 @@ struct SessionScreen: View {
         _page = StateObject(wrappedValue: PageHolder(session: session, channel: channel))
     }
 
+    /// The page's own background (`--ow-bg` in the shared theme), so it does not end in a strip of another black.
+    private static let paper = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 28 / 255, green: 31 / 255, blue: 35 / 255, alpha: 1) : .white
+    })
+
     var body: some View {
         let connection = Connection(link: links.state(of: computer), channel: channel.state)
         Group {
@@ -28,8 +33,9 @@ struct SessionScreen: View {
             } else if let web = page.web {
                 VStack(spacing: 0) {
                     ConnectionBanner(connection: connection)
-                    SessionPageView(web: web)
+                    SessionPageView(web: web).overlay { if !page.isReady { ProgressView() } }
                 }
+                .background(Self.paper.ignoresSafeArea())
             } else {
                 ContentUnavailableView(
                     "The session screen is missing", systemImage: "exclamationmark.triangle",
@@ -55,10 +61,12 @@ private final class PageHolder: ObservableObject {
     let web: SessionWebView?
     @Published var question: SessionWebView.Question?
     @Published var asks = false
+    @Published var isReady = false
     private var answered: CheckedContinuation<String?, Never>?
 
     init(session: SessionRef, channel: ComputerChannel) {
         web = SessionPage().map { SessionWebView(page: $0, session: session, channel: channel) }
+        web?.onReady = { [weak self] in self?.isReady = $0 }
         web?.ask = { [weak self] in await self?.ask($0) }
     }
 
@@ -97,7 +105,6 @@ private struct SessionPageView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { web.view }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        let zoom = Self.base * min(max(textScale, 0.85), Self.largest)
-        if view.pageZoom != zoom { view.pageZoom = zoom }
+        web.setScale(Self.base * min(max(textScale, 0.85), Self.largest))
     }
 }

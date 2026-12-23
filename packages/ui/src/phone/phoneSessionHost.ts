@@ -31,7 +31,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
   private readonly offStatus: () => void;
 
   constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, bridge: PhoneBridge) {
-    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false });
+    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true });
     this.offStatus = phone.onStatus((status) => { if (status.state === 'connected') void this.show(); });
   }
 

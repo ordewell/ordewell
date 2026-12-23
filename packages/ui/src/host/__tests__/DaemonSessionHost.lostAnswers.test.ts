@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTask, RUN_SETTINGS_DEFAULTS, type DaemonRouteId, type SurfacePlan } from '@ordewell/core';
 import type { HostToWebview } from '../../protocol';
-import { DaemonSessionHost } from '../DaemonSessionHost';
+import { DaemonSessionHost, type DaemonSessionHostOptions } from '../DaemonSessionHost';
 import type { DaemonCallResult, DaemonRouteParams, DaemonTransport, StreamEvent } from '../daemonTransport';
 import type { HostEnv } from '../hostEnv';
 
@@ -30,7 +30,7 @@ function phone() {
   const transport: DaemonTransport = {
     call: async (route: DaemonRouteId, _params?: DaemonRouteParams) => {
       calls.push(route);
-      if (route === 'sessions.load') return { ok: true, status: 200, data: { ok: true, goal: 'Ship it', plan: { ...PLAN, conversationHistory: held.history }, ...held.more } };
+      if (route === 'sessions.load' && !answers.has(route)) return { ok: true, status: 200, data: { ok: true, goal: 'Ship it', plan: { ...PLAN, conversationHistory: held.history }, ...held.more } };
       return answers.get(route) ?? { ok: true, status: 200, data: { ok: true } };
     },
     subscribe: (_id, listener) => { socket = listener; return () => { if (socket === listener) socket = undefined; }; },
@@ -44,9 +44,12 @@ function phone() {
     openLogin: async () => { throw new Error('none'); }, openExternal: vi.fn(), storage: { get: () => null, set: () => undefined }, onFocus: () => () => undefined,
   };
   let seq = 0;
+  /** A computer that restarted holds no session until one is loaded, and its socket says nothing of it. */
+  let restarted = false;
   const greet = (): void => {
     seq = 0;
     socket?.({ kind: 'frame', frame: { type: 'connected', sessionId: 's1' } });
+    if (restarted) return;
     socket?.({ kind: 'frame', frame: { type: 'run_snapshot', sessionId: 's1', view: { tasks: PLAN.tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd1', seq } });
   };
   return {
@@ -54,6 +57,7 @@ function phone() {
     count: (route: DaemonRouteId) => calls.filter((r) => r === route).length,
     frame: (frame: Record<string, unknown>) => socket?.({ kind: 'frame', frame: { ...frame, stream: 'd1', seq: ++seq } }),
     drop: () => { const was = socket; socket = undefined; was?.({ kind: 'closed', code: 1006, reason: 'gone' }); },
+    restart: () => { restarted = true; },
     back: () => { for (const listener of [...statusListeners]) listener({ state: 'connected' }); greet(); },
   };
 }
@@ -61,8 +65,8 @@ function phone() {
 const hosts: DaemonSessionHost[] = [];
 afterEach(() => { for (const host of hosts.splice(0)) host.release(); });
 
-async function opened(computer: ReturnType<typeof phone>): Promise<{ host: DaemonSessionHost; seen: HostToWebview[] }> {
-  const host = new DaemonSessionHost('/work', computer.transport, computer.env);
+async function opened(computer: ReturnType<typeof phone>, options: DaemonSessionHostOptions = {}): Promise<{ host: DaemonSessionHost; seen: HostToWebview[] }> {
+  const host = new DaemonSessionHost('/work', computer.transport, computer.env, options);
   hosts.push(host);
   const seen: HostToWebview[] = [];
   host.port('conversation').subscribe((msg) => seen.push(msg));
@@ -173,5 +177,45 @@ describe('a message whose answer never came', () => {
     await settle();
     expect(returned(seen)).toEqual(['Second']);
     expect(computer.count('plans.queueMessage')).toBe(0);
+  });
+
+  it('goes back to the composer when the computer restarted without it', async () => {
+    const computer = phone();
+    const { host, seen } = await opened(computer, { rereadOnRejoin: true });
+    computer.answers.set('plans.converseMessage', UNANSWERED);
+    const sent = host.handle({ type: 'sendMessage', text: 'Add a test', typed: true });
+    await settle();
+    computer.drop();
+    computer.restart();
+    computer.back();
+    await sent;
+    expect(returned(seen)).toEqual(['Add a test']);
+    expect(host.getSnapshot().state.isResearchActive).toBe(false);
+  });
+
+  it('goes back to the composer when the session cannot be read again', async () => {
+    const computer = phone();
+    const { host, seen } = await opened(computer);
+    computer.answers.set('plans.converseMessage', UNANSWERED);
+    const sent = host.handle({ type: 'sendMessage', text: 'Add a test', typed: true });
+    await settle();
+    computer.drop();
+    computer.answers.set('sessions.load', { ok: false, status: 404, error: 'Session not found' });
+    computer.back();
+    await sent;
+    expect(returned(seen)).toEqual(['Add a test']);
+  });
+});
+
+describe('a session whose computer restarted', () => {
+  it('is loaded there again as its socket is joined, before anything is asked of it', async () => {
+    const computer = phone();
+    await opened(computer, { rereadOnRejoin: true });
+    const before = computer.count('sessions.load');
+    computer.drop();
+    computer.restart();
+    computer.back();
+    await settle();
+    expect(computer.count('sessions.load')).toBe(before + 1);
   });
 });

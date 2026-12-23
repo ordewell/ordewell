@@ -26,6 +26,8 @@ public final class SessionWebView: NSObject {
     public var openLink: ((URL) -> Void)?
     /// Asks the person; nil is no answer.
     public var ask: ((Question) async -> String?)?
+    /// The page is there and draws itself from now on; false while iOS makes a new one.
+    public var onReady: ((Bool) -> Void)?
 
     static let world = WKContentWorld.world(name: "ordewell")
     static let bridge = "ordewell"
@@ -37,7 +39,8 @@ public final class SessionWebView: NSObject {
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
     /// Counts pages, so an event of one never reaches the page that replaced it.
     private var page = 0
-    private var ready = false
+    private var ready = false { didSet { if ready != oldValue { onReady?(ready) } } }
+    private var scale = 1.0
     /// Whether this class asked for the page and it has not begun to load.
     private var awaitsPage = false
     private var watch: AnyCancellable?
@@ -67,10 +70,19 @@ public final class SessionWebView: NSObject {
         #if os(iOS)
         view.isOpaque = false
         view.scrollView.isScrollEnabled = false
+        view.scrollView.delegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .never
         #endif
         watch = channel.$state.map { $0 == .open }.removeDuplicates().dropFirst().sink { [weak self] _ in Task { self?.tellConnection() } }
         Task { await load() }
+    }
+
+    /// Draws everything `scale` times larger, wrapped to the same width: the page's
+    /// viewport narrows as it grows, which `pageZoom` does not do on iOS.
+    public func setScale(_ scale: Double) {
+        guard scale != self.scale else { return }
+        self.scale = scale
+        send("scale", [scale])
     }
 
     /// Lets go of every stream: the screen is gone.
@@ -83,10 +95,11 @@ public final class SessionWebView: NSObject {
 
     private func load() async {
         // Compiled before the page is asked for, so there is no moment without it.
-        let rules = try? await WKContentRuleListStore.default()?.compileContentRuleList(
+        // Without it there is no page either.
+        guard let rules = try? await WKContentRuleListStore.default()?.compileContentRuleList(
             forIdentifier: "ordewell-session", encodedContentRuleList: SessionPage.contentRules
-        )
-        if let rules { view.configuration.userContentController.add(rules) }
+        ) else { return }
+        view.configuration.userContentController.add(rules)
         loadPage()
     }
 
@@ -125,7 +138,7 @@ public final class SessionWebView: NSObject {
             endStreams()
             page += 1
             ready = true
-            return ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open]
+            return ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
         case "call": return try await call(message)
         case "follow":
             guard let stream = message["stream"] as? Int, streams[stream] == nil, streams.count < 16 else { throw BridgeRefusal.malformed }
@@ -232,3 +245,14 @@ private final class WeakHandler: NSObject, WKScriptMessageHandlerWithReply {
         return await target.userContentController(controller, didReceive: message)
     }
 }
+
+#if os(iOS)
+extension SessionWebView: UIScrollViewDelegate {
+    /// The page is exactly the view's size, and the view stands above the
+    /// keyboard: iOS still slides the page up for a field that takes the
+    /// focus, which leaves the screen blank under the keyboard.
+    public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero }
+    }
+}
+#endif

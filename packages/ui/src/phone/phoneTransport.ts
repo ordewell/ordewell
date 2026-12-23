@@ -22,7 +22,7 @@ export class PhoneTransport implements DaemonTransport {
   }
 
   /** What the app calls. */
-  readonly events: PhoneEvents = {
+  readonly events: Omit<PhoneEvents, 'scale'> = {
     status: (connected) => {
       if (connected === this.connected) return;
       this.connected = connected;

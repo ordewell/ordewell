@@ -1,7 +1,7 @@
 /*
  * The session screen on a phone. The colours are the desktop app's, light and
  * dark by the phone's own setting; the sizes are ui's, which the app draws
- * larger, by its base scale and the person's text size (`pageZoom`), so
+ * larger, by its base scale and the person's text size (main.tsx), so
  * everything grows together and still wraps to the screen. What is here is
  * the phone's own chrome, and what of the shared chat a finger needs bigger.
  */
@@ -73,3 +73,18 @@ body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -
 .phone-details h3 { margin: 0 0 var(--ow-space-1); color: var(--ow-fg-secondary); font: var(--ow-type-label); }
 .phone-details ul { padding-inline-start: var(--ow-space-4); }
 .phone-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ow-type-body); }
+
+/* Needs you is a screen here, not a list dropped over the chat from its usage line. */
+.phone-needs .escalation-inbox { display: block; position: static; }
+.phone-needs .escalation-inbox-bar { display: none; }
+.phone-needs .escalation-inbox-body { position: static; width: auto; max-width: none; max-height: none; padding: var(--ow-space-3); overflow: visible; border: 0; background: none; box-shadow: none; animation: none; font: var(--ow-type-body); }
+.phone-needs .escalation-entry { padding-block: var(--ow-space-3); }
+.phone-needs .escalation-entry-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }
+
+/* What a finger presses: ui's buttons are a pointer's 22 to 28 px. */
+.phone :is(.ow-button, .task-log-open-btn, .task-action-btn, .plan-action-btn, .task-log-detail, .checkpoint-panel button, .approval-card button, .isolation-handoff button, .error-state button, .task-log-error button, .task-log-checkpoint-action) { min-height: var(--phone-hit); padding-inline: var(--ow-space-3); }
+.phone .send-btn { min-width: var(--phone-hit); min-height: var(--phone-hit); }
+.phone :is(.slash-suggestion-item, .plan-list .task-summary-row) { min-height: 44px; }
+.phone :is(textarea, select) { font-size: 14px; }
+.phone-needs .escalation-entry-task { white-space: normal; overflow: visible; }
+.phone .task-log-open-btn { margin: 0; border-color: var(--ow-border-control); background: transparent; color: var(--ow-fg); }

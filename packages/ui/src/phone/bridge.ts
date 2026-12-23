@@ -18,6 +18,8 @@ export interface PhoneSessionStart {
   sessionId: string;
   workspace: string;
   connected: boolean;
+  /** How much larger than ui's own sizes everything is drawn. */
+  scale: number;
 }
 
 /** What `call` answers. `lost`: no answer came, and what is known of it. */
@@ -26,6 +28,7 @@ export type PhoneCallAnswer = { status: number; body: string } | { lost: 'not-ma
 /** What the app says, by the name it calls. */
 export interface PhoneEvents {
   status(connected: boolean): void;
+  scale(scale: number): void;
   frame(stream: number, text: string): void;
   closed(stream: number, code: number, reason: string): void;
 }
