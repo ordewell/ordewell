@@ -750,6 +750,47 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
   });
 });
 
+describe('ordewell connectors (ADR-0028)', () => {
+  const run = (tasksUseClaudeAiConnectors: boolean) => ({ run: { supervisorLevel: 'watch', tasksUseClaudeAiConnectors } });
+
+  it('shows whether tasks may use the claude.ai connectors', async () => {
+    const d = await fakeDaemon({ settings: run(false) });
+    const { handleConnectors } = await import('../runSettings');
+    const { stdout } = await capture(() => handleConnectors([], new ApiClient(d.port)));
+    expect(stdout).toContain('Let tasks use my claude.ai connectors: off');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it.each([['on', true], ['off', false]] as const)('saves %s', async (word, tasksUseClaudeAiConnectors) => {
+    const d = await fakeDaemon({ settings: run(!tasksUseClaudeAiConnectors) });
+    const { handleConnectors } = await import('../runSettings');
+    const { stdout } = await capture(() => handleConnectors([word], new ApiClient(d.port)));
+    expect(d.sent.find((r) => r.method === 'PATCH')!.body).toEqual({ run: { tasksUseClaudeAiConnectors }, workspace: process.cwd() });
+    expect(stdout).toContain(`Let tasks use my claude.ai connectors: ${word}`);
+    d.close();
+  });
+
+  it('refuses another word, sending nothing', async () => {
+    const d = await fakeDaemon({ settings: run(false) });
+    const { handleConnectors } = await import('../runSettings');
+    const { exitCode } = await capture(() => handleConnectors(['sometimes'], new ApiClient(d.port)));
+    expect(exitCode).toBe(1);
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+
+  it('says the running server is older than the setting instead of claiming to save it', async () => {
+    const d = await fakeDaemon({ settings: { run: { supervisorLevel: 'watch' } } });
+    const { handleConnectors } = await import('../runSettings');
+    const { exitCode, stderr } = await capture(() => handleConnectors(['on'], new ApiClient(d.port)));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('ordewell stop --server');
+    expect(d.sent).toEqual([]);
+    d.close();
+  });
+});
+
 describe('ordewell key', () => {
   /** Puts `input` where the command reads stdin, for this test only. */
   function stdinFrom(input: NodeJS.ReadableStream): void {

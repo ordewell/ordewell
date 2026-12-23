@@ -178,6 +178,18 @@ describe('the Planned-with line', () => {
   });
 });
 
+describe('the claude.ai connectors choice', () => {
+  it('is shown as the user\'s setting has it now, since each task reads it as it starts', () => {
+    const run = { ...RUN_SETTINGS_DEFAULTS };
+    const session = makeSession({ settings: () => ({ run }) });
+    expect(session.runSettings().tasksUseClaudeAiConnectors).toBe(false);
+
+    run.tasksUseClaudeAiConnectors = true;
+
+    expect(session.runSettings().tasksUseClaudeAiConnectors).toBe(true);
+  });
+});
+
 /** An Act supervisor woken past the wake-up rate with no task passing: the guard pauses it, the wake-up that tipped it held. */
 async function tripWakeUpRate(): Promise<Awaited<ReturnType<typeof supervised>>> {
   const env = await supervised([task('t1', 1)], { settings: { supervisorLevel: 'act' } });

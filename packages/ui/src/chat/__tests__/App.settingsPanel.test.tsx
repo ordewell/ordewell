@@ -94,6 +94,7 @@ describe('run settings in the Settings panel', () => {
     ['Supervisor', 'Act', { run: { supervisorLevel: 'act' } }],
     ['Automerge', 'On', { run: { mergeAtGatesAutomatically: true } }],
     ['Autorun', 'On', { run: { autorun: true } }],
+    ['Task connectors', 'On', { run: { tasksUseClaudeAiConnectors: true } }],
   ])('%s → %s posts %j', (name, label, change) => {
     fireEvent.click(row(name).getByRole('button', { name: label }));
     expect(api.post).toHaveBeenCalledWith({ type: 'changeSettings', change });
@@ -104,6 +105,16 @@ describe('run settings in the Settings panel', () => {
     expect(row('Automerge').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(row('Supervisor').getByRole('button', { name: 'Watch' }));
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('has Task connectors Off by default, saying what it lets tasks use', () => {
+    expect(row('Task connectors').getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('Let tasks use my claude.ai connectors');
+  });
+
+  it('has no Task connectors row for a host that does not know the setting', () => {
+    settings({ tasksUseClaudeAiConnectors: undefined as unknown as boolean });
+    expect(screen.queryByRole('group', { name: 'Task connectors' })).toBeNull();
   });
 
   it('says which Run choices follow this session and which are machine-wide', () => {

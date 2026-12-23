@@ -42,6 +42,10 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
     valid: (v): v is boolean => typeof v === 'boolean',
     refusal: 'The Planned-with line must be on or off.',
   },
+  tasksUseClaudeAiConnectors: {
+    valid: (v): v is boolean => typeof v === 'boolean',
+    refusal: 'Letting tasks use your claude.ai connectors must be on or off.',
+  },
   logCleanupDays: {
     valid: (v): v is number => Number.isInteger(v) && ((v as number) === 0 || ((v as number) >= MIN_LOG_CLEANUP_DAYS && (v as number) <= MAX_LOG_CLEANUP_DAYS)),
     refusal: `The log cleanup days must be 0 (off), or a whole number from ${MIN_LOG_CLEANUP_DAYS} to ${MAX_LOG_CLEANUP_DAYS}.`,
@@ -87,6 +91,7 @@ export interface UserSettings {
   supervisorLevel?: SupervisorLevel;
   mergeAtGatesAutomatically?: boolean;
   plannedWithTrailer?: boolean;
+  tasksUseClaudeAiConnectors?: boolean;
   logCleanupDays?: number;
   autorun?: boolean;
   supervisorRetryLimit?: number;

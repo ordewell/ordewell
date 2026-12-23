@@ -2055,7 +2055,7 @@ methods are mandatory, with no optional capability or transport discriminator.
 
 **Task runner config** (`taskRunnerConfig`, `TaskRunnerConfig`) — what a task
 runner loads of the user's own setup: `user`, the default, is everything the
-runner would load for them, and below the root `minimal` is unless the settings
+runner would load for them but the claude.ai connectors (below), and below the root `minimal` is unless the settings
 file names one, for a **Subplanner**'s own process too, which then holds Ordewell's
 server and the native tools a planner reads with; `minimal` is what a task needs, Ordewell's server
 and what the repository ships or keeps for itself (its instructions, settings,
@@ -2064,7 +2064,12 @@ out the user's own connectors, servers, skills, commands, settings and
 instructions. A read-only task loads nothing of the repository's whatever this
 says, so there `minimal` leaves Ordewell's server alone. Saved in
 `settings.json` and read as each attempt spawns, so a change reaches the next
-one in any session; it is in no settings panel. Only Claude Code's task runner
+one in any session; it is in no settings panel. The claude.ai connectors of the
+user's account are a setting of their own, `tasksUseClaudeAiConnectors` (*Let
+tasks use my claude.ai connectors*), off by default and in the panels: off, no
+Claude Code task or subplanner loads them whatever `taskRunnerConfig` says; on,
+a `user` one does. The user's own planner always does (ADR-0028). Only Claude
+Code's task runner
 narrows its setup (`--setting-sources`, `ENABLE_CLAUDEAI_MCP_SERVERS`, and for a
 read-only task `--strict-mcp-config` and `--disable-slash-commands`); the others
 ignore it. A

@@ -140,6 +140,7 @@ Planner, models and runners:
   ordewell automerge [on|off]     (headless) Merge at merge gates and at the end of a run; /settings covers it
   ordewell trailer [on|off]       (headless) End Ordewell's commits with "Planned-with: Ordewell"; set only here or in settings.json
   ordewell autorun [on|off]       (headless) Start each plan the planner submits, without review; /settings covers it
+  ordewell connectors [on|off]    (headless) Let Claude Code tasks use your claude.ai connectors (off by default); /settings covers it
   ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it
   ordewell parallel [<n>]         (headless) How many AI tasks run at once, a live run included; /settings covers it
 ${containersOffered() ? "  ordewell containers [status|check|on|off|image <name>|login ...]  (experimental) Run tasks in containers; on needs a local Docker\n" : ''}  ordewell refresh                Re-check runners and ask them for their models again
