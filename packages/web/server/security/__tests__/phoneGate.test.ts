@@ -49,6 +49,18 @@ describe("the phone gate over Ordewell's own folder", () => {
     }
   });
 
+  // The daemon hands the name on as it is, and the system follows a link before it goes up from it; the text of the name does not.
+  it('refuses a name that goes up from a folder, or is not absolute', () => {
+    mkdirSync(inside, { recursive: true });
+    const link = join(homedir(), 'links-inside');
+    symlinkSync(inside, link, 'junction');
+    for (const workspace of [`${link}/..`, `${link}/../`, `${link}/../e2e`, `${link}/./..`, 'e2e', '.']) {
+      expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [workspace] }).allow, workspace).toBe(false);
+      expect(decidePhoneRequest({ method: 'POST', path: '/api/plans/s1/start', workspaces: [], body: { goal: 'x', workspace } }).allow, workspace).toBe(false);
+      expect(decidePhoneSocket('/ws/session/s1', [workspace]).allow, workspace).toBe(false);
+    }
+  });
+
   // macOS opens a folder by its volume and file number too, and gives no real path for that name.
   it.skipIf(process.platform !== 'darwin')('refuses a folder that is there and whose real path cannot be read', () => {
     mkdirSync(inside, { recursive: true });
@@ -62,6 +74,7 @@ describe("the phone gate over Ordewell's own folder", () => {
   it('allows any other folder, and one that only begins with its name', () => {
     expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [homedir()] }).allow).toBe(true);
     expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [`${own}-notes`] }).allow).toBe(true);
+    expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [`${homedir()}/..notes/`] }).allow).toBe(true);
     expect(decidePhoneRequest({ method: 'PUT', path: '/api/files/content', workspaces: [], body: { workspace: homedir() } }).allow).toBe(true);
   });
 

@@ -1,6 +1,9 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DAEMON_CONTRACT, globalDataDir, type DaemonProbe, type SessionLeaseRecord } from '@ordewell/core';
+import { removeDir } from '@ordewell/core/testing';
 import { Doors, sessionOfCall, sessionOfStream, type DoorProbes } from '../doors';
 import { startComputer, startDaemon, type Computer } from './linkHarness';
 import { until } from './testPhone';
@@ -138,6 +141,31 @@ describe('a session another daemon on the computer holds', () => {
     }
     expect(planning).not.toHaveBeenCalled();
     expect(holder.requests).toEqual([]);
+  });
+
+  // That daemon opens the name as it is given, and the system follows the link before it goes up from it.
+  it('is refused a folder whose name goes up from a link', async () => {
+    const planning = vi.fn(async () => undefined);
+    for (const { pool } of [holder, computer]) Object.assign(pool, { startUnattendedPlanning: planning, workspacesHeld: () => [] });
+    const inside = join(globalDataDir(), 'e2e');
+    mkdirSync(inside, { recursive: true });
+    const work = mkdtempSync(join(tmpdir(), 'ordewell-doors-'));
+    try {
+      symlinkSync(inside, join(work, 'x'), 'junction');
+      const workspace = `${work}/x/..`;
+      const phone = await computer.pairedPhone();
+      for (const id of ['mine', 'theirs']) {
+        expect((await phone.call('POST', `/api/plans/${id}/start?workspace=%2Fw`, { goal: 'x', workspace })).status, id).toBe(403);
+        expect((await phone.call('GET', `/api/approvals/${id}?workspace=${encodeURIComponent(workspace)}`)).status, id).toBe(403);
+        const stream = phone.follow(`/ws/session/${id}?workspace=${encodeURIComponent(workspace)}`);
+        await until(() => stream.closed !== undefined, 'the close');
+        expect(stream.closed?.code, id).toBe('refused');
+      }
+      expect(planning).not.toHaveBeenCalled();
+      expect(holder.requests).toEqual([]);
+    } finally {
+      removeDir(work);
+    }
   });
 
   it('is unavailable, not answered from here, while that daemon does not answer', async () => {

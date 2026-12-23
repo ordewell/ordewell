@@ -8,7 +8,7 @@
  */
 
 import { statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { globalDataDir, phoneAccessFor, phoneSettingsRefusal, realPathOf } from '@ordewell/core';
 
 export type PhoneDecision = { allow: true } | { allow: false; status: 403; reason: string };
@@ -71,11 +71,22 @@ export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequ
  */
 function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
   for (const workspace of workspaces) {
+    if (workspace && !opensAsRead(workspace)) return refuse('Refused: a phone must name a workspace by its full path, with no ".." in it.');
     const real = existing(resolve(workspace));
     if (real === undefined) return refuse('Refused: where that workspace really is cannot be read.');
     if (inOrdewellsFolder(real)) return refuse("Refused: Ordewell's own folder is not a workspace a phone may open.");
   }
   return ALLOW;
+}
+
+/**
+ * Whether the text of a name says which folder it opens. The daemon hands it on
+ * as it is, and the system follows a link before it goes up from it, where
+ * `resolve` takes `link/..` for the folder the link is in. A name that is not
+ * absolute is another folder in each daemon.
+ */
+function opensAsRead(workspace: string): boolean {
+  return isAbsolute(workspace) && !workspace.split(/[\\/]/).includes('..');
 }
 
 function inOrdewellsFolder(real: string): boolean {
