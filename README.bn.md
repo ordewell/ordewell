@@ -31,11 +31,12 @@
 </p>
 
 <p align="center">
-  প্ল্যান নিজের মতো বদলান, প্রতিটি টাস্কে আলাদা এজেন্ট দিন। প্রমাণ ছাড়া কোনো টাস্ক পাস হয় না।
+  প্ল্যান নিজের মতো বদলান, প্রতিটি টাস্কে আলাদা এজেন্ট দিন, অথবা বড় কোনো টাস্ক তার নিজস্ব
+  প্ল্যানারের হাতে ছেড়ে দিন।
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Ordewell টার্মিনাল অ্যাপে একটি আসল রান: একটি লক্ষ্য থেকে পাঁচটি টাস্কের প্ল্যান তৈরি হয়, Claude Code, Codex ও OpenCode তার তিনটি একসঙ্গে চালায়, প্রতিটি নিজের git ব্রাঞ্চে; ব্যর্থ একটি টেস্ট ঠিক করা হয়, তারপর কাজ মার্জ হয়।">
+  <a href="https://ordewell.ai/terminal#watch"><img src="assets/readme/hero-plan-to-run.webp" width="800" alt="টার্মিনালে Ordewell: একটি লক্ষ্য থেকে চারটি টাস্ক হয়, Claude Code, Codex ও OpenCode সেগুলো একসঙ্গে চালায়; ব্যর্থ একটি যাচাই ঠিক করা হয়; মার্জ করা ফলাফল হলো একটি সম্পূর্ণ ওয়েব পেজ।"></a>
 </p>
 
 | যেখানে ব্যবহার করবেন | ইনস্টল |
@@ -99,12 +100,12 @@ Codex, ইনস্টল ও সাইন ইন করা অবস্থা�
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-run-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-run-light.png">
-    <img src="assets/readme/desktop-run-light.png" width="900" alt="Ordewell ডেস্কটপ অ্যাপে তিন ধাপে ছয়টি টাস্কের প্ল্যান গ্রাফ। প্রথম ধাপের তিনটি টাস্ক Claude Code, Codex ও GitHub Copilot CLI-তে পাশাপাশি চলছে, প্রতিটির নিজস্ব মডেল ও effort আছে; পরের ধাপগুলো তাদের অপেক্ষায়। ডান পাশে প্ল্যানের তালিকা।">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-own-plan-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-own-plan-light.webp">
+    <img src="assets/readme/desktop-own-plan-light.webp" width="900" alt="Ordewell ডেস্কটপ অ্যাপে সাতটি টাস্কের একটি প্ল্যান, যার চারটি চলছে। প্রথম টাস্ক Build the trail map খোলা হয়েছে এবং তার নিজস্ব একটি প্ল্যান দেখাচ্ছে: Claude Code, Codex ও OpenCode-এ চারটি টাস্ক, যেগুলো একটির পর একটি পাস হয়। এরপর সেটি আবার নিজের কার্ডে গুটিয়ে যায়, আর পুরো প্ল্যানটি পাস হয়ে গেছে।">
   </picture>
   <br>
-  <sub>Ordewell ডেস্কটপ অ্যাপ।</sub>
+  <sub>বড় কোনো টাস্কের নিজস্ব প্ল্যানার থাকতে পারে। তার প্ল্যান দেখতে টাস্কটি খুলুন।</sub>
 </p>
 
 [ordewell.ai/download](https://ordewell.ai/download) থেকে আপনার কম্পিউটারের ইনস্টলার নিন,
