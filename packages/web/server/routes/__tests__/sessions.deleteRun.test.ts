@@ -56,6 +56,7 @@ function app(overrides: Partial<OrchestratorPool> = {}) {
     heldElsewhere: vi.fn().mockReturnValue(false),
     userRunIsLive: vi.fn().mockReturnValue(false),
     runLiveElsewhere: vi.fn().mockReturnValue(null),
+    markDeleted: vi.fn().mockReturnValue(null),
     stopTree: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
     reclaim: vi.fn(async () => undefined),

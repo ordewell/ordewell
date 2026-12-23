@@ -99,7 +99,7 @@ import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, closedW
 import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
 import { sessionRunnerListOf } from './sessionRunnerList';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
-import { describeHeld, describeLost, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
+import { describeHeld, describeLost, finishDelete, SessionHeldError, type LeaseHost, type SessionHeld, type SessionLease } from './sessionLease';
 import { PlannerNotReadyError, plannerNotReadyFor } from './plannerReadiness';
 import { recordedRunnerAuth } from './runnerAuth';
 import { installedPlannerAnswered, installedPlannerDetected } from './InstalledPlanner';
@@ -350,6 +350,8 @@ export interface SessionDeps {
    * unless given a host too.
    */
   leaseHost?: LeaseHost;
+  /** Another host deleted the session this one holds (ADR-0049 L9): the host drops it. Its run has been stopped, and nothing of it saves any more. */
+  onDeletedElsewhere?: () => void;
   /** Where a structured task's log is saved (ADR-0018, P1). Defaults to a file per attempt beside the session's. */
   openTaskLog?: (location: TaskLogLocation, taskId: string, attempt?: number) => TaskLogFile;
   /** The Ordewell MCP server a harness planner's tools are served from (ADR-0022). Defaults to the process's one. */
@@ -697,6 +699,7 @@ export function createSession(deps: SessionDeps): Session {
     turnRecord,
     notifications: deps.notifications,
     onNotice: deps.onNotice,
+    onDeletedElsewhere: deps.onDeletedElsewhere,
     ...(deps.signIn ? { signIn: { ...deps.signIn, manifests: deps.registry } } : {}),
     modelResolver: deps.modelResolver,
     settings,
@@ -764,6 +767,7 @@ export interface SessionParts {
   broadcast: SessionBroadcaster;
   notifications: INotification;
   onNotice?: (notice: SessionNotice) => void;
+  onDeletedElsewhere?: () => void;
   signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
   modelResolver: ModelResolver;
   settings: () => SessionRuntimeSettings;
@@ -850,6 +854,7 @@ export class Session {
   private closedUnannounced = false;
   private readonly notifications: INotification;
   private readonly onNotice?: (notice: SessionNotice) => void;
+  private readonly onDeletedElsewhere?: () => void;
   private readonly signIn?: SessionSignIn & Pick<RunnerSignInCheck, 'manifests'>;
   private readonly modelResolver: ModelResolver;
   private readonly fsAdapter: IFileSystem;
@@ -991,6 +996,7 @@ export class Session {
     };
     this.notifications = parts.notifications;
     this.onNotice = parts.onNotice;
+    this.onDeletedElsewhere = parts.onDeletedElsewhere;
     this.signIn = parts.signIn;
     // A planner shell without an OS sandbox is said once, here, rather than in every command's output (ADR-0011 B5).
     this.fsAdapter.setNotice?.((message) => this.notice('warn', message));
@@ -1043,6 +1049,7 @@ export class Session {
       store: this.store,
       status: this.events,
       notice: (message) => this.notice('error', message),
+      publishRun: () => this.lease.publish(),
     });
     this.controls = this.saves.controls(this.orchestrator);
 
@@ -2305,6 +2312,17 @@ export class Session {
     this.notice('error', describeLost(held));
     if (this.stopOwed) this.stopRun();
     this.conversation.abandonTurn();
+    if (held.holder.deleted) this.closeDeleted(this.currentSessionId);
+  }
+
+  /** Told apart from the save or heartbeat that found it, which a host dropping this Session would pull the ground from under. */
+  private closeDeleted(sessionId: string): void {
+    const { stateRoot } = this;
+    setImmediate(() => {
+      // The user may have moved this Session on to another by now.
+      if (!this.closed && this.currentSessionId === sessionId) this.onDeletedElsewhere?.();
+      void this.childPlans.stopEvery().then(() => this.orchestrator.allGone()).catch(() => undefined).then(() => finishDelete(sessionId, stateRoot));
+    });
   }
 
   /** Something of the run would go on if left: work, a resume, a start on its way, or a loop a retry would carry on (ADR-0045 L5). */
@@ -2444,7 +2462,7 @@ export class Session {
    * The run has not settled: an attempt at work, a start pending, or a landing
    * or Merge all under way. While it holds, so does its landing branch (ADR-0062 G7).
    */
-  get runIsLive(): boolean { return this.runOpening !== null || this.orchestrator.movesUnasked || this.orchestrator.isMerging; }
+  get runIsLive(): boolean { return this.runOpening !== null || this.orchestrator.startsAdmitted || this.orchestrator.movesUnasked || this.orchestrator.isMerging; }
 
   /**
    * A person's git action on this run's landing branch, as one line of the
@@ -3460,11 +3478,7 @@ export class Session {
   private async mergeAll(besideOps = false): Promise<IsolationMergeResult> {
     // Ahead of the ops refusal: with no run there is nothing to merge once the ops task ends either.
     this.runs.requireRun();
-    const merging = this.saves.control(() => this.orchestrator.mergeRun({ besideOps }));
-    // The merge has begun by now: another host's interlock reads it in the lease
-    // record (ADR-0062 G7), and reads its end there too, not a heartbeat later.
-    this.lease.publish();
-    const result = await merging.finally(() => this.lease.publish());
+    const result = await this.saves.control(() => this.orchestrator.mergeRun({ besideOps }));
     this.broadcast({ type: 'isolation_merge', result });
     this.announceClosed();
     return result;

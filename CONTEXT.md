@@ -231,7 +231,8 @@ nothing of its isolation run. Another host is refused the session
 the holder lives; it takes the lease over once the holder's pid is gone or its
 heartbeat is stale, and none of the holder's runner groups is still running. A
 holder that finds its lease taken has *lost* the session: it stops its run and
-never claims it back on its own.
+never claims it back on its own. One that finds its session deleted elsewhere
+closes it, saving nothing back.
 *Avoid:* "session lock" (the lease outlives no holder, and is taken over
 rather than waited for), "owner" for anything but the holder.
 
