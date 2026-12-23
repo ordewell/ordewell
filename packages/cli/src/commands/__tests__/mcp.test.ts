@@ -248,3 +248,47 @@ describe('how_to_run', () => {
     }
   });
 });
+
+describe('script and manual tasks, and long goals', () => {
+  const session = {
+    ...DETAIL,
+    plan: {
+      status: 'approved',
+      tasks: [
+        task({ id: 'task-dddd4444', order: 1, title: 'Write the greeting file', type: 'script', script: 'echo hi > hello.txt', status: 'pending', assignedRunner: 'claude-code' }),
+        task({
+          id: 'task-eeee5555', order: 2, title: 'Read it by eye', type: 'user', status: 'pending', assignedRunner: 'claude-code', taskMode: 'build', dependencies: ['task-dddd4444'],
+          subtasks: [
+            task({ id: 'task-ffff6666', order: 1, title: 'Verify checksum', type: 'script', script: 'sha256sum hello.txt', status: 'pending', assignedRunner: 'claude-code' }),
+          ],
+        }),
+      ],
+    } as unknown as SessionResponse['plan'],
+  };
+
+  it('does not give a script or manual task a runner or model, and shows the commands', async () => {
+    const api = { ...fakeApi(), getSession: vi.fn(async () => session) };
+    const { text } = await call('plan_result', { workspace: WS, session: SESSION }, api);
+    expect(text).toContain('#1 Write the greeting file. Script task: Ordewell runs it, with no runner or model.');
+    expect(text).toContain('\n    echo hi > hello.txt');
+    expect(text).toContain('#2 Read it by eye. Manual task: a person does it. After #1.');
+    expect(text).toContain('  #2.1 Verify checksum. Script task: Ordewell runs it, with no runner or model.');
+    expect(text).toContain('\n      sha256sum hello.txt');
+    expect(text).not.toMatch(/Runner |default model/);
+  });
+
+  it('lists a multi-line goal on one line', async () => {
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal: 'Add login\n\n- email and password' }]) };
+    const { text } = await call('list_sessions', { workspace: WS }, api);
+    expect(text).toContain('Goal: Add login - email and password');
+    expect(text.split('\n')).toHaveLength(3);
+  });
+
+  it('redacts secrets before truncating a long goal in list_sessions', async () => {
+    const longGoal = `Check token ${'a'.repeat(190)} GITHUB_TOKEN=${TOKEN} trailing text`;
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal: longGoal }]) };
+    const { text } = await call('list_sessions', { workspace: WS }, api);
+    expect(text).not.toContain(TOKEN);
+    expect(text.split('\n')).toHaveLength(3);
+  });
+});
