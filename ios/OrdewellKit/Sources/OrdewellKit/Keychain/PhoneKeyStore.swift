@@ -36,7 +36,9 @@ public struct KeychainItem: Equatable, Sendable {
 public protocol KeychainBackend: Sendable {
     /// Adds the item, or replaces it and its protection.
     func write(_ data: Data, as item: KeychainItem) throws
-    func read(_ item: KeychainItem) throws -> Data?
+    /// nil when there is no such item. `authentication` is a Face ID check the
+    /// person has just passed, so that a gated item does not ask again.
+    func read(_ item: KeychainItem, authentication: DeviceAuthentication?) throws -> Data?
     func delete(_ item: KeychainItem) throws
 }
 
@@ -45,6 +47,11 @@ public enum KeyStoreError: Error, Equatable, Sendable {
     /// A stored key that is not a key: refused, never silently replaced, so
     /// a paired computer is not lost to a read error.
     case damaged(String)
+    /// The keys the paired computers know are gone, or one of the two is.
+    /// iOS deletes a Face ID-gated key when a face is added or removed, and
+    /// moves neither key to a new phone. New keys would be a new phone to
+    /// every computer, so they are made only when the person says so.
+    case lost
 }
 
 public struct PhoneKeyStore: Sendable {
@@ -77,26 +84,44 @@ public struct PhoneKeyStore: Sendable {
     }
 
     /// The stored identity, or nil before the first pairing.
-    public func identity() throws -> PhoneIdentity? {
-        guard let noise = try backend.read(noiseItem), let seed = try backend.read(relayItem(gated: false)) else { return nil }
+    public func identity(authentication: DeviceAuthentication? = nil) throws -> PhoneIdentity? {
+        let noise = try backend.read(noiseItem, authentication: nil)
+        let seed = try backend.read(relayItem(gated: false), authentication: authentication)
+        if noise == nil && seed == nil { return nil }
+        guard let noise, let seed else { throw KeyStoreError.lost }
         guard noise.count == 32 else { throw KeyStoreError.damaged("the Noise key is \(noise.count) bytes") }
         guard seed.count == 32 else { throw KeyStoreError.damaged("the relay key is \(seed.count) bytes") }
         return try PhoneIdentity(noisePrivateKey: noise, relayKey: RelayKey(seed: seed))
     }
 
-    public func loadOrCreateIdentity() throws -> PhoneIdentity {
-        if let identity = try identity() { return identity }
+    /// The stored identity, or a new one when neither key is there. One
+    /// missing is `lost`, never replaced: the other is still what the paired
+    /// computers know. `gated` is how a new relay key is stored.
+    public func loadOrCreateIdentity(gated: Bool = false, authentication: DeviceAuthentication? = nil) throws -> PhoneIdentity {
+        if let identity = try identity(authentication: authentication) { return identity }
         let identity = PhoneIdentity.generate()
         try backend.write(identity.noisePrivateKey, as: noiseItem)
-        try backend.write(identity.relayKey.seed, as: relayItem(gated: false))
+        do {
+            try backend.write(identity.relayKey.seed, as: relayItem(gated: gated))
+        } catch {
+            // Half an identity would read as a lost one.
+            try? backend.delete(noiseItem)
+            throw error
+        }
         return identity
     }
 
     /// Re-stores the relay key with or without Face ID. Reading it to move it
     /// asks for Face ID once if it is gated now.
-    public func setConnectionKeyGated(_ gated: Bool) throws {
-        guard let seed = try backend.read(relayItem(gated: !gated)) else { return }
-        try backend.write(seed, as: relayItem(gated: gated))
+    public func setConnectionKeyGated(_ gated: Bool, authentication: DeviceAuthentication? = nil) throws {
+        guard let seed = try backend.read(relayItem(gated: !gated), authentication: authentication) else { return }
+        do {
+            try backend.write(seed, as: relayItem(gated: gated))
+        } catch {
+            // A write replaces: put the key back as it was before saying it failed.
+            try backend.write(seed, as: relayItem(gated: !gated))
+            throw error
+        }
     }
 
     public func deleteIdentity() throws {
@@ -147,11 +172,11 @@ public struct SystemKeychain: KeychainBackend {
         guard status == errSecSuccess else { throw KeyStoreError.keychain(status) }
     }
 
-    public func read(_ item: KeychainItem) throws -> Data? {
+    public func read(_ item: KeychainItem, authentication: DeviceAuthentication?) throws -> Data? {
         var query = Self.query(for: item)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        let context = LAContext()
+        let context = authentication?.context ?? LAContext()
         context.localizedReason = "Unlock your Ordewell keys"
         query[kSecUseAuthenticationContext as String] = context
         var result: CFTypeRef?

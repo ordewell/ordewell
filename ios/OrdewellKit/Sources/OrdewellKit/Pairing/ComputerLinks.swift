@@ -1,0 +1,198 @@
+// Every paired computer's link, and what the app does with them: pair, remove,
+// start and stop with the app. The one place that holds the phone's keys, and
+// only while the app is in front and unlocked.
+import Foundation
+
+@MainActor
+public final class ComputerLinks: ObservableObject {
+    public enum KeyProblem: Equatable, Sendable {
+        /// The keys the computers know are gone. Only starting over helps.
+        case lost
+        /// The Keychain did not give them. Trying again may help.
+        case unreadable
+    }
+
+    /// By room. A computer with no entry is `idle`.
+    @Published public private(set) var states: [String: ComputerLink.State] = [:]
+    @Published public private(set) var keyProblem: KeyProblem?
+
+    private let store: ComputerStore
+    private let keys: PhoneKeyStore
+    private let sockets: RelaySocketFactory
+    private let backoff: ReconnectBackoff
+    private let sleep: RelayConnection.Sleep
+    private var links: [String: ComputerLink] = [:]
+    private var identity: PhoneIdentity?
+    private var active = false
+    private var authentication: DeviceAuthentication?
+    private var loading: Task<Void, Never>?
+    /// The room being paired again, whose own link must keep off: the relay
+    /// holds one socket per phone, so the two would replace each other.
+    private var pairingRoom: String?
+
+    public init(
+        store: ComputerStore, keys: PhoneKeyStore, sockets: RelaySocketFactory = URLSessionRelaySockets(),
+        backoff: ReconnectBackoff = ReconnectBackoff(), sleep: @escaping RelayConnection.Sleep = RelayConnection.realSleep
+    ) {
+        self.store = store
+        self.keys = keys
+        self.sockets = sockets
+        self.backoff = backoff
+        self.sleep = sleep
+    }
+
+    public func state(of computer: PairedComputer) -> ComputerLink.State {
+        if computer.removedAt != nil { return .removed }
+        return states[computer.room] ?? .idle
+    }
+
+    public func link(to computer: PairedComputer) -> ComputerLink? { links[computer.room] }
+
+    /// Connects while the app is in front and unlocked, and holds neither a
+    /// socket nor a key otherwise. `authentication` is the check that unlocked it.
+    public func setActive(_ active: Bool, authentication: DeviceAuthentication? = nil) {
+        self.authentication = authentication
+        guard active != self.active else { return }
+        self.active = active
+        if active {
+            connectAll()
+        } else {
+            loading?.cancel()
+            loading = nil
+            for link in links.values { link.setForeground(false) }
+            links = [:]
+            states = [:]
+            identity = nil
+        }
+    }
+
+    public func networkChanged() {
+        for link in links.values { link.networkChanged() }
+    }
+
+    /// Tries again now: one computer, one that removed this phone included.
+    public func retry(_ computer: PairedComputer) {
+        try? store.setRemoved(room: computer.room, at: nil)
+        if let link = links[computer.room] { link.retry() } else { connectAll() }
+    }
+
+    /// Reads the keys again after `keyProblem`.
+    public func retryKeys() {
+        connectAll()
+    }
+
+    /// Pairs with the computer that showed `invite`, saves it under `name` and connects to it.
+    @discardableResult
+    public func pair(_ invite: PairingInvite, name: String, phoneName: String, gated: Bool) async throws -> PairedComputer {
+        // A computer makes both its keys once, together.
+        if store.computers.contains(where: { $0.room == invite.room && $0.noise != invite.noise }) { throw PairingError.imposter }
+        let identity = try await identityForPairing(gated: gated)
+        pairingRoom = invite.room
+        drop(room: invite.room)
+        defer {
+            pairingRoom = nil
+            if active { connectAll() }
+        }
+        let computer = try await PhonePairing.pair(
+            invite: invite, name: name, identity: identity, phoneName: phoneName, sockets: sockets, sleep: sleep
+        )
+        try store.add(computer)
+        keyProblem = nil
+        pairingRoom = nil
+        if active {
+            self.identity = identity
+            connect(computer, identity: identity, pairing: invite.pairing)
+        }
+        return computer
+    }
+
+    /// Forgets the computer on this phone. The computer still lists the phone until it is removed there.
+    public func remove(_ computer: PairedComputer) throws {
+        try store.remove(room: computer.room)
+        drop(room: computer.room)
+    }
+
+    /// Forgets every computer and this phone's keys: the way on once the keys are lost.
+    public func startOver(lock: AppLock) throws {
+        try keys.deleteIdentity()
+        for computer in store.computers { try remove(computer) }
+        identity = nil
+        keyProblem = nil
+        lock.reset()
+    }
+
+    private func identityForPairing(gated: Bool) async throws -> PhoneIdentity {
+        if let identity { return identity }
+        let keys = keys, authentication = authentication
+        // Paired computers know keys this phone had. With none stored it would
+        // make new ones, and look to them like a phone they never met.
+        let first = store.computers.isEmpty
+        do {
+            return try await Task.detached {
+                if first {
+                    let identity = try keys.loadOrCreateIdentity(gated: gated, authentication: authentication)
+                    // Keys outlive a deleted app and its settings: store them as this install says.
+                    try keys.setConnectionKeyGated(gated, authentication: authentication)
+                    return identity
+                }
+                guard let identity = try keys.identity(authentication: authentication) else { throw KeyStoreError.lost }
+                return identity
+            }.value
+        } catch {
+            keyProblem = Self.problem(error)
+            throw error
+        }
+    }
+
+    private func connectAll() {
+        guard active, !store.computers.isEmpty else { return }
+        if let identity {
+            for computer in store.computers { connect(computer, identity: identity) }
+            return
+        }
+        guard loading == nil else { return }
+        let keys = keys, authentication = authentication
+        loading = Task {
+            // Off the main thread: the Keychain may wait for Face ID.
+            let read = await Task.detached { Result { try keys.identity(authentication: authentication) } }.value
+            if Task.isCancelled { return }
+            loading = nil
+            switch read {
+            case .success(let found?):
+                keyProblem = nil
+                identity = found
+                connectAll()
+            case .success(nil): keyProblem = .lost
+            case .failure(let error): keyProblem = Self.problem(error)
+            }
+        }
+    }
+
+    private static func problem(_ error: Error) -> KeyProblem {
+        switch error {
+        case KeyStoreError.lost, KeyStoreError.damaged: return .lost
+        default: return .unreadable
+        }
+    }
+
+    private func connect(_ computer: PairedComputer, identity: PhoneIdentity, pairing: String? = nil) {
+        let room = computer.room
+        guard links[room] == nil, room != pairingRoom, computer.removedAt == nil else { return }
+        guard let link = try? ComputerLink(
+            computer: computer, identity: identity, pairing: pairing, sockets: sockets, backoff: backoff, sleep: sleep
+        ) else { return }
+        links[room] = link
+        link.onState = { [weak self, weak link] state in
+            guard let self, let link, links[room] === link else { return }
+            states[room] = state
+            if state == .removed { try? store.setRemoved(room: room, at: Date()) }
+        }
+        link.setForeground(true)
+    }
+
+    private func drop(room: String) {
+        let link = links.removeValue(forKey: room)
+        states[room] = nil
+        link?.setForeground(false)
+    }
+}
