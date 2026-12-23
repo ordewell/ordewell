@@ -600,10 +600,9 @@ export function createSession(deps: SessionDeps): Session {
     log: (message) => console.warn(`[EscalationNotifier] ${message}`),
   });
   const events = new SessionEventRelay({
-    broadcast, onNotice: deps.onNotice, store, orchestrator, usage,
+    broadcast, onNotice: deps.onNotice, store, orchestrator, attempts: orchestrator.attemptReads, usage,
     ...(position.budget ? { spent: position.budget.turnSpent } : {}),
     awaitingApproval: (taskId) => runnerApprovals.waiting(taskId),
-    checkpointQuestion: (taskId) => orchestrator.getCheckpointQuestion(taskId),
     waitsForApproval: (taskId): boolean => session.waitsForApproval(taskId),
     delegation: (taskId) => session.delegatedRow(taskId),
     escalations: (): Escalation[] => session.escalations(),
@@ -686,7 +685,7 @@ export function createSession(deps: SessionDeps): Session {
     planRunners: (): RunnerId[] => session.planState?.runners ?? [],
     // Read at each call, so an agent the runner list finds signed in again is offered again (ADR-0052).
     withheld: (runner) => (recordedRunnerAuth(runner, deps.workspaceRoot())?.state === 'signed-out' ? 'signed out' : undefined),
-    liveRunner: (taskId) => orchestrator.getAttempt(taskId) !== undefined,
+    liveRunner: (taskId) => orchestrator.attemptReads.liveAttempt(taskId) !== undefined,
   });
 
   const session: Session = new Session({
@@ -956,7 +955,7 @@ export class Session {
     decisionRecord: () => this.planState?.decisionRecord ?? [],
     tasks: () => this.store.planTasks,
     read: (signature, answer) => this.conversation.read(signature, answer),
-    liveOutput: (taskId, opts) => this.orchestrator.getLiveOutput(taskId, opts),
+    liveOutput: (taskId, opts) => this.orchestrator.attemptReads.liveTail(taskId, opts),
     lastAttempt: (taskId) => lastAttemptDigest(this.taskLogLocation, taskId),
     taskLogAttempts: (taskId) => this.taskLogAttempts(taskId),
     taskLog: (taskId, attempt) => this.taskLog(taskId, attempt),
@@ -1064,7 +1063,7 @@ export class Session {
       tasks: () => this.store.planTasks,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
       startWaits: (task) => (this.record.planApproved || task.research ? this.orchestrator.startWaits(task) : []),
-      liveOutput: (taskId, opts) => this.orchestrator.getLiveOutput(taskId, opts),
+      liveOutput: (taskId, opts) => this.orchestrator.attemptReads.liveTail(taskId, opts),
       isExecuting: () => this.isExecuting,
       changeRefusal: () => this.position.changeRefusal(),
       mutate: (op, notify) => this.mutatePlan(op, notify),
@@ -1196,11 +1195,11 @@ export class Session {
       tasks: () => this.store.planTasks,
       startWaits: () => this.orchestrator.planStartWaits(),
       plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
-      checkpointQuestion: (taskId) => this.orchestrator.getCheckpointQuestion(taskId) ?? undefined,
+      checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       landedWork: () => (this.runMergeView() ? 'pending' : this.runs.mergedRun ? 'merged' : null),
       mergeTarget: () => this.position.mergeTarget(),
       landingError: (taskId) => this.runs.landingErrorOf(taskId),
-      recentOutput: (taskId) => this.orchestrator.getLiveOutput(taskId, { maxLines: 3 })?.text.trim(),
+      recentOutput: (taskId) => this.orchestrator.attemptReads.liveTail(taskId, { maxLines: 3 })?.text.trim(),
       reportTail: (taskId) => this.reportTail(taskId),
       reported: (taskId, to) => {
         this.store.update(taskId, { reportTo: undefined });
@@ -1254,6 +1253,7 @@ export class Session {
 
     this.commands = new ExecutionCommands({
       orchestrator: this.orchestrator,
+      attempts: this.orchestrator.attemptReads,
       controls: this.controls,
       approvals: this.record,
       host: this.executionHost(),
@@ -1298,10 +1298,10 @@ export class Session {
       tasks: this.store.planTasks,
       waits: this.orchestrator.planStartWaits(),
       approvals: this.approvals.outstanding(),
-      attempt: (task) => this.orchestrator.latestAttempt(task),
-      live: (taskId) => this.orchestrator.getAttempt(taskId) !== undefined,
-      checkpoint: (taskId) => this.orchestrator.getCheckpointQuestion(taskId),
-      turnFailure: (taskId) => this.orchestrator.getTurnFailure(taskId),
+      attempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
+      live: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId) !== undefined,
+      checkpoint: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
+      turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
       resolvable: (taskId) => this.orchestrator.canResolveConflict(taskId),
@@ -1375,7 +1375,7 @@ export class Session {
 
   /** Each failed task, with the attempt that failed. */
   private failedTasks(): Map<string, number> {
-    return new Map(this.store.allTasks.filter((t) => t.status === 'failed').map((t) => [t.id, this.orchestrator.latestAttempt(t)]));
+    return new Map(this.store.allTasks.filter((t) => t.status === 'failed').map((t) => [t.id, this.orchestrator.attemptReads.latestAttempt(t)]));
   }
 
   /**
@@ -1552,7 +1552,7 @@ export class Session {
   private awaitEnd(taskId: string, ms: number, signal?: AbortSignal): Promise<void> {
     const over = () => {
       const task = this.store.get(taskId);
-      return !task || reportEnded(task) || (task.status !== 'in_progress' && !this.orchestrator.getAttempt(taskId));
+      return !task || reportEnded(task) || (task.status !== 'in_progress' && !this.orchestrator.attemptReads.liveAttempt(taskId));
     };
     if (over() || signal?.aborted) return Promise.resolve();
     return new Promise((resolve) => {
@@ -1576,7 +1576,7 @@ export class Session {
 
   /** The end of a task's output as a report carries it: the live capture while it lasts, else the tail its verdict kept. */
   private reportTail(taskId: string): string | undefined {
-    const live = this.orchestrator.getLiveOutput(taskId, { maxLines: REPORT_TAIL_LINES })?.text;
+    const live = this.orchestrator.attemptReads.liveTail(taskId, { maxLines: REPORT_TAIL_LINES })?.text;
     return live?.trim() ? live : this.store.get(taskId)?.outputSummary?.logTail;
   }
 
@@ -1695,8 +1695,9 @@ export class Session {
 
   /** The run settings this session shows and starts its runs with (ADR-0030): its own copy, not the file's. */
   runSettings(): GlobalRunSettings {
-    // The Planned-with line keeps no copy: every landing reads the user's saved setting (ADR-0030).
-    return { ...this.runSettingsValue, plannedWithTrailer: this.plannedWithTrailer() };
+    // The Planned-with line and the connectors choice keep no copy: every landing, and every task as it starts, reads the user's saved setting (ADR-0030).
+    const tasksUseClaudeAiConnectors = this.settingsFn().run?.tasksUseClaudeAiConnectors ?? this.runSettingsValue.tasksUseClaudeAiConnectors;
+    return { ...this.runSettingsValue, plannedWithTrailer: this.plannedWithTrailer(), tasksUseClaudeAiConnectors };
   }
 
   /**
@@ -1990,7 +1991,7 @@ export class Session {
         execute: (command, actor) => this.execute(command, actor),
         actor: () => this.turnActor(),
         awaitsCheckpoint: (taskId) => this.awaitsCheckpoint(taskId),
-        checkpointQuestion: (taskId) => this.orchestrator.getCheckpointQuestion(taskId),
+        checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
         holdQuestions: (held) => this.orchestrator.holdQuestions(held),
         owesChildren: (text) => this.orchestrator.owesChildren(text),
         refusedStart: () => this.orchestrator.refusedStart,
@@ -3347,7 +3348,7 @@ export class Session {
    */
   private async followRunnerModel({ taskId, sessionId, from, model, effort, asked, attemptEnded }: Parameters<NonNullable<OrchestratorObserver['onModelSwitched']>>[0]): Promise<void> {
     let kept: string | undefined = asked ? undefined : 'no model command in the chat asked for it';
-    const live = () => this.orchestrator.activeSessionMap.get(taskId) === sessionId;
+    const live = () => this.orchestrator.attemptReads.liveAttempt(taskId)?.sessionId === sessionId;
     const ended = (): void => { this.taskLogs.note(sessionId, taskId, { type: 'model_switched', from, to: model, kept: kept ?? 'its attempt had already ended' }); };
     if (attemptEnded) return ended();
     if (asked) {
@@ -3378,7 +3379,7 @@ export class Session {
 
   /** Whether an answer would reach the task: it waits at a checkpoint and a runner is left to hear it. */
   awaitsCheckpoint(taskId: string): boolean {
-    return this.orchestrator.awaitsCheckpoint(taskId);
+    return this.orchestrator.attemptReads.liveAttempt(taskId)?.awaitsCheckpoint ?? false;
   }
 
   /**

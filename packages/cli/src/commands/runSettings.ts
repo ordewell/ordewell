@@ -2,7 +2,7 @@ import type { GlobalRunSettings } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TREE_BUDGET_SUGGESTION, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, TREE_BUDGET_SUGGESTION, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
 } from '@ordewell/core';
 import { connect, fail } from './shared';
 
@@ -16,6 +16,7 @@ const SUPERVISOR_USAGE = 'Usage: ordewell supervisor [off|watch|act] · ordewell
 const AUTOMERGE_USAGE = 'Usage: ordewell automerge [on|off]';
 const TRAILER_USAGE = 'Usage: ordewell trailer [on|off]';
 const AUTORUN_USAGE = 'Usage: ordewell autorun [on|off]';
+const CONNECTORS_USAGE = 'Usage: ordewell connectors [on|off]';
 const DELEGATION_USAGE = 'Usage: ordewell delegation [on|off|<tokens>]';
 /** The tree's shape limits (ADR-0055 D19) and the word each is set by, with the cap the daemon refuses past. */
 const SHAPE_WORDS = {
@@ -79,6 +80,27 @@ export async function handleTrailer(subArgs: string[], injectedApi?: ApiClient):
   }
   await save(api, { plannedWithTrailer: enabled });
   console.log(`${PLANNED_WITH_LABEL}: ${enabled ? 'on' : 'off'}, from each session's next commit.`);
+}
+
+export async function handleConnectors(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
+  const [arg] = positionals(subArgs);
+  const enabled = arg === undefined ? null : parseSwitch(arg);
+  if (arg !== undefined && enabled === null) fail(CONNECTORS_USAGE);
+
+  const api = await connect(subArgs, injectedApi);
+  const { run } = await api.getSettings();
+  // Such a server ignores the setting and would answer a save as if it had taken it.
+  if (run.tasksUseClaudeAiConnectors === undefined) {
+    fail('The server running here is older than this setting, and its tasks load your claude.ai connectors. Stop it with `ordewell stop --server`, then run this again.');
+  }
+  if (enabled === null) {
+    console.log(taskConnectorsSummary(run));
+    console.log(`  ${TASK_CONNECTORS_HINT}`);
+    console.log(`  ${CONNECTORS_USAGE}`);
+    return;
+  }
+  await save(api, { tasksUseClaudeAiConnectors: enabled });
+  console.log(`${TASK_CONNECTORS_LABEL}: ${enabled ? 'on' : 'off'}, from the next task that starts.`);
 }
 
 export async function handleAutorun(subArgs: string[], injectedApi?: ApiClient): Promise<void> {

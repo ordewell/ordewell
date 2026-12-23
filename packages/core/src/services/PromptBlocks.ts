@@ -98,6 +98,8 @@ export class PromptBlocks {
   private mayHoldTasks = false;
   /** The backend's count as the last turn was built, whether or not that turn landed. */
   private counted: number | undefined;
+  /** What the turn's context holds of the record once a cleanup outside it changed the rest; null while none did. */
+  private unseenPast: RecordHeld | null = null;
 
   constructor(private readonly source: PromptBlocksSource) {}
 
@@ -113,6 +115,7 @@ export class PromptBlocks {
     // model read what it was sent, while its message stays in the context, so
     // the turn after it cannot say what changed against either view.
     this.held = null;
+    this.unseenPast = null;
     const catalog = this.source.catalog();
     const plan = this.source.plan();
     const rows = plan?.rows ?? [];
@@ -130,7 +133,7 @@ export class PromptBlocks {
       blocks,
       heard: () => {
         // What the planner recorded in the turn so far it was answered with.
-        this.held = { ...sent, record: heldOf(this.source.record()) };
+        this.held = { ...sent, record: this.recordHeld() };
         // Only a heard no-tasks turn proves the planner now holds the empty
         // plan: any other turn may have been cut off before it read one.
         if (rows.length === 0) this.mayHoldTasks = false;
@@ -153,7 +156,21 @@ export class PromptBlocks {
 
   /** The planner changed the record itself, answered with what changed: a context that holds the record holds that too. */
   recorded(): void {
-    if (this.held) this.held = { ...this.held, record: heldOf(this.source.record()) };
+    if (this.held) this.held = { ...this.held, record: this.recordHeld() };
+  }
+
+  /**
+   * A cleanup outside the live context changed the record from `before`. A
+   * context that outlives it, its checkpoint never written, is told so by its
+   * next turn, with whatever the planner recorded after it: what is held is a
+   * count from the start.
+   */
+  recordedUnseen(before: readonly DecisionRecordEntry[]): void {
+    this.unseenPast ??= heldOf(before);
+  }
+
+  private recordHeld(): RecordHeld {
+    return this.unseenPast ?? heldOf(this.source.record());
   }
 
   /** The live context is gone or replaced: it holds none of the blocks. What it was told of a plan with tasks is kept: a replay may still carry that. */

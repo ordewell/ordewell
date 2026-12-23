@@ -82,7 +82,7 @@ describe('TaskOrchestrator: script tasks (ADR-0035)', () => {
       script: { commands: [['git', 'push', 'origin', 'main']], timeoutMs: 30_000 },
     }));
     expect(e.isolation.calls.map((c) => c.op)).not.toContain('startRun');
-    expect(e.orchestrator.getAttempt('s1')?.runner).toBe('script');
+    expect(e.orchestrator.attemptReads.liveAttempt('s1')?.runner).toBe('script');
   });
 
   it('passes on its exit status, through VerdictEngine, with a script_exit check and no usage ledger', async () => {

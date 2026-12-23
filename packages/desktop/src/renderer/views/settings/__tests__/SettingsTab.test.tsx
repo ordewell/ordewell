@@ -1387,6 +1387,24 @@ describe('the Settings view', () => {
       expect(screen.queryByRole('textbox', { name: /Clean up after/ })).toBeNull();
     });
 
+    it('offers the claude.ai connectors for tasks in Advanced, off until the user turns them on', async () => {
+      const { w } = await mount('dark', { advancedOpen: true });
+      const lets = await screen.findByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ });
+      expect(lets).not.toBeChecked();
+      expect(lets.closest('label')).toHaveTextContent('Your planner has them either way.');
+
+      fireEvent.click(lets);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { tasksUseClaudeAiConnectors: true } }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ })).toBeChecked());
+    });
+
+    it('shows no connectors control for a daemon older than the setting, which loads them whatever is chosen', async () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, tasksUseClaudeAiConnectors: undefined as unknown as boolean };
+      await mount('dark', { advancedOpen: true, settings: { run } });
+      expect(await screen.findByRole('checkbox', { name: /Planned-with line/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /claude\.ai connectors/ })).toBeNull();
+    });
+
     it('saves changed log cleanup days within 7 to 3650', async () => {
       const { w } = await mount('dark', { advancedOpen: true });
       const days = await screen.findByRole('textbox', { name: /Clean up after/ });

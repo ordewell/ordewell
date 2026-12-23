@@ -36,7 +36,7 @@ const child = (grants: readonly Grant[], over: Partial<Mandate> = {}, depth = 1)
 
 const SUBPLANNER = { kind: 'subplanner', depth: 1 } as const;
 
-const seamAt = (node: NodeAuthority) => new ExecutionCommands({ orchestrator: {} as RunReads, controls: {} as RunControls, approvals: {} as ApprovalReads, host: { autonomous: () => true, autorun: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false } as unknown as ExecutionHost, consent: { request: vi.fn() }, authority: node });
+const seamAt = (node: NodeAuthority) => new ExecutionCommands({ orchestrator: {} as RunReads, attempts: { liveAttempt: () => undefined }, controls: {} as RunControls, approvals: {} as ApprovalReads, host: { autonomous: () => true, autorun: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false } as unknown as ExecutionHost, consent: { request: vi.fn() }, authority: node });
 
 describe('a subplanner at the seam (ADR-0056 M6)', () => {
   const COMMANDS = Object.keys(COMMAND_GRANTS) as ExecutionCommandName[];

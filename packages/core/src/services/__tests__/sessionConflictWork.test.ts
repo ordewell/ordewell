@@ -358,7 +358,7 @@ describe('one worker per conflict', () => {
 
     await env.session.removeTask('t1');
 
-    expect(env.orchestrator.getAttempt(resolver.id)).toBeUndefined();
+    expect(env.orchestrator.attemptReads.liveAttempt(resolver.id)).toBeUndefined();
     expect(taskOf(env.session, resolver.id)).toMatchObject({ status: 'skipped', skipReason: expect.stringContaining('not needed') });
   });
 

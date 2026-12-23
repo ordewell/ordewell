@@ -172,7 +172,7 @@ than cached or replayed.
 
 A query's `fields` may include `output`: the
 recent clean-rendered tail of a task that is running right now, answered from
-`TaskOrchestrator.getLiveOutput` (the in-memory capture every runner session
+`Attempts.liveTail` (the in-memory capture every runner session
 feeds; the same render the VS Code task card reads). The query carries two
 top-level options — `outputLines` (default 80, hard cap 400) and `outputSince`
 (an offset a previous answer's `nextOffset` reported, so a follow-up read

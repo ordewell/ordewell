@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -214,14 +214,45 @@ describe('a Claude task runner\'s compaction window', () => {
 });
 
 describe('what a Claude task runner loads of the user\'s setup', () => {
+  // A connector switch in the shell running the tests would be passed on to the spawn.
+  beforeEach(() => { vi.stubEnv('ENABLE_CLAUDEAI_MCP_SERVERS', undefined); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it.each([
     ['by default', taskStart()],
     ['when asked for the user\'s', taskStart({ runnerConfig: 'user' })],
-  ])('is all of it %s', async (_label, start) => {
+  ])('is all of it but the claude.ai connectors %s', async (_label, start) => {
     const { args, env } = await started(start);
     for (const flag of REPOSITORY_TOO) expect(args).not.toContain(flag);
     expect(args).not.toContain('--setting-sources');
-    expect(env).not.toHaveProperty('ENABLE_CLAUDEAI_MCP_SERVERS');
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+  });
+
+  it('leaves the connectors off a read-only task by default too', async () => {
+    const { env } = await started(taskStart({ flags: readOnlyFlags }));
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+  });
+
+  describe('once the user lets tasks use their claude.ai connectors', () => {
+    beforeEach(() => {
+      const file = path.join(mkdtempSync(path.join(tmpdir(), 'task-connectors-')), 'settings.json');
+      writeFileSync(file, JSON.stringify({ tasksUseClaudeAiConnectors: true }));
+      vi.stubEnv('ORDEWELL_SETTINGS_PATH', file);
+    });
+
+    it.each([
+      ['by default', taskStart()],
+      ['when asked for the user\'s', taskStart({ runnerConfig: 'user' })],
+      ['for a read-only task', taskStart({ flags: readOnlyFlags })],
+    ])('loads them %s', async (_label, start) => {
+      const { env } = await started(start);
+      expect(env).not.toHaveProperty('ENABLE_CLAUDEAI_MCP_SERVERS');
+    });
+
+    it('still keeps them off a minimal task', async () => {
+      const { env } = await started(taskStart({ runnerConfig: 'minimal' }));
+      expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+    });
   });
 
   it('is none of it when minimal, and a task keeps the servers, skills and commands the repository ships', async () => {
@@ -253,6 +284,41 @@ describe('what a Claude task runner loads of the user\'s setup', () => {
     }));
     expect(args).toContain('--strict-mcp-config');
     expect(args).toContain('--mcp-config');
+  });
+});
+
+describe('what a Claude planner loads of the user\'s claude.ai connectors', () => {
+  beforeEach(() => { vi.stubEnv('ENABLE_CLAUDEAI_MCP_SERVERS', undefined); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  const plannerStart = (runnerConfig?: 'user' | 'minimal') => ({ kind: 'planner' as const, cwd: '/repo', systemPrompt: 'PLAN', ...(runnerConfig ? { runnerConfig } : {}) });
+
+  const settings = (connectors: boolean): void => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'planner-connectors-')), 'settings.json');
+    writeFileSync(file, JSON.stringify({ tasksUseClaudeAiConnectors: connectors }));
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', file);
+  };
+
+  it.each([false, true])('is all of them for the user\'s own planner, whatever tasks are let use (%s)', async (connectors) => {
+    settings(connectors);
+    const { env } = await started(plannerStart());
+    expect(env).not.toHaveProperty('ENABLE_CLAUDEAI_MCP_SERVERS');
+  });
+
+  // A subplanner is a delegated task's own process: only it is started with a runner config, and nobody is there to ask it for a connector.
+  it('is none of them for a subplanner by default, the user\'s setup or not', async () => {
+    settings(false);
+    const { env } = await started(plannerStart('user'));
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
+  });
+
+  it.each([
+    ['user' as const, undefined],
+    ['minimal' as const, 'false'],
+  ])('gives a %s subplanner what a task gets once the user lets tasks use them', async (runnerConfig, expected) => {
+    settings(true);
+    const { env } = await started(plannerStart(runnerConfig));
+    expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe(expected);
   });
 });
 

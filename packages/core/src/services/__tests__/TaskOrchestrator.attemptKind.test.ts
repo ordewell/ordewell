@@ -226,7 +226,7 @@ describe('attempt kinds, as the orchestrator runs them', () => {
       expect(env.skillRoots).toEqual([[request.cwd]]);
       const snapshot = [{ name: 'tdd', source: 'global', path: '/g/tdd/SKILL.md', content: 'tdd body.' }];
       expect(env.orchestrator.storeInstance.get('c1')!.attemptSkills).toEqual(snapshot);
-      expect(env.orchestrator.getAttempt('c1')!.skills).toEqual(snapshot);
+      expect(env.orchestrator.attemptReads.liveAttempt('c1')!.skills).toEqual(snapshot);
     });
 
     it('in a repo group, skills are read from the group root, then each repo\'s worktree in layout order', async () => {

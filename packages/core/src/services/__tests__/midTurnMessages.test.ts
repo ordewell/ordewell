@@ -1023,7 +1023,7 @@ describe('force send through the orchestrator', () => {
     expect(session.interrupts).toBe(1);
     expect(session.delivered).toEqual(['later\nnow']);
     expect(statuses.every((s) => s === 'in_progress')).toBe(true);
-    expect(orchestrator.getQueuedTaskMessages('t1')).toEqual([]);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.facts.queued).toEqual([]);
   });
 
   it('promotes a queued message with the ones queued before it, and refuses one it does not hold', async () => {

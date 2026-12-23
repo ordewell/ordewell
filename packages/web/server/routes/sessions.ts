@@ -285,7 +285,8 @@ export function sessionsRoute(pool: OrchestratorPool) {
   // enough for another workspace to open its own session of the id.
   // `discardUnmerged`, as a query parameter or in a JSON body, gives up what
   // the session's run or a child plan's holds that the user's branch lacks;
-  // without it, such work refuses the delete, and so does a run still at work on another host.
+  // without it, such work refuses the delete. A run at work in another live
+  // host refuses it either way.
   // That refusal is judged before the tree stops, so a session at work is left
   // running; one that comes only once it has stopped (work a closing attempt
   // brought back, a child's worktree git could not let go) leaves the session
@@ -301,6 +302,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       removed = await removeSession(id, ws, () => pool.stopTree(id, ws), () => pool.close(id, ws), () => pool.reclaim(id, ws), {
         discardUnmerged,
         runIsLive: (plan) => pool.userRunIsLive(id, ws, plan),
+        runLiveElsewhere: () => pool.runLiveElsewhere(id, ws),
       });
     } catch (err) {
       return c.json({ ok: false, message: err instanceof Error ? err.message : String(err) } satisfies OkResponse);

@@ -7036,12 +7036,15 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .pending-message .chat-msg-attachments {
-  flex-wrap: nowrap;
+  display: grid;
+  grid-auto-flow: column;
+  /* 18px is a chip's own padding and border: a narrower share would draw one
+     chip over the next, where the row's edge should cut them off. */
+  grid-auto-columns: minmax(18px, max-content);
   overflow: hidden;
 }
 
 .pending-message .chat-msg-attachment {
-  flex-shrink: 1;
   min-width: 0;
 }
 

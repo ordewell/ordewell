@@ -2055,7 +2055,7 @@ methods are mandatory, with no optional capability or transport discriminator.
 
 **Task runner config** (`taskRunnerConfig`, `TaskRunnerConfig`) — what a task
 runner loads of the user's own setup: `user`, the default, is everything the
-runner would load for them, and below the root `minimal` is unless the settings
+runner would load for them but the claude.ai connectors (below), and below the root `minimal` is unless the settings
 file names one, for a **Subplanner**'s own process too, which then holds Ordewell's
 server and the native tools a planner reads with; `minimal` is what a task needs, Ordewell's server
 and what the repository ships or keeps for itself (its instructions, settings,
@@ -2064,7 +2064,12 @@ out the user's own connectors, servers, skills, commands, settings and
 instructions. A read-only task loads nothing of the repository's whatever this
 says, so there `minimal` leaves Ordewell's server alone. Saved in
 `settings.json` and read as each attempt spawns, so a change reaches the next
-one in any session; it is in no settings panel. Only Claude Code's task runner
+one in any session; it is in no settings panel. The claude.ai connectors of the
+user's account are a setting of their own, `tasksUseClaudeAiConnectors` (*Let
+tasks use my claude.ai connectors*), off by default and in the panels: off, no
+Claude Code task or subplanner loads them whatever `taskRunnerConfig` says; on,
+a `user` one does. The user's own planner always does (ADR-0028). Only Claude
+Code's task runner
 narrows its setup (`--setting-sources`, `ENABLE_CLAUDEAI_MCP_SERVERS`, and for a
 read-only task `--strict-mcp-config` and `--disable-slash-commands`); the others
 ignore it. A
@@ -2123,8 +2128,10 @@ so the task completes — and frees its dependents — only once its work is on 
 integration branch. Holds, retry counts and spawn counts are
 deliberately *not* on the record — they describe the task across attempts and
 must survive one ending; the spawn counts, which number the next attempt, are
-kept by `Attempts`, the rest by the scheduler. Surfaces read an attempt
-through `getAttempt`; `activeSessionMap` is derived from it. Runner session ids
+kept by `Attempts`, the rest by the scheduler. What a live attempt says of
+itself is one value, `Attempts.liveAttempt`, which the rest of the session reads
+through `TaskOrchestrator.attemptReads`: its `facts` go into the task's status as
+they are, so a new live flag is set there and relayed nowhere. Runner session ids
 are unique per spawn for the same reason: a retry reuses its task id, and a
 registry keyed by task let the old attempt's exit unregister the new one.
 *Avoid:* "session" for this concept — the session is the runner's process, one
@@ -3386,7 +3393,7 @@ a read never spends the corrective-retry budget a fumbled edit is owed. A
 read lands mid-run like any other turn's (it mutates nothing). One field reads execution state: `output` (with top-level
 `outputLines`, default 80 capped at 400, and `outputSince`, a previous
 answer's next offset) returns the clean-rendered tail of a task that is
-running right now, from `TaskOrchestrator.getLiveOutput` through the
+running right now, from `Attempts.liveTail` through the
 conversation host — the planner's way to diagnose a stuck task mid-execution.
 An ended task is pointed at its `handoff`/`verdict` instead, with
 `outputSummary` as the legacy fallback. The answer

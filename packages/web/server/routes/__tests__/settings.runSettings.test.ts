@@ -36,7 +36,7 @@ describe('run settings over /api/settings', () => {
   it('answers the run settings, each at its default until the user sets it', async () => {
     const body = await (await app.request('/api/settings')).json() as SettingsResponse;
 
-    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, logCleanupDays: 60, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
+    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
   });
 
   it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {
@@ -84,6 +84,15 @@ describe('run settings over /api/settings', () => {
 
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ logCleanupDays: 3 }));
     expect(new SettingsService().getRunSettings().logCleanupDays).toBe(60);
+  });
+
+  it('lets tasks use the claude.ai connectors once the user says so, and refuses anything but on or off', async () => {
+    expect((await patch({ run: { tasksUseClaudeAiConnectors: true } })).status).toBe(200);
+    expect(new SettingsService().getRunSettings().tasksUseClaudeAiConnectors).toBe(true);
+    expect((await patch({ run: { tasksUseClaudeAiConnectors: 'yes' } })).status).toBe(400);
+    expect(new SettingsService().getRunSettings().tasksUseClaudeAiConnectors).toBe(true);
+    expect((await patch({ run: { tasksUseClaudeAiConnectors: false } })).status).toBe(200);
+    expect(new SettingsService().getRunSettings().tasksUseClaudeAiConnectors).toBe(false);
   });
 
   it('turns the Planned-with line off for every later commit, and refuses anything but on or off', async () => {

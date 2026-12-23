@@ -65,6 +65,8 @@ export interface GlobalRunSettings {
   mergeAtGatesAutomatically: boolean;
   /** End the commits Ordewell writes with a `Planned-with: Ordewell` trailer (ADR-0013). */
   plannedWithTrailer: boolean;
+  /** Whether Claude Code tasks and subplanners load the claude.ai connectors of the user's account (ADR-0028). */
+  tasksUseClaudeAiConnectors: boolean;
   /** Days an unused session keeps its raw logs; 0 turns cleanup off. */
   logCleanupDays: number;
   /** Start a plan when the planner submits it, approved as if the user had pressed Execute. */
@@ -96,6 +98,7 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   supervisorLevel: 'watch',
   mergeAtGatesAutomatically: false,
   plannedWithTrailer: true,
+  tasksUseClaudeAiConnectors: false,
   logCleanupDays: TRIM_AFTER_DAYS,
   autorun: false,
   supervisorRetryLimit: DEFAULT_SUPERVISOR_RETRY_LIMIT,

@@ -66,7 +66,7 @@ const COMMANDS: readonly ExecutionCommandName[] = [...SHARED, ...Object.keys(USE
 
 function seam(settings: { autonomous: boolean; autorun: boolean }, covered = false): ExecutionCommands {
   const host = { autonomous: () => settings.autonomous, autorun: () => settings.autorun, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false } as unknown as ExecutionHost;
-  return new ExecutionCommands({ orchestrator: {} as RunReads, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() }, effects: () => (covered ? 'git push origin *' : null) });
+  return new ExecutionCommands({ orchestrator: {} as RunReads, attempts: { liveAttempt: () => undefined }, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() }, effects: () => (covered ? 'git push origin *' : null) });
 }
 
 describe('a flat run answers what it always answered (ADR-0056)', () => {

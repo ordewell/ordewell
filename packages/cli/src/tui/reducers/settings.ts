@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parseCount, rememberDelegationBudget, treeBudgetWarning,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
@@ -8,8 +8,8 @@ import { countFor, openStepper, reopenStepper, type StepChoices, type StepDefini
 import { step, type Effect, type Step } from './shared';
 
 /**
- * `/settings`: autonomy, supervisor, merging, autorun, parallel tasks and
- * subplanners in one stepped panel. Each enter saves its step, and only if it changed, through the
+ * `/settings`: autonomy, supervisor, merging, autorun, parallel tasks, task
+ * connectors and subplanners in one stepped panel. Each enter saves its step, and only if it changed, through the
  * same paths the headless commands save them.
  */
 
@@ -98,6 +98,18 @@ export const SETTINGS: StepperDefinition = {
       hint: 'How many AI tasks run at once, a live run included',
       number: { min: 1, current: (state) => state.maxParallel },
     },
+    {
+      id: 'connectors',
+      label: 'Connectors',
+      hint: `${TASK_CONNECTORS_LABEL}. ${TASK_CONNECTORS_HINT} It applies to every session, from the next task that starts.`,
+      // Absent from a daemon older than the setting, which loads them whatever is chosen here.
+      skip: (state) => state.runSettings.tasksUseClaudeAiConnectors === undefined,
+      items: (state) => switchItems(
+        state.runSettings.tasksUseClaudeAiConnectors,
+        "Tasks load your account's connectors",
+        "Tasks start without your account's connectors",
+      ),
+    },
     // Offered where the daemon says so (ADR-0056 M9). The budget is a step of
     // its own, shown only while Subplanners is on, so Off leaves a single row;
     // until the user has entered one its box offers core's suggestion, and
@@ -169,6 +181,10 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   if (parallel !== state.maxParallel) {
     save.maxParallel = parallel;
     changed.push(`Parallel ${parallel}`);
+  }
+  if (choices.connectors !== undefined && (choices.connectors === 'on') !== state.runSettings.tasksUseClaudeAiConnectors) {
+    run.tasksUseClaudeAiConnectors = choices.connectors === 'on';
+    changed.push(`Task connectors ${choices.connectors}`);
   }
   // A step that is not offered has no choice, which leaves its setting as it is.
   if (choices.subplanners !== undefined) {

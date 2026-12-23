@@ -8,7 +8,7 @@ import { listedNow, listingContext, slashCommandTable, type ListingContext, type
 import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
-import { RECORD_EMPTY, recordView } from '../decisionRecordView';
+import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
 import { cliVersion } from '../version';
@@ -2047,11 +2047,11 @@ export function recordLayout(record: readonly DecisionRecordEntry[], all: boolea
   if (record.length === 0) {
     body.push(style.grey(RECORD_EMPTY));
   } else {
-    body.push(style.grey(`${view.standing} standing${view.hidden > 0 ? (all ? ` · ${view.hidden} superseded (shown)` : ` · ${view.hidden} superseded (/decisions all shows them)`) : ''}`));
+    body.push(style.grey(`${view.standing} standing${view.hidden > 0 ? (all ? ` · ${view.hidden} closed (shown)` : ` · ${view.hidden} closed (/decisions all shows them)`) : ''}`));
     for (const { heading, entries } of view.sections) {
       body.push('', style.bold(heading));
       for (const entry of entries) {
-        const tag = entry.supersededBy ? style.grey(` (superseded by ${entry.supersededBy})`) : '';
+        const tag = closedTag(entry) && style.grey(closedTag(entry));
         body.push(...hanging(entry.text, `${entry.id} `).map((line, i) => (i === 0 ? line + tag : line)));
         if (entry.why) body.push(...hanging(entry.why, 'why: ').map((line) => `    ${line.trimStart()}`));
       }

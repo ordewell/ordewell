@@ -59,7 +59,7 @@ describe('ordewell decisions', () => {
 
   it('prints the standing entries grouped by kind, with ids and whys, and hides the superseded', async () => {
     const { stdout } = await decisions([], { tasks: [], decisionRecord: RECORD });
-    expect(stdout).toContain('4 standing · 1 superseded (`ordewell decisions all` shows them)');
+    expect(stdout).toContain('4 standing · 1 closed (`ordewell decisions all` shows them)');
     expect(stdout.indexOf('Decisions')).toBeLessThan(stdout.indexOf('Constraints, in your words'));
     expect(stdout).toContain('D2 Use Postgres');
     expect(stdout).toContain('why: we need concurrent writers');
@@ -71,9 +71,23 @@ describe('ordewell decisions', () => {
 
   it('`all` adds the superseded entries, tagged with what replaced them', async () => {
     const { stdout } = await decisions(['all'], { tasks: [], decisionRecord: RECORD });
-    expect(stdout).toContain('1 superseded (shown)');
+    expect(stdout).toContain('1 closed (shown)');
     expect(stdout).toContain('D1 Use SQLite (superseded by D2)');
     expect(stdout).toContain('why: one file, no server');
+  });
+
+  it('`all` tags every merged entry and each retired one, so neither reads as standing', async () => {
+    const record = [
+      ...RECORD,
+      { id: 'D3', kind: 'decision', text: 'Released v1', why: 'it was ready', retired: { reason: 'the release is out', at: 1, timestamp: 't' } },
+      { id: 'D4', kind: 'decision', text: 'Postgres in eu-west-1', why: 'users', supersedes: 'D2', alsoSupersedes: ['Q1'] },
+    ];
+    const { stdout } = await decisions(['all'], { tasks: [], decisionRecord: record });
+    expect(stdout).toContain('3 standing · 4 closed (shown)');
+    expect(stdout).toContain('D2 Use Postgres (superseded by D4)');
+    expect(stdout).toContain('Q1 Which region? (superseded by D4)');
+    expect(stdout).toContain('D3 Released v1 (retired)');
+    expect(stdout).toMatch(/D4 Postgres in eu-west-1$/m);
   });
 
   it('refuses an unknown argument with the usage', async () => {

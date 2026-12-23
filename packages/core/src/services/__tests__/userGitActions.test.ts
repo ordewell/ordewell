@@ -96,6 +96,31 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(fs.readFileSync(path.join(workspace, 'new/c.txt'), 'utf8')).toBe('c\n');
     });
 
+    describe('with a UTF-8 byte-order mark', () => {
+      const bom = '\uFEFF';
+      const mark = [0xef, 0xbb, 0xbf];
+      const bytes = () => fs.readFileSync(path.join(workspace, 'a.txt'));
+
+      it('keeps the mark of the file it saves over, on every save', async () => {
+        write(workspace, { 'a.txt': `${bom}a\n` });
+        await userGit().save(at(), { path: 'a.txt', text: 'A\n', baseHash: sha256(`${bom}a\n`) });
+        expect(bytes()).toEqual(Buffer.from([...mark, 0x41, 0x0a]));
+        await userGit().save(at(), { path: 'a.txt', text: 'B\n', baseHash: sha256(`${bom}A\n`) });
+        expect(bytes()).toEqual(Buffer.from([...mark, 0x42, 0x0a]));
+      });
+
+      it('writes one mark when the text carries it too', async () => {
+        write(workspace, { 'a.txt': `${bom}a\n` });
+        await userGit().save(at(), { path: 'a.txt', text: `${bom}A\n`, baseHash: sha256(`${bom}a\n`) });
+        expect(bytes()).toEqual(Buffer.from([...mark, 0x41, 0x0a]));
+      });
+
+      it.each([['A\n'], [`${bom}A\n`]])('adds none to a file that had none, saving %j', async (text) => {
+        await userGit().save(at(), { path: 'a.txt', text, baseHash: sha256('a\n') });
+        expect(bytes()).toEqual(Buffer.from([0x41, 0x0a]));
+      });
+    });
+
     it('refuses a file changed since it was read as stale', async () => {
       write(workspace, { 'a.txt': 'changed elsewhere\n' });
       await expect(userGit().save(at(), { path: 'a.txt', text: 'A\n', baseHash: sha256('a\n') })).rejects.toMatchObject({ code: 'stale' });
