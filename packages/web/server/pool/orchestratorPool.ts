@@ -68,6 +68,7 @@ import {
   appendUserAction,
   processLeaseHost,
   savedRunLooksLive,
+  needsYou,
   planProgressCount,
   type SessionListEntry,
   deleteSession,
@@ -964,11 +965,10 @@ export class OrchestratorPool {
     if (session) {
       const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
       // What waits on the user, as the Needs you list derives it: a run that ended on a failure leaves its saved status Started.
-      const waits = session.escalations();
-      const failed = waits.some((wait) => wait.kind === 'failed' || wait.kind === 'out-of-rounds' || wait.kind === 'blocked-run');
-      const needsYou = waits.length > 0 ? { needsYou: { count: waits.length, ...(failed ? { failed: true as const } : {}) } } : {};
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...needsYou };
-      return { ...planner, ...needsYou, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
+      const waits = needsYou(session.escalations());
+      const waiting = waits ? { needsYou: waits } : {};
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...waiting };
+      return { ...planner, ...waiting, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {
