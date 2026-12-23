@@ -331,9 +331,11 @@ the child cannot reach follows it in the parent's plan.**
     of git a run at work can bear, so a refused delete leaves a session at work
     running, and asked again once it has stopped, since a closing attempt brings
     its work back. A run still live once this host's tree has stopped (ADR-0062
-    G7, another host's) refuses the delete too, whatever it holds yet: once the
-    session's file has gone nothing names it, so no sweep or list would find
-    what it lands. With `discardUnmerged` such a run is left as it was.
+    G7) refuses the delete too, whatever it holds yet: once the session's file
+    has gone nothing names it, so no sweep or list would find what it lands.
+    With `discardUnmerged` such a run is left as it was, unless another live
+    host's lease says it is at work, which refuses every delete
+    ([ADR-0049](../isolation/0049-a-session-has-one-live-host.md) L8).
   - `Session.hostChild` seats a child: it mints the child's id, names it on the
     delegated task's run record (`childSession`), and hands back what `createSession`
     builds the child from. Asked again it finds the same child, so a reopen does too.
@@ -861,3 +863,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-21 — from review: D19 tells every subplanner its own plan's task limit, one with no depth left included; D21's surfaces read only the daemon's word, so `ordewell delegation` refuses a daemon that does not say, is a command whatever the shell's `ORDEWELL_DELEGATION`, the TUI waits for a daemon it did not start to say, and keeps that word when only a session's run values of an answer apply; the old switch's `DELEGATION_OFFERED`, which no surface read any more, is gone.
 - 2026-12-21 — D19: a delegated task's budget is at least 3,000,000 tokens, and the planner is taught what calls and change tasks cost; the surfaces suggest a tree budget and warn below 10,000,000. D4: a subplanner's prompt leaves out in place what does not exist below the root (ops and manual tasks, the outline, a push), and tells it its own limits last, beside its goal.
 - 2026-12-22 — D19: from review: a planner whose conversation opens with less left than the 3,000,000 a delegated task takes is not offered delegation, as every one it wrote would be refused; the least is held where a budget is written, not at every edit of its task. D4: a child that holds `effect` keeps the push and the CI wait in its examples.
+- 2026-12-23 — D11: with `discardUnmerged` too, a run at work in another live host refuses the delete (ADR-0049 L8).

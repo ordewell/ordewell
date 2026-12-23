@@ -124,6 +124,15 @@ lets go of nothing.
   lease go on exit. A host in one process holds a lease once for all its
   Sessions of that session, so a daemon replacing a live Session under its id
   keeps it.
+- **A run at work elsewhere refuses a delete (L8).** Deleting a session is
+  refused while another live host's lease says its run is live (`runLive`),
+  isolated or not, its child plans' included since the root's lease speaks for
+  the tree, and with `discardUnmerged` too. The run would otherwise carry on
+  and save the session back, its logs gone. The refusal names the holder, and
+  nothing here stops first. It is asked again before anything is removed, and
+  once more before the files go. A session another host merely holds open, idle
+  or planning, can be deleted; so can one whose holder is gone, judged as a
+  takeover judges it (L3), so a killed host's last lease blocks nothing.
 
 ## A TUI's daemon
 
@@ -186,7 +195,8 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - Cleaning up the worktrees the incident orphaned.
 - Read-only viewing of a held session beyond what `GET /api/sessions/:id`
   already serves from the file.
-- Refusing `DELETE /api/sessions/:id` for a session another host holds.
+- Refusing `DELETE /api/sessions/:id` for a session another host holds with no
+  run at work.
 
 ## Considered options
 
@@ -248,3 +258,4 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - 2026-11-03 — the record carries `runLive`, for ADR-0062 G7's interlock in another host.
 - 2026-11-03 — L5's one exception: a non-holder appends a user-action line to `user-actions.jsonl` under the lock (ADR-0062 G6).
 - 2026-12-07 — a TUI's daemon outlives it, retires once idle, and a later TUI in the folder rejoins it (ADR-0084 M7).
+- 2026-12-23 — L8: a delete is refused while another live host runs the session. A run in a shared folder leaves no isolation run to judge by, so it was deleted from under its host.
