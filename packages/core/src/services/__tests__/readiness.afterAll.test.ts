@@ -34,6 +34,7 @@ function input(plan: Task[], records: Record<string, IsolationTaskRecord> = {}):
       awaitsMerge: (id: string) => records[id]?.status === 'merged' && !records[id]?.inHead,
     },
     active: 0,
+    activeWaits: 0,
     maxParallel: 10,
     merging: false,
     startsHeld: false,

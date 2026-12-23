@@ -5,6 +5,7 @@ import { classifyAttempt, mergeExcludes, type TaskWork } from './attemptKind';
 import { heldDependencies, planBlocks, type HeldDependency } from './blocking';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { betweenRounds, checksOfBodies, loopRoundOf } from '../models/Loop';
+import { MAX_WAITS_AT_ONCE } from './SlotPool';
 
 /**
  * Why a task cannot start now: the one start rule (ADR-0034), which the
@@ -101,6 +102,8 @@ export interface ReadinessInput extends StartRuleInput {
   /** Attempts already holding a slot. */
   active: number;
   maxParallel: number;
+  /** Live scripts that work outside the checkout, which hold none ({@link takesNoSlot}). */
+  activeWaits: number;
   /** The tasks to pick from; the whole plan unless set. */
   within?: ReadonlySet<string>;
 }
@@ -112,7 +115,7 @@ export interface ReadyTaskExclusion {
 }
 
 export interface Readiness {
-  /** The tasks to start, lowest order first, capped at the free slots. */
+  /** The tasks to start, lowest order first, capped at the free slots; what only waits outside the checkout has a cap of its own. */
   ready: Task[];
   /** How many tasks nothing holds back, before the slot cap. */
   candidateCount: number;
@@ -139,7 +142,8 @@ export function planStartWaits(input: StartRuleInput): Map<string, StartWait[]> 
 
 /**
  * The scheduler's pick: what nothing holds back, lowest order first, no more
- * than the free slots of `maxParallel` with `active` taken.
+ * than the free slots of `maxParallel` with `active` taken. A script that only
+ * waits outside the checkout takes none of them (ADR-0059 L1).
  */
 export function selectReadyTasks(input: ReadinessInput): Readiness {
   const plan = judgeOnce(input.store);
@@ -147,8 +151,10 @@ export function selectReadyTasks(input: ReadinessInput): Readiness {
     .filter((task) => !input.within || input.within.has(task.id))
     .map((task) => ({ task, waits: waitsOf(task, input, undefined, plan) }));
   const candidates = judged.filter(({ waits }) => waits.length === 0).map(({ task }) => task).sort((a, b) => a.order - b.order);
+  let slots = input.maxParallel - input.active;
+  let waits = MAX_WAITS_AT_ONCE - input.activeWaits;
   return {
-    ready: candidates.slice(0, Math.max(0, input.maxParallel - input.active)),
+    ready: candidates.filter((task) => (takesNoSlot(task, input.store) ? waits-- > 0 : slots-- > 0)),
     candidateCount: candidates.length,
     excluded: judged.filter(({ task, waits }) => (task.type === 'script' || task.type === 'delegated' || (task.type === 'ai' && task.prompt)) && waits.length > 0),
     gated: judged.filter(({ waits }) => onlyAtGate(waits)).map(({ task }) => task),
@@ -408,6 +414,11 @@ function opsOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isOps'>): b
 function workOf(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isOps'>): Extract<TaskWork, 'change' | 'ops' | 'outside'> {
   if (!opsOf(task, store)) return 'change';
   return worksOutsideCheckout(task) ? 'outside' : 'ops';
+}
+
+/** Whether a task's attempt is a script that works outside the checkout: it only sleeps or polls, so it reserves no slot (ADR-0059 L1). */
+export function takesNoSlot(task: Readonly<Task>, store: Pick<PlanStore, 'get' | 'isOps'>): boolean {
+  return workOf(task, store) === 'outside';
 }
 
 /**

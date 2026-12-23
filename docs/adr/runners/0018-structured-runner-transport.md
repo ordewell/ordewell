@@ -93,7 +93,8 @@ and completion evidence.
   quiet while one with no call in flight and no output still is. Each flag in
   an attempt doubles the silence the next one needs, and a new attempt starts
   over, so a long run that prints now and then does not wake its reader again
-  after every line. An AI task's attempt is also flagged
+  after every line. A script that waits by design is quiet only after two hours
+  of silence (ADR-0057 R4). An AI task's attempt is also flagged
   **running long**, as advice and never a verdict: once its running time
   passes the larger of 30 minutes and three times the longest running time of
   an AI task that passed in its plan (its attempt's, kept as it ends; an attempt
@@ -118,7 +119,11 @@ and completion evidence.
   a retry already had that long once, and a retry of a task that failed after
   42 minutes ran 108 minutes before a plan-wide threshold flagged it. Only running time counts: a wait on input, a checkpoint or an
   approval holds the clock, and is left out of a passed task's running time
-  too, and a usage limit ends the attempt. An automatic
+  too, and a usage limit ends the attempt. A tool call open past its first
+  three minutes pauses it likewise. A call still open at an hour is itself
+  flagged, and the pauses since the attempt's last flag add up to an hour at
+  most, so long calls one after another put a flag off by no more than that
+  (ADR-0057 R4). An automatic
   compaction of the task's own runner session flags it, whatever the time, and
   so does a large context before any compaction; a manual compaction and a
   subagent's context do not. C4 holds when a task compacts, which compactions
@@ -127,7 +132,7 @@ and completion evidence.
   model's window, and stays silent while either is unknown: Claude Code states
   its window on a turn's last line, so a first long turn on a model the
   session has no window for flags only on time and compaction. The flag says
-  which of time, compaction and context raised it, and carries the
+  which of time, compaction, context and an open call raised it, and carries the
   running time, the threshold and the task it was computed from, the live
   context and the model's window, the window Ordewell set the runner to
   compact at when it did (the context line names it, the model's beside it),
@@ -871,3 +876,5 @@ transport is retained for take-over.
 - 2026-12-19 — a Claude Code task or planner turn starts with `ScheduleWakeup`, `CronCreate`, `CronDelete` and `RemoteTrigger` disallowed, in every mode: nothing in a run delivers the wake-up or the trigger, so the task idled until a person messaged it (six or more times that day, recorded as `task-background-no-wake.jsonl`). The model polls in the foreground; background shells and `Monitor` return into the turn and stay as the mode has them.
 - 2026-12-22 — P1: a damaged or unreadable `pins.json` stops the trim as a damaged record of opens does, until 60 days after it was moved aside.
 - 2026-12-22 — P1: the trim waits for the user's `logCleanupDays`, not a fixed 60 days, 0 turns it off, and unpinning a session starts its days again.
+- 2026-12-23 — W1: a long tool call pauses the running-long clock for at most an hour and is then flagged by name, and a script that waits by design is quiet after two hours, not ten minutes ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R4).
+- 2026-12-23 — W1: from review: those pauses add up to an hour at most between two flags, over all calls.

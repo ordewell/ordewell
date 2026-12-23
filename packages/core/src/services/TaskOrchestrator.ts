@@ -40,7 +40,7 @@ import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } 
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
 import { TaskControlError } from './TaskControlError';
-import { landed, planStartWaits, selectReadyTasks, startWaits, waitOf, type ForcedStart, type Readiness, type StartRuleInput, type StartWait, type StartWaitKind } from './readiness';
+import { landed, planStartWaits, selectReadyTasks, startWaits, takesNoSlot, waitOf, type ForcedStart, type Readiness, type ReadinessInput, type StartRuleInput, type StartWait, type StartWaitKind } from './readiness';
 import type { ResearchTasks } from './ResearchTasks';
 import { blockingFailures, planBlocks } from './blocking';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
@@ -69,7 +69,7 @@ import type { Subtree } from './Subtree';
 import type { NodeBoard } from './Board';
 import { leasedIsolation, type RunChanges } from './leasedIsolation';
 import { LocalWorktreeLease } from './LocalWorktreeLease';
-import { SlotPool, type PoolNode } from './SlotPool';
+import { MAX_WAITS_AT_ONCE, SlotPool, type PoolNode } from './SlotPool';
 import { StartLedger, type Offer, type QueuedStart } from './StartLedger';
 import type { NodeBudget } from './TreeLedger';
 import type { ExecutionBackend, LeaseRequest, ReservedLease } from './executionLease';
@@ -196,8 +196,11 @@ export interface OrchestratorObserver {
    * `effort` only where the runner reported one.
    */
   onModelSwitched?(data: { taskId: string; sessionId: string; from: RunnerModelRef; model: RunnerModelRef; effort?: string; asked: boolean; attemptEnded: boolean }): void;
-  /** A live task's runner went silent (ADR-0018's idle timer); paused while it waits on input, a checkpoint or an approval. */
-  onTaskIdle?(data: { taskId: string; idleSince: string }): void;
+  /**
+   * A live task's runner went silent (ADR-0018's idle timer); paused while it waits on input, a checkpoint or an approval.
+   * `longSilenceMs` is how long a script that waits by design has printed nothing (ADR-0057 R4).
+   */
+  onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number }): void;
   /** A live AI attempt ran long, or its runner's session compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
   onTaskRunningLong?(data: { taskId: string; runningLong: RunningLongEvent }): void;
   onReviewNeeded?(data: { tasks: Task[]; planRunners: RunnerId[] }): void;
@@ -2111,10 +2114,10 @@ export class TaskOrchestrator {
 
   private readiness(): Readiness {
     if (!this.startsOnTick) return { ready: [], candidateCount: 0, excluded: [], gated: [] };
-    const maxParallel = this.config.maxParallelSessions;
     // This Session's own: a task the pool refuses stays ready, and its run is not settled (ADR-0055 D18).
-    const active = this.attempts.slotsHeld;
-    const readiness = selectReadyTasks({ ...this.startRule(), active, maxParallel, ...(this.isScheduling ? {} : { within: this.carriedTasks() }) });
+    const count = this.slotCount();
+    const { active, maxParallel } = count;
+    const readiness = selectReadyTasks({ ...this.startRule(), ...count, ...(this.isScheduling ? {} : { within: this.carriedTasks() }) });
 
     // Counted, not listed: a line per task would make every tick walk the plan's tree once per task.
     if (readiness.excluded.length > 0) {
@@ -2124,6 +2127,11 @@ export class TaskOrchestrator {
     }
     console.log(`[TaskOrchestrator] getReadyTasks: ${readiness.candidateCount} candidates, ${Math.max(0, maxParallel - active)} slots, maxParallel=${maxParallel}`);
     return readiness;
+  }
+
+  /** What this Session's own attempts take of the limit, for {@link selectReadyTasks}. */
+  private slotCount(): Pick<ReadinessInput, 'active' | 'activeWaits' | 'maxParallel'> {
+    return { active: this.attempts.slotsHeld, activeWaits: this.attempts.waits, maxParallel: this.config.maxParallelSessions };
   }
 
   private mergesAutomatically(): boolean {
@@ -3067,7 +3075,7 @@ export class TaskOrchestrator {
    * tree they are held. Asked with no claim to follow, so it reserves to be
    * refused: the refusal is what has a slot freed elsewhere tick this Session
    * (ADR-0059 L1). Asked of `task`, it asks what that task's claim would
-   * reserve, so a delegated start, which takes no slot, never waits for one.
+   * reserve, so a delegated start or a script that only waits, which take no slot, never wait for one.
    */
   private slotsFull(task?: Readonly<Task>): boolean {
     const request = task ? this.attemptRequest(task) : this.leaseRequest('task');
@@ -3159,7 +3167,7 @@ export class TaskOrchestrator {
   }
 
   private attemptRequest(task: Readonly<Task>): LeaseRequest {
-    const role = task.type === 'script' ? 'script' : this.startsChildPlan(task) ? 'child-plan' : 'task';
+    const role = takesNoSlot(task, this.store) ? 'wait' : task.type === 'script' ? 'script' : this.startsChildPlan(task) ? 'child-plan' : 'task';
     return { ...this.leaseRequest(role, task.id), runner: this.store.resolveTaskRunner(task) };
   }
 
@@ -3334,7 +3342,7 @@ export class TaskOrchestrator {
    * reset, and landed work stays revertable until then (ADR-0029).
    */
   private gatedInPlan(): Task[] {
-    const gated = selectReadyTasks({ ...this.startRule(), active: this.attempts.slotsHeld, maxParallel: this.config.maxParallelSessions }).gated;
+    const gated = selectReadyTasks({ ...this.startRule(), ...this.slotCount() }).gated;
     if (!this.runHeld) return gated;
     return gated.filter((task) => task.type === 'user' || this.starts.queued.has(task.id));
   }
@@ -3383,7 +3391,7 @@ export class TaskOrchestrator {
   /** What is ready now, for a reader that asks far more often than a tick does, so it logs nothing. */
   private readyNow(): readonly Task[] {
     if (!this.startsOnTick) return [];
-    return selectReadyTasks({ ...this.startRule(), active: this.attempts.slotsHeld, maxParallel: this.config.maxParallelSessions, ...(this.isScheduling ? {} : { within: this.carriedTasks() }) }).ready;
+    return selectReadyTasks({ ...this.startRule(), ...this.slotCount(), ...(this.isScheduling ? {} : { within: this.carriedTasks() }) }).ready;
   }
 
   /** One of a tick's starters: takes the next of `waiting` as each start it made has attached. `consent`: whether a start that decides the run consents for the tick. */
@@ -3609,10 +3617,12 @@ export class TaskOrchestrator {
     if (retry) this.emit('onIsolationNotice', { level: 'warn', message: retry });
   }
 
-  /** Whether the scheduler may start `id` now: nothing in the start rule holds it back, and a slot is free. */
+  /** Whether the scheduler may start `id` now: nothing in the start rule holds it back, and a slot is free if it takes one. */
   private stillReady(id: string): boolean {
     const task = this.store.get(id);
-    if (!task || this.attempts.has(id) || this.attempts.slotsHeld >= this.config.maxParallelSessions) return false;
+    if (!task || this.attempts.has(id)) return false;
+    const { active, activeWaits, maxParallel } = this.slotCount();
+    if (takesNoSlot(task, this.store) ? activeWaits >= MAX_WAITS_AT_ONCE : active >= maxParallel) return false;
     return this.startWaits(task).length === 0;
   }
 

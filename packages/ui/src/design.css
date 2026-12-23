@@ -168,6 +168,11 @@
 .ow-runner-gemini-cli { background: var(--ow-runner-gemini-cli-tint); color: var(--ow-runner-gemini-cli); }
 .ow-runner-cursor-agent { background: var(--ow-runner-cursor-agent-tint); color: var(--ow-runner-cursor-agent); }
 .ow-runner-pi { background: var(--ow-runner-pi-tint); color: var(--ow-runner-pi); }
+.ow-runner-goose { background: var(--ow-runner-goose-tint); color: var(--ow-runner-goose); }
+.ow-runner-antigravity-cli { background: var(--ow-runner-antigravity-cli-tint); color: var(--ow-runner-antigravity-cli); }
+.ow-runner-deepseek-harness { background: var(--ow-runner-deepseek-harness-tint); color: var(--ow-runner-deepseek-harness); }
+.ow-runner-grok-build { background: var(--ow-runner-grok-build-tint); color: var(--ow-runner-grok-build); }
+.ow-runner-kimi-code { background: var(--ow-runner-kimi-code-tint); color: var(--ow-runner-kimi-code); }
 
 /* A count sits in a box sized for three digits, so 9 becoming 10 moves nothing (checklist O6). */
 .ow-count {

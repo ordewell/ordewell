@@ -1578,8 +1578,8 @@ export function runsAsOps(task: Pick<Task, 'ops' | 'type' | 'readOnly'>): boolea
  * script task marked so, unless it is read-only, which runs sealed in a
  * worktree of its own whatever it is marked (ADR-0055 D8). It is still an ops
  * task ({@link runsAsOps}); what the mark changes is where it runs and that it
- * neither holds a merge nor waits at a merge gate. Only a literal `true`
- * counts: the planner's JSON and a saved plan are untyped.
+ * neither holds a merge, waits at a merge gate nor takes a slot (ADR-0059 L1).
+ * Only a literal `true` counts: the planner's JSON and a saved plan are untyped.
  */
 export function worksOutsideCheckout(task: Pick<Task, 'type' | 'readOnly' | 'outsideCheckout'>): boolean {
   return task.type === 'script' && !task.readOnly && task.outsideCheckout === true;

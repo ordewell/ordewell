@@ -272,6 +272,14 @@ describe('the cost alone', () => {
     expect(usageText(attempt(3, 'openrouter', { source: 'openrouter', reportedCost: { amount: 7.89, currency: 'USD', kind: 'billed' } }))).toBe('$7.89');
   });
 
+  it('names whoever reported a cost as every surface names it, a provider by its own name', () => {
+    const from = (source: string, kind: 'estimate' | 'billed') => modelCostTitle(
+      attempt(1, source, { source, model: 'm', reportedCost: { amount: 1, currency: 'USD', kind } }).byModel ?? []);
+    expect(from('kimi-code', 'estimate')).toContain("Kimi Code's estimate");
+    expect(from('openrouter', 'billed')).toContain('Amount billed by OpenRouter');
+    expect(from('acme', 'estimate')).toContain("acme's estimate");
+  });
+
   it('never calls an API-key session API-equivalent', () => {
     const apiKey = attempt(1, 'claude-code',
       { source: 'claude-code', aggregate: true, sessionBilling: { type: 'api-key' } },

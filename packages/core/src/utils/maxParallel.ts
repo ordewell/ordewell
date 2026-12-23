@@ -1,4 +1,4 @@
-/** How many AI tasks may run at once: `ORDEWELL_MAX_PARALLEL`, `/settings`, `ordewell.maxParallelSessions`. */
+/** How many tasks may run at once in a run (what counts: `parallelScope`): `ORDEWELL_MAX_PARALLEL`, `/settings`, `ordewell.maxParallelSessions`. */
 export const DEFAULT_MAX_PARALLEL = 5;
 
 /**

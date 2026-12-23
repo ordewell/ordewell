@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VerdictEngine } from '../VerdictEngine';
-import { RunningLongClock, runningLongThreshold, type RunningLongFacts } from '../RunningLong';
+import { OPEN_CALL_CEILING_MS, OPEN_CALL_COUNTED_MS, RunningLongClock, runningLongThreshold, type RunningLongFacts } from '../RunningLong';
 import { createTask, type Task } from '../../models/Task';
 import { FakeRunnerSession } from '../../testing';
 
@@ -212,13 +212,162 @@ describe('a running attempt that runs long (ADR-0018 W1)', () => {
     expect(flags.map((f) => f.elapsedMs / MINUTE)).toEqual([30]);
   });
 
-  it('counts a tool call in flight: the runner is working, not waiting on anyone', () => {
-    const { session, flags } = watched();
+  describe('while a tool call is open (ADR-0057 R4)', () => {
+    const open = (session: FakeRunnerSession, id: string, command = 'gh pr checks 12 --watch') =>
+      session.emitEvent({ type: 'tool_call', id, name: 'Bash', args: { command } });
+    const returned = (session: FakeRunnerSession, id: string) =>
+      session.emitEvent({ type: 'tool_result', id, name: 'Bash', output: '', success: true });
+    const minutes = (n: number) => vi.advanceTimersByTime(n * MINUTE);
+    const brief = (flags: RunningLongFacts[]) => flags.map((f) => [f.reason, f.elapsedMs / MINUTE]);
 
-    session.emitEvent({ type: 'tool_call', id: 'c1', name: 'Bash', args: { command: 'npm test' } });
-    vi.advanceTimersByTime(30 * MINUTE);
+    it('counts three minutes of a call, and pauses for at most an hour of it', () => {
+      expect(OPEN_CALL_COUNTED_MS).toBe(3 * MINUTE);
+      expect(OPEN_CALL_CEILING_MS).toBe(60 * MINUTE);
+    });
 
-    expect(flags.map((f) => f.elapsedMs / MINUTE)).toEqual([30]);
+    it('stops its clock for a long call, and goes on when the call returns', () => {
+      const { engine, session, flags } = watched();
+
+      minutes(10);
+      open(session, 'c1');
+      minutes(50);
+      expect(engine.runningMs('t1')).toBe(13 * MINUTE);
+      returned(session, 'c1');
+      minutes(17);
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    it('pauses nothing for calls of a few minutes, however many', () => {
+      const { session, flags } = watched();
+
+      for (let i = 0; i < 10; i += 1) {
+        open(session, `c${i}`);
+        minutes(3);
+        returned(session, `c${i}`);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    it('flags the call itself once it has been open an hour, naming it and how long, then counts again', () => {
+      const { session, flags } = watched();
+
+      minutes(5);
+      open(session, 'c1');
+      minutes(60);
+      expect(flags).toEqual([{
+        taskId: 't1', reason: 'open_call', elapsedMs: 8 * MINUTE, thresholdMs: 30 * MINUTE, compactions: 0,
+        openCall: { name: 'Bash', detail: 'gh pr checks 12 --watch', openMs: 60 * MINUTE },
+      }]);
+
+      // 8 minutes had counted: 22 more to the 30-minute flag, which still names the call that has not returned.
+      minutes(22);
+      expect(brief(flags)).toEqual([['open_call', 8], ['duration', 30]]);
+      expect(flags[1].openCall?.openMs).toBe(82 * MINUTE);
+    });
+
+    it('is not flagged for its call a moment before the hour', () => {
+      const { session, flags } = watched();
+      open(session, 'c1');
+      vi.advanceTimersByTime(60 * MINUTE - 1);
+      expect(flags).toEqual([]);
+      returned(session, 'c1');
+      minutes(26);
+      expect(flags).toEqual([]);
+    });
+
+    it('leaves a wait on a person out of how long the call was open: it was theirs, not the call\'s', () => {
+      const { session, flags } = watched();
+
+      open(session, 'c1');
+      session.emitEvent({ type: 'permission_request', id: 'p1', name: 'Bash', detail: '{}' });
+      minutes(10 * 60);
+      expect(flags).toEqual([]);
+
+      session.emitEvent({ type: 'permission_decided', id: 'p1', decision: { decision: 'allow' } });
+      minutes(60);
+      expect(flags.map((f) => [f.reason, f.openCall?.openMs])).toEqual([['open_call', 60 * MINUTE]]);
+    });
+
+    it('still flags a task that polls without end in back-to-back calls: each counts its first minutes', () => {
+      const { session, flags } = watched();
+
+      for (let i = 0; i < 11; i += 1) {
+        open(session, `c${i}`);
+        minutes(10);
+        returned(session, `c${i}`);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    it('pauses for one hour at most over calls that overlap without a gap, then counts', () => {
+      const { session, flags } = watched();
+
+      // Each is open 20 minutes and the next starts 10 minutes in, so one is always open and none reaches the hour.
+      open(session, 'c0');
+      for (let i = 1; i < 12; i += 1) {
+        minutes(10);
+        open(session, `c${i}`);
+        if (i > 1) returned(session, `c${i - 2}`);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    // Uncapped, long calls in a row held the 30-minute flag off for hours: 45-minute ones to 408 minutes.
+    it.each([
+      [5, 48], [10, 90], [20, 90], [30, 90], [45, 90], [59, 90],
+    ])('flags a task whose %i-minute calls follow one another at %i minutes: the pauses add up to an hour at most', (length, at) => {
+      const { session, flags } = watched();
+
+      for (let ran = 0; ran < at; ran += 1) {
+        expect(flags).toEqual([]);
+        if (ran % length === 0) {
+          if (ran > 0) returned(session, `c${ran - length}`);
+          open(session, `c${ran}`);
+        }
+        minutes(1);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    it('pauses for up to an hour again after a flag, so the next is an hour later at most too', () => {
+      const { session, flags } = watched();
+
+      for (let i = 0; i < 4; i += 1) {
+        open(session, `c${i}`);
+        minutes(45);
+        returned(session, `c${i}`);
+        // The first came at 90, with 30 counted: the second needs 30 more, and an hour of pauses.
+        if (i === 2) expect(brief(flags)).toEqual([['duration', 30]]);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30], ['duration', 60]]);
+    });
+
+    it('raises one flag for calls opened together that all hang, naming the first', () => {
+      const { session, flags } = watched();
+
+      open(session, 'c1', 'npm test');
+      open(session, 'c2', 'npm run lint');
+      minutes(60);
+
+      expect(flags.map((f) => [f.reason, f.openCall?.detail])).toEqual([['open_call', 'npm test']]);
+    });
+
+    it('drops a call its turn ended without, and counts again', () => {
+      const { session, flags } = watched();
+
+      open(session, 'c1');
+      minutes(20);
+      session.emitTurnEnd('interrupted');
+      minutes(27);
+
+      expect(flags.map((f) => [f.reason, f.elapsedMs / MINUTE, f.openCall])).toEqual([['duration', 30, undefined]]);
+    });
   });
 
   it('flags each automatic compaction of its own session once, whatever the time, and not a manual one or a subagent\'s usage', () => {

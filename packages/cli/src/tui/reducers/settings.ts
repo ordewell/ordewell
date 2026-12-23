@@ -1,7 +1,7 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
   ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION,
-  autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parseCount, rememberDelegationBudget, treeBudgetWarning,
+  autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, rememberDelegationBudget, treeBudgetWarning,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
 import { countFor, openStepper, reopenStepper, type StepChoices, type StepDefinition, type StepperDefinition } from './stepper';
@@ -95,7 +95,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'parallel',
       label: 'Parallel',
-      hint: 'How many AI tasks run at once, a live run included',
+      hintFor: (state) => `How many tasks run at once in a run, a live one included. ${parallelScope(state.delegationOffered)}`,
       number: { min: 1, current: (state) => state.maxParallel },
     },
     {

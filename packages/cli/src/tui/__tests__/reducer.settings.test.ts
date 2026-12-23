@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, TREE_BUDGET_SUGGESTION } from '@ordewell/core';
 import { initialState, reduce, type Step } from '../reducer';
+import { render } from '../render';
+import { stripAnsi } from '../ansi';
 import type { StepperState } from '../reducers/stepper';
 import type { TuiState } from '../state';
 import { lastMessage } from './chat';
@@ -479,6 +481,12 @@ describe('/settings', () => {
     expect(done.effects).toEqual([save({}, 'Settings: Parallel 17', { maxParallel: 17 })]);
     expect(done.state.maxParallel).toBe(17);
     expect(onScreen(done.state)).toEqual({ step: 'Parallel', highlighted: '17' });
+  });
+
+  it('says what Parallel counts, naming subplanners only where the daemon offers them', () => {
+    const shown = (state: TuiState) => render(walk(typed(state, '/settings').state, ...Array<string>(5).fill('tab'))).map((l) => stripAnsi(l).replace(/[│]/g, '').trim()).join(' ').replace(/ +/g, ' ');
+    expect(shown(base())).toContain("How many tasks run at once in a run, a live one included. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
+    expect(shown(base({ delegationOffered: false }))).toContain("a live one included. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
   });
 
   it('refuses 0 for Parallel and takes it for Supervisor retries', () => {

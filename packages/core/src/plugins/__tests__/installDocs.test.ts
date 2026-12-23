@@ -18,7 +18,7 @@ import type { AiProvider } from '../../interfaces/IConfig';
 describe('the built-in runner catalog', () => {
   it('names every harness planner, with its label and an https install page', () => {
     expect(CLI_PROVIDERS).toHaveLength(14);
-    expect(RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => runner.id)).toEqual(CLI_PROVIDERS);
+    expect(RUNNER_CATALOG.filter((runner) => !runner.taskOnly).map((runner) => runner.id)).toEqual(CLI_PROVIDERS);
     for (const id of CLI_PROVIDERS) {
       expect(RUNNER_LABELS[id]).toBe(PROVIDER_LABEL[id]);
       expect(RUNNER_INSTALL_DOCS[id]).toMatch(/^https:\/\/\S+$/);
@@ -48,7 +48,7 @@ describe('the built-in runner catalog', () => {
       expect(entry?.label, manifest.name).toBe(manifest.displayName);
       expect(entry?.installDocs, manifest.name).toMatch(/^https:\/\//);
       // A task-only runner is listed, and never offered as a planner (ADR-0060, R3).
-      expect(entry?.plans, manifest.name).toBe(connectorFor(manifest.name)?.plans === true);
+      expect(entry?.taskOnly === true, manifest.name).toBe(connectorFor(manifest.name)?.plans === false);
       expect(isProviderRunner(manifest.name), manifest.name).toBe(false);
     }
   });

@@ -35,6 +35,16 @@ import { PROVIDER_RUNNER_IDS } from '../providerRunners';
 import { accountEnv, runnerLabel } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { workspaceEnvOf } from '../workspaceEnv';
+import type { NativeShellSupport } from './nativeShell';
+import type { AccountLimitAccount, AccountLimitCollector } from '../AccountLimitMonitor';
+import { CODEX_MANIFEST } from '../../plugins/builtin/codex.manifest';
+import type { RunnerContainer } from '../container/containerRunners';
+import { CLAUDE_CONTAINER } from './claudeContainer';
+import { CODEX_CONTAINER } from './codexContainer';
+import { OPENCODE_CONTAINER } from './openCodeContainer';
+import { claudeAccountLimitCollector } from './claudeAccountLimits';
+import { codexAccountLimitCollector } from './codexAccountLimits';
+import { openCodeGoAccountLimitCollector } from './openCodeGoLimits';
 
 /**
  * How, if ever, a key saved in Ordewell reaches a runner (ADR-0060, R9).
@@ -51,9 +61,30 @@ export type KeyGrant =
   | { kind: 'in-process' };
 
 /**
+ * The agents a runner's planner explores with inside its own turn (ADR-0037
+ * R5). `own`: its own subagent tool, confirmed inside the envelope, by the name
+ * its model knows it by. `ordewell`: its own are withheld and Ordewell's
+ * research agent stands in, served over MCP where the session can run one
+ * (ADR-0026, ADR-0066). `none`: it has none, or each start withholds them, so
+ * it delegates to research tasks.
+ */
+export type PlannerAgents = { kind: 'own'; name: string } | { kind: 'ordewell' } | { kind: 'none' };
+
+/** Where an account-limit read runs, and whose account it reads. */
+export interface AccountLimitSource {
+  /** Installed, not enabled: an account's limits are worth showing before its agent is given a task. */
+  isInstalled(): Promise<boolean>;
+  /** The workspace whose environment picks the account (ADR-0016). */
+  workspaceRoot(): string | undefined;
+  /** A runner account to read instead of the agent's default sign-in (ADR-0082). */
+  account?: AccountLimitAccount;
+}
+
+/**
  * One runner's connector: the adapter that drives it over its programmatic
  * protocol, as a task's runner (ADR-0018, C1) and, where `plans` says so, as a
- * planner (ADR-0009).
+ * planner (ADR-0009). It answers every question core asks about a runner, so a
+ * field is optional only where its absence is itself the answer for most.
  */
 export interface RunnerConnector {
   create(deps: AgentProcessDeps): TaskModeAgentAdapter;
@@ -65,6 +96,10 @@ export interface RunnerConnector {
    * so a runner without them gets no harness planner and says why.
    */
   plans: boolean;
+  /** The agents its planner explores with in its turn; `none` for a runner that does not plan. */
+  plannerAgents: PlannerAgents;
+  /** Whether its planner may be offered its own shell (ADR-0036 N2); `unchecked` until its live checks have run. */
+  nativeShell: NativeShellSupport;
   /** How the adapter hands its runner the Ordewell MCP server (ADR-0022), without which it can neither run a task nor plan. */
   ordewellTools: OrdewellToolBinding;
   /** What the runner would load from a repository, which Ordewell reads for its planner instead (ADR-0028). */
@@ -88,6 +123,14 @@ export interface RunnerConnector {
    * on a provider Ordewell cannot see.
    */
   promptCacheTtlMs?: number;
+  /**
+   * The collector that reads its account's plan limits (ADR-0051); null for a
+   * runner Ordewell reads none for. The collector is null for an account of a
+   * runner whose reader knows only the default sign-in.
+   */
+  accountLimits: ((source: AccountLimitSource) => AccountLimitCollector | null) | null;
+  /** What a task's container needs to run it (ADR-0059); null for a runner not proven in one, whose tasks a container refuses. */
+  container: RunnerContainer | null;
   /** A key in Ordewell that signs the runner in, besides its own login. */
   signInRoute?: KeySignInRoute;
   /**
@@ -127,8 +170,12 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     create: (deps) => new OrdewellAdapter(provider, deps),
     keyGrant: { kind: 'in-process' },
     plans: false,
+    plannerAgents: { kind: 'none' },
+    nativeShell: { kind: 'unchecked' },
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
+    accountLimits: null,
+    container: null,
   };
 }
 
@@ -154,11 +201,65 @@ const NEVER = {
  * runner plans only when its profile claims the role on evidence (ADR-0060, R3).
  */
 export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
-  'claude-code': { create: (deps) => new ClaudeCodeAdapter(deps), keyGrant: NEVER.claude, plans: true, ordewellTools: CLAUDE_ORDEWELL, repoConfig: CLAUDE_REPO_CONFIG, usageLimitReset: claudeUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  codex: { create: (deps) => new CodexAdapter(deps), keyGrant: NEVER.codex, plans: true, ordewellTools: CODEX_ORDEWELL, repoConfig: CODEX_REPO_CONFIG, usageLimitReset: codexUsageLimitReset, promptCacheTtlMs: FIVE_MINUTES },
-  opencode: { create: (deps) => new OpenCodeAdapter(deps), keyGrant: NEVER.opencode, plans: true, ordewellTools: OPENCODE_ORDEWELL, repoConfig: OPENCODE_REPO_CONFIG },
-  // Checked against Pi 1.5.2, the version its recordings were made with (#78).
-  pi: { create: (deps) => new PiAdapter(deps), keyGrant: NEVER.pi, plans: true, ordewellTools: PI_ORDEWELL, repoConfig: PI_REPO_CONFIG, minVersion: '1.5.2' },
+  'claude-code': {
+    create: (deps) => new ClaudeCodeAdapter(deps),
+    keyGrant: NEVER.claude,
+    plans: true,
+    plannerAgents: { kind: 'own', name: 'your Agent tool' },
+    // Checked live on 2026-10-21 on macOS 26, as OpenCode's was.
+    nativeShell: { kind: 'checked', since: '2.1.304', before: '2.2.0', platforms: ['darwin'] },
+    ordewellTools: CLAUDE_ORDEWELL,
+    repoConfig: CLAUDE_REPO_CONFIG,
+    usageLimitReset: claudeUsageLimitReset,
+    promptCacheTtlMs: FIVE_MINUTES,
+    accountLimits: claudeAccountLimitCollector,
+    container: CLAUDE_CONTAINER,
+  },
+  codex: {
+    create: (deps) => new CodexAdapter(deps),
+    keyGrant: NEVER.codex,
+    plans: true,
+    // Its multi-agent tool, on by default (codex-cli 0.167.0; its `features.multi_agent`).
+    plannerAgents: { kind: 'own', name: 'your spawn_agent tool' },
+    nativeShell: {
+      kind: 'settled',
+      why: (platform) => (platform === 'win32'
+        ? "On Windows Codex plans with its own shell off, since its sandbox there cannot keep a command off the network, and runs every command through Ordewell's (ADR-0010)."
+        : 'Codex already runs its own shell, read-only and without the network (ADR-0026), so this setting changes nothing for it.'),
+    },
+    ordewellTools: CODEX_ORDEWELL,
+    repoConfig: CODEX_REPO_CONFIG,
+    usageLimitReset: codexUsageLimitReset,
+    promptCacheTtlMs: FIVE_MINUTES,
+    // Over the same app-server its model discovery uses (ADR-0004).
+    accountLimits: (source) => codexAccountLimitCollector({ ...CODEX_MANIFEST.modelDiscovery.appServer, ...source }),
+    container: CODEX_CONTAINER,
+  },
+  opencode: {
+    create: (deps) => new OpenCodeAdapter(deps),
+    keyGrant: NEVER.opencode,
+    plans: true,
+    plannerAgents: { kind: 'ordewell' },
+    nativeShell: { kind: 'checked', since: '2.0.32', before: '2.1.0', platforms: ['darwin'], unreported: 'OpenCode 1.x' },
+    ordewellTools: OPENCODE_ORDEWELL,
+    repoConfig: OPENCODE_REPO_CONFIG,
+    accountLimits: ({ account, ...source }) => (account ? null : openCodeGoAccountLimitCollector(source)),
+    container: OPENCODE_CONTAINER,
+  },
+  pi: {
+    create: (deps) => new PiAdapter(deps),
+    keyGrant: NEVER.pi,
+    plans: true,
+    // Pi has none to withhold: it starts with read/grep/find/ls and Ordewell's tools.
+    plannerAgents: { kind: 'none' },
+    nativeShell: { kind: 'unchecked' },
+    ordewellTools: PI_ORDEWELL,
+    repoConfig: PI_REPO_CONFIG,
+    accountLimits: null,
+    container: null,
+    // The version its recordings were made with (#78).
+    minVersion: '1.5.2',
+  },
   'copilot-cli': acpConnector(COPILOT_CLI_PROFILE),
   'qwen-code': acpConnector(QWEN_CODE_PROFILE),
   cline: acpConnector(CLINE_PROFILE),

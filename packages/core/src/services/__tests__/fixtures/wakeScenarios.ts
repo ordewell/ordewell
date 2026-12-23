@@ -98,3 +98,57 @@ export const FAILURES_AND_PASSES: ReplayScenario = {
     finished(44, '5 of 6 tasks completed, 1 failed'),
   ],
 };
+
+/** A script that should wait on CI and hangs without a line, until its own time limit ends it at five hours. */
+export const HUNG_SCRIPT: ReplayScenario = {
+  tasks: [{ id: 'wait', script: true, outsideCheckout: true }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'wait' },
+    { atMin: 300, do: 'fail', task: 'wait', reason: 'timed out' },
+    finished(300, '0 of 1 tasks completed, 1 failed'),
+  ],
+};
+
+/** An AI task whose one tool call never returns, stopped at four hours. */
+export const HUNG_CALL: ReplayScenario = {
+  tasks: [{ id: 'stuck' }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'stuck' },
+    { atMin: 5, do: 'tool', task: 'stuck' },
+    { atMin: 240, do: 'fail', task: 'stuck', reason: 'stopped' },
+    finished(240, '0 of 1 tasks completed, 1 failed'),
+  ],
+};
+
+/** An AI task that prints for a while and then nothing more, with no call open, stopped at two hours. */
+export const SILENT_TASK: ReplayScenario = {
+  tasks: [{ id: 'silent' }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'silent' },
+    { atMin: 4, do: 'output', task: 'silent' },
+    { atMin: 120, do: 'fail', task: 'silent', reason: 'stopped' },
+    finished(120, '0 of 1 tasks completed, 1 failed'),
+  ],
+};
+
+/** An AI task that reruns a failing 45-minute suite without end, no call of which reaches the hour, stopped as the sixth returns. */
+export const ENDLESS_RERUNS: ReplayScenario = {
+  tasks: [{ id: 'rerun' }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'rerun' },
+    ...every(1, 230, 45, (atMin) => ({ atMin, do: 'tool', task: 'rerun', forMin: 44.8 })),
+    { atMin: 271, do: 'fail', task: 'rerun', reason: 'stopped' },
+    finished(271, '0 of 1 tasks completed, 1 failed'),
+  ],
+};
+
+/** An AI task that polls without end for what never comes, in back-to-back ten-minute calls, stopped at five hours. */
+export const ENDLESS_POLL: ReplayScenario = {
+  tasks: [{ id: 'poll' }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'poll' },
+    ...every(1, 290, 10, (atMin) => ({ atMin, do: 'tool', task: 'poll', forMin: 9.8 })),
+    { atMin: 300, do: 'fail', task: 'poll', reason: 'stopped' },
+    finished(300, '0 of 1 tasks completed, 1 failed'),
+  ],
+};

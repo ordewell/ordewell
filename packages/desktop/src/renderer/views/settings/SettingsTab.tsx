@@ -5,7 +5,7 @@ import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewe
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
   AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
-  MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TRIM_AFTER_DAYS,
+  MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, parallelHint, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TRIM_AFTER_DAYS,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
 } from '@ordewell/core/plan-utils';
@@ -468,7 +468,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           value={settings.maxParallel}
           min={1}
           busy={busy}
-          hint={(n) => `Up to ${n} AI task${n === 1 ? '' : 's'} at a time.`}
+          hint={(n) => parallelHint(n, settings.delegationOffered === true)}
           onCommit={(maxParallel) => { void update({ env: { ORDEWELL_MAX_PARALLEL: String(maxParallel) } }); }}
         />
       </section>

@@ -7,18 +7,21 @@ import { VENDORS } from './apiProviders';
  * the name people see, and the vendor's own installation page.
  *
  * Browser-safe on purpose. The manifests that declare a runner also carry its
- * Node-only readers, so a renderer cannot import them; this table is the one
- * place a renderer reads, and `installDocs.test.ts` fails if a built-in
- * manifest disagrees with it.
+ * Node-only readers, and its connector drives processes, so a renderer cannot
+ * import either; this table is the one place a renderer reads, and
+ * `installDocs.test.ts` fails if a built-in manifest or connector disagrees
+ * with it. Code that runs on Node asks the connector.
  */
 export interface RunnerCatalogEntry {
   id: RunnerId;
   label: string;
+  /** The label in a narrow row: shortened, never dropped. The label itself when absent. */
+  shortLabel?: string;
   /**
-   * Whether it is a harness planner: its connector plans. A task-only runner
-   * runs tasks and is listed, but never offered as a planner (ADR-0060, R3).
+   * Its connector does not plan: it runs tasks and is listed, but is never
+   * offered as a planner (ADR-0060, R3).
    */
-  plans: boolean;
+  taskOnly?: true;
   /**
    * The vendors whose key Ordewell must hold, one of them, before this agent
    * can plan: a planner whose restricted start leaves its own sign-in behind,
@@ -27,6 +30,12 @@ export interface RunnerCatalogEntry {
    */
   plansOnKey?: readonly AiProvider[];
   installDocs: string;
+  /**
+   * The vendor's documented one-line installers, for an agent a first screen
+   * with nothing that can plan offers to install; the rest stay one /planner
+   * away once installed.
+   */
+  installers?: Readonly<Record<'posix' | 'windows', string>>;
 }
 
 /**
@@ -42,20 +51,30 @@ const OPENAI_COMPATIBLE = (Object.keys(VENDORS) as AiProvider[]).filter((vendor)
 
 /** In manifest order, which is picker order on every surface. */
 export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
-  { id: 'claude-code', label: 'Claude Code', plans: true, installDocs: 'https://code.claude.com/docs/en/setup' },
-  { id: 'codex', label: 'Codex', plans: true, installDocs: 'https://github.com/openai/codex' },
-  { id: 'opencode', label: 'OpenCode', plans: true, installDocs: 'https://opencode.ai/docs' },
-  { id: 'pi', label: 'Pi', plans: true, installDocs: 'https://pi.dev/docs/latest' },
-  { id: 'copilot-cli', label: 'GitHub Copilot CLI', plans: true, installDocs: 'https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' },
-  { id: 'qwen-code', label: 'Qwen Code', plans: true, installDocs: 'https://github.com/QwenLM/qwen-code' },
-  { id: 'cline', label: 'Cline', plans: true, installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
-  { id: 'gemini-cli', label: 'Gemini CLI', plans: true, installDocs: 'https://github.com/google-gemini/gemini-cli' },
-  { id: 'cursor-agent', label: 'Cursor', plans: true, installDocs: `${RUNNERS_DOC}#supported-agents` },
-  { id: 'goose', label: 'goose', plans: true, installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
-  { id: 'antigravity-cli', label: 'Antigravity CLI', plans: true, installDocs: 'https://antigravity.google/docs/cli' },
-  { id: 'deepseek-harness', label: 'DeepSeek Harness', plans: true, plansOnKey: ['deepseek', 'openrouter'], installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
-  { id: 'grok-build', label: 'Grok Build', plans: true, plansOnKey: ['openrouter'], installDocs: `${RUNNERS_DOC}#grok-build` },
-  { id: 'kimi-code', label: 'Kimi Code', plans: true, plansOnKey: OPENAI_COMPATIBLE, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
+  // The two agents most people already pay for, so the ones a first screen offers to install.
+  {
+    id: 'claude-code', label: 'Claude Code', shortLabel: 'Claude', installDocs: 'https://code.claude.com/docs/en/setup',
+    installers: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', windows: 'irm https://claude.ai/install.ps1 | iex' },
+  },
+  {
+    id: 'codex', label: 'Codex', installDocs: 'https://github.com/openai/codex',
+    installers: {
+      posix: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
+      windows: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"',
+    },
+  },
+  { id: 'opencode', label: 'OpenCode', installDocs: 'https://opencode.ai/docs' },
+  { id: 'pi', label: 'Pi', installDocs: 'https://pi.dev/docs/latest' },
+  { id: 'copilot-cli', label: 'GitHub Copilot CLI', installDocs: 'https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli' },
+  { id: 'qwen-code', label: 'Qwen Code', installDocs: 'https://github.com/QwenLM/qwen-code' },
+  { id: 'cline', label: 'Cline', installDocs: 'https://docs.cline.bot/getting-started/installing-cline' },
+  { id: 'gemini-cli', label: 'Gemini CLI', installDocs: 'https://github.com/google-gemini/gemini-cli' },
+  { id: 'cursor-agent', label: 'Cursor', installDocs: `${RUNNERS_DOC}#supported-agents` },
+  { id: 'goose', label: 'goose', installDocs: 'https://goose-docs.ai/docs/getting-started/installation' },
+  { id: 'antigravity-cli', label: 'Antigravity CLI', installDocs: 'https://antigravity.google/docs/cli' },
+  { id: 'deepseek-harness', label: 'DeepSeek Harness', plansOnKey: ['deepseek', 'openrouter'], installDocs: 'https://github.com/deepseek-ai/deepseek-harness' },
+  { id: 'grok-build', label: 'Grok Build', plansOnKey: ['openrouter'], installDocs: `${RUNNERS_DOC}#grok-build` },
+  { id: 'kimi-code', label: 'Kimi Code', plansOnKey: OPENAI_COMPATIBLE, installDocs: 'https://moonshotai.github.io/kimi-code/en/' },
 ];
 
 export const RUNNER_IDS: readonly RunnerId[] = RUNNER_CATALOG.map((runner) => runner.id);

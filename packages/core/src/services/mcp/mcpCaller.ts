@@ -1,8 +1,9 @@
 /**
  * Who made a tool call, as far as the runner's own request metadata says. It
- * is read for one purpose: leaving a delegate's reads out of the planner's
- * read limit (ADR-0068 R2). The model writes none of it, and it never decides
- * what a call may do: the envelope (ADR-0008) still does.
+ * is read to leave a delegate's reads out of the planner's read limit
+ * (ADR-0068 R2), and to tell a delegate's context what a sealed run is
+ * (ADR-0046). The model writes none of it, and it never decides what a call
+ * may do: the envelope (ADR-0008) still does.
  */
 export interface McpCaller {
   /** The runner says one of its subagents made the call. */

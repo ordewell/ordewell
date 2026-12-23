@@ -34,6 +34,6 @@ describe('the plan block on a plan with many running tasks', () => {
   });
 
   it('names every running task a block can list', () => {
-    expect(runningLine(60)).toMatch(/#59, #60\. No new task starts/);
+    expect(runningLine(60)).toMatch(/#59, #60\.$/);
   });
 });

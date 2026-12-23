@@ -802,6 +802,11 @@ says so again when its own plans again. The parallel limit, Full/Guarded and the
 allowlist stay the same for every session. VS Code keeps one planner per window, in its
 settings.
 
+The parallel limit is how many tasks run at once in a run, 5 unless you change it.
+The tasks of its subplanners and their planning turns count too. Scripts that only wait
+outside the checkout, such as one that watches CI, don't count. Each open run has its own
+limit, so two runs can have twice as many tasks going between them.
+
 Which runners are on belongs to the session too. Switching a runner on or off in a
 session changes what that session's planner may assign, and nothing in another session.
 A new session starts with the runners of the session you used last (the last one you

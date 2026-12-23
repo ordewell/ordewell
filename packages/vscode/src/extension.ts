@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { spawn as nodeSpawn } from 'child_process';
 import * as os from 'os';
-import { ensureSealKey, createIsolationPreview, AccountLimitMonitor, claudeAccountLimitCollector, codexAccountLimitCollector, openCodeGoAccountLimitCollector, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
+import { ensureSealKey, createIsolationPreview, AccountLimitMonitor, runnerAccountLimitCollectors, createSession, CodexSandboxAvailability, RunnerRegistry, removedPluginNotice, ModelResolver, RunnerInstallation, SettingsService, PlannerModelMemory, StructuredRunner, runnerForProvider, processLeaseHost, workspaceEnvOf } from '@ordewell/core';
 import { ChatViewProvider } from './providers/ChatViewProvider';
 import { VsCodeConfig, lendHeldCredentials, moveAutonomyFromVsCodeSetting, moveEnabledRunnersFromVsCodeSetting } from './adapters/VsCodeConfig';
 import { VsCodeFileSystem } from './adapters/VsCodeFileSystem';
@@ -73,7 +73,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // verdict is recorded under it (ADR-0009).
       workspace: () => fsAdapter.getWorkspaceRoot(),
     });
-    const codexServer = runnerRegistry.getManifest('codex')?.modelDiscovery.appServer;
 
     activeHost = createExtension({
       context,
@@ -101,28 +100,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       sessionFactory: createSession,
       // An extension host under test has no one at it (ADR-0075).
       firstRunFeedback: (summary) => { void showFirstRunFeedback(vscode, summary, { interactive: context.extensionMode !== vscode.ExtensionMode.Test }); },
-      // Codex's account is read over the same app-server its model discovery
-      // uses (ADR-0004); Claude Code's on a control-only process of its own;
-      // OpenCode Go's from OpenCode's selected login, with no process at all
-      // (ADR-0051). All under the planner's workspace, whose environment picks
-      // the account.
+      // Each read under the planner's workspace, whose environment picks the account (ADR-0051).
       accountLimits: new AccountLimitMonitor({
-        collectors: [
-          claudeAccountLimitCollector({
-            isInstalled: () => runnerInstallation.isInstalled('claude-code'),
-            workspaceRoot: () => fsAdapter.getWorkspaceRoot(),
-          }),
-          codexAccountLimitCollector({
-            command: codexServer?.command,
-            args: codexServer?.args,
-            isInstalled: () => runnerInstallation.isInstalled('codex'),
-            workspaceRoot: () => fsAdapter.getWorkspaceRoot(),
-          }),
-          openCodeGoAccountLimitCollector({
-            isInstalled: () => runnerInstallation.isInstalled('opencode'),
-            workspaceRoot: () => fsAdapter.getWorkspaceRoot(),
-          }),
-        ],
+        collectors: runnerAccountLimitCollectors({
+          isInstalled: (runner) => runnerInstallation.isInstalled(runner),
+          workspaceRoot: () => fsAdapter.getWorkspaceRoot(),
+        }),
       }),
     }, vscode);
 

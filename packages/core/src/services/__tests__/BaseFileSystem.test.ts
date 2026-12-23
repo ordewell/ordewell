@@ -1436,6 +1436,124 @@ describe('BaseFileSystem runs sealed what it would refuse without asking (ADR-00
     expect(classifyOutcome(outcome.success, outcome.output)).toBe('success');
   });
 
+  // ADR-0046: the header is said once in a context; later results carry only the mark.
+  it('says what sealed means once, then only the mark', async () => {
+    const fs = new SealingFileSystem();
+    const first = await fs.bash('for f in *.md; do wc -l "$f"; done');
+    const second = await fs.bash('echo draft > notes.txt');
+    expect(first.output.split('\n')[0]).toContain('no network, no home directory');
+    expect(second.output).toBe('[Ran sealed]\ncomputed');
+    expect(ranSealed(second.output)).toBe(true);
+  });
+
+  it('says it again once the planner context has changed, or the session ended', async () => {
+    const fs = new SealingFileSystem();
+    let context = 'opened';
+    fs.setPlannerContext(() => context);
+    const run = async () => (await fs.bash('echo draft > notes.txt')).output.split('\n')[0];
+
+    await run();
+    expect(await run()).toBe('[Ran sealed]');
+    context = 'compacted';
+    expect(await run()).toContain('no network, no home directory');
+    expect(await run()).toBe('[Ran sealed]');
+    fs.endSession();
+    expect(await run()).toContain('no network, no home directory');
+  });
+
+  it("gives a run whose result goes to another context the whole header, and leaves the planner's to be told", async () => {
+    const fs = new SealingFileSystem();
+    const run = async (reader?: object) => (await fs.bash('echo draft > notes.txt', undefined, { reader })).output.split('\n')[0];
+
+    expect(await run({})).toContain('no network, no home directory');
+    expect(await run()).toContain('no network, no home directory');
+    expect(await run({})).toContain('no network, no home directory');
+    expect(await run()).toBe('[Ran sealed]');
+  });
+
+  it('says it once to each research subagent', async () => {
+    const fs = new SealingFileSystem();
+    const headers: string[] = [];
+    const research = () => {
+      let turn = 0;
+      return runResearchAgent('look', {
+        fs,
+        createChat: () => ({
+          sendMessage: async () => ({ text: '', toolCalls: ['a', 'b'].map((id) => ({ name: 'bash', args: { command: 'echo draft > notes.txt' }, id })), hasToolCalls: true }),
+          sendToolResults: async (results) => {
+            headers.push(...results.map((r) => r.output.split('\n')[0]));
+            return turn++ === 0 ? { text: 'digest', toolCalls: [], hasToolCalls: false } : { text: '', toolCalls: [], hasToolCalls: false };
+          },
+        }),
+      });
+    };
+    await research();
+    await research();
+
+    expect(headers).toEqual([
+      expect.stringContaining('no network, no home directory'), '[Ran sealed]',
+      expect.stringContaining('no network, no home directory'), '[Ran sealed]',
+    ]);
+  });
+
+  // A plain non-zero exit is the command's own answer, a `grep` that matched nothing included (ADR-0046).
+  it.each([
+    ['a grep that matched nothing', 'Command exited 1:\n'],
+    ['a failing test run', 'Command exited 1:\n FAIL  src/a.test.ts > adds\nAssertionError: expected 1 to be 2'],
+    ['a missing file', 'Command exited 2:\nls: src/missing: No such file or directory'],
+    ['a script without its execute bit', 'Command exited 126:\n/bin/sh: ./run.sh: Permission denied'],
+    ['a name that only looks like an error code', 'Command exited 1:\nsrc/tree.ts:4: deeperMap(node) threw'],
+  ])('adds nothing to %s, the rule it met included', async (_what, output) => {
+    const fs = new SealingFileSystem();
+    fs.setApproval(policy({ mode: 'deny' }).approval);
+    await fs.bash('echo draft > notes.txt');
+    fs.result = { success: false, output, truncated: false };
+    expect((await fs.bash('git ls-remote origin')).output).toBe(`[Ran sealed]\n${output}`);
+  });
+
+  // The words the sandbox's refusals come in, as the tools that meet them print them.
+  it.each([
+    ['a write Seatbelt refused', 'bash: /repo/notes.txt: Operation not permitted'],
+    ['a write bubblewrap refused', 'touch: cannot touch \'notes.txt\': Read-only file system'],
+    ['a name git could not resolve', "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com"],
+    ['gh without the network', 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com'],
+    ['a Go tool without the network', 'Get "https://proxy.golang.org": dial tcp: lookup proxy.golang.org: no such host'],
+    ['a Node socket refused', 'Error: connect ENETUNREACH 192.0.2.1:443'],
+    ['a Node listen refused', 'Error: listen EPERM: operation not permitted 127.0.0.1'],
+    ['a Python lookup', 'socket.gaierror: [Errno -2] Name or service not known'],
+    ['a path outside the workspace', 'cat: /etc/master.passwd: Permission denied'],
+    ['a home directory', 'cp: /home/someone/.ssh/id_ed25519: Permission denied'],
+    ['gh with no login', 'To get started with GitHub CLI, please run:  gh auth login'],
+    ['git asking for a login', "fatal: could not read Username for 'https://github.com': terminal prompts disabled"],
+    ['curl to an address', 'curl: (7) Failed to connect to 1.1.1.1 port 443 after 3 ms: Could not connect to server'],
+    ['curl to a local server', "curl: (7) Failed to connect to localhost port 3000 after 0 ms: Couldn't connect to server"],
+    ['a curl that names no address', "curl: (7) Couldn't connect to server"],
+    ['a Node connection refused', 'connect ECONNREFUSED 127.0.0.1:5432'],
+    ['psql', 'psql: error: connection to server at "127.0.0.1", port 5432 failed: Connection refused'],
+    ['a Go connection refused', 'dial tcp 127.0.0.1:5432: connect: connection refused'],
+    ['a Node fetch that prints its message alone', 'fetch failed'],
+  ])('says what a sealed run cannot do after %s', async (_what, line) => {
+    const fs = new SealingFileSystem();
+    fs.result = { success: false, output: `Command exited 1:\n${line}`, truncated: false };
+    expect((await fs.bash('echo draft > notes.txt')).output).toContain('so running it sealed again fails the same way');
+  });
+
+  // `curl -s` prints nothing: its exit code is all there is to say that no host was found (6) or reached (7).
+  it.each([
+    ['no host found, with nothing printed', 'curl -s https://api.github.com/zen', 'Command exited 6:\nexited with code 6', true],
+    ['no host reached, with nothing printed', 'curl -sf http://127.0.0.1:9/', 'Command exited 7:\n', true],
+    ['the same at the end of a line of commands', 'cd docs && curl -sf http://127.0.0.1:9/', 'Command exited 7:\nexited with code 7', true],
+    ['a page that is not there', 'curl -sf https://example.com/none', 'Command exited 22:\nexited with code 22', false],
+    ['another program\'s own exit 7', './check.sh', 'Command exited 7:\nexited with code 7', false],
+    ['an exit 7 that comes with words of its own', 'curl -s https://example.com -o a.json && ./check.sh a.json', 'Command exited 7:\n3 rows differ', false],
+  ])('reads a silent curl by its exit code: %s', async (_what, command, output, denied) => {
+    const fs = new SealingFileSystem();
+    fs.result = { success: false, output, truncated: false };
+    const said = (await fs.bash(command, undefined, { sealed: true })).output;
+    if (denied) expect(said).toContain('so running it sealed again fails the same way');
+    else expect(said).not.toContain('so running it sealed again fails the same way');
+  });
+
   // S4: once a sealed run fails, the rule it met is what the planner acts on.
   it('says why a failed sealed run did not run unsealed, without advice to split one command', async () => {
     const fs = new SealingFileSystem();
@@ -1451,7 +1569,7 @@ describe('BaseFileSystem runs sealed what it would refuse without asking (ADR-00
   it('says Full does not cover the command when Full refuses it and it fails sealed, and proposes no entry', async () => {
     const fs = new SealingFileSystem();
     fs.setApproval(policy({ mode: 'deny' }).approval);
-    fs.result = { success: false, output: 'fatal: unable to access', truncated: false };
+    fs.result = { success: false, output: "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com", truncated: false };
     const outcome = await fs.bash('git ls-remote origin');
     expect(outcome.output).toContain('[Full runs only commands the planner allowlist covers, and it does not cover this one, so it ran sealed, without the network.');
     expect(outcome.output).not.toContain('add "');

@@ -18,6 +18,7 @@ import type { ApprovalRecord } from './ApprovalRecord';
 import type { RunControls } from './SessionSaves';
 import { runOrigin } from './RunSupervision';
 import { onlyAtGate, waitOf, type StartWait } from './readiness';
+import { waitsRefusal } from './SlotPool';
 import { heldDependencies } from './blocking';
 import { escalationAct, type Escalation } from './escalations';
 import { checkStart, type CheckStart } from './LoopRounds';
@@ -782,9 +783,18 @@ export class ExecutionCommands {
     }
     if (waitOf(waits, 'merging')) return 'A Merge all is under way, and a script task never runs alongside one. Call run_script again once it has finished.';
     if (waitOf(waits, 'merge-gate')) return null;
-    const live = this.all().filter(({ task: t }) => this.attempts.liveAttempt(t.id)?.holdsSlot).length;
-    if (live >= this.host.maxParallel()) return `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.`;
-    return null;
+    return this.slotRefusal(task);
+  }
+
+  /** Why a start of `task` has no slot in this session, or null. A script that only waits outside the checkout takes none and has a bound of its own (ADR-0059 L1). */
+  private slotRefusal(task: Readonly<Task>, tasks?: readonly Task[]): string | null {
+    const running = this.all(tasks).flatMap(({ task: t }) => {
+      const attempt = this.attempts.liveAttempt(t.id);
+      return attempt ? [{ task: t, holdsSlot: attempt.holdsSlot }] : [];
+    });
+    if (worksOutsideCheckout(task)) return waitsRefusal(running.filter((r) => worksOutsideCheckout(r.task)).length);
+    const live = running.filter((r) => r.holdsSlot).length;
+    return live >= this.host.maxParallel() ? `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` : null;
   }
 
   /**
@@ -1168,10 +1178,8 @@ export class ExecutionCommands {
     if (behind && how === 'run' && !settled && onlyAtGate(waits, ['unapproved', 'start-hold'])) return this.startAtGate(located, actor, waits, approval, behind);
     if (behind) return { refusal: behind };
     // A retry under a running scheduler is left to it, as the Retry button leaves it, so only a start of our own takes a slot.
-    const live = this.all(tasks).filter(({ task: t }) => this.attempts.liveAttempt(t.id)?.holdsSlot).length;
-    if (!(settled && this.orchestrator.isScheduling) && live >= this.host.maxParallel()) {
-      return { refusal: `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` };
-    }
+    const noSlot = settled && this.orchestrator.isScheduling ? null : this.slotRefusal(task, tasks);
+    if (noSlot) return { refusal: noSlot };
 
     return {
       ...approval,

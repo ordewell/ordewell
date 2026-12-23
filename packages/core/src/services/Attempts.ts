@@ -594,8 +594,8 @@ export class Attempts implements AttemptReads {
     // idleSince is advisory UI state, not a store mutation — broadcast it
     // through the same onTaskChanged seam without touching PlanStore. Only
     // going silent is news to a supervisor: null also comes on teardown.
-    this.verifier.onIdleChange((taskId, idleSince) => {
-      if (idleSince) this.host.emit('onTaskIdle', { taskId, idleSince });
+    this.verifier.onIdleChange((taskId, idleSince, longSilenceMs) => {
+      if (idleSince) this.host.emit('onTaskIdle', { taskId, idleSince, ...(longSilenceMs !== undefined ? { longSilenceMs } : {}) });
       this.host.emit('onTaskChanged');
     });
     // Advisory like going quiet: shown on the row, and the supervisor's to weigh (ADR-0018 W1, ADR-0057 R4).
@@ -620,6 +620,11 @@ export class Attempts implements AttemptReads {
   /** How many of them hold a slot: what this Session's readiness counts, the pool being the tree's (ADR-0055 D18). */
   get slotsHeld(): number {
     return [...this.live.values()].filter((a) => a.lease.holdsSlot).length;
+  }
+
+  /** How many are scripts that work outside the checkout, which hold no slot (ADR-0059 L1). */
+  get waits(): number {
+    return [...this.live.values()].filter((a) => outsideCheckout(a.kind)).length;
   }
 
   taskIds(): string[] {

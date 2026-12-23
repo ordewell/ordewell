@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { describeProblems, inspectEngine, inspectReadiness, LOGIN_VOLUME } from '../containerPreflight';
-import { CODEX_LOGIN_VOLUME, containerRunner, OPENCODE_LOGIN_VOLUME } from '../containerRunners';
+import { containerRunner } from '../containerRunners';
+import { CODEX_LOGIN_VOLUME } from '../../harness/codexContainer';
+import { OPENCODE_LOGIN_VOLUME } from '../../harness/openCodeContainer';
 import { CredentialBroker } from '../credentialBroker';
 import type { DockerCall, DockerCli, DockerResult } from '../dockerCli';
 

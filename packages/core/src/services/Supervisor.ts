@@ -13,6 +13,9 @@ import { isSelfResolvingWait } from './selfResolvingWaits';
 import { andList } from './modeRefusal';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
 import { textHead } from '../utils/textCut';
+import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from './wakeAdvice';
+
+export { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE };
 
 /** How long an event due at once waits for others to join its wake-up: what "at once" means (ADR-0057 R4). */
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -951,26 +954,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   task_report: 'reported',
 };
 
-/**
- * What a supervisor can do about a task running long, said once a wake
- * (ADR-0018 W1): the wake text carries it, so the planner's system prompt does
- * not grow by it. Its level's brief says whether it acts or suggests. A task
- * stuck on a value its brief does not need, or its workspace does not explain,
- * searches on until told to stop: two in a recorded run ran 40 minutes where
- * the rest took 6, and finished within minutes of being told.
- */
-export const RUNNING_LONG_ADVICE = "Running long is advice, never a verdict: read the task's output with task_output; if its brief's done criterion holds, or it is stuck on what that criterion does not need or the workspace cannot tell it, message_task it to commit what works, call task_complete and list the rest; if the brief is too large, stop_task it and split it; otherwise let it go on.";
-
-/**
- * What a supervisor does about a blocker reported in landed work, said once a
- * wake as {@link RUNNING_LONG_ADVICE} is: one fix, whoever reported it, written
- * by the supervisor, since a report's words are never another task's brief
- * (ADR-0057 R3), and started ahead of the tasks still waiting for a slot. Its
- * level's brief says whether it acts or suggests.
- */
-export const LANDED_BLOCKER_ADVICE = 'A blocker reported in landed work is fixed once, by one task, never once per report: read a report with task_output; if it holds, make one edit_plan call that adds a fix task depending on the task whose work it is, citing the reports by reference (as #5/F2), makes the closing check depend on the fix too, and reorders the fix ahead of every task not yet started, so it takes the next free slot. Add none if a task in the plan already fixes it. Do not retry, stop or message the tasks that reported it: they go on.';
-
-/** A running-long line carries its facts whole: they are what the supervisor weighs, and a ride-along line would cut them off. */
+/** A running-long line carries its facts whole: they are what the supervisor weighs, and a ride-along line would cut them off. A call it hangs in has room of its own. */
 const RUNNING_LONG_CHARS = 2 * TASK_NAME_CHARS + DETAIL_CHARS;
 
 /**
@@ -1045,9 +1029,11 @@ function attentionItem(event: RunEvent, describe: (taskId: string) => string, bl
   // Read as the update goes out: a retry that passed since has lifted the block.
   const blocked = (event.kind === 'task_failed' || event.kind === 'running_long') && event.taskId !== undefined ? blockedBy(event.taskId) : [];
   const line = attentionLine(event, describe, blocked);
+  // The call it hangs in takes nothing from the facts beside it, however long its command.
+  const room = RUNNING_LONG_CHARS + hungCall(event.runningLong).length;
   // A task holding work back is why the wake came, whatever else it was held for; so is work every reporter builds on.
   if (!isHeldEvent(event) || blocked.length > 0 || event.kind === 'landed_blocker') return { kind: event.kind, rank: 0, line: `- ${line}` };
-  return { kind: event.kind, rank: 1, line: `- ${cut(line, (event.kind === 'running_long' ? RUNNING_LONG_CHARS : RIDE_ALONG_CHARS) - 2)}` };
+  return { kind: event.kind, rank: 1, line: `- ${cut(line, (event.kind === 'running_long' ? room : RIDE_ALONG_CHARS) - 2)}` };
 }
 
 function attentionLine(event: RunEvent, describe: (taskId: string) => string, blocked: readonly string[]): string {
@@ -1118,6 +1104,13 @@ function landedBlockerLine(task: string, facts: LandedBlockerFacts | undefined, 
   return `${task} has landed, and ${reporters === 1 ? '1 task reports' : `${reporters} tasks report`} a blocker in its work: ${named.join('; ')}${more}${before}`;
 }
 
+/** The call a flag of any other reason found hanging: a later flag replaces a held one, so each names a call that still hangs (ADR-0057 R4). */
+function hungCall(facts: RunningLongEvent | undefined): string {
+  if (!facts?.openCall || facts.reason === 'open_call') return '';
+  const { name, detail, openMs } = facts.openCall;
+  return `; its tool call ${name}${detail ? ` (${detail})` : ''} has been open for ${formatElapsed(openMs)} with no result`;
+}
+
 /** The facts of a running-long flag, worded for the supervisor to weigh (ADR-0018 W1). */
 function runningLongLine(task: string, facts: RunningLongEvent | undefined, describe: (taskId: string) => string): string {
   if (!facts) return `${task} has run long`;
@@ -1134,9 +1127,20 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
     : facts.peakContextTokens !== undefined ? `; context unknown${facts.compactions > 0 ? ' since compacting' : ''}, peak ${tokens(facts.peakContextTokens)}${window}${unit}` : '';
   const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
   const compacted = facts.compactions > 0 ? `; compacted ${times(facts.compactions)}` : '';
-  if (facts.reason === 'context') return `${task}'s context reached its threshold: ${contextLine(facts)}, after ${formatElapsed(facts.elapsedMs)} running${compacted}`;
+  const { openCall } = facts;
+  if (facts.reason === 'open_call' && openCall) {
+    return `${task} may be stuck in one tool call: ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result, after ${formatElapsed(facts.elapsedMs)} running${context}${compacted}`;
+  }
+  // Before the figures, which a cut may take: a call that hangs is what to act on.
+  const hung = hungCall(facts);
+  if (facts.reason === 'context') {
+    const after = `after ${formatElapsed(facts.elapsedMs)} running`;
+    return hung
+      ? `${task}'s context reached its threshold ${after}${hung}; ${contextLine(facts)}${compacted}`
+      : `${task}'s context reached its threshold: ${contextLine(facts)}, ${after}${compacted}`;
+  }
   if (facts.reason === 'compaction') {
-    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${context}`;
+    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${hung}${context}`;
   }
   const { basis, median, retryOf } = facts;
   const from = retryOf
@@ -1150,7 +1154,7 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
   const why = facts.previousMs !== undefined
     ? `twice the ${formatElapsed(facts.previousMs)} its last flag was due at`
     : from;
-  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${context}${compacted}`;
+  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${hung}${context}${compacted}`;
 }
 
 /** A context flag's size against the window it was measured by: a compaction window in force where it is the smaller, else the model's. */
