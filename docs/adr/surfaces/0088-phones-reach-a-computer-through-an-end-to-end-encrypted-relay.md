@@ -332,7 +332,9 @@ leave open, it settles so:
   128 calls at work for one phone, given up on or not. A phone whose
   greeting no transport frame follows is let go after 15 seconds, and one with an
   open channel after 90 of silence. One that sent its REKEY and has no channel yet
-  is kept for as long as its socket.
+  is kept for as long as its socket. The relay may send 8192 frames that belong to
+  no phone's live session and 512 a second after, its own CONTROL and pings
+  included; past that the computer hangs up and waits a minute.
 - **Reconnecting** waits half a second, doubling to 30 seconds, spread by a
   quarter either way, and starts again after a connection that lasted 30 seconds.
   A 429 or a 4008 waits a minute. A computer that slept dials again at once.

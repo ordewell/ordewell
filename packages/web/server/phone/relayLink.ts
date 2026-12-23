@@ -141,7 +141,7 @@ export class RelayLink {
     }
     this.connection = new RelayConnection(this.deps.relay, key, {
       opened: () => this.quietly(() => this.opened()),
-      frame: (frame) => this.quietly(() => this.read(frame)),
+      frame: (frame) => this.quietly(() => this.read(frame)) ?? false,
       closed: () => this.forgetAll(),
       word: (word) => this.quietly(() => this.lease.say(word)),
     });
@@ -237,11 +237,12 @@ export class RelayLink {
 
   // ---- frames --------------------------------------------------------------------
 
-  private read(frame: RelayFrame): void {
+  /** True for a frame of a phone's live session: the relay itself could have made any other. */
+  private read(frame: RelayFrame): boolean {
     if (frame.kind === 'data') {
-      this.data(frame.peer, frame.payload);
+      const live = this.data(frame.peer, frame.payload);
       this.pump();
-      return;
+      return live;
     }
     const { message } = frame;
     // The phone's socket came or went, or this one is new: whatever session it had is over (ADR-0090).
@@ -250,20 +251,22 @@ export class RelayLink {
       if (this.pairings.has(message.peer)) this.endPairing(message.peer);
     } else if (message.type === 'ready') this.forgetAll();
     else if (message.type === 'error') this.log(`the relay refused what it was told: ${message.code}`);
+    return false;
   }
 
-  private data(peer: string, payload: Uint8Array): void {
+  private data(peer: string, payload: Uint8Array): boolean {
     this.dropRemoved();
     const session = this.sessions.get(peer);
     if (session) {
-      if (session.receive(payload)) return;
+      if (session.receive(payload)) return true;
       // Read once more, as a greeting: a phone that lost its session has no other way to say so (ADR-0090).
       this.drop(peer);
     } else if (this.pairings.has(peer)) {
       this.confirm(peer, payload);
-      return;
+      return false;
     }
     this.greet(peer, payload);
+    return false;
   }
 
   private greet(peer: string, message: Uint8Array): void {

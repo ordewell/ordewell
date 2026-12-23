@@ -551,6 +551,51 @@ describe('a relay that lies', () => {
     expect(answers() - before).toBeLessThanOrEqual(12);
   });
 
+  describe.each<[string, (relay: TestRelay) => void]>([
+    ['frames of no phone', (from) => from.toComputer({ kind: 'data', peer: toBase64url(randomBytes(32)), payload: randomBytes(128) })],
+    ['news of phones', (from) => from.toComputer({ kind: 'control', message: { type: 'presence', peer: toBase64url(randomBytes(32)), online: true } })],
+    ['pings', (from) => from.computer?.ping()],
+    ['pongs nobody asked for', (from) => from.computer?.pong()],
+  ])('and floods the computer with %s', (_what, send) => {
+    it('is hung up on, and not dialled again for a minute', async () => {
+      const connected = relay.computers.length;
+      const flooded = relay.computer;
+      /** The computer read everything so far, or reads no more. */
+      const heard = () => new Promise<void>((resolve) => {
+        const late = setTimeout(resolve, 200);
+        const mark = String(Math.random());
+        flooded?.on('pong', function answered(data: Buffer) {
+          if (data.toString() !== mark) return;
+          flooded.off('pong', answered);
+          clearTimeout(late);
+          resolve();
+        });
+        flooded?.ping(mark);
+      });
+      for (let i = 0; i < 30_000 && relay.computer === flooded; i += 1) {
+        send(relay);
+        // Paced: `ws` itself hangs up on pings that come faster than it answers.
+        if (i % 50 === 49) await heard();
+      }
+      await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
+      expect(computer.phones.list().problem).toBe('The relay sent far more than any phone would. Trying again in a minute.');
+      // Any other loss is dialled again within a second.
+      await settled(1_500);
+      expect(relay.computers).toHaveLength(connected);
+    });
+  });
+
+  it('is heard out while its frames are a phone\'s, however many', async () => {
+    const phone = await computer.pairedPhone();
+    for (let i = 0; i < 12_000; i += 1) {
+      phone.channel?.ping();
+      phone.flush();
+      if (i % 1000 === 999) await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(await phone.responds()).toBe(true);
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
+  });
+
   it('gets nothing done with random bytes under any key', async () => {
     await computer.pairedPhone();
     computer.phones.pair();
