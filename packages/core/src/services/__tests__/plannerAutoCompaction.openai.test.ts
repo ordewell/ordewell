@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { IFileSystem, ToolOutcome } from '../../interfaces/IFileSystem';
 import type { ConversationMessage, PlannerCompaction } from '../../models/Task';
 import type { Attachment } from '../../models/Attachment';
@@ -719,6 +719,37 @@ describe('a planner turn stopped while its context is condensed', () => {
     expect(pairsValid(next.messages)).toBe(true);
     expect(toolOutputs(next).find((m) => m.tool_call_id === 'bash_1')?.content).toBe('b'.repeat(45_000));
     expect(bash).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a planner turn that records a constraint and then lands nothing', () => {
+  beforeEach(() => {
+    createSpy.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-25T10:00:00Z') });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(['stopped', 'failed'] as const)('lets the next message replace the constraint of a turn that was %s', async (how) => {
+    const ending: { now?: () => never } = {};
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', { entries: [{ kind: 'constraint', text: 'Write no YAML.' }] }),
+      () => ending.now!(),
+      callsTool('rec_1', 'record', { entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] }), says('Ok.'),
+    ]);
+    const { session } = plannerSession(provider, fakeFileSystem());
+    ending.now = () => {
+      if (how === 'failed') throw Object.assign(new Error('401 no'), { status: 401 });
+      session.abortPlannerTurn();
+      throw Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
+    };
+
+    await expect(session.continueConversation('Write no YAML.')).rejects.toThrow(how === 'failed' ? /401 no/ : /stopped/i);
+    expect(history(session).map((m) => m.content)).toEqual([GOAL]);
+    expect(session.planState!.decisionRecord).toMatchObject([{ id: 'C1', text: 'Write no YAML.' }]);
+
+    vi.setSystemTime(new Date('2026-10-25T10:01:00Z'));
+    await session.continueConversation('Changed my mind. Write YAML as well.');
+    expect(session.planState!.decisionRecord).toMatchObject([{ id: 'C1' }, { id: 'C2', text: 'Write YAML as well.', supersedes: 'C1' }]);
   });
 });
 

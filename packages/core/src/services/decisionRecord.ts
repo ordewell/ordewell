@@ -45,6 +45,8 @@ export interface UserWords {
   /** Where its turn starts in the transcript, as an entry recorded in that turn carries it. */
   at: number;
   text: string;
+  /** When it was sent. */
+  timestamp: string;
 }
 
 export interface RecordContext {
@@ -82,11 +84,8 @@ function supersededBy(entry: DecisionRecordEntry): string[] {
 export function changeRecord(record: readonly DecisionRecordEntry[], change: RecordChange, context: RecordContext): RecordResult {
   const inputs = change.entries ?? [];
   const retirements = change.retire ?? [];
-  const heard = context.userWords.map(({ at, text }) => ({ at, words: squeeze(text) }));
-  const saidAfter = (constraint: DecisionRecordEntry) => {
-    const said = saidAt(constraint, context);
-    return heard.filter(({ at }) => at > said).map(({ words }) => words);
-  };
+  const heard = context.userWords.map(({ text }) => squeeze(text));
+  const saidAfter = (constraint: DecisionRecordEntry) => laterWords(constraint, context).map(({ text }) => squeeze(text));
   const next = [...record];
   const errors: string[] = [];
 
@@ -120,7 +119,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     const twice = targets.find((id, i) => targets.indexOf(id) !== i);
     if (twice !== undefined) return fail(`it names ${twice} twice.`);
     const quoted = squeeze(text);
-    if (input.kind === 'constraint' && !heard.some(({ words }) => words.includes(quoted))) {
+    if (input.kind === 'constraint' && !heard.some((words) => words.includes(quoted))) {
       return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. Quote them, or record a decision.`);
     }
     const constraint = standing.find((entry) => entry.kind === 'constraint' && targets.includes(entry.id));
@@ -150,14 +149,17 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
 }
 
 /**
- * Where the user said a constraint, which only a message after it can replace:
- * the last that holds its words, as said or as redacted, by the turn that
- * recorded it, or that turn where none does any more.
+ * The user's messages after the one a constraint came from, which alone can
+ * replace it. It came from the last that holds its words, as said or as
+ * redacted, by the turn that recorded it. Where none does any more, a message
+ * is later by its place or by its time: a turn that threw keeps what it
+ * recorded and drops its message, so the next one lands in that place.
  */
-function saidAt(constraint: DecisionRecordEntry, { userWords, redact }: RecordContext): number {
+function laterWords(constraint: DecisionRecordEntry, { userWords, redact }: RecordContext): UserWords[] {
   const kept = squeeze(constraint.text);
   const from = userWords.filter(({ at, text }) => at <= constraint.at && (squeeze(text).includes(kept) || squeeze(redact(text)).includes(kept)));
-  return from.at(-1)?.at ?? constraint.at;
+  const source = from.at(-1);
+  return userWords.filter(({ at, timestamp }) => (source ? at > source.at : at > constraint.at || timestamp > constraint.timestamp));
 }
 
 /** What a reason quotes, in straight or curly double quotes. */

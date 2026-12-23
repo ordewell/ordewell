@@ -107,7 +107,10 @@ the summary alone.
 - **Only the user's words or the end of the work close a constraint.** A
   constraint is never merged, nor superseded by anything but another constraint
   quoting a later message of the user's: later than the last one that held its
-  words when it was recorded, so never the message it came from. It is retired only with a cause:
+  words when it was recorded, so never the message it came from. Where no message
+  holds its words any more, one sent after it was recorded is later: a turn that
+  fails keeps what it recorded and drops its message, whose place the next one
+  takes. It is retired only with a cause:
   `replaced`, whose reason must quote a later message of theirs, or `ended`,
   whose reason names the work it governed. The quote is checked; that the work
   ended is the planner's judgement, kept with its reason.
@@ -203,3 +206,4 @@ the summary alone.
 - 2026-11-13 — R5 counts live entries only, so a superseding entry is accepted at the limit; counting superseded ones froze a full record for good.
 - 2026-12-23 — entries can be retired and merged, every checkpoint opens with a cleanup under a soft size budget, a constraint is closed only by the user's later words or the end of its work, and closed entries are read with `task_query`.
 - 2026-12-23 — a review's fixes: a held entry whose successor closed is told as closed, "later" is judged from the message a constraint came from, a context that outlives a failed summary is told its cleanup's changes, and the limit is judged on what a call leaves live.
+- 2026-12-23 — a second review's fix: where a failed or stopped turn dropped the message a constraint came from, "later" is judged by when a message was sent, so the next one can replace it.

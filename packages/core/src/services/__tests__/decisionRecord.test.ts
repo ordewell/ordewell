@@ -3,12 +3,12 @@ import type { DecisionRecordEntry } from '../../models/Task';
 import { LONG_RECORD_CLEANUP, LONG_RECORD_WORDS, longDecisionRecord } from './longDecisionRecord';
 import { changeRecord, closedEntries, live, overBudget, recordBefore, recordBlock, recordChanges, recordTokens, RECORD_BUDGET_TOKENS, RECORD_LIMIT, type RecordChange, type RecordContext } from '../decisionRecord';
 
-/** A context whose `userWords` are the transcript from its start, a message each. */
+/** A context whose `userWords` are the transcript from its start, a message each, all sent before it records. */
 type Said = Partial<Omit<RecordContext, 'userWords'>> & { userWords?: readonly string[] };
 const context = ({ userWords = ['Ship it by Friday.\nNever touch   the billing schema.'], ...over }: Said = {}): RecordContext => ({
   at: 3,
   timestamp: '2026-11-10T10:00:00.000Z',
-  userWords: userWords.map((text, at) => ({ at, text })),
+  userWords: userWords.map((text, at) => ({ at, text, timestamp: '2026-11-10T09:00:00.000Z' })),
   redact: (text) => text,
   ...over,
 });
@@ -330,6 +330,25 @@ describe('a constraint is closed only by the user', () => {
     const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'Never send key [gone] to staging', at: 1, timestamp: 't' };
     expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'never log request bodies.', supersedes: 'C1' }] }, { userWords: said })).toHaveLength(1);
     expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'Staging may have the key.', supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
+  });
+
+  it('is closed by a message sent after it was recorded, though that one took the place of the message it came from', () => {
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'Write no YAML.', at: 1, timestamp: '2026-11-10T10:00:00.000Z' };
+    const sent = (timestamp: string) => ({ ...context(), userWords: [{ at: 1, text: 'Changed my mind. Write YAML as well.', timestamp }] });
+    const changes: RecordChange[] = [
+      { entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] },
+      { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "Write YAML as well."' }] },
+    ];
+    for (const change of changes) {
+      expect(changeRecord([kept], change, sent('2026-11-10T10:00:01.000Z')).ok).toBe(true);
+      expect(changeRecord([kept], change, sent('2026-11-10T09:59:59.000Z')).ok).toBe(false);
+    }
+  });
+
+  it('is not closed by the message it came from sent again after its turn failed', () => {
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'JSON only.', at: 1, timestamp: '2026-11-10T10:00:00.000Z' };
+    const again = { ...context(), userWords: [{ at: 1, text: 'JSON only. Log nothing.', timestamp: '2026-11-10T10:00:01.000Z' }] };
+    expect(changeRecord([kept], { entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] }, again).ok).toBe(false);
   });
 
   it('is retired only with its cause, a replacing message quoted', () => {

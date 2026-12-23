@@ -385,6 +385,32 @@ describe('a checkpoint opens with a cleanup of the record', () => {
     expect(answers).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
   });
 
+  it('lets the message sent after a turn that threw replace what that turn recorded, though it lands in the same place', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T00:01:00Z') });
+    try {
+      const { conversation, state, during } = planner(longPlan());
+      const answers: unknown[] = [];
+      const record = (change: RecordChange) => { answers.push(conversation.recordFromTool(change, conversation.currentTurnId)); };
+      during.push(async () => {
+        vi.setSystemTime(new Date('2026-01-01T00:01:05Z'));
+        record({ entries: [{ kind: 'constraint', text: 'Write no YAML.' }] });
+        // The turn's own message, stamped as it opened, is no later one.
+        record({ entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] });
+        throw new Error('socket hang up');
+      });
+      await expect(conversation.reply('Write no YAML. Log nothing.')).rejects.toThrow('socket hang up');
+      expect(state.plan.conversationHistory).toHaveLength(6);
+
+      vi.setSystemTime(new Date('2026-01-01T00:02:00Z'));
+      during.push(async () => { record({ entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] }); });
+      await conversation.reply('Changed my mind. Write YAML as well.');
+
+      expect(answers).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is not asked for a record in which nothing stands', async () => {
     const { conversation, sent } = planner(longPlan());
     await conversation.compact();
