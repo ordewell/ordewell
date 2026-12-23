@@ -576,7 +576,7 @@ function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   }
   // Whichever plan is on screen, its keys land the root's run: it shows the root's branch.
   if (overlay.kind === 'handoff') return renderHandoff(rootFrame(state), overlay, rows, cols);
-  if (overlay.kind === 'stepper') return renderStepper(overlay.stepper, rows, cols);
+  if (overlay.kind === 'stepper') return renderStepper(state, overlay.stepper, rows, cols);
   return renderPicker(overlay.picker, rows, cols);
 }
 
@@ -714,7 +714,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   return frame(picker.title, [...head, ...list, ...(spaced ? [''] : []), footer], rows, cols);
 }
 
-function renderStepper(stepper: StepperState, rows: number, cols: number): string[] {
+function renderStepper(state: TuiState, stepper: StepperState, rows: number, cols: number): string[] {
   const { definition, trail } = stepper;
   const active = definition.steps[stepper.current];
   const items = matchingItems(stepper.items, stepper.filter, stepper.typed);
@@ -725,7 +725,7 @@ function renderStepper(stepper: StepperState, rows: number, cols: number): strin
       ? style.highlight(style.bold(t.label))
       : t.value !== undefined ? `${style.grey(`${t.label}:`)} ${sanitize(t.value)}` : style.grey(t.label)))
     .join(style.grey(' › '));
-  const hint = active.hint ?? definition.hint;
+  const hint = active.hintFor?.(state) ?? active.hint ?? definition.hint;
   const top = [truncate(header, inner), ...(hint ? wrap(hint, inner).map((line) => style.grey(line)) : [])];
   const enter = ['enter', definition.afterSave === 'stay' ? 'sets' : at === trail.length - 1 ? 'done' : 'next'] as const;
   const cancel = ['esc', 'closes'] as const;

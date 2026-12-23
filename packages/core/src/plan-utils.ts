@@ -30,6 +30,8 @@ export type { HandoffForkRepo } from './services/mergeWording';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 // "*" in a dependency list (ADR-0077), read and named the way core reads it.
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
+// What the Parallel limit counts, in the words every surface uses (ADR-0059 L1).
+export { parallelHint } from './services/runSettingsText';
 // What a loop's rows say (ADR-0045) is read the way the scheduler reads it.
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
 // A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).

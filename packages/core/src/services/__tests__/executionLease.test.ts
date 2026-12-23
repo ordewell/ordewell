@@ -89,6 +89,14 @@ describe('reserve, then open (ADR-0059 L1)', () => {
     expect(env.backend.requests.at(-1)).toMatchObject({ role: 'script', node: { taskId: 's' } });
   });
 
+  it('asks the lease of a script that works outside the checkout as a wait, which takes no slot', async () => {
+    const env = setup();
+    env.orchestrator.loadPlan([createTask({ id: 's', order: 1, title: 'S', type: 'script', commands: [['true']], outsideCheckout: true })]);
+    await env.orchestrator.forceStartTask('s');
+    expect(env.backend.requests.at(-1)).toMatchObject({ role: 'wait', node: { taskId: 's' } });
+    expect(env.backend.held).toBe(0);
+  });
+
   it('never gives one slot to two starts: reserve is in the claim\'s own step', async () => {
     const env = setup({ limit: 1 });
     env.orchestrator.loadPlan([task('a'), task('b', 2)]);

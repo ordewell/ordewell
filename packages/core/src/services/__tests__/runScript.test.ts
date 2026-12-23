@@ -501,6 +501,32 @@ describe('run_script behind a closed merge gate', () => {
   });
 });
 
+describe('run_script at the Parallel limit (ADR-0059 L1)', () => {
+  const watch = { title: 'Watch CI', commands: [['gh', 'run', 'watch', '--exit-status']], outsideCheckout: true };
+  const full = (tasks: Task[] = [task('t1', 1)]) => supervised(tasks, { config: { autonomousMode: true, maxParallelSessions: 1 }, settings: { supervisorLevel: 'off', autorun: true } });
+
+  it('starts one that only waits outside the checkout, and refuses a plain one', async () => {
+    const env = await full();
+    await userTurn(env, 'watch CI, then push');
+
+    expect(answer(await runScript(env))).toMatchObject({ ok: false, reason: expect.stringContaining('already running, the most this session runs at once') });
+    void runScript(env, watch);
+
+    await until(() => env.scripts.spawnedIds().length === 1);
+    expect(scriptTask(env)).toMatchObject({ title: 'Watch CI', status: 'in_progress' });
+  });
+
+  it('refuses the 17th that only waits', async () => {
+    const waits = Array.from({ length: 16 }, (_, i): Task => ({ ...task(`w${i + 1}`, i + 2), type: 'script', prompt: undefined, commands: watch.commands, outsideCheckout: true }));
+    const env = await full([task('t1', 1), ...waits]);
+    await until(() => env.scripts.spawnedIds().length === 16);
+    await userTurn(env, 'watch CI');
+
+    expect(answer(await runScript(env, watch))).toMatchObject({ ok: false, reason: expect.stringContaining('16 scripts that only wait outside the checkout are already running, the most at once. Wait for one to finish, or stop one first.') });
+    expect(env.scripts.spawnedIds()).toHaveLength(16);
+  });
+});
+
 describe('run_script behind a closed merge gate, through a later edit', () => {
   /** A script run_script left at its merge gate, and the user's next turn's edit `ops` landed. */
   async function gatedScript(ops: TaskOp[]): Promise<Env> {

@@ -39,7 +39,11 @@ be. A broker holds API keys and cloud-provider credentials only, never a Claude 
   `claimRefusal` reads `refusal`, in the claim's one step, and `claim()` takes the reservation in that same
   step: `claimRefusal` is also asked with no claim to follow. This count is the tree's pool
   ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D18): the
-  `child-plan` role reserves a node and no slot. Since `refusal` changes nothing, a claim
+  `child-plan` role reserves a node and no slot. Nor does the `wait` role hold one, a script task marked
+  `outsideCheckout` ([ADR-0020](0020-ops-tasks-and-merge-gates.md)): it only sleeps or polls something elsewhere, so a
+  slot under it would hold back real work for hours. A script without the mark builds or writes in the checkout and
+  keeps its slot. A tree runs at most 16 waits at once (`MAX_WAITS_AT_ONCE`), a bound on a runaway plan and no setting,
+  and a wait refused past it is ticked as another ends. Since `refusal` changes nothing, a claim
   turned down for a slot, or a resume at a limit's reset, still calls `reserve`: its `refused`
   keeps the Session that asked, and each `release` ticks the Sessions kept, oldest first, as a
   scheduler ticks only on its own Session's events. `open` runs where an attempt's workspace is made in `Attempts`,
@@ -73,7 +77,7 @@ be. A broker holds API keys and cloud-provider credentials only, never a Claude 
 
   interface LeaseRequest {
     node: { sessionId: string; taskId?: string };
-    role: 'planner' | 'task' | 'script' | 'child-plan' | 'merge';
+    role: 'planner' | 'task' | 'script' | 'wait' | 'child-plan' | 'merge';
     runner?: RunnerId;
   }
 
@@ -495,3 +499,4 @@ for model traffic first. The interface is kept free of anything that blocks thes
 - 2026-11-05 — L5: a container's variables reach docker by name, their values in the CLI's environment, never on its command line.
 - 2026-11-08 — a worktree spec carries the claim's isolation decision, validated before and after the workspace is prepared; an attempt ended while its workspace opens lets go of what its own open made, once, as its end decided, and a later end's decision wins when two land in one spawn.
 - 2026-11-16 — L5: a launch's copies of its files go in a folder of its own, removed when that process ends.
+- 2026-12-23 — L1: a script marked `outsideCheckout` reserves no slot, as a `wait`, 16 at most in a tree. In practice two of seven slots sat on sleeping CI watches for hours while tasks waited.

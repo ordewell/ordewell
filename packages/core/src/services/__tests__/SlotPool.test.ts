@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { SlotPool, type PoolNode } from '../SlotPool';
+import { MAX_WAITS_AT_ONCE, SlotPool, type PoolNode } from '../SlotPool';
 
 /**
  * The tree's one pool (ADR-0055 D18), driven as Sessions drive it: each node
@@ -129,6 +129,52 @@ describe('one pool across a tree (ADR-0055 D18)', () => {
     const { pool, root } = tree(1);
     granted(pool.take(root, task('a')));
     expect(granted(pool.take(root, { role: 'merge' })).holdsSlot).toBe(false);
+  });
+
+  it('takes no slot for a script that only waits outside the checkout, while a plain script still takes one', () => {
+    const { pool, root } = tree(2);
+    granted(pool.take(root, task('a')));
+    expect(granted(pool.take(root, { role: 'wait', taskId: 'ci' })).holdsSlot).toBe(false);
+    expect(granted(pool.take(root, { role: 'script', taskId: 'build' })).holdsSlot).toBe(true);
+    // Full now, and a wait is still let in.
+    expect(pool.refusal(root, task('b'))).toContain('2 sessions are already running');
+    expect(pool.refusal(root, { role: 'wait', taskId: 'release' })).toBeNull();
+  });
+
+  it('bounds the scripts that only wait at 16 across the tree, and lets another in once one ends', () => {
+    expect(MAX_WAITS_AT_ONCE).toBe(16);
+    const { pool, root } = tree(1);
+    const waits = Array.from({ length: 16 }, (_, i) => granted(pool.take(root, { role: 'wait', taskId: `w${i}` })));
+    const refused = '16 scripts that only wait outside the checkout are already running, the most at once. Wait for one to finish, or stop one first.';
+    expect(pool.refusal(root, { role: 'wait', taskId: 'late' })).toBe(refused);
+    expect(pool.take(root, { role: 'wait', taskId: 'late' })).toEqual({ refused });
+    expect(pool.refusal(root, task('a'))).toBeNull();
+
+    waits[0].free();
+    waits[0].free();
+    granted(pool.take(root, { role: 'wait', taskId: 'late' }));
+    expect(pool.refusal(root, { role: 'wait', taskId: 'later' })).toBe(refused);
+  });
+
+  it('ticks a Session refused a wait as one ends in another, though every slot is taken, and forgets one that has left', async () => {
+    const { pool, root, nodes: [child, gone] } = tree(1, 2);
+    const leave = pool.join(gone);
+    granted(pool.take(root, task('a')));
+    const waits = Array.from({ length: 16 }, (_, i) => granted(pool.take(child, { role: 'wait', taskId: `w${i}` })));
+    expect(pool.take(root, { role: 'wait', taskId: 'late' })).toHaveProperty('refused');
+    expect(pool.take(gone, { role: 'wait', taskId: 'gone' })).toHaveProperty('refused');
+    leave();
+    await flushed();
+    root.tick.mockClear();
+
+    waits[0].free();
+    await flushed();
+
+    expect(root.tick).toHaveBeenCalledTimes(1);
+    expect(gone.tick).not.toHaveBeenCalled();
+    waits[1].free();
+    await flushed();
+    expect(root.tick).toHaveBeenCalledTimes(1);
   });
 
   it('frees a slot once however often it is released', () => {

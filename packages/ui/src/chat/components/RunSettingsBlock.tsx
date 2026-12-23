@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
+import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -233,7 +233,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
       <PillRow label="Autorun" options={AUTORUN} current={run.autorun} onPick={(autorun) => onChange({ run: { autorun } })} />
       <NumberRow
         label="Parallel tasks" value={value.maxParallel} min={1} host={value}
-        hint={(n) => `Up to ${plural(n, 'AI task', 'AI tasks')} at a time.`}
+        hint={(n) => parallelHint(n, offered)}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
       {/* Absent from a host older than the setting, which loads them whatever is chosen here. */}

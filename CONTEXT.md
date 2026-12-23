@@ -310,7 +310,9 @@ one replaced only by a new sign-in, and it has no default.
 **Slot pool** (`services/SlotPool.ts`, ADR-0055 D18) — the Parallel limit across a
 tree, the root's and shared by every Session under it. It counts every attempt and
 every running subplanner turn, and the root's planner turn once the tree has a
-child, which it never holds. A delegated task and a merge hold no slot. A flat run
+child, which it never holds. A delegated task, a merge and a script that
+works outside the checkout hold no slot; a tree runs at most 16 such scripts at
+once (`MAX_WAITS_AT_ONCE`). A flat run
 has a pool of its own with one node, which is the Parallel limit over attempts
 alone. Refused, a Session is kept and ticked when a slot frees in another, and a
 subplanner's turn goes ahead of attempts; if everything that holds a slot waits on
@@ -2126,7 +2128,8 @@ repair its conflict is owed claims under it. The scheduler also judges each
 task by the *Start rule* again right before claiming it, because a start it
 awaited, a user control or a concurrent tick may have changed it, so it never
 starts held, finished or newly blocked work, nor more than
-`maxParallelSessions` at once.
+`maxParallelSessions` at once, a script that works outside the checkout not
+counted.
 The working directory is decided in one place (`attemptKind.attemptWorkspace`): the
 workspace root for an attempt that acts from the checkout, else what the
 `IsolationRunController` gives it — the workspace root when the run does not
@@ -2732,7 +2735,7 @@ runs at the workspace root with the workspace's environment, and is an ops task
 in everything else: the merge gate, the Merge-all exclusion and the tracked-file
 check. One marked `outsideCheckout` (a script that only sleeps, waits or polls
 something elsewhere; ADR-0020) runs from a scratch folder instead, with none of
-those three. Its verdict is its exit status, handed to `VerdictEngine` as the
+those three, and holds no slot of the Parallel limit. Its verdict is its exit status, handed to `VerdictEngine` as the
 attempt's evidence in place of a `task_complete` call: every step exiting 0
 passes. The planner adds one with `edit_plan` or `submit_plan`, or adds it and
 starts it at once with `run_script`; the user consents to the body as written,

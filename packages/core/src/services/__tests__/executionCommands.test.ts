@@ -246,6 +246,20 @@ describe('the command seam: run_task', () => {
 
     expect((await env.run({ command: 'run_task', task: 't2' })).message).toBe('1 tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.');
   });
+
+  it('starts a script that only waits outside the checkout past the parallel limit, and one running holds no task back', async () => {
+    const wait = (id: string, order: number) => task(id, order, { type: 'script', prompt: undefined, commands: [[process.execPath, '-e', 'setTimeout(() => {}, 60000)']], outsideCheckout: true });
+    const env = setup({ maxParallel: 1 });
+    env.session.loadPlan(plan([wait('w1', 1), task('t1', 2), wait('w2', 3), task('t2', 4)]), 'goal', testWorkspace, { persist: false });
+
+    expect(await env.run({ command: 'run_task', task: 'w1' })).toMatchObject({ ok: true });
+    expect(await env.run({ command: 'run_task', task: 't1' })).toMatchObject({ ok: true });
+    expect(await env.run({ command: 'run_task', task: 'w2' })).toMatchObject({ ok: true });
+    expect(await env.run({ command: 'run_task', task: 't2' })).toMatchObject({ ok: false, message: expect.stringContaining('the most this session runs at once') });
+
+    await env.run({ command: 'stop_task', task: 'w1' }, { kind: 'user' });
+    await env.run({ command: 'stop_task', task: 'w2' }, { kind: 'user' });
+  });
 });
 
 describe('the command seam: an unapproved plan or task never starts', () => {

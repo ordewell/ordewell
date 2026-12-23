@@ -35,6 +35,7 @@ function input(tasks: Task[], overrides: Partial<ReadinessInput> = {}): Readines
     approved: () => true,
     runs: runsOf(),
     active: 0,
+    activeWaits: 0,
     maxParallel: 3,
     merging: false,
     startsHeld: false,

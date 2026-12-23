@@ -51,11 +51,12 @@ export function refuseUnproven(required: readonly Guarantee[], report: Guarantee
  * Who asks, and in what role, which is policy input: a role is resolved to a
  * {@link LeaseSpec} before a backend sees one. `child-plan` reserves a node
  * and no slot (ADR-0055 D18). So does `merge`: it starts no session, and it
- * reaches a checkout, so a backend hears of it.
+ * reaches a checkout, so a backend hears of it. And so does `wait`, a script
+ * that works outside the checkout: it only sleeps or polls (ADR-0020).
  */
 export interface LeaseRequest {
   node: { sessionId: string; taskId?: string };
-  role: 'planner' | 'task' | 'script' | 'child-plan' | 'merge';
+  role: 'planner' | 'task' | 'script' | 'wait' | 'child-plan' | 'merge';
   runner?: RunnerId;
 }
 
@@ -197,7 +198,7 @@ export interface OpenLease {
  */
 export interface ReservedLease {
   readonly id: string;
-  /** Whether this lease holds a slot: a delegated task's and a merge's do not. */
+  /** Whether this lease holds a slot: a delegated task's, a merge's and a waiting script's do not. */
   readonly holdsSlot: boolean;
   /** Runs after the claim, where the workspace is made. Rejects without making one once `signal` has aborted. */
   open(spec: LeaseSpec, signal: AbortSignal): Promise<OpenLease>;
