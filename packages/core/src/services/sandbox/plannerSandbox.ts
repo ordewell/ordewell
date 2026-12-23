@@ -652,6 +652,12 @@ const SANDBOX_DENIAL = /Operation not permitted|Read-only file system|Could not 
  */
 const SEALED_DENIAL = /EPERM|EROFS|ENETUNREACH|operation not permitted|read-only file system|network is unreachable|Name or service not known|no such host|unable to resolve host|error connecting to |gh auth login|az login|Unable to locate credentials|could not read Username/;
 
+/** Where an absolute path starts in a message, POSIX or drive-lettered. */
+const ROOT = String.raw`(?:[A-Za-z]:[\\/]|/)`;
+/** A path written bare in the text of a message, and one written in quotes. */
+const BARE_PATH = new RegExp(String.raw`(?:^|[\s'"])(${ROOT}[^\s'":]*)`, 'g');
+const QUOTED_PATH = new RegExp(String.raw`['"](${ROOT}[^'"]*)['"]`, 'g');
+
 /**
  * Whether a sealed run's output shows the sandbox stopping it (ADR-0046). A
  * refused permission is also how a file with no execute bit reads, so it
@@ -667,11 +673,8 @@ export function sealedDenial(output: string, writable: readonly string[]): boole
     // coreutil's, Go's), or quoted after it (Node's). Earlier parts name the
     // program complaining.
     const subject = line.slice(0, denied.index).replace(/:\s*$/, '').split(': ').pop() ?? '';
-    const paths = [
-      ...subject.matchAll(/(?:^|[\s'"])(\/[^\s'":]*)/g),
-      ...line.slice(denied.index).matchAll(/['"](\/[^'"]*)['"]/g),
-    ].map((match) => match[1]);
-    return paths.some((p) => !writable.some((dir) => p === dir || p.startsWith(`${dir}/`)));
+    const paths = [...subject.matchAll(BARE_PATH), ...line.slice(denied.index).matchAll(QUOTED_PATH)].map((match) => match[1]);
+    return paths.some((p) => !writable.some((dir) => p === dir || strictlyWithin(p, dir)));
   });
 }
 

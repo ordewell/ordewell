@@ -9,6 +9,7 @@ import {
   plannerShellProfile,
   resolvePlannerSandbox,
   sandboxedFailureNote,
+  sealedDenial,
   sealedRunHeader,
   sealedShellProfile,
   sweepOrphanScratch,
@@ -568,6 +569,15 @@ describe('the environment the research shell is launched with', () => {
       expect(env.ORDEWELL_RESEARCH_ENV_PROBE).toBe('kept');
     }
     expect(bare).toMatchObject(PLANNER_GIT_ENV);
+  });
+});
+
+describe('sealedDenial', () => {
+  it('reads a drive path as it reads a POSIX one, so "Permission denied" counts only outside what the run may write', () => {
+    const writable = ['C:\\work\\tree'];
+    expect(sealedDenial('cp: C:\\work\\other/src/a.ts: Permission denied', writable)).toBe(true);
+    expect(sealedDenial("Error: EACCES: permission denied, open 'C:\\Windows\\x'", writable)).toBe(true);
+    expect(sealedDenial('bash: C:\\work\\tree/run.sh: Permission denied', writable)).toBe(false);
   });
 });
 
