@@ -265,7 +265,8 @@ describe('TaskOrchestrator', () => {
       expect(stop).toHaveBeenCalledTimes(1);
       expect(stop).toHaveBeenCalledWith('s1');
       expect(stopAll).not.toHaveBeenCalled();
-      expect(orchestrator.activeSessionMap).toEqual(new Map([['t2', 's2']]));
+      expect(orchestrator.activeTaskIds).toEqual(['t2']);
+      expect(orchestrator.attemptReads.liveAttempt('t2')?.sessionId).toBe('s2');
     });
 
     it('lifts the block on dependents when marking a failed task complete', async () => {
@@ -819,7 +820,7 @@ describe('merge-on-reload', () => {
       ], ['claude-code']);
 
       expect(orchestrator.storeInstance.get('t1')!.status).toBe('in_progress');
-      expect(orchestrator.activeSessionMap.get('t1')).toBe('s1');
+      expect(orchestrator.attemptReads.liveAttempt('t1')?.sessionId).toBe('s1');
       expect(orchestrator.isReviewApproved).toBe(true);
     });
 
@@ -1126,15 +1127,15 @@ describe('task attempts', () => {
 
     await orchestrator.forceStartTask('t1');
 
-    const attempt = orchestrator.getAttempt('t1');
+    const attempt = orchestrator.attemptReads.liveAttempt('t1');
     expect(attempt).toMatchObject({ taskId: 't1', attempt: 1, phase: 'running', runner: 'claude-code', cwd: '/repo', sessionId: 's1' });
     expect(Number.isNaN(Date.parse(attempt!.startedAt))).toBe(false);
-    expect(orchestrator.getAttempt('t1')?.sessionId).toBe(sessions[0].id);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.sessionId).toBe(sessions[0].id);
   });
 
   function expectNoAttemptState(orchestrator: TaskOrchestrator) {
-    expect(orchestrator.getAttempt('t1')).toBeUndefined();
-    expect(orchestrator.activeSessionMap.size).toBe(0);
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toBeUndefined();
+    expect(orchestrator.activeTaskIds).toEqual([]);
     expect(orchestrator.hasLiveWork).toBe(false);
   }
 
@@ -1155,7 +1156,7 @@ describe('task attempts', () => {
     const orchestrator = makeOrchestrator({ runner: { spawn, stopAll } });
     orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'First', prompt: 'do first' })]);
     await orchestrator.approveReview();
-    expect(orchestrator.getAttempt('t1')?.phase).toBe('running');
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('running');
 
     orchestrator.stop();
 
@@ -1211,8 +1212,8 @@ describe('task attempts', () => {
     orchestrator.loadPlan([createTask({ id: 't1', order: 1, title: 'First', prompt: 'do first' })]);
     void orchestrator.forceStartTask('t1');
     await vi.waitFor(() => expect(spawned()).toBe(1));
-    expect(orchestrator.getAttempt('t1')?.phase).toBe('starting');
-    expect(orchestrator.getAttempt('t1')?.sessionId).toBeNull();
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('starting');
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.sessionId).toBeNull();
 
     orchestrator.stop();
     const late = new FakeRunnerSession('late', 't1');
@@ -1243,8 +1244,8 @@ describe('task attempts', () => {
 
     expect(stale.killed).toBe(true);
     expect(fresh.killed).toBe(false);
-    expect(orchestrator.getAttempt('t1')?.sessionId).toBe(fresh.id);
-    expect(orchestrator.getAttempt('t1')?.attempt).toBe(2);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.sessionId).toBe(fresh.id);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.attempt).toBe(2);
     expect(orchestrator.storeInstance.get('t1')!.status).toBe('in_progress');
   });
 
@@ -1296,7 +1297,7 @@ describe('task attempts', () => {
       await settle(0, new FakeRunnerSession('s1', 'a1'));
 
       expect(orchestrator.storeInstance.get('t2')!.status).toBe('pending');
-      expect(orchestrator.getAttempt('t2')).toBeUndefined();
+      expect(orchestrator.attemptReads.liveAttempt('t2')).toBeUndefined();
       expect(spawnedIds(spawn)).not.toContain('t2');
     });
 
@@ -1309,7 +1310,7 @@ describe('task attempts', () => {
 
       expect(orchestrator.storeInstance.get('t2')!.status).toBe('completed');
       expect(spawnedIds(spawn)).toEqual([...aheadIds, 't3']);
-      expect(orchestrator.activeSessionMap.size).toBe(STARTS_AT_ONCE + 1);
+      expect(orchestrator.activeTaskIds.length).toBe(STARTS_AT_ONCE + 1);
     });
 
     it('does not take a slot a force start filled meanwhile', async () => {
@@ -1346,7 +1347,7 @@ describe('task attempts', () => {
     await orchestrator.retryTask('t1');
     await orchestrator.start();
 
-    expect(orchestrator.getAttempt('t1')).toMatchObject({ attempt: 2, sessionId: 's2', phase: 'running' });
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toMatchObject({ attempt: 2, sessionId: 's2', phase: 'running' });
   });
 
   it('an observer whose onTaskChanged throws does not hold the task back or block a second ready task from starting', async () => {
@@ -1362,9 +1363,9 @@ describe('task attempts', () => {
     await orchestrator.approveReview();
     await vi.waitFor(() => expect(sessions.length).toBe(2));
 
-    expect(orchestrator.getAttempt('t1')?.phase).toBe('running');
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.phase).toBe('running');
     expect(orchestrator.storeInstance.get('t1')!.status).toBe('in_progress');
-    expect(orchestrator.getAttempt('t2')?.phase).toBe('running');
+    expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running');
     expect(orchestrator.storeInstance.get('t2')!.status).toBe('in_progress');
     expect(errorSpy).toHaveBeenCalled();
 
@@ -1466,7 +1467,7 @@ describe('task attempts', () => {
 
     await orchestrator.retryTask('t1');
 
-    expect(orchestrator.getAttempt('t1')).toMatchObject({ attempt: 2, phase: 'running' });
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toMatchObject({ attempt: 2, phase: 'running' });
     sessions[1].reportComplete({ status: 'done', summary: '' });
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(3));
     expect(spawn.mock.calls[2][0].taskId).toBe('t2');
@@ -1609,7 +1610,7 @@ describe('task attempts', () => {
     await flushMicrotasks();
 
     expect(orchestrator.storeInstance.get('t1')!.status).toBe('in_progress');
-    expect(orchestrator.getAttempt('t1')).toMatchObject({ sessionId: 's2', phase: 'running' });
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toMatchObject({ sessionId: 's2', phase: 'running' });
     sessions[1].reportComplete({ status: 'done', summary: '' });
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('completed'));
   });
@@ -1627,7 +1628,7 @@ describe('task attempts', () => {
     expect(stop).toHaveBeenCalledWith('s1');
     expectNoAttemptState(orchestrator);
     await orchestrator.forceStartTask('t1');
-    expect(orchestrator.getAttempt('t1')).toMatchObject({ attempt: 2, sessionId: 's2' });
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toMatchObject({ attempt: 2, sessionId: 's2' });
   });
 });
 
@@ -1668,12 +1669,12 @@ describe('TaskOrchestrator task output', () => {
 
     sessions[0].emitOutput('\x1b[1mcompiling\x1b[0m\nlinking\n');
 
-    expect(orchestrator.getLiveOutput('t1', { maxLines: 1 })).toEqual({ text: 'linking', nextOffset: 26, running: true });
-    expect(orchestrator.getLiveOutput('t2', { maxLines: 1 })).toBeNull();
+    expect(orchestrator.attemptReads.liveTail('t1', { maxLines: 1 })).toEqual({ text: 'linking', nextOffset: 26, running: true });
+    expect(orchestrator.attemptReads.liveTail('t2', { maxLines: 1 })).toBeNull();
 
     sessions[0].emitExit(1);
     await settle();
-    expect(orchestrator.getLiveOutput('t1', { maxLines: 5 })).toMatchObject({ text: 'compiling\nlinking', running: false });
+    expect(orchestrator.attemptReads.liveTail('t1', { maxLines: 5 })).toMatchObject({ text: 'compiling\nlinking', running: false });
   });
 });
 

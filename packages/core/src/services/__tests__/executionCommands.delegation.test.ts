@@ -58,14 +58,14 @@ function seam(over: Over = {}) {
   } as unknown as ExecutionHost;
   const orchestrator = {
     isScheduling: false, startsHeld: false, hasLiveWork: over.working ?? false, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
-    getAttempt: () => undefined, holdsSlot: () => false, repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }), awaitsCheckpoint: () => false,
+    repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
     admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
   } as unknown as RunReads;
   const approvals = {
     planApproved: over.planApproved ?? true, isApproved: () => over.approved ?? false, waitsForApproval: () => over.waiting ?? false, approve: vi.fn(), approvePlan: vi.fn(),
   } satisfies ApprovalReads;
   const request = vi.fn(async () => over.answer ?? true);
-  const commands = new ExecutionCommands({ orchestrator, controls: {} as RunControls, approvals, host, consent: { request }, ...(over.node ? { authority: over.node } : {}) });
+  const commands = new ExecutionCommands({ orchestrator, attempts: { liveAttempt: () => undefined }, controls: {} as RunControls, approvals, host, consent: { request }, ...(over.node ? { authority: over.node } : {}) });
   const run = (command: ExecutionCommand, actor: ExecutionActor) => commands.run(command, actor);
   /** The predicates themselves, which are private to the seam: only what answers for them is pinned, not how it is reached. */
   const predicates = commands as unknown as { startsUnattended(actor: ExecutionActor): boolean; asksToApprove(actor: ExecutionActor): boolean };

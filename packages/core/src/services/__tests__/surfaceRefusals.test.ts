@@ -20,7 +20,7 @@ function seam(surface: Surface, mergesByThemselves = false): ExecutionCommands {
     userControls: () => SURFACE_CONTROLS[surface],
     mergesByThemselves: () => mergesByThemselves,
   } as unknown as ExecutionHost;
-  return new ExecutionCommands({ orchestrator: {} as RunReads, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() }, authority: rootAuthority(() => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: [], models: {} })) });
+  return new ExecutionCommands({ orchestrator: {} as RunReads, attempts: { liveAttempt: () => undefined }, controls: {} as RunControls, approvals: {} as ApprovalReads, host, consent: { request: vi.fn() }, authority: rootAuthority(() => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: [], models: {} })) });
 }
 
 function refusal(commands: ExecutionCommands, actor: ExecutionActor, command: Parameters<ExecutionCommands['consent']>[1]): string {
