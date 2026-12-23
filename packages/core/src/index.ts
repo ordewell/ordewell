@@ -375,6 +375,7 @@ export type { TokenCarriers } from './utils/daemonToken';
 export {
   DEFAULT_DAEMON_PORT,
   DAEMON_CONTRACT,
+  OLDEST_PHONE_CONTRACT,
   DAEMON_CALL_TIMEOUT_MS,
   daemonPidFilePath,
   legacyDaemonPidFilePath,

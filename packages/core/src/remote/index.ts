@@ -32,5 +32,7 @@ export type {
 export * from './relay';
 // The end-to-end Noise layer inside the relay's DATA frames (ADR-0088).
 export * from './noise';
+// What travels inside that session: calls and streams of the daemon's own (ADR-0090).
+export * from './channel';
 export { SSH_OSES, folderWord, otherMachineGuide, remoteControlGuide, remoteGuideText, sshOsOf } from './controlGuide';
 export type { GuideLine, GuideSection, RemoteGuideInput, SshOs } from './controlGuide';

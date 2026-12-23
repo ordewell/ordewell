@@ -2,9 +2,12 @@
 
 The wire format that the relay, the daemon's relay link and the iOS app share,
 as data every implementation tests against. The decision and the spec are
-[ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
+[ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md),
+and for what the phone and the daemon say inside the encryption
+[ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md).
 The TypeScript codec is `packages/core/src/remote/relay/`, the Noise layer
-`packages/core/src/remote/noise/`, and their tests read these files.
+`packages/core/src/remote/noise/`, the phone's channel
+`packages/core/src/remote/channel/`, and their tests read these files.
 
 Nothing here is code. The relay Worker, which cannot import core, and the iOS
 app, which is Swift, read the same files, so the three agree byte for byte.
@@ -123,3 +126,37 @@ Changing a transcript: edit
 `ORDEWELL_WRITE_NOISE_VECTORS=1 npm exec -w packages/core -- vitest run
 src/remote/noise/__tests__/ordewellVectors.test.ts`. Every implementation's
 tests then fail until it follows.
+
+## vectors/channel.json
+
+What a phone and its computer say inside a Noise session (ADR-0090). Core's
+implementation is `packages/core/src/remote/channel/`, the app's
+`ios/OrdewellKit/Sources/OrdewellKit/Channel/`. The relay reads none of it.
+
+Bytes are `hex`, then `text` as UTF-8, then `fill`, each optional and joined in
+that order: a message with JSON is its five header bytes in `hex` and the JSON in
+`text`.
+
+`messages` are single messages, read as sent by `sender` (`computer` or
+`phone`): `valid` ones with what they decode to, and `invalid` ones with their
+`error`, a `WireError`. A `more`, `end`, `credit`, `ping` or `pong` has one
+encoding; the others are compared as values.
+
+`conversations` play one end of a channel. `party` is the end under test, made
+with `contract` and `since`, and each of `steps` is one of:
+
+| Step | What |
+|---|---|
+| `receive`, `events` | The end reads this message (or these raw bytes, where it names no `kind`) and says exactly these events. |
+| `sends` | Everything the end has to send now, taken until there is nothing more, in this order. |
+| `do` | The end's own act: `call`, `stream`, `answer`, `frame`, `close`, `ping` or `end`, with its arguments. `id` is the id a `call` or `stream` gets, `refused` why it is not opened, and `queued: false` a frame that is not taken. |
+| `opens` | The channel's first streams, this many, opened by the phone. |
+
+When a step sits before a `sends`, what the end wants to send is still waiting,
+credit included: that is how a peer that sends past its credit is shown. An
+`end` event `by` `us` with the code `protocol` names in `detail` how the peer
+broke the protocol: a `WireError`, or `out-of-turn`, `unknown-exchange`,
+`over-credit`, `too-many` or `bad-length`.
+
+Adding a vector: edit the JSON by hand, one step to a line. Run core's tests
+(`npm exec -w packages/core -- vitest run src/remote/channel`) and OrdewellKit's.
