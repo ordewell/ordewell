@@ -13,6 +13,7 @@ import { plannerToolDefinitions } from '../researchTools';
 import { SEALED_RUN_AGAIN, sealedRunHeader } from '../sandbox/plannerSandbox';
 import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../Supervisor';
 import { PROMPT_SCENARIOS } from './fixtures/promptScenarios';
+import { adviceOnce } from '../wakeAdvice';
 
 /**
  * What Ordewell's own words cost a model, in characters, one row for each text
@@ -41,8 +42,13 @@ const conversationPrompt = (variant: ConversationVariant): string => buildConver
 
 const listing = <H>(tools: readonly McpTool<H>[]): string => JSON.stringify(toolListing(tools));
 
-/** The block a later turn repeats when the plan has not changed, as `PromptBlocks` sends it over `PlannerConversation`'s own view. */
-function planTrailer({ running, tools }: { running: boolean; tools: boolean }): string {
+/**
+ * The block a later turn sends when the plan has not changed, as `PromptBlocks`
+ * sends it over `PlannerConversation`'s own view: what every such turn repeats,
+ * or, with `first`, the one that says a context the fixed wording.
+ */
+function planTrailer({ running, tools, first = false }: { running: boolean; tools: boolean; first?: boolean }): string {
+  let executing = running && !first;
   const status: TaskStatus = running ? 'in_progress' : 'pending';
   const tasks = [1, 2].map((n) => createTask({ id: `t${n}`, order: n, title: `T${n}`, prompt: 'x', status }));
   const host = {
@@ -50,15 +56,20 @@ function planTrailer({ running, tools }: { running: boolean; tools: boolean }): 
     tasks: () => tasks,
     catalog: () => ({ modes: { 'claude-code': ['build'] }, models: {}, runners: RUNNERS }),
     startWaits: () => [],
-    isExecuting: () => running,
+    isExecuting: () => executing,
     aiService: () => ({ plannerToolsAttached: () => tools }),
   };
   const conversation = new PlannerConversation(host as unknown as ConstructorParameters<typeof PlannerConversation>[0]);
   const view = () => (conversation as unknown as { planView(): PlanView }).planView();
   const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => heldOf([]) });
   blocks.next().heard();
+  executing = running;
+  if (!first) blocks.next().heard();
   return blocks.next().blocks.join('\n');
 }
+
+/** An advice as a context that holds it is sent it again. */
+const adviceReference = (advice: string): string => adviceOnce([advice], new Set([advice])).digests[0];
 
 /** One part of a first message, from the scenario in `promptScenarios` that carries it. */
 function part(scenario: string, kind: PromptPartKind): string {
@@ -95,12 +106,16 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
   ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_980],
 
-  ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 300],
-  ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 600],
-  ['turn trailer: plan unchanged, running, API', () => planTrailer({ running: true, tools: false }), 610],
+  ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 160],
+  ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 240],
+  ['turn trailer: plan unchanged, running, API', () => planTrailer({ running: true, tools: false }), 240],
+  ['turn trailer: first of a context, running', () => planTrailer({ running: true, tools: true, first: true }), 600],
+  ['turn trailer: first of a context, running, API', () => planTrailer({ running: true, tools: false, first: true }), 610],
 
   ['supervisor advice: running long', () => RUNNING_LONG_ADVICE, 370],
   ['supervisor advice: landed blocker', () => LANDED_BLOCKER_ADVICE, 530],
+  ['supervisor advice: running long, held by the context', () => adviceReference(RUNNING_LONG_ADVICE), 80],
+  ['supervisor advice: landed blocker, held by the context', () => adviceReference(LANDED_BLOCKER_ADVICE), 80],
 
   ['task message: unattended', () => part('change, beside and retried', 'unattended'), 640],
   ['task message: unattended at Act', () => composedPart('unattended', { actsForUser: true }), 1_210],

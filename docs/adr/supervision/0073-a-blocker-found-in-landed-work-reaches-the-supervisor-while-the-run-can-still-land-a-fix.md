@@ -97,7 +97,9 @@ fix.**
   ride-along: its line is whole.
 - **What it says.** `task #1 "Opening" has landed, and 4 tasks report a blocker
   in its work: #5/F2 "…"; #7/F1 "…"; #9/F1 "…" and 1 more; the closing check is
-  #37 "…"`, then once per wake one line of guidance (`LANDED_BLOCKER_ADVICE`):
+  #37 "…"`, then once per wake one line of guidance (`LANDED_BLOCKER_ADVICE`,
+  which a planner context that holds it is sent as a few words,
+  [ADR-0057](0057-information-moves-by-reference.md) R5):
   fix it once, by one task, never once per report; read a report; if it holds,
   one `edit_plan` that adds a fix task depending on the owner and citing the
   reports, makes the closing check depend on it, and reorders it ahead of every
@@ -225,3 +227,4 @@ recorded data is committed, and fixtures are synthetic.
 - 2026-11-21 — a task reference counts work landed by the report, a file's report is overtaken by a landing after its attempt started, and no task that depends on the reporter, or skipped or failed, is a wait.
 - 2026-11-21 — a consequence recorded: a task reference to a sibling that landed mid-attempt is raised against it.
 - 2026-12-02 — the rate guard pauses rather than lowers ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-23 — a planner context is sent the guidance whole once, then in a few words ([ADR-0057](0057-information-moves-by-reference.md) R5).

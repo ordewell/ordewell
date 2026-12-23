@@ -1515,7 +1515,13 @@ export class PlannerConversation {
     // live context is left: its held input is not this turn's to send.
     const reopened = this.canContinueLive() && !userTurn.recovery ? null : await this.reopen(userTurn);
     const native = userTurn.recovery ? undefined : this.requirePlan().plannerSession;
-    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief);
+    // Before the briefing: what the replay says of the supervisor's advice, this turn's digests need not.
+    const replay = reopened ? this.briefing.replayed(priorHistory) : priorHistory;
+    const asides = userTurn.asides ?? [];
+    // Never saved, as the brief is not: a replay is told it again from the record it is read from.
+    const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
+    const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), account?.length);
+    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates);
     // The persisted transcript keeps the raw user message; the model gets the
     // catalog and the current plan (tasks, statuses, edit protocol — once
     // tasks exist) alongside it, whole where its live context holds no copy
@@ -1525,13 +1531,9 @@ export class PlannerConversation {
     const said = fromUser ? [plannerMessage(message.text, message.skills), plannerFilesNote(message.attachments)].filter(Boolean).join('\n\n') : '';
     // The files go with the message itself, as its planner takes them (D31): a wake-up carries none.
     const files = fromUser ? this.filesOf(message.attachments) : [];
-    const asides = userTurn.asides ?? [];
-    const updates = wakeUps.filter((wakeUp) => !asides.includes(wakeUp));
-    // Never saved, as the brief is not: a replay is told it again from the record it is read from.
-    const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
-    const outgoing = plannerInput([contextBlock, ...asides, account, ...boundedWakeUps(updates, account?.length), userTurn.briefing.wakeBrief, said]);
+    const outgoing = plannerInput([contextBlock, ...asides, account, ...userTurn.briefing.wakeUps, userTurn.briefing.wakeBrief, said]);
     return reopened
-      ? this.resume(reopened, outgoing, priorHistory, signal, userTurn.stream.sink(), native, files)
+      ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native, files)
       : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal, ...(files.length > 0 ? [files] : []));
   }
 
@@ -2233,8 +2235,9 @@ export class PlannerConversation {
     // How to edit a plan would ride in its context for nothing.
     const settled = this.host.subplanner?.() === true && flattenTasksWithParents(this.host.tasks()).every(({ task }) => task.status === 'completed' || task.status === 'skipped');
     const running = this.host.isExecuting()
-      ? `Execution is RUNNING${locked.length ? ` — these tasks are locked: ${namedRefs(locked.map(({ ref }) => ref))}` : ''}. No new task starts until your reply ends; ${tools ? 'each edit_plan call applies as it answers' : 'your task edits apply as it ends'}, to tasks that have not started. An edit aimed at a running task is refused — the user can stop it first, or you can change it after it finishes. Do not submit a whole new plan while tasks run.`
+      ? `Execution is RUNNING${locked.length ? ` — these tasks are locked: ${namedRefs(locked.map(({ ref }) => ref))}` : ''}.`
       : '';
+    const rules = `No new task starts until your reply ends; ${tools ? 'each edit_plan call applies as it answers' : 'your task edits apply as it ends'}, to tasks that have not started. An edit aimed at a running task is refused — the user can stop it first, or you can change it after it finishes. Do not submit a whole new plan while tasks run.`;
     const full = [
       '<current_plan>',
       ...rows.map(({ line }) => line),
@@ -2244,10 +2247,10 @@ export class PlannerConversation {
         'The block above is the CURRENT task plan — short fields only. Choose how to respond:',
         '- To answer a question or discuss, reply in plain prose (no JSON).',
         tools ? TASK_READ_TOOLS_REMINDER : TASK_QUERY_REMINDER,
-        ...taskOpsProtocol(running && `\n${running}`, tools),
+        ...taskOpsProtocol(running && `\n${running} ${rules}`, tools),
       ]),
     ].filter(Boolean).join('\n');
-    return { rows, unlisted, overflow, full, running, tools };
+    return { rows, unlisted, overflow, full, running, rules, tools };
   }
 
   /**

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost } from '../Supervisor';
+import { adviceOnce } from '../wakeAdvice';
 import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
 import { isSelfResolvingWait } from '../selfResolvingWaits';
 
@@ -103,6 +104,22 @@ describe('wakeUpDigest', () => {
         'Run update:',
         '- task #4 "Task t4" has run long: 1h 05m running, past its 1h 00m threshold (3× the 20m 00s task #2 "Task t2" passed in); context 150k of 200k tokens, peak 190k; compacted once',
         ADVICE,
+      ]);
+    });
+
+    it('gives way to a line in a context that holds the advice, the events as they were', () => {
+      const digest = wakeUpDigest({ attention: [
+        runningLong('t4'),
+        { kind: 'landed_blocker', at: 0, taskId: 't1', landedBlocker: { owner: 't1', reporters: 1, reports: [{ reporter: 't3', finding: 'F1', title: 'x' }] } },
+      ], sinceLast: [] }, describeTask);
+      const first = adviceOnce([digest]);
+      const second = adviceOnce([digest], first.whole);
+
+      expect(first.digests).toEqual([digest]);
+      expect(second.digests[0].split('\n')).toEqual([
+        ...digest.split('\n').slice(0, 3),
+        'Running long is advice, never a verdict: handle it as said above.',
+        'A blocker in landed work is fixed once, by one task: as said above.',
       ]);
     });
 

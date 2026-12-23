@@ -273,7 +273,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   rule read as though it had failed, subtasks included, and none when it blocks nothing. A
   `landed_blocker` line is whole too, never a ride-along: the work it names is what its reporters
   build on. The digest says once, after the attention lines, what the supervisor can do about
-  either, so the planner's system prompt does not grow. What woke the planner goes
+  either, so the planner's system prompt does not grow. Each digest holds that advice whole, as
+  it is saved and shown; a planner context is sent each once, then a line naming it, and whole
+  again when it may no longer hold it, as the level brief is. What woke the planner goes
   first, whole items only. Overflow becomes counts and a pointer: `task_query` reads the rest. The
   cap is on what the turn sends, so updates that waited for one turn are bounded together, and the
   transcript keeps them all. The newest is what opened the turn, so it stays whole and the oldest
@@ -575,3 +577,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-21 — R4: a done child's report with nothing `open` waits for its checks and goes in the wake of the last one's verdict, one wake where there were two; a blocked or failed child, `open`, or no check wakes at once, and a check that never ends sends the report with the run's end or idle.
 - 2026-12-22 — R4: from review: a done child's report is held through the rounds of a check that loops, and goes at once where no check of it can end without a decision, where it waited for the run's end or idle.
 - 2026-12-22 — R4: from review: an edit to the plan reads again which reports still wait for a check, so deleting a done child's last check still to end sends its report, where it waited for the next task to settle.
+- 2026-12-23 — R5: the advice of a wake is sent to a planner context whole once, then in a line.

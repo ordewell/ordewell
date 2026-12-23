@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { wakeUpDigest } from '../Supervisor';
+import { RUNNING_LONG_ADVICE, wakeUpDigest } from '../Supervisor';
+import { adviceOnce } from '../wakeAdvice';
 
 /**
  * ADR-0057 R5: a ride-along event takes one line of at most 120 characters.
@@ -34,6 +35,12 @@ describe('a ride-along digest line says what happened', () => {
 
     expect(line.length).toBeLessThanOrEqual(120);
     expect(line).toContain('…" failed: xxx');
+  });
+
+  it('leaves a line about a task that quotes the advice as it is, whatever the context holds', () => {
+    const digest = wakeUpDigest({ attention: [{ kind: 'waiting_input', taskId: 't1', at: 1, detail: RUNNING_LONG_ADVICE }], sinceLast: [] }, () => '#1 "Short"');
+
+    expect(adviceOnce([digest], new Set([RUNNING_LONG_ADVICE])).digests).toEqual([digest]);
   });
 
   it('does not cut a title a line has room for', () => {

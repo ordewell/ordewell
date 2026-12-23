@@ -143,7 +143,10 @@ than cached or replayed.
   line changed since the turn before, a line naming each task removed, what
   runs and is locked now (or that nothing runs), and one line pointing to the
   protocol in the last whole block, and to `task_query` for a planner that
-  has lost it. With nothing changed it says so in one line. The whole block
+  has lost it. With nothing changed it says so in one line. The fixed wording
+  of a change block, what a running plan allows and that last line, goes whole
+  to a context once and in a few words after; that execution runs and which
+  tasks it locks is said every turn. The whole block
   goes again when a task's reference changed (a reorder, or an insert or
   removal that renumbers `#order` or a dotted label: every line names its
   dependencies by reference) and when saying what changed would take longer.
@@ -330,3 +333,4 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-11-01 — the runner's tool is `read`, with `read_task` an alias at the call ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R11).
 - 2026-11-02 — T4: one answer is bounded, stopping at a task and naming what it left unread, and a task named twice is read once.
 - 2026-12-08 — a completed task is still read after its run closes, from its landing merges, and a task with no diff to give answers `available: false` instead of an error. Seen live: an Act supervisor asked after the automatic Merge all, and the user was shown a red "this session has no isolated run".
+- 2026-12-23 — T10: a change block's fixed wording goes whole once per context, then in a few words.
