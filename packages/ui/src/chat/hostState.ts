@@ -51,6 +51,8 @@ export interface HostState {
   modelsByRunner: Partial<Record<string, DiscoveredModel[]>>;
   modelAllowlist: Record<string, string[]>;
   runnerList: RunnerInfo[];
+  /** The `process.platform` the host runs its agents on, when it said. */
+  hostPlatform?: string;
   /** The runners the open session's list holds on (ADR-0086), as the host last reported them. */
   enabledRunnerIds: string[];
   /**
@@ -558,6 +560,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
         ...state,
         runnerList: list.map((r: RunnerMeta) => ({ id: r.id, displayName: r.displayName, ...(r.readiness ? { readiness: r.readiness } : {}) })),
         enabledRunnerIds: list.filter((r: RunnerMeta) => r.enabled).map((r: RunnerMeta) => r.id),
+        hostPlatform: action.platform,
         runnersKnown: true,
         detectionError: null,
       };

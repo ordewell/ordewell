@@ -167,7 +167,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
-    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
+    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
@@ -1721,6 +1721,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         {!hasContent && isReady && !canPlan && plannerKnown && (
           <GetStarted
             runnerNames={agentNames}
+            hostPlatform={hostPlatform}
             onConfigure={handleConfigureApiKey}
             onDetectAgain={handleDetectAgain}
             redetect={redetect}

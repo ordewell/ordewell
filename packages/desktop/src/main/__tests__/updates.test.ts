@@ -70,6 +70,7 @@ interface Setup {
   fetch?: PingFetch;
   env?: Record<string, string | undefined>;
   enabled?: boolean;
+  ping?: boolean;
   /** A signed build whose updater answers with this version, or null for none newer. */
   signed?: { latest: string | null; fail?: Error };
 }
@@ -87,6 +88,7 @@ function service(setup: Setup = {}): UpdateService {
     updater,
     versionCheck: setup.enabled ?? true,
     env: setup.env ?? {},
+    ...(setup.ping === undefined ? {} : { ping: setup.ping }),
     stateDir: dir,
     fetch: setup.fetch ?? server(null),
     now: () => NOW,
@@ -323,6 +325,35 @@ describe('UpdateService: Check for updates…', () => {
     await updates.download();
     expect(phases).toEqual(['checking', 'available', 'downloading', 'ready']);
     expect(updates.state()).toMatchObject({ latest: '1.5.0', updater: { phase: 'ready', version: '1.5.0' } });
+  });
+});
+
+describe('UpdateService: a run that is not counted', () => {
+  const uncounted = [
+    ['a development run', { ping: false }],
+    ['a CI machine', { env: { CI: 'true' } }],
+  ] as const;
+
+  it.each(uncounted)('%s sends nothing, and still names a version an installed copy remembered', async (_, setup) => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY), latest: '1.3.0', latestAt: at(NOW - 2 * DAY) });
+    const fetch = server('9.9.9');
+    const updates = service({ ...setup, fetch });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'available', latest: '1.3.0' });
+    expect(fetch.urls).toEqual([]);
+  });
+
+  it.each(uncounted)('%s with nothing remembered says nothing was asked, not that it is up to date', async (_, setup) => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    const fetch = server('9.9.9');
+    const updates = service({ ...setup, fetch });
+    updates.start();
+    await expect(updates.check()).resolves.toEqual({ kind: 'off', reason: 'not-sent' });
+    expect(fetch.urls).toEqual([]);
+  });
+
+  it('keeps a CI that Windows holds in another case', () => {
+    expect(versionCheckEnv(windowsEnv({ ci: 'true' }), join(dir, 'missing.env')).CI).toBe('true');
   });
 });
 

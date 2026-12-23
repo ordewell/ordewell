@@ -714,6 +714,12 @@ export interface RunnersResponse {
   runners: RunnerEntry[];
   orchestratorModel: string;
   /**
+   * The daemon's `process.platform`: where the agents are installed and run,
+   * which a surface on another machine cannot read for itself. Absent from a
+   * daemon that predates it.
+   */
+  platform?: string;
+  /**
    * The runners whose install or sign-in probe was still out when a
    * `partial=1` list answered: not listed yet, and a later `cached=1` read
    * has them. Absent when none is.

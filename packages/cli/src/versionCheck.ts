@@ -1,5 +1,5 @@
 import { startVersionCheck, type VersionCheck, type VersionCheckOptions } from '@ordewell/core';
-import { updateHint, type SelfUpdateDeps } from './selfUpdate';
+import { runsFromSource, updateHint, type SelfUpdateDeps } from './selfUpdate';
 import { cliVersion } from './version';
 
 /**
@@ -18,6 +18,8 @@ import { cliVersion } from './version';
  *
  * The update line says how this copy updates: `ordewell update` (or the TUI's
  * `/update`) for an install it can update in place, and what would otherwise.
+ * A source checkout is someone working on the code, not an install: it sends
+ * nothing.
  */
 export function startCliVersionCheck(
   show: Pick<VersionCheckOptions, 'onNotice' | 'onUpdate'>,
@@ -27,6 +29,7 @@ export function startCliVersionCheck(
   return startVersionCheck({
     version: cliVersion(copy.sea),
     howToUpdate: updateHint('run `ordewell update`', copy),
+    ping: !runsFromSource(copy),
     ...options,
     ...show,
   });

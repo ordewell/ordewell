@@ -157,6 +157,15 @@ function nodeCopy(deps: SelfUpdateDeps, sea: SeaDeps): NodeCopy {
 }
 
 /**
+ * Whether this copy runs from a source checkout or a development build, which
+ * the version check does not count (ADR-0048).
+ */
+export function runsFromSource(deps: Pick<SelfUpdateDeps, 'sea' | 'entry'> = {}): boolean {
+  const sea = deps.sea ?? {};
+  return !isSea(sea) && nodeCopy(deps, sea).kind === 'source';
+}
+
+/**
  * How the update line tells this copy to update, `command` for one
  * `ordewell update` can. Decided by paths alone, since it runs on every start:
  * a project's own npm install is told apart only when the update runs.

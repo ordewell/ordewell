@@ -241,7 +241,7 @@ async function main(): Promise<void> {
   });
   // Started once the first windows are up, so the version check's notice and
   // answer have a window to show them in (ADR-0048).
-  const updates = new UpdateService({ version: app.getVersion(), updater, versionCheck: prefs.get().versionCheck, env: versionCheckEnv() });
+  const updates = new UpdateService({ version: app.getVersion(), updater, versionCheck: prefs.get().versionCheck, ping: app.isPackaged, env: versionCheckEnv() });
 
   // node-pty is a native addon: it loads on the first terminal, so a build
   // where it is missing still opens windows and only that terminal fails.
