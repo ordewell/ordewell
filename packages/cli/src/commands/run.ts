@@ -280,6 +280,14 @@ async function followRun(
     }
   };
   nameFrom(walkPlan(tasks));
+  /** A newer plan renumbers: name the tasks afresh, drop the removed ones, and redraw, since its status update came first. */
+  const renameFrom = (plan: Parameters<typeof nameFrom>[0]): void => {
+    refs.clear();
+    titles.clear();
+    nameFrom(plan);
+    for (const id of taskStates.keys()) if (!refs.has(id)) taskStates.delete(id);
+    if (lastPrinted) printStatus([]);
+  };
   const refOf = (id: string): string => refs.get(id) ?? unknownRef(id);
   const supervisorTurns = new Set<string>();
   const waitsSaid = new Set<string>();
@@ -393,13 +401,13 @@ async function followRun(
     // An update leaves out what has not moved, so joining a run starts from the whole of it.
     if (event.type === 'run_snapshot') {
       for (const { task } of walkPlan(event.view.tasks)) taskStates.set(task.id, { ...task, verdict: task.verdict ?? null });
-      nameFrom(walkPlan(event.view.tasks));
+      renameFrom(walkPlan(event.view.tasks));
       level = levelOf(event.view.runSettings) ?? level;
       if (event.view.activity) runWaitsOnUser = event.view.activity.waitsOnUser === true;
       if (event.view.escalations) noteEscalations(event.view.escalations);
     }
     if (event.type === 'plan_generated' && 'tasks' in event.plan) {
-      nameFrom(walkPlan(event.plan.tasks));
+      renameFrom(walkPlan(event.plan.tasks));
       level = levelOf(event.plan.runSettings) ?? level;
       // A supervisor that stood down leaves its waits to nobody.
       judgeWaits();

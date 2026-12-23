@@ -124,10 +124,20 @@ describe('ordewell run names tasks as status does', () => {
   it('names a task added during the run once the new plan arrives', async () => {
     const added = [task(FIRST, 1, 'Write the greeting file'), task(SECOND, 2, 'Add a test')];
     const out = await run([
-      { type: 'plan_generated', plan: { tasks: added }, goal: '', runners: [] } as unknown as Event,
       { type: 'status_update', tasks: [update(SECOND)] },
+      { type: 'plan_generated', plan: { tasks: added }, goal: '', runners: [] } as unknown as Event,
     ], added.slice(0, 1));
     expect(out).toContain('#2 Add a test · pending');
+  });
+
+  it('drops a removed task and renumbers the rest when the plan follows the status update', async () => {
+    const out = await run([
+      { type: 'status_update', tasks: [update(FIRST), update(SECOND, { waitsForApproval: true })] },
+      { type: 'plan_generated', plan: { tasks: [task(SECOND, 1, 'Add a test')] }, goal: '', runners: [] } as unknown as Event,
+    ], [task(FIRST, 1, 'Write the greeting file'), task(SECOND, 2, 'Add a test')]);
+    const last = out.slice(out.lastIndexOf('#1 Add a test'));
+    expect(last).toContain('`ordewell force-start 1`');
+    expect(last).not.toContain('Write the greeting file');
   });
 
   it('keeps the tail of the id, and no made-up command, for a task no plan holds', async () => {
