@@ -3,13 +3,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { createSession, flattenTasks, loadSession, RunnerRegistry, BufferedTaskOutputSource, createTask, PlannerTurnStoppedError } from '@ordewell/core';
+import { createSession, flattenTasks, loadSession, loadState, saveState, RunnerRegistry, BufferedTaskOutputSource, createTask, PlannerTurnStoppedError } from '@ordewell/core';
 import type { IAiService, IRunner, LegacyPlanState, ModelResolver, Session, SessionMessage } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from '../webviewRouter';
 import { fakeExtensionHandlers } from '../../test/extensionHandlers';
+import { restoreState } from '../../state/StatePersistence';
 
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 
@@ -721,5 +722,66 @@ describe('files the composer attached, in a window that holds the session itself
     await h.route({ type: 'removeAttachments' });
 
     expect(h.session.attachedFiles([kept])).toEqual([kept]);
+  });
+});
+
+describe('a restored plan the Session could not load', () => {
+  let h: ReturnType<typeof harness>;
+
+  beforeEach(() => {
+    showWarningMessage.mockReset();
+    h = harness();
+    h.session.reset();
+    // Its tasks run on a runner its own list does not have, so the Session refuses it.
+    saveState({ ...plan(), runners: ['codex'] }, h.workspace, 's-old');
+    h.deps.setCurrentPlan({ ...plan(), tasks: [] });
+    restoreState({ ...h.deps, workspaceRoot: () => h.workspace, seedRunners: () => {}, warn: () => {} });
+    expect(h.session.planState).toBeNull();
+    expect(h.lastPlan()?.tasks.map((t) => t.id)).toEqual(['t1', 't2']);
+    h.posts.length = 0;
+  });
+  afterEach(() => {
+    fs.rmSync(h.workspace, { recursive: true, force: true });
+  });
+
+  it.each<[string, WebviewToHost]>([
+    ['a refused edit', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'x' } }],
+    ['a declined Discard', { type: 'isolationAction', action: 'discard' }],
+  ])('stays on screen, and to restore again, after %s', async (_, message) => {
+    showWarningMessage.mockResolvedValue(undefined);
+
+    await h.route(message);
+
+    expect(h.posts).not.toContainEqual({ type: 'setState', state: 'empty' });
+    expect(h.lastPlan()?.tasks.map((t) => t.id)).toEqual(['t1', 't2']);
+    expect(loadState(h.workspace)).toMatchObject({ sessionId: 's-old', plan: { tasks: [{ id: 't1' }, { id: 't2' }] } });
+    // The Session's own id is not this plan's: a save under it would list the plan twice.
+    expect(h.deps.persistState).not.toHaveBeenCalled();
+    expect(h.deps.saveCurrentSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Runners pill switched on just before the first goal', () => {
+  it('still says why it was refused, though the goal gave the session a new id', async () => {
+    const h = harness({ hasActiveConversation: () => false, startConversation: () => new Promise(() => {}) });
+    try {
+      h.session.reset();
+      const before = h.session.sessionId;
+      let refuse!: (reason: Error) => void;
+      vi.mocked(h.deps.extension.setRunnerEnabled).mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+
+      const pill = h.route({ type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' });
+      void h.session.startPlanning('build me a parser', ['claude-code']).catch(() => {});
+      await vi.waitFor(() => expect(h.session.sessionId).not.toBe(before));
+      refuse(new Error('Codex is not signed in.'));
+      await pill;
+
+      expect(h.deps.notifications.error).toHaveBeenCalledWith('Ordewell: Codex is not signed in.');
+      expect(h.posts).toContainEqual({ type: 'runnerChoiceSaved', requestId: 'q1', runnerId: 'codex', enabled: false });
+      expect(h.deps.extension.runnersSettled).toHaveBeenCalledTimes(1);
+    } finally {
+      h.session.reset();
+      fs.rmSync(h.workspace, { recursive: true, force: true });
+    }
   });
 });

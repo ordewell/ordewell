@@ -375,8 +375,16 @@ function showSessionPlan(deps: PlanManagerDeps): void {
  * The plan after an edit or an act on its run, landed or refused: shown from
  * what the Session holds now, and saved. With its last task gone the window
  * is back at the welcome, and nothing is kept to restore.
+ *
+ * A restored plan the Session could not load is on screen with no Session plan
+ * behind it: nothing of it moved, so it is shown again and left as saved. A
+ * save would file it a second time, under the Session's own id.
  */
 export function settlePlan(deps: PlanManagerDeps): void {
+  if (!deps.session.planState && deps.getCurrentPlan().tasks.length > 0) {
+    deps.chatProvider.showPlan(deps.getCurrentPlan());
+    return;
+  }
   if (deps.session.planTasks.length > 0) {
     showSessionPlan(deps);
     deps.saveCurrentSession();
