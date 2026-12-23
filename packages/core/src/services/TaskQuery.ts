@@ -105,6 +105,8 @@ export interface TaskQuery {
   fields?: TaskQueryField[];
   /** Also return the full runner/model catalog with labels, variants and mode descriptions. */
   catalog: boolean;
+  /** Also list what the decision record no longer holds as standing (ADR-0067); only the tool asks for it. */
+  closedRecord?: boolean;
   /** Line count for `output` reads. Clamped at render to [1, {@link OUTPUT_LINES_MAX}]. */
   outputLines?: number;
   /** A previous answer's next offset: the output tail then covers only what came after it. */
@@ -197,7 +199,7 @@ function parseTaskQueryObject(json: string, text: string): TaskQuery {
 
 /** Stable identity of a query, so a turn can recognise the planner asking the same thing twice. */
 export function taskQuerySignature(query: TaskQuery): string {
-  return JSON.stringify([query.tasks, query.fields ?? null, query.catalog, query.outputLines ?? null, query.outputSince ?? null]);
+  return JSON.stringify([query.tasks, query.fields ?? null, query.catalog, query.outputLines ?? null, query.outputSince ?? null, ...(query.closedRecord ? ['closedRecord'] : [])]);
 }
 
 // ---------------------------------------------------------------------------

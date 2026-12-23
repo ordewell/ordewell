@@ -140,6 +140,7 @@ describe('a session file Ordewell did not write on this machine', () => {
       conversationHistory: [{ role: 'user', content: 'Run it.', timestamp: '2026-11-01T10:00:00.000Z' }],
       plannerSession: { heard: 1 } as unknown as LegacyPlanState['plannerSession'] & object,
       decisionRecord: [{ id: 'C1', kind: 'constraint', text: 'Run it.' }] as unknown as LegacyPlanState['decisionRecord'] & object,
+      decisionRecordOverBudget: true,
       prdMarkdown: '# PRD',
       pendingTurns: [{ id: 'turn-1', source: 'user', text: 'Run it.', timestamp: '2026-11-01T10:00:02.000Z' }] as unknown as LegacyPlanState['pendingTurns'] & object,
       queuedMessages: [{ id: 'queued-1', text: 'Run it.', timestamp: '2026-11-01T10:00:03.000Z' }] as unknown as LegacyPlanState['queuedMessages'] & object,

@@ -13,7 +13,7 @@ import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { ApprovalRecord } from './ApprovalRecord';
 import type { TaskQueryCatalog } from './TaskQuery';
 import { SessionCatalog } from './SessionCatalog';
-import { plannerToolHandler, runnersOf, PLANNER_TURN_ENDED, type PlanEditOutcome, type TaskHead } from './plannerTools';
+import { plannerToolHandler, recordAloneWhile, runnersOf, PLANNER_TURN_ENDED, type PlanEditOutcome, type TaskHead } from './plannerTools';
 import { sharedMcpServer, type McpCaller, type OrdewellMcpServer, type PlannerToolHandler } from './mcp';
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerConversation, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError, type ConversationCompaction, type ConversationOpening, type PlannerConversationHost, type RewindTarget, type WakeUpTurn } from './PlannerConversation';
 import { forkPlanState, type ForkedDialogue } from './conversationFork';
@@ -952,7 +952,8 @@ export class Session {
     submitPlan: (tasks, turn) => this.submitPlanFromTool(tasks, turn),
     unread: () => this.position.answersToParent,
     editPlan: (ops, turn) => this.editPlanFromTool(ops, turn),
-    record: (entries, turn) => this.conversation.recordFromTool(entries, turn),
+    record: (change, turn) => this.conversation.recordFromTool(change, turn),
+    decisionRecord: () => this.planState?.decisionRecord ?? [],
     tasks: () => this.store.planTasks,
     read: (signature, answer) => this.conversation.read(signature, answer),
     liveOutput: (taskId, opts) => this.orchestrator.getLiveOutput(taskId, opts),
@@ -3078,7 +3079,7 @@ export class Session {
       onUsage: (record) => this.events.progress({ type: 'usage', record }),
       plannerTools: {
         sessionId: this.sessionId,
-        handler: this.position.offeredTools(this.plannerTools),
+        handler: recordAloneWhile(() => this.conversation.cleaningRecord, this.position.offeredTools(this.plannerTools)),
         ...(this.delegates ? { delegates: true } : {}),
         ...this.position.plannerTools(this.runnerConfig()),
       },

@@ -6,6 +6,8 @@ import type { AbandonedPlanText, ResearchTurn, ToolResult } from './BaseAiServic
 import { BudgetedChat, type CallInput, type ChatCompaction } from './budgetedChat';
 import { messageChars, type CompactableMessage } from './contextCompaction';
 import type { SummaryCall } from './contextSummary';
+import { PLANNER_RECORD } from './mcp/tools';
+import { CLEANUP_LIMITS, type RecordCleanupCall } from './recordCleanup';
 import type { ChatBudget, ModelLimits } from './plannerContextBudget';
 import {
   createModelClient,
@@ -376,6 +378,48 @@ export function modelSummaryCall(client: () => ModelClient, source: () => string
   };
 }
 
+/**
+ * A cleanup of the decision record (`recordCleanup`) on the planner's client:
+ * one turn of its own, outside the live context, offered `record` and nothing
+ * else. It ends with the first round of calls that all landed.
+ */
+export function modelRecordCleanup(client: () => ModelClient, source: () => string, contextTokens?: ContextTokens): RecordCleanupCall {
+  const tools: ToolDefinition[] = [{ name: PLANNER_RECORD.name, description: PLANNER_RECORD.description, parameters: PLANNER_RECORD.inputSchema }];
+  return async ({ model, cleanup, maxOutputTokens, signal }, onUsage) => {
+    const record = (usage: ModelUsage | undefined): void => {
+      const measured = usageRecordOf(source(), model, usage, contextTokens);
+      if (measured) onUsage(measured);
+    };
+    const messages: PlannerMessage[] = [{ role: 'user', content: cleanup.request }];
+    for (let made = 0; made < CLEANUP_LIMITS.maxCalls; made++) {
+      const reply = await streamReply(client(), plannerRequest(messages, { model, tools, maxOutputTokens }), signal, {
+        onAbandoned: (abandoned) => record(abandoned.reply.usage),
+      });
+      record(reply.usage);
+      const calls = reply.calls.filter((call) => call.name);
+      if (calls.length === 0) return;
+      messages.push(assistantMessage(reply, calls));
+      let refused = false;
+      for (const call of calls) {
+        const answered = call.name === PLANNER_RECORD.name ? await cleanup.record(call.arguments) : { text: `Only ${PLANNER_RECORD.name} is available in this turn.`, isError: true };
+        refused ||= answered.isError === true;
+        messages.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: answered.text });
+      }
+      if (!refused) return;
+    }
+  };
+}
+
+/** A reply as the history keeps it: its text, the calls it made and what the adapter needs back. */
+function assistantMessage(reply: StreamedReply, calls: readonly ModelToolCall[]): PlannerMessage {
+  return {
+    role: 'assistant',
+    content: calls.length > 0 ? reply.text || null : reply.text,
+    ...(calls.length > 0 ? { tool_calls: calls.map((c) => ({ id: c.id, function: { name: c.name, arguments: c.rawArguments } })) } : {}),
+    ...(reply.state ? { providerState: reply.state } : {}),
+  };
+}
+
 // The refusal wordings that state a window: OpenAI's (which compatible servers
 // echo), Anthropic's, and Gemini's. A refusal is recognised by its error kind;
 // these only read the number it states.
@@ -513,13 +557,7 @@ export class ModelPlannerChat extends BudgetedChat<PlannerMessage> {
     this.opts.budget?.gauge.record(model, sentChars, promptTokens);
 
     const calls = reply.calls.filter((c) => c.name);
-    const assistant: PlannerMessage = {
-      role: 'assistant',
-      content: calls.length > 0 ? reply.text || null : reply.text,
-      ...(calls.length > 0 ? { tool_calls: calls.map((c) => ({ id: c.id, function: { name: c.name, arguments: c.rawArguments } })) } : {}),
-      ...(reply.state ? { providerState: reply.state } : {}),
-    };
-    this.history.append(...input.messages, assistant);
+    this.history.append(...input.messages, assistantMessage(reply, calls));
 
     const toolCalls: ResearchTurn['toolCalls'] = calls.map((c) => ({ name: c.name, args: c.arguments, id: c.id }));
     return {

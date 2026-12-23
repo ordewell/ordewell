@@ -54,6 +54,9 @@ const tagged = (text: string) => `<conversation_summary>${text}</conversation_su
 class FakeProvider {
   readonly requests: Sent[] = [];
   readonly summaries: Sent[] = [];
+  /** The calls of the cleanup a checkpoint opens with (ADR-0067), told by the one tool they offer; each is answered from `cleanupReplies`. */
+  readonly cleanups: Sent[] = [];
+  cleanupReplies: Array<() => unknown[]> = [];
   refusals = 0;
   windows: Record<string, number> = {};
   /** Planner requests answered with a server error, by their index. */
@@ -69,6 +72,15 @@ class FakeProvider {
   create = (req: SentRequest): AsyncIterable<unknown> => {
     const sent: Sent = { ...req, messages: req.messages.map((m) => ({ ...m })), promptTokens: 0 };
     sent.promptTokens = FakeProvider.tokensOf(sent);
+    const offered = (req.tools as Array<{ function: { name: string } }> | undefined)?.map((tool) => tool.function.name);
+    if (offered?.join() === 'record') {
+      this.cleanups.push(sent);
+      const reply = this.cleanupReplies.shift()?.() ?? says('Nothing to tidy.')();
+      return (async function* () {
+        for (const c of reply) yield c;
+        yield { choices: [], usage: { prompt_tokens: sent.promptTokens, completion_tokens: 7 } };
+      })();
+    }
     const isSummary = req.tools === undefined;
     (isSummary ? this.summaries : this.requests).push(sent);
     if (!isSummary && this.failAt.has(this.requests.length - 1)) throw Object.assign(new Error('500 upstream unavailable'), { status: 500 });
@@ -232,6 +244,80 @@ describe('an API planner that cannot prune enough room condenses the history tha
       SUMMARY,
     ].join('\n')) });
     expect(history(session).find((m) => m.kind === 'compaction')?.checkpoint).toMatchObject({ trigger: 'auto', record: 2 });
+    // Its cleanup found nothing to do, in one call.
+    expect(provider.cleanups).toHaveLength(1);
+  });
+
+  const recorded = { entries: [
+    { kind: 'decision', text: 'Evict by least recent use', why: 'the cache is read-heavy' },
+    { kind: 'constraint', text: 'Never add a runtime dependency.' },
+    { kind: 'decision', text: 'Released v1', why: 'it was ready' },
+  ] };
+
+  it('cleans the record up first, in calls that offer record alone, putting a refused one right', async () => {
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', recorded), callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make test' }), says('Tested.'),
+    ]);
+    provider.cleanupReplies = [
+      callsTool('fix_0', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }, { id: 'C1', reason: 'old' }] }),
+      callsTool('fix_1', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }] }),
+    ];
+    const { session, catalog, usage } = plannerSession(provider, fakeFileSystem({ bash: vi.fn(async () => out(45_000, 'b')) }));
+
+    await session.continueConversation('run the build. Never add a runtime dependency.');
+    catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.45);
+    catalog.maxOutput = 4_096;
+    await session.continueConversation('run the tests');
+
+    const [first, second] = provider.cleanups;
+    expect(provider.cleanups).toHaveLength(2);
+    // Outside the live context, it is shown the record and the user's own words.
+    expect(first.messages).toHaveLength(1);
+    expect(first.messages[0].content).toMatch(/clean up the decision record/);
+    expect(first.messages[0].content).toContain('<user_messages>\n- map the cache\n- run the build. Never add a runtime dependency.\n- run the tests\n</user_messages>');
+    expect(second.messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'fix_0', content: expect.stringContaining("C1 is the user's own words") });
+    expect(provider.summaries).toHaveLength(1);
+    expect(provider.summaries[0].messages[0].content).not.toContain('Released v1');
+    const checkpoint = history(session).find((m) => m.kind === 'compaction')!;
+    expect(checkpoint.content).toContain('- C1: "Never add a runtime dependency."');
+    expect(checkpoint.content).not.toContain('Released v1');
+    expect(checkpoint.checkpoint).toMatchObject({ trigger: 'auto', record: 3, retired: 1 });
+    // Its spend is in the totals with everything else's.
+    const all = [...provider.requests, ...provider.summaries, ...provider.cleanups].reduce((n, r) => n + r.promptTokens, 0);
+    expect(usage()?.totals.inputTokens).toBe(all);
+  });
+
+  it('writes the checkpoint of the record as it stands when the cleanup fails', async () => {
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', recorded), callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make test' }), says('Tested.'),
+    ]);
+    provider.cleanupReplies = [() => { throw Object.assign(new Error('401 no'), { status: 401 }); }];
+    const { session, catalog } = plannerSession(provider, fakeFileSystem({ bash: vi.fn(async () => out(45_000, 'b')) }));
+
+    await session.continueConversation('run the build. Never add a runtime dependency.');
+    catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.45);
+    catalog.maxOutput = 4_096;
+    await session.continueConversation('run the tests');
+
+    const checkpoint = history(session).find((m) => m.kind === 'compaction')!;
+    expect(checkpoint.content).toContain('- D2: Released v1. Why: it was ready');
+    expect(checkpoint.checkpoint).toMatchObject({ trigger: 'auto', record: 3 });
+  });
+
+  it('cleans up for /compact too, outside the live context', async () => {
+    const provider = new FakeProvider([callsTool('rec_0', 'record', recorded), says('Noted.'), says('Two.'), says('Three.')]);
+    provider.cleanupReplies = [callsTool('fix_0', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }] })];
+    const { session } = plannerSession(provider, fakeFileSystem({}));
+    for (const said of ['Never add a runtime dependency.', 'two', 'three']) await session.continueConversation(said);
+
+    await session.compactConversation();
+
+    expect(provider.cleanups).toHaveLength(1);
+    expect(provider.requests).toHaveLength(4);
+    expect(history(session).at(-1)?.content).not.toContain('Released v1');
+    expect(history(session).at(-1)?.checkpoint).toMatchObject({ trigger: 'manual', record: 3, retired: 1 });
   });
 });
 
