@@ -250,7 +250,8 @@ only it lists the phone. What else travels inside the session is
 
    `relay` is a `wss://` URL with a host and an optional path, with no
    credentials, query, fragment or trailing slash (`ws://` only to loopback,
-   for development). The parameters come in this order, each once, and each
+   for development). The host is a name of `a-z 0-9 -`, an IPv4 address or
+   `[::1]`, and no part of the path is empty or has an escape or an `@`. The parameters come in this order, each once, and each
    value is written as JavaScript's `encodeURIComponent` writes it: every byte
    but `A-Z a-z 0-9 - _ . ! ~ * ' ( )` as `%` and two upper-case hex digits,
    so only `relay` and `name` have escapes. `name` may be absent, and is held to
