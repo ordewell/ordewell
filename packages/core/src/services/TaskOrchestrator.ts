@@ -906,6 +906,11 @@ export class TaskOrchestrator {
     return this.admissions > 0 || this.starts.pendingUnasked() || this.runs.blocked || this.store.allTasks.some(resumesOnItsOwn) || this.carriedOn().length > 0;
   }
 
+  /** A start is admitted and has not claimed its task yet: its run may still be opening. */
+  get startsAdmitted(): boolean {
+    return this.admissions > 0;
+  }
+
   /**
    * A loop is carried on, one a body task stopped included. Nothing of that
    * one starts by itself, so nothing here moves a task on, but a retry that

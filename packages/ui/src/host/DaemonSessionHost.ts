@@ -1,12 +1,12 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
-  SessionHeld, SessionMessage, SessionPlannerChoice, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
-  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
+  SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
+  SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
   runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -15,14 +15,15 @@ import { INITIAL_HOST_STATE, reduceHost, type HostState } from '../chat/hostStat
 import { runnerName } from '../design/runnerName';
 import {
   resolveSlashAlias, slashHelp,
-  type ComposerFile, type HostToWebview, type IsolationActionKind, type SettingsChange, type WebviewToHost,
+  type ComposerFile, type HostToWebview, type SettingsChange, type WebviewToHost,
 } from '../protocol';
 import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
-import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
+import { runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
+import { daemonWebviewSession } from './daemonWebviewSession';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -33,6 +34,7 @@ import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange 
 import { HeldRunnerList } from './runnerChoice';
 import { SessionView, type SessionCue } from './SessionView';
 import { TaskLogViewHost } from './TaskLogViewHost';
+import { isolationFailed, type RunBlock } from './WebviewHandler';
 
 /** What the frame shows of the session; the chat instances read their own state off the messages instead. */
 export interface SessionSnapshotView {
@@ -256,6 +258,10 @@ function isLeftoversSwept(frame: { type: string }): frame is LeftoversSweptFrame
  */
 type CatalogListener = (why?: 'settings' | 'accounts') => void;
 
+function runBlockOf(settings: SettingsResponse): RunBlock {
+  return { autonomous: settings.autonomousMode, run: settings.run, maxParallel: settings.maxParallel, delegationOffered: settings.delegationOffered === true };
+}
+
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */
 function holderViewOf(record: SessionHeld['holder']): HolderView {
   const host = record.host;
@@ -411,7 +417,7 @@ export class DaemonSessionHost {
   /** Planner picks, one after another, so the last one asked for is the one saved. */
   private plannerPicks: Promise<void> = Promise.resolve();
   /** The last pick asked for in each session: a pick overtakes only an earlier one of its own session. */
-  private readonly latestPlannerPick = new Map<string, string>();
+  private readonly latestPlannerPick = new Map<string, symbol>();
   /**
    * A new session's planner pick, until its first message starts the session
    * with it (ADR-0085). Each new session gets its own, as its runner list
@@ -440,11 +446,8 @@ export class DaemonSessionHost {
   private readonly releasing = new WeakMap<HeldRunnerList, Promise<unknown>>();
   /** Picks made in a new session that are still being held: its first message waits for them (ADR-0085). */
   private heldPicks: Promise<unknown> = Promise.resolve();
-  /** `/planner <id>` picks join the same queue under ids of the host's own, which no chat pick holds. */
-  private slashPlannerPicks = 0;
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
-  private readonly edits = planEditChain();
   /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
   private queuedTurns = 0;
 
@@ -1201,7 +1204,31 @@ export class DaemonSessionHost {
 
   /** What the shared chat router asks of this window: the daemon's routes, and the frame for what only it can open. */
   private chatHostPort(): ChatHostPort {
+    const shown = () => daemonWebviewSession((route, params, body) => this.call(route, params, body), {
+      id: this.sessionId, workspace: this.workspace, client: this.clientId, started: !this.fresh || this.firstMessage !== null,
+    });
     return {
+      get session() { return shown(); },
+      post: (message) => this.emit(message),
+      // An edit answers only ok and the plan's new revision, so the plan is read again; one refused as outdated shows the other client's change by it.
+      planMoved: () => this.refreshPlan(),
+      redraw: (saved) => {
+        this.view.reload(saved);
+        this.showPlan(saved);
+      },
+      // The run's diff is the Changes view's to draw (#19); without it, the daemon's read is what it says.
+      reviewDiff: async (read) => {
+        if (this.reviewer) this.reviewer.open();
+        else await read();
+      },
+      // Every Merge all, the plan card's too, goes through the preflight where the Changes view is there to ask it.
+      mergeInReview: async () => {
+        const { reviewer } = this;
+        await reviewer?.mergeAll();
+        return reviewer !== null;
+      },
+      // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
+      runnerPicked: (runner) => { void this.agents.runnerChosen(runner); },
       ready: async () => {
         this.view.conversation.resync();
         this.replayPlanDockHeight();
@@ -1213,59 +1240,16 @@ export class DaemonSessionHost {
         const [word, ...args] = text.split(/\s+/);
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);
       },
-      stopPlanning: async () => {
-        this.view.conversation.stop();
-        if (!this.fresh || this.firstMessage !== null) await this.stopPlanning(this.sessionId);
-      },
       newSession: () => this.newSession(),
-      removeAttachments: () => this.removeAttachments(),
-      setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
-      setPlannerModel: (modelId, effort, provider) => this.setPlannerModel(modelId, effort, provider),
-      setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
-      changeSettings: (change) => this.changeSettings(change),
+      setPlanner: (provider) => this.setPlanner(provider),
+      setPlannerModel: (change) => this.setPlannerModel(change),
+      setRunnerEnabled: (runnerId, enabled) => this.setRunnerEnabled(runnerId, enabled),
+      runnerOn: (runnerId) => this.snapshot.state.enabledRunnerIds.includes(runnerId),
+      runnersSettled: () => this.rereadCatalog(),
+      runBlock: async (sessionId) => runBlockOf(await this.call('settings.get', { workspace: this.workspace, sessionId })),
+      saveRunBlock: (change, sessionId) => this.saveRunBlock(change, sessionId),
+      showRunBlock: (block) => this.emit({ type: 'setRunSettings', ...block }),
       loginPlanner: (runner) => this.loginPlanner(runner),
-      resolveApproval: async (id, granted) => {
-        await this.call('approvals.decide', { sessionId: this.sessionId, approvalId: id }, { granted });
-      },
-      answerCheckpoint: async (msg) => {
-        const params = { sessionId: this.sessionId, taskId: msg.taskId };
-        try {
-          if (msg.approved) await this.call('plans.checkpointApprove', params, { ...(msg.reason ? { reason: msg.reason } : {}), ...(msg.raiseTokens ? { raiseTokens: msg.raiseTokens } : {}) });
-          else await this.call('plans.checkpointReject', params, msg.reason ? { reason: msg.reason } : {});
-          this.emit({ type: 'checkpointResult', answerId: msg.answerId });
-        } catch (error) {
-          this.emit({ type: 'checkpointResult', answerId: msg.answerId, error: messageOf(error) });
-        }
-      },
-      answerEscalation: async (msg) => {
-        const { requestId } = msg;
-        const answer: AnswerEscalationRequest = { id: msg.id, option: msg.option, ...(msg.note !== undefined ? { note: msg.note } : {}), ...(msg.confirmed ? { confirmed: true } : {}) };
-        try {
-          await this.call('plans.answerEscalation', { sessionId: this.sessionId }, answer);
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: true });
-        } catch (error) {
-          const stopped = error instanceof DaemonRefusal && error.payload?.kind === 'merge' && error.payload.result.outcome === 'blocked' ? error.payload.result.blocked : undefined;
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error), ...(stopped ? { heldBy: stopped } : {}) });
-        }
-      },
-      editTask: (taskId, edit, revision) => {
-        const { sessionId } = this;
-        // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
-        if (edit.kind === 'runner') void this.agents.runnerChosen(edit.runner);
-        return this.planEdit(revision, (on) => this.call('plans.cardEdit', { sessionId, taskId, ...on }, edit));
-      },
-      removeTask: (taskId, revision) => this.removeTask(taskId, revision),
-      addTask: (draft, revision) => {
-        const { sessionId } = this;
-        return this.planEdit(revision, (on) => this.call('plans.addTask', { sessionId, ...on }, draft));
-      },
-      // The log is the task's composer; the card's box speaks through the same host.
-      taskMessage: (message) => { this.taskLog(message.taskId).post(message); },
-      taskCommands: (taskId) => this.postTaskCommands(taskId),
-      invokeTaskCommand: async (taskId, name, args) => {
-        await this.call('plans.taskCommands', { sessionId: this.sessionId, taskId }, { name, args });
-      },
-      isolationAction: (action, taskId) => this.isolation(action, taskId),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
       openLink: (url) => this.env.openExternal(url),
@@ -1298,16 +1282,6 @@ export class DaemonSessionHost {
     const kept: Attachment[] = [];
     for (const file of files) kept.push(await this.call('sessions.uploadAttachment', { id: sessionId, workspace: this.workspace }, file));
     return kept;
-  }
-
-  /** Remove attachments, once asked: the transcript the daemon answers names what each message was sent with. */
-  private async removeAttachments(): Promise<void> {
-    if (await this.env.confirm(removeAttachmentsConfirmation()) !== 'remove') return;
-    const sessionId = this.sessionId;
-    const { plan } = await this.call('sessions.removeAttachments', { id: sessionId, workspace: this.workspace });
-    if (sessionId !== this.sessionId) return;
-    this.view.reload(plan);
-    this.showPlan(plan);
   }
 
   private async turn(text: string, { now, queued, runners, attachments: files }: ChatTurn): Promise<TurnOutcome> {
@@ -1436,17 +1410,6 @@ export class DaemonSessionHost {
     this.follow(sessionId);
   }
 
-  /** Stop the planner's turn on the daemon. One it holds no session for has nothing to stop: the goal never reached it. */
-  private async stopPlanning(sessionId: string): Promise<void> {
-    try {
-      // Only what this window queued comes back; another client's stays queued.
-      const { returned, returnedAttachments } = await this.call('plans.stopPlanning', { sessionId }, { client: this.clientId });
-      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'), returnedAttachments);
-    } catch (error) {
-      if (!(error instanceof DaemonRefusal && error.code === 'session_not_found')) throw error;
-    }
-  }
-
   /**
    * A call that is a planner turn, counted while it runs so what is typed
    * meanwhile is held. Its caller releases the hold once it returns: the chat's
@@ -1554,8 +1517,7 @@ export class DaemonSessionHost {
       this.view.conversation.note('system', chosen.reason ?? `${chosen.label} is not available.`);
       return;
     }
-    this.slashPlannerPicks += 1;
-    await this.setPlanner(chosen.id, `slash-${this.slashPlannerPicks}`);
+    await this.setPlanner(chosen.id);
   }
 
   /**
@@ -1775,13 +1737,14 @@ export class DaemonSessionHost {
    * the planner and catalog the daemon holds have been sent, since the chat
    * keeps the picker closed until then.
    */
-  private async setPlanner(provider: string, requestId: string): Promise<void> {
+  private async setPlanner(provider: string): Promise<void> {
+    const pick = Symbol(provider);
     // The session the pick was made in, which a write still queued behind another goes to (ADR-0085).
     const sessionId = this.sessionId;
     const wasFresh = this.fresh;
     const held = this.heldFor(wasFresh);
-    this.latestPlannerPick.set(sessionId, requestId);
-    const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
+    this.latestPlannerPick.set(sessionId, pick);
+    const latest = () => this.latestPlannerPick.get(sessionId) === pick;
     const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
@@ -1798,17 +1761,12 @@ export class DaemonSessionHost {
       if (latest()) await this.rereadCatalog({ planner: true });
     });
     this.plannerPicks = turn.catch(() => undefined);
-    try {
-      await turn;
-    } finally {
-      this.emit({ type: 'plannerChoiceSaved', requestId });
-    }
+    await turn;
   }
 
   /** The planner's own model and effort, a pair so neither outlives the other, saved with the planner it was listed for (ADR-0009). */
-  private async setPlannerModel(modelId: string, effort: string | undefined, provider: string | undefined): Promise<void> {
-    // An effort is a variant of this model; the default is the empty string, never the last model's.
-    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { ...(provider ? { provider } : {}), model: modelId, effort: effort ?? '' });
+  private async setPlannerModel(change: PlannerChange): Promise<void> {
+    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), change);
     await this.rereadCatalog({ planner: true });
   }
 
@@ -1916,35 +1874,20 @@ export class DaemonSessionHost {
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
-  /**
-   * A Runners pill: the open session's own list (ADR-0086), answered with
-   * what it holds now. An answer that comes after the window moved on settles
-   * the click with what the open session shows, so it paints nothing there.
-   */
-  private async setRunnerEnabled(runnerId: string, enabled: boolean, requestId: string): Promise<void> {
+  /** A Runners pill: the open session's own list (ADR-0086), answered with what the daemon holds of it now. */
+  private async setRunnerEnabled(runnerId: string, enabled: boolean): Promise<boolean> {
     const sessionId = this.sessionId;
     const held = this.fresh;
-    let saved = !enabled;
+    const on = await this.chooseRunner(sessionId, runnerId, enabled);
+    if (held || sessionId !== this.sessionId) return on;
     try {
-      saved = await this.chooseRunner(sessionId, runnerId, enabled);
-      // The write landed: a list that cannot be read leaves the click's own
-      // state as the answer, never the state it asked to leave.
-      if (!held && sessionId === this.sessionId) {
-        try {
-          const list = await this.call('runners.list', { workspace: this.workspace, sessionId });
-          const row = list.runners.find((entry) => entry.id === runnerId);
-          if (row) saved = row.enabled !== false;
-        } catch {
-          // Detection below reads the list again; a save is not undone by a read.
-        }
-      }
-    } catch (error) {
-      if (sessionId === this.sessionId) this.showError(error);
-    } finally {
-      const shown = sessionId === this.sessionId ? saved : this.snapshot.state.enabledRunnerIds.includes(runnerId);
-      this.emit({ type: 'runnerChoiceSaved', requestId, runnerId: runnerId as RunnerId, enabled: shown });
+      const { runners } = await this.call('runners.list', { workspace: this.workspace, sessionId });
+      const row = runners.find((entry) => entry.id === runnerId);
+      return row ? row.enabled !== false : on;
+    } catch {
+      // The write landed: a list that cannot be read does not undo it, and the detection that follows reads it again.
+      return on;
     }
-    if (sessionId === this.sessionId) await this.rereadCatalog();
   }
 
   /**
@@ -2088,33 +2031,16 @@ export class DaemonSessionHost {
     ).finally(done);
   }
 
-  /**
-   * The chat's Run block (ADR-0030): the same risk questions the extension
-   * asks, then one write, then the values as the daemon holds them so a
-   * declined or refused change puts its old value back.
-   */
-  private async changeSettings(change: SettingsChange): Promise<void> {
-    const current = await this.call('settings.get', { workspace: this.workspace, sessionId: this.sessionId });
-    const run = change.run && { ...change.run };
-    if (run) {
-      // The panel shows no delegation row until the daemon offers it (ADR-0056 M9), and never sets the kept budget.
-      const offered = current.delegationOffered === true;
-      if (!offered) delete run.delegationTokens;
-      delete run.delegationBudget;
-      for (const request of runSettingRiskConfirmations(run, current.run.delegationTokens, offered)) {
-        if (await this.env.confirm(request) === null) {
-          this.emitRunSettings(current);
-          return;
-        }
-      }
-    }
-    const body: Record<string, unknown> = { workspace: this.workspace, sessionId: this.sessionId };
-    if (change.autonomous !== undefined) body.autonomousMode = change.autonomous;
-    if (run && Object.keys(run).length > 0) body.run = run;
-    if (change.maxParallel !== undefined) body.env = { ORDEWELL_MAX_PARALLEL: String(change.maxParallel) };
-    const next = await this.call('settings.update', undefined, body);
-    this.emitRunSettings(next);
-    this.noteUnsavedChoices(next);
+  /** The chat's Run block (ADR-0030): one write, answered with the values as the daemon holds them. */
+  private async saveRunBlock({ autonomous, run, maxParallel }: SettingsChange, sessionId: string): Promise<RunBlock> {
+    const saved = await this.call('settings.update', undefined, {
+      workspace: this.workspace, sessionId,
+      ...(autonomous !== undefined ? { autonomousMode: autonomous } : {}),
+      ...(run ? { run } : {}),
+      ...(maxParallel !== undefined ? { env: { ORDEWELL_MAX_PARALLEL: String(maxParallel) } } : {}),
+    });
+    this.noteUnsavedChoices(saved);
+    return runBlockOf(saved);
   }
 
   /**
@@ -2156,13 +2082,7 @@ export class DaemonSessionHost {
   }
 
   private emitRunSettings(settings: SettingsResponse): void {
-    this.emit({
-      type: 'setRunSettings',
-      autonomous: settings.autonomousMode,
-      run: settings.run,
-      maxParallel: settings.maxParallel,
-      delegationOffered: settings.delegationOffered === true,
-    });
+    this.emit({ type: 'setRunSettings', ...runBlockOf(settings) });
   }
 
   /** Approve and run the plan, or, with a run under way, approve what waits for approval (#95). */
@@ -2211,61 +2131,6 @@ export class DaemonSessionHost {
     return withRunStatus((this.snapshot.state.plan?.tasks ?? []) as Task[], this.view.run.current.tasks);
   }
 
-  private planTask(taskId: string): { tasks: Task[]; task: Task | undefined } {
-    const tasks = this.planTasks();
-    return { tasks, task: [...walkPlan(tasks)].find((placed) => placed.task.id === taskId)?.task };
-  }
-
-  private async removeTask(taskId: string, revision?: string): Promise<void> {
-    const { tasks, task } = this.planTask(taskId);
-    // The daemon refuses it too; asking first would be asking about a removal that cannot happen.
-    const refusal = task && loopRemovalRefusal(task);
-    if (refusal) throw new Error(refusal);
-    if (await this.env.confirm(removeTaskConfirmation(tasks, taskId)) !== 'remove') return;
-    const { sessionId } = this;
-    await this.planEdit(revision, (on) => this.call('plans.deleteTask', { sessionId, taskId, ...on }));
-  }
-
-  /**
-   * The handoff and conflict actions, as the extension's isolation module
-   * takes them. Merge and discard cannot be undone, so each is asked in the
-   * window first, in ui's words.
-   */
-  private async isolation(action: IsolationActionKind, taskId: string | undefined): Promise<void> {
-    const sessionId = this.sessionId;
-    try {
-      switch (action) {
-        case 'reviewDiff':
-          // The run's diff is the Changes view's to draw (#19); without it, the daemon's read is what it says.
-          if (this.reviewer) { this.reviewer.open(); return; }
-          await this.call('plans.isolationDiff', { sessionId });
-          return;
-        case 'merge':
-          // Every Merge all, the plan card's too, goes through the preflight where the Changes view is there to ask it (ADR-0062 G8).
-          if (this.reviewer) { await this.reviewer.mergeAll(); return; }
-          if (!(await this.chat.mergeAll())) return;
-          break;
-        case 'discard':
-          if (await this.env.confirm(discardRunConfirmation()) !== 'discard') return;
-          await this.call('plans.isolationDiscard', { sessionId });
-          break;
-        case 'cleanup':
-          await this.call('plans.isolationCleanup', { sessionId });
-          break;
-        case 'resolveConflict': {
-          if (!taskId) return;
-          const resolved = await this.call('plans.resolveConflict', { sessionId, taskId });
-          if (resolved.plan) this.showPlan(resolved.plan);
-          break;
-        }
-      }
-    } catch (error) {
-      throw new Error(`Isolation action failed: ${messageOf(error)}`);
-    } finally {
-      this.refreshPlan();
-    }
-  }
-
   /**
    * Merge all once the person has said yes elsewhere: the Changes view's
    * preflight asks its own question (ADR-0062 G8). False when it did not merge,
@@ -2275,7 +2140,7 @@ export class DaemonSessionHost {
     try {
       return await this.chat.mergeConfirmed();
     } catch (error) {
-      this.showError(new Error(`Isolation action failed: ${messageOf(error)}`));
+      this.showError(new Error(isolationFailed(error)));
       return false;
     } finally {
       this.refreshPlan();
@@ -2304,19 +2169,6 @@ export class DaemonSessionHost {
 
   private async execute(command: ExecutionCommand): Promise<void> {
     await this.call('plans.executeCommand', { sessionId: this.sessionId }, command);
-  }
-
-  /**
-   * A task edit answers only ok and the plan's new revision: the plan is read
-   * again, as the chat's cards show only what was accepted. One made on a plan
-   * another client has since changed is refused, and the same read shows theirs.
-   */
-  private async planEdit(revision: string | undefined, send: (on: { revision?: string }) => Promise<PlanEditResponse>): Promise<void> {
-    try {
-      await this.edits(revision, (base) => send(base === undefined ? {} : { revision: base }));
-    } finally {
-      this.refreshPlan();
-    }
   }
 
   /** The plan as the daemon holds it now. A load is the read that returns the whole surface plan; this host holds the lease already. */
@@ -2378,7 +2230,7 @@ export class DaemonSessionHost {
         void this.isolationBlocked(cue.request);
         return;
       case 'commands':
-        void this.postTaskCommands(cue.taskId);
+        void this.router.taskCommands(cue.taskId);
         return;
       case 'passed':
         for (const listener of [...this.passedListeners]) listener(cue.summary);
@@ -2405,32 +2257,6 @@ export class DaemonSessionHost {
   private planStatusMoved(): boolean {
     const activity = this.view.run.current.activity;
     return !activity || activity.scheduled !== (this.snapshot.state.plan?.status === 'running');
-  }
-
-  /**
-   * The commands a task's runner loaded, read off its latest attempt's log as
-   * the extension's latestTaskCommands does. The daemon writes a batch before
-   * it sends the frame that cued this, so the read already holds it. A log
-   * that cannot be read offers none: the card still sends what is typed.
-   */
-  private async postTaskCommands(taskId: string): Promise<void> {
-    const sessionId = this.sessionId;
-    const params = { id: sessionId, workspace: this.workspace, taskId };
-    let commands: readonly RunnerCommand[] = [];
-    try {
-      const { attempts } = await this.call('sessions.taskLog', params);
-      const latest = attempts.at(-1);
-      if (latest !== undefined) {
-        const { events } = await this.call('sessions.taskLogAttempt', { ...params, attempt: String(latest) });
-        for (let index = events.length - 1; index >= 0; index -= 1) {
-          const event = events[index];
-          if (event?.type === 'runner_loaded') { commands = event.commands; break; }
-        }
-      }
-    } catch {
-      commands = [];
-    }
-    if (sessionId === this.sessionId) this.emit({ type: 'taskCommands', taskId, commands });
   }
 
   private async isolationBlocked(request: Extract<SessionCue, { type: 'confirm' }>['request']): Promise<void> {

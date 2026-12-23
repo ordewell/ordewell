@@ -193,67 +193,49 @@ describe('speaking to a child plan', () => {
     return t;
   };
 
-  it('sends the person\'s words to the open child and says whether it woke or queued', async () => {
-    const t = await opened({ 'children.message': () => ({ status: 'queued' }) });
-    await t.host.message('child', 'Please also add a test.');
-    expect(t.called('children.message')).toEqual([{ params: { id: ROOT, childId: 'child' }, body: { message: 'Please also add a test.' } }]);
-    expect(t.ofType('childMessageResult')).toEqual([{ type: 'childMessageResult', childId: 'child', status: 'queued' }]);
-  });
-
-  it('says an ended child only reads, with its own words for it', async () => {
-    const t = await opened({ 'children.message': () => { throw refusal('child_view_only', 'Its attempt is over; Continue speaks to it.'); } });
-    await t.host.message('child', 'Hello?');
-    expect(t.ofType('childMessageResult')).toEqual([{ type: 'childMessageResult', childId: 'child', error: 'This child plan has ended, so it only reads.' }]);
-  });
-
-  it('passes on any other refusal in the daemon\'s words', async () => {
-    const t = await opened({ 'children.message': () => { throw refusal('child_refused', 'The tree\'s budget is spent.'); } });
-    await t.host.message('child', 'Hello?');
-    expect(t.ofType('childMessageResult')[0]).toMatchObject({ error: 'The tree\'s budget is spent.' });
-  });
-
-  it('sends nothing to a child that is not the one open, or to empty words', async () => {
-    const t = await opened({ 'children.message': () => ({ status: 'woken' }) });
-    await t.host.message('elsewhere', 'Hi');
-    await t.host.message('child', '   ');
-    expect(t.called('children.message')).toEqual([]);
-    expect(t.ofType('childMessageResult').map((m) => m.error)).toEqual(['The child plan is no longer open.', 'The child plan is no longer open.']);
-  });
-
+  const OVER = 'This child plan has ended, so it only reads.';
+  const NOT_OPEN = 'The child plan is no longer open.';
   const ANSWER = { answerId: 'a1', childId: 'child', taskId: 'n', question: 'May I drop the table?' };
 
-  it('approves a question on the child\'s own task with the words that were read, and says it landed', async () => {
-    const t = await opened({ 'children.checkpointApprove': () => ({ message: 'Approved.' }) });
-    await t.host.answer({ ...ANSWER, answer: 'approve' });
-    expect(t.called('children.checkpointApprove')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?' } }]);
-    expect(t.ofType('checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a1' }]);
+  it('sends the person\'s words to the open child and answers whether it woke or queued', async () => {
+    const t = await opened({ 'children.message': () => ({ status: 'queued' }) });
+    expect(await t.host.message('child', 'Please also add a test.')).toBe('queued');
+    expect(t.called('children.message')).toEqual([{ params: { id: ROOT, childId: 'child' }, body: { message: 'Please also add a test.' } }]);
   });
 
-  it('rejects with the reason, which is all the runner has to go on', async () => {
-    const t = await opened({ 'children.checkpointReject': () => ({ message: 'Rejected.' }) });
+  it('answers a question on the child\'s own task with the words that were read, a rejection with its reason', async () => {
+    const t = await opened({ 'children.checkpointApprove': () => ({ message: 'Approved.' }), 'children.checkpointReject': () => ({ message: 'Rejected.' }) });
+    await t.host.answer({ ...ANSWER, answer: 'approve' });
     await t.host.answer({ ...ANSWER, answer: 'reject', reason: 'Keep it.' });
+    expect(t.called('children.checkpointApprove')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?' } }]);
     expect(t.called('children.checkpointReject')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?', reason: 'Keep it.' } }]);
-    expect(t.ofType('checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a1' }]);
   });
 
-  it('gives back a refused answer, in the daemon\'s words, for the card to keep', async () => {
-    const t = await opened({ 'children.checkpointApprove': () => { throw refusal('checkpoint_not_waiting', 'That question has moved on.'); } });
-    await t.host.answer({ ...ANSWER, answer: 'approve' });
-    expect(t.ofType('checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a1', error: 'That question has moved on.' }]);
+  it('refuses in a surface\'s own words for an ended child, and in the daemon\'s for anything else', async () => {
+    const over = () => { throw refusal('child_view_only', 'Its attempt is over; Continue speaks to it.'); };
+    const ended = await opened({ 'children.message': over, 'children.checkpointApprove': over });
+    await expect(ended.host.message('child', 'Hello?')).rejects.toThrow(OVER);
+    await expect(ended.host.answer({ ...ANSWER, answer: 'approve' })).rejects.toThrow(OVER);
+
+    const spent = await opened({ 'children.message': () => { throw refusal('child_refused', 'The tree\'s budget is spent.'); } });
+    await expect(spent.host.message('child', 'Hello?')).rejects.toThrow('The tree\'s budget is spent.');
   });
 
-  it('reads the child again after an answer, so the question that is waiting now is the one shown', async () => {
-    const t = await opened({ 'children.checkpointApprove': () => ({ message: 'Approved.' }) });
+  it('sends nothing to a child that is not the one open', async () => {
+    const t = await opened({});
+    const before = t.calls.length;
+    await expect(t.host.message('elsewhere', 'Hi')).rejects.toThrow(NOT_OPEN);
+    await expect(t.host.answer({ ...ANSWER, childId: 'elsewhere', answer: 'approve' })).rejects.toThrow(NOT_OPEN);
+    expect(t.calls).toHaveLength(before);
+  });
+
+  it('reads the child again when asked to show it, and only the one open', async () => {
+    const t = await opened({});
     const before = t.ofType('childView').length;
-    await t.host.answer({ ...ANSWER, answer: 'approve' });
-    await vi.waitFor(() => expect(t.ofType('childView').length).toBeGreaterThan(before));
-  });
-
-  it('answers nothing for a child that is not open', async () => {
-    const t = setup({});
-    await t.host.answer({ ...ANSWER, answer: 'approve' });
-    expect(t.calls).toEqual([]);
-    expect(t.ofType('checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a1', error: 'The child plan is no longer open.' }]);
+    await t.host.show('elsewhere');
+    expect(t.ofType('childView')).toHaveLength(before);
+    await t.host.show('child');
+    expect(t.ofType('childView')).toHaveLength(before + 1);
   });
 });
 

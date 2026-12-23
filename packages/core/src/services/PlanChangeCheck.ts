@@ -8,7 +8,7 @@ import { applyTaskOps, opRefusalText, type ApplyTaskOpsResult, type OpRef, type 
 import * as PlanGraph from './PlanGraph';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
-import { SCRIPT_PAST_THE_RULES, delegatedRequest, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
+import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 import { planSize, scopeOverlaps } from '../models/Delegation';
 import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
@@ -93,11 +93,12 @@ export interface PlanChangeScope {
   /**
    * The node a change is made on, with what it holds now and how far below the
    * root it stands, read as each check runs (ADR-0056 M4). Absent or undefined,
-   * nothing may delegate: a one-shot planner has no node, and a build that does
-   * not offer delegation reads no mandate for it. `budget` is absent while no
-   * ledger is open: the mandate's limit is then all this node knows.
+   * nothing may delegate: a one-shot planner has no node. `offered` is whether
+   * the build offers delegation: where it does not, a change meets none of a
+   * node's limits (ADR-0055 D21). `budget` is absent while no ledger is open:
+   * the mandate's limit is then all this node knows.
    */
-  node?(): { mandate: Mandate; level: number; budget?: NodeFunds } | undefined;
+  node?(): { mandate: Mandate; level: number; offered: boolean; budget?: NodeFunds } | undefined;
   /** Whether a script can run sealed here (ADR-0036 S6): a change that brings a read-only one waits on this, as an attached skill waits on its lookup. */
   canSeal?(): Promise<boolean>;
   /** Where attached skill names are looked up; absent, none are. */
@@ -218,14 +219,10 @@ export class PlanChangeCheck {
   private delegation(): Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts'> {
     const node = this.scope.node?.();
     if (!node) return {};
-    // A flat root is refused in the words a build without delegation used: its planner was never taught the grant it would name.
-    if (node.level === 0 && !node.mandate.grants.has('delegate')) return {};
-    // A node with no depth left is refused by its depth, which is what it lacks, whatever it holds (ADR-0055 D19).
-    const bottom = node.mandate.limits.depth <= 0;
+    const { refusal } = delegationStance(node.mandate, node);
     return {
-      delegationRefusal: bottom ? mandateRefusalText({ level: node.level, field: 'limits.depth', asked: 'a child', there: 'no depth left' })
-        : node.mandate.grants.has('delegate') ? null : missingGrant(node.level, node.mandate, 'delegate'),
-      ...(node.level > 0 ? { sealsScripts: (task) => runsSealed(node.mandate, task) } : {}),
+      ...(refusal !== undefined ? { delegationRefusal: refusal } : {}),
+      ...(node.offered && node.level > 0 ? { sealsScripts: (task) => runsSealed(node.mandate, task) } : {}),
     };
   }
 
@@ -329,7 +326,7 @@ export class PlanChangeCheck {
    */
   private pastMandate(before: readonly Task[], after: readonly Task[]): PlanChangeError[] {
     const node = this.scope.node?.();
-    if (!node) return [];
+    if (!node?.offered) return [];
     const { level } = node;
     const funds = node.budget ?? { limit: node.mandate.limits.tokens, left: node.mandate.limits.tokens, stillAsks: statedBudget };
     const mandate = { ...node.mandate, limits: { ...node.mandate.limits, tokens: funds.limit } };

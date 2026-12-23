@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetWarning, treeShapeSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -179,6 +179,12 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(SUBPLANNER_CHILD).toMatch(/Act/);
     expect(SUBPLANNER_CHILD).toMatch(/autorun/);
     expect(`${SUBPLANNER_SCOPE}${SUBPLANNER_ACCOUNTING}${SUBPLANNER_CHILD}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
+  });
+
+  it('says what a tree budget lets a tree spend, its warning after anything a surface adds', () => {
+    expect(treeBudgetHint(100_000_000)).toBe('A tree of plans may spend up to 100,000,000 tokens.');
+    expect(treeBudgetHint(100_000_000, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 100,000,000 tokens. Shared by every plan in the tree.');
+    expect(treeBudgetHint(1, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 1 token. Shared by every plan in the tree. Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
   });
 
   // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.

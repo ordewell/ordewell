@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { isGranted, toApprovalDecision, type ApprovalAnswer, type ApprovalAnswerResponse, type ApprovalsResponse, type MachineLabel } from '@ordewell/core';
+import { approvalCommand, APPROVAL_NOT_OUTSTANDING, isGranted, toApprovalDecision, type ApprovalAnswer, type ApprovalAnswerResponse, type ApprovalsResponse, type MachineLabel } from '@ordewell/core';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
 import { failure, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
@@ -64,15 +64,12 @@ export function approvalsRoute(pool: OrchestratorPool) {
       // A runner request goes through the command seam as the user's answer, so
       // their action is kept in the timeline (ADR-0029). The planner's own
       // prompt is no execution action and is answered directly.
-      const request = session.outstandingApprovals().find((pending) => pending.id === approvalId)?.request;
-      if (request?.taskId) {
-        const outcome = await session.execute(
-          { command: 'answer_approval', task: request.taskId, approval: approvalId, answer: decided.decision, ...(decided.decision === 'deny' && decided.note ? { note: decided.note } : {}) },
-          userActor(callerMachine(c, pool)),
-        );
+      const command = approvalCommand(session.outstandingApprovals().find((pending) => pending.id === approvalId), answer);
+      if (command) {
+        const outcome = await session.execute(command, userActor(callerMachine(c, pool)));
         if (!outcome.ok) return refuse(c, 400, outcome.message, 'refused');
       } else if (!resolve(session, approvalId, answer, recordedMachine(c, pool, sessionId))) {
-        return refuse(c, 409, 'Approval is no longer outstanding: it timed out or was already answered.', 'approval_not_outstanding');
+        return refuse(c, 409, APPROVAL_NOT_OUTSTANDING, 'approval_not_outstanding');
       }
     } catch (err) {
       return failure(c, err, 'answer approval');

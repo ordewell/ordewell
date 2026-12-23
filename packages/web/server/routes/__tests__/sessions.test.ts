@@ -55,6 +55,7 @@ function fakePool(overrides: Partial<OrchestratorPool> = {}): OrchestratorPool {
     close: vi.fn(async () => undefined),
     reclaim: vi.fn(async () => undefined),
     runLiveElsewhere: vi.fn().mockReturnValue(null),
+    markDeleted: vi.fn().mockReturnValue(null),
     ...overrides,
   } as unknown as OrchestratorPool;
 }

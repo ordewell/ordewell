@@ -2,10 +2,11 @@ import { ROOT_NODE, parentPath, type NodePath } from '../models/TreeEvent';
 import { flattenTasks, type LegacyPlanState, type Task } from '../models/Task';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
+import { CHILD_PLAN_ENDED } from './childPlanText';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanEntry, type ChildPlanView, type ChildTaskControl, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { EMPTY_RUN, reduceRun } from './runView';
 
-export const CHILD_ENDED = { ok: false, code: 'view_only', message: 'This child plan has ended, so it only reads. Continue its task to speak to it.' } as const;
+export const CHILD_ENDED = { ok: false, code: 'view_only', message: `${CHILD_PLAN_ENDED} Continue its task to speak to it.` } as const;
 
 /** A fresh retry let this one go or its task left the plan, so a Continue would not reach it. */
 const CHILD_LET_GO = { ok: false, code: 'view_only', message: 'This child plan has ended and its task no longer leads to it, so it only reads.' } as const;

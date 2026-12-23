@@ -18,6 +18,7 @@ import type { MergeWaiting } from './MergeBlockWait';
 import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { checkpointCommand } from './checkpointAnswer';
 import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
 import { textHead } from '../utils/textCut';
 
@@ -726,8 +727,8 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'allow': return command({ ...request, answer: 'allow' });
     case 'allow-for-task': return command({ ...request, answer: 'allowForTask' });
     case 'deny': return command({ ...request, answer: 'deny', ...(said ? { note: said } : {}) });
-    case 'approve': return command({ command: 'answer_checkpoint', task, answer: 'approve', ...(raiseTokens !== undefined ? { raiseTokens } : {}) });
-    case 'reject': return command({ command: 'answer_checkpoint', task, answer: 'reject', ...(said ? { reason: said } : {}) });
+    case 'approve': return command(checkpointCommand(task, 'approve', { raiseTokens }));
+    case 'reject': return command(checkpointCommand(task, 'reject', { reason: said }));
     case 'reply': return command({ command: 'message_task', task, text: note ?? '' });
     case 'resume':
     case 'continue': return command({ command: 'retry_task', task, from: 'session', ...(said ? { message: said } : {}) });

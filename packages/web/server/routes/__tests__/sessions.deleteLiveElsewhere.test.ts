@@ -112,6 +112,25 @@ describe('DELETE /api/sessions/:id for a session another Ordewell process is run
     expect(kept()).toBe(false);
   });
 
+  it('is closed by a process that held it idle, which neither runs it again nor saves it back', async () => {
+    const daemon = new OrchestratorPool({ leaseHost: holder, accountLimitCollectors: () => [] });
+    try {
+      daemon.adoptSavedSession(SESSION, ws);
+      const session = daemon.session(SESSION, ws);
+
+      expect(await del()).toEqual({ ok: true });
+      await session.execute({ command: 'force_start', task: 't1' }, { kind: 'user' }).catch(() => undefined);
+
+      await vi.waitFor(() => expect(daemon.holds(SESSION, ws)).toBe(false));
+      await session.gone;
+      expect(kept()).toBe(false);
+      expect(listSessions(ws)).toEqual([]);
+      await vi.waitFor(() => expect(existsSync(sessionDataDir(SESSION, ws))).toBe(false));
+    } finally {
+      daemon.destroyAll();
+    }
+  });
+
   it('deletes once the run there has settled', async () => {
     run();
     live = false;
