@@ -3,13 +3,13 @@ import type {
 } from '@ordewell/core';
 import {
   beforeOpenTurn, DaemonRefusal, DaemonStream, ReconnectBackoff,
-  type DaemonFrame,
+  type DaemonFrame, type DaemonRouteId, type RouteBody, type RouteResponse,
 } from '@ordewell/core/plan-utils';
 import type { ChildCheckpointAnswer, HostToWebview } from '../shared/protocol';
 import { ConversationViewHost } from './ConversationViewHost';
 import type { ChildPlanPort } from './ChatRouter';
 import { joinedTurn, replayTurn } from './DaemonStream';
-import type { DaemonCall, StreamEvent } from './daemonTransport';
+import type { StreamEvent } from './daemonTransport';
 
 const NOT_OPEN = 'The child plan is no longer open.';
 const ENDED = 'This child plan has ended, so it only reads.';
@@ -28,7 +28,7 @@ type ChildRead = ChildPlanView & { position: StreamStamp };
 
 /** What the host of a chat gives the child plans: the daemon's calls, its child socket where it has one, and the chat to draw into. */
 export interface DaemonChildPorts {
-  call: DaemonCall;
+  call<Id extends DaemonRouteId>(route: Id, params?: Readonly<Record<string, string>>, body?: RouteBody<Id>): Promise<RouteResponse<Id>>;
   /** A child plan's own socket, `/ws/session/:root/child/:childId`: each frame as it comes, then `closed` once. Returns the unsubscribe. */
   subscribeChild?(rootId: string, childId: string, listener: (event: StreamEvent) => void): () => void;
   /** The session at the top, which every child is found through. */
