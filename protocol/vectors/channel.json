@@ -1,0 +1,611 @@
+{
+  "version": 1,
+  "messages": {
+    "valid": [
+      { "name": "the phone's hello", "sender": "phone", "hex": "0100000000", "text": "{\"versions\":[1],\"contract\":11,\"since\":11}",
+        "decoded": { "kind": "hello", "versions": [1], "contract": 11, "since": 11 } },
+      { "name": "a hello with a field this reader does not know", "sender": "phone", "hex": "0100000000", "text": "{\"versions\":[2,1],\"contract\":14,\"since\":9,\"later\":{\"a\":[1]}}",
+        "decoded": { "kind": "hello", "versions": [2, 1], "contract": 14, "since": 9 } },
+      { "name": "the computer's welcome", "sender": "computer", "hex": "0200000000", "text": "{\"version\":1,\"contract\":12,\"since\":11}",
+        "decoded": { "kind": "welcome", "version": 1, "contract": 12, "since": 11 } },
+      { "name": "a call with no body", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions?workspace=%2FUsers%2Fme%2Fapp\"}",
+        "decoded": { "kind": "call", "id": 1, "method": "GET", "path": "/api/sessions?workspace=%2FUsers%2Fme%2Fapp" } },
+      { "name": "a call whose id and query are escaped as a client escapes them", "sender": "phone", "hex": "0300000004", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions/a%2Fb%20%C3%A9~(1)?workspace=C%3A%5Cw%7E+x&dir=../a/%2E\"}",
+        "decoded": { "kind": "call", "id": 4, "method": "GET", "path": "/api/sessions/a%2Fb%20%C3%A9~(1)?workspace=C%3A%5Cw%7E+x&dir=../a/%2E" } },
+      { "name": "a call that announces its body", "sender": "phone", "hex": "0300010203", "text": "{\"method\":\"POST\",\"path\":\"/api/plans/s-1/converse/message\",\"body\":17}",
+        "decoded": { "kind": "call", "id": 66051, "method": "POST", "path": "/api/plans/s-1/converse/message", "body": 17 } },
+      { "name": "a call whose body is as large as one may be", "sender": "phone", "hex": "0300000002", "text": "{\"method\":\"POST\",\"path\":\"/api/sessions/s-1/attachments\",\"body\":33554432}",
+        "decoded": { "kind": "call", "id": 2, "method": "POST", "path": "/api/sessions/s-1/attachments", "body": 33554432 } },
+      { "name": "a session stream", "sender": "phone", "hex": "0400000003", "text": "{\"path\":\"/ws/session/s-1?workspace=%2Fw\"}",
+        "decoded": { "kind": "stream", "id": 3, "path": "/ws/session/s-1?workspace=%2Fw" } },
+      { "name": "a child plan's stream, at the highest id", "sender": "phone", "hex": "04ffffffff", "text": "{\"path\":\"/ws/session/s-1/child/c.2~x\"}",
+        "decoded": { "kind": "stream", "id": 4294967295, "path": "/ws/session/s-1/child/c.2~x" } },
+      { "name": "an answer", "sender": "computer", "hex": "0500000001", "text": "{\"status\":200}",
+        "decoded": { "kind": "answer", "id": 1, "status": 200 } },
+      { "name": "a piece with more to follow", "sender": "phone", "hex": "06000000027b22",
+        "decoded": { "kind": "more", "id": 2, "data": { "hex": "7b22" } } },
+      { "name": "the last piece", "sender": "computer", "hex": "07000000027d",
+        "decoded": { "kind": "end", "id": 2, "data": { "hex": "7d" } } },
+      { "name": "an empty last piece", "sender": "computer", "hex": "0700000002",
+        "decoded": { "kind": "end", "id": 2, "data": { "hex": "" } } },
+      { "name": "the largest piece", "sender": "computer", "hex": "0600000001", "fill": { "byte": "61", "count": 65513 },
+        "decoded": { "kind": "more", "id": 1, "data": { "hex": "", "fill": { "byte": "61", "count": 65513 } } } },
+      { "name": "credit", "sender": "phone", "hex": "080000000100020000",
+        "decoded": { "kind": "credit", "id": 1, "bytes": 131072 } },
+      { "name": "the phone cancels a call", "sender": "phone", "hex": "0900000001", "text": "{\"code\":\"cancelled\"}",
+        "decoded": { "kind": "close", "id": 1, "code": "cancelled" } },
+      { "name": "the daemon closed a stream's socket", "sender": "computer", "hex": "0900000003", "text": "{\"code\":\"ended\",\"socket\":4404,\"detail\":\"No such child plan in this tree\"}",
+        "decoded": { "kind": "close", "id": 3, "code": "ended", "socket": 4404, "detail": "No such child plan in this tree" } },
+      { "name": "the whole channel ends", "sender": "computer", "hex": "0900000000", "text": "{\"code\":\"protocol\",\"detail\":\"duplicate\"}",
+        "decoded": { "kind": "close", "id": 0, "code": "protocol", "detail": "duplicate" } },
+      { "name": "a close code this reader does not know", "sender": "computer", "hex": "0900000004", "text": "{\"code\":\"some-later-code\"}",
+        "decoded": { "kind": "close", "id": 4, "code": "some-later-code" } },
+      { "name": "ping", "sender": "phone", "hex": "0a00000000", "decoded": { "kind": "ping" } },
+      { "name": "pong", "sender": "computer", "hex": "0b00000000", "decoded": { "kind": "pong" } }
+    ],
+    "invalid": [
+      { "name": "no bytes", "sender": "phone", "hex": "", "error": "empty" },
+      { "name": "kind 0", "sender": "phone", "hex": "0000000001", "error": "unknown-type" },
+      { "name": "a kind no version defines", "sender": "phone", "hex": "0c00000001", "error": "unknown-type" },
+      { "name": "JSON with no header", "sender": "phone", "hex": "", "text": "{\"v\":1,\"name\":\"iPhone\"}", "error": "unknown-type" },
+      { "name": "a header cut short", "sender": "phone", "hex": "03000000", "error": "malformed" },
+      { "name": "one byte over the largest message", "sender": "computer", "hex": "0600000001", "fill": { "byte": "61", "count": 65514 }, "error": "too-large" },
+      { "name": "a welcome from the phone", "sender": "phone", "hex": "0200000000", "text": "{\"version\":1,\"contract\":12,\"since\":11}", "error": "not-allowed-from-sender" },
+      { "name": "an answer from the phone", "sender": "phone", "hex": "0500000001", "text": "{\"status\":200}", "error": "not-allowed-from-sender" },
+      { "name": "a pong from the phone", "sender": "phone", "hex": "0b00000000", "error": "not-allowed-from-sender" },
+      { "name": "a hello from the computer", "sender": "computer", "hex": "0100000000", "text": "{\"versions\":[1],\"contract\":11,\"since\":11}", "error": "not-allowed-from-sender" },
+      { "name": "a call from the computer", "sender": "computer", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\"}", "error": "not-allowed-from-sender" },
+      { "name": "a stream from the computer", "sender": "computer", "hex": "0400000001", "text": "{\"path\":\"/ws/session/s\"}", "error": "not-allowed-from-sender" },
+      { "name": "a ping from the computer", "sender": "computer", "hex": "0a00000000", "error": "not-allowed-from-sender" },
+      { "name": "a call with id 0", "sender": "phone", "hex": "0300000000", "text": "{\"method\":\"GET\",\"path\":\"/api/server\"}", "error": "bad-field" },
+      { "name": "a piece with id 0", "sender": "phone", "hex": "070000000061", "error": "bad-field" },
+      { "name": "credit with id 0", "sender": "phone", "hex": "080000000000000001", "error": "bad-field" },
+      { "name": "a hello with an id", "sender": "phone", "hex": "0100000001", "text": "{\"versions\":[1],\"contract\":11,\"since\":11}", "error": "bad-field" },
+      { "name": "a ping with an id", "sender": "phone", "hex": "0a00000001", "error": "bad-field" },
+      { "name": "a ping with a body", "sender": "phone", "hex": "0a0000000000", "error": "malformed" },
+      { "name": "an empty piece with more to follow", "sender": "phone", "hex": "0600000001", "error": "empty" },
+      { "name": "credit cut short", "sender": "phone", "hex": "0800000001000001", "error": "malformed" },
+      { "name": "credit with a byte too many", "sender": "phone", "hex": "08000000010000000100", "error": "malformed" },
+      { "name": "credit of nothing", "sender": "phone", "hex": "080000000100000000", "error": "bad-field" },
+      { "name": "a call that is not JSON", "sender": "phone", "hex": "0300000001", "text": "GET /api/server", "error": "malformed" },
+      { "name": "a call with no JSON", "sender": "phone", "hex": "0300000001", "error": "malformed" },
+      { "name": "a call that is a JSON array", "sender": "phone", "hex": "0300000001", "text": "[\"GET\",\"/api/server\"]", "error": "malformed" },
+      { "name": "a call that is not UTF-8", "sender": "phone", "hex": "03000000017bff7d", "error": "malformed" },
+      { "name": "a call that names its path twice", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\",\"path\":\"/api/settings\"}", "error": "malformed" },
+      { "name": "a call that names its path twice, once escaped", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\",\"p\\u0061th\":\"/api/settings\"}", "error": "malformed" },
+      { "name": "a call with no method", "sender": "phone", "hex": "0300000001", "text": "{\"path\":\"/api/server\"}", "error": "missing-field" },
+      { "name": "a call with no path", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\"}", "error": "missing-field" },
+      { "name": "a method in lower case", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"get\",\"path\":\"/api/server\"}", "error": "bad-field" },
+      { "name": "a method no route has", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"CONNECT\",\"path\":\"/api/server\"}", "error": "bad-field" },
+      { "name": "a method that names an object's own member", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"constructor\",\"path\":\"/api/server\"}", "error": "bad-field" },
+      { "name": "a call outside /api/", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/ws/session/s\"}", "error": "bad-field" },
+      { "name": "a call to a whole URL", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"http://evil.example/api/server\"}", "error": "bad-field" },
+      { "name": "a call to another host", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"//evil.example/api/server\"}", "error": "bad-field" },
+      { "name": "a path with an empty segment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api//server\"}", "error": "bad-field" },
+      { "name": "a path that ends in a slash", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server/\"}", "error": "bad-field" },
+      { "name": "a path with a dot segment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/sessions/../server/shutdown\"}", "error": "bad-field" },
+      { "name": "a path with an escaped dot segment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/sessions/%2e%2E/server/shutdown\"}", "error": "bad-field" },
+      { "name": "a path with a half-escaped dot segment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/sessions/.%2e/server/shutdown\"}", "error": "bad-field" },
+      { "name": "a path that spells a letter as an escape", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/server/%73hutdown\"}", "error": "bad-field" },
+      { "name": "a path that spells a digit as an escape", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions/%31\"}", "error": "bad-field" },
+      { "name": "a path that spells a hyphen as an escape", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions/s%2D1\"}", "error": "bad-field" },
+      { "name": "a path with a single dot segment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/./server\"}", "error": "bad-field" },
+      { "name": "a path with a backslash", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions\\\\..\\\\server\"}", "error": "bad-field" },
+      { "name": "a path with a fragment", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server#x\"}", "error": "bad-field" },
+      { "name": "a path with a space", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server x\"}", "error": "bad-field" },
+      { "name": "a path with a line break", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\\r\\nHost: x\"}", "error": "bad-field" },
+      { "name": "a path that ends in a line break", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\\n\"}", "error": "bad-field" },
+      { "name": "a path with a letter outside ASCII", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions/caf\u00e9\"}", "error": "bad-field" },
+      { "name": "a path with a cut escape", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/sessions/%2\"}", "error": "bad-field" },
+      { "name": "a body of 0 bytes announced", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/git/stage\",\"body\":0}", "error": "bad-field" },
+      { "name": "a body of half a byte announced", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/git/stage\",\"body\":1.5}", "error": "bad-field" },
+      { "name": "a body length as text", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/git/stage\",\"body\":\"17\"}", "error": "bad-field" },
+      { "name": "a body over the largest", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"POST\",\"path\":\"/api/git/stage\",\"body\":33554433}", "error": "too-large" },
+      { "name": "a GET with a body", "sender": "phone", "hex": "0300000001", "text": "{\"method\":\"GET\",\"path\":\"/api/server\",\"body\":2}", "error": "bad-field" },
+      { "name": "a stream outside /ws/", "sender": "phone", "hex": "0400000001", "text": "{\"path\":\"/api/server\"}", "error": "bad-field" },
+      { "name": "a stream with a dot segment", "sender": "phone", "hex": "0400000001", "text": "{\"path\":\"/ws/session/s/../../../api/server\"}", "error": "bad-field" },
+      { "name": "a stream with no path", "sender": "phone", "hex": "0400000001", "text": "{}", "error": "missing-field" },
+      { "name": "an answer with no status", "sender": "computer", "hex": "0500000001", "text": "{}", "error": "missing-field" },
+      { "name": "an answer with an informational status", "sender": "computer", "hex": "0500000001", "text": "{\"status\":101}", "error": "bad-field" },
+      { "name": "an answer with a status past 599", "sender": "computer", "hex": "0500000001", "text": "{\"status\":600}", "error": "bad-field" },
+      { "name": "a hello with no versions", "sender": "phone", "hex": "0100000000", "text": "{\"contract\":11,\"since\":11}", "error": "missing-field" },
+      { "name": "a hello with an empty version list", "sender": "phone", "hex": "0100000000", "text": "{\"versions\":[],\"contract\":11,\"since\":11}", "error": "bad-field" },
+      { "name": "a hello with 17 versions", "sender": "phone", "hex": "0100000000", "text": "{\"versions\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"contract\":11,\"since\":11}", "error": "bad-field" },
+      { "name": "a hello whose since is past its contract", "sender": "phone", "hex": "0100000000", "text": "{\"versions\":[1],\"contract\":11,\"since\":12}", "error": "bad-field" },
+      { "name": "a welcome with no contract", "sender": "computer", "hex": "0200000000", "text": "{\"version\":1,\"since\":11}", "error": "missing-field" },
+      { "name": "a welcome with version 0", "sender": "computer", "hex": "0200000000", "text": "{\"version\":0,\"contract\":11,\"since\":11}", "error": "bad-field" },
+      { "name": "a close with no code", "sender": "phone", "hex": "0900000001", "text": "{}", "error": "missing-field" },
+      { "name": "a close code in upper case", "sender": "phone", "hex": "0900000001", "text": "{\"code\":\"Cancelled\"}", "error": "bad-field" },
+      { "name": "a close code that ends in a line break", "sender": "phone", "hex": "0900000001", "text": "{\"code\":\"cancelled\\n\"}", "error": "bad-field" },
+      { "name": "a socket code no WebSocket has", "sender": "computer", "hex": "0900000001", "text": "{\"code\":\"ended\",\"socket\":5000}", "error": "bad-field" },
+      { "name": "a close detail of 513 bytes", "sender": "computer", "hex": "0900000001", "text": "{\"code\":\"ended\",\"detail\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééx\"}", "error": "bad-field" }
+    ]
+  },
+  "conversations": [
+    { "name": "the computer answers a call with no body", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/server","body":{}}]},
+      {"do":"answer","id":1,"status":200,"body":{"text":"{\"contract\":12}"}},
+      {"sends":[{"kind":"answer","id":1,"status":200},{"kind":"end","id":1,"data":{"text":"{\"contract\":12}"}}]}
+    ] },
+    { "name": "the computer hands over a call once its whole body has come", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":5},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"{\"a"}},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"\"}"}},"events":[{"type":"call","id":1,"method":"POST","path":"/api/git/stage","body":{"text":"{\"a\"}"}}]},
+      {"do":"answer","id":1,"status":204,"body":{}},
+      {"sends":[{"kind":"answer","id":1,"status":204},{"kind":"end","id":1,"data":{}}]}
+    ] },
+    { "name": "two calls and a stream at once, answered out of order, a piece of each in turn", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/sessions"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/sessions","body":{}}]},
+      {"receive":{"kind":"stream","id":2,"path":"/ws/session/s"},"events":[{"type":"stream","id":2,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"call","id":3,"method":"GET","path":"/api/runners"},"events":[{"type":"call","id":3,"method":"GET","path":"/api/runners","body":{}}]},
+      {"do":"answer","id":3,"status":200,"body":{"fill":{"byte":"62","count":100000}}},
+      {"do":"answer","id":1,"status":200,"body":{"fill":{"byte":"61","count":131026}}},
+      {"do":"frame","id":2,"data":{"text":"{\"type\":\"connected\"}"}},
+      {"sends":[{"kind":"answer","id":3,"status":200},{"kind":"answer","id":1,"status":200},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"end","id":2,"data":{"text":"{\"type\":\"connected\"}"}},{"kind":"more","id":3,"data":{"fill":{"byte":"62","count":65513}}},{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"end","id":3,"data":{"fill":{"byte":"62","count":34487}}}]}
+    ] },
+    { "name": "an answer over the window waits for credit", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/files/content"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/files/content","body":{}}]},
+      {"do":"answer","id":1,"status":200,"body":{"fill":{"byte":"61","count":300000}}},
+      {"sends":[{"kind":"answer","id":1,"status":200},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":92}}}]},
+      {"receive":{"kind":"credit","id":1,"bytes":30000},"events":[]},
+      {"sends":[{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":30000}}}]},
+      {"receive":{"kind":"credit","id":1,"bytes":131072},"events":[]},
+      {"sends":[{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":7856}}}]},
+      {"receive":{"kind":"credit","id":1,"bytes":7856},"events":[]}
+    ] },
+    { "name": "a request body earns credit as it is read, half a window at a time", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/sessions/s/attachments","body":300000},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"sends":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"sends":[{"kind":"credit","id":1,"bytes":196539}]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":37948}}},"events":[{"type":"call","id":1,"method":"POST","path":"/api/sessions/s/attachments","body":{"fill":{"byte":"61","count":300000}}}]},
+      {"sends":[]}
+    ] },
+    { "name": "a cancelled call's answer is never sent", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/sessions"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/sessions","body":{}}]},
+      {"receive":{"kind":"close","id":1,"code":"cancelled"},"events":[{"type":"close","id":1,"code":"cancelled"}]},
+      {"do":"answer","id":1,"status":200,"body":{"text":"[]"}},
+      {"sends":[]},
+      {"receive":{"kind":"close","id":1,"code":"cancelled"},"events":[]},
+      {"receive":{"kind":"credit","id":1,"bytes":10},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "a call cancelled before its body came is never handed over", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":5},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"{\"a"}},"events":[]},
+      {"receive":{"kind":"close","id":1,"code":"cancelled"},"events":[{"type":"close","id":1,"code":"cancelled"}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"\"}"}},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "the computer refuses a call", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/server/shutdown"},"events":[{"type":"call","id":1,"method":"POST","path":"/api/server/shutdown","body":{}}]},
+      {"do":"close","id":1,"code":"refused","detail":"only from the computer"},
+      {"sends":[{"kind":"close","id":1,"code":"refused","detail":"only from the computer"}]}
+    ] },
+    { "name": "the last frames go out before the word that the daemon closed the socket", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"do":"frame","id":1,"data":{"text":"one"}},
+      {"do":"frame","id":1,"data":{}},
+      {"do":"close","id":1,"code":"ended","socket":4410,"detail":"Disconnected"},
+      {"do":"frame","id":1,"data":{"text":"too late"},"queued":false},
+      {"sends":[{"kind":"end","id":1,"data":{"text":"one"}},{"kind":"end","id":1,"data":{}},{"kind":"close","id":1,"code":"ended","socket":4410,"detail":"Disconnected"}]}
+    ] },
+    { "name": "a phone that reads too slowly loses the stream, never a frame of it", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"do":"frame","id":1,"data":{"fill":{"byte":"61","count":1310720}}},
+      {"sends":[{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":92}}}]},
+      {"do":"frame","id":1,"data":{"text":"one more"},"queued":false},
+      {"sends":[{"kind":"close","id":1,"code":"behind"}]},
+      {"receive":{"kind":"credit","id":1,"bytes":196539},"events":[]},
+      {"receive":{"kind":"stream","id":2,"path":"/ws/session/s"},"events":[{"type":"stream","id":2,"path":"/ws/session/s"}]}
+    ] },
+    { "name": "a ping is answered, once however many wait", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"ping"},"events":[]},
+      {"receive":{"kind":"ping"},"events":[]},
+      {"sends":[{"kind":"pong"}]},
+      {"receive":{"kind":"ping"},"events":[]},
+      {"sends":[{"kind":"pong"}]}
+    ] },
+    { "name": "no channel version in common", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[2,3],"contract":20,"since":11},"events":[{"type":"end","by":"us","code":"version"}]},
+      {"sends":[{"kind":"close","id":0,"code":"version"}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "the phone's app is too old for this daemon", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":10,"since":9},"events":[{"type":"end","by":"us","code":"contract","outdated":"them"}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11},{"kind":"close","id":0,"code":"contract"}]}
+    ] },
+    { "name": "this daemon is too old for the phone's app", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":15,"since":13},"events":[{"type":"end","by":"us","code":"contract","outdated":"us"}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11},{"kind":"close","id":0,"code":"contract"}]}
+    ] },
+    { "name": "a newer app that still drives this daemon, and offers a newer channel too", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[2,1],"contract":15,"since":12},"events":[{"type":"open","contract":15,"since":12}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]}
+    ] },
+    { "name": "the phone ends the channel", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"close","id":0,"code":"going-away"},"events":[{"type":"end","by":"them","code":"going-away"}]},
+      {"do":"frame","id":1,"data":{"text":"x"},"queued":false},
+      {"receive":{"kind":"ping"},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "the daemon stops", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"do":"frame","id":1,"data":{"text":"x"}},
+      {"do":"end","code":"going-away"},
+      {"sends":[{"kind":"close","id":0,"code":"going-away"}]},
+      {"receive":{"kind":"ping"},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "the computer refuses a call before the hello", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses a second hello", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"hello","versions":[1],"contract":12,"since":12},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses an exchange id used twice while it is open", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"end","by":"us","code":"protocol","detail":"duplicate"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"duplicate"}]}
+    ] },
+    { "name": "the computer refuses the id of a call already answered", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/server","body":{}}]},
+      {"do":"answer","id":1,"status":200,"body":{}},
+      {"sends":[{"kind":"answer","id":1,"status":200},{"kind":"end","id":1,"data":{}}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"end","by":"us","code":"protocol","detail":"duplicate"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"duplicate"}]}
+    ] },
+    { "name": "the computer refuses an id that skips one", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":2,"method":"GET","path":"/api/server"},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses a piece for an exchange never opened", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"x"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"unknown-exchange"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unknown-exchange"}]}
+    ] },
+    { "name": "the computer refuses credit for an exchange never opened", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"credit","id":7,"bytes":1},"events":[{"type":"end","by":"us","code":"protocol","detail":"unknown-exchange"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unknown-exchange"}]}
+    ] },
+    { "name": "the computer refuses a close of an exchange never opened", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"close","id":1,"code":"cancelled"},"events":[{"type":"end","by":"us","code":"protocol","detail":"unknown-exchange"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unknown-exchange"}]}
+    ] },
+    { "name": "the computer refuses anything said on a stream", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"x"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses a body for a call that announced none", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"call","id":1,"method":"GET","path":"/api/server","body":{}}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"x"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses a body that goes on after its end", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":2},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"{}"}},"events":[{"type":"call","id":1,"method":"POST","path":"/api/git/stage","body":{"text":"{}"}}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"{}"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the computer refuses a body longer than announced", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":2},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"{ }"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"bad-length"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"bad-length"}]}
+    ] },
+    { "name": "the computer refuses a body shorter than announced", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":3},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"{}"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"bad-length"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"bad-length"}]}
+    ] },
+    { "name": "the computer refuses more bytes than were granted", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":300000},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":93}}},"events":[{"type":"end","by":"us","code":"protocol","detail":"over-credit"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"over-credit"}]}
+    ] },
+    { "name": "the computer refuses credit past the window", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"stream","id":1,"path":"/ws/session/s"},"events":[{"type":"stream","id":1,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"credit","id":1,"bytes":1},"events":[{"type":"end","by":"us","code":"protocol","detail":"over-credit"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"over-credit"}]}
+    ] },
+    { "name": "the computer refuses bodies that together pass the largest", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":33554432},"events":[]},
+      {"receive":{"kind":"call","id":2,"method":"POST","path":"/api/git/stage","body":1},"events":[{"type":"end","by":"us","code":"protocol","detail":"too-large"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"too-large"}]}
+    ] },
+    { "name": "the computer refuses one exchange too many", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"opens":64},
+      {"receive":{"kind":"stream","id":65,"path":"/ws/session/s"},"events":[{"type":"end","by":"us","code":"protocol","detail":"too-many"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"too-many"}]}
+    ] },
+    { "name": "the computer refuses a kind no version defines", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"hex":"0c00000001"},"events":[{"type":"end","by":"us","code":"protocol","detail":"unknown-type"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unknown-type"}]}
+    ] },
+    { "name": "the computer refuses a message that is not JSON where one is due", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"hex":"0300000001","text":"nonsense"},"events":[{"type":"end","by":"us","code":"protocol","detail":"malformed"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"malformed"}]}
+    ] },
+    { "name": "the computer refuses a path a URL parser would rewrite", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"hex":"0300000001","text":"{\"method\":\"POST\",\"path\":\"/api/sessions/../server/shutdown\"}"},"events":[{"type":"end","by":"us","code":"protocol","detail":"bad-field"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"bad-field"}]}
+    ] },
+    { "name": "the computer refuses what only the computer may send", "party": "computer", "contract": 12, "since": 11, "steps": [
+      {"receive":{"kind":"hello","versions":[1],"contract":11,"since":11},"events":[{"type":"open","contract":11,"since":11}]},
+      {"sends":[{"kind":"welcome","version":1,"contract":12,"since":11}]},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[{"type":"end","by":"us","code":"protocol","detail":"not-allowed-from-sender"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"not-allowed-from-sender"}]}
+    ] },
+    { "name": "the phone calls a route", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"do":"call","method":"GET","path":"/api/server","refused":"not-open"},
+      {"receive":{"kind":"welcome","version":1,"contract":13,"since":12},"events":[{"type":"open","contract":13,"since":12}]},
+      {"do":"call","method":"GET","path":"/api/server","id":1},
+      {"sends":[{"kind":"call","id":1,"method":"GET","path":"/api/server"}]},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"{\"a\""}},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":":1}"}},"events":[{"type":"answer","id":1,"status":200,"body":{"text":"{\"a\":1}"}}]},
+      {"sends":[]}
+    ] },
+    { "name": "the phone sends a body, and two calls keep their order", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"text":"{}"},"id":1},
+      {"do":"stream","path":"/ws/session/s","id":2},
+      {"sends":[{"kind":"call","id":1,"method":"POST","path":"/api/git/stage","body":2},{"kind":"stream","id":2,"path":"/ws/session/s"},{"kind":"end","id":1,"data":{"text":"{}"}}]},
+      {"receive":{"kind":"answer","id":1,"status":409},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"{\"error\":\"no\"}"}},"events":[{"type":"answer","id":1,"status":409,"body":{"text":"{\"error\":\"no\"}"}}]}
+    ] },
+    { "name": "an empty body is sent as none", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"POST","path":"/api/plans/s/stop","body":{},"id":1},
+      {"sends":[{"kind":"call","id":1,"method":"POST","path":"/api/plans/s/stop"}]}
+    ] },
+    { "name": "the phone refuses to open what the computer would end the channel for", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"GET","path":"/api/../ws","refused":"bad-field"},
+      {"do":"call","method":"GET","path":"/api/server","body":{"text":"{}"},"refused":"bad-field"},
+      {"do":"stream","path":"/api/server","refused":"bad-field"},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"fill":{"byte":"61","count":33554433}},"refused":"too-large"},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"fill":{"byte":"61","count":33554400}},"id":1},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"fill":{"byte":"61","count":33}},"refused":"busy"},
+      {"do":"close","id":1,"code":"cancelled"},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"fill":{"byte":"61","count":33}},"id":2}
+    ] },
+    { "name": "the phone opens no more than the computer allows at once", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"opens":64},
+      {"do":"stream","path":"/ws/session/s","refused":"busy"},
+      {"do":"close","id":3,"code":"cancelled"},
+      {"do":"stream","path":"/ws/session/s","id":65}
+    ] },
+    { "name": "a stream's frames, one in pieces, until the daemon closes it", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s?workspace=%2Fw","id":1},
+      {"sends":[{"kind":"stream","id":1,"path":"/ws/session/s?workspace=%2Fw"}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"one"}},"events":[{"type":"frame","id":1,"data":{"text":"one"}}]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"tw"}},"events":[]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"o"}},"events":[{"type":"frame","id":1,"data":{"text":"two"}}]},
+      {"receive":{"kind":"end","id":1,"data":{}},"events":[{"type":"frame","id":1,"data":{}}]},
+      {"receive":{"kind":"more","id":1,"data":{"text":"half"}},"events":[]},
+      {"receive":{"kind":"close","id":1,"code":"ended","socket":4409,"detail":"Session open for another workspace"},"events":[{"type":"close","id":1,"code":"ended","socket":4409,"detail":"Session open for another workspace"}]},
+      {"sends":[]}
+    ] },
+    { "name": "a stream earns credit across its frames", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s","id":1},
+      {"sends":[{"kind":"stream","id":1,"path":"/ws/session/s"}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"61","count":65513}}}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"62","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"62","count":65513}}}]},
+      {"sends":[]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"63","count":46}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"63","count":46}}}]},
+      {"sends":[{"kind":"credit","id":1,"bytes":131072}]}
+    ] },
+    { "name": "what comes for a stream the phone left is dropped", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s","id":1},
+      {"do":"close","id":1,"code":"cancelled"},
+      {"sends":[{"kind":"stream","id":1,"path":"/ws/session/s"},{"kind":"close","id":1,"code":"cancelled"}]},
+      {"receive":{"kind":"end","id":1,"data":{"text":"one"}},"events":[]},
+      {"receive":{"kind":"close","id":1,"code":"ended","socket":1000},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "an upload past the window waits for credit, and stops when the call is cancelled", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"POST","path":"/api/sessions/s/attachments","body":{"fill":{"byte":"61","count":500000}},"id":1},
+      {"sends":[{"kind":"call","id":1,"method":"POST","path":"/api/sessions/s/attachments","body":500000},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":65513}}},{"kind":"more","id":1,"data":{"fill":{"byte":"61","count":92}}}]},
+      {"receive":{"kind":"credit","id":1,"bytes":1000},"events":[]},
+      {"do":"close","id":1,"code":"cancelled"},
+      {"sends":[{"kind":"close","id":1,"code":"cancelled"}]},
+      {"receive":{"kind":"credit","id":1,"bytes":1000},"events":[]},
+      {"sends":[]}
+    ] },
+    { "name": "the computer refuses an upload before it is all sent", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"POST","path":"/api/sessions/s/attachments","body":{"fill":{"byte":"61","count":3}},"id":1},
+      {"receive":{"kind":"close","id":1,"code":"unavailable"},"events":[{"type":"close","id":1,"code":"unavailable"}]},
+      {"sends":[{"kind":"call","id":1,"method":"POST","path":"/api/sessions/s/attachments","body":3}]}
+    ] },
+    { "name": "ping and pong", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"ping"},
+      {"sends":[{"kind":"ping"}]},
+      {"receive":{"kind":"pong"},"events":[{"type":"pong"}]}
+    ] },
+    { "name": "the computer's daemon is too old for the app", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":10,"since":9},"events":[{"type":"end","by":"us","code":"contract","outdated":"them"}]},
+      {"sends":[{"kind":"close","id":0,"code":"contract"}]}
+    ] },
+    { "name": "the app is too old for the computer's daemon", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":15,"since":13},"events":[{"type":"end","by":"us","code":"contract","outdated":"us"}]},
+      {"sends":[{"kind":"close","id":0,"code":"contract"}]},
+      {"receive":{"kind":"close","id":0,"code":"contract"},"events":[]}
+    ] },
+    { "name": "no channel version in common, as the phone reads it", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"close","id":0,"code":"version"},"events":[{"type":"end","by":"them","code":"version"}]},
+      {"sends":[]}
+    ] },
+    { "name": "the daemon goes away", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s","id":1},
+      {"receive":{"kind":"close","id":0,"code":"going-away"},"events":[{"type":"end","by":"them","code":"going-away"}]},
+      {"do":"call","method":"GET","path":"/api/server","refused":"not-open"},
+      {"sends":[]}
+    ] },
+    { "name": "the phone refuses a version it did not offer", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":2,"contract":12,"since":11},"events":[{"type":"end","by":"us","code":"protocol","detail":"unsupported-version"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unsupported-version"}]}
+    ] },
+    { "name": "the phone refuses anything before the welcome", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"pong"},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses a second welcome", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses a body before its answer", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"GET","path":"/api/server","id":1},
+      {"receive":{"kind":"end","id":1,"data":{"text":"{}"}},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses two answers to one call", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"GET","path":"/api/server","id":1},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[]},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses an answer to a stream", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s","id":1},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses an answer to a call still being sent", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"call","method":"POST","path":"/api/git/stage","body":{"text":"{}"},"id":1},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[{"type":"end","by":"us","code":"protocol","detail":"out-of-turn"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"out-of-turn"}]}
+    ] },
+    { "name": "the phone refuses an answer to a call never made", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"receive":{"kind":"answer","id":1,"status":200},"events":[{"type":"end","by":"us","code":"protocol","detail":"unknown-exchange"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"unknown-exchange"}]}
+    ] },
+    { "name": "the phone refuses frames past the window", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"do":"stream","path":"/ws/session/s","id":1},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"61","count":65513}}}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"61","count":65513}}}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"61","count":65513}}}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":65513}}},"events":[{"type":"frame","id":1,"data":{"fill":{"byte":"61","count":65513}}}]},
+      {"receive":{"kind":"end","id":1,"data":{"fill":{"byte":"61","count":93}}},"events":[{"type":"end","by":"us","code":"protocol","detail":"over-credit"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"over-credit"}]}
+    ] },
+    { "name": "the phone refuses a call from the computer", "party": "phone", "contract": 12, "since": 11, "steps": [
+      {"sends":[{"kind":"hello","versions":[1],"contract":12,"since":11}]},
+      {"receive":{"kind":"welcome","version":1,"contract":12,"since":11},"events":[{"type":"open","contract":12,"since":11}]},
+      {"receive":{"kind":"call","id":1,"method":"GET","path":"/api/server"},"events":[{"type":"end","by":"us","code":"protocol","detail":"not-allowed-from-sender"}]},
+      {"sends":[{"kind":"close","id":0,"code":"protocol","detail":"not-allowed-from-sender"}]}
+    ] }
+  ]
+}

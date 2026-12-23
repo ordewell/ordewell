@@ -13,9 +13,9 @@ const execAsync = promisify(exec);
  * resolves an augmented PATH, cached until agent detection asks again: the login shell's
  * PATH (which runs the user's profile, covering nvm/volta/asdf and friends)
  * merged over the current PATH, plus the well-known per-user bin dirs as a
- * final safety net when the login shell itself can't be queried. On Windows
- * there is no login shell to query, so the well-known dirs are the whole net —
- * see {@link windowsBinDirs}.
+ * final safety net when the login shell itself can't be queried. On Windows,
+ * which has no login shell, the registry's PATH stands in for it: see
+ * {@link windowsRegistryPath} and {@link windowsBinDirs}.
  *
  * {@link withPath} is the other half: handing the resolved PATH to a child
  * without accidentally giving it two.
@@ -27,7 +27,7 @@ const PATH_MARKER = '__ORDEWELL_PATH__';
 type ExecFn = (command: string, options?: { timeout?: number }) => Promise<{ stdout: string }>;
 
 const defaultExec: ExecFn = async (command, options) => {
-  const { stdout } = await execAsync(command, options);
+  const { stdout } = await execAsync(command, { ...options, windowsHide: true });
   return { stdout: String(stdout) };
 };
 
@@ -49,11 +49,10 @@ function posixBinDirs(): string[] {
 }
 
 /**
- * The Windows counterpart of {@link posixBinDirs}. There is no login shell to
- * ask on Windows, so this list is the only safety net when a runner was
- * installed after the host process started (the registry PATH a GUI-launched
- * VS Code inherited is a snapshot from launch time) or by an installer that
- * writes its own directory rather than amending PATH.
+ * The Windows counterpart of {@link posixBinDirs}. It is the
+ * safety net for an installer that writes its own directory rather than
+ * amending PATH, and for a registry that could not be read
+ * ({@link windowsRegistryPath}).
  *
  * The three built-in runners can each arrive by several routes, and the list
  * has to cover all of them or the picker greys out a CLI the user just
@@ -65,7 +64,7 @@ function posixBinDirs(): string[] {
  *    conspicuous omission — it is in {@link posixBinDirs}, where the same
  *    installer puts the same binary, and its absence here meant the officially
  *    documented Windows install of the flagship runner was the one Ordewell
- *    could not find.
+ *    could not find. Codex's writes to `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
  *  - **Node package managers.** npm's global prefix, and pnpm's and Yarn's,
  *    which are not under it.
  *  - **Windows package managers.** Scoop and Chocolatey shim directories, and
@@ -90,6 +89,7 @@ function windowsBinDirs(env: NodeJS.ProcessEnv, home: string): string[] {
     join(home, '.grok', 'bin'),
     join(home, '.kimi-code', 'bin'),
     ...under(localAppData, 'Programs', 'claude'),
+    ...under(localAppData, 'Programs', 'OpenAI', 'Codex', 'bin'),
 
     // Node package managers. npm's global prefix is `%APPDATA%\npm`; the
     // literal spelling is kept as a fallback for a host that does not export
@@ -128,7 +128,6 @@ export function wellKnownBinDirs(deps: { platform?: NodeJS.Platform; env?: NodeJ
 }
 
 async function loginShellPath(execImpl: ExecFn): Promise<string | null> {
-  if (process.platform === 'win32') return null;
   const shell = process.env.SHELL || '/bin/sh';
   try {
     // Markers isolate $PATH from any profile noise (motd, echo in .zprofile…).
@@ -143,11 +142,38 @@ async function loginShellPath(execImpl: ExecFn): Promise<string | null> {
   }
 }
 
+const REGISTRY_PATHS = [
+  'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+  'HKCU\\Environment',
+];
+
+/**
+ * The machine's and the user's PATH as Windows holds them now. A running
+ * process keeps the PATH it started with, while an installer amends the
+ * registry: without this, an agent (or the Node its shim needs) installed
+ * beside an open app is not found until the app restarts. `reg.exe` is named
+ * by its full path, since cmd looks in the current folder first, and that may
+ * be a cloned repository. Null when neither can be read.
+ */
+export async function windowsRegistryPath(execImpl: ExecFn = defaultExec, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const reg = path.win32.join(envValue(env, 'SystemRoot', 'win32') ?? 'C:\\Windows', 'System32', 'reg.exe');
+  const read = await Promise.all(REGISTRY_PATHS.map(async (key) => {
+    try {
+      const { stdout } = await execImpl(`"${reg}" query "${key}" /v Path`, { timeout: LOGIN_SHELL_TIMEOUT_MS });
+      const value = /^\s+Path\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/im.exec(stdout)?.[1];
+      return value?.replace(/%([^%;]+)%/g, (whole, name: string) => envValue(env, name, 'win32') ?? whole);
+    } catch {
+      return undefined;
+    }
+  }));
+  return read.filter(Boolean).join(';') || null;
+}
+
 let cachedPath: Promise<string> | null = null;
 
 /**
  * The augmented PATH for spawning user-installed CLI tools. Cached (the login
- * shell query costs ~50-200ms) until agent detection runs again, which drops
+ * shell or registry query costs ~50-200ms) until agent detection runs again, which drops
  * it through {@link clearAugmentedPathCache} so a directory an installer added
  * to the profile while the host runs is searched.
  */
@@ -162,7 +188,7 @@ export function augmentedPath(execImpl: ExecFn = defaultExec): Promise<string> {
         }
       };
       push(process.env.PATH);
-      push(await loginShellPath(execImpl));
+      push(process.platform === 'win32' ? await windowsRegistryPath(execImpl) : await loginShellPath(execImpl));
       for (const dir of wellKnownBinDirs()) push(dir);
       return segments.join(path.delimiter);
     })();

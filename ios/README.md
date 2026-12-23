@@ -44,6 +44,10 @@ OrdewellKit holds:
   answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
   session. `ComputerLinks` holds them all, and the phone's keys, only while the
   app is in front and unlocked.
+- `Channel/`: the calls and streams a phone makes inside the session
+  ([ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)),
+  a port of `packages/core/src/remote/channel` held to
+  `protocol/vectors/channel.json`. Nothing in the app uses it yet.
 - `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
 - `Security/AppLock.swift`: the optional Face ID lock.
 

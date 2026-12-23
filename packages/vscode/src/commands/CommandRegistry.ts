@@ -19,6 +19,7 @@ import { configureModelAllowlist } from './configureModelAllowlist';
 import { manageAccounts, type AccountsDeps } from './accounts';
 import { registerContainers, type ContainersDeps } from './containers';
 import { seedSavedRunners, takeDefaultRunners, toggleRunner, windowRunners } from './enabledRunners';
+import { resumeRun } from './resumeRun';
 import { pickSession, recordSessionOpen, unreadableSessionMessage } from './sessionPicker';
 import { sessionStatusWord } from './sessionStatusWord';
 import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
@@ -374,6 +375,9 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
       if (!taskId) return;
       await userCommand(taskActionCommand('cancel', taskId));
     }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('ordewell.resumeRun', () => resumeRun(vscode, deps)),
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('ordewell.saveSession', async () => {

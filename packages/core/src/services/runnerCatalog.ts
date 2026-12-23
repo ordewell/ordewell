@@ -31,7 +31,8 @@ export interface RunnerCatalogEntry {
   plansOnKey?: readonly AiProvider[];
   installDocs: string;
   /**
-   * The vendor's documented one-line installers, for an agent a first screen
+   * The vendor's documented one-line installers, each spelled so any shell of
+   * its platform runs it (Command Prompt has no `irm`), for an agent a first screen
    * with nothing that can plan offers to install; the rest stay one /planner
    * away once installed.
    */
@@ -54,7 +55,7 @@ export const RUNNER_CATALOG: readonly RunnerCatalogEntry[] = [
   // The two agents most people already pay for, so the ones a first screen offers to install.
   {
     id: 'claude-code', label: 'Claude Code', shortLabel: 'Claude', installDocs: 'https://code.claude.com/docs/en/setup',
-    installers: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', windows: 'irm https://claude.ai/install.ps1 | iex' },
+    installers: { posix: 'curl -fsSL https://claude.ai/install.sh | bash', windows: 'powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"' },
   },
   {
     id: 'codex', label: 'Codex', installDocs: 'https://github.com/openai/codex',

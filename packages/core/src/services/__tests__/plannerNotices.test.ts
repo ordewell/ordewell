@@ -11,9 +11,10 @@ describe('agentInstallRoutes: how a first screen with nothing to plan says to ge
     ]);
   });
 
-  it('gives the PowerShell installers on Windows', () => {
+  // Pasted into Command Prompt, a bare `irm` is no command: this form runs in it and in PowerShell alike.
+  it('gives the PowerShell installers on Windows, in a form Command Prompt runs too', () => {
     expect(agentInstallRoutes('windows').map((route) => route.command)).toEqual([
-      'irm https://claude.ai/install.ps1 | iex',
+      'powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"',
       'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"',
     ]);
   });

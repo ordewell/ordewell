@@ -4937,6 +4937,14 @@ and shown in the chat for a machine that is not doing the work. The client says
 its own name, so it is a label, not an identity check.
 *Avoid:* "user", "author" (it names a computer).
 
+**Phone channel** (`PhoneChannel`, `core/src/remote/channel/`; ADR-0090): what a
+paired phone and its computer say inside their Noise session: the daemon's own
+routes and session sockets, several at once. Each call or stream on it is an
+**exchange**, numbered by the phone. A stream that breaks starts again from the
+daemon's snapshot.
+*Avoid:* "tunnel" (no HTTP or socket bytes pass), "resume" for a stream opened
+again, "phone API" (there is no second one).
+
 **Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
 connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a
 `~/.ssh/config` alias and a test. For the other machine it shows steps only.
