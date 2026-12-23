@@ -11,7 +11,8 @@ const USER = { kind: 'user' } as const;
  */
 export function inProcessWebviewSession(session: Session, refuseBlockedRunner?: (runner: string) => Promise<void>): WebviewSession {
   return {
-    id: session.sessionId,
+    // Not `session.sessionId`: a goal's start mints a new one, and the window still shows this same Session.
+    id: 'in-process',
     awaitsCheckpoint: (taskId) => session.awaitsCheckpoint(taskId),
     execute: (command) => session.execute(command, USER),
     answerEscalation: (id, option, note, confirmed) => session.answerEscalation(id, option, note, confirmed),
