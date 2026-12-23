@@ -10,7 +10,7 @@ import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeSandbox, runnersKnown, startMock, untilListening, type EnvOptions, type Sandbox } from './fixtures';
+import { appEnv, closeApp, freePort, launchApp, makeSandbox, openFolder, removeSandbox, ROOT, runnersKnown, startMock, untilListening, type EnvOptions, type Sandbox } from './fixtures';
 
 export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -127,6 +127,39 @@ process.exit(1);
   fs.writeFileSync(path.join(bin, 'claude.cmd'), '@node "%~dp0claude" %*\r\n');
   fs.writeFileSync(path.join(bin, 'claude.ps1'), '& node "$PSScriptRoot/claude" $args\r\nexit $LASTEXITCODE\r\n');
   return { bin, turns };
+}
+
+/** What {@link switchableClaude}'s agent is, as a person installs it and then signs in. */
+export type AgentStage = 'absent' | 'signed-out' | 'ready';
+
+/**
+ * A `claude` that starts out missing and a spec then installs and signs in
+ * while the app runs, as a newcomer does in a terminal beside it. Every other
+ * agent's command fails as a missing one does, so an agent installed on the
+ * developer's machine, whose directories the daemon adds to PATH, never shows.
+ * Its directory takes the place of bench/pipeline's fake on PATH.
+ */
+export function switchableClaude(sandbox: Sandbox): { bin: string; become(stage: AgentStage): void } {
+  const bin = path.join(sandbox.tmp, 'switchable-bin');
+  const stage = path.join(sandbox.tmp, 'claude-stage');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(stage, 'absent');
+  const command = (name: string, script: string): void => {
+    fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env node\n${script}`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, `${name}.cmd`), `@node "%~dp0${name}" %*\r\n`);
+  };
+  for (const name of ['codex', 'opencode', 'pi', 'copilot', 'qwen', 'cline', 'gemini', 'cursor-agent', 'goose', 'agy', 'dsh', 'grok', 'kimi']) command(name, 'process.exit(127);\n');
+  command('claude', `const { readFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const stage = readFileSync(${JSON.stringify(stage)}, 'utf8');
+const argv = process.argv.slice(2);
+if (stage === 'absent') process.exit(127);
+if (argv[0] === '--version') { process.stdout.write('2.0.0 (Claude Code)\\n'); process.exit(0); }
+if (argv[0] === 'auth' && argv[1] === 'status') { process.stdout.write(JSON.stringify({ loggedIn: stage === 'ready', authMethod: stage === 'ready' ? 'claude.ai' : 'none' }) + '\\n'); process.exit(stage === 'ready' ? 0 : 1); }
+if (stage === 'signed-out') { process.stdout.write('Invalid API key · Please run /login\\n'); process.exit(1); }
+process.exit(spawnSync(process.execPath, [${JSON.stringify(path.join(ROOT, 'bench', 'pipeline', 'fake-claude', 'fake-claude.mjs'))}, ...argv], { stdio: 'inherit' }).status ?? 1);
+`);
+  return { bin, become: (next) => fs.writeFileSync(stage, next) };
 }
 
 /** A call to `port`'s daemon with the token it wrote under the sandbox's HOME. */

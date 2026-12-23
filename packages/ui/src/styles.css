@@ -2428,6 +2428,10 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   to { transform: rotate(360deg); }
 }
 
+.planner-auth-warning-body .copy-command {
+  margin-top: 4px;
+}
+
 .planner-auth-warning-agent {
   color: var(--text-primary);
   font-weight: 500;
@@ -2660,13 +2664,37 @@ section.isolation-notice {
 
 .get-started-install {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: 8px;
   font-size: 12px;
 }
 
+.install-agent a,
+.copy-command {
+  color: var(--accent);
+}
+
+.get-started-install a,
+.copy-command {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.copy-command {
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .get-started-command {
+  grid-area: 2 / 1 / auto / -1;
   font-family: var(--font-mono);
   font-size: 11px;
   padding: 3px 6px;
