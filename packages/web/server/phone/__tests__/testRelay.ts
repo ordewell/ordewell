@@ -121,6 +121,13 @@ export class TestRelay {
     }
   }
 
+  /** Loses what it stored, as a relay moved or wiped does, and every connection with it. */
+  forget(): void {
+    this.allowed.clear();
+    this.pairing = undefined;
+    for (const ws of [this.computer, ...this.phones.values()]) ws?.terminate();
+  }
+
   /** Puts a frame, true or not, on the computer's socket. */
   toComputer(frame: RelayFrame | Uint8Array | string): void {
     this.computer?.send(typeof frame === 'string' || frame instanceof Uint8Array ? frame : encodeRelayFrame(frame));

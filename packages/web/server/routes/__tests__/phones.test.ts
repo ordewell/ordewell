@@ -72,6 +72,17 @@ describe('the phones API', () => {
     expect(store.pendingPairing(now())?.id).not.toBe(invite.value.pairing);
   });
 
+  it.each([
+    ['studio', 'studio'],
+    ["Ada's Mac\u202e \u00e8\n", "Ada's Mac \u00e8"],
+    ['\u{1f4bb}'.repeat(20), '\u{1f4bb}'.repeat(16)],
+    ['\u0007', undefined],
+  ])('names the computer in the code, within what a name may be: %j', (host, name) => {
+    const { uri } = new Phones({ relay: RELAY, store, computer: () => host }).pair();
+    const invite = decodePairingUri(uri, now());
+    expect(invite.ok && invite.value.name).toBe(name);
+  });
+
   it('lists phones without their keys, and removes one', async () => {
     const { call, changed } = api(RELAY);
     const [mine, old] = [phone('Mine'), phone('Old')];

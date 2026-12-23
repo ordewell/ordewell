@@ -19,8 +19,13 @@ const MAX_UNDERWAY = 128;
 /** Their request bodies, together. */
 const MAX_UNDERWAY_BYTES = 2 * CHANNEL_LIMITS.maxBodyBytes;
 
-/** What the phone has to say first, a HELLO, and how long a phone that says nothing is still taken to be there. It pings every 20 seconds. */
-const GREETING_MS = 15_000;
+/**
+ * How long a greeting waits for the phone's first transport frame, which alone
+ * proves it was no replay, and how long an open channel may be silent: its
+ * phone pings every 20 seconds. Between the two, a phone that sent the REKEY it
+ * begins with and has nothing to say yet is there for as long as its socket.
+ */
+const PROOF_MS = 15_000;
 const SILENCE_MS = 90_000;
 
 type Call = Extract<ChannelEvent, { type: 'call' }>;
@@ -78,9 +83,11 @@ export class PhoneSession {
     return this.over || this.channel.ended;
   }
 
-  /** Ends a phone that never spoke, or has gone silent without the relay saying it left. */
+  /** Ends a phone that never proved itself, or has gone silent without the relay saying it left. */
   expire(now: number): void {
-    if (now - this.heardAt > (this.greeted ? SILENCE_MS : GREETING_MS)) this.end();
+    const silent = now - this.heardAt;
+    if (!this.session.peerConfirmed && silent > PROOF_MS) this.close();
+    else if (this.greeted && silent > SILENCE_MS) this.end();
   }
 
   /** Tells the phone the computer is going, once what is waiting is taken. */

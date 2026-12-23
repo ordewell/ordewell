@@ -137,16 +137,13 @@ export class TestPhone {
 
   /** Opens a socket if it has none, greets the computer and opens a channel. */
   async connect(versions = { contract: CONTRACT, since: CONTRACT }): Promise<void> {
-    if (!this.socket || this.socket.closed !== undefined) this.socket = await PhoneSocket.open(this.invite.relay, this.invite.room, this);
-    const { socket } = this;
-    socket.onData = undefined;
-    socket.data.length = 0;
-    const started = startConnect(this.side());
-    this.greetings.push(started.message);
-    socket.send(started.message);
-    const session = started.finish(await socket.next());
+    await this.open(await this.greet(), versions);
+  }
+
+  /** Opens a channel in `session`. */
+  async open(session: NoiseSession, versions = { contract: CONTRACT, since: CONTRACT }): Promise<void> {
+    const { socket } = this as { socket: PhoneSocket };
     const channel = new PhoneChannel({ party: 'phone', ...versions });
-    this.session = session;
     this.channel = channel;
     this.ended = undefined;
     this.opened = false;
@@ -165,6 +162,21 @@ export class TestPhone {
     };
     this.flush();
     await until(() => this.opened || this.ended !== undefined, 'the channel to open');
+  }
+
+  /** As ComputerLink.swift: a socket if it has none, the handshake, then a REKEY, which proves it before it has anything to say. */
+  async greet(pairing?: string): Promise<NoiseSession> {
+    if (!this.socket || this.socket.closed !== undefined) this.socket = await PhoneSocket.open(this.invite.relay, this.invite.room, this, pairing);
+    const { socket } = this;
+    socket.onData = undefined;
+    socket.data.length = 0;
+    const started = startConnect(this.side());
+    this.greetings.push(started.message);
+    socket.send(started.message);
+    const session = started.finish(await socket.next());
+    this.session = session;
+    socket.send(session.rekey());
+    return session;
   }
 
   /** iOS suspends the app: its socket goes, and every session with it. */

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { encodePairedPhones, generateEd25519, toBase64url } from '@ordewell/core';
-import { writeFileSync } from 'node:fs';
+import { encodePairedPhones, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startComputer, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
@@ -33,6 +33,19 @@ describe('pairing', () => {
     expect(computer.store.phones()).toMatchObject([{ name: "Ada's iPhone", relay: phone.key, noise: toBase64url(phone.noise.publicKey) }]);
     expect(relay.told.map((message) => message.type)).toEqual(['allowlist', 'pairing.open', 'allow', 'pairing.close']);
     expect((await phone.call('GET', '/api/server')).status).toBe(200);
+  });
+
+  it('lets the phone leave the pairing socket at once and return, still naming the invite', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const phone = new TestPhone();
+      await phone.pair(computer.phones.pair().uri, `Phone ${round}`);
+      phone.sleep();
+      await phone.greet(phone.invite.pairing);
+      await phone.connect();
+      expect((await phone.call('GET', '/api/server')).status).toBe(200);
+    }
+    const order = relay.told.map((message) => message.type);
+    expect(order).toEqual(['allowlist', ...Array.from({ length: 3 }, () => ['pairing.open', 'allow', 'pairing.close']).flat()]);
   });
 
   it('pairs one phone with one code', async () => {
@@ -278,6 +291,19 @@ describe('sleeping and returning', () => {
     expect((await phone.call('GET', '/api/server')).status).toBe(200);
   });
 
+  it('is let in again by a relay that lost everything it stored, told the list before anything else', async () => {
+    const phone = await computer.pairedPhone();
+    computer.phones.pair();
+    relay.told.length = 0;
+    relay.forget();
+    await until(() => relay.told.length === 2, 'the computer to return');
+    expect(relay.told.map((message) => message.type)).toEqual(['allowlist', 'pairing.open']);
+    expect(relay.told[0]).toEqual({ type: 'allowlist', phones: [phone.key] });
+
+    await phone.connect();
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
+  });
+
   it('comes back after the relay went away', async () => {
     const phone = await computer.pairedPhone();
     phone.follow('/ws/session/s1');
@@ -316,6 +342,18 @@ describe('a phone or a relay that says nothing', () => {
     await until(() => phone.ended !== undefined, 'the word');
     expect(phone.ended?.code).toBe('going-away');
     await until(() => computer.sockets.get('s1')?.length === 0, 'the stream to be left');
+  });
+
+  it('is kept while its socket is, once its REKEY has proved it, with no channel yet', async () => {
+    const phone = await computer.pairedPhone();
+    phone.sleep();
+    await phone.greet();
+    await settled();
+    pass(600, 10);
+    vi.mocked(Date.now).mockRestore();
+    // Its channel opens in the session it has.
+    await phone.open(phone.session as NoiseSession);
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
   });
 
   it('is dialled again at once when the computer wakes', async () => {
@@ -370,10 +408,23 @@ describe('removing a phone', () => {
 
   it('lets no phone in while the list cannot be read', async () => {
     const phone = await computer.pairedPhone();
+    const listed = readFileSync(join(computer.store.dir, 'devices.json'), 'utf8');
     writeFileSync(join(computer.store.dir, 'devices.json'), '{ damaged');
     void phone.ask('GET', '/api/server');
     await settled();
     expect(computer.requests).toEqual([]);
+
+    // The relay hears nothing of it: the app takes its refusal for a removal, and stops asking for good.
+    relay.told.length = 0;
+    relay.computer?.terminate();
+    await until(() => relay.computers.length === 2 && relay.computer !== undefined, 'the computer to return');
+    await settled();
+    expect(relay.told).toEqual([]);
+    writeFileSync(join(computer.store.dir, 'devices.json'), listed);
+    await until(() => relay.told.length === 1, 'the list, now it can be read');
+    expect(relay.told).toEqual([{ type: 'allowlist', phones: [phone.key] }]);
+    await phone.connect();
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
   });
 });
 

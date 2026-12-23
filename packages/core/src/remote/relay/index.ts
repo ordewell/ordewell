@@ -3,7 +3,7 @@
  * daemon's relay link and the iOS app share. Pure encode, decode and validate
  * functions, held to protocol/vectors/wire.json.
  */
-export { RELAY_CLOSE, RELAY_LIMITS, WireEncodeError, fromBase64url, toBase64url } from './codec';
+export { RELAY_CLOSE, RELAY_LIMITS, WireEncodeError, fromBase64url, isDisplayName, toBase64url } from './codec';
 export type { WireError, WireResult } from './codec';
 export {
   RELAY_ACTIONS, RELAY_AUTH_CONTEXT, RELAY_AUTH_HEADER, RELAY_PATHS, checkRelayAuthTime, decodeRelayAuth, encodeRelayAuth,

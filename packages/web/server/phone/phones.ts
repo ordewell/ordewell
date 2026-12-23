@@ -1,4 +1,4 @@
-import { E2eStore, encodePairingUri, relayUrlProblem, type PairPhoneResponse, type PhonesResponse, type RelayLinkState } from '@ordewell/core';
+import { E2eStore, encodePairingUri, isDisplayName, relayUrlProblem, thisMachine, type PairPhoneResponse, type PhonesResponse, type RelayLinkState } from '@ordewell/core';
 import { linkHolder } from './linkLease';
 
 export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
@@ -30,6 +30,8 @@ export interface PhonesDeps {
   store?: E2eStore;
   /** The invite or the list changed: the link looks at once rather than at its next look. */
   changed?: () => void;
+  /** This computer's name, which the phone shows before it pairs; its host name unless a test names another. */
+  computer?: () => string;
 }
 
 /**
@@ -41,11 +43,13 @@ export class Phones {
   private readonly relay: RelaySetting;
   private readonly store: E2eStore;
   private readonly changed: () => void;
+  private readonly computer: () => string;
 
-  constructor({ relay, store = new E2eStore(), changed = () => undefined }: PhonesDeps) {
+  constructor({ relay, store = new E2eStore(), changed = () => undefined, computer = () => thisMachine().name }: PhonesDeps) {
     this.relay = relaySetting(relay);
     this.store = store;
     this.changed = changed;
+    this.computer = computer;
   }
 
   list(): PhonesResponse {
@@ -64,7 +68,7 @@ export class Phones {
     const { relay, noise } = this.store.identity();
     const { id, secret, expires } = this.store.openPairing(Math.floor(Date.now() / 1000));
     this.changed();
-    const uri = encodePairingUri({ relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires });
+    const uri = encodePairingUri({ relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) });
     return { uri, expires, link, ...(problem ? { problem } : {}) };
   }
 
@@ -82,4 +86,15 @@ export class Phones {
     if (!this.relay) return { link: 'off' };
     return 'url' in this.relay ? { url: this.relay.url, link: 'off' } : { link: 'off', problem: this.relay.problem };
   }
+}
+
+/** `text` as a name the code may carry: what of it is allowed, cut between characters; undefined when nothing is left. */
+function displayName(text: string): string | undefined {
+  let name = '';
+  for (const char of text.trim()) {
+    if (!isDisplayName(char)) continue;
+    if (!isDisplayName(name + char)) break;
+    name += char;
+  }
+  return name || undefined;
 }

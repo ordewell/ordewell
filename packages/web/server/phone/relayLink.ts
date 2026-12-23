@@ -67,8 +67,8 @@ export class RelayLink {
   private readonly pairings = new Map<string, Pairing>();
   private readonly greetings = new Map<string, Allowance>();
   private readonly strangers = new Allowance(GREETINGS.burst, GREETINGS.perSecond);
-  /** What the relay was last told, on this connection. */
-  private allowed = new Set<string>();
+  /** What the relay was last told, on this connection; undefined before it was told anything. */
+  private allowed: Set<string> | undefined;
   private announced: { id: string; expires: number } | undefined;
   private pairingFiles = '';
   /** A send found no room: the pump goes on when what is there has gone. */
@@ -150,11 +150,9 @@ export class RelayLink {
   }
 
   private opened(): void {
-    const phones = this.list.now();
-    this.allowed = new Set(phones.map((phone) => phone.relay));
+    this.allowed = undefined;
     this.announced = undefined;
     this.pairingFiles = '';
-    this.tell({ type: 'allowlist', phones: [...this.allowed] });
     this.sync();
   }
 
@@ -174,10 +172,18 @@ export class RelayLink {
   /** Brings the live sessions, then the relay, to what the files say. */
   private sync(): void {
     this.dropRemoved();
-    const listed = new Set(this.list.now().map((phone) => phone.relay));
-    // The removals first: a room holds eight phones.
-    for (const phone of this.allowed) if (!listed.has(phone)) this.tell({ type: 'revoke', phone });
-    for (const phone of listed) if (!this.allowed.has(phone)) this.tell({ type: 'allow', phone });
+    const phones = this.list.now();
+    // Nothing is said of a list that cannot be read: a phone takes the relay's
+    // refusal for its removal, and would not ask again once the list is back.
+    if (!phones) return;
+    const listed = new Set(phones.map((phone) => phone.relay));
+    // The whole list before anything else on a new connection: a relay that lost what it knew refuses every phone until then.
+    if (!this.allowed) this.tell({ type: 'allowlist', phones: [...listed] });
+    else {
+      // The removals first: a room holds eight phones.
+      for (const phone of this.allowed) if (!listed.has(phone)) this.tell({ type: 'revoke', phone });
+      for (const phone of listed) if (!this.allowed.has(phone)) this.tell({ type: 'allow', phone });
+    }
     this.allowed = listed;
     this.syncPairing();
   }
@@ -251,7 +257,7 @@ export class RelayLink {
 
   private greet(peer: string, message: Uint8Array): void {
     if (message.length !== GREETING_BYTES) return;
-    const paired = this.list.now().some((phone) => phone.relay === peer);
+    const paired = this.list.now()?.some((phone) => phone.relay === peer) ?? false;
     // With no invite out, a key that is no phone's is not worth one multiplication.
     if (!paired && !this.announced) return;
     if (!this.allowance(peer, paired).take()) return;

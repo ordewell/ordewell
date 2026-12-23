@@ -5,26 +5,28 @@ import { DEVICES_FILE, type E2eStore, type PairedPhone } from '@ordewell/core';
 /**
  * The paired phones as `devices.json` lists them now, read again only when the
  * file changed, so it can be asked before every message (ADR-0088). A list that
- * cannot be read is no list: every phone is refused until it can.
+ * cannot be read is undefined, and lets no phone in until it can.
  */
 export class PhoneList {
   private stamp: string | undefined;
-  private phones: readonly PairedPhone[] = [];
+  private phones: readonly PairedPhone[] | undefined;
+  private said = false;
 
   constructor(private readonly store: E2eStore) {}
 
-  now(): readonly PairedPhone[] {
+  now(): readonly PairedPhone[] | undefined {
     const stamp = this.look();
     if (stamp !== this.stamp) {
       this.phones = this.read();
-      this.stamp = stamp;
+      // One not read is tried again: what stopped it may have been a moment's.
+      this.stamp = this.phones && stamp;
     }
     return this.phones;
   }
 
   /** Whether this very phone is still paired: one paired again under the same relay key is another. */
   holds({ id, noise, relay }: PairedPhone): boolean {
-    return this.now().some((phone) => phone.id === id && phone.noise === noise && phone.relay === relay);
+    return this.now()?.some((phone) => phone.id === id && phone.noise === noise && phone.relay === relay) ?? false;
   }
 
   private look(): string {
@@ -36,12 +38,15 @@ export class PhoneList {
     }
   }
 
-  private read(): readonly PairedPhone[] {
+  private read(): readonly PairedPhone[] | undefined {
     try {
-      return this.store.phones();
+      const phones = this.store.phones();
+      this.said = false;
+      return phones;
     } catch {
-      console.error(`[web] ${DEVICES_FILE} could not be read, so no phone is let in.`);
-      return [];
+      if (!this.said) console.error(`[web] ${DEVICES_FILE} could not be read, so no phone is let in.`);
+      this.said = true;
+      return undefined;
     }
   }
 }
