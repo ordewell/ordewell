@@ -68,4 +68,43 @@ describe('write', () => {
     expect(e.isError).toBe(false);
     expect(readFileSync(path.join(s.worktree, 'f.txt'), 'utf8')).toBe('three');
   });
+
+  // Bug: `read` shows a byte that is not UTF-8 as U+FFFD, and a write that sent it back replaced the character for good.
+  describe('over a file that is not UTF-8', () => {
+    const win1252 = Buffer.from('caf\xe9 = 1\nport = 80\n', 'latin1');
+
+    async function overwrite(before: Buffer | null, content: string) {
+      const s = scratch();
+      const file = path.join(s.worktree, 'f.txt');
+      if (before) writeFileSync(file, before);
+      const result = await runTool(writeTool, { path: 'f.txt', content }, s.context);
+      return { result, after: readFileSync(file) };
+    }
+
+    it.each([
+      ['Windows-1252', win1252, 'caf\uFFFD = 1\nport = 81\n'],
+      ['Shift-JIS', Buffer.from([0x96, 0xbc, 0x91, 0x4f, 0x0a]), '\uFFFD\uFFFD\uFFFDO\n'],
+    ])('refuses content with U+FFFD, says what to do and leaves the bytes alone: %s', async (_name, before, content) => {
+      const { result, after } = await overwrite(before, content);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain('is not UTF-8');
+      expect(result.text).toContain('use edit');
+      expect(after).toEqual(before);
+    });
+
+    it('converts it to UTF-8 when the characters are all there', async () => {
+      const { result, after } = await overwrite(win1252, 'caf\u00e9 = 1\n');
+      expect(result.isError).toBe(false);
+      expect(after).toEqual(Buffer.from([0x63, 0x61, 0x66, 0xc3, 0xa9, 0x20, 0x3d, 0x20, 0x31, 0x0a]));
+    });
+
+    it.each([
+      ['a new file', null],
+      ['a file that is UTF-8', Buffer.from('a \uFFFD b\n')],
+    ])('still writes U+FFFD to %s', async (_name, before) => {
+      const { result, after } = await overwrite(before, 'a \uFFFD c\n');
+      expect(result.isError).toBe(false);
+      expect(after).toEqual(Buffer.from([0x61, 0x20, 0xef, 0xbf, 0xbd, 0x20, 0x63, 0x0a]));
+    });
+  });
 });
