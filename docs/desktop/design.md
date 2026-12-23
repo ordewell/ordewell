@@ -2255,6 +2255,7 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   (`settingsAdvancedOpen`), so it comes back as it was left. It holds
   "Clean up logs of unused sessions" (on by default, with its "Clean up after"
   Count field, 7 to 3650 days, while on), "Planned-with line in commits",
+  "Let tasks use my claude.ai connectors" (off by default),
   "Wake-up reads" (only while the supervisor is on) and the Experimental group,
   for settings that are not ready for everyone.
   "Check for new versions", the daily version check's switch (ADR-0048), is

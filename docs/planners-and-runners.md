@@ -151,6 +151,16 @@ The planner gives each AI task a runner, a model, a thinking effort and a mode, 
 you can change any of them before the run. A model an API planner can use is not
 thereby one a runner offers: pick a task's model from its runner's choices.
 
+Claude Code tasks and subplanners start without the claude.ai connectors of your
+account (mail, documents and the like). Your planner keeps them, so ask it when a
+goal needs one. To let tasks use them, turn on **Let tasks use my claude.ai
+connectors**: the desktop app's Settings, under Advanced; `/settings` in the
+terminal UI; the Run block of Settings in VS Code; or `ordewell connectors on`.
+It applies from the next task that starts, and to nothing but the connectors: a
+task still loads your skills, settings, plugins and MCP servers. A
+`taskRunnerConfig` of `minimal` in `settings.json` leaves the connectors out even
+when this is on.
+
 ## Tasks in a workspace of several repositories
 
 A workspace that is one repository needs nothing here: a change task writes it, as

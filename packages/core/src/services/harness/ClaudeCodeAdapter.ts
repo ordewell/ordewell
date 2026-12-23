@@ -24,6 +24,7 @@ import { claudeLocalServers } from './claudeRepoConfig';
 import { readOnlyTaskPolicy, readOnlyTask } from './plannerPermissions';
 import { isCredentialVariable } from './credentialEnv';
 import { claudeCompactWindowOf } from '../taskCompactWindow';
+import { SettingsService } from '../SettingsService';
 import { commandLineSessionId, commandLineValue } from '../runnerArgValue';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
 import { TurnOutcome } from './turnOutcome';
@@ -162,13 +163,24 @@ const NO_MCP_SERVERS_FILE = 'no-mcp-servers.json';
 const NO_CONNECTORS = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
 
 /**
+ * Whether a process nobody talks to, a task's or a subplanner's, goes without
+ * the account's connectors: they are not the repository's toolchain, they ride
+ * in every call, and their tools act on the user's accounts, within reach of a
+ * prompt injection (ADR-0028). Read as each one starts, so a change reaches
+ * the next attempt. A `minimal` one goes without whatever the user set.
+ */
+function withoutConnectors(minimal: boolean): boolean {
+  return minimal || !new SettingsService().getRunSettings().tasksUseClaudeAiConnectors;
+}
+
+/**
  * A task's environment. Its context compacts at `window`
  * ({@link claudeCompactWindowOf}); the completion contract rides in the system
  * prompt, where a summary cannot drop it. The variable, which an older CLI
  * ignores, is read by 2.1.314 (`--autocompact` is the same setting as a flag);
- * a plain integer, because a `k` suffix is only read by newer ones. A
- * `minimal` runner (`taskRunnerConfig`) also goes without connectors: its
- * setting sources ({@link settingSources}) leave out the user's servers,
+ * a plain integer, because a `k` suffix is only read by newer ones. It goes
+ * without connectors as {@link withoutConnectors} says; a `minimal` runner's
+ * setting sources ({@link settingSources}) also leave out the user's servers,
  * skills, commands, settings and instructions and keep the repository's, which
  * is the toolchain a task was started to use (ADR-0028), so a task must not
  * lose them to save tokens.
@@ -187,7 +199,7 @@ function taskEnv(window: number | undefined, minimal: boolean): Record<string, s
   return {
     ...NO_AUTO_MEMORY,
     ...(window === undefined ? {} : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) }),
-    ...(minimal ? NO_CONNECTORS : {}),
+    ...(withoutConnectors(minimal) ? NO_CONNECTORS : {}),
   };
 }
 
@@ -811,7 +823,9 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
     // login stays (N3). The launcher's two variables are here as well as in
     // `--settings` env: the settings block is the one that wins, and this
     // covers whatever reads them before settings are parsed.
-    const memoryOff = minimal ? { ...NO_AUTO_MEMORY, ...NO_CONNECTORS } : NO_AUTO_MEMORY;
+    // Only a subplanner is started with a runner config. The user's own planner keeps their connectors: they may ask it to use one.
+    const subplanner = opts.runnerConfig !== undefined;
+    const memoryOff = subplanner && withoutConnectors(minimal) ? { ...NO_AUTO_MEMORY, ...NO_CONNECTORS } : NO_AUTO_MEMORY;
     return {
       command: 'claude',
       args,

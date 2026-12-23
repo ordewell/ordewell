@@ -19,6 +19,10 @@ export const automergeSummary = (run: GlobalRunSettings): string => `Merge autom
 export const PLANNED_WITH_LABEL = 'Planned-with line in commits Ordewell writes';
 export const trailerSummary = (run: GlobalRunSettings): string => `${PLANNED_WITH_LABEL}: ${onOff(run.plannedWithTrailer)}`;
 export const autorunSummary = (run: GlobalRunSettings): string => `Autorun: ${onOff(run.autorun)}`;
+export const TASK_CONNECTORS_LABEL = 'Let tasks use my claude.ai connectors';
+// Names no subplanner: a surface that offers no delegation says nothing of one (ADR-0056 M9).
+export const TASK_CONNECTORS_HINT = 'Claude Code tasks load your claude.ai connectors, such as mail and documents, only when this is on. Your planner has them either way.';
+export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK_CONNECTORS_LABEL}: ${onOff(run.tasksUseClaudeAiConnectors)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>
   `Delegation: ${run.delegationTokens > 0 ? `on, ${run.delegationTokens} tokens for a tree` : run.delegationBudget > 0 ? `off, ${run.delegationBudget} tokens kept for a tree` : 'off'}`;
 
