@@ -1,5 +1,5 @@
 import React from 'react';
-import { loopRowParts, scriptTaskText } from '@ordewell/core/plan-utils';
+import { loopRowParts, scriptTaskText, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 // The design kit's runner badge and status shape, by path: chat stays free of
 // Lucide, which neither runners.tsx nor status.tsx imports.
@@ -289,17 +289,8 @@ const CHECK_STATE: Record<TaskStatusKind, 'done' | 'running' | 'stalled' | 'fail
  *  Mark complete / Mark not done at the bottom of the expanded details. */
 export function TaskCheck({ row }: { row: Pick<TaskRowView, 'status'> }) {
   const state = CHECK_STATE[row.status];
-  const title = state === 'done'
-    ? 'Executed'
-    : state === 'running'
-      ? 'Running'
-      : state === 'stalled'
-        ? 'Stalled: no output recently'
-        : state === 'skipped'
-          ? 'Skipped: nothing of it landed'
-          : state === 'failed'
-            ? 'Failed'
-            : 'To do';
+  const why = state === 'stalled' ? ': no output recently' : state === 'skipped' ? ': nothing of it landed' : '';
+  const title = `${taskStatusLabel(row.status)}${why}`;
   return (
     <span className={`task-check ${state}`} role="img" aria-label={title} title={title}>
       {state === 'done' && (

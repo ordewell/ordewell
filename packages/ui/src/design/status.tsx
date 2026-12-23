@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import type { TaskRowView } from '@ordewell/core';
-import { STALLED_LABEL, blockedByLabel, elapsedSince, holdLabel, redoneByLabel, skippedLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
+import { blockedByLabel, elapsedSince, holdLabel, redoneByLabel, skippedLabel, taskStatusLabel, type TaskStatusKind } from '@ordewell/core/plan-utils';
 import { strokeFor, NeedsYouGlyph, type IconSize } from './glyphs';
 
 /**
- * The words a task's state is drawn with, everywhere (docs/desktop/design.md,
- * Status vocabulary). Each has a shape as well as a colour, so no state is
+ * How a task's state is drawn, everywhere (docs/desktop/design.md, Status
+ * vocabulary), in core's words; planning and waiting for merge are the host's. Each has a shape as well as a colour, so no state is
  * told apart by colour alone.
  */
 export type StatusId =
@@ -22,15 +22,15 @@ export interface StatusLook {
 }
 
 export const STATUSES: Readonly<Record<StatusId, StatusLook>> = {
-  'not-started': { id: 'not-started', label: 'Not started', tone: 'idle' },
+  'not-started': { id: 'not-started', label: taskStatusLabel('todo'), tone: 'idle' },
   planning: { id: 'planning', label: 'Planning', tone: 'running' },
-  running: { id: 'running', label: 'Running', tone: 'running' },
-  stalled: { id: 'stalled', label: STALLED_LABEL, tone: 'running' },
-  'needs-you': { id: 'needs-you', label: 'Needs you', tone: 'attention' },
-  passed: { id: 'passed', label: 'Passed', tone: 'passed' },
-  failed: { id: 'failed', label: 'Failed', tone: 'failed' },
-  blocked: { id: 'blocked', label: 'Blocked', tone: 'blocked' },
-  skipped: { id: 'skipped', label: 'Skipped', tone: 'idle' },
+  running: { id: 'running', label: taskStatusLabel('running'), tone: 'running' },
+  stalled: { id: 'stalled', label: taskStatusLabel('quiet'), tone: 'running' },
+  'needs-you': { id: 'needs-you', label: taskStatusLabel('awaiting'), tone: 'attention' },
+  passed: { id: 'passed', label: taskStatusLabel('done'), tone: 'passed' },
+  failed: { id: 'failed', label: taskStatusLabel('failed'), tone: 'failed' },
+  blocked: { id: 'blocked', label: taskStatusLabel('blocked'), tone: 'blocked' },
+  skipped: { id: 'skipped', label: taskStatusLabel('skipped'), tone: 'idle' },
   'waiting-for-merge': { id: 'waiting-for-merge', label: 'Waiting for merge', tone: 'merge' },
 };
 

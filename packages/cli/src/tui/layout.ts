@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -310,18 +310,6 @@ function queuedTaskBubble(message: QueuedTaskMessage, i: number, target: boolean
     ? `${marker} ${target ? style.bold(line) : line}${style.grey(hintAfter(`◇ ${line}`, parts, cols))}`
     : truncate(`  ${line}`, cols));
 }
-
-/** Every status kind's word in a plan row, sentence case. */
-const STATUS_WORD: Record<TaskStatusKind, string> = {
-  done: 'Done',
-  failed: 'Failed',
-  running: 'Running',
-  quiet: 'Stalled',
-  awaiting: 'Awaiting',
-  blocked: 'Blocked',
-  skipped: 'Skipped',
-  todo: 'To do',
-};
 
 /**
  * The task as the opened log's header reads it: the store's facts plus the
@@ -1823,7 +1811,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     }
     if (skills) lines.push(style.grey(truncate(`${bodyPad}skills: ${skills}`, cols)));
     if (effort || mode) lines.push(style.grey(truncate(`${bodyPad}${[effort, mode].filter(Boolean).join(' · ')}`, cols)));
-    lines.push(style.grey(`${bodyPad}${STATUS_WORD[taskStatusKind(task)]}`));
+    lines.push(style.grey(`${bodyPad}${taskStatusLabel(taskStatusKind(task))}`));
     if (task.isolation && task.isolation.state !== 'none' && task.isolation.branch) {
       lines.push(...taskText('Branch', task.isolation.branch, cols, bodyPad));
       if (row.repos.length > 0) lines.push(...taskText('Repos', row.repos.join(', '), cols, bodyPad));

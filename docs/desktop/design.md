@@ -1720,8 +1720,9 @@ The layout of each variant:
 ## Status vocabulary
 
 Every status is a shape, a colour and a word, so none depends on colour alone.
-The mapping from core's `TaskStatusKind` is fixed here and lives in
-`packages/ui`. A shape drawn without its word (the rail, the stage strip, a
+The mapping from core's `TaskStatusKind` is fixed here: the word is core's
+(`taskStatusLabel`), the same in the terminal and VS Code, and the shape and
+colour live in `packages/ui`. A shape drawn without its word (the rail, the stage strip, a
 Compact card) carries the word in its accessible name and its tooltip.
 
 | Word | Shape | Colour token | From core |

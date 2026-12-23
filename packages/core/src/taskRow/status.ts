@@ -31,6 +31,22 @@ export function taskStatusKind(task: { status: string; idleSince?: string | null
 /** The word for a running task whose runner has printed nothing for a while (`quiet`). */
 export const STALLED_LABEL = 'Stalled';
 
+const STATUS_LABELS: Record<TaskStatusKind, string> = {
+  todo: 'Not started',
+  running: 'Running',
+  quiet: STALLED_LABEL,
+  awaiting: 'Needs you',
+  blocked: 'Blocked',
+  failed: 'Failed',
+  skipped: 'Skipped',
+  done: 'Passed',
+};
+
+/** The one word for a status, on every surface (docs/desktop/design.md, Status vocabulary). */
+export function taskStatusLabel(kind: TaskStatusKind): string {
+  return STATUS_LABELS[kind];
+}
+
 const AWAITING_LABELS: Record<AwaitingReason, string> = {
   input: 'Waiting for your input',
   checkpoint: 'Checkpoint',

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  taskRowView, taskStatusKind, isTaskRunning, awaitingLabel, approvalLabel, resumeLabel, resumeTime, taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, opsEditable, revertEffect, revertListLine, revertTaskRef,
+  taskRowView, taskStatusKind, taskStatusLabel, isTaskRunning, awaitingLabel, approvalLabel, resumeLabel, resumeTime, taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, opsEditable, revertEffect, revertListLine, revertTaskRef,
   titledRefs, dependentsNotice, pastGateConfirmation, newTaskFields, noExecutorRefusal, blockedByLabel, redoneByLabel, holdLabel, skippedLabel, type TaskRowSubject, type TaskRowAction,
 } from '..';
 import { taskRef, titledTaskRef } from '../../services/TaskRefs';
@@ -172,6 +172,15 @@ describe('a task paused on a usage limit', () => {
     expect(resumeLabel({ status: 'awaiting_user', awaitingReason: 'input', resumeAt })).toBeNull();
     expect(resumeLabel({ status: 'pending', awaitingReason: 'usage-limit', resumeAt })).toBeNull();
     expect(taskRowActions({ status: 'pending', type: 'ai', awaitingReason: 'usage-limit', resumeAt })).toEqual(['force-start', 'skip']);
+  });
+});
+
+describe('the word for a status', () => {
+  it.each([
+    ['todo', 'Not started'], ['running', 'Running'], ['quiet', 'Stalled'], ['awaiting', 'Needs you'],
+    ['blocked', 'Blocked'], ['failed', 'Failed'], ['skipped', 'Skipped'], ['done', 'Passed'],
+  ] as const)('%s reads "%s"', (kind, label) => {
+    expect(taskStatusLabel(kind)).toBe(label);
   });
 });
 

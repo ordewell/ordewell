@@ -16,7 +16,7 @@ import { checkLabel, verdictSummary } from '../checkLabel';
 import { useFollowOutput } from '../followOutput';
 import { usePlanFilterActive } from '../planFilter';
 import { PlanRevisionContext } from '../planRevision';
-import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
+import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
 export interface RunnerMode {
@@ -152,20 +152,14 @@ interface TaskCardProps {
   status?: StatusLook;
 }
 
-const STATUS_BADGE: Record<TaskStatusKind, { label: string; cls: string }> = {
-  done: { label: 'Done', cls: 'status-completed' },
-  failed: { label: 'Failed', cls: 'status-failed' },
-  running: { label: 'Running', cls: 'status-running' },
-  quiet: { label: 'Stalled', cls: 'status-stalled' },
-  blocked: { label: 'Blocked', cls: 'status-blocked' },
-  skipped: { label: 'Skipped', cls: 'status-skipped' },
-  todo: { label: 'To do', cls: 'status-pending' },
-  awaiting: { label: 'Awaiting User', cls: 'status-blocked' },
+const STATUS_CLASS: Record<TaskStatusKind, string> = {
+  done: 'status-completed', failed: 'status-failed', running: 'status-running', quiet: 'status-stalled',
+  blocked: 'status-blocked', skipped: 'status-skipped', todo: 'status-pending', awaiting: 'status-blocked',
 };
 
 /** The status badge: the task redoing it, what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
 export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'> & Partial<Pick<TaskRowView, 'redoneBy'>>): { label: string; cls: string } {
-  const badge = STATUS_BADGE[row.status];
+  const badge = { label: taskStatusLabel(row.status), cls: STATUS_CLASS[row.status] };
   if (row.status === 'skipped') return { ...badge, label: skippedLabel(row.skipReason) };
   if (row.redoneBy) return { ...badge, label: redoneByLabel(row.redoneBy) };
   if (row.awaiting) return { ...badge, label: row.awaiting };
