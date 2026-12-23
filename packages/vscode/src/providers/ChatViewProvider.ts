@@ -112,7 +112,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   setModels(models: DiscoveredModel[]): void {
     this.postMessage({ type: 'setModels', models });
   }
-  setRunners(runners: RunnerMeta[]): void { this.postMessage({ type: 'setRunners', runners }); }
+  setRunners(runners: RunnerMeta[]): void { this.postMessage({ type: 'setRunners', runners, platform: process.platform }); }
   setPlanDockHeight(height: number | undefined): void {
     this.postMessage({ type: 'planDockHeight', height });
   }

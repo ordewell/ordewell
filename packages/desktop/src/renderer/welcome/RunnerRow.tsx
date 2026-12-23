@@ -5,7 +5,7 @@ import type { AiProvider } from '@ordewell/core';
 import { daemonWaitLine, DETECTING_AGENTS_DETAIL } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../shared/bridge';
 import { cardFor } from '../DaemonBar';
-import { KNOWN_RUNNERS, parseRunners, type RunnerLine } from '../runners';
+import { KNOWN_RUNNERS, parseRunners, parseRunnersPlatform, type RunnerLine } from '../runners';
 import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryRequest } from '../session/KeyEntryDialog';
 import { DaemonCard, ErrorBanner, Skeleton } from './parts';
 import { LoginDialog } from './LoginDialog';
@@ -13,7 +13,7 @@ import { RUNNERS_TIMEOUT_MS, agentReady, failureMessage, noRunnerOn, runnerCard,
 
 type RunnersState =
   | { kind: 'loading' }
-  | { kind: 'ready'; lines: RunnerLine[] }
+  | { kind: 'ready'; lines: RunnerLine[]; daemonPlatform?: string }
   | { kind: 'error'; message: string; status?: number };
 
 const TONE_ICON: Record<RunnerTone, LucideIcon> = {
@@ -93,8 +93,9 @@ function SkeletonRunner({ id }: { id: string }): JSX.Element {
  * *More agents*: a first look should land on what works (F9). With nothing
  * installed that is how to install one.
  */
-function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
+function ReadyRunners({ lines, daemonPlatform, busy, onRetry, onLogin, onKey }: {
   lines: RunnerLine[];
+  daemonPlatform?: string;
   busy: boolean;
   onRetry(): void;
   onLogin(line: RunnerLine, setsUp: boolean): void;
@@ -114,7 +115,7 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
   return (
     // The badges name an account's runner as its line does (ADR-0082).
     <RunnerNamesContext.Provider value={Object.fromEntries(lines.map((line) => [line.id, line.name ?? '']))}>
-      {shown.length === 0 && <InstallAgent onOpenLink={(url) => { void window.ordewell.shell.openExternal(url); }} />}
+      {shown.length === 0 && <InstallAgent platform={daemonPlatform} onOpenLink={(url) => { void window.ordewell.shell.openExternal(url); }} />}
       {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
       {more.length > 0 && (
         <details className="welcome-more">
@@ -152,7 +153,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
       return;
     }
     const lines = parseRunners(result.data);
-    setState(lines ? { kind: 'ready', lines } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
+    setState(lines ? { kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
   }, []);
 
   const looking = useRef(false);
@@ -164,7 +165,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
     const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
     looking.current = false;
     const lines = result.ok ? parseRunners(result.data) : undefined;
-    if (lines && mine === generation.current) setState({ kind: 'ready', lines });
+    if (lines && mine === generation.current) setState({ kind: 'ready', lines, daemonPlatform: parseRunnersPlatform(result.data) });
   }, []);
   // A login dialog asks about its own agent while it is open.
   useLookForAgents(connected && state.kind === 'ready' && !agentReady(state.lines) && login === null, () => { void look(); });
@@ -233,6 +234,7 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
           {state.kind === 'ready' ? (
             <ReadyRunners
               lines={state.lines}
+              daemonPlatform={state.daemonPlatform}
               busy={busy}
               onRetry={retry}
               onLogin={(line, setsUp) => setLogin({ runner: line.id, label: line.name || runnerName(line.id), setsUp })}

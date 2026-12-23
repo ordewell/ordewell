@@ -90,6 +90,29 @@ describe('the first screen when nothing can plan', () => {
   });
 });
 
+/** VS Code over WSL or SSH, or a desktop window on another machine: the agents run on the host, not where the view is drawn. */
+describe('which system the install commands are for', () => {
+  const POSIX = 'curl -fsSL https://claude.ai/install.sh | bash';
+  const WINDOWS = 'irm https://claude.ai/install.ps1';
+  const open = (userAgent: string, platform?: string) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    render(<App />);
+    post({ type: 'setRunners', runners: [], ...(platform ? { platform } : {}) });
+    nothingCanPlan();
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([
+    ['a Windows view on a Linux host', 'Windows NT 10.0', 'linux', POSIX],
+    ['a Mac view on a Windows host', 'Macintosh', 'win32', WINDOWS],
+    ['a Windows view told nothing', 'Windows NT 10.0', undefined, WINDOWS],
+    ['a Mac view told nothing', 'Macintosh', undefined, POSIX],
+  ])('%s', (_name, userAgent, platform, command) => {
+    open(userAgent, platform);
+    expect(card().textContent).toContain(command);
+  });
+});
+
 /** An install and a sign-in both end outside the window: the screen looks by itself until one agent can plan. */
 describe('waiting for an agent to become ready', () => {
   const looks = () => sent().filter((message) => message.type === 'lookForAgents').length;

@@ -163,6 +163,21 @@ describe('DaemonSessionHost', () => {
     expect(host.getSnapshot().state.isResearchActive).toBe(false);
   });
 
+  it('tells the chat which system the daemon runs its agents on', async () => {
+    const daemon = fakeTransport({
+      'runners.list': ok({ runners: [], orchestratorModel: '', platform: 'linux' }),
+      'settings.get': ok(SETTINGS),
+      'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }),
+    });
+    const host = hostOn(daemon.transport, fakeEnv().env);
+    const seen = watch(host);
+    await opened(daemon, host);
+
+    await host.handle({ type: 'ready' });
+
+    await vi.waitFor(() => expect(seen).toContainEqual({ type: 'setRunners', runners: [], platform: 'linux' }));
+  });
+
   it('answers an approval card through the daemon\'s approvals route', async () => {
     const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }) });
     const host = hostOn(daemon.transport, fakeEnv().env);

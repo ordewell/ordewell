@@ -61,6 +61,11 @@ function lacksKey(readiness: unknown): boolean {
   return isRecord(readiness) && readiness.kind === 'blocked' && readiness.why === 'no-credential';
 }
 
+/** The system the daemon's agents run on; undefined from a daemon that predates saying. */
+export function parseRunnersPlatform(data: unknown): string | undefined {
+  return isRecord(data) && typeof data.platform === 'string' ? data.platform : undefined;
+}
+
 /**
  * GET /api/runners lists only the runners installed on the daemon's host, so
  * one it leaves out is one this machine does not have.
