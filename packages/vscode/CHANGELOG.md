@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-24
+
+### Changed
+
+- **Closing or reloading a window no longer starts your work over.** A run it
+  cuts off is left as after a crash: what was running reads as interrupted, a
+  script or ops task is never run a second time by itself, and what was waiting
+  for you or what you stopped stays that way (#740).
+- **A first run that says what to do next.** With no coding agent installed, the
+  chat gives the command that installs Claude Code or Codex, with a **Copy**
+  button, and a link to a film if you are just looking. The chat moves on by
+  itself once an agent is installed and signed in, without **Detect again**
+  (#731).
+- The daily version check is not sent by the extension in development or test
+  mode, or where `CI` is set (#738).
+
+### Added
+
+- **Resume run.** When a window reload cuts off a run, the window offers **Resume
+  run** as it reopens, and **Ordewell: Resume Run** is in the Command Palette
+  while there is something to resume. Nothing resumes without your click (#728).
+
+### Fixed
+
+- **Windows: an agent installed while VS Code is open is now found**, including
+  Codex from its own installer, and the Claude Code install command also works in
+  Command Prompt (#729).
+- Reverting a task just after another one ends is no longer refused by mistake
+  (#733).
+
 ## [0.18.3] - 2026-12-23
 
 No changes to the extension. This release changes how the desktop app opens files
