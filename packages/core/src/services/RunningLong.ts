@@ -33,12 +33,13 @@ export const RUNNING_LONG_MEDIAN_FACTOR = 3;
  * returns when there is news, and its running time says nothing of how the
  * task goes. The first minutes count for every call, so ordinary ones pause
  * nothing, and a task that polls without end in back-to-back calls is flagged
- * later, never not at all.
+ * later, by {@link OPEN_CALL_CEILING_MS} at most.
  */
 export const OPEN_CALL_COUNTED_MS = 3 * 60_000;
 /**
  * How long one call may be open before it is itself what is flagged, and the
- * longest the clock pauses without a moment free of calls. A judgement, not a
+ * most the clock pauses between two flags, over all calls: calls that follow
+ * one another put a flag off by that much and no more. A judgement, not a
  * measurement: past an hour a call is worth a look whatever it waits for.
  */
 export const OPEN_CALL_CEILING_MS = 60 * 60_000;
@@ -262,6 +263,8 @@ export class RunningLongClock {
   private readonly calls = new Map<string, OpenCall>();
   /** The attended time since when some call has been open without a break. */
   private callsSince = 0;
+  /** The pauses there had been when the last flag, of any reason, was raised. */
+  private pausedAtFlag = 0;
   private timer: NodeJS.Timeout | null = null;
   private flags = 0;
   /** The running time the last duration flag was due at: the next is due at twice it at least. */
@@ -319,11 +322,31 @@ export class RunningLongClock {
     return this.calls.values().next().value;
   }
 
-  /** Whether a long call pauses the clock now; past the ceiling none does, however the calls overlap. */
+  /**
+   * Whether a long call pauses the clock now. Past the ceiling none does:
+   * neither calls that overlap without a gap, nor, in total since the last
+   * flag, calls that follow one another.
+   */
   private pausedByCall(): boolean {
     const call = this.longestOpen();
     const now = this.attended.ms;
-    return call !== undefined && now - call.at >= OPEN_CALL_COUNTED_MS && now - this.callsSince < OPEN_CALL_CEILING_MS;
+    return call !== undefined && now - call.at >= OPEN_CALL_COUNTED_MS && now - this.callsSince < OPEN_CALL_CEILING_MS && this.pauseLeft() > 0;
+  }
+
+  private pausedMs(): number {
+    return this.attended.ms - this.running.ms;
+  }
+
+  /** How much longer calls may pause the clock before its next flag. */
+  private pauseLeft(): number {
+    return OPEN_CALL_CEILING_MS - (this.pausedMs() - this.pausedAtFlag);
+  }
+
+  /** Raises a flag, from which the pauses count anew. */
+  private raise(facts: RunningLongFacts): void {
+    this.pausedAtFlag = this.pausedMs();
+    this.flag(facts);
+    this.sync();
   }
 
   private sync(): void {
@@ -367,7 +390,7 @@ export class RunningLongClock {
       this.contextFlags += 1;
       if (this.baseline === undefined || due > this.baseline) crossed = due;
     }
-    if (crossed !== undefined) this.flag({ ...this.facts('context', this.due()), contextThreshold: crossed });
+    if (crossed !== undefined) this.raise({ ...this.facts('context', this.due()), contextThreshold: crossed });
   }
 
   /** A compaction of the attempt's own session: only one the runner did by itself says the context ran out. */
@@ -379,7 +402,7 @@ export class RunningLongClock {
     if (trigger !== 'auto') return;
     this.compactions += 1;
     if (this.routine() && !this.beyondRoutine()) return;
-    this.flag(this.facts('compaction', this.due()));
+    this.raise(this.facts('compaction', this.due()));
   }
 
   private routine(): boolean {
@@ -430,6 +453,7 @@ export class RunningLongClock {
     return [
       longest.at + OPEN_CALL_COUNTED_MS - now,
       this.callsSince + OPEN_CALL_CEILING_MS - now,
+      ...(this.running.going ? [] : [this.pauseLeft()]),
       ...[...this.calls.values()].filter((call) => !call.flagged).map((call) => call.at + OPEN_CALL_CEILING_MS - now),
     ].filter((ms) => ms > 0);
   }
@@ -453,7 +477,7 @@ export class RunningLongClock {
     const hung = [...this.calls.values()].filter((call) => !call.flagged && now - call.at >= OPEN_CALL_CEILING_MS);
     if (hung.length === 0) return;
     for (const call of hung) call.flagged = true;
-    this.flag(this.facts('open_call', this.due()));
+    this.raise(this.facts('open_call', this.due()));
   }
 
   private flagDuration(): void {
@@ -462,7 +486,7 @@ export class RunningLongClock {
     const previous = this.flags > 0 ? this.flaggedAt : undefined;
     this.flags += 1;
     this.flaggedAt = due;
-    this.flag({ ...this.facts('duration', due), ...(previous !== undefined ? { previousMs: previous } : {}) });
+    this.raise({ ...this.facts('duration', due), ...(previous !== undefined ? { previousMs: previous } : {}) });
   }
 
   private openCallFacts(): OpenCallFacts | undefined {

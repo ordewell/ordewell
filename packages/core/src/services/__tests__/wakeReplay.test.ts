@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ENDLESS_POLL, FAILURES_AND_PASSES, HUNG_CALL, HUNG_SCRIPT, SILENT_TASK, SLEEPING_SCRIPTS, WAITING_ON_CI } from './fixtures/wakeScenarios';
+import { ENDLESS_POLL, ENDLESS_RERUNS, FAILURES_AND_PASSES, HUNG_CALL, HUNG_SCRIPT, SILENT_TASK, SLEEPING_SCRIPTS, WAITING_ON_CI } from './fixtures/wakeScenarios';
 import { replayCounts, replayWakes, type ReplayCounts, type ReplayScenario } from './wakeReplayKit';
 
 /**
@@ -49,9 +49,14 @@ const STUCK: [name: string, scenario: ReplayScenario, wakes: [atMin: number, say
     [120, '"Task silent" failed: stopped'],
   ]],
   ['an AI task polling without end in back-to-back calls', ENDLESS_POLL, [
-    [95.2, '"Task poll" has run long: 30m 00s running'],
-    [186.4, '"Task poll" has run long: 1h 00m running'],
+    [94, '"Task poll" has run long: 30m 00s running'],
+    [184, '"Task poll" has run long: 1h 00m running'],
     [300, '"Task poll" failed: stopped'],
+  ]],
+  ['an AI task rerunning 45-minute calls without end, an hour later at most than without the pauses', ENDLESS_RERUNS, [
+    [94, '"Task rerun" has run long: 30m 00s running'],
+    [184, '"Task rerun" has run long: 1h 00m running'],
+    [271, '"Task rerun" failed: stopped'],
   ]],
 ];
 

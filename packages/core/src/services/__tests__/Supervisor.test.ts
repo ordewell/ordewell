@@ -205,8 +205,30 @@ describe('wakeUpDigest', () => {
 
       expect(line({ reason: 'duration', elapsedMs: 30 * MINUTE, thresholdMs: 30 * MINUTE }))
         .toBe('- task #4 "Task t4" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); its tool call mcp__ci__wait has been open for 1h 30m with no result');
-      expect(line({ reason: 'context', contextThreshold: 150_000, contextTokens: 160_000, contextWindow: 200_000 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result$/);
+      expect(line({ reason: 'context', contextThreshold: 150_000, contextTokens: 160_000, contextWindow: 200_000 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result; context 160k/);
       expect(line({ reason: 'compaction', compactions: 1 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result$/);
+    });
+
+    it('keeps the whole of a call that hangs, and what each flag is about, however long the titles and the figures', () => {
+      const name = (id: string) => `#12 "${id} ${'long title '.repeat(12)}"`;
+      const call = `mcp__github_actions__wait_for_workflow_run (${'x'.repeat(120)}) has been open for 1h 20m with no result`;
+      const line = (facts: Parameters<typeof runningLong>[1]) => wakeUpDigest({
+        attention: [runningLong('t1', {
+          elapsedMs: 95 * MINUTE, thresholdMs: 90 * MINUTE, basis: { taskId: 't2', runningMs: 30 * MINUTE }, compactions: 3,
+          contextTokens: 240_000, contextWindow: 1_000_000, compactionWindow: 250_000, peakContextTokens: 245_000,
+          openCall: { name: 'mcp__github_actions__wait_for_workflow_run', detail: 'x'.repeat(120), openMs: 80 * MINUTE },
+          ...facts,
+        })],
+        sinceLast: [],
+      }, name).split('\n')[1];
+
+      const duration = line({ reason: 'duration' });
+      expect(duration).toContain(`; its tool call ${call}; context 240k`);
+      expect(duration).toContain('has run long: 1h 35m running, past its 1h 30m threshold (3× the 30m 00s task #12 "t2 ');
+      const context = line({ reason: 'context', contextThreshold: 150_000 });
+      expect(context).toContain(`'s context reached its threshold after 1h 35m running; its tool call ${call}; context 240k`);
+      const compaction = line({ reason: 'compaction' });
+      expect(compaction).toContain(`3 times this attempt, after 1h 35m running; its tool call ${call}; context 240k`);
     });
 
     it('names an automatic compaction of its runner\'s session, whatever the time', () => {

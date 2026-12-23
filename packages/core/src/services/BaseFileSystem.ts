@@ -357,7 +357,8 @@ export abstract class BaseFileSystem implements IFileSystem {
     };
     const roots = worktrees?.length ? [...worktrees] : writable ? [writable] : [];
     return {
-      run: (command, signal) => queued(() => this.runIn(site, command, signal)),
+      run: (command, signal, opts) => queued(() => this.runIn({ ...site, hearSealed: () => !opts?.bySubagent?.() && site.hearSealed() }, command, signal)),
+      compacted: () => { heard = false; },
       hold: (work, signal) => queued(() => work({
         worktrees: roots,
         touched: task.sealed,
@@ -439,10 +440,12 @@ export abstract class BaseFileSystem implements IFileSystem {
     if (outcome.timedOut && shell.wallTimeMs !== undefined) return sealedTimeLimitNote(shell.wallTimeMs, forTask);
     const ended = sealedMemoryLimitNote(outcome, shell.memoryBytes, forTask);
     if (ended) return ended;
-    if (!sealedDenial(outcome.output, [site.sealed.writable, site.sandbox.sealedScratch()].filter((dir): dir is string => dir !== undefined))) return undefined;
+    const { segments } = this.parse(command).lexed;
+    const writable = [site.sealed.writable, site.sandbox.sealedScratch()].filter((dir): dir is string => dir !== undefined);
+    if (!sealedDenial(outcome.output, writable, segments.map(({ binary }) => binary))) return undefined;
     if (forTask) return TASK_SEALED_FAILURE_NOTE;
     // One command: the advice to split a loop or inline code into commands of their own does not apply.
-    return this.parse(command).lexed.segments.length === 1 ? SEALED_SINGLE_FAILURE_NOTE : SEALED_FAILURE_NOTE;
+    return segments.length === 1 ? SEALED_SINGLE_FAILURE_NOTE : SEALED_FAILURE_NOTE;
   }
 
   /**

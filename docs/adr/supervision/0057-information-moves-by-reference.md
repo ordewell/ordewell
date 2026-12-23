@@ -178,11 +178,13 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   has printed nothing for two hours (`SCRIPT_SILENCE_MS`), and its line says how long; a shorter
   `timeoutMs` ends it first, and its end, failure or timeout wakes as any task's does. An AI task's
   running-long clock counts the first three minutes of a tool call (`OPEN_CALL_COUNTED_MS`) and then
-  pauses until the call returns, for at most an hour (`OPEN_CALL_CEILING_MS`) without a moment free
-  of calls. A call still open at the hour raises `running_long` with the reason `open_call`, whose
-  line names the call and how long it has been open, and the clock counts again. Waits on a person
-  are no part of a call's hour. The first minutes count for every call, so a task that polls without
-  end in back-to-back calls is flagged later, never not at all. Over three recorded runs more than
+  pauses until the call returns. A call still open at an hour (`OPEN_CALL_CEILING_MS`) raises
+  `running_long` with the reason `open_call`, whose line names the call and how long it has been
+  open, and the clock counts again. Waits on a person are no part of a call's hour. The same hour
+  bounds the pauses in total: once those since the attempt's last flag, whatever raised it, add up
+  to an hour, all time counts until the next one. So long calls one after another, none of which
+  reaches the hour, put a flag off by an hour at most: a task that reruns a 45-minute suite without
+  end is first flagged at 90 minutes under the 30-minute threshold. Over three recorded runs more than
   half the wakes were advisory only and most of those ended with no action, many for scripts and
   `--watch` calls waiting on CI. The ceilings are judgements, not measurements.
 
@@ -289,7 +291,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   build on. The digest says once, after the attention lines, what the supervisor can do about
   either, so the planner's system prompt does not grow. Each digest holds that advice whole, as
   it is saved and shown; a planner context is sent each once, then a line naming it, and whole
-  again when it may no longer hold it, as the level brief is. What woke the planner goes
+  again when it may no longer hold it, as the level brief is; a native session taken up by a new
+  process holds none, since it may have compacted before. What woke the planner goes
   first, whole items only. Overflow becomes counts and a pointer: `task_query` reads the rest. The
   cap is on what the turn sends, so updates that waited for one turn are bounded together, and the
   transcript keeps them all. The newest is what opened the turn, so it stays whole and the oldest
@@ -592,6 +595,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-21 — R4: a done child's report with nothing `open` waits for its checks and goes in the wake of the last one's verdict, one wake where there were two; a blocked or failed child, `open`, or no check wakes at once, and a check that never ends sends the report with the run's end or idle.
 - 2026-12-22 — R4: from review: a done child's report is held through the rounds of a check that loops, and goes at once where no check of it can end without a decision, where it waited for the run's end or idle.
 - 2026-12-23 — R4: a script that waits by design (outside the checkout, or a `timeoutMs` over ten minutes) raises `task_idle` at two hours of silence, not ten minutes, and a tool call open past three minutes pauses the running-long clock for at most an hour, when `running_long` names the call: fewer wakes that end with no action, and every stuck task still surfaces.
+- 2026-12-23 — R4: from review: the running-long clock's pauses for tool calls are an hour in total since the attempt's last flag, since calls that each ended within the hour, one after another, held a flag off for hours.
 - 2026-12-23 — corrected: Ordewell does set cache markers, on the Anthropic API.
 - 2026-12-22 — R4: from review: an edit to the plan reads again which reports still wait for a check, so deleting a done child's last check still to end sends its report, where it waited for the next task to settle.
 - 2026-12-23 — R5: the advice of a wake is sent to a planner context whole once, then in a line.
+- 2026-12-23 — R5: from review: a native session taken up again is sent the advice whole, and a running-long line names the call that hangs before the context figures, with room of its own.

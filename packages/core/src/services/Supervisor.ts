@@ -948,7 +948,7 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   task_report: 'reported',
 };
 
-/** A running-long line carries its facts whole: they are what the supervisor weighs, and a ride-along line would cut them off. */
+/** A running-long line carries its facts whole: they are what the supervisor weighs, and a ride-along line would cut them off. A call it hangs in has room of its own. */
 const RUNNING_LONG_CHARS = 2 * TASK_NAME_CHARS + DETAIL_CHARS;
 
 /**
@@ -1023,9 +1023,11 @@ function attentionItem(event: RunEvent, describe: (taskId: string) => string, bl
   // Read as the update goes out: a retry that passed since has lifted the block.
   const blocked = (event.kind === 'task_failed' || event.kind === 'running_long') && event.taskId !== undefined ? blockedBy(event.taskId) : [];
   const line = attentionLine(event, describe, blocked);
+  // The call it hangs in takes nothing from the facts beside it, however long its command.
+  const room = RUNNING_LONG_CHARS + hungCall(event.runningLong).length;
   // A task holding work back is why the wake came, whatever else it was held for; so is work every reporter builds on.
   if (!isHeldEvent(event) || blocked.length > 0 || event.kind === 'landed_blocker') return { kind: event.kind, rank: 0, line: `- ${line}` };
-  return { kind: event.kind, rank: 1, line: `- ${cut(line, (event.kind === 'running_long' ? RUNNING_LONG_CHARS : RIDE_ALONG_CHARS) - 2)}` };
+  return { kind: event.kind, rank: 1, line: `- ${cut(line, (event.kind === 'running_long' ? room : RIDE_ALONG_CHARS) - 2)}` };
 }
 
 function attentionLine(event: RunEvent, describe: (taskId: string) => string, blocked: readonly string[]): string {
@@ -1096,6 +1098,13 @@ function landedBlockerLine(task: string, facts: LandedBlockerFacts | undefined, 
   return `${task} has landed, and ${reporters === 1 ? '1 task reports' : `${reporters} tasks report`} a blocker in its work: ${named.join('; ')}${more}${before}`;
 }
 
+/** The call a flag of any other reason found hanging: a later flag replaces a held one, so each names a call that still hangs (ADR-0057 R4). */
+function hungCall(facts: RunningLongEvent | undefined): string {
+  if (!facts?.openCall || facts.reason === 'open_call') return '';
+  const { name, detail, openMs } = facts.openCall;
+  return `; its tool call ${name}${detail ? ` (${detail})` : ''} has been open for ${formatElapsed(openMs)} with no result`;
+}
+
 /** The facts of a running-long flag, worded for the supervisor to weigh (ADR-0018 W1). */
 function runningLongLine(task: string, facts: RunningLongEvent | undefined, describe: (taskId: string) => string): string {
   if (!facts) return `${task} has run long`;
@@ -1116,11 +1125,16 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
   if (facts.reason === 'open_call' && openCall) {
     return `${task} may be stuck in one tool call: ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result, after ${formatElapsed(facts.elapsedMs)} running${context}${compacted}`;
   }
-  // A later flag replaces a held one, so each names a call that still hangs (ADR-0057 R4).
-  const hung = openCall ? `; its tool call ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result` : '';
-  if (facts.reason === 'context') return `${task}'s context reached its threshold: ${contextLine(facts)}, after ${formatElapsed(facts.elapsedMs)} running${compacted}${hung}`;
+  // Before the figures, which a cut may take: a call that hangs is what to act on.
+  const hung = hungCall(facts);
+  if (facts.reason === 'context') {
+    const after = `after ${formatElapsed(facts.elapsedMs)} running`;
+    return hung
+      ? `${task}'s context reached its threshold ${after}${hung}; ${contextLine(facts)}${compacted}`
+      : `${task}'s context reached its threshold: ${contextLine(facts)}, ${after}${compacted}`;
+  }
   if (facts.reason === 'compaction') {
-    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${context}${hung}`;
+    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${hung}${context}`;
   }
   const { basis, median, retryOf } = facts;
   const from = retryOf
@@ -1134,7 +1148,7 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
   const why = facts.previousMs !== undefined
     ? `twice the ${formatElapsed(facts.previousMs)} its last flag was due at`
     : from;
-  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${context}${compacted}${hung}`;
+  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${hung}${context}${compacted}`;
 }
 
 /** A context flag's size against the window it was measured by: a compaction window in force where it is the smaller, else the model's. */

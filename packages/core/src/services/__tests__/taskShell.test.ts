@@ -371,6 +371,22 @@ describe("a read-only task's shell (ADR-0046)", () => {
       expect(later.every((outcome) => ranSealed(outcome.output))).toBe(true);
     });
 
+    it('is explained again once the runner has compacted, and in full to a subagent, which leaves the main agent its own', async () => {
+      const shell = session().taskShell({ cwd: worktree, writable: worktree });
+      const header = async (opts?: Parameters<typeof shell.run>[2]) => (await shell.run('npm test', undefined, opts)).output.split('\n')[0];
+      const whole = expect.stringContaining('no network and no home directory');
+
+      expect(await header({ bySubagent: () => true })).toEqual(whole);
+      expect(await header()).toEqual(whole);
+      expect(await header({ bySubagent: () => false })).toBe('[Ran sealed]');
+      expect(await header({ bySubagent: () => true })).toEqual(whole);
+      expect(await header()).toBe('[Ran sealed]');
+
+      shell.compacted!();
+      expect(await header()).toEqual(whole);
+      expect(await header()).toBe('[Ran sealed]');
+    });
+
     it('reads "Permission denied" as the sandbox\'s only for a path outside the worktree and scratch', async () => {
       const fs = session(new RecordingBackend(), guarded({ preApproved: [] }));
       const shell = fs.taskShell({ cwd: worktree, writable: worktree });

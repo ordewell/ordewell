@@ -139,7 +139,15 @@ export interface OwnSealedRuns {
  * every later one does.
  */
 export interface TaskShell {
-  run(command: string, signal?: AbortSignal): Promise<ToolOutcome>;
+  /**
+   * `bySubagent` says the runner's own subagent made the call, whose context
+   * is not the task's: it hears the whole sealed header, and the task's agent
+   * still hears its own (ADR-0046). Read once the command has run, as a
+   * runner may name the caller only after its request.
+   */
+  run(command: string, signal?: AbortSignal, opts?: { bySubagent?: () => boolean }): Promise<ToolOutcome>;
+  /** The runner compacted its context, which may have lost the sealed header: the next sealed result says it whole again. */
+  compacted?(): void;
   /**
    * Hold the shell for Ordewell's own `work` (ADR-0050): no command of the
    * task runs until it settles, so nothing changes the worktree between the

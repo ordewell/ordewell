@@ -2254,6 +2254,47 @@ describe('the supervisor\'s advice, said whole once to a context', () => {
     expect(replayed.split(RUNNING_LONG_ADVICE)).toHaveLength(2);
     expect(initialMessage).toContain(RUNNING_LONG_SHORT);
   });
+
+  /** A subplanner's new process, its saved session having heard the first `heard` of a transcript whose third and fifth messages carry the advice. */
+  const resumed = async (heard: number) => {
+    const now = '2026-01-01T00:00:00Z';
+    const ai = fakeAi({ hasActiveConversation: () => false });
+    const { conversation, host } = fakeHost(ai, {
+      ...dialoguePlan(),
+      conversationHistory: [
+        { role: 'user', content: 'goal', timestamp: now },
+        { role: 'assistant', content: 'planned', timestamp: now },
+        { role: 'user', content: slow, timestamp: now, kind: 'wake_up' },
+        { role: 'assistant', content: 'let it go on', timestamp: now },
+        { role: 'user', content: slow, timestamp: now, kind: 'wake_up' },
+        { role: 'assistant', content: 'still fine', timestamp: now },
+      ],
+      plannerSession: { runner: 'claude-code', sessionId: 's', cwd: '/r', heard },
+    });
+    host.subplanner = () => true;
+    await conversation.reply('', { wakeUps: [slow], wakeUp: { readBudget: 3, refused: () => undefined } });
+    return vi.mocked(ai.startConversation).mock.lastCall![0];
+  };
+
+  it('sends it whole to a native session taken up again, which may have compacted it away before the restart', async () => {
+    const { resume, initialMessage } = await resumed(6);
+
+    expect(resume?.since).toEqual([]);
+    expect(initialMessage).toContain(RUNNING_LONG_ADVICE);
+  });
+
+  it('refers to nothing above in what a native session is told it missed', async () => {
+    const { resume } = await resumed(4);
+
+    expect(resume?.since.map((m) => m.content)).toEqual([slow, 'still fine']);
+  });
+
+  it('still says it once in the replay of a session the transcript has moved behind', async () => {
+    const { resume, priorHistory = [], initialMessage } = await resumed(7);
+
+    expect(resume).toBeUndefined();
+    expect([...priorHistory.map((m) => m.content), initialMessage].join('\n').split(RUNNING_LONG_ADVICE)).toHaveLength(2);
+  });
 });
 
 // A recorded supervisor told the user it had sent two timeboxes it never sent, then explained the silence as the runner's.

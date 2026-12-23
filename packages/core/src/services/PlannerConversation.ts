@@ -1514,9 +1514,13 @@ export class PlannerConversation {
     // turn taken up again from the transcript starts on a replay, whatever
     // live context is left: its held input is not this turn's to send.
     const reopened = this.canContinueLive() && !userTurn.recovery ? null : await this.reopen(userTurn);
-    const native = userTurn.recovery ? undefined : this.requirePlan().plannerSession;
-    // Before the briefing: what the replay says of the supervisor's advice, this turn's digests need not.
-    const replay = reopened ? this.briefing.replayed(priorHistory) : priorHistory;
+    const saved = userTurn.recovery ? undefined : this.requirePlan().plannerSession;
+    const native = saved && saved.heard <= priorHistory.length ? saved : undefined;
+    // Before the briefing: what the replay says of the supervisor's advice,
+    // this turn's digests need not. A native session taken up again is sent no
+    // replay, and may have compacted the advice away before this process: it
+    // holds none, so all it is sent says the advice whole.
+    const replay = reopened && !native ? this.briefing.replayed(priorHistory) : priorHistory;
     const asides = userTurn.asides ?? [];
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
@@ -1877,8 +1881,8 @@ export class PlannerConversation {
    * against the planner config now in effect. No LLM call happens for the
    * replayed turns; the first call is the one the user's message opens. A
    * subplanner's saved native session goes with it, for the backend to take up
-   * in place of the replay (ADR-0055 D17), unless the transcript has moved
-   * behind what it holds.
+   * in place of the replay (ADR-0055 D17): the caller offers none that the
+   * transcript has moved behind.
    */
   private resume(
     opening: ConversationOpening,
@@ -1907,7 +1911,7 @@ export class PlannerConversation {
       onProgress,
       signal,
       priorHistory: replayed,
-      ...(native && native.heard <= priorHistory.length ? { resume: { session: native, since: plannerTranscript(filesNamed(priorHistory.slice(native.heard), place)) } } : {}),
+      ...(native ? { resume: { session: native, since: plannerTranscript(filesNamed(priorHistory.slice(native.heard), place)) } } : {}),
       initialMessage: message,
       ...(files.length > 0 ? { initialFiles: files } : {}),
       compaction: this.compaction,

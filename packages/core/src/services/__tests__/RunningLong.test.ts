@@ -316,6 +316,38 @@ describe('a running attempt that runs long (ADR-0018 W1)', () => {
       expect(brief(flags)).toEqual([['duration', 30]]);
     });
 
+    // Uncapped, long calls in a row held the 30-minute flag off for hours: 45-minute ones to 408 minutes.
+    it.each([
+      [5, 48], [10, 90], [20, 90], [30, 90], [45, 90], [59, 90],
+    ])('flags a task whose %i-minute calls follow one another at %i minutes: the pauses add up to an hour at most', (length, at) => {
+      const { session, flags } = watched();
+
+      for (let ran = 0; ran < at; ran += 1) {
+        expect(flags).toEqual([]);
+        if (ran % length === 0) {
+          if (ran > 0) returned(session, `c${ran - length}`);
+          open(session, `c${ran}`);
+        }
+        minutes(1);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30]]);
+    });
+
+    it('pauses for up to an hour again after a flag, so the next is an hour later at most too', () => {
+      const { session, flags } = watched();
+
+      for (let i = 0; i < 4; i += 1) {
+        open(session, `c${i}`);
+        minutes(45);
+        returned(session, `c${i}`);
+        // The first came at 90, with 30 counted: the second needs 30 more, and an hour of pauses.
+        if (i === 2) expect(brief(flags)).toEqual([['duration', 30]]);
+      }
+
+      expect(brief(flags)).toEqual([['duration', 30], ['duration', 60]]);
+    });
+
     it('raises one flag for calls opened together that all hang, naming the first', () => {
       const { session, flags } = watched();
 

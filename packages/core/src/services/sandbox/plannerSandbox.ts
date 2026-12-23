@@ -648,9 +648,13 @@ const SANDBOX_DENIAL = /Operation not permitted|Read-only file system|Could not 
 
 /**
  * Beyond {@link SANDBOX_DENIAL}, how a sealed run's denials read: the same
- * refusals in other tools' words, and the login it has none of.
+ * refusals in other tools' words, and the login it has none of. A refused
+ * connection is one, to a local server too: outside the run it may be up.
  */
-const SEALED_DENIAL = /EPERM|EROFS|ENETUNREACH|operation not permitted|read-only file system|network is unreachable|Name or service not known|no such host|unable to resolve host|error connecting to |gh auth login|az login|Unable to locate credentials|could not read Username/;
+const SEALED_DENIAL = /EPERM|EROFS|ENETUNREACH|ECONNREFUSED|operation not permitted|read-only file system|network is unreachable|Name or service not known|no such host|unable to resolve host|error connecting to |Failed to connect to |Could(?:n't| not) connect to server|[Cc]onnection refused|fetch failed|gh auth login|az login|Unable to locate credentials|could not read Username/;
+
+/** A failure with nothing printed at curl's own codes for no host found (6) and none reached (7), as the adapters word one. */
+const SILENT_CURL_DENIAL = /^Command exited ([67]):\n(?:exited with code \1)?\s*$/;
 
 /** Where an absolute path starts in a message, POSIX or drive-lettered. */
 const ROOT = String.raw`(?:[A-Za-z]:[\\/]|/)`;
@@ -662,10 +666,12 @@ const QUOTED_PATH = new RegExp(String.raw`['"](${ROOT}[^'"]*)['"]`, 'g');
  * Whether a sealed run's output shows the sandbox stopping it (ADR-0046). A
  * refused permission is also how a file with no execute bit reads, so it
  * counts only where it names a path outside `writable`, the directories the
- * run may write.
+ * run may write. `binaries` names the programs the command ran, since a quiet
+ * curl says no more than its exit code.
  */
-export function sealedDenial(output: string, writable: readonly string[]): boolean {
+export function sealedDenial(output: string, writable: readonly string[], binaries: readonly string[] = []): boolean {
   if (SANDBOX_DENIAL.test(output) || SEALED_DENIAL.test(output)) return true;
+  if (binaries.includes('curl') && SILENT_CURL_DENIAL.test(output)) return true;
   return output.split('\n').some((line) => {
     const denied = /permission denied/i.exec(line) ?? /EACCES/.exec(line);
     if (!denied) return false;

@@ -1525,10 +1525,33 @@ describe('BaseFileSystem runs sealed what it would refuse without asking (ADR-00
     ['a home directory', 'cp: /home/someone/.ssh/id_ed25519: Permission denied'],
     ['gh with no login', 'To get started with GitHub CLI, please run:  gh auth login'],
     ['git asking for a login', "fatal: could not read Username for 'https://github.com': terminal prompts disabled"],
+    ['curl to an address', 'curl: (7) Failed to connect to 1.1.1.1 port 443 after 3 ms: Could not connect to server'],
+    ['curl to a local server', "curl: (7) Failed to connect to localhost port 3000 after 0 ms: Couldn't connect to server"],
+    ['a curl that names no address', "curl: (7) Couldn't connect to server"],
+    ['a Node connection refused', 'connect ECONNREFUSED 127.0.0.1:5432'],
+    ['psql', 'psql: error: connection to server at "127.0.0.1", port 5432 failed: Connection refused'],
+    ['a Go connection refused', 'dial tcp 127.0.0.1:5432: connect: connection refused'],
+    ['a Node fetch that prints its message alone', 'fetch failed'],
   ])('says what a sealed run cannot do after %s', async (_what, line) => {
     const fs = new SealingFileSystem();
     fs.result = { success: false, output: `Command exited 1:\n${line}`, truncated: false };
     expect((await fs.bash('echo draft > notes.txt')).output).toContain('so running it sealed again fails the same way');
+  });
+
+  // `curl -s` prints nothing: its exit code is all there is to say that no host was found (6) or reached (7).
+  it.each([
+    ['no host found, with nothing printed', 'curl -s https://api.github.com/zen', 'Command exited 6:\nexited with code 6', true],
+    ['no host reached, with nothing printed', 'curl -sf http://127.0.0.1:9/', 'Command exited 7:\n', true],
+    ['the same at the end of a line of commands', 'cd docs && curl -sf http://127.0.0.1:9/', 'Command exited 7:\nexited with code 7', true],
+    ['a page that is not there', 'curl -sf https://example.com/none', 'Command exited 22:\nexited with code 22', false],
+    ['another program\'s own exit 7', './check.sh', 'Command exited 7:\nexited with code 7', false],
+    ['an exit 7 that comes with words of its own', 'curl -s https://example.com -o a.json && ./check.sh a.json', 'Command exited 7:\n3 rows differ', false],
+  ])('reads a silent curl by its exit code: %s', async (_what, command, output, denied) => {
+    const fs = new SealingFileSystem();
+    fs.result = { success: false, output, truncated: false };
+    const said = (await fs.bash(command, undefined, { sealed: true })).output;
+    if (denied) expect(said).toContain('so running it sealed again fails the same way');
+    else expect(said).not.toContain('so running it sealed again fails the same way');
   });
 
   // S4: once a sealed run fails, the rule it met is what the planner acts on.

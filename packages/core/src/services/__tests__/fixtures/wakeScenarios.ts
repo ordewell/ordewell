@@ -131,6 +131,17 @@ export const SILENT_TASK: ReplayScenario = {
   ],
 };
 
+/** An AI task that reruns a failing 45-minute suite without end, no call of which reaches the hour, stopped as the sixth returns. */
+export const ENDLESS_RERUNS: ReplayScenario = {
+  tasks: [{ id: 'rerun' }],
+  steps: [
+    { atMin: 0, do: 'start', task: 'rerun' },
+    ...every(1, 230, 45, (atMin) => ({ atMin, do: 'tool', task: 'rerun', forMin: 44.8 })),
+    { atMin: 271, do: 'fail', task: 'rerun', reason: 'stopped' },
+    finished(271, '0 of 1 tasks completed, 1 failed'),
+  ],
+};
+
 /** An AI task that polls without end for what never comes, in back-to-back ten-minute calls, stopped at five hours. */
 export const ENDLESS_POLL: ReplayScenario = {
   tasks: [{ id: 'poll' }],
