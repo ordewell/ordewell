@@ -13,6 +13,5 @@ export function fakeExtensionHandlers() {
     setRunnerEnabled: vi.fn(async (_runnerId: string, enabled: boolean) => enabled), runnerOn: vi.fn(() => false), runnersSettled: vi.fn(),
     runBlock: vi.fn(async () => BLOCK), saveRunBlock: vi.fn(async () => BLOCK), showRunBlock: vi.fn(),
     openTaskLog: vi.fn(), openFile: vi.fn(), openLink: vi.fn(), setPlanDockHeight: vi.fn(),
-    refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
   } satisfies ExtensionHandlers;
 }

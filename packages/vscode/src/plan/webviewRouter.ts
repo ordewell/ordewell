@@ -1,5 +1,5 @@
 import type { RunnerId } from '@ordewell/core';
-import type { ChildCheckpointAnswer, WebviewToHost } from '@ordewell/ui/protocol';
+import type { WebviewToHost } from '@ordewell/ui/protocol';
 import { ChatRouter, type ChatHostPort, type SessionPort } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
 import { showPickRefusal } from '../runnerPick';
@@ -15,15 +15,8 @@ export type ExtensionHandlers = Pick<ChatHostPort,
   | 'ready' | 'refreshModels' | 'slashCommand' | 'loginPlanner'
   | 'setPlanner' | 'setPlannerModel' | 'setRunnerEnabled' | 'runnerOn' | 'runnersSettled'
   | 'runBlock' | 'saveRunBlock' | 'showRunBlock'
-  | 'openTaskLog' | 'openFile' | 'openLink' | 'setPlanDockHeight'
-> & {
-  openChild(childId: string): Promise<void>;
-  refreshChildren(): Promise<void>;
-  closeChild(): void;
-  messageChild(childId: string, text: string): Promise<void>;
-  answerChildCheckpoint(answer: ChildCheckpointAnswer): Promise<void>;
-  openChildTaskLog(childId: string, taskId: string): Promise<void>;
-};
+  | 'openTaskLog' | 'openFile' | 'openLink' | 'setPlanDockHeight' | 'children'
+>;
 
 export interface WebviewRouterDeps extends PlanManagerDeps {
   extension: ExtensionHandlers;
@@ -99,14 +92,6 @@ function hostPort(deps: WebviewRouterDeps): ChatHostPort {
     },
     reviewDiff: async (read) => openDiff(await read()),
     newSession: () => handleNewSession(deps),
-    children: {
-      refresh: () => extension.refreshChildren(),
-      open: (childId) => extension.openChild(childId),
-      close: () => extension.closeChild(),
-      message: (childId, text) => extension.messageChild(childId, text),
-      answer: (answer) => extension.answerChildCheckpoint(answer),
-      openTaskLog: (childId, taskId) => extension.openChildTaskLog(childId, taskId),
-    },
     failed: (what, err) => { if (!showPickRefusal(err, deps.chatProvider)) reportFailure(what, err, deps); },
   };
 }

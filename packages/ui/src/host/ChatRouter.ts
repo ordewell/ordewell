@@ -1,25 +1,9 @@
 import type { RunnerId } from '@ordewell/core';
-import type {
-  ChildCheckpointAnswer, SentFile, WebviewToHost,
-} from '../shared/protocol';
+import type { SentFile, WebviewToHost } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { WebviewHandler, type WebviewHandlerPort } from './WebviewHandler';
-
-/**
- * The child plans a host shows beside its own (ADR-0055). A host with no
- * child view (the desktop app's chat today) has none, and their messages are
- * dropped.
- */
-export interface ChildPlanPort {
-  refresh(): Promise<void>;
-  open(childId: string): Promise<void>;
-  close(): void;
-  message(childId: string, text: string): Promise<void>;
-  answer(answer: ChildCheckpointAnswer): Promise<void>;
-  openTaskLog(childId: string, taskId: string): Promise<void>;
-}
 
 /**
  * What a chat host answers itself: the extension host in-process, the desktop
@@ -44,7 +28,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   /** An https page; the host decides what it opens. */
   openLink(url: string): void;
   setPlanDockHeight(height: number): void;
-  children?: ChildPlanPort;
 }
 
 /**
@@ -216,10 +199,10 @@ export class ChatRouter {
         port.children?.close();
         return;
       case 'messageChild':
-        await port.children?.message(msg.childId, msg.text);
+        await this.handler.messageChild(msg);
         return;
       case 'answerChildCheckpoint':
-        await port.children?.answer(msg);
+        await this.handler.answerChildCheckpoint(msg);
         return;
       case 'openChildTaskLog':
         await port.children?.openTaskLog(msg.childId, msg.taskId);

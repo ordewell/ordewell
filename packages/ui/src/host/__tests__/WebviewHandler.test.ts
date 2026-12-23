@@ -11,7 +11,7 @@ const BLOCK: RunBlock = { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, m
 const TRANSCRIPT = { tasks: [], runners: [], status: 'draft', generatedAt: '', lastUpdated: '' } as SurfacePlan;
 
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack; on?: boolean; block?: Partial<RunBlock> } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack; on?: boolean; block?: Partial<RunBlock>; unreadable?: boolean } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
@@ -68,6 +68,15 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
       runBlock: async (sessionId) => { calls.push(['runBlock', sessionId]); return { ...BLOCK, ...answers.block }; },
       saveRunBlock: async (change, sessionId) => { await answer('saveRunBlock', change, sessionId); return { ...BLOCK, maxParallel: 9 }; },
       showRunBlock: (block) => drawn.push(block),
+      children: {
+        refresh: async () => {}, open: async () => {}, close: () => {}, openTaskLog: async () => {},
+        message: async (...given) => { await answer('child.message', ...given); return 'queued'; },
+        answer: async (given) => { await answer('child.answer', given); },
+        show: async (childId) => {
+          if (answers.unreadable) throw new Error('The plan cannot be read.');
+          drawn.push(childId);
+        },
+      },
       failed: (what, error) => failed.push([what, messageOf(error)]),
       reviewDiff: async (read) => { drawn.push(await read()); },
       mergeInReview: async () => { if (answers.reviewing) calls.push(['mergeInReview']); return answers.reviewing === true; },
@@ -527,5 +536,54 @@ describe('WebviewHandler: the Run block', () => {
     await changing;
     expect(h.calls.at(-1)).toEqual(['saveRunBlock', { run: { autorun: true } }, 's1']);
     expect(h.drawn).toEqual([]);
+  });
+});
+
+describe('WebviewHandler: a child plan', () => {
+  const words = { type: 'messageChild', childId: 'k1', text: 'Add a test.' } as const;
+  const approval = { type: 'answerChildCheckpoint', answerId: 'c1', childId: 'k1', taskId: 'n', question: 'Drop it?', answer: 'approve' } as const;
+
+  it('is told what a person says, which is answered with whether it woke, and drawn again', async () => {
+    const h = harness();
+    await h.handler.messageChild(words);
+    expect(h.calls).toEqual([['child.message', 'k1', 'Add a test.']]);
+    expect(h.posts).toEqual([{ type: 'childMessageResult', childId: 'k1', status: 'queued' }]);
+    expect(h.drawn).toEqual(['k1']);
+  });
+
+  it('is sent no empty words', async () => {
+    const h = harness();
+    await h.handler.messageChild({ ...words, text: '  ' });
+    expect(h.calls).toEqual([]);
+    expect(h.posts).toEqual([{ type: 'childMessageResult', childId: 'k1', error: 'The child plan is no longer open.' }]);
+  });
+
+  it('is answered on its own task, and drawn again, so the question waiting now is the one shown', async () => {
+    const h = harness();
+    await h.handler.answerChildCheckpoint(approval);
+    expect(h.calls).toEqual([['child.answer', approval]]);
+    expect(h.posts).toEqual([{ type: 'checkpointResult', answerId: 'c1' }]);
+    expect(h.drawn).toEqual(['k1']);
+  });
+
+  it('gives back a refusal in its own words, and is drawn again: the question refused may have moved on', async () => {
+    const h = harness({ outcome: new Error('That question has moved on.') });
+    await h.handler.messageChild(words);
+    await h.handler.answerChildCheckpoint(approval);
+    expect(h.posts).toEqual([
+      { type: 'childMessageResult', childId: 'k1', error: 'That question has moved on.' },
+      { type: 'checkpointResult', answerId: 'c1', error: 'That question has moved on.' },
+    ]);
+    expect(h.drawn).toEqual(['k1', 'k1']);
+  });
+
+  it('has one word on what landed or was refused, when it cannot be drawn after', async () => {
+    const landed = harness({ unreadable: true });
+    await landed.handler.answerChildCheckpoint(approval);
+    expect(landed.posts).toEqual([{ type: 'checkpointResult', answerId: 'c1' }, { type: 'childNotice', childId: 'k1', message: 'The plan cannot be read.' }]);
+
+    const refused = harness({ unreadable: true, outcome: new Error('Tree unavailable') });
+    await refused.handler.messageChild(words);
+    expect(refused.posts).toEqual([{ type: 'childMessageResult', childId: 'k1', error: 'Tree unavailable' }]);
   });
 });

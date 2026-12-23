@@ -1,7 +1,7 @@
 import type { Attachment, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
-import { checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
-import type { HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
+import { CHILD_PLAN_NOT_OPEN, checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
+import type { ChildCheckpointAnswer, HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
 import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
@@ -66,6 +66,28 @@ export interface WebviewSession {
   taskLog(taskId: string, attempt: number): Promise<readonly TaskLogEvent[]>;
 }
 
+/**
+ * The child plans a host shows beside its own (ADR-0055). A host with no
+ * child view (the desktop app's chat today) has none, and their messages are
+ * dropped.
+ */
+export interface ChildPlanPort {
+  refresh(): Promise<void>;
+  open(childId: string): Promise<void>;
+  close(): void;
+  /**
+   * What a person says to the child on screen, and their answer on its own
+   * task (ADR-0055 D20). A refusal is thrown as a surface says it: that the
+   * child is not the one open, that one which has ended only reads, or why the
+   * tree would not take it.
+   */
+  message(childId: string, text: string): Promise<'woken' | 'queued'>;
+  answer(answer: ChildCheckpointAnswer): Promise<void>;
+  /** Draws the child again as it is now, if it is still the one on screen. */
+  show(childId: string): Promise<void>;
+  openTaskLog(childId: string, taskId: string): Promise<void>;
+}
+
 /** What the chat's Run block shows (ADR-0030). */
 export type RunBlock = Omit<Extract<HostToWebview, { type: 'setRunSettings' }>, 'type'>;
 
@@ -108,6 +130,7 @@ export interface WebviewHandlerPort {
   /** Saves what is given, for the session and as the default, and answers with what is held then. */
   saveRunBlock(change: SettingsChange, sessionId: string): Promise<RunBlock>;
   showRunBlock(block: RunBlock): void;
+  children?: ChildPlanPort;
   /** A message's handling failed: the host says so its own way, since a listener drops the promise. */
   failed(what: string, error: unknown): void;
   /** A card moves its task to `runner`: a host that reads each runner's models on demand reads its now, beside the edit. */
@@ -339,6 +362,49 @@ export class WebviewHandler {
     }
     const saved = await port.saveRunBlock({ ...rest, ...(Object.keys(run).length > 0 ? { run } : {}) }, session.id);
     if (this.shown(session)) port.showRunBlock(saved);
+  }
+
+  async messageChild({ childId, text }: Message<'messageChild'>): Promise<void> {
+    const { children } = this.port;
+    if (!children) return;
+    let result: { status: 'woken' | 'queued' } | { error: string };
+    try {
+      if (!text.trim()) throw new Error(CHILD_PLAN_NOT_OPEN);
+      result = { status: await children.message(childId, text) };
+    } catch (error) {
+      result = { error: messageOf(error) };
+    }
+    this.port.post({ type: 'childMessageResult', childId, ...result });
+    await this.showChild(children, childId, 'status' in result);
+  }
+
+  /** Answered on the child's own task, so a depth-2 question never reaches the root. */
+  async answerChildCheckpoint(answer: ChildCheckpointAnswer): Promise<void> {
+    const { children } = this.port;
+    if (!children) return;
+    let error: string | undefined;
+    try {
+      await children.answer(answer);
+    } catch (refused) {
+      error = messageOf(refused);
+    }
+    this.port.post({ type: 'checkpointResult', answerId: answer.answerId, ...(error !== undefined ? { error } : {}) });
+    await this.showChild(children, answer.childId, error === undefined);
+  }
+
+  /**
+   * The child as it is after an act on it, landed or refused: a question that
+   * has moved on is refused, and the one waiting now is what is shown next. The
+   * result is told by now, so a view that cannot be read is no second word on
+   * it, which would have the person send again what landed; after a refusal it
+   * says nothing.
+   */
+  private async showChild(children: ChildPlanPort, childId: string, landed: boolean): Promise<void> {
+    try {
+      await children.show(childId);
+    } catch (error) {
+      if (landed) this.port.post({ type: 'childNotice', childId, message: messageOf(error) });
+    }
   }
 
   private said(outcome: Settled): void {

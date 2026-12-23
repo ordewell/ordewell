@@ -388,14 +388,17 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       setPlanner: (provider) => planner.apply(provider),
       setPlannerModel: ({ model, effort, provider }) => planner.setModel(model ?? '', effort, provider),
       openTaskLog: (taskId) => taskLogs.open(taskId),
-      openChild: (childId) => childViews.open(childId),
-      refreshChildren: () => childViews.refresh(),
-      closeChild: () => childViews.close(),
-      messageChild: (childId, text) => childViews.message(childId, text),
-      answerChildCheckpoint: (answer) => childViews.answer(answer),
-      openChildTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {
-        services.chatProvider.postMessage({ type: 'childNotice', childId, message: error instanceof Error ? error.message : String(error) });
-      }),
+      children: {
+        refresh: () => childViews.refresh(),
+        open: (childId) => childViews.open(childId),
+        close: () => childViews.close(),
+        message: (childId, text) => childViews.message(childId, text),
+        answer: (answer) => childViews.answer(answer),
+        show: (childId) => childViews.show(childId),
+        openTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {
+          services.chatProvider.postMessage({ type: 'childNotice', childId, message: error instanceof Error ? error.message : String(error) });
+        }),
+      },
       openFile: (path) => { void openWorkspaceFile(path); },
       // Only a web page: the webview is not trusted to name a local file or a command URI.
       openLink: (url) => { if (url.startsWith('https://')) void vscodeApi.env.openExternal(vscodeApi.Uri.parse(url)); },

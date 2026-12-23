@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS, type ExecutionCommand } from '@ordewell/core';
-import { ChatRouter, type ChatHostPort, type ChildPlanPort } from '../ChatRouter';
+import { ChatRouter, type ChatHostPort } from '../ChatRouter';
 import type { ChatTurn, SessionPort, TurnOutcome } from '../ChatSessionHost';
 import { ConversationViewHost } from '../ConversationViewHost';
+import type { ChildPlanPort } from '../WebviewHandler';
 import type { HostToWebview, WebviewToHost } from '../../protocol';
 
 type Call = [string, ...unknown[]];
@@ -52,8 +53,9 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     refresh: recordAsync('children.refresh'),
     open: recordAsync('children.open'),
     close: record('children.close'),
-    message: recordAsync('children.message'),
+    message: async (...args) => { calls.push(['children.message', ...args]); return 'queued'; },
     answer: recordAsync('children.answer'),
+    show: async () => {},
     openTaskLog: recordAsync('children.openTaskLog'),
   };
   const outcome = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); return { ok: true as const, message: '' }; };
