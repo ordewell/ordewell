@@ -225,7 +225,7 @@ The second handshake message's payload is empty.
 
 Each transport message is one DATA frame, and its plaintext starts with one
 byte of kind: `0x01` the last or only piece of a message, `0x02` a piece with
-more to follow, `0x03` REKEY, with no body. A sender rekeys its sending key
+more to follow, which is never empty, `0x03` REKEY, with no body. A sender rekeys its sending key
 (Noise's `Rekey()`) right after a REKEY frame, and the receiver its receiving
 key right after decrypting one; a session rekeys by itself every 2^20 frames.
 A phone with nothing to say yet sends a REKEY as its first transport frame, so
