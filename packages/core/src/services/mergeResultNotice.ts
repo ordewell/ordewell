@@ -4,6 +4,10 @@ import { capConflictFiles } from './conflictFiles';
 
 // `inChildPlan`, below: a child plan's run merges into its delegated task's branch, in that task's worktree, never the user's (ADR-0055 D12).
 
+/** What a run of a one-repo workspace merges into, and the tree that is checked out in, as whoever reads of the run calls them. */
+export const branchWords = (inChildPlan = false): string => place(SELF_REPO, inChildPlan);
+export const checkoutWords = (inChildPlan = false): string => tree(SELF_REPO, inChildPlan);
+
 /** The tree a merge goes into, as the user calls it: a workspace that is one repo has it at ".", which no user calls it. */
 function tree(repo: string, inChildPlan: boolean): string {
   if (repo !== SELF_REPO) return repo;

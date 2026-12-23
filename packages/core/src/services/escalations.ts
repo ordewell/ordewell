@@ -14,7 +14,7 @@ import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
-import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
 import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { hiddenTargets } from './Replaces';
@@ -548,7 +548,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
     return {
       kind: 'merge-gate',
       on: attemptsDigest(gate.unmerged, input, rows),
-      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into your branch yet.${mergeWaitNote(input.run)}`,
+      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into ${branchWords(input.run.inChildPlan)} yet.${mergeWaitNote(input.run)}`,
       ...heldBy(input.run),
       options: [
         mergeOption(input),
@@ -696,7 +696,7 @@ function heldByOps(run: EscalationRun): boolean {
 
 /** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when nothing holds it. */
 function mergeWaitNote(run: EscalationRun): string {
-  if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
+  if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in ${checkoutWords(run.inChildPlan)}.`;
   const wait = run.mergeWait;
   if (!wait) return '';
   if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop, run.inChildPlan)}. ${retriesWhen(wait.stop, run.inChildPlan)}.`;

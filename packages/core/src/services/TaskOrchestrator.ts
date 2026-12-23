@@ -36,7 +36,7 @@ import { completesTask, Landing, type LandingMessage, type LandingOutcome, type 
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
-import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
 import { TaskControlError } from './TaskControlError';
@@ -3162,7 +3162,10 @@ export class TaskOrchestrator {
 
   private sayQueuedAtGate(task: Readonly<Task>, queued: QueuedStart, unmerged: readonly string[]): void {
     const titles = unmerged.map((id) => `"${this.store.get(id)?.title ?? id}"`).join(', ');
-    this.sayOnce(queued, `Task "${task.title}" waits for Merge all: the work of ${titles} is not merged into your branch yet. Merge all to start it, or force start it again to start it without that work.`);
+    const { inChildPlan } = this.runs;
+    const waits = `Task "${task.title}" waits for Merge all: the work of ${titles} is not merged into ${branchWords(inChildPlan)} yet.`;
+    // Nobody can merge or force start a child plan's task themselves: its own merge is what starts it (ADR-0055 D12).
+    this.sayOnce(queued, inChildPlan ? waits : `${waits} Merge all to start it, or force start it again to start it without that work.`);
   }
 
   /** A start asked for under the whole rule that the rule holds back, in words the user can act on; a turn's hold ends by itself. */
@@ -3339,7 +3342,10 @@ export class TaskOrchestrator {
     if (unsaid.length === 0) return;
     for (const wait of unsaid) this.mergeWaitsSaid.add(wait);
     const one = holders.length === 1;
-    this.tell('warn', `Automatic merging waits for ${andList(holders.map((id) => `task ${this.namedTasks([id])}`))}, which ${one ? 'runs' : 'run'} in your checkout. Use Merge all to merge now, or it merges when ${one ? 'that task ends' : 'those tasks end'}.`);
+    const { inChildPlan } = this.runs;
+    const when = `merges when ${one ? 'that task ends' : 'those tasks end'}`;
+    // No surface offers a person Merge all on a child plan.
+    this.tell('warn', `Automatic merging waits for ${andList(holders.map((id) => `task ${this.namedTasks([id])}`))}, which ${one ? 'runs' : 'run'} in ${checkoutWords(inChildPlan)}. ${inChildPlan ? `It ${when}` : `Use Merge all to merge now, or it ${when}`}.`);
     this.emit('onAutoMergeHeld', { taskId: gate, holders });
   }
 
@@ -3619,7 +3625,7 @@ export class TaskOrchestrator {
     const waiting = this.judgingOnce(() => this.store.allTasks.filter((t) => (!within || within.has(t.id)) && this.getMergeGate(t.id).length > 0 && !startFirst(t)));
     const notice = waiting.length === 0
       ? ''
-      : `Waiting for Merge all: ${waiting.map((t) => `"${t.title}"`).join(', ')} ${waiting.length === 1 ? 'needs' : 'need'} work that is not merged into your branch yet.`;
+      : `Waiting for Merge all: ${waiting.map((t) => `"${t.title}"`).join(', ')} ${waiting.length === 1 ? 'needs' : 'need'} work that is not merged into ${branchWords(this.runs.inChildPlan)} yet.`;
     if (notice === this.gateNotice) return;
     this.gateNotice = notice;
     if (notice) this.tell('info', notice);
