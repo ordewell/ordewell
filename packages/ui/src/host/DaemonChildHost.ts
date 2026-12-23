@@ -2,7 +2,7 @@ import type {
   AccountLimitsFrame, ChildPlanView, ChildTreeFrame, RunSnapshotFrame, SessionMessage, SessionNotice, StreamStamp,
 } from '@ordewell/core';
 import {
-  beforeOpenTurn, DaemonRefusal, DaemonStream, ReconnectBackoff,
+  beforeOpenTurn, CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, DaemonRefusal, DaemonStream, ReconnectBackoff,
   type DaemonFrame, type DaemonRouteId, type RouteBody, type RouteResponse,
 } from '@ordewell/core/plan-utils';
 import type { ChildCheckpointAnswer, HostToWebview } from '../shared/protocol';
@@ -11,8 +11,6 @@ import type { ChildPlanPort } from './ChatRouter';
 import { joinedTurn, replayTurn } from './DaemonStream';
 import type { StreamEvent } from './daemonTransport';
 
-const NOT_OPEN = 'The child plan is no longer open.';
-const ENDED = 'This child plan has ended, so it only reads.';
 const NO_LOG = 'The log of a subplanner\'s task opens in the terminal for now: ordewell tasks, or the TUI.';
 const NO_SOCKET = 'This window cannot follow a child plan live: what shows is as it was when opened.';
 
@@ -47,7 +45,7 @@ function errorText(error: unknown): string { return error instanceof Error ? err
 
 /** What a surface says for a refusal: an ended child's own words offer a Continue a fresh retry may have taken away. */
 function refusalText(error: unknown): string {
-  return error instanceof DaemonRefusal && error.code === 'child_view_only' ? ENDED : errorText(error);
+  return error instanceof DaemonRefusal && error.code === 'child_view_only' ? CHILD_PLAN_ENDED : errorText(error);
 }
 
 /** One child's socket, held while what it follows is read over REST (ADR-0017), as the root's is. */
@@ -219,7 +217,7 @@ export class DaemonChildHost implements ChildPlanPort {
       if (GONE.has(event.code)) {
         this.close();
         this.ports.post({ type: 'childClosed' });
-        this.ports.post({ type: 'childNotice', childId: selection.id, message: NOT_OPEN });
+        this.ports.post({ type: 'childNotice', childId: selection.id, message: CHILD_PLAN_NOT_OPEN });
         return;
       }
       selection.timer = setTimeout(() => {
@@ -233,7 +231,7 @@ export class DaemonChildHost implements ChildPlanPort {
   async message(childId: string, text: string): Promise<void> {
     const report = (result: { status?: 'woken' | 'queued'; error?: string }) => this.ports.post({ type: 'childMessageResult', childId, ...result });
     const selection = this.selected;
-    if (!text.trim() || selection?.id !== childId) { report({ error: NOT_OPEN }); return; }
+    if (!text.trim() || selection?.id !== childId) { report({ error: CHILD_PLAN_NOT_OPEN }); return; }
     try {
       const { status } = await this.ports.call('children.message', { id: this.ports.rootId(), childId }, { message: text });
       report({ status });
@@ -249,7 +247,7 @@ export class DaemonChildHost implements ChildPlanPort {
     const { answerId, childId, taskId, question, answer: decision, reason } = answer;
     const report = (error?: string) => this.ports.post({ type: 'checkpointResult', answerId, ...(error !== undefined ? { error } : {}) });
     const selection = this.selected;
-    if (selection?.id !== childId) { report(NOT_OPEN); return; }
+    if (selection?.id !== childId) { report(CHILD_PLAN_NOT_OPEN); return; }
     try {
       await this.ports.call(
         decision === 'approve' ? 'children.checkpointApprove' : 'children.checkpointReject',

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { ExecutionActor, SupervisorLevel } from '../../models/Execution';
-import { actsForUser, asksToApprove, mandateActsForUser, startsUnattended } from '../delegation';
+import { actsForUser, asksToApprove, mandateActsForUser, startsUnattended } from '../autonomy';
 import { rootMandate } from '../Mandate';
 
 const mandateAt = (level: SupervisorLevel, settings: { autorun?: boolean; autonomous?: boolean } = {}) =>

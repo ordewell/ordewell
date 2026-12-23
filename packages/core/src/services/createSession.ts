@@ -34,7 +34,7 @@ import { PlanStore } from './PlanStore';
 import { ApprovalPolicy, effectiveApprovalMode } from './ApprovalPolicy';
 import { DEFAULT_PLANNER_ALLOWLIST } from './plannerAllowlist';
 import { effectRuleFor, parseEffectAllowlist, type EffectRules } from './effectAllowlist';
-import { type Mandate, type MandateRequest, type NodeAuthority, type RootSettings } from './Mandate';
+import { delegationStance, type DelegationStance, type Mandate, type MandateRequest, type NodeAuthority, type RootSettings } from './Mandate';
 import type { Carved, NodeBudget, TreeLedger } from './TreeLedger';
 import type { NodeFunding } from './NodeFunding';
 import type { NodeSeat } from './NodeSeat';
@@ -125,7 +125,7 @@ import { REPORT_TAIL_LINES, reportEnded } from './taskReport';
 import { ResearchTasks, researchReportTo } from './ResearchTasks';
 import { actorAuthority, type ExecutionActor, type ExecutionRecord } from '../models/Execution';
 import { TurnEffects } from './TurnEffects';
-import { actsForUser } from './delegation';
+import { actsForUser } from './autonomy';
 import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
 import type { RunnerInstallation } from './RunnerInstallation';
 
@@ -1604,11 +1604,10 @@ export class Session {
       skills: () => this.workspaceSkills(),
       handles: () => this.conversation.turnHandles(),
       guard: (before, after) => (guarded() ? this.supervision.checkEdit(before, after)?.refusal : undefined),
-      // Read wherever delegation is offered; a flat root's change still meets what it always met, since its refusal and limits are a delegated task's alone (ADR-0055 D21).
+      // A flat root's change still meets what it always met, since its refusal and limits are a delegated task's alone (ADR-0055 D21).
       node: () => {
-        if (!this.delegationOffered) return undefined;
         const budget = this.funds.held();
-        return { mandate: this.mandate(), level: this.authority.depth, ...(budget ? { budget } : {}) };
+        return { mandate: this.mandate(), level: this.authority.depth, offered: this.delegationOffered, ...(budget ? { budget } : {}) };
       },
       canSeal: async () => (await this.fsAdapter.canSeal?.()) ?? false,
       // The group the planner was told, so a task's `repos` are held to the repos it could name.
@@ -1618,17 +1617,20 @@ export class Session {
     };
   }
 
+  /** Whether this node may delegate, as it stands now. */
+  private get stance(): DelegationStance {
+    return delegationStance(this.mandate(), { offered: this.delegationOffered, level: this.authority.depth });
+  }
+
   /**
-   * Whether its planner is offered delegation and taught it. A node with no
-   * depth left, or with less left as it opens than a delegated task takes, is
+   * Whether its planner is offered delegation and taught it. A node that may
+   * not delegate, or with less left as it opens than a delegated task takes, is
    * neither: every one it wrote would be refused (ADR-0055 D19). One whose plan
    * holds a delegated task still has it to run. Read as a conversation opens, so
    * its tools never change under it, and a raise is seen at the next opening.
    */
   private get delegates(): boolean {
-    if (!this.delegationOffered) return false;
-    const { grants, limits } = this.mandate();
-    if (!grants.has('delegate') || limits.depth < 1) return false;
+    if (!this.stance.taught) return false;
     return this.tokensLeft() >= MIN_DELEGATED_TOKENS || this.store.planTasks.some((task) => task.type === 'delegated');
   }
 
@@ -3108,9 +3110,8 @@ export class Session {
 
   /** What the prompt says of this node's limits, as it stands when the planner starts (ADR-0055 D19). */
   private delegationBrief(): PlannerDelegation {
-    const { limits, grants } = this.mandate();
-    // A child one level up from the bottom has no depth to delegate with, so `delegate` is no grant its tasks can ask for.
-    const grantable = [...grants].filter((grant) => grant === 'research' || grant === 'effect' || (grant === 'delegate' && limits.depth > 1));
+    const { limits } = this.mandate();
+    const { grantable } = this.stance;
     return { tokens: this.tokensLeft(), depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
   }
 
