@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
+import { nativeShellOffer } from '../harness/nativeShell';
 import { containerRunner } from '../container/containerRunners';
 import { inTurnAgents } from '../PlanPrompts';
 
@@ -19,6 +20,10 @@ describe.each(runners)('the %s connector answers', (runner) => {
 
   it('whether its planner may be offered its own shell', () => {
     expect(['settled', 'checked', 'unchecked']).toContain(CONNECTORS[runner].nativeShell.kind);
+    // Never offered on a version nobody checked, and each platform's refusal is a whole sentence.
+    for (const platform of ['darwin', 'linux', 'win32'] as const) {
+      expect(nativeShellOffer({ runner, version: '0.0.1', platform })).toEqual({ offered: false, reason: expect.stringMatching(/\.$/) });
+    }
   });
 
   it('what a container needs to run it, or that it has been proven in none', () => {
@@ -30,7 +35,11 @@ describe.each(runners)('the %s connector answers', (runner) => {
   it('how the limits of the account it is signed in to are read, or that they are not', () => {
     const { accountLimits } = CONNECTORS[runner];
     if (accountLimits === null) return;
-    expect(accountLimits({ workspaceRoot: () => undefined, isInstalled: async () => false })?.harness).toBe(runner);
+    const source = { workspaceRoot: () => undefined, isInstalled: async () => false };
+    expect(accountLimits(source)?.harness).toBe(runner);
+    // One that reads only the default sign-in says so, rather than showing it as the account's.
+    const work = `${runner}:work`;
+    expect([undefined, work]).toContain(accountLimits({ ...source, account: { runnerId: work, label: 'Work', env: {} } })?.harness);
   });
 });
 

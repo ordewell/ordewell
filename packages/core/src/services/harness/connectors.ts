@@ -232,10 +232,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     usageLimitReset: codexUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
     // Over the same app-server its model discovery uses (ADR-0004).
-    accountLimits: (source) => {
-      const server = CODEX_MANIFEST.modelDiscovery.appServer;
-      return codexAccountLimitCollector({ ...source, command: server?.command, args: server?.args });
-    },
+    accountLimits: (source) => codexAccountLimitCollector({ ...CODEX_MANIFEST.modelDiscovery.appServer, ...source }),
     container: CODEX_CONTAINER,
   },
   opencode: {
