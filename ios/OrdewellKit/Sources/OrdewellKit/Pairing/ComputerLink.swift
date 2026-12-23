@@ -84,10 +84,17 @@ public final class ComputerLink {
     /// the nonce is implicit, so frames must leave in the order they were sealed.
     public func send(_ message: Data) async throws {
         guard let session else { throw RelayConnectionError.notConnected }
-        try await transmit(try session.send(message))
+        try await enqueue(try session.send(message)).value
     }
 
-    private func transmit(_ payloads: [Data]) async throws {
+    /// Gives up this session, for a fresh one on a new socket after the usual backoff.
+    public func restart() {
+        drop()
+    }
+
+    /// Takes its place behind what is on its way as it is called, not when a task gets to run.
+    @discardableResult
+    private func enqueue(_ payloads: [Data]) -> Task<Void, Error> {
         let before = sending
         let current = sessions
         let next = Task {
@@ -98,7 +105,7 @@ public final class ComputerLink {
             }
         }
         sending = next
-        try await next.value
+        return next
     }
 
     private func relayChanged(_ relay: RelayConnection.State) {
@@ -149,7 +156,7 @@ public final class ComputerLink {
             guard (try? await sleep(answerDeadline, .deadline)) != nil, !Task.isCancelled else { return }
             self?.gaveNoAnswer()
         }
-        Task { try? await transmit([started.message]) }
+        enqueue([started.message])
     }
 
     private func gaveNoAnswer() {
@@ -171,8 +178,9 @@ public final class ComputerLink {
                 // with nothing in it for whatever the session carries next.
                 let hello = try session.rekey()
                 connection.endpoint.pairing = nil
+                // Ahead of the state: whoever hears "connected" may send at once.
+                enqueue([hello])
                 state = .connected
-                Task { try? await transmit([hello]) }
             }
         } catch {
             // The first frame that fails ends the session: shake hands again on a new socket.

@@ -1,0 +1,137 @@
+import OrdewellKit
+import SwiftUI
+
+/// The sessions of one paired computer, what waits on the person first.
+struct SessionsView: View {
+    let computer: PairedComputer
+    @Binding var path: [Route]
+    @EnvironmentObject private var links: ComputerLinks
+    @ObservedObject private var channel: ComputerChannel
+    @StateObject private var list: SessionList
+
+    init(computer: PairedComputer, channel: ComputerChannel, path: Binding<[Route]>) {
+        self.computer = computer
+        _path = path
+        _channel = ObservedObject(wrappedValue: channel)
+        _list = StateObject(wrappedValue: SessionList(channel: channel))
+    }
+
+    var body: some View {
+        let connection = Connection(link: links.state(of: computer), channel: channel.state)
+        Group {
+            if connection.isFinal || (list.sessions.isEmpty && !connection.isOpen) {
+                ConnectionView(connection: connection, computer: computer, path: $path)
+            } else if list.sessions.isEmpty {
+                empty
+            } else {
+                VStack(spacing: 0) {
+                    ConnectionBanner(connection: connection, seen: list.readAt)
+                    rows(connection)
+                }
+            }
+        }
+        .navigationTitle(computer.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
+            }
+        }
+        .onAppear { list.setShowing(true) }
+        .onDisappear { list.setShowing(false) }
+    }
+
+    @ViewBuilder private var empty: some View {
+        if let problem = list.problem {
+            ContentUnavailableView {
+                Label("No sessions to show", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(problem)
+            } actions: {
+                Button("Try again") { Task { await list.refresh() } }.buttonStyle(.bordered)
+            }
+        } else if list.readAt == nil {
+            ProgressView("Reading sessions")
+        } else {
+            ContentUnavailableView(
+                "No sessions yet", systemImage: "text.bubble",
+                description: Text("Start one in Ordewell on \(computer.name), and it shows here.")
+            )
+        }
+    }
+
+    private func rows(_ connection: Connection) -> some View {
+        List {
+            let waiting = list.sessions.filter(\.status.waitsOnYou)
+            if !waiting.isEmpty {
+                Section("Needs you") { ForEach(waiting, content: row) }
+            }
+            Section(waiting.isEmpty ? "Sessions" : "Other sessions") {
+                ForEach(list.sessions.filter { !$0.status.waitsOnYou }, content: row)
+            }
+            if let problem = list.problem, connection.isOpen {
+                Section { Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.secondary) }
+            }
+        }
+        .refreshable { await list.refresh() }
+    }
+
+    private func row(_ session: SessionSummary) -> some View {
+        NavigationLink(value: Route.session(room: computer.room, session.ref, title: session.goal)) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.goal).font(.body).lineLimit(3)
+                // Side by side while it fits, one under the other at the largest text sizes.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        StatusText(status: session.status)
+                        Text("· \(about(session))").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        StatusText(status: session.status)
+                        Text(about(session)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func about(_ session: SessionSummary) -> String {
+        guard let updated = session.updatedAt else { return session.folder }
+        return "\(session.folder) · \(updated.formatted(.relative(presentation: .named)))"
+    }
+}
+
+/// A session's status as a shape and a word: colour is never the only sign of it.
+private struct StatusText: View {
+    let status: SessionStatus
+
+    var body: some View {
+        Label(status.text, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline)
+            .imageScale(.small)
+            .foregroundStyle(color)
+    }
+
+    private var symbol: String {
+        switch status {
+        case .failed: return "xmark.circle.fill"
+        case .needsYou: return "exclamationmark.circle.fill"
+        case .running: return "play.circle.fill"
+        case .planning: return "ellipsis.circle.fill"
+        case .resting: return "circle"
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case .failed: return .red
+        case .needsYou: return .orange
+        case .running, .planning: return .blue
+        case .resting: return .secondary
+        }
+    }
+}

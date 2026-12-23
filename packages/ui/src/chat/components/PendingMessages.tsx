@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AttachedName } from '@ordewell/core';
 import SentWith from './SentWith';
+import { useTouch } from '../touch';
 
 /** Where a message typed during a turn stands (ADR-0023). */
 export type PendingState = 'queued' | 'waiting' | 'sending';
@@ -59,6 +60,7 @@ export const QUEUE_TITLE = `Queue (Enter) · Send all now (${SEND_NOW_KEY.name})
  * the TUI's: "send all now".
  */
 export function SendKeyHint({ held = false }: { held?: boolean }) {
+  if (useTouch()) return null;
   if (held) {
     return (
       <div className="send-key-hint">

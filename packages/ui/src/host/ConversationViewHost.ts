@@ -101,6 +101,21 @@ export class ConversationViewHost {
     return this.held.length > 0;
   }
 
+  /** How often the user's messages drawn here say exactly `text`, and what the newest of them says. */
+  timesSaid(text: string): number {
+    return this.view.blocks.filter((block) => isUserMessage(block) && block.type === 'message' && block.text.trim() === text.trim()).length;
+  }
+
+  lastSaid(): string | undefined {
+    const newest = [...this.view.blocks].reverse().find(isUserMessage);
+    return newest?.type === 'message' ? newest.text : undefined;
+  }
+
+  /** Whether the queue every client shares holds `text`. */
+  queues(text: string): boolean {
+    return this.shared.some((prompt) => prompt.text.trim() === text.trim());
+  }
+
   /** Everything held here, handed over to a queue every client shares. */
   takeHeld(): PromptHold {
     const held = this.held;

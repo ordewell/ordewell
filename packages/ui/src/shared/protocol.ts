@@ -358,9 +358,11 @@ export type HostToWebview =
    * ready for the goal. `resend` is the message whose planner turn failed, which
    * Try Again sends again. `signIn` is the agent the failure itself names as
    * signed out, with its ways in, so the error offers that agent's sign-in and
-   * never the planner picked since (ADR-0052).
+   * never the planner picked since (ADR-0052). `connection_lost`: the way to the
+   * daemon went under a call, whose words are back in the composer or which may
+   * have been done, so nothing here offers to send it again.
    */
-  | { type: 'showError'; error: string; code?: 'planner_not_ready'; resend?: string; signIn?: RunnerSignIn }
+  | { type: 'showError'; error: string; code?: 'planner_not_ready' | 'connection_lost'; resend?: string; signIn?: RunnerSignIn }
   | { type: 'setModels'; models: DiscoveredModel[] }
   | { type: 'setRunners'; runners: RunnerMeta[] }
   /**

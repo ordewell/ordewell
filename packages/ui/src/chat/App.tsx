@@ -33,6 +33,7 @@ import { DelegationOfferedContext, useDelegationOffered } from './delegationOffe
 import { useShortWindow } from './shortWindow';
 import { planCounts, planSummaryLabel, nextDock } from './planDock';
 import { OpenPatchContext } from './openPatch';
+import { useTouch } from './touch';
 import { useFollowOutput } from './followOutput';
 import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
 import { useEscalationAnswers } from './components/escalationAnswers';
@@ -130,6 +131,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   goal?: string;
 } = {}) {
   const bridge = useChatBridge();
+  const touch = useTouch();
   const [host, dispatch] = useReducer(reduceHost, INITIAL_HOST_STATE);
   const [childTree, setChildTree] = useState<{ rootId: string; children: ChildPlanEntry[] }>({ rootId: '', children: [] });
   const [childView, setChildView] = useState<ChildPlanView | null>(null);
@@ -1257,7 +1259,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         runnerScope={runnerScope}
         onRunnerChange={handleRunnerChange}
         onDependenciesChange={handleDependenciesChange}
-        onAddTask={handleAddTask}
+        onAddTask={touch ? undefined : handleAddTask}
         onModelChange={handleModelChange}
         onModelsRefreshNeeded={handleModelsRefreshNeeded}
         onModeChange={handleModeChange}
@@ -1412,7 +1414,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <ModelDiscoveryContext.Provider value={modelDiscovery}>
       <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
       <DelegationOfferedContext.Provider value={delegationOffered}>
-      <OpenPatchContext.Provider value={handleOpenPatch}>
+      <OpenPatchContext.Provider value={touch ? null : handleOpenPatch}>
       <div className="plan-list" ref={planListRef}>
         {childChoiceList}
         {plan && plan.tasks.length > 0
@@ -1434,7 +1436,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     <ModelDiscoveryContext.Provider value={modelDiscovery}>
     <RunnerModelNotesContext.Provider value={runnerDiscoveryErrors}>
     <DelegationOfferedContext.Provider value={delegationOffered}>
-    <OpenPatchContext.Provider value={handleOpenPatch}>
+    <OpenPatchContext.Provider value={touch ? null : handleOpenPatch}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
         answers a Cmd/Ctrl+C in a webview by refocusing the last-focused
         element before it copies whenever focus sits on <body>, and here that
@@ -1476,7 +1478,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         onDismiss={childAnswers.dismiss}
       />}
       {childChoiceList}
-      <div className="setup-panel">
+      {!touch && <div className="setup-panel">
         <button
           type="button"
           className={`setup-panel-toggle${setupCollapsed ? '' : ' open'}`}
@@ -1667,7 +1669,7 @@ export default function App({ layout = 'chat', selection, goal }: {
 
         {host.runSettings && <RunSettingsBlock ref={runSettingsRef} value={host.runSettings} supervisorStopped={plan?.runSettings?.unsupervised} supervisorPausedUntil={plan?.runSettings?.pausedUntil} expanded={runExpanded} onToggle={() => setRunExpanded((v) => !v)} onChange={handleSettingsChange} />}
         </div></div>
-      </div>
+      </div>}
 
       {slashOutput && (
         <div className="slash-output">
@@ -1746,7 +1748,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             <div className="error-icon">!</div>
             <p className="error-message">{error}</p>
             {host.errorSignIn && <ErrorSignIn signIn={host.errorSignIn} />}
-            <button onClick={handleTryAgain}>Try Again</button>
+            <button onClick={handleTryAgain}>{host.errorCode === 'connection_lost' ? 'OK' : 'Try Again'}</button>
           </div>
         )}
 
@@ -1761,7 +1763,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             settings={runSettingsSummary(host.runSettings?.run, plan.runSettings, isExecuting, delegationOffered)}
             onApprove={requestStart}
             onAskForChanges={() => chatContainerRef.current?.querySelector<HTMLTextAreaElement>('.chat-input-wrapper textarea')?.focus()}
-            onEditSettings={() => setOwnSettingsRequest((n) => n + 1)}
+            onEditSettings={touch ? undefined : () => setOwnSettingsRequest((n) => n + 1)}
           />
         )}
       </div>
@@ -1774,7 +1776,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       <UsageLine
         block={usageBlock}
         limits={accountLimitsOf(accountLimits, planner.runner, modelConfig?.orchestrator)}
-        inbox={inboxView.enabled && ((run.escalations ?? []).length > 0 || escalationAnswers.refusals.length > 0)
+        inbox={!touch && inboxView.enabled && ((run.escalations ?? []).length > 0 || escalationAnswers.refusals.length > 0)
           ? <EscalationInbox escalations={run.escalations ?? []} answers={escalationAnswers} open={inboxView.open} onToggle={handleToggleInbox} onOpenTask={handleOpenEscalatedTask} />
           : undefined}
       />

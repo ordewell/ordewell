@@ -59,6 +59,7 @@
   ],
   "scripts": {
     "build": "tsup && node ../../scripts/generate-third-party-notices.mjs ui",
+    "build:phone": "tsup --config tsup.phone.config.ts",
     "lint": "eslint src --ext .ts,.tsx",
     "test": "vitest run",
     "test:quick": "vitest run",

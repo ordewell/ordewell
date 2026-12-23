@@ -18,7 +18,12 @@ export interface ChatTurn {
 }
 
 /** How a turn ended, in the daemon's codes, which an in-process session maps its errors to. */
-export type TurnOutcome = { readonly ok: true } | { readonly ok: false; readonly code?: DaemonErrorCode };
+export type TurnOutcome = { readonly ok: true } | {
+  readonly ok: false;
+  readonly code?: DaemonErrorCode;
+  /** The message is known not to have reached the session: it goes back to the composer. */
+  readonly unsent?: true;
+};
 
 /**
  * What a surface's session answers for the chat: the in-process Session in the
@@ -128,8 +133,9 @@ export class ChatSessionHost {
   /** Try Again: the message of a turn that failed, shown in the conversation already, sent as it was. */
   async sendAgain(text: string, runners?: readonly RunnerId[]): Promise<void> {
     this.conversation.resend(text);
-    await this.port.converse(text, { now: false, ...(runners ? { runners } : {}) });
-    await this.turnEnded();
+    const outcome = await this.port.converse(text, { now: false, ...(runners ? { runners } : {}) });
+    if (!outcome.ok && outcome.unsent) this.conversation.unsent(text);
+    else await this.turnEnded();
   }
 
   /**
@@ -272,7 +278,7 @@ export class ChatSessionHost {
     // Refused before any turn started, nothing was sent: the message, and what
     // was held behind it, go back to the composer. A turn that started and
     // then failed was sent, and keeps its place (ADR-0017 Q2).
-    if (shown && !outcome.ok && outcome.code === 'planner_not_ready') {
+    if (shown && !outcome.ok && (outcome.unsent || outcome.code === 'planner_not_ready')) {
       this.conversation.unsent(text, attachments);
       return;
     }

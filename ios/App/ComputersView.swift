@@ -160,7 +160,7 @@ struct ComputerView: View {
     private func explanation(_ state: ComputerLink.State) -> String {
         switch state {
         case .idle, .connecting: return ""
-        case .connected: return "This phone and the computer are talking, end-to-end encrypted. Sessions come in a later version."
+        case .connected: return "This phone and the computer are talking, end-to-end encrypted."
         case .computerOffline: return "The computer is asleep, offline or not running Ordewell. This phone connects when it is back."
         case .notAnswering: return "The relay sees the computer, but it does not answer. This phone keeps trying."
         case .retrying(.clock):

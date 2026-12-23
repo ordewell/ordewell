@@ -5,6 +5,7 @@ import type { SentFile } from '../../shared/protocol';
 import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
 import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand } from '../../shared/slashCommands';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
+import { useTouch } from '../touch';
 
 interface SlashSuggestion {
   label: string;
@@ -226,6 +227,7 @@ export default function ChatInput({
   readsImages,
   resizeImage,
 }: ChatInputProps) {
+  const touch = useTouch();
   const [text, setText] = useState('');
   const [attached, setAttached] = useState<readonly AttachedEntry[]>([]);
   const [refusals, setRefusals] = useState<readonly string[]>([]);
@@ -264,7 +266,7 @@ export default function ChatInput({
   // visually hidden description exposes the same words to assistive technology.
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
+    : placeholder || (touch ? 'Message the planner' : undefined) || composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext) || 'Type / for commands or describe what you want to build...';
   // A hint belongs where the tip does: an empty composer. Typing is its own
   // answer, and the cue would only compete with the draft.
   const shownHint = text === '' ? hint : undefined;
@@ -297,9 +299,10 @@ export default function ChatInput({
 
     // A leading skill a built-in or alias already names is never invoked (the built-in wins), so it is not listed.
     const reachable = skills.filter((skill) => !SLASH_COMMAND_NAMES.has(skill.name.toLowerCase()));
-    const all = [...COMMAND_SUGGESTIONS, ...reachable.map(toSkillSuggestion)];
+    const commands = touch ? COMMAND_SUGGESTIONS.filter((s) => touch.commands.has(s.label.trim().slice(1))) : COMMAND_SUGGESTIONS;
+    const all = [...commands, ...reachable.map(toSkillSuggestion)];
     return all.filter((s) => s.label.toLowerCase().startsWith(lower));
-  }, [text, midToken, skills]);
+  }, [text, midToken, skills, touch]);
 
   // Command names (without the leading slash) plus discovered skill names —
   // the set the leading `/word` of the input is checked against to decide
@@ -553,6 +556,8 @@ export default function ChatInput({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // An on-screen keyboard's Return is a new line: the button sends.
+    if (touch && e.key === 'Enter' && !isSendNowKey(e)) return;
     if (showSuggestions) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -640,9 +645,11 @@ export default function ChatInput({
             {midToken ? 'Skills: type / to filter' : 'Commands: type / to filter'}
           </div>
           {renderedSuggestions()}
-          <div className="slash-suggestions-footer">
-            ↑↓ navigate  {midToken ? 'Tab · Enter insert' : 'Tab complete · Enter run'}  Esc cancel
-          </div>
+          {!touch && (
+            <div className="slash-suggestions-footer">
+              ↑↓ navigate  {midToken ? 'Tab · Enter insert' : 'Tab complete · Enter run'}  Esc cancel
+            </div>
+          )}
         </div>
       )}
       <div className="chat-input-wrapper">

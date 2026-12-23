@@ -1,0 +1,75 @@
+/*
+ * The session screen on a phone. The colours are the desktop app's, light and
+ * dark by the phone's own setting; the sizes are ui's, which the app draws
+ * larger, by its base scale and the person's text size (`pageZoom`), so
+ * everything grows together and still wraps to the screen. What is here is
+ * the phone's own chrome, and what of the shared chat a finger needs bigger.
+ */
+@import '../../../desktop/src/renderer/theme.css';
+
+:root {
+  --ow-font-sans: -apple-system, system-ui, sans-serif;
+  --ow-font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  /* 44 pt at the app's base scale (SessionScreen.swift). */
+  --phone-hit: 36px;
+}
+
+html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+body { overflow: hidden; overscroll-behavior: none; font: var(--ow-type-body); -webkit-tap-highlight-color: transparent; }
+
+.phone, .phone-session, .phone-task, .phone-view { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
+.phone { height: 100%; }
+.phone [hidden] { display: none; }
+.phone-wait { align-items: center; justify-content: center; }
+.phone-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* ui sizes a chat to its window; here it fills its view. */
+.phone .chat-container, .phone .task-log-container { flex: 1; height: 100%; min-height: 0; }
+
+.phone-tabs { flex: none; display: flex; border-bottom: 1px solid var(--ow-border); }
+.phone-tab { flex: 1 1 auto; min-width: 0; min-height: var(--phone-hit); padding: var(--ow-space-1) var(--ow-space-2); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ow-fg-secondary); font: var(--ow-type-label); overflow-wrap: anywhere; }
+.phone-tab[aria-selected='true'] { color: var(--ow-fg); border-bottom-color: var(--ow-accent); }
+.phone-tab-note { margin-inline-start: var(--ow-space-1); color: var(--ow-fg-muted); font-variant-numeric: tabular-nums; }
+.phone-tab[data-attention] .phone-tab-note { padding: 1px 6px; border-radius: var(--ow-radius-pill); background: var(--ow-status-attention); color: var(--ow-bg); font-weight: 600; }
+
+.phone-empty { margin: auto; padding: var(--ow-space-6) var(--ow-space-4); color: var(--ow-fg-secondary); text-align: center; overflow-wrap: anywhere; }
+.phone-empty p { margin-bottom: var(--ow-space-3); }
+.phone-notice { flex: none; margin: 0; padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.phone-problem { display: flex; align-items: center; gap: var(--ow-space-2); color: var(--ow-fg); }
+.phone-problem > span { flex: 1; min-width: 0; }
+.phone-link { min-height: var(--phone-hit); padding: 0 var(--ow-space-2); border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
+
+.phone-run-bar { flex: none; display: flex; gap: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); }
+.phone-run-bar > * { flex: 1; }
+
+.phone-back { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--phone-hit); margin-inline-start: calc(-1 * var(--ow-space-1)); padding: 0 var(--ow-space-2) 0 0; border: 0; background: none; color: var(--ow-fg-link); font: var(--ow-type-label); }
+.phone-task-head { flex: none; display: flex; flex-direction: column; gap: var(--ow-space-1); padding: 0 var(--ow-space-3); }
+.phone-task-head h2 { margin: 0; font: var(--ow-type-heading); overflow-wrap: anywhere; }
+.phone-task-status { display: flex; align-items: center; gap: var(--ow-space-1); margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.phone-task-status > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); padding: var(--ow-space-1) 0; }
+.phone-task-head .phone-tabs { margin-inline: calc(-1 * var(--ow-space-3)); }
+
+.phone-files { margin: 0; padding: 0; list-style: none; }
+.phone-files > li { border-bottom: 1px solid var(--ow-border); }
+.phone-file { display: flex; align-items: center; gap: var(--ow-space-2); width: 100%; min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.phone-file-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.phone-file-folder { color: var(--ow-fg-muted); font: var(--ow-type-small); }
+.phone-file-count { flex: none; font: var(--ow-type-code-small); }
+.phone-added { color: var(--ow-status-passed); }
+.phone-removed { color: var(--ow-status-failed); }
+/* A long line is scrolled to, in its own box, so it never widens the screen. */
+.phone-patch { margin: 0; padding: var(--ow-space-2) 0; overflow-x: auto; background: var(--ow-bg-code); font: var(--ow-type-code-small); }
+.phone-patch code { display: inline-block; min-width: 100%; font: inherit; }
+.phone-patch code > span { display: block; padding-inline: var(--ow-space-2); white-space: pre; }
+.phone-patch-mark { display: inline-block; width: 1.4em; user-select: none; -webkit-user-select: none; }
+.phone-patch-head { color: var(--ow-fg-muted); }
+.phone-patch-added { background: var(--ow-diff-inserted); }
+.phone-patch-removed { background: var(--ow-diff-removed); }
+
+.phone-details { padding: var(--ow-space-3); }
+.phone-details section { margin-bottom: var(--ow-space-5); }
+.phone-details h3 { margin: 0 0 var(--ow-space-1); color: var(--ow-fg-secondary); font: var(--ow-type-label); }
+.phone-details ul { padding-inline-start: var(--ow-space-4); }
+.phone-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ow-type-body); }

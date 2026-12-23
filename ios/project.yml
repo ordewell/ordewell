@@ -28,6 +28,21 @@ targets:
     platform: iOS
     sources:
       - path: App
+        excludes: [Web]
+      # The session page, built from packages/ui (README.md), as a folder of the app's own files.
+      - path: App/Web
+        type: folder
+        optional: true
+    preBuildScripts:
+      - name: Session page
+        basedOnDependencyAnalysis: false
+        # ORDEWELL_WITHOUT_WEB=YES builds without it, as CI does: its macOS job has no npm packages.
+        script: |
+          if [ "$ORDEWELL_WITHOUT_WEB" != YES ] && [ ! -f "$SRCROOT/App/Web/session.js" ]; then
+            echo "error: the session page is not built: run 'npm run build:phone' in the repository's root, then 'xcodegen generate' (ios/README.md)"
+            exit 1
+          fi
+        inputFiles: [$(SRCROOT)/App/Web/session.js]
     dependencies:
       - package: OrdewellKit
     entitlements:

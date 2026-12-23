@@ -8,12 +8,12 @@ import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
  * that names a control must name this surface's, or the user is told to press
  * something that is not there (ADR-0030).
  */
-export type Surface = 'tui' | 'cli' | 'vscode' | 'desktop' | 'unknown';
+export type Surface = 'tui' | 'cli' | 'vscode' | 'desktop' | 'phone' | 'unknown';
 
 /** A surface a client says it is when it sends the user's message; 'unknown' is only ever inferred. */
 export type ClientSurface = Exclude<Surface, 'unknown'>;
 
-export const CLIENT_SURFACES: readonly ClientSurface[] = ['tui', 'cli', 'vscode', 'desktop'];
+export const CLIENT_SURFACES: readonly ClientSurface[] = ['tui', 'cli', 'vscode', 'desktop', 'phone'];
 
 /** The surface a request body states, read from untrusted JSON: anything else states none. */
 export function clientSurface(value: unknown): ClientSurface | undefined {
@@ -75,6 +75,7 @@ const SURFACE_NAME: Readonly<Record<Surface, string>> = {
   cli: 'the ordewell command line, where every control is a shell command',
   vscode: 'VS Code',
   desktop: 'the Ordewell desktop app',
+  phone: 'the Ordewell phone app',
   unknown: 'a surface Ordewell cannot tell',
 };
 
@@ -156,6 +157,23 @@ const DESKTOP: SurfaceControls = {
   clearMergeBlock: 'the Stash and merge button on the merge gate in Needs you, or in Merge all… in the Changes sidebar',
 };
 
+// The phone draws the shared cards with buttons of its own around them
+// (packages/ui/src/phone): it edits no plan and has no way to the user's git.
+const PHONE: SurfaceControls = {
+  ...SHARED_CARDS,
+  answerCheckpoint: 'the Approve or Reject button under Needs you',
+  merge: 'the Merge button on the run\'s handoff card under Plan (Merge all when the run spans several repositories)',
+  runPlan: 'the Run button under Plan',
+  skipTask: 'the task\'s Skip button',
+  forceStart: 'the task\'s Start now button',
+  markComplete: 'the task\'s Mark complete button',
+  markNotDone: 'the task\'s Mark not done button',
+  revertTask: 'the task\'s Revert… button',
+  interrupt: 'the Interrupt button in the task\'s Chat',
+  cancelResume: 'the task\'s Don\'t resume button',
+  clearMergeBlock: 'no button on the phone: they commit or stash those files at the computer, then merge',
+};
+
 /** A host that does not say what it is gets every surface's name for the action, so the user finds theirs. */
 function eachSurfaces(action: UserAction): string {
   return `${TUI[action]} in the terminal UI, ${CLI[action]} on the command line, ${VSCODE[action]} in VS Code, or ${DESKTOP[action]} in the desktop app`;
@@ -166,6 +184,7 @@ export const SURFACE_CONTROLS: Readonly<Record<Surface, SurfaceControls>> = {
   cli: CLI,
   vscode: VSCODE,
   desktop: DESKTOP,
+  phone: PHONE,
   unknown: Object.fromEntries(USER_ACTIONS.map((action) => [action, eachSurfaces(action)])) as Record<UserAction, string>,
 };
 

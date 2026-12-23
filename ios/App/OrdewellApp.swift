@@ -30,9 +30,11 @@ struct OrdewellApp: App {
     }
 }
 
-/// Where the app is: the computers list, one computer, a pairing in progress, or the demo.
+/// Where the app is: the computers list, one computer's sessions, a session, a pairing in progress, or the demo.
 enum Route: Hashable {
     case computer(room: String)
+    case computerDetails(room: String)
+    case session(room: String, SessionRef, title: String)
     case scan
     case invite(String)
     case demo
@@ -41,6 +43,7 @@ enum Route: Hashable {
 }
 
 struct RootView: View {
+    @EnvironmentObject private var computers: ComputerStore
     @EnvironmentObject private var links: ComputerLinks
     @EnvironmentObject private var lock: AppLock
     @Environment(\.scenePhase) private var scenePhase
@@ -78,12 +81,22 @@ struct RootView: View {
         links.setActive(scenePhase != .background && !lock.isLocked, authentication: lock.authentication)
     }
 
+    private func paired(_ room: String) -> PairedComputer? {
+        computers.computers.first { $0.room == room }
+    }
+
     private var screens: some View {
         NavigationStack(path: $path) {
             ComputersView(path: $path)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
-                    case .computer(let room): ComputerView(room: room, path: $path)
+                    case .computer(let room):
+                        if let computer = paired(room) { SessionsView(computer: computer, channel: links.channel(to: computer), path: $path).id(room) }
+                    case .computerDetails(let room): ComputerView(room: room, path: $path)
+                    case .session(let room, let session, let title):
+                        if let computer = paired(room) {
+                            SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), path: $path).id(session)
+                        }
                     case .scan: ScannerView(path: $path)
                     // A second link is a new question, not the first one's answer.
                     case .invite(let uri): InviteView(uri: uri, path: $path).id(uri)

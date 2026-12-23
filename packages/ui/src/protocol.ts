@@ -7,6 +7,7 @@ export * from './shared/protocol';
 export * from './shared/taskLogProtocol';
 export * from './shared/conversationPatch';
 export * from './shared/slashCommands';
+export * from './shared/taskDiff';
 
 /**
  * The version of the messages above. A host and its surfaces are built from

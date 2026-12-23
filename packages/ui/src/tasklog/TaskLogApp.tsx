@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
+import { useTouch } from '../chat/touch';
 import { useFollowOutput } from '../chat/followOutput';
 import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
@@ -70,6 +71,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
 } = {}) {
   const bridge = useTaskLogBridge();
   const nameOf = useRunnerName();
+  const touch = useTouch();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
   const [text, setText] = useState('');
@@ -248,6 +250,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   }, [stopArmed, working]);
 
   const onComposerKeyDown = (e: React.KeyboardEvent): void => {
+    // An on-screen keyboard's Return is a new line: the button sends.
+    if (touch && e.key === 'Enter' && !isSendNowKey(e)) return;
     if (e.nativeEvent.isComposing || completion.keyDown(e)) return;
     if (e.key === 'Escape' && newestRemovable) {
       e.preventDefault();
@@ -283,7 +287,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const sendLabel = resumes ? 'Resume' : continues ? 'Continue' : 'Send';
 
   return (
-    <OpenPatchContext.Provider value={(path) => bridge.post({ type: 'openFile', path })}>
+    <OpenPatchContext.Provider value={touch ? null : (path) => bridge.post({ type: 'openFile', path })}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
         answers a Cmd/Ctrl+C in a webview by refocusing the last-focused
         element before it copies whenever focus sits on <body>, and here that
