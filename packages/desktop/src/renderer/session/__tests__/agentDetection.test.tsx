@@ -33,6 +33,74 @@ describe('the desktop\'s agent detection', () => {
     ]);
   });
 
+  it('looks for an agent installed or signed in outside the window, drawing only what changed', async () => {
+    const codex = (auth: string) => ({ runners: [{ id: 'codex', name: 'Codex', enabled: true, auth: { state: auth } }] });
+    const answers = [{ runners: [] }, { runners: [] }, codex('signed-out')];
+    const daemon = fakeDaemon({ 'runners.list': () => ok(answers.length > 1 ? answers.shift()! : answers[0]), 'models.list': catalog({}) });
+    const emitted: HostToWebview[] = [];
+    const agents = detection(emitted);
+    const planners = () => emitted.flatMap((msg) => (msg.type === 'setPlannerBackends' ? [msg.backends.find((b) => b.id === 'codex')] : []));
+    await agents.detect();
+    emitted.length = 0;
+
+    await agents.look();
+    expect(emitted).toEqual([]);
+
+    await agents.look();
+    expect(planners().at(-1)).toMatchObject({ usable: true, auth: { state: 'signed-out' } });
+    expect(emitted.some((msg) => msg.type === 'agentDetection')).toBe(false);
+
+    answers[0] = codex('signed-in');
+    await agents.look();
+    expect(planners().at(-1)).toMatchObject({ auth: { state: 'signed-in' } });
+    // Asked afresh: a cached "not installed" would hide the install for its minute.
+    expect(daemon.calls('runners.list')[1]![0]).toEqual({ workspace: '/work', partial: '1' });
+  });
+
+  it('draws an agent that answered while a slower one is still asked, and drops none for being slow', async () => {
+    const row = (id: string, auth: string) => ({ id, name: id, enabled: true, auth: { state: auth } });
+    let answer: { runners: unknown[]; pendingRunners?: string[] } = { runners: [row('codex', 'signed-out')] };
+    fakeDaemon({ 'runners.list': (params?: Record<string, string>) => ok(params?.cached ? { runners: answer.runners } : answer), 'models.list': catalog({}) });
+    const emitted: HostToWebview[] = [];
+    const agents = detection(emitted);
+    await agents.detect();
+    emitted.length = 0;
+
+    answer = { runners: [], pendingRunners: ['codex'] };
+    await agents.look();
+    expect(emitted).toEqual([]);
+
+    answer = { runners: [row('codex', 'signed-out'), row('claude-code', 'signed-in')], pendingRunners: ['opencode'] };
+    await agents.look();
+    expect(emitted.some((msg) => msg.type === 'setPlannerBackends' && msg.backends.some((b) => b.id === 'claude-code' && b.usable))).toBe(true);
+  });
+
+  it('asks once at a time, and leaves what is shown when the daemon does not answer', async () => {
+    let release: (() => void) | undefined;
+    let reads = 0;
+    fakeDaemon({
+      'runners.list': async () => {
+        reads += 1;
+        if (reads === 1) return ok({ runners: [] });
+        await new Promise<void>((resolve) => { release = resolve; });
+        throw new Error('the daemon went away');
+      },
+      'models.list': catalog({}),
+    });
+    const emitted: HostToWebview[] = [];
+    const agents = detection(emitted);
+    await agents.detect();
+    emitted.length = 0;
+
+    const first = agents.look();
+    await agents.look();
+    await expect.poll(() => release).toBeDefined();
+    release!();
+    await first;
+    expect(reads).toBe(2);
+    expect(emitted).toEqual([]);
+  });
+
   it('reads the runners again after a Detect again, whose readiness was read while they were being asked', async () => {
     const readiness = (state: string) => ok({ runners: [{ id: 'codex', name: 'Codex', enabled: true, readiness: { state } }] });
     const answers = [readiness('checking'), readiness('ready')];

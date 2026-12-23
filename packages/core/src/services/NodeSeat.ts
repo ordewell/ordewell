@@ -93,6 +93,7 @@ export interface ChildSeatHost {
   stopSubtree(): Promise<void>;
   /** Destroy the Session; resolves once everything under it has gone. */
   destroy(): Promise<void>;
+  leaveAsItStands(): void;
 }
 
 /** Who the message of a turn came from, since a subplanner otherwise reads every message as the plan above's. */
@@ -145,6 +146,7 @@ export class ChildSeat implements NodeSeat {
       holdQuestions: (held) => host.holdQuestions(held),
       state: () => this.nodeState(),
       takeReport: (report) => host.takeReport(report),
+      leaveAsItStands: () => host.leaveAsItStands(),
       // Before the stop, which drops what a context pause held; halting closes the
       // seat first, so no message comes in behind this and one notice covers them all.
       halt: () => {

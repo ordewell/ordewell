@@ -432,7 +432,9 @@ the child cannot reach follows it in the parent's plan.**
   subplanner takes the message. A delegated task of that plan is no task Execute may
   start over: `TaskOrchestrator.owesChildren` marks it, and the scheduler claims it
   as a Continue with the same message when its dependencies allow, so a Continue
-  reaches every level with nothing below it discarded. One whose child cannot be
+  reaches every level with nothing below it discarded. A script or an ops task of
+  that plan the restart cut or left waiting is held too, never run again by the
+  Continue, and its subplanner is told why (ADR-0081). One whose child cannot be
   reopened, its session on another runner say, is held with its child kept and its
   subplanner told why, which decides as for any task of its plan. A worktree that
   cannot open leaves the child for the next Continue, and a restore that falls back

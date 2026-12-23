@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
-  createTask, defaultEnabledRunners, saveSession, saveState, loadState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
+  createTask, defaultEnabledRunners, flattenTasks, saveSession, saveState, loadState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
   ModelResolver as RealModelResolver, type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
@@ -14,6 +14,7 @@ import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog,
   AccountLimitMonitor, type AccountLimitCollector, type AccountLimitReading,
   type IIsolationPreview, type IsolationPreview,
 } from '@ordewell/core';
+import { FakeRunnerSession, FakeWorktreeIsolation } from '@ordewell/core/testing';
 // Delegation is offered unless the kill switch is set (ADR-0056 M9); the tests
 // that follow flip it to cover both ways.
 const delegation = vi.hoisted(() => ({ offered: true }));
@@ -70,6 +71,8 @@ function fakeChat() {
     setState: vi.fn(),
     showError: vi.fn(),
     showPlan: vi.fn(),
+    showPlanStatus: vi.fn(),
+    showRunActivity: vi.fn(),
     adoptRun: vi.fn(),
     planApproved: vi.fn(),
     setPlanDockHeight: vi.fn(),
@@ -119,6 +122,7 @@ function fakeVscodeApi() {
     },
     commands: {
       registerCommand: vi.fn(() => ({ dispose: vi.fn() })),
+      executeCommand: vi.fn(async (..._args: unknown[]) => undefined),
     },
     workspace: {
       onDidChangeWorkspaceFolders: vi.fn((listener: () => void) => { folderListeners.push(listener); return { dispose: vi.fn() }; }),
@@ -131,6 +135,8 @@ function fakeVscodeApi() {
     showWarningMessage,
     showInformationMessage,
     /** The window gained or lost focus. */
+    /** What the window last set a `when`-clause key to. */
+    context: (key: string): unknown => vi.mocked(api.commands.executeCommand).mock.calls.filter(([id, name]) => id === 'setContext' && name === key).at(-1)?.[2],
     focus: (focused: boolean) => { for (const listener of windowStateListeners) listener({ focused }); },
     /** A folder was added to or removed from the window's workspace. */
     foldersChanged: () => { for (const listener of folderListeners) listener(); },
@@ -218,6 +224,7 @@ function fakeSession() {
     reset: vi.fn(),
     abortPlannerTurn: vi.fn(() => false),
     loadPlan: vi.fn(),
+    leaveAsItStands: vi.fn(),
     destroy: vi.fn(),
     heldElsewhere: vi.fn(() => null),
     execute: vi.fn(async () => ({ ok: true, message: 'done' })),
@@ -310,8 +317,10 @@ function harness(overrides: {
   settingsService?: SettingsService;
   sessionFactory?: ExtensionServices['sessionFactory'];
   isolationPreview?: IIsolationPreview;
+  /** A folder another window had open, in place of a fresh one. */
+  workspace?: string;
 } = {}) {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-host-'));
+  const workspace = overrides.workspace ?? fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-host-'));
   const vscodeApi = fakeVscodeApi();
   const chat = fakeChat();
   const config = fakeConfig();
@@ -690,6 +699,32 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     }
   });
 
+  it('looks for an agent installed or signed in outside VS Code, and draws the planners only when one changed', async () => {
+    const installation = fakeRunnerInstallation(['claude-code']);
+    let auth: { state: 'signed-in' | 'signed-out' } = { state: 'signed-out' };
+    installation.plannerUsability.mockImplementation(async (runner?: string) => (runner === 'claude-code' ? { usable: true, auth } : { usable: false, reason: 'not installed' }));
+    const local = harness({ runnerInstallation: installation });
+    try {
+      await local.host.start();
+      await vi.waitFor(() => expect(local.chat.provider.setPlannerBackends).toHaveBeenCalled());
+      installation.refresh.mockClear();
+      installation.plannerUsability.mockClear();
+      local.chat.provider.setPlannerBackends.mockClear();
+
+      local.chat.messages.fire({ type: 'lookForAgents' });
+      await vi.waitFor(() => expect(installation.plannerUsability).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(installation.refresh).toHaveBeenCalled();
+      expect(local.chat.provider.setPlannerBackends).not.toHaveBeenCalled();
+
+      auth = { state: 'signed-in' };
+      local.chat.messages.fire({ type: 'lookForAgents' });
+      await vi.waitFor(() => expect(local.chat.provider.setPlannerBackends).toHaveBeenCalled());
+    } finally {
+      fs.rmSync(local.workspace, { recursive: true, force: true });
+    }
+  });
+
   it('opening a task\'s model dropdown asks no agent again, and a Retry or Refresh asks every one', async () => {
     await h.host.start();
     h.resolver.refreshRunnerModels.mockClear();
@@ -947,6 +982,8 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     expect(h.session.spies.abortPlannerTurn).toHaveBeenCalled();
     // Closed with the window, so another host may open it (ADR-0049).
     expect(h.session.spies.destroy).toHaveBeenCalled();
+    // Left as it stands before a runner is stopped, or what the close cut reads as stopped by the user (ADR-0081).
+    expect(h.session.spies.leaveAsItStands.mock.invocationCallOrder[0]).toBeLessThan(stopAll.mock.invocationCallOrder[0]!);
   });
 
   it('opens a task log tab on request, through the one registry', async () => {
@@ -2418,5 +2455,237 @@ describe('choosing a planner, model or runner re-probes nothing, and a key chang
     expect(exec).not.toHaveBeenCalled();
     expect(resolver.getCachedRunnerModels('claude-code')).toEqual(held);
     expect(resolver.getCachedPickerOptions().map((o) => o.apiProvider).sort()).toEqual(['google', 'openrouter']);
+  });
+});
+
+describe('Resume run after a window reload (ADR-0081)', () => {
+  const SESSION = 'run-1';
+  const windows: Array<ReturnType<typeof harness>> = [];
+  const folders: string[] = [];
+
+  afterEach(() => {
+    for (const h of windows.splice(0)) h.host.dispose();
+    for (const folder of folders.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  const task = (id: string, order: number, over: Partial<Parameters<typeof createTask>[0]> = {}) =>
+    createTask({ id, order, title: `Task ${id}`, prompt: `do ${id}`, assignedRunner: 'claude-code', taskMode: 'acceptEdits', ...over });
+
+  /** A folder holding what a window left: the restore snapshot of a plan nothing has run yet. */
+  function folderWith(tasks: LegacyPlanState['tasks']): string {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-resume-'));
+    folders.push(folder);
+    const at = new Date().toISOString();
+    saveState({ tasks, generatedAt: at, status: 'draft', runners: ['claude-code'], lastUpdated: at }, folder, SESSION);
+    return folder;
+  }
+
+  /**
+   * A window on `folder`: the host over a real Session that saves to disk, and a fake runner.
+   * `clicks` is the button the user presses on the notification the window puts up, if any.
+   */
+  async function window_(folder: string, clicks?: string | Promise<string>, isolation?: FakeWorktreeIsolation) {
+    const spawns: Parameters<IRunner['spawn']>[0][] = [];
+    const runners: FakeRunnerSession[] = [];
+    const runner: IRunner = {
+      spawn: vi.fn(async (opts: Parameters<IRunner['spawn']>[0]) => {
+        spawns.push(opts);
+        const session = new FakeRunnerSession(`s${runners.length + 1}`, opts.taskId, `native-${opts.taskId}`);
+        // As a real runner ends: its exit arrives after the stop was asked.
+        session.stop = async () => { setImmediate(() => session.emitExit(1)); };
+        runners.push(session);
+        return session;
+      }),
+      stop: vi.fn(),
+      stopAll: vi.fn(() => { for (const session of runners) void session.stop(); }),
+      activeCount: 0,
+    };
+    let session: Session | undefined;
+    const chat = liveChat();
+    const registered = vi.mocked(commands.registerCommand as unknown as (id: string, run: () => Promise<void>) => unknown);
+    const registeredFrom = registered.mock.calls.length;
+    const h = harness({
+      workspace: folder,
+      chatProvider: chat.provider,
+      sessionFactory: (deps) => (session = createSession({
+        ...deps,
+        runner,
+        ...(isolation ? { isolation } : {}),
+        // A script would otherwise run for real.
+        scriptRunner: runner,
+        config: Object.assign(Object.create(deps.config) as SessionDeps['config'], { workspaceRepos: [], worktreeIsolation: isolation !== undefined, approvalDefaults: true, approvalPreApproved: [], effectAllowlist: [] }),
+        settings: () => sessionRuntimeSettings({}),
+        aiService: { hasActiveConversation: () => false, plannerToolsAttached: () => false, reset: vi.fn(), restart: vi.fn() } as never,
+      })),
+    });
+    h.services.runner = runner;
+    windows.push(h);
+    h.vscodeApi.showInformationMessage.mockImplementation(async (_message: string, ...buttons: string[]) => (buttons.length > 0 ? await clicks : undefined));
+    await h.host.start();
+    const tasks = () => session!.planTasks;
+    return {
+      h, chat, spawns, runners, tasks,
+      /** Run a command as this window registered it. */
+      command: (name: string, ...args: unknown[]) => (registered.mock.calls.slice(registeredFrom).find(([id]) => id === name)![1] as (...a: unknown[]) => Promise<unknown>)(...args),
+      /** Whether the palette offers Resume run. */
+      inPalette: () => h.vscodeApi.context('ordewell.runToResume'),
+      session: () => session!,
+      /** What the window offered with a `button`, if it did. */
+      offered: (button: string) => h.vscodeApi.showInformationMessage.mock.calls.filter((call) => call.includes(button)).map((call) => call[0] as string),
+      /** The user's Execute, run until these tasks have their runners. */
+      execute: async (count: number) => {
+        chat.send({ type: 'sendSystemCommand', command: 'executePlan' });
+        await vi.waitFor(() => expect(spawns).toHaveLength(count));
+        // The runner says something, and with it the session it can be continued in.
+        for (const running of runners) running.emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Reading' });
+        await vi.waitFor(() => expect(flattenTasks(tasks()).filter((t) => t.status === 'in_progress').every((t) => t.runnerSessionId)).toBe(true));
+      },
+      /** The user reloads the window. */
+      reload: () => { windows.splice(windows.indexOf(h), 1); h.host.dispose(); },
+    };
+  }
+
+  it('offers Resume run when the reload cut a running task, and starts nothing by itself', async () => {
+    const folder = folderWith([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })]);
+    const before = await window_(folder);
+    await before.execute(1);
+    before.reload();
+
+    const after = await window_(folder);
+
+    expect(after.offered('Resume run')).toEqual(['Work was left owed when it stopped: Resume run lands it, picks up what was cut off and lists what is left for you.']);
+    expect(after.tasks()[0]).toMatchObject({ status: 'failed', runnerSessionId: 'native-t1' });
+    expect(after.spawns).toHaveLength(0);
+    // Left unanswered, it is offered again after the next reload.
+    after.reload();
+    expect((await window_(folder)).offered('Resume run')).toHaveLength(1);
+  });
+
+  it('continues the cut task in its saved session when the user takes the offer, and what waited on it after it', async () => {
+    const folder = folderWith([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })]);
+    const before = await window_(folder);
+    await before.execute(1);
+    before.reload();
+
+    const after = await window_(folder, 'Resume run');
+
+    await vi.waitFor(() => expect(after.spawns).toHaveLength(1));
+    expect(after.spawns[0]).toMatchObject({ taskId: 't1', resumeSessionId: 'native-t1' });
+    after.runners[0].reportComplete({ status: 'done', summary: 'done' });
+    await vi.waitFor(() => expect(after.spawns.map((s) => s.taskId)).toEqual(['t1', 't2']));
+    expect(after.h.vscodeApi.showInformationMessage).toHaveBeenCalledWith(expect.stringContaining('Continuing task #1 "Task t1" in its saved session.'));
+  });
+
+  it('never runs a script the reload cut again: it is listed for the user with why', async () => {
+    const folder = folderWith([task('s1', 1, { type: 'script', prompt: undefined, taskMode: undefined, commands: [['make', 'release']] })]);
+    const before = await window_(folder);
+    before.chat.send({ type: 'sendSystemCommand', command: 'executePlan' });
+    await vi.waitFor(() => expect(before.spawns).toHaveLength(1));
+    before.reload();
+
+    const after = await window_(folder, 'Resume run');
+
+    await vi.waitFor(() => expect(after.h.vscodeApi.showWarningMessage).toHaveBeenCalledWith(expect.stringContaining('a script is never run again by itself')));
+    expect(after.spawns).toHaveLength(0);
+  });
+
+  it('offers nothing for a run the user stopped before reloading', async () => {
+    const folder = folderWith([task('t1', 1)]);
+    const before = await window_(folder);
+    await before.execute(1);
+    before.chat.send({ type: 'sendSystemCommand', command: 'stopExecution' });
+    await vi.waitFor(() => expect(before.tasks()[0].status).toBe('pending'));
+    before.reload();
+
+    const after = await window_(folder);
+
+    expect(after.offered('Resume run')).toEqual([]);
+    expect(after.tasks()[0].status).toBe('pending');
+  });
+
+  it('keeps Resume run in the palette only while there is a run to resume, and runs it from there', async () => {
+    const folder = folderWith([task('t1', 1)]);
+    const before = await window_(folder);
+    expect(before.inPalette()).toBe(false);
+    await before.execute(1);
+    before.reload();
+    const after = await window_(folder);
+    expect(after.inPalette()).toBe(true);
+
+    await after.command('ordewell.resumeRun');
+
+    expect(after.spawns).toMatchObject([{ taskId: 't1', resumeSessionId: 'native-t1' }]);
+    await vi.waitFor(() => expect(after.inPalette()).toBe(false));
+  });
+
+  it('starts nothing from a plan that was never run', async () => {
+    const after = await window_(folderWith([task('t1', 1)]));
+
+    await after.command('ordewell.resumeRun');
+
+    // A palette command speaks through the `vscode` module, as the registry's others do.
+    expect(window.showInformationMessage).toHaveBeenCalledWith('Nothing was left to resume.');
+    expect(after.spawns).toHaveLength(0);
+  });
+
+  it('hides the palette command behind that key', () => {
+    const { contributes } = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf-8')) as {
+      contributes: { commands: { command: string; title: string }[]; menus: { commandPalette: { command: string; when: string }[] } };
+    };
+
+    expect(contributes.commands).toContainEqual({ command: 'ordewell.resumeRun', title: 'Ordewell: Resume Run' });
+    expect(contributes.menus.commandPalette).toContainEqual({ command: 'ordewell.resumeRun', when: 'ordewell.runToResume' });
+  });
+
+  it('resumes nothing when the offer is answered after another session was loaded', async () => {
+    const folder = folderWith([task('t1', 1)]);
+    const before = await window_(folder);
+    await before.execute(1);
+    before.reload();
+    const at = new Date().toISOString();
+    const cut = { ...task('o1', 1), status: 'in_progress' as const, runnerSessionId: 'native-o1' };
+    saveSession({ tasks: [cut], generatedAt: at, status: 'approved', runners: ['claude-code'], lastUpdated: at }, 'another goal', folder, 'other');
+    let click!: (button: string) => void;
+    const after = await window_(folder, new Promise<string>((resolve) => { click = resolve; }));
+    await after.command('ordewell.loadSessionById', 'other');
+
+    click('Resume run');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(after.session().sessionId).toBe('other');
+    expect(after.inPalette()).toBe(true);
+    expect(after.spawns).toHaveLength(0);
+  });
+
+  it('lands passed work whose landing the reload cut, without running the task again', async () => {
+    const folder = folderWith([task('t1', 1)]);
+    const never = new FakeWorktreeIsolation();
+    const landing = vi.fn(() => new Promise<never>(() => {}));
+    never.integrate = landing;
+    const before = await window_(folder, undefined, never);
+    await before.execute(1);
+    before.runners[0].reportComplete({ status: 'done', summary: 'done' });
+    await vi.waitFor(() => expect(landing).toHaveBeenCalled());
+    before.reload();
+
+    const git = new FakeWorktreeIsolation();
+    const after = await window_(folder, 'Resume run', git);
+
+    await vi.waitFor(() => expect(after.tasks()[0].status).toBe('completed'));
+    expect(after.spawns).toHaveLength(0);
+  });
+
+  it('tells the user when Resume run fails', async () => {
+    const folder = folderWith([task('t1', 1)]);
+    const before = await window_(folder);
+    await before.execute(1);
+    before.reload();
+    let click!: (button: string) => void;
+    const after = await window_(folder, new Promise<string>((resolve) => { click = resolve; }));
+    vi.spyOn(after.session(), 'execute').mockRejectedValueOnce(new Error('the disk is full'));
+
+    click('Resume run');
+
+    await vi.waitFor(() => expect(after.h.vscodeApi.api.window.showErrorMessage).toHaveBeenCalledWith('Resume run failed: the disk is full'));
   });
 });

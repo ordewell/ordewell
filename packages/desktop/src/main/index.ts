@@ -38,7 +38,7 @@ import { ptyArgs } from './terminal/ptyArgs';
 import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
-import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, runsQuitStops, stopRunsForQuit, type QuitPrompt } from './lifecycle';
+import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, type QuitPrompt } from './lifecycle';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
 import { menuTemplate } from './menu';
@@ -413,19 +413,18 @@ async function main(): Promise<void> {
     return answer.response === 0;
   };
 
-  /** What quitting does once the user has agreed: stop what the app owns, so each run records a stop rather than a crash. */
-  const shutDown = async (live: LiveRun[] | undefined): Promise<void> => {
+  /**
+   * What quitting does once the user has agreed. No run is sent a Stop: that is
+   * the user's, and saved as theirs it leaves Resume run nothing to go on with.
+   * The owned daemon's own shutdown ends its runs and keeps them resumable (ADR-0081).
+   */
+  const shutDown = async (): Promise<void> => {
     startupLog.record('quit.started');
     try {
       prefs.set({ openProjects: openProjects.list() });
     } catch (error) {
       console.warn(`[quit] could not remember the open projects: ${error instanceof Error ? error.message : String(error)}`);
     }
-    // Named with its workspace: an id names a session only within one.
-    await stopRunsForQuit(runsQuitStops(live, daemon.owned), async (run) => {
-      const built = buildRequest('plans.stop', { sessionId: run.sessionId, workspace: run.workspace });
-      if (built.ok) await proxy.call(built.request);
-    });
     hideTray();
     terminalHost.killAll();
     // Only the forwards end: each remote daemon and each holder joined, and their runs, go on (ADR-0084 M1).
@@ -447,7 +446,7 @@ async function main(): Promise<void> {
       if (prompt && !(await ask(prompt))) return;
       quitting = true;
       updates.stop();
-      await shutDown(live);
+      await shutDown();
       app.exit(0);
     })();
   });
@@ -467,7 +466,7 @@ async function main(): Promise<void> {
     if (prompt && !(await ask(prompt))) return false;
     quitting = true;
     await restartIntoUpdate({
-      shutDown: () => shutDown(live),
+      shutDown,
       install: () => updates.install(),
       resume: async () => {
         quitting = false;

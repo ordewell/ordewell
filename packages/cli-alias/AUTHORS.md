@@ -155,6 +155,10 @@ record of who built what, rather than `git log`.
 - **Mikeias Yuri** ([@MikeiasYuri](https://github.com/MikeiasYuri)) — made
   `/delete` in the terminal app take a session's short id and warn when the
   planner is answering (#684).
+- **Sujail Abdullah** ([@SujailXD](https://github.com/SujailXD)) — added the
+  Bangla README (#711).
+- **Utkarsh Chaudhary** ([@utkarsh623](https://github.com/utkarsh623)) — added
+  the Hindi README (#714).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

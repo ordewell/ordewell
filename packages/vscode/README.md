@@ -15,7 +15,7 @@ By default, submitted build plans wait for you to run them. Run settings let you
 automate execution and merging. Research tasks and consented script tasks can
 start during planning.
 
-This README describes 0.18.2. See the [published releases](https://github.com/ordewell/ordewell/releases)
+This README describes 0.18.3. See the [published releases](https://github.com/ordewell/ordewell/releases)
 for versions available to install and their release notes.
 
 Ordewell is also a [terminal UI and command line](https://www.npmjs.com/package/@ordewell/cli)
@@ -90,7 +90,9 @@ conversation, and attach task skills as chips on a task's card. See
 [Writing skills](https://github.com/ordewell/ordewell/blob/main/docs/skills.md).
 
 The Command Palette offers **Ordewell: Rewind Conversation**, **Fork
-Conversation** and **Compact Conversation**. Isolation can be configured under
+Conversation** and **Compact Conversation**, and **Resume Run** when a reload or
+a stopped Ordewell left work owed; the window also offers it as it reopens.
+Isolation can be configured under
 `ordewell.worktreeIsolation` and related settings. `ordewell.worktreeIsolation`
 and `ordewell.worktreeSetupCommand` are read from your user settings only; a
 folder's `.vscode/settings.json` does not set them. The same holds for the

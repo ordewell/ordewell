@@ -13,7 +13,7 @@ describe('GetStarted', () => {
     const { container } = render(
       <GetStarted runnerNames={['Claude Code', 'Acme Agent']} {...ACTIONS} />,
     );
-    expect(container.querySelector('.get-started-alt')?.textContent).toBe('Any other agent Ordewell knows plans too once installed: Acme Agent.');
+    expect(container.querySelector('.get-started-alt')?.textContent).toBe('Ordewell also works with Acme Agent.');
     expect(container.textContent).not.toContain('OpenCode');
   });
 

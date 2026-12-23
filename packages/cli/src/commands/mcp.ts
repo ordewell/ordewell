@@ -1,13 +1,14 @@
 import { isAbsolute } from 'path';
 import {
   RUNNER_MARKER_VARIABLE, RUNNER_PLAN_REFUSAL, callerAncestry, handoffLines, isolationViewOfPlan, mintSessionId, redactAgentText,
-  resolveUserTaskRef, serveStdioMcp, taskOrderLabel, textHead,
+  resolveUserTaskRef, scriptTaskText, serveStdioMcp, taskOrderLabel, textHead,
   type CallerProcess, type IsolationHandoff, type McpPrompt, type McpTool, type McpToolReply, type SessionResponse, type Task,
 } from '@ordewell/core';
 import { ensureDaemonOwned, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { cliVersion } from '../version';
 import { allTasksOf } from '../utils';
+import { sessionGoalPreview } from '../utils/output';
 import { chooseRunners } from './plan';
 import { headlessPlannerRefusal, headlessSignedOut } from './shared';
 
@@ -160,15 +161,24 @@ function branchLines(handoff: IsolationHandoff | null | undefined): string[] {
   return ['Branches:', ...repos.map((repo) => `- ${repo.path}: ${from(repo)}`)];
 }
 
-/** Each task with its runner, model and mode. */
+/** Each task with its kind, dependencies, and (for AI tasks) runner, model and mode. */
 function planLines(session: SessionResponse): string[] {
   const all = [...tasksOf(session.plan)];
   const orderOf = new Map(all.map(({ task, parent }) => [task.id, taskOrderLabel(task, parent)]));
   if (all.length === 0) return ['No tasks yet.'];
-  return ['Tasks:', ...all.map(({ task, parent }) => {
-    const model = task.assignedModel ? `model ${task.assignedModel.modelLabel || task.assignedModel.modelId}` : "the runner's default model";
+  return ['Tasks:', ...all.flatMap(({ task, parent }) => {
     const after = (task.dependencies ?? []).map((id) => `#${orderOf.get(id) ?? id}`);
-    return `${label(task, parent)}. Runner ${task.assignedRunner}, ${model}, mode ${task.taskMode ?? 'default'}.${after.length ? ` After ${after.join(', ')}.` : ''}`;
+    const suffix = after.length ? ` After ${after.join(', ')}.` : '';
+    if (task.type === 'script') {
+      const indent = parent ? '      ' : '    ';
+      const body = scriptTaskText(task).split('\n').map((line) => (line ? `${indent}${line.replace(/\t/g, '    ')}` : ''));
+      return [`${label(task, parent)}. Script task: Ordewell runs it, with no runner or model.${suffix}`, ...body];
+    }
+    if (task.type === 'user') {
+      return [`${label(task, parent)}. Manual task: a person does it.${suffix}`];
+    }
+    const model = task.assignedModel ? `model ${task.assignedModel.modelLabel || task.assignedModel.modelId}` : "the runner's default model";
+    return [`${label(task, parent)}. Runner ${task.assignedRunner}, ${model}, mode ${task.taskMode ?? 'default'}.${suffix}`];
   })];
 }
 
@@ -335,7 +345,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
     const shown = sessions.slice(0, SESSIONS_LISTED);
     return [
       `${plural(sessions.length, 'session')}:`,
-      ...shown.map((s) => `- ${s.id}: ${s.status}, ${plural(s.taskCount, 'task')}, runners ${(s.runners ?? []).join(', ') || 'none'}, created ${when(s.createdAt)}. Goal: ${s.goal}`),
+      ...shown.map((s) => `- ${s.id}: ${s.status}, ${plural(s.taskCount, 'task')}, runners ${(s.runners ?? []).join(', ') || 'none'}, created ${when(s.createdAt)}. Goal: ${sessionGoalPreview(redactAgentText(s.goal), 200)}`),
       ...(sessions.length > shown.length ? [`+${sessions.length - shown.length} more, older.`] : []),
     ];
   }),

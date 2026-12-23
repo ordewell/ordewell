@@ -27,6 +27,7 @@ import type { VsCodeNotification } from './adapters/VsCodeNotification';
 import type { CodexSandboxAvailability, ExecutionSummary, IRunner, RunnerInstallation, RunnerRegistry, ModelResolver, PlannerModelMemory } from '@ordewell/core';
 import { plannerSettingProblem } from './plannerSetting';
 import { workspaceFileTarget } from './workspaceFile';
+import { offerResumeRun, resumeRunContext } from './commands/resumeRun';
 
 // A VS Code layout preference, not a run setting: it lives in globalState rather
 // than SettingsService, whose file the CLI and web surfaces also read.
@@ -141,6 +142,12 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
   });
   const childViews = new ChildViewHost(childDirectory, (message) => services.chatProvider.postMessage(message), rootId);
 
+  // Set as the window closes: the run stopped by the close must not be written
+  // over the restore snapshot of the run as it stood (ADR-0081).
+  let closing = false;
+
+  const showRunToResume = resumeRunContext(vscodeApi, requireSession);
+
   // Every way to another session ends by setting its plan, with the id already
   // moved, so what the old tree held is let go here rather than at each of them.
   const setCurrentPlan = (plan: LegacyPlanState): void => {
@@ -148,6 +155,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     if (!sessionCell.current) return;
     childViews.rootChanged();
     childTaskLogs.rootChanged();
+    showRunToResume();
   };
 
   const persistenceDeps = (): PersistenceDeps => ({
@@ -164,7 +172,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     log,
     warn: (msg) => { void vscodeApi.window.showWarningMessage(msg); },
   });
-  const persist = (): void => persistState(persistenceDeps());
+  const persist = (): void => { if (!closing) persistState(persistenceDeps()); };
   const saveSession = (): string | null => saveCurrentSession(persistenceDeps());
 
   /** A new pick of `runner` refused while its readiness blocks one, judged as the daemon judges it (ADR-0052). */
@@ -228,6 +236,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     broadcast: (msg) => {
       taskLogs.receive(msg);
       handleSessionMessage(msg, managerDeps);
+      if (sessionCell.current && !closing) showRunToResume();
       // A model call spent from some account — the planner's, or the task's
       // runner's — so the monitor's next poll reads it, however many calls.
       // A task can fail because its agent signed out, which the run records;
@@ -329,6 +338,21 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       .catch((err) => log(`Agent detection refresh failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  let looking = false;
+  /** The first screen waits for an agent: every one is asked quietly, and only a change is drawn. */
+  async function lookForAgents(): Promise<void> {
+    if (looking) return;
+    looking = true;
+    try {
+      services.runnerInstallation.refresh();
+      if (await planner.changed()) refreshAgentsAndModels();
+    } catch (err) {
+      log(`Looking for coding agents failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      looking = false;
+    }
+  }
+
   // What the runner and planner lists last named the accounts by, so a save of
   // the accounts file this window made itself is not drawn a second time.
   let shownAccounts = JSON.stringify(listRunnerAccounts());
@@ -386,6 +410,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         if (rediscover) refreshAgentsAndModels();
         else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
       },
+      lookForAgents,
       slashCommand: (text) => handleSlashCommand(text, slashDeps()),
       setPlanner: (provider) => planner.apply(provider),
       setPlannerModel: ({ model, effort, provider }) => planner.setModel(model ?? '', effort, provider),
@@ -645,8 +670,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     );
 
     restoreState(persistenceDeps());
+    showRunToResume();
     // A restored plan is this window's session: its Run block shows that copy.
     sendRunSettings();
+    // Not awaited: a notification stays up until the user answers it.
+    void offerResumeRun(vscodeApi, commandDeps).catch((err) => log(`Resume run offer failed: ${err instanceof Error ? err.message : String(err)}`));
     // Open task-log tabs survive a window reload or an extension update. VS Code
     // asks the serializer during activation, so the plan must be restored first
     // or a restored tab would find no task and close itself.
@@ -723,6 +751,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
 
   function dispose(): void {
     log('Ordewell deactivating...');
+    closing = true;
     services.modelResolver.dispose();
     services.runnerInstallation.dispose();
     // A goal still waiting for the activation probe must not start planner
@@ -733,6 +762,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     childTaskLogs.dispose();
     accountLimits.dispose();
     persistState(persistenceDeps());
+    // Before anything of the run is stopped: the user did not stop it, so what this cuts is resumed (ADR-0081).
+    sessionCell.current?.leaveAsItStands();
     services.runner.stopAll();
     // The session closes with the window, and with it its lease (ADR-0049).
     sessionCell.current?.destroy();

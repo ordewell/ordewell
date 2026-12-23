@@ -363,8 +363,10 @@ off the list. A card
 per runner says whether it is installed and signed in, the ones that can work
 first; the agents this machine does not have are folded under **More agents**.
 If one is signed out, press its **Log in** (or **Set API key…** for an agent
-that takes a key), or sign in from its own CLI; if one is missing, install it
-and press **Retry**.
+that takes a key), or sign in from its own CLI. With no agent installed, the
+window gives the command that installs Claude Code or Codex, and a link to a
+film for someone just looking. Until one agent is ready it looks again every few
+seconds, so an install or a sign-in finished in a terminal shows by itself.
 
 With a workspace open:
 

@@ -49,6 +49,14 @@ function runnerMeta(data: RunnersResponse): RunnerMeta[] {
   }));
 }
 
+/** Whether who is installed, startable or signed in differs from `drawn`; an agent still being asked is no change. */
+function agentsChanged(drawn: RunnersResponse['runners'], found: RunnersResponse): boolean {
+  const state = (row: RunnersResponse['runners'][number] | undefined) => row && `${row.usable !== false} ${row.auth?.state}`;
+  const pending = new Set<string>(found.pendingRunners);
+  const ids = new Set([...drawn, ...found.runners].map((row) => row.id));
+  return [...ids].some((id) => !pending.has(id) && state(drawn.find((row) => row.id === id)) !== state(found.runners.find((row) => row.id === id)));
+}
+
 /** API planners whose credentials or endpoint a changed environment key can affect. */
 function providersForChangedKeys(keys: readonly string[]): Set<string> {
   const changed = new Set(keys);
@@ -116,6 +124,9 @@ export class AgentDetection {
   private vendorReread: { timer: ReturnType<typeof setTimeout> | null; delay: number } = { timer: null, delay: VENDOR_REREAD_MS };
   /** Whether the catalog last drawn named a vendor whose list failed, or could not be read: focus reads it again then. */
   private vendorListingFailed = false;
+
+  /** A {@link look} is out. */
+  private looking = false;
 
   /** The open session's settings as the last read answered, null before one has. */
   get lastSettings(): SettingsResponse | null {
@@ -286,6 +297,27 @@ export class AgentDetection {
     const detection = this.read(options);
     this.detecting = detection.catch(() => undefined);
     return detection;
+  }
+
+  /**
+   * Whether an agent was installed, removed, signed in or out since the list
+   * last drawn, asked of the daemon afresh and drawn only if so: the first
+   * screen asks every few seconds, and nothing on it should move until then. A
+   * look that fails says nothing, since the next one asks again.
+   */
+  async look(): Promise<void> {
+    if (this.looking) return;
+    this.looking = true;
+    try {
+      await this.settled();
+      const found = await within(this.call('runners.list', { workspace: this.workspace, partial: '1' }), this.timeoutMs, 'its coding agents');
+      if (!isRunners(found) || !agentsChanged(this.runnersDrawn?.data.runners ?? [], found)) return;
+      await this.detect({ quiet: true });
+    } catch {
+      // Asked again soon.
+    } finally {
+      this.looking = false;
+    }
   }
 
   /**

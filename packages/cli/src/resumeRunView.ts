@@ -1,4 +1,4 @@
-import { resumePlan, type LeftTask, type ResumedTask, type ResumeRunResult } from '@ordewell/core';
+import { resumeOwed, type LeftTask, type ResumedTask, type ResumeRunResult } from '@ordewell/core';
 import { allTasksOf } from './utils/tasks';
 
 const tasks = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'}`;
@@ -64,6 +64,5 @@ export const OWES_RESUME_NOTE = 'Work was left owed when it stopped: /resume-run
 /** Whether a restored plan owes Resume run anything to do or to say, by the rule the daemon acts on. */
 export function owesResume(plan: unknown): boolean {
   if (typeof plan !== 'object' || plan === null) return false;
-  const owed = resumePlan(allTasksOf(plan as Record<string, unknown>), () => false);
-  return owed.land.length + owed.resume.length + owed.left.length > 0;
+  return resumeOwed(allTasksOf(plan as Record<string, unknown>));
 }

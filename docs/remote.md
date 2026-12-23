@@ -17,7 +17,7 @@ for or stores a password. There is no Ordewell server in between.
   passphrase prompt, no host key question. Run it once in a terminal to accept
   the host key. Use a key, and `ssh-add` it if it has a passphrase.
 - Never open SSH to the internet. Use the same network, or a VPN such as
-  Tailscale.
+  Tailscale ([how to set it up](#reach-a-machine-with-tailscale)).
 
 ## Connect from the desktop app
 
@@ -77,6 +77,50 @@ only after you say yes. You see its output as it prints, and Ordewell connects
 when it finishes. If it fails, the error keeps the command to run on the machine
 yourself. Nothing here asks for a password or uses `sudo`, so a machine that
 needs one is installed by hand. A Windows machine may need checking.
+
+## Reach a machine with Tailscale
+
+Use this when the two machines are not on the same network. Tailscale puts them
+on a private network of your own, where each has a name. It is a separate
+product with its own account. Ordewell does not install it or change its
+settings.
+
+1. **Install it on both machines.**
+   - macOS: the app from
+     [tailscale.com/download](https://tailscale.com/download). Open it and allow
+     the VPN when macOS asks.
+   - Windows: the installer from the same page.
+   - Linux: `curl -fsSL https://tailscale.com/install.sh | sh`
+2. **Sign in on both with the same account.** On macOS and Windows, choose
+   **Log in** from the Tailscale icon in the menu bar or system tray. On Linux,
+   run `sudo tailscale up` and open the link it prints.
+3. **Turn SSH on** at the machine that does the work. `/remote` in its terminal
+   UI shows the steps. Tailscale connects the machines, but logging in is still
+   ordinary SSH with your key.
+4. **Find that machine's name** in the
+   [Machines list](https://console.tailscale.com/admin/machines), such as
+   `studio`.
+5. **Try it** from the other machine: `ssh you@studio`, where `you` is your user
+   name on `studio`, not your Tailscale account. Accept the host key. If it asks
+   for a password, [set up a key](#set-up-a-new-machine) with the same
+   `you@studio`.
+
+Then use `you@studio` as the host in Ordewell. It hands the name to your `ssh`,
+so whatever works there works here. If `~/.ssh/config` has a `Host studio`, its
+settings apply.
+
+If it does not connect, run these on the machine you connect from:
+
+| Check | If it fails |
+| --- | --- |
+| `tailscale status` lists the other machine, and not as offline | Wake it, open Tailscale there, and check that both use the same account. A sign-in expires, after 180 days by default: sign in again. |
+| `tailscale ping studio` gets a `pong` | Update Tailscale on both. Check their firewalls and, on a network someone else runs, its access rules. |
+| `ssh you@studio` finds the name | Turn on MagicDNS on the [DNS page](https://console.tailscale.com/admin/dns), or use the machine's `100.x.y.z` address. A machine shared from another account needs its full name, ending in `.ts.net`. |
+| `ssh you@studio` is not refused and does not time out | Turn SSH on there, and let port 22 through its firewall. |
+
+On a Mac, the `tailscale` command needs one more step: in the app, **Settings**,
+**CLI integration**. With the App Store version, use
+`/Applications/Tailscale.app/Contents/MacOS/Tailscale` instead.
 
 ## Set up a new machine
 

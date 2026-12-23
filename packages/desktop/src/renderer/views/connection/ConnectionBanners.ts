@@ -41,7 +41,7 @@ function holderTitle(held: NonNullable<ReturnType<DaemonHost['getSnapshot']>['he
   return `Held by ${kind} (pid ${held.holder.pid})`;
 }
 
-const LEFT_KINDS = { script: 'script', ops: 'ops', landing: 'landing', continue: 'saved session' } as const;
+const LEFT_KINDS = { script: 'script', ops: 'ops', landing: 'landing', continue: 'saved session', waiting: 'waiting for you', stopped: 'stopped' } as const satisfies Record<ResumeRunResult['left'][number]['kind'], string>;
 
 /** How many left tasks get an Open button of their own; the rest are in the plan, each with its own controls. */
 const OPEN_BUTTONS = 3;

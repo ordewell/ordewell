@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, ExternalLink, LogIn, KeyRound, RotateCw, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { Button, Icon, RunnerBadge, RunnerNamesContext, runnerName } from '@ordewell/ui/design';
+import { Button, CopyCommandButton, Icon, InstallAgent, RunnerBadge, RunnerNamesContext, runnerName, useLookForAgents } from '@ordewell/ui/design';
 import type { AiProvider } from '@ordewell/core';
 import { daemonWaitLine, DETECTING_AGENTS_DETAIL } from '@ordewell/core/plan-utils';
 import type { DaemonStatus } from '../../shared/bridge';
@@ -9,7 +9,7 @@ import { KNOWN_RUNNERS, parseRunners, type RunnerLine } from '../runners';
 import { askForKey, keyEntryEnv, keyEntryRefusal, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryRequest } from '../session/KeyEntryDialog';
 import { DaemonCard, ErrorBanner, Skeleton } from './parts';
 import { LoginDialog } from './LoginDialog';
-import { RUNNERS_TIMEOUT_MS, failureMessage, noRunnerOn, runnerCard, runnerGroups, withTimeout, type RunnerTone } from './model';
+import { RUNNERS_TIMEOUT_MS, agentReady, failureMessage, noRunnerOn, runnerCard, runnerGroups, withTimeout, type RunnerTone } from './model';
 
 type RunnersState =
   | { kind: 'loading' }
@@ -43,7 +43,12 @@ function RunnerCardView({ line, busy, onRetry, onLogin, onKey }: {
       </span>
       {card.version && <span className="welcome-line welcome-muted" title={`version ${card.version}`}>version {card.version}</span>}
       {card.hint && <span className="welcome-line welcome-hint welcome-muted" title={card.hint}>{card.hint}</span>}
-      {card.command && <code className="welcome-line welcome-code" title={card.command}>{card.command}</code>}
+      {card.command && (
+        <span className="welcome-command">
+          <code className="welcome-line welcome-code" title={card.command}>{card.command}</code>
+          <CopyCommandButton command={card.command} what={`${name} sign-in command`} />
+        </span>
+      )}
       {card.tone !== 'passed' && line.state !== 'off' && (
         <span className="welcome-card-actions">
           {card.action === 'login' && (
@@ -86,7 +91,7 @@ function SkeletonRunner({ id }: { id: string }): JSX.Element {
 /**
  * The installed agents, the working ones first, and the rest folded under
  * *More agents*: a first look should land on what works (F9). With nothing
- * installed the fold starts open, since the install pages are the next step.
+ * installed that is how to install one.
  */
 function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
   lines: RunnerLine[];
@@ -109,9 +114,10 @@ function ReadyRunners({ lines, busy, onRetry, onLogin, onKey }: {
   return (
     // The badges name an account's runner as its line does (ADR-0082).
     <RunnerNamesContext.Provider value={Object.fromEntries(lines.map((line) => [line.id, line.name ?? '']))}>
+      {shown.length === 0 && <InstallAgent onOpenLink={(url) => { void window.ordewell.shell.openExternal(url); }} />}
       {shown.length > 0 && <ul className="welcome-grid welcome-runners">{cards(shown)}</ul>}
       {more.length > 0 && (
-        <details className="welcome-more" open={shown.length === 0}>
+        <details className="welcome-more">
           <summary className="welcome-more-summary">More agents ({more.length})</summary>
           <ul className="welcome-grid welcome-runners-more">{cards(more)}</ul>
         </details>
@@ -148,6 +154,20 @@ export function RunnerRow({ status, platform }: { status: DaemonStatus | undefin
     const lines = parseRunners(result.data);
     setState(lines ? { kind: 'ready', lines } : { kind: 'error', message: 'The daemon answered with something that is not a runner list.', status: result.status });
   }, []);
+
+  const looking = useRef(false);
+  /** {@link load} on the row's own account: nothing is disabled meanwhile, and a look that fails leaves what is shown. */
+  const look = useCallback(async () => {
+    if (looking.current) return;
+    looking.current = true;
+    const mine = generation.current;
+    const result = await withTimeout(window.ordewell.daemon.call('runners.list'), RUNNERS_TIMEOUT_MS, 'The daemon');
+    looking.current = false;
+    const lines = result.ok ? parseRunners(result.data) : undefined;
+    if (lines && mine === generation.current) setState({ kind: 'ready', lines });
+  }, []);
+  // A login dialog asks about its own agent while it is open.
+  useLookForAgents(connected && state.kind === 'ready' && !agentReady(state.lines) && login === null, () => { void look(); });
 
   const setKey = useCallback(async (request: KeyEntryRequest): Promise<void> => {
     const answer = await askForKey(request);

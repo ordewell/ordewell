@@ -124,8 +124,8 @@ export class StartLedger<Admission> {
     this.reopens.set(taskId, continuation);
   }
 
-  /** A child a Continue could not reopen: held, and kept failed by the run the Continue begins. */
-  keepChild(taskId: string, reason: string): void {
+  /** What a Continue from above may not start over (a child it could not reopen, a script or an ops task a restart cut): held, and kept as it is by the run the Continue begins. */
+  keepBack(taskId: string, reason: string): void {
     this.kept.add(taskId);
     this.hold(taskId, reason, 'chosen');
   }
@@ -157,7 +157,7 @@ export class StartLedger<Admission> {
     return this.repairs.size > 0;
   }
 
-  get keptChildren(): readonly string[] {
+  get keptBack(): readonly string[] {
     return [...this.kept];
   }
 

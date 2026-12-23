@@ -1,5 +1,5 @@
 import { taskStatusKind, type SessionRunActivity } from '@ordewell/core';
-import { sanitize, truncate } from '../tui/ansi';
+import { graphemes, sanitize, stripAnsi, truncate, width } from '../tui/ansi';
 
 export function iconFor(status: string): string {
   switch (taskStatusKind({ status })) {
@@ -35,4 +35,22 @@ export function sessionStatusWord({ run, status }: { run?: SessionRunActivity; s
 /** One preview row, regardless of the whitespace in the saved goal. */
 export function sessionGoalPreview(goal: string, maxWidth: number): string {
   return truncate(sanitize(goal).replace(/\s+/g, ' ').trim(), maxWidth);
+}
+
+/**
+ * How many rows a terminal this wide draws one line on. Not its width over the
+ * columns: a two-column character that does not fit in the last one moves down whole.
+ */
+export function screenRows(line: string, columns: number): number {
+  let rows = 1;
+  let used = 0;
+  for (const char of graphemes(stripAnsi(line))) {
+    const cells = width(char);
+    if (used + cells > columns) {
+      rows++;
+      used = 0;
+    }
+    used += cells;
+  }
+  return rows;
 }

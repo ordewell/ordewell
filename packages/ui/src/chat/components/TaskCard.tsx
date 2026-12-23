@@ -68,6 +68,8 @@ export interface RunnerSignInView {
   setsUp?: boolean;
   /** The vendor Ordewell's key entry hands this agent a key for, where it has one. */
   keyProvider?: string;
+  /** The agent's own sign-in command, to run in a terminal instead. */
+  command?: string;
 }
 
 interface TaskCardProps {

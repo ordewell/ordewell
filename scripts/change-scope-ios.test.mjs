@@ -74,6 +74,18 @@ describe('ios/', () => {
     }
   });
 
+  it('is not owed by the READMEs\' pictures, which owe only the desktop e2e that draws them', () => {
+    const pictures = execFileSync('git', ['ls-files', '-z', 'assets/readme'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+    assert.ok(pictures.length > 0);
+    const scope = selectScope(['README.md', 'README.ja.md', ...pictures], workspaces);
+    assert.equal(scope.mode, 'selected');
+    assert.deepEqual(onChecks(scope), ['desktop']);
+    assert.deepEqual(scope.suites, {});
+    // Beside a change to the app, the job runs as ever, and what is no picture there is not judged.
+    assert.ok(selectScope([...pictures, 'ios/App/OrdewellApp.swift'], workspaces).checks.ios);
+    assert.equal(selectScope(['assets/readme/build.mjs'], workspaces).mode, 'full');
+  });
+
   it('is judged with the rest of a change, not as the full run', () => {
     const scope = selectScope(['ios/App/OrdewellApp.swift', 'packages/cli/src/tui/view.ts'], workspaces);
     assert.equal(scope.mode, 'selected');

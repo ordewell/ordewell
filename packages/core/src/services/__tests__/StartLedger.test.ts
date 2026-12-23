@@ -117,7 +117,7 @@ describe('StartLedger owed starts', () => {
     const { ledger } = ledgerOf();
     expect(ledger.pendingUnasked()).toBe(false);
     expect(ledger.owesRepairs).toBe(false);
-    expect(ledger.keptChildren).toEqual([]);
+    expect(ledger.keptBack).toEqual([]);
     expect(ledger.queued.has('a')).toBe(false);
   });
 
@@ -151,8 +151,8 @@ describe('StartLedger owed starts', () => {
 
   it('a child a Continue could not reopen is kept, and held as chosen', () => {
     const { ledger } = ledgerOf();
-    ledger.keepChild('c', 'did not reopen');
-    expect(ledger.keptChildren).toEqual(['c']);
+    ledger.keepBack('c', 'did not reopen');
+    expect(ledger.keptBack).toEqual(['c']);
     expect(ledger.holdReason('c')).toBe('did not reopen');
     ledger.stopped('restart');
     expect(ledger.holdReason('c')).toBe('did not reopen');
@@ -172,11 +172,11 @@ describe('StartLedger owed starts', () => {
     ledger.oweRepair('a');
     ledger.keepResume('a');
     ledger.oweReopen('a', REOPEN);
-    ledger.keepChild('a', 'kept');
+    ledger.keepBack('a', 'kept');
     ledger.retried('a');
     expect(ledger.pendingUnasked()).toBe(false);
     expect(ledger.claimed('a')).toBeNull();
-    expect(ledger.keptChildren).toEqual([]);
+    expect(ledger.keptBack).toEqual([]);
     expect(ledger.holds.has('a')).toBe(false);
   });
 
@@ -205,10 +205,10 @@ describe('StartLedger owed starts', () => {
     ledger.oweRepair('a');
     ledger.keepResume('a');
     ledger.oweReopen('a', REOPEN);
-    ledger.keepChild('a', 'kept');
+    ledger.keepBack('a', 'kept');
     ledger[event]('a');
     expect(ledger.pendingUnasked()).toBe(false);
-    expect(ledger.keptChildren).toEqual(['a']);
+    expect(ledger.keptBack).toEqual(['a']);
     expect(ledger.claimed('a')).toEqual(REOPEN);
   });
 
@@ -218,10 +218,10 @@ describe('StartLedger owed starts', () => {
     ledger.oweRepair('a');
     ledger.keepResume('a');
     ledger.oweReopen('a', REOPEN);
-    ledger.keepChild('a', 'kept');
+    ledger.keepBack('a', 'kept');
     ledger.left('a');
     expect(ledger.pendingUnasked()).toBe(false);
-    expect(ledger.keptChildren).toEqual([]);
+    expect(ledger.keptBack).toEqual([]);
     expect(ledger.claimed('a')).toBeNull();
   });
 
@@ -231,7 +231,7 @@ describe('StartLedger owed starts', () => {
       ledger.oweRepair('r');
       ledger.keepResume('k');
       ledger.oweReopen('o', REOPEN);
-      ledger.keepChild('c', 'kept');
+      ledger.keepBack('c', 'kept');
     };
     const restarted = ledgerOf().ledger;
     fill(restarted);
@@ -239,14 +239,14 @@ describe('StartLedger owed starts', () => {
     expect(restarted.owesRepairs).toBe(false);
     expect(restarted.pendingUnasked(() => false)).toBe(false);
     expect(restarted.queued.has('q')).toBe(true);
-    expect(restarted.keptChildren).toEqual(['c']);
+    expect(restarted.keptBack).toEqual(['c']);
     expect(restarted.claimed('o')).toEqual(REOPEN);
 
     const stopped = ledgerOf().ledger;
     fill(stopped);
     stopped.stopped('user');
     expect(stopped.pendingUnasked()).toBe(false);
-    expect(stopped.keptChildren).toEqual([]);
+    expect(stopped.keptBack).toEqual([]);
     expect(stopped.claimed('o')).toBeNull();
   });
 

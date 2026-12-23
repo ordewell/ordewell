@@ -1,6 +1,7 @@
 import React from 'react';
 import type { IsolationPreview } from '@ordewell/core';
-import { AGENT_SIGN_IN_NOTE, agentInstallRoutes } from '@ordewell/core/plan-utils';
+import { agentInstallRoutes } from '@ordewell/core/plan-utils';
+import { InstallAgent } from '../../design/agentReady';
 import { orNames } from '../runnerNames';
 import IsolationNotice from './IsolationNotice';
 import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
@@ -23,18 +24,17 @@ interface GetStartedProps {
   isolationPreview?: IsolationPreview | null;
 }
 
-const PLATFORM = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) ? 'windows' : 'posix';
-
 /**
  * First-run state shown when nothing can plan yet — no coding agent on PATH and
  * no API key. Either one is enough (ADR-0009), so it offers both routes rather
  * than presenting a key as mandatory, and each route ends somewhere: the agent
- * route with the exact install command and a Detect again, the key route with
- * the key entry.
+ * route with the exact install command, after which the chat looks for the agent
+ * by itself, and the key route with the key entry.
  */
 export default function GetStarted({ runnerNames, onConfigure, onDetectAgain, redetect, onOpenLink, runSettings, isolationPreview }: GetStartedProps) {
-  const routes = agentInstallRoutes(PLATFORM);
-  const others = runnerNames.filter((name) => !routes.some((route) => route.label === name));
+  // Named above with their commands, which are all a platform changes.
+  const offered = agentInstallRoutes('posix').map((route) => route.label);
+  const others = runnerNames.filter((name) => !offered.includes(name));
   return (
     <div className="empty-state get-started">
       <div className="empty-state-icon">
@@ -42,34 +42,17 @@ export default function GetStarted({ runnerNames, onConfigure, onDetectAgain, re
           <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
         </svg>
       </div>
-      <h2>Ordewell needs something that can plan</h2>
+      <h2>Install a coding agent to start</h2>
       <p className="get-started-copy">
-        Install a coding agent and Ordewell plans on the subscription you already have. No API key needed.
+        Ordewell works on the subscription you already have. No API key needed.
       </p>
-      <ul className="get-started-installs">
-        {routes.map((route) => (
-          <li key={route.runner} className="get-started-install">
-            <strong>{route.label}</strong>
-            <code className="get-started-command">{route.command}</code>
-            <a
-              href={route.docs}
-              aria-label={`${route.label} install guide`}
-              onClick={(event) => { event.preventDefault(); onOpenLink(route.docs); }}
-            >
-              Install guide
-            </a>
-          </li>
-        ))}
-      </ul>
-      <p className="get-started-signin">{AGENT_SIGN_IN_NOTE} Then click Detect again.</p>
-      {others.length > 0 && <p className="get-started-alt">Any other agent Ordewell knows plans too once installed: {orNames(others)}.</p>}
+      <InstallAgent onOpenLink={onOpenLink} />
+      {others.length > 0 && <p className="get-started-alt">Ordewell also works with {orNames(others)}.</p>}
       {redetect === 'none-found' && (
         <p className="get-started-status" role="status">
           Still no coding agent found. Check that it starts in a new terminal, then detect again.
         </p>
       )}
-      <PlanApprovalNote runSettings={runSettings} />
-      <IsolationNotice preview={isolationPreview} />
       <div className="get-started-actions">
         <button className="get-started-btn" onClick={onDetectAgain} disabled={redetect === 'running'}>
           {redetect === 'running' ? 'Detecting…' : 'Detect again'}
@@ -80,6 +63,8 @@ export default function GetStarted({ runnerNames, onConfigure, onDetectAgain, re
       </div>
       {/* Worded for every host: where a key is kept differs (VS Code's secret storage, the desktop's ~/.ordewell/.env). */}
       <p className="get-started-alt">Or add a provider's API key instead: Ordewell plans on it and, where the provider lists its models, runs tasks on its built-in runner. You pick the planner model right after.</p>
+      <PlanApprovalNote runSettings={runSettings} />
+      <IsolationNotice preview={isolationPreview} />
     </div>
   );
 }

@@ -389,6 +389,21 @@ describe('the restored-session banner', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Restored from disk' })).not.toBeInTheDocument());
   });
 
+  it('names what waits for the user and what they had stopped, which it left as they were', async () => {
+    const left = [
+      { id: 'w', ref: '#6', title: 'Pick a region', kind: 'waiting', reason: 'It was waiting for you.' },
+      { id: 's', ref: '#7', title: 'Old spike', kind: 'stopped', reason: 'It stays stopped.' },
+    ];
+    restored({ 'plans.resumeRun': ok({ message: '', result: { landed: [], continued: [], started: [], left } }) });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Restored from disk' })).getByRole('button', { name: 'Resume run' }));
+
+    const banner = await screen.findByRole('region', { name: 'Tasks left for you' });
+    expect(banner).toHaveTextContent('#6 Pick a region (waiting for you): It was waiting for you.');
+    expect(banner).toHaveTextContent('#7 Old spike (stopped): It stays stopped.');
+  });
+
   it('shows what was landed, continued in its saved session and started', async () => {
     restored({ 'plans.resumeRun': ok(RESUMED) });
     const { host } = mount(CONNECTED);

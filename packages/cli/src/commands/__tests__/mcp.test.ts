@@ -248,3 +248,57 @@ describe('how_to_run', () => {
     }
   });
 });
+
+describe('script and manual tasks, and long goals', () => {
+  const session = {
+    ...DETAIL,
+    plan: {
+      status: 'approved',
+      tasks: [
+        task({ id: 'task-dddd4444', order: 1, title: 'Write the greeting file', type: 'script', script: 'echo hi > hello.txt', status: 'pending', assignedRunner: 'claude-code' }),
+        task({ id: 'task-eeee5555', order: 2, title: 'Publish it', type: 'script', commands: [['git', 'add', 'hello.txt'], ['git', 'push']], timeoutMs: 90_000, status: 'pending', assignedRunner: 'claude-code', dependencies: ['task-dddd4444'] }),
+        task({
+          id: 'task-ffff6666', order: 3, title: 'Tidy the greeting', status: 'pending', assignedRunner: 'codex',
+          subtasks: [task({ id: 'task-9999aaaa', order: 1, title: 'Read it by eye', type: 'user', status: 'pending', assignedRunner: 'codex', taskMode: 'build' })],
+        }),
+      ],
+    } as unknown as SessionResponse['plan'],
+  };
+
+  it('does not give a script or manual task a runner or model, and shows the commands', async () => {
+    const api = { ...fakeApi(), getSession: vi.fn(async () => session) };
+    const { text } = await call('plan_result', { workspace: WS, session: SESSION }, api);
+    expect(text.split('\n').slice(4)).toEqual([
+      '#1 Write the greeting file. Script task: Ordewell runs it, with no runner or model.',
+      '    echo hi > hello.txt',
+      '',
+      '    Time limit: 10 minutes.',
+      '#2 Publish it. Script task: Ordewell runs it, with no runner or model. After #1.',
+      '    git add hello.txt',
+      '    git push',
+      '',
+      '    Time limit: 90 seconds.',
+      "#3 Tidy the greeting. Runner codex, the runner's default model, mode default.",
+      '  #3.1 Read it by eye. Manual task: a person does it.',
+    ]);
+  });
+
+  it('lists a multi-line goal on one line', async () => {
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal: 'Add login\n\n- email and password' }]) };
+    const { text } = await call('list_sessions', { workspace: WS }, api);
+    expect(text).toContain('Goal: Add login - email and password');
+    expect(text.split('\n')).toHaveLength(3);
+  });
+
+  it('redacts secrets before truncating a long goal in list_sessions', async () => {
+    // The token starts 20 characters before the preview's cut: cutting first
+    // would leave a fragment too short to be recognised as a token.
+    const goal = `${'word '.repeat(40).slice(0, 178)} ${TOKEN} trailing text`;
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal }]) };
+    const { text } = await call('list_sessions', { workspace: WS }, api);
+    expect(text).not.toContain('ghp_');
+    expect(text).toContain('[REDACTED');
+    expect(text).toMatch(/…$/);
+    expect(text.split('\n')).toHaveLength(3);
+  });
+});

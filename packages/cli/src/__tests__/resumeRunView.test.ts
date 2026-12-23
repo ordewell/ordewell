@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ResumeRunResult } from '@ordewell/core';
-import { resumeRunLines } from '../resumeRunView';
+import { createTask, type ResumeRunResult } from '@ordewell/core';
+import { owesResume, resumeRunLines } from '../resumeRunView';
 
 const none: ResumeRunResult = { landed: [], continued: [], started: [], left: [] };
 const task = (ref: string, title: string) => ({ id: `id-${ref}`, ref, title });
@@ -82,5 +82,14 @@ describe('resumeRunLines', () => {
   it('never uses an em dash', () => {
     const all = resumeRunLines({ landed: [task('#1', 'A')], continued: [task('#2', 'B')], started: [task('#3', 'C')], left: [{ ...task('#4', 'D'), kind: 'continue', reason: 'No.' }] }, commands);
     expect(all.join('\n')).not.toContain('\u2014');
+  });
+
+  it('owes for a cut task with no saved session, and not for one the user stopped or was asked by', () => {
+    const cut = { ...createTask({ id: 'a', order: 1, title: 'A', prompt: 'a' }), status: 'failed', verdict: { outcome: 'fail', reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.', checks: [], decidedAt: '' } };
+    const asked = { ...createTask({ id: 'b', order: 2, title: 'B', prompt: 'b' }), status: 'awaiting_user', awaitingReason: 'input' };
+    const stopped = { ...createTask({ id: 'c', order: 3, title: 'C', type: 'script', commands: [['make']] }), status: 'pending', scriptAttempt: 1 };
+
+    expect(owesResume({ tasks: [cut, asked, stopped] })).toBe(true);
+    expect(owesResume({ tasks: [asked, stopped] })).toBe(false);
   });
 });

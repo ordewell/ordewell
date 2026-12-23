@@ -248,6 +248,11 @@ export function runnerGroups(lines: RunnerLine[]): { shown: RunnerLine[]; more: 
   return { shown: [...installed].sort((a, b) => rank(a) - rank(b)), more: lines.filter((line) => line.state === 'missing') };
 }
 
+/** Whether one agent can work as things stand; an unread sign-in counts, since only a turn can tell. */
+export function agentReady(lines: RunnerLine[]): boolean {
+  return lines.some((line) => (line.state === 'signed-in' || line.state === 'unknown') && !line.unavailable);
+}
+
 /** The runner row is empty only when every runner is turned off: a missing one still has its install hint to show. */
 export function noRunnerOn(lines: RunnerLine[]): boolean {
   return lines.length > 0 && lines.every((line) => line.state === 'off');

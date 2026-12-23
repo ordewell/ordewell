@@ -3,6 +3,7 @@ import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
+import { listedStatusWord } from './shared';
 
 const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
 
@@ -60,7 +61,7 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient)
     }
     const { meta } = session;
     saveLastSession(meta.id, meta.goal, meta.runners || [], workspace);
-    console.log(`Loaded session ${meta.id} ("${meta.goal}"): ${meta.taskCount} tasks, status ${meta.status}.`);
+    console.log(`Loaded session ${meta.id} ("${sessionGoalPreview(meta.goal, 50)}"): ${meta.taskCount} tasks, status ${await listedStatusWord(api, meta, workspace)}.`);
     console.log("  `ordewell status` for detail, `ordewell run` to execute.");
     return;
   }

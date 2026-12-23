@@ -336,7 +336,7 @@ export { ScriptRunner, ScriptSession, SCRIPT_RUNNER } from './services/ScriptRun
 export type { StructuredRunnerDeps } from './services/StructuredRunner';
 export { continuability, canContinue } from './services/continuation';
 export type { Continuability } from './services/continuation';
-export { resumePlan } from './services/resumeRun';
+export { resumeOwed, resumePlan } from './services/resumeRun';
 export type { LeftTask, ResumedTask, ResumePlan, ResumeRunResult } from './services/resumeRun';
 export { TaskLogRecorder } from './services/TaskLogRecorder';
 export type { TaskLogRecorderDeps } from './services/TaskLogRecorder';
