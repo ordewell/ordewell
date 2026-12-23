@@ -5,6 +5,7 @@ import { existsSync, realpathSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import type { IsolationRun, IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
 import { removeDir } from '../../testing';
+import { defaultExecFile, type GitExecFn } from '../gitExec';
 import { taskIsolationsOf } from '../isolationRecord';
 import { revertScope } from '../taskRevert';
 import { git, initRepo, temps, tempDir, task, isolation, land, nothingInTheWay } from './gitWorktreeRevertKit';
@@ -14,6 +15,48 @@ afterEach(async () => {
 });
 
 describe('what stands in a revert\'s way', () => {
+  // A task's end removes its worktree under the admin lock alone. On Windows git cannot list what is half removed, and a revert asked for just then was refused.
+  it('waits out the removal of a worktree of a task that just ended, as its preview does', async () => {
+    const root = initRepo(tempDir());
+    let removing = false;
+    let begun = () => undefined as void;
+    let finish = () => undefined as void;
+    const started = new Promise<void>((resolve) => { begun = resolve; });
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    let holds = false;
+    const exec: GitExecFn = async (file, args, opts) => {
+      if (removing && (args.includes('for-each-ref') || (args.includes('worktree') && args.includes('list')))) {
+        throw Object.assign(new Error('fatal: could not read a worktree being removed'), { code: 128, stdout: '', stderr: 'fatal: Permission denied' });
+      }
+      const removal = holds && args.includes('worktree') && args.includes('remove');
+      if (removal) { removing = true; begun(); await held; }
+      try {
+        return await defaultExecFile(file, args, opts);
+      } finally {
+        if (removal) removing = false;
+      }
+    };
+    const iso = isolation({ execFileImpl: exec });
+    const run = await iso.startRun(root);
+    const landed = task(1, 'Add greeting');
+    await land(iso, run, landed, { 'greeting.txt': 'hi\n' });
+    const check = task(2, 'Check it');
+    await iso.prepare(check, run);
+
+    holds = true;
+    const released = iso.release(run, check.id, { keep: false });
+    await started;
+    const preview = iso.readLanded(run, [landed.id]);
+    const reverted = iso.revert(run, [landed.id], nothingInTheWay);
+    // Time for either to have asked git, were they not waiting.
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    finish();
+    await released;
+
+    expect(await preview).toMatchObject({ ok: true, tasks: [{ taskId: landed.id }] });
+    expect(await reverted).toMatchObject({ outcome: 'reverted', tasks: [{ taskId: landed.id }] });
+  });
+
   it('names where the integration branch is checked out, before anything moves', async () => {
     const root = initRepo(tempDir());
     const iso = isolation();

@@ -109,15 +109,32 @@ describe('the ACP model client', () => {
     expect(models).toBe('signed-out');
   });
 
+  // The deadline is the test's to pass, once the agent is up and has been asked: on the real clock a loaded machine takes longer than a short one to start Node at all.
   it('answers null at the deadline and takes the agent down', async () => {
-    const started = Date.now();
-    const models = await discoverAcpModels(process.execPath, stub(`
-      if (msg.method === 'session/new') fs.writeFileSync(${JSON.stringify(join(dir, 'pid'))}, String(process.pid));`), { timeout: 400 });
+    const pidFile = join(dir, 'pid');
+    const realSetTimeout = setTimeout;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let answer: unknown = 'none yet';
+      const asked = discoverAcpModels(process.execPath, stub(`
+      if (msg.method === 'session/new') { fs.writeFileSync(${JSON.stringify(pidFile)} + '.part', String(process.pid)); fs.renameSync(${JSON.stringify(pidFile)} + '.part', ${JSON.stringify(pidFile)}); }`), { timeout: 400 })
+        .then((models) => { answer = models; });
+      // Not vi.waitFor, which moves the faked clock on at each look.
+      while (!existsSync(pidFile)) await new Promise((resolve) => { realSetTimeout(resolve, 20); });
+      const pid = Number(readFileSync(pidFile, 'utf8'));
 
-    expect(models).toBeNull();
-    expect(Date.now() - started).toBeLessThan(3000);
-    const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
-    await vi.waitFor(() => { if (alive(pid)) throw new Error('still running'); });
+      await vi.advanceTimersByTimeAsync(399);
+      expect(answer).toBe('none yet');
+      expect(alive(pid)).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await asked;
+      expect(answer).toBeNull();
+      vi.useRealTimers();
+      await vi.waitFor(() => { if (alive(pid)) throw new Error('still running'); });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops an in-flight agent when discovery is cancelled', async () => {

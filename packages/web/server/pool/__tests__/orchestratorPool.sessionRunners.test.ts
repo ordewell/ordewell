@@ -262,6 +262,13 @@ describe('OrchestratorPool enabled runners per session', () => {
     const LATE_MS = 1600;
     const answersAfter = (ms: number, usability: Usability) => new Promise<Usability>((resolve) => setTimeout(() => resolve(usability), ms));
 
+    /** A probe out until the test gives its answer: on a clock of its own, a slow machine would hear it before the test had counted what came earlier. */
+    const heldAnswer = () => {
+      let give!: (usability: Usability) => void;
+      const answer = new Promise<Usability>((resolve) => { give = resolve; });
+      return { answer, give };
+    };
+
     /** A daemon whose codex probe answers as `codexProbe` says, one call at a time; and a socket on session-a that records what it hears. */
     async function watched(codexProbe: (call: number) => Promise<Usability>) {
       let calls = 0;
@@ -286,13 +293,15 @@ describe('OrchestratorPool enabled runners per session', () => {
     }
 
     it('undoes the pick, persists it and tells the clients, when a signed-out status comes after the grace', async () => {
-      const heard = await watched(() => answersAfter(LATE_MS, { usable: true, auth: { state: 'signed-out' } }));
+      const probe = heldAnswer();
+      const heard = await watched(() => probe.answer);
 
       await pool.enableRunner('codex', true, workspace, 'session-a');
       expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
       await new Promise((resolve) => setTimeout(resolve, 300));
       const before = heard.settingsChanges().length;
       expect(before).toBeGreaterThan(0);
+      probe.give({ usable: true, auth: { state: 'signed-out' } });
 
       await vi.waitFor(() => expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']), { timeout: 3000 });
       expect(heard.notices().join('\n')).toMatch(/Codex was switched back off\. .*not signed in|Codex was switched back off\..*sign/i);
@@ -301,12 +310,14 @@ describe('OrchestratorPool enabled runners per session', () => {
     });
 
     it('undoes the pick the same way when the install probe fails after the grace', async () => {
-      const heard = await watched(() => answersAfter(LATE_MS, { usable: false, reason: 'codex is not installed or is not on PATH.' }));
+      const probe = heldAnswer();
+      const heard = await watched(() => probe.answer);
 
       await pool.enableRunner('codex', true, workspace, 'session-a');
       expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code', 'codex']);
       await new Promise((resolve) => setTimeout(resolve, 300));
       const before = heard.settingsChanges().length;
+      probe.give({ usable: false, reason: 'codex is not installed or is not on PATH.' });
 
       await vi.waitFor(() => expect(pool.runnerListOf('session-a', workspace)).toEqual(['claude-code']), { timeout: 3000 });
       expect(heard.notices().join('\n')).toContain('Codex was switched back off. codex is not installed or is not on PATH.');
