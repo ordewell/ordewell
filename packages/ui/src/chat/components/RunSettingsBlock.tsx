@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
+import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -140,6 +140,13 @@ const SUBPLANNERS: PillOption<boolean>[] = [
   { label: 'Off', value: false, hint: SUBPLANNER_HINT },
 ];
 
+// Both sides say what the setting is, so the hint does not change under the click.
+const TASK_CONNECTORS_TEXT = `${TASK_CONNECTORS_LABEL}. ${TASK_CONNECTORS_HINT} It applies to every session.`;
+const TASK_CONNECTORS: PillOption<boolean>[] = [
+  { label: 'On', value: true, hint: TASK_CONNECTORS_TEXT },
+  { label: 'Off', value: false, hint: TASK_CONNECTORS_TEXT },
+];
+
 const AUTORUN: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: 'A plan the planner submits starts at once.' },
   { label: 'Off', value: false, hint: 'Each plan waits for you to press Execute.' },
@@ -229,6 +236,10 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         hint={(n) => `Up to ${plural(n, 'AI task', 'AI tasks')} at a time.`}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
+      {/* Absent from a host older than the setting, which loads them whatever is chosen here. */}
+      {run.tasksUseClaudeAiConnectors !== undefined && (
+        <PillRow label="Task connectors" options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />
+      )}
       {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
       {offered && (
         <>

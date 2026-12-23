@@ -23,7 +23,7 @@ import { handleDecisions } from './decisions';
 import { handlePlanner, handlePlannerEffort } from './planner';
 import { handleModel } from './model';
 import { handleParallel } from './parallel';
-import { handleAutomerge, handleAutorun, handleDelegation, handleSupervisor, handleTrailer } from './runSettings';
+import { handleAutomerge, handleAutorun, handleConnectors, handleDelegation, handleSupervisor, handleTrailer } from './runSettings';
 import { containersOffered } from '@ordewell/core';
 import { handleContainers } from './containers';
 import { handleKey } from './key';
@@ -73,6 +73,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   supervisor: handleSupervisor,
   automerge: handleAutomerge,
   trailer: handleTrailer,
+  connectors: handleConnectors,
   autorun: handleAutorun,
   // Its daemon says whether it offers delegation (ADR-0055 D21), and the command asks it;
   // this shell's ORDEWELL_DELEGATION counts for nothing here, --help included.

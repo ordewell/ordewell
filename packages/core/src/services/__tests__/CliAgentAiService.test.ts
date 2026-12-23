@@ -271,13 +271,13 @@ describe('CliAgentAiService — Claude Code', () => {
       expect(flagFile(spawned.lastLaunch(), '--settings')).toContain('disableAllHooks');
     });
 
-    it('never narrows the tools with the user\'s setup left in: every connector would ride along', async () => {
+    it('never narrows the tools with the user\'s setup left in, and leaves the connectors off as a task does', async () => {
       const spawned = await started({ runnerConfig: 'user' });
       const args = spawned.lastArgs();
       expect(args).not.toContain('--tools');
       expect(flag(args, '--setting-sources')).toBe('user');
       expect(args).not.toContain('--strict-mcp-config');
-      expect(spawned.lastEnv()).not.toHaveProperty('ENABLE_CLAUDEAI_MCP_SERVERS');
+      expect(spawned.lastEnv()?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
     });
 
     it('leaves a flat planner\'s spawn as it was', async () => {
