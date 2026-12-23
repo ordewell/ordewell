@@ -49,6 +49,8 @@
 /* An inset on the card: the code fill is the light card's own step, so it would vanish into it. */
 .welcome-code { font: var(--ow-type-code-small); color: var(--ow-fg); background: var(--ow-surface-inset); box-shadow: inset 0 0 0 1px var(--ow-surface-card-border); border-radius: var(--ow-radius-sm); padding: 0 var(--ow-space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; align-self: flex-start; max-width: 100%; }
 
+.welcome-command { display: flex; align-items: center; gap: var(--ow-space-2); min-width: 0; }
+
 .welcome-recent { cursor: pointer; transition: background var(--ow-motion-fast) var(--ow-motion-easing), border-color var(--ow-motion-fast) var(--ow-motion-easing); }
 .welcome-recent:hover { background: var(--ow-surface-card-hover); }
 .welcome-recent:has(.welcome-recent-open:focus-visible) { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }

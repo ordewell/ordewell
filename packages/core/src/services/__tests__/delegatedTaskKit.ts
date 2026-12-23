@@ -17,7 +17,7 @@ import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import { fakeConfig, FakeRunnerSession } from '../../testing';
 import { saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
-import { fakeFs, makeSession, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
+import { fakeFs, makeSession, NOT_YET, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
 
 export const env = () => {
   const e = { ...process.env };
@@ -157,8 +157,14 @@ export function heldChecks() {
   return { runner, release: () => vi.waitFor(() => { expect(ends.length).toBeGreaterThan(0); ends.shift()?.(); }, { timeout: 20_000 }) };
 }
 
+/**
+ * Reports done, at the first turn the report is taken: a wake for the last
+ * task's end can come before its run has settled, on a slow machine, and is
+ * told "Not done yet". A planner ends its turn there and reports at the next.
+ */
 export const DONE: Turn = async (tools) => {
   const reply = await tools.taskComplete!({ status: 'done', summary: 'Both files are written.', commit: { subject: 'Write a and b' } }, { signal: new AbortController().signal });
+  if (reply.isError && reply.text.startsWith('Not done yet')) return NOT_YET;
   if (reply.isError) throw new Error(reply.text);
 };
 export const CALL_BLOCKED: Turn = async (tools) => {

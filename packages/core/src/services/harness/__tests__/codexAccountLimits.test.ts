@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { codexAccountLimitCollector } from '../codexAccountLimits';
+import { removeDir } from '../../../testing';
 
 /**
  * The real collector — RunnerProcess, CodexRpc, the deadline — against a stub
@@ -13,7 +14,8 @@ import { codexAccountLimitCollector } from '../codexAccountLimits';
  */
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ordewell-codex-limits-')); });
-afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+// A cancelled read returns with its server only told to end, which may still write here as it goes.
+afterEach(() => removeDir(dir));
 
 interface StubAnswers {
   account?: unknown;

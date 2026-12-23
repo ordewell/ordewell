@@ -261,7 +261,8 @@ const [mode, pidfile] = process.argv.slice(2);
 const sleeper = ['-e', 'setTimeout(() => {}, ${LIFETIME})'];
 const inGroup = spawn(process.execPath, sleeper, { stdio: ['ignore', 'inherit', 'inherit'] });
 const escaped = spawn(process.execPath, sleeper, { stdio: 'ignore', detached: true });
-fs.writeFileSync(pidfile, JSON.stringify({ self: process.pid, inGroup: inGroup.pid, escaped: escaped.pid }));
+fs.writeFileSync(pidfile + '.part', JSON.stringify({ self: process.pid, inGroup: inGroup.pid, escaped: escaped.pid }));
+fs.renameSync(pidfile + '.part', pidfile); // whole once it is there: a reader polls for it
 if (mode === 'flood') process.stdout.write('x'.repeat(4096));
 if (mode === 'leave') { inGroup.unref(); escaped.unref(); process.stdout.write('answer'); } else setTimeout(() => {}, ${LIFETIME});
 `;

@@ -1,6 +1,6 @@
 import React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import App from '../../test/ChatApp';
 import { api, post } from './webview';
 
@@ -41,13 +41,30 @@ describe('the first screen when nothing can plan', () => {
     expect(sent()).toContainEqual({ type: 'openLink', url: 'https://github.com/openai/codex' });
   });
 
-  it('says that signing in happens in the agent itself', () => {
-    expect(card().textContent).toContain('Signing in happens in the agent itself: run claude or codex once in a terminal and follow its sign-in prompt.');
+  it('says where the command goes and that nothing is left to click after it', () => {
+    expect(card().textContent).toContain('Paste one into a terminal. This screen moves on by itself once the agent is installed.');
+  });
+
+  it('copies an install command, and says so', () => {
+    let copied = '';
+    document.execCommand = vi.fn(() => { copied = (document.activeElement as HTMLTextAreaElement).value; return true; });
+    const copy = within(card()).getByRole('button', { name: 'Copy the Codex install command' });
+    copy.focus();
+    fireEvent.click(copy);
+    expect(copied).toBe('curl -fsSL https://chatgpt.com/codex/install.sh | sh');
+    expect(copy.textContent).toBe('Copied');
+    expect(document.activeElement).toBe(copy);
+  });
+
+  it('shows the film to someone who is just looking, and says how to play the demo', () => {
+    expect(card().textContent).toContain('Just looking? Watch the film. With Node and git installed, npx ordewell demo plays a run in a terminal.');
+    fireEvent.click(within(card()).getByRole('link', { name: 'Watch the film' }));
+    expect(sent()).toContainEqual({ type: 'openLink', url: 'https://ordewell.ai/#run' });
   });
 
   it('offers Detect again first and Add API key as the second route', () => {
     const buttons = within(card()).getAllByRole('button').map((b) => b.textContent);
-    expect(buttons).toEqual(['Detect again', 'Add API key']);
+    expect(buttons).toEqual(['Copy', 'Copy', 'Detect again', 'Add API key']);
   });
 
   it('runs detection again on Detect again, and says so until the host answers', () => {
@@ -70,6 +87,46 @@ describe('the first screen when nothing can plan', () => {
   it('opens the key entry on Add API key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add API key' }));
     expect(sent()).toContainEqual(expect.objectContaining({ type: 'sendMessage', text: '/key-set' }));
+  });
+});
+
+/** An install and a sign-in both end outside the window: the screen looks by itself until one agent can plan. */
+describe('waiting for an agent to become ready', () => {
+  const looks = () => sent().filter((message) => message.type === 'lookForAgents').length;
+  const signedOut = { ...CLAUDE, usable: true, auth: { state: 'signed-out' as const, loginCommand: ['claude', 'auth', 'login'] } };
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    api.post.mockClear();
+    render(<App />);
+    nothingCanPlan();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('looks while nothing is installed, goes on while the one installed is signed out, and stops once it is ready', () => {
+    wait(11_000);
+    expect(looks()).toBe(2);
+
+    post({ type: 'setPlannerBackends', backends: [signedOut, CODEX], provider: 'claude-code', runner: 'claude-code' });
+    api.post.mockClear();
+    wait(11_000);
+    expect(looks()).toBe(2);
+
+    post({ type: 'setPlannerBackends', backends: [{ ...signedOut, auth: { state: 'signed-in' } }, CODEX], provider: 'claude-code', runner: 'claude-code' });
+    api.post.mockClear();
+    wait(60_000);
+    expect(looks()).toBe(0);
+  });
+
+  it('looks at once when the person comes back to the window', () => {
+    fireEvent.focus(window);
+    expect(looks()).toBe(1);
+  });
+
+  it('does not look when an API key can plan', () => {
+    post({ type: 'setConfiguredProviders', providers: ['openrouter'] });
+    wait(60_000);
+    expect(looks()).toBe(0);
   });
 });
 

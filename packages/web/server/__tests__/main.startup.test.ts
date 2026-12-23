@@ -1,12 +1,12 @@
-import { execFileSync, spawn } from 'child_process';
+import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { createServer, request } from 'http';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createServer as createNetServer } from 'net';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { daemonBuild, daemonBuildFailure } from './daemonBuild';
-import { patient } from '@ordewell/core/testing';
+import { patient, removeDir } from '@ordewell/core/testing';
 import { WebSocket } from 'ws';
 import { IDLE_POLL_MS } from '../idleExit';
 
@@ -42,6 +42,20 @@ async function waitFor(predicate: () => boolean, timeoutMs = 15000): Promise<voi
   }
 }
 
+/**
+ * Kill a daemon and remove its home, once it has gone: a killed process lives
+ * on for a moment, and what it writes there meanwhile leaves the folder not
+ * empty (ENOTEMPTY), on Windows above all.
+ */
+async function endDaemon(child: ChildProcess, home: string): Promise<void> {
+  if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+    const gone = new Promise<void>((resolveExit) => { child.once('exit', () => resolveExit()); });
+    child.kill('SIGKILL');
+    await gone;
+  }
+  await removeDir(home);
+}
+
 /** A daemon with a PID file, started in a home of its own; `close` kills it and removes the home. */
 async function daemonWithPidFile(name: string, ...extra: string[]) {
   const home = mkdtempSync(join(tmpdir(), `ordewell-daemon-${name}-`));
@@ -57,10 +71,7 @@ async function daemonWithPidFile(name: string, ...extra: string[]) {
     env: { HOME: home, USERPROFILE: home, PATH: '', AI_PROVIDER: 'codex', ORDEWELL_ENABLED_RUNNERS: 'codex' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
-  const close = () => {
-    child.kill('SIGKILL');
-    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  };
+  const close = () => endDaemon(child, home);
   return { child, pidFile, home, port, close };
 }
 
@@ -103,12 +114,7 @@ describe('daemon startup', () => {
       expect(await response.json()).toMatchObject({ modelsByRunner: { 'claude-code': [{ modelId: 'test-model' }] } });
       expect(readFileSync(discovery, 'utf8')).toBe('asked\n');
     } finally {
-      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-        const closed = new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
-        child.kill('SIGKILL');
-        await closed;
-      }
-      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await endDaemon(child, home);
     }
   });
 
@@ -132,12 +138,7 @@ describe('daemon startup', () => {
       const { runners } = await response.json() as { runners: { id: string; enabled: boolean; provider?: string }[] };
       expect(runners).toContainEqual(expect.objectContaining({ id: 'openrouter', enabled: true, provider: 'openrouter' }));
     } finally {
-      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-        const closed = new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
-        child.kill('SIGKILL');
-        await closed;
-      }
-      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await endDaemon(child, home);
     }
   });
 
@@ -149,7 +150,7 @@ describe('daemon startup', () => {
       });
       expect(readFileSync(pidFile, 'utf8').trim()).toBe(String(child.pid));
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -164,7 +165,7 @@ describe('daemon startup', () => {
       await new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
       expect(() => readFileSync(pidFile, 'utf8')).toThrow();
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -189,7 +190,7 @@ describe('daemon startup', () => {
       expect(existsSync(pidFile)).toBe(false);
       expect(existsSync(tokenFile)).toBe(false);
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -215,7 +216,7 @@ describe('daemon startup', () => {
       child.kill('SIGTERM');
       await new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
     } finally {
-      close();
+      await close();
     }
   });
 
@@ -245,9 +246,8 @@ describe('daemon startup', () => {
       expect(readFileSync(tokenFile, 'utf8')).toBe('incumbent-token');
       expect(await (await fetch(`http://127.0.0.1:${address.port}`)).text()).toBe('incumbent');
     } finally {
-      child.kill();
       await new Promise<void>((resolve) => incumbent.close(() => resolve()));
-      rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await endDaemon(child, home);
     }
   });
 });
@@ -274,7 +274,7 @@ describe.concurrent('a daemon that outlives its TUI', () => {
       expect(child.exitCode).toBe(0);
       expect(existsSync(pidFile)).toBe(false);
     } finally {
-      close();
+      await close();
     }
   }, patient(40_000));
 
@@ -294,7 +294,7 @@ describe.concurrent('a daemon that outlives its TUI', () => {
       await waitFor(() => exited(child), patient(20_000));
       expect(child.exitCode).toBe(0);
     } finally {
-      close();
+      await close();
     }
   }, patient(60_000));
 
@@ -308,7 +308,7 @@ describe.concurrent('a daemon that outlives its TUI', () => {
 
       expect(exited(child)).toBe(false);
     } finally {
-      close();
+      await close();
     }
   }, patient(40_000));
 });

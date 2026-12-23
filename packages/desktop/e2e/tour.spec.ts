@@ -2089,7 +2089,10 @@ test('the visual tour', async () => {
   };
 
   await answerRunnersWith(NONE_INSTALLED);
-  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: every install card, More agents open', async () => {
+  // Folded under how to install one; opened here so the install cards are measured too.
+  await welcome3.getByText(/^More agents/).click({ timeout: 60_000 }).catch(() => undefined);
+  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: how to install one, and every install card with More agents open', async () => {
+    await expect(welcome3.getByRole('button', { name: 'Copy the Claude Code install command' })).toBeVisible();
     await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
     await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(RUNNER_IDS.length);
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });

@@ -93,7 +93,7 @@ describe('the welcome while the coding agents are detected', () => {
     const text = rows(after(settings('openrouter'), runners(), models())).map((l) => l.trim()).join(' ').replace(/\s+/g, ' ');
 
     const commands = process.platform === 'win32'
-      ? ['irm https://claude.ai/install.ps1 | iex', 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"']
+      ? ['powershell -ExecutionPolicy ByPass -c "irm https://claude.ai/install.ps1 | iex"', 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"']
       : ['curl -fsSL https://claude.ai/install.sh | bash', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'];
     for (const expected of [
       'No planner yet. Install a coding agent (no API key needed), then run /refresh to detect it again:',

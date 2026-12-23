@@ -338,6 +338,21 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
       .catch((err) => log(`Agent detection refresh failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
+  let looking = false;
+  /** The first screen waits for an agent: every one is asked quietly, and only a change is drawn. */
+  async function lookForAgents(): Promise<void> {
+    if (looking) return;
+    looking = true;
+    try {
+      services.runnerInstallation.refresh();
+      if (await planner.changed()) refreshAgentsAndModels();
+    } catch (err) {
+      log(`Looking for coding agents failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      looking = false;
+    }
+  }
+
   // What the runner and planner lists last named the accounts by, so a save of
   // the accounts file this window made itself is not drawn a second time.
   let shownAccounts = JSON.stringify(listRunnerAccounts());
@@ -395,6 +410,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         if (rediscover) refreshAgentsAndModels();
         else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
       },
+      lookForAgents,
       slashCommand: (text) => handleSlashCommand(text, slashDeps()),
       setPlanner: (provider) => planner.apply(provider),
       setPlannerModel: ({ model, effort, provider }) => planner.setModel(model ?? '', effort, provider),

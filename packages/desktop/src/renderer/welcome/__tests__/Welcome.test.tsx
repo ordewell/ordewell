@@ -412,6 +412,25 @@ describe('Welcome: runners', () => {
     }
   });
 
+  it('says how to install an agent when there is none, and what to watch for someone just looking', async () => {
+    const bridge = installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
+    render(<Welcome status={CONNECTED} />);
+    const runners = section('Runners');
+    expect(await within(runners).findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
+    expect(within(runners).getByRole('button', { name: 'Copy the Claude Code install command' })).toBeInTheDocument();
+    expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(false);
+
+    fireEvent.click(within(runners).getByRole('link', { name: 'Watch the film' }));
+    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://ordewell.ai/#run');
+  });
+
+  it('offers the sign-in command of a signed-out agent to copy', async () => {
+    installBridge({ routes: { 'runners.list': () => ok(RUNNERS) } });
+    render(<Welcome status={CONNECTED} />);
+    const codex = (await screen.findByText('Signed out')).closest('li') as HTMLElement;
+    expect(within(codex).getByRole('button', { name: 'Copy the Codex sign-in command' })).toBeInTheDocument();
+  });
+
   it('has no More agents when every agent is installed', async () => {
     installBridge({ routes: { 'runners.list': () => ok({ runners: KNOWN_ON }) } });
     render(<Welcome status={CONNECTED} />);
@@ -530,8 +549,7 @@ describe('Welcome: runners', () => {
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
     await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
-    // With nothing installed the install pages are the next step, so they are not folded away.
-    expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(true);
+    fireEvent.click(within(runners).getByText(`More agents (${RUNNER_IDS.length})`));
     // Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have no colour of their own yet: each is named on the neutral badge.
     for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'Antigravity CLI', 'DeepSeek Harness', 'Grok Build', 'Kimi Code']) {
       expect(within(runners).getByTitle(name)).toBeInTheDocument();
