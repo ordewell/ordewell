@@ -779,12 +779,14 @@ message, since those turns are gone.
 ADR-0067) — what the planner has settled, written by its `record` tool as each
 thing is said: decisions with their why (D1, …), the user's constraints in their
 own words (C1, …), rejected options with their why (R1, …) and open questions
-(Q1, …). Entries are only added, a later one superseding an earlier by id, and
-a batch lands whole or not at all. A constraint must quote a user message, and
+(Q1, …). Entries are only added; one that no longer stands is superseded by a
+later entry, which may merge several, or retired with a reason, and stays on the
+plan as closed. A batch lands whole or not at all. A constraint must quote a user message, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
-did not record itself; a **Context checkpoint** restates the record before its
-summary, so a restart keeps it word for word. Surfaces read it on the serialized
+did not record itself; a **Context checkpoint** opens with a cleanup turn that
+only retires and merges, then restates the record before its summary, so a
+restart keeps it word for word. Surfaces read it on the serialized
 plan.
 *Avoid:* "notes" or "memory", which say nothing of what it holds or that a
 checkpoint carries it; "summary", which is the paraphrase it exists to avoid.

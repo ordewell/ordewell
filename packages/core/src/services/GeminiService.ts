@@ -18,8 +18,9 @@ import { IAiService, ConversationRequest, ConversationTurn, type ContextCondense
 import type { TurnBudgets } from './PlannerBudgets';
 import { BaseAiService, ResearchChat, ConversationTurnContext, type PlanTextCall } from './BaseAiService';
 import { listsPost, plannerToolDefinitions } from './researchTools';
-import { condenseConversation, type ContextSummarizer } from './budgetedChat';
+import { cleanRecord, condenseConversation, type ContextSummarizer } from './budgetedChat';
 import type { SummaryCall } from './contextSummary';
+import type { RecordCleanup, RecordCleanupCall } from './recordCleanup';
 import { TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { EffortLevel, ModelClient, ToolDefinition } from './model';
 import { userParts } from './harness/turnFiles';
@@ -27,6 +28,7 @@ import {
   ModelPlannerChat,
   PlannerClients,
   abandonedPlanText,
+  modelRecordCleanup,
   modelSummaryCall,
   plannerEffort,
   plannerRequest,
@@ -145,14 +147,23 @@ export class GeminiService extends BaseAiService implements IAiService {
    */
   private readonly summaryCall: SummaryCall = modelSummaryCall(() => this.getClient(), () => 'google', false, promptAndAnswer);
 
+  /** The cleanup of the decision record a checkpoint opens with (ADR-0067), on the same model and credentials. */
+  private readonly cleanupCall: RecordCleanupCall = modelRecordCleanup(() => this.getClient(), () => 'google', promptAndAnswer);
+
   private summarizer(): ContextSummarizer {
     const model = this.plannerModel();
-    return { model, limits: this.limitsOf(model), wantedReply: GEMINI_REPLY_TOKENS, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall };
+    return { model, limits: this.limitsOf(model), wantedReply: GEMINI_REPLY_TOKENS, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall };
   }
 
   async condenseContext(request: ContextCondenseRequest): Promise<string> {
     this.ensureInit();
     return condenseConversation(this.conversation?.ctx.chat, request, () => this.summarizer());
+  }
+
+  async cleanRecord(cleanup: RecordCleanup, onProgress: (progress: ResearchProgress) => void, signal?: AbortSignal): Promise<void> {
+    this.ensureInit();
+    const { model, limits, clean } = this.summarizer();
+    return cleanRecord(clean, { model, limits, cleanup, signal }, (record) => onProgress({ type: 'usage', record }));
   }
 
   ensureInit(): void {
@@ -201,7 +212,7 @@ export class GeminiService extends BaseAiService implements IAiService {
       onContent: (text, segmentId) => currentProgress({ type: 'text_delta', text, segmentId }),
       onRetracted: (segmentId) => currentProgress({ type: 'text_retracted', segmentId }),
       onUsage: (record) => currentProgress({ type: 'usage', record }),
-      compaction: host && { host, summarize: this.summaryCall, onCompaction: (compaction) => currentProgress({ type: 'compaction', compaction }) },
+      compaction: host && { host, summarize: this.summaryCall, clean: this.cleanupCall, onCompaction: (compaction) => currentProgress({ type: 'compaction', compaction }) },
     });
 
     const ctx: ConversationTurnContext = {

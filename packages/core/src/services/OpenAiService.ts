@@ -26,8 +26,9 @@ import { BaseAiService, ResearchChat, ConversationTurnContext, type PlanTextCall
 import { listsPost, plannerToolDefinitions, subagentToolDefinitions } from './researchTools';
 import { getProviderMeta, isApiProvider, stripModelPrefix } from './ProviderRegistry';
 import { PLANNER_ESCAPE_HINT } from './plannerReadiness';
-import { condenseConversation, type ContextSummarizer } from './budgetedChat';
+import { cleanRecord, condenseConversation, type ContextSummarizer } from './budgetedChat';
 import type { SummaryCall } from './contextSummary';
+import type { RecordCleanup, RecordCleanupCall } from './recordCleanup';
 import { CONTEXT_BUDGET, TokenGauge, callBudget, largestReplyTokens, replyTokens, type ChatBudget, type ModelLimits, type PlannerContextDeps, type PlannerContextStatus } from './plannerContextBudget';
 import type { UsageRecord } from '../models/Usage';
 import type { EffortLevel, ModelClient } from './model';
@@ -36,6 +37,7 @@ import {
   ModelPlannerChat,
   PlannerClients,
   abandonedPlanText,
+  modelRecordCleanup,
   modelSummaryCall,
   plannerEffort,
   plannerRequest,
@@ -93,14 +95,23 @@ export class OpenAiService extends BaseAiService implements IAiService {
    */
   private readonly summaryCall: SummaryCall = modelSummaryCall(() => this.getClient(), () => this.config.aiProvider, true);
 
+  /** The cleanup of the decision record a checkpoint opens with (ADR-0067), on the same model and credentials. */
+  private readonly cleanupCall: RecordCleanupCall = modelRecordCleanup(() => this.getClient(), () => this.config.aiProvider);
+
   private summarizer(): ContextSummarizer {
     const model = this.requireModel('orchestratorModel', this.config.orchestratorModel);
-    return { model, limits: this.limitsOf(model), wantedReply: CONTEXT_BUDGET.defaultMaxOutputTokens, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall };
+    return { model, limits: this.limitsOf(model), wantedReply: CONTEXT_BUDGET.defaultMaxOutputTokens, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall };
   }
 
   async condenseContext(request: ContextCondenseRequest): Promise<string> {
     this.ensureInit();
     return condenseConversation(this.conversation?.ctx.chat, request, () => this.summarizer());
+  }
+
+  async cleanRecord(cleanup: RecordCleanup, onProgress: (progress: ResearchProgress) => void, signal?: AbortSignal): Promise<void> {
+    this.ensureInit();
+    const { model, limits, clean } = this.summarizer();
+    return cleanRecord(clean, { model, limits, cleanup, signal }, (record) => onProgress({ type: 'usage', record }));
   }
 
   /** What automatic compaction does for the planner model configured now. */
@@ -243,7 +254,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
       source: () => this.config.aiProvider,
       onUsage: (record) => currentProgress({ type: 'usage', record }),
       budget: this.plannerBudget(),
-      compaction: host && { host, summarize: this.summaryCall, onCompaction: (compaction) => currentProgress({ type: 'compaction', compaction }) },
+      compaction: host && { host, summarize: this.summaryCall, clean: this.cleanupCall, onCompaction: (compaction) => currentProgress({ type: 'compaction', compaction }) },
     });
 
     const ctx: ConversationTurnContext = {

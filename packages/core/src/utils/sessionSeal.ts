@@ -261,6 +261,7 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   delete plan.enabledRunners;
   // Sent to the planner as constraints in the user's words.
   delete plan.decisionRecord;
+  delete plan.decisionRecordOverBudget;
   // Its wake-ups are re-armed on load and reach the planner as reports.
   delete plan.supervision;
   // Its run's worktrees are a folder's to ship, `.git` and all: no git of Ordewell's runs the filters their config names.

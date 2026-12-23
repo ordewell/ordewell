@@ -20,6 +20,7 @@ import type { TurnFile } from './harness/turnFiles';
 import type { RunnerSignIn } from './signInHint';
 import type { PlannerContextDeps } from './plannerContextBudget';
 import type { ConversationCompactionHost } from './budgetedChat';
+import type { RecordCleanup } from './recordCleanup';
 import type { PlannerReadLimit } from './plannerReadLimit';
 import type { UsageRecord } from '../models/Usage';
 
@@ -286,6 +287,13 @@ export interface IAiService {
    * harness planner, whose summary is a hidden turn of its own agent.
    */
   condenseContext?(request: ContextCondenseRequest): Promise<string>;
+
+  /**
+   * Optional: the cleanup of the decision record `/compact` opens with
+   * (ADR-0067), in calls that offer the `record` tool alone. Absent on a
+   * harness planner, whose cleanup is a hidden turn of its own agent.
+   */
+  cleanRecord?(cleanup: RecordCleanup, onProgress: (progress: ResearchProgress) => void, signal?: AbortSignal): Promise<void>;
 
   /**
    * Optional: whether the live conversation holds the input of a call that
