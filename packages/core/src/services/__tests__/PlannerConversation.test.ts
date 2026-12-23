@@ -12,6 +12,7 @@ import type { TurnFailure } from '../runnerExit';
 import { fakePlanChanges, passed, refused } from './planChangesTestKit';
 import { PLAN_BLOCK_MAX_TASKS } from '../planWindow';
 import { WAKE_MAX_CHARS } from '../WakePolicy';
+import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../wakeAdvice';
 import { turnPrompt } from '../PlanTurns';
 import { NODE_REPORTED } from '../plannerTools';
 import { distrustPlan } from '../../utils/sessionSeal';
@@ -1611,6 +1612,61 @@ describe('the plan block: whole once per live context, then what changed', () =>
     expect(sent[2]).toMatch(/^Execution is not running\.$/m);
   });
 
+  const RUNNING_RULES = 'No new task starts until your reply ends; your task edits apply as it ends, to tasks that have not started. An edit aimed at a running task is refused — the user can stop it first, or you can change it after it finishes. Do not submit a whole new plan while tasks run.';
+  const UNLISTED_NOTE = 'Any other task not listed is as last shown, and the protocol sent with the last <current_plan> still applies. If you no longer have that block, read the tasks with a taskQuery before editing.';
+
+  it('says the rules of a running plan and the note on unlisted tasks whole once per context, then in a line, what is locked still every turn', async () => {
+    const [a, b] = [task('a', 1), task('b', 2)];
+    const { conversation, sent, live } = planned([a, b]);
+
+    await conversation.reply('one');
+    live.executing = true;
+    live.tasks = [{ ...a, status: 'in_progress' }, b];
+    await conversation.reply('two');
+    live.tasks = [{ ...a, status: 'completed' }, { ...b, status: 'in_progress' }];
+    await conversation.reply('three');
+
+    expect(sent[1]).toContain(`Execution is RUNNING — these tasks are locked: #1. ${RUNNING_RULES}`);
+    expect(sent[1]).toContain(UNLISTED_NOTE);
+    expect(sent[2]).toMatch(/^Execution is RUNNING — these tasks are locked: #2\. The rules for a running plan, given above, still apply\.$/m);
+    expect(sent[2]).not.toContain('No new task starts');
+    expect(sent[2]).toMatch(/^Unlisted tasks are as last shown\.$/m);
+    expect(sent[2]).not.toContain('Any other task not listed');
+  });
+
+  it('takes the rules a whole plan block carried as said', async () => {
+    const [a, b] = [task('a', 1), task('b', 2)];
+    const { conversation, sent, live } = planned([{ ...a, status: 'in_progress' }, b]);
+    live.executing = true;
+
+    await conversation.reply('one');
+    await conversation.reply('two');
+
+    expect(sent[0]).toContain(RUNNING_RULES);
+    expect(sent[1]).toContain('The rules for a running plan, given above, still apply.');
+    expect(sent[1]).not.toContain(RUNNING_RULES);
+  });
+
+  it('says both whole again after a checkpoint, whose context holds neither', async () => {
+    const [a, b] = [task('a', 1), task('b', 2)];
+    const { conversation, sent, live, host } = planned([{ ...a, status: 'in_progress' }, b]);
+    live.executing = true;
+    let compactions = 0;
+    host.aiService().compactions = () => compactions;
+
+    await conversation.reply('one');
+    await conversation.reply('two');
+    compactions++;
+    await conversation.reply('three');
+    await conversation.reply('four');
+    await conversation.reply('five');
+
+    expect(sent[2]).toContain(RUNNING_RULES);
+    expect(sent[3]).toContain('given above, still apply');
+    expect(sent[3]).toContain(UNLISTED_NOTE);
+    expect(sent[4]).not.toContain(UNLISTED_NOTE);
+  });
+
   it.each([
     ['a reorder', [task('b', 1), task('a', 2)]],
     ['an insert that renumbers the tasks after it', [task('n', 1), task('a', 2), task('b', 3)]],
@@ -2090,6 +2146,113 @@ describe('the level brief, sent once to a context (ADR-0057 R5)', () => {
     conversation.reset();
     expect(conversation.lastRequestAt).toBeNull();
     expect(ai.reset).toHaveBeenCalled();
+  });
+});
+
+describe('the supervisor\'s advice, said whole once to a context', () => {
+  const RUNNING_LONG_SHORT = 'Running long is advice, never a verdict: handle it as said above.';
+  const LANDED_BLOCKER_SHORT = 'A blocker in landed work is fixed once, by one task: as said above.';
+  const slow = `Run update:\n- task #1 "Build" has run long\n${RUNNING_LONG_ADVICE}`;
+  const blocker = `Run update:\n- task #2 "Parse" has landed, and 1 task reports a blocker in its work\n${LANDED_BLOCKER_ADVICE}`;
+
+  function counted() {
+    const sent: string[] = [];
+    const next = { failed: false };
+    let compactions = 0;
+    const ai = fakeAi({
+      continueConversation: vi.fn(async (message: string) => {
+        sent.push(message);
+        return { kind: 'message', text: 'ok', researchLog: [], ...(next.failed ? { failed: true } : {}) } satisfies ConversationTurn;
+      }),
+      compactions: () => compactions,
+    });
+    const made = fakeHost(ai, threeTurnPlan());
+    const wake = (...wakeUps: string[]) => made.conversation.reply('', { wakeUps, wakeUp: { readBudget: 3, refused: () => undefined } });
+    return { ...made, sent, next, wake, compact: () => { compactions++; } };
+  }
+
+  it('sends each advice whole the first time, then in a line, the events still every time', async () => {
+    const { sent, wake } = counted();
+
+    await wake(slow);
+    await wake(slow);
+    await wake(blocker);
+    await wake(blocker);
+
+    expect(sent[0]).toContain(RUNNING_LONG_ADVICE);
+    expect(sent[1]).toContain(`- task #1 "Build" has run long\n${RUNNING_LONG_SHORT}`);
+    expect(sent[1]).not.toContain(RUNNING_LONG_ADVICE);
+    expect(sent[2]).toContain(LANDED_BLOCKER_ADVICE);
+    expect(sent[3]).toContain(`reports a blocker in its work\n${LANDED_BLOCKER_SHORT}`);
+    expect(sent[3]).not.toContain(LANDED_BLOCKER_ADVICE);
+  });
+
+  it('says it once in a turn that carries it twice', async () => {
+    const { sent, wake } = counted();
+
+    await wake(slow, slow);
+
+    expect(sent[0].split(RUNNING_LONG_ADVICE)).toHaveLength(2);
+    expect(sent[0]).toContain(RUNNING_LONG_SHORT);
+  });
+
+  it('sends it whole again after a checkpoint', async () => {
+    const { sent, wake, compact } = counted();
+
+    await wake(slow);
+    compact();
+    await wake(slow);
+    await wake(slow);
+
+    expect(sent[1]).toContain(RUNNING_LONG_ADVICE);
+    expect(sent[2]).toContain(RUNNING_LONG_SHORT);
+  });
+
+  it('sends it whole again after a turn that failed, which may not have read it', async () => {
+    const { sent, wake, next } = counted();
+
+    next.failed = true;
+    await expect(wake(slow)).rejects.toThrow(PlannerTurnFailedError);
+    next.failed = false;
+    await wake(slow);
+
+    expect(sent[1]).toContain(RUNNING_LONG_ADVICE);
+  });
+
+  it('keeps the transcript\'s wake-up as the supervisor wrote it', async () => {
+    const { wake, conversation } = counted();
+
+    await wake(slow);
+    await wake(slow);
+
+    expect(conversation.transcript.filter((m) => m.kind === 'wake_up').map((m) => m.content)).toEqual([slow, slow]);
+  });
+
+  it('replays it whole once, and then not again in the turn that opened the context', async () => {
+    let live = true;
+    const started: ConversationRequest[] = [];
+    const ai = fakeAi({
+      hasActiveConversation: () => live,
+      reset: () => { live = false; },
+      continueConversation: vi.fn(async () => ({ kind: 'message', text: 'ok', researchLog: [] } satisfies ConversationTurn)),
+      startConversation: vi.fn(async (request: ConversationRequest) => {
+        started.push(request);
+        live = true;
+        return { kind: 'message', text: 'ok', researchLog: [] } satisfies ConversationTurn;
+      }),
+    });
+    const { conversation } = fakeHost(ai, threeTurnPlan());
+    const wake = () => conversation.reply('', { wakeUps: [slow], wakeUp: { readBudget: 3, refused: () => undefined } });
+
+    await wake();
+    await wake();
+    ai.reset();
+    await wake();
+
+    const { priorHistory = [], initialMessage } = started.at(-1)!;
+    const replayed = [...priorHistory.map((m) => m.content), initialMessage].join('\n\n');
+    expect(replayed.split(RUNNING_LONG_ADVICE)).toHaveLength(2);
+    expect(initialMessage).toContain(RUNNING_LONG_SHORT);
   });
 });
 

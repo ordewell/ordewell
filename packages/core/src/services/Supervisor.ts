@@ -13,6 +13,9 @@ import { isSelfResolvingWait } from './selfResolvingWaits';
 import { andList } from './modeRefusal';
 import { PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnFailedError, PlannerTurnStoppedError, PlannerUsageLimitError, type PlanChange, type WakeBrief, type WakeUpTurn } from './PlannerConversation';
 import { textHead } from '../utils/textCut';
+import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from './wakeAdvice';
+
+export { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE };
 
 /** How long an event due at once waits for others to join its wake-up: what "at once" means (ADR-0057 R4). */
 export const WAKE_DEBOUNCE_MS = 5_000;
@@ -944,25 +947,6 @@ const OVERFLOW_WORDS: Record<RunEventKind, string> = {
   landed_blocker: 'with a blocker reported in their landed work',
   task_report: 'reported',
 };
-
-/**
- * What a supervisor can do about a task running long, said once a wake
- * (ADR-0018 W1): the wake text carries it, so the planner's system prompt does
- * not grow by it. Its level's brief says whether it acts or suggests. A task
- * stuck on a value its brief does not need, or its workspace does not explain,
- * searches on until told to stop: two in a recorded run ran 40 minutes where
- * the rest took 6, and finished within minutes of being told.
- */
-export const RUNNING_LONG_ADVICE = "Running long is advice, never a verdict: read the task's output with task_output; if its brief's done criterion holds, or it is stuck on what that criterion does not need or the workspace cannot tell it, message_task it to commit what works, call task_complete and list the rest; if the brief is too large, stop_task it and split it; otherwise let it go on.";
-
-/**
- * What a supervisor does about a blocker reported in landed work, said once a
- * wake as {@link RUNNING_LONG_ADVICE} is: one fix, whoever reported it, written
- * by the supervisor, since a report's words are never another task's brief
- * (ADR-0057 R3), and started ahead of the tasks still waiting for a slot. Its
- * level's brief says whether it acts or suggests.
- */
-export const LANDED_BLOCKER_ADVICE = 'A blocker reported in landed work is fixed once, by one task, never once per report: read a report with task_output; if it holds, make one edit_plan call that adds a fix task depending on the task whose work it is, citing the reports by reference (as #5/F2), makes the closing check depend on the fix too, and reorders the fix ahead of every task not yet started, so it takes the next free slot. Add none if a task in the plan already fixes it. Do not retry, stop or message the tasks that reported it: they go on.';
 
 /** A running-long line carries its facts whole: they are what the supervisor weighs, and a ride-along line would cut them off. */
 const RUNNING_LONG_CHARS = 2 * TASK_NAME_CHARS + DETAIL_CHARS;

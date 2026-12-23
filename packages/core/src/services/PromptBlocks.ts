@@ -27,8 +27,10 @@ export interface PlanView {
   overflow: string;
   /** The whole block: every listed line, then the read and edit protocol. */
   full: string;
-  /** What runs and which tasks it locks; empty while nothing runs. */
+  /** That execution runs and which tasks it locks; empty while nothing runs. */
   running: string;
+  /** What a running plan allows: fixed wording, which follows {@link running} in the whole block. */
+  rules: string;
   /** Whether the planner reads through Ordewell's tools, which a change block points it to. */
   tools: boolean;
 }
@@ -60,8 +62,18 @@ interface HeldPlan {
   unlisted: ReadonlyMap<string, UnlistedRow>;
 }
 
+/** The fixed wording about a plan that a context is told whole once: in a line, or not at all, after that. */
+interface Told {
+  /** The rules of a running plan it was sent, in a whole block or a change block; null before it was sent any. */
+  rules: string | null;
+  /** Whether it was sent the note a change block ends on, about the tasks it does not list. */
+  unlistedNote: boolean;
+}
+
+const NOTHING_TOLD: Told = { rules: null, unlistedNote: false };
+
 /** What the live context holds of the blocks. */
-interface Held {
+interface Held extends Told {
   catalog: string | null;
   /** Null when it holds no whole plan block. */
   plan: HeldPlan | null;
@@ -72,6 +84,8 @@ interface Held {
 }
 
 const NOT_RUNNING = 'Execution is not running.';
+const RULES_ABOVE = 'The rules for a running plan, given above, still apply.';
+const UNLISTED_AS_SHOWN = 'Unlisted tasks are as last shown.';
 
 /**
  * The per-turn prompt blocks — the catalog block and the plan block — and what
@@ -80,7 +94,9 @@ const NOT_RUNNING = 'Execution is not running.';
  * A vendor planner keeps its message list and a harness planner its session,
  * so every block a turn sends stays in the model's context. The plan goes
  * whole once per live context; each later turn sends only the lines that
- * changed since the turn before, and the catalog only when it changed.
+ * changed since the turn before, and the catalog only when it changed. The
+ * fixed wording a change block carries, the rules of a running plan and the
+ * note on unlisted tasks, goes whole once per context too.
  * Whenever the live context may not hold an intact copy, the next turn sends
  * the whole block again: a stale plan in the planner's head costs more than a
  * long turn. An emptied plan has no whole block to send, so it is stated
@@ -120,15 +136,18 @@ export class PromptBlocks {
     const plan = this.source.plan();
     const rows = plan?.rows ?? [];
     const unlisted = plan?.unlisted ?? [];
+    const told = held ?? NOTHING_TOLD;
+    const planned = plan ? planBlock(plan, held?.plan ?? null, this.mayHoldTasks, told) : null;
     const blocks = [
       catalog !== null && catalog !== held?.catalog ? catalog : null,
-      plan ? planBlock(plan, held?.plan ?? null, this.mayHoldTasks) : null,
+      planned?.text ?? null,
       recordTold.entries === 0 ? recordBlock(record) : recordChanges(record, recordTold),
     ].filter((block): block is string => block !== null);
     if (rows.length > 0) this.mayHoldTasks = true;
     // A plan with no tasks has no line to hold; re-adding one sends the whole
     // block, since the planner never held this plan's protocol.
-    const sent: Held = { catalog, plan: rows.length > 0 ? { rows: byId(rows), unlisted: byId(unlisted) } : null, compactions, record: heldOf(record) };
+    const { rules, unlistedNote } = planned?.told ?? told;
+    const sent: Held = { catalog, plan: rows.length > 0 ? { rows: byId(rows), unlisted: byId(unlisted) } : null, compactions, record: heldOf(record), rules, unlistedNote };
     return {
       blocks,
       heard: () => {
@@ -185,14 +204,25 @@ export class PromptBlocks {
   }
 }
 
+/** A plan block, and what its context has been told once it holds it. */
+interface SaidPlan {
+  text: string;
+  told: Told;
+}
+
 /** The whole block where the planner holds none, else what changed since its last view; nothing when the plan has no tasks and the planner was never sent any. */
-function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean): string | null {
+function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean, told: Told): SaidPlan | null {
+  // A block that says the plan runs leaves the rules said, whole in it or above it.
+  const rules = plan.running ? plan.rules : told.rules;
+  const diff = (changes: PlanChanges): SaidPlan => ({ text: changesBlock(plan, changes, told), told: { rules, unlistedNote: true } });
   if (plan.rows.length === 0) {
-    if (held && held.rows.size > 0) return changesBlock(plan, { changed: [], removed: [...held.rows.values()], left: [], unlisted: [] });
-    return mayHoldTasks ? noTasksBlock(plan) : null;
+    if (held && held.rows.size > 0) return diff({ changed: [], removed: [...held.rows.values()], left: [], unlisted: [] });
+    return mayHoldTasks ? { text: noTasksBlock(plan, told), told: { ...told, rules } } : null;
   }
+  // The whole block of a settled plan carries no protocol, and so no rules.
+  const whole: SaidPlan = { text: plan.full, told: { ...told, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
   const everyRow = [...plan.rows, ...plan.unlisted];
-  if (!held || renumbered(everyRow, held)) return plan.full;
+  if (!held || renumbered(everyRow, held)) return whole;
   const listed = new Set(plan.rows.map((row) => row.id));
   const exists = new Set(everyRow.map((row) => row.id));
   const changed = plan.rows.filter((row) => held.rows.get(row.id)?.line !== row.line);
@@ -203,8 +233,8 @@ function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean)
     const was = heldUnlisted(row, held);
     return was === 'same' ? [] : [`${was}, not listed: ${row.fields.trim()}`];
   });
-  const changes = changesBlock(plan, { changed, removed, left, unlisted });
-  return changes.length < plan.full.length ? changes : plan.full;
+  const changes = diff({ changed, removed, left, unlisted });
+  return changes.text.length < plan.full.length ? changes : whole;
 }
 
 const byId = <T extends UnlistedRow>(rows: readonly T[]): ReadonlyMap<string, T> => new Map(rows.map((row) => [row.id, row]));
@@ -240,7 +270,12 @@ interface PlanChanges {
   unlisted: readonly string[];
 }
 
-function changesBlock(plan: PlanView, { changed, removed, left, unlisted }: PlanChanges): string {
+/** The run's state, which every change block says, with the rules of a running plan where the context was not told them. */
+function runLine(plan: PlanView, told: Told): string {
+  return plan.running ? `${plan.running} ${told.rules === plan.rules ? RULES_ABOVE : plan.rules}` : NOT_RUNNING;
+}
+
+function changesBlock(plan: PlanView, { changed, removed, left, unlisted }: PlanChanges, told: Told): string {
   const listed = changed.length === 0 && removed.length === 0 && left.length === 0 && unlisted.length === 0
     ? ['<plan_changes>The plan is unchanged since it was last shown above.</plan_changes>']
     : [
@@ -256,15 +291,17 @@ function changesBlock(plan: PlanView, { changed, removed, left, unlisted }: Plan
     ...listed,
     ...(plan.rows.length === 0 ? ['The plan now has no tasks.'] : []),
     ...(plan.overflow ? [plan.overflow] : []),
-    plan.running || NOT_RUNNING,
-    `Any other task not listed is as last shown, and the protocol sent with the last <current_plan> still applies. If you no longer have that block, ${reread} before editing.`,
+    runLine(plan, told),
+    told.unlistedNote
+      ? UNLISTED_AS_SHOWN
+      : `Any other task not listed is as last shown, and the protocol sent with the last <current_plan> still applies. If you no longer have that block, ${reread} before editing.`,
   ].join('\n');
 }
 
 /** The empty plan stated where its last rows are not in hand to name, so the ones in the planner's context are not read as current. */
-function noTasksBlock(plan: PlanView): string {
+function noTasksBlock(plan: PlanView, told: Told): string {
   return [
     'The plan now has no tasks. The task list you were last shown is no longer current.',
-    plan.running || NOT_RUNNING,
+    runLine(plan, told),
   ].join('\n');
 }

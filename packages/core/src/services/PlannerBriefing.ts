@@ -1,8 +1,9 @@
-import { flattenTasksWithParents, type Task } from '../models/Task';
+import { flattenTasksWithParents, type ConversationMessage, type Task } from '../models/Task';
 import type { AssignmentScope } from './AssignmentScope';
 import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
 import type { WakeBrief } from './PlannerConversation';
+import { adviceOnce } from './wakeAdvice';
 
 /** What the briefing reads as it stands now. */
 export interface BriefingSource {
@@ -24,6 +25,8 @@ export interface TurnBriefing {
   readonly blocks: readonly string[];
   /** What a wake-up turn is told of its level, after its run update: nothing when its context holds that already. */
   readonly wakeBrief?: string;
+  /** The turn's wake-up digests, their advice whole only where its context does not hold it. */
+  readonly wakeUps: readonly string[];
   /** The turn landed an answer the planner gave having read them: the next turn is told only what changes after. */
   heard(): void;
 }
@@ -48,6 +51,9 @@ interface HeldBriefs {
  * held, a change of level included: a line cannot carry a level's rules, an
  * escalation rule among them, to a model that was never told them.
  *
+ * The advice a wake-up digest carries goes whole once to a context too, and in
+ * a line after that ({@link adviceOnce}).
+ *
  * A turn's briefing is told only when the turn lands an answer the planner
  * gave: one that fails or is stopped may not have read it, so the next one
  * says it again. An opening — the first turn, or a replay from the transcript —
@@ -67,6 +73,8 @@ export class PlannerBriefing {
   private briefs: HeldBriefs | null = null;
   /** The facts block the live context holds, and the backend's count when it was told: a compaction since may have taken it out. */
   private toldFacts: { text: string; compactions: number } | null = null;
+  /** The digests' advice the live context holds whole, and the backend's count as it was told. */
+  private toldAdvice: { whole: ReadonlySet<string>; compactions: number } | null = null;
 
   constructor(private readonly source: BriefingSource) {}
 
@@ -81,13 +89,37 @@ export class PlannerBriefing {
     this.toldScope = this.source.scope();
     this.briefs = null;
     this.toldFacts = null;
+    this.toldAdvice = null;
   }
 
   /**
-   * The next turn's briefing, with `wake` if the supervisor's rules hold it.
-   * Build it after the turn has opened, or chosen not to.
+   * A transcript about to be replayed into a context just opened: each advice
+   * its wake-ups carry stays whole where it comes first, and the context holds
+   * that from then on.
    */
-  brief(wake?: WakeBrief): TurnBriefing {
+  replayed(history: readonly ConversationMessage[]): ConversationMessage[] {
+    const compactions = this.source.compactions();
+    let whole = this.adviceHeld(compactions);
+    const sent = history.map((entry) => {
+      if (entry.kind !== 'wake_up') return entry;
+      const said = adviceOnce([entry.content], whole);
+      whole = said.whole;
+      return { ...entry, content: said.digests[0] };
+    });
+    this.toldAdvice = { whole, compactions };
+    return sent;
+  }
+
+  private adviceHeld(compactions: number): ReadonlySet<string> {
+    return this.toldAdvice?.compactions === compactions ? this.toldAdvice.whole : new Set();
+  }
+
+  /**
+   * The next turn's briefing, with `wake` if the supervisor's rules hold it and
+   * the `wakeUps` it carries. Build it after the turn has opened, or chosen not
+   * to.
+   */
+  brief(wake?: WakeBrief, wakeUps: readonly string[] = []): TurnBriefing {
     const autorun = this.source.autorun();
     const scope = this.source.scope();
     const updates = [...this.untold];
@@ -102,8 +134,10 @@ export class PlannerBriefing {
     ].filter((block): block is string => block !== null);
     const held = this.briefs?.compactions === compactions ? this.briefs : null;
     const wakeBrief = !wake ? undefined : !held?.whole.has(wake.key) ? wake.whole : held.line === wake.line ? undefined : wake.line;
+    const advised = adviceOnce(wakeUps, this.adviceHeld(compactions));
     return {
       blocks,
+      wakeUps: advised.digests,
       ...(wakeBrief ? { wakeBrief } : {}),
       heard: () => {
         this.toldAutorun = autorun;
@@ -112,6 +146,7 @@ export class PlannerBriefing {
         // Updates only ever join at the end, and one turn lands at a time.
         this.untold = this.untold.slice(updates.length);
         if (wake) this.briefs = { whole: new Set([...(held?.whole ?? []), wake.key]), line: wake.line, compactions };
+        this.toldAdvice = { whole: advised.whole, compactions };
       },
     };
   }
@@ -123,6 +158,7 @@ export class PlannerBriefing {
     this.untold = [];
     this.briefs = null;
     this.toldFacts = null;
+    this.toldAdvice = null;
   }
 
   /**
