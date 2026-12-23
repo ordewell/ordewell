@@ -105,8 +105,8 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
   no home), so a loop of `az` calls that fails on the network is understood
   rather than retried; later results start with the mark alone, `[Ran sealed]`.
   A context is a planner conversation until it compacts, a research agent, or
-  a read-only task's attempt until its runner compacts (ADR-0046). A failed run
-  also says what it cannot do, and why it did not run unsealed, where its output
+  a read-only task's attempt until its runner compacts or clears it
+  (ADR-0046). A failed run also says what it cannot do, and why it did not run unsealed, where its output
   shows the sandbox stopped it: a refused write, socket or connection, no
   network, no login, or curl's exit 6 or 7 with nothing printed. A plain
   non-zero exit, a search that matched nothing among them, says nothing more,
@@ -581,4 +581,4 @@ shell.
 - 2026-11-06 — on Linux the process limit is set above the host's threads, not its processes, since the kernel counts each thread: a host with many left a sealed test run's workers failing to start.
 - 2026-11-28 — S4: a sealed run that fails also says why it did not run unsealed (the classifier's reason, or in Full that the planner allowlist does not cover it, with no entry proposed), and a single command is not told to split itself up.
 - 2026-12-23 — S4: the sealed header is said once in a context, and a failed run says what it cannot do only where its output shows a sandbox denial.
-- 2026-12-23 — S4: from review: a refused connection and a silent curl's exit 6 or 7 are denials, and a task's context ends as its runner compacts.
+- 2026-12-23 — S4: from review: a refused connection and a silent curl's exit 6 or 7 are denials, and a task's context ends as its runner compacts or clears it.
