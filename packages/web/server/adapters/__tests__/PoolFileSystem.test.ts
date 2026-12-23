@@ -328,12 +328,13 @@ describe('PoolFileSystem', () => {
   });
 
   describe('bash (inherited tier policy)', () => {
-    // A host with a sandbox runs what it would refuse sealed, and words the result
-    // differently: what every host owes is a failed command and an untouched file.
+    // A host with a sandbox runs what it would refuse sealed. Under a throwaway
+    // overlay (Linux) `rm` even succeeds there, so what every host owes is an
+    // untouched file, and no success outside a seal.
     it('keeps a mutating command from changing the workspace', async () => {
       const result = await fsAdapter.bash('rm -rf hello.txt');
-      expect(result.success).toBe(false);
       expect(fs.existsSync(path.join(tmpDir, 'hello.txt'))).toBe(true);
+      expect(!result.success || result.output.startsWith('[Ran sealed')).toBe(true);
     });
 
     it('allows chaining when every stage is read-only', async () => {
@@ -344,8 +345,8 @@ describe('PoolFileSystem', () => {
 
     it('keeps a chain from changing the workspace when one stage mutates', async () => {
       const result = await fsAdapter.bash('ls && rm -rf hello.txt');
-      expect(result.success).toBe(false);
       expect(fs.existsSync(path.join(tmpDir, 'hello.txt'))).toBe(true);
+      expect(!result.success || result.output.startsWith('[Ran sealed')).toBe(true);
     });
 
     it('allows safe commands', async () => {
