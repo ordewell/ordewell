@@ -172,6 +172,22 @@ is no sibling chat, lock tool, wait tool or broadcast.**
     it, from the start of the request: the turn's opening stands for that, which can only make a
     wake early. A prefix already cold has nothing to save, so the age then runs from the event.
 
+  When the two advisory events fire is set so that a task waiting by design is seldom news and a
+  stuck one always is. A script has no tool call to say that it waits, so one that works outside the
+  checkout, or whose `timeoutMs` is over the ten-minute quiet watch, raises `task_idle` only once it
+  has printed nothing for two hours (`SCRIPT_SILENCE_MS`), and its line says how long; a shorter
+  `timeoutMs` ends it first, and its end, failure or timeout wakes as any task's does. An AI task's
+  running-long clock counts the first three minutes of a tool call (`OPEN_CALL_COUNTED_MS`) and then
+  pauses until the call returns. A call still open at an hour (`OPEN_CALL_CEILING_MS`) raises
+  `running_long` with the reason `open_call`, whose line names the call and how long it has been
+  open, and the clock counts again. Waits on a person are no part of a call's hour. The same hour
+  bounds the pauses in total: once those since the attempt's last flag, whatever raised it, add up
+  to an hour, all time counts until the next one. So long calls one after another, none of which
+  reaches the hour, put a flag off by an hour at most: a task that reruns a 45-minute suite without
+  end is first flagged at 90 minutes under the 30-minute threshold. Over three recorded runs more than
+  half the wakes were advisory only and most of those ended with no action, many for scripts and
+  `--watch` calls waiting on CI. The ceilings are judgements, not measurements.
+
   `run_held` is the run idle behind its holds: nothing is running, nothing can start, tasks remain,
   and what holds them is a task on hold or a task waiting on a person (a usage limit apart, which
   its reset lifts). `RunSupervision` raises it on the orchestrator's idle tick and when a wake's turn
@@ -273,7 +289,10 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   rule read as though it had failed, subtasks included, and none when it blocks nothing. A
   `landed_blocker` line is whole too, never a ride-along: the work it names is what its reporters
   build on. The digest says once, after the attention lines, what the supervisor can do about
-  either, so the planner's system prompt does not grow. What woke the planner goes
+  either, so the planner's system prompt does not grow. Each digest holds that advice whole, as
+  it is saved and shown; a planner context is sent each once, then a line naming it, and whole
+  again when it may no longer hold it, as the level brief is; a native session taken up by a new
+  process holds none, since it may have compacted before. What woke the planner goes
   first, whole items only. Overflow becomes counts and a pointer: `task_query` reads the rest. The
   cap is on what the turn sends, so updates that waited for one turn are bounded together, and the
   transcript keeps them all. The newest is what opened the turn, so it stays whole and the oldest
@@ -446,7 +465,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   `PlannerConversation.sendTurn` and `BudgetedChat`, a live chat keeps each message whole, brief included,
   and sends it unchanged ahead of the next (`OpenAiService.test.ts`). Only the transcript leaves it out,
   which a replay reads, and a replay opens a new prefix anyway, as it does after each plan an API planner
-  commits. Ordewell sets no cache markers, so a provider that needs them caches nothing. No request was
+  commits. Nor are missing markers: Ordewell marks the tools, the system prompt and the last message
+  for the cache on the Anthropic API (`anthropicMessages.ts`). No request was
   made to a real provider: #34's token task should log cached tokens per wake.
 
 ## Considered options
@@ -574,4 +594,9 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-07: R4: `auto_merge_held` tells of a gate whose automatic merge waits for an ops task (ADR-0020); the wait ends by itself, so the wake-up rate guard does not count it.
 - 2026-12-21 — R4: a done child's report with nothing `open` waits for its checks and goes in the wake of the last one's verdict, one wake where there were two; a blocked or failed child, `open`, or no check wakes at once, and a check that never ends sends the report with the run's end or idle.
 - 2026-12-22 — R4: from review: a done child's report is held through the rounds of a check that loops, and goes at once where no check of it can end without a decision, where it waited for the run's end or idle.
+- 2026-12-23 — R4: a script that waits by design (outside the checkout, or a `timeoutMs` over ten minutes) raises `task_idle` at two hours of silence, not ten minutes, and a tool call open past three minutes pauses the running-long clock for at most an hour, when `running_long` names the call: fewer wakes that end with no action, and every stuck task still surfaces.
+- 2026-12-23 — R4: from review: the running-long clock's pauses for tool calls are an hour in total since the attempt's last flag, since calls that each ended within the hour, one after another, held a flag off for hours.
+- 2026-12-23 — corrected: Ordewell does set cache markers, on the Anthropic API.
 - 2026-12-22 — R4: from review: an edit to the plan reads again which reports still wait for a check, so deleting a done child's last check still to end sends its report, where it waited for the next task to settle.
+- 2026-12-23 — R5: the advice of a wake is sent to a planner context whole once, then in a line.
+- 2026-12-23 — R5: from review: a native session taken up again is sent the advice whole, and a running-long line names the call that hangs before the context figures, with room of its own.

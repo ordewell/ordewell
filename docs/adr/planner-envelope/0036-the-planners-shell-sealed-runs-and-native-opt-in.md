@@ -100,9 +100,17 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
 - **What still refuses (S3).** A command a `!` exclusion names, sealed or not:
   an exclusion is the user's never. A command the user denied on the card: a
   denial is an answer, not a classification to route around.
-- **The planner is told (S4).** The result says the command ran sealed and
-  what that means (no network, the workspace read-only, no home), so a loop of
-  `az` calls that fails on the network is understood rather than retried. The
+- **The planner is told (S4).** The first sealed result in a context says the
+  command ran sealed and what that means (no network, the workspace read-only,
+  no home), so a loop of `az` calls that fails on the network is understood
+  rather than retried; later results start with the mark alone, `[Ran sealed]`.
+  A context is a planner conversation until it compacts, a research agent, or
+  a read-only task's attempt until its runner compacts (ADR-0046). A failed run
+  also says what it cannot do, and why it did not run unsealed, where its output
+  shows the sandbox stopped it: a refused write, socket or connection, no
+  network, no login, or curl's exit 6 or 7 with nothing printed. A plain
+  non-zero exit, a search that matched nothing among them, says nothing more,
+  and nor does another client that fails without a word. The
   research timeline marks the step as sealed.
 - **Research subagents get it too (S5).** A sealed run never asks anything,
   which is what a subagent needs (ADR-0008, T6): what would have asked runs
@@ -572,3 +580,5 @@ shell.
 - 2026-10-31 — a scratch directory for each profile, so nothing a sealed run writes takes effect under a wider profile (S8); a planner command's `$TMPDIR` and a native shell's `HOME` are no longer a sealed run's.
 - 2026-11-06 — on Linux the process limit is set above the host's threads, not its processes, since the kernel counts each thread: a host with many left a sealed test run's workers failing to start.
 - 2026-11-28 — S4: a sealed run that fails also says why it did not run unsealed (the classifier's reason, or in Full that the planner allowlist does not cover it, with no entry proposed), and a single command is not told to split itself up.
+- 2026-12-23 — S4: the sealed header is said once in a context, and a failed run says what it cannot do only where its output shows a sandbox denial.
+- 2026-12-23 — S4: from review: a refused connection and a silent curl's exit 6 or 7 are denials, and a task's context ends as its runner compacts.

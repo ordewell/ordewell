@@ -1283,13 +1283,18 @@ compacted its context by itself, or whose context first reached 40% of its effec
 window (the smaller of the model's and a compaction window in force; see *Task
 compaction start*), never below 150k tokens, and again at each doubling of that
 below the window; an attempt that continues a saved session counts only the
-doublings above the context it started with. Time waiting on a
-person is left out of the running time. It
+doublings above the context it started with; or one of whose tool calls has
+been open for an hour, which its line names. Time waiting on a
+person is left out of the running time, and so is a tool call past its first
+three minutes, for at most an hour in all between two flags (ADR-0057, R4). It
 carries the running time, the threshold and the task, attempt, median or earlier flag it came from,
 the live and peak context, the model's window and the compactions so far, and
 its wake line names the tasks it blocks. The
 supervisor weighs it as it weighs a quiet task (`task_idle`); it never stops or
 fails anything. A quiet task is silent, and a task running long may be busy.
+A task is quiet after ten minutes with no output and no tool call open; a
+script that waits by design (outside the checkout, or with a `timeoutMs` over
+ten minutes) after two hours.
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a

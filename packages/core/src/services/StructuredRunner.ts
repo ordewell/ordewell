@@ -18,6 +18,7 @@ import { sharedMcpServer, type OrdewellMcpServer, type TaskTokenScope } from './
 import { mcpClientConfig } from './mcp/clientConfig';
 import type { ResearchToolType } from '../models/Task';
 import type { TaskShell } from '../interfaces/IFileSystem';
+import type { McpCaller } from './mcp/mcpCaller';
 import type { TaskWebReads } from './taskWebReads';
 import { resolveTaskRunnerFlags } from '../plugins/resolveArgs';
 import { AbstractRunner, AbstractRunnerSession, type RunnerSpawnOptions } from './AbstractRunner';
@@ -338,6 +339,8 @@ export class StructuredSession extends AbstractRunnerSession {
   /** This attempt's MCP token, until the session ends (ADR-0022, A2). */
   private toolToken: string | null = null;
   private checkpointHandler: ((question: string, signal: AbortSignal) => Promise<CheckpointAnswer>) | null = null;
+  /** The calls in flight that a subagent of the runner made, by the runner's id for each. */
+  private readonly subagentCalls = new Set<string>();
   /** Set while the task's first turn is the attach check, until the caller hears it (ADR-0060, R5). */
   private held: HeldVoice | null = null;
 
@@ -454,7 +457,7 @@ export class StructuredSession extends AbstractRunnerSession {
         ...(this.launch.applyPatch ? { applyPatch: async (args) => this.launch.applyPatch!(args) } : {}),
         ...(this.launch.waitFor ? { waitFor: async (args) => this.launch.waitFor!(args) } : {}),
         // The call's signal aborts when the token is revoked, so a command still running ends with the attempt.
-        ...(shell ? { runCommand: async ({ command }, { signal }) => commandReply(await shell.run(command, signal)) } : {}),
+        ...(shell ? { runCommand: async ({ command }, { signal, caller }) => commandReply(await shell.run(command, signal, { bySubagent: () => this.bySubagent(caller) })) } : {}),
         ...(savePatch ? { savePatch: async (_args, { signal }) => savePatch(signal) } : {}),
         // The attempt's, not the token's: a respawn on a fresh token keeps its web-read count.
         ...(webReads ? { fetch: async ({ url }, { signal }) => webReads.fetch(url, signal), webSearch: async ({ query }, { signal }) => webReads.search(query, signal) } : {}),
@@ -484,6 +487,11 @@ export class StructuredSession extends AbstractRunnerSession {
     if (!spawned) return;
     this.toolToken = spawned.token;
     this.adapterAttached = true;
+  }
+
+  /** Whether a subagent of the runner made a tool call: the runner says so (Codex), or its transcript names the call under one (Claude Code). */
+  private bySubagent(caller: McpCaller | undefined): boolean {
+    return caller?.subagent === true || (caller?.toolUseId !== undefined && this.subagentCalls.has(caller.toolUseId));
   }
 
   /** The task's prompt as the attach check: what it says is held until the check passed and the caller listens. */
@@ -1121,7 +1129,12 @@ export class StructuredSession extends AbstractRunnerSession {
     switch (event.type) {
       case 'assistant_text_delta': this.text.delta(event.runId, event.text); break;
       case 'assistant_text': this.text.block(event.runId, event.text); break;
-      case 'tool_call': if (!event.subagentId) this.text.line(toolLine(event.name, event.args)); break;
+      case 'tool_call':
+        if (event.subagentId) this.subagentCalls.add(event.id);
+        else this.text.line(toolLine(event.name, event.args));
+        break;
+      case 'tool_result': this.subagentCalls.delete(event.id); break;
+      case 'compaction': this.launch.tools.shell?.compacted?.(); break;
       case 'error': this.text.failure(event.message); break;
       // The plan follows the switch (#106), so a restart after an interrupt
       // runs what the plan now says rather than what this attempt started on.

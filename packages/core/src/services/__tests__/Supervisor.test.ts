@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { LANDED_BLOCKER_ADVICE, RETRY_ESCALATION, Supervisor, wakeUpDigest, type RunEventInput, type SupervisedRun, type SupervisorHost } from '../Supervisor';
+import { adviceOnce } from '../wakeAdvice';
 import { boundedWakeUps, WAKE_MAX_CHARS, type RunEvent } from '../WakePolicy';
 import { isSelfResolvingWait } from '../selfResolvingWaits';
 
@@ -106,6 +107,22 @@ describe('wakeUpDigest', () => {
       ]);
     });
 
+    it('gives way to a line in a context that holds the advice, the events as they were', () => {
+      const digest = wakeUpDigest({ attention: [
+        runningLong('t4'),
+        { kind: 'landed_blocker', at: 0, taskId: 't1', landedBlocker: { owner: 't1', reporters: 1, reports: [{ reporter: 't3', finding: 'F1', title: 'x' }] } },
+      ], sinceLast: [] }, describeTask);
+      const first = adviceOnce([digest]);
+      const second = adviceOnce([digest], first.whole);
+
+      expect(first.digests).toEqual([digest]);
+      expect(second.digests[0].split('\n')).toEqual([
+        ...digest.split('\n').slice(0, 3),
+        'Running long is advice, never a verdict: handle it as said above.',
+        'A blocker in landed work is fixed once, by one task: as said above.',
+      ]);
+    });
+
     it('names a window no catalog or listing stated as assumed', () => {
       const event = runningLong('t4', { contextTokens: 90_000, contextWindow: 128_000, contextWindowAssumed: true });
 
@@ -168,6 +185,50 @@ describe('wakeUpDigest', () => {
 
       expect(wakeUpDigest({ attention: [event], sinceLast: [] }, describeTask).split('\n')[1])
         .toBe('- task #4 "Task t4" has run long: 42m 00s running, past its 42m 00s threshold (the 42m 00s attempt 1 ran before it failed)');
+    });
+
+    it('names the one tool call that has been open too long, and for how long, before anything else', () => {
+      const event = runningLong('t4', {
+        reason: 'open_call', elapsedMs: 8 * MINUTE, thresholdMs: 30 * MINUTE, contextTokens: 90_000, contextWindow: 200_000,
+        openCall: { name: 'Bash', detail: 'gh pr checks 12 --watch', openMs: 60 * MINUTE },
+      });
+
+      expect(wakeUpDigest({ attention: [event], sinceLast: [] }, describeTask, () => ['t7']).split('\n').slice(1)).toEqual([
+        '- task #4 "Task t4" may be stuck in one tool call: Bash (gh pr checks 12 --watch) has been open for 1h 00m with no result, after 8m 00s running; context 90k of 200k tokens; it blocks task #7 "Task t7"',
+        ADVICE,
+      ]);
+    });
+
+    it('names a call still open on a later flag, whatever raised it, and a call with nothing to say by its name alone', () => {
+      const openCall = { name: 'mcp__ci__wait', openMs: 90 * MINUTE };
+      const line = (facts: Parameters<typeof runningLong>[1]) => wakeUpDigest({ attention: [runningLong('t4', { ...facts, openCall })], sinceLast: [] }, describeTask).split('\n')[1];
+
+      expect(line({ reason: 'duration', elapsedMs: 30 * MINUTE, thresholdMs: 30 * MINUTE }))
+        .toBe('- task #4 "Task t4" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); its tool call mcp__ci__wait has been open for 1h 30m with no result');
+      expect(line({ reason: 'context', contextThreshold: 150_000, contextTokens: 160_000, contextWindow: 200_000 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result; context 160k/);
+      expect(line({ reason: 'compaction', compactions: 1 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result$/);
+    });
+
+    it('keeps the whole of a call that hangs, and what each flag is about, however long the titles and the figures', () => {
+      const name = (id: string) => `#12 "${id} ${'long title '.repeat(12)}"`;
+      const call = `mcp__github_actions__wait_for_workflow_run (${'x'.repeat(120)}) has been open for 1h 20m with no result`;
+      const line = (facts: Parameters<typeof runningLong>[1]) => wakeUpDigest({
+        attention: [runningLong('t1', {
+          elapsedMs: 95 * MINUTE, thresholdMs: 90 * MINUTE, basis: { taskId: 't2', runningMs: 30 * MINUTE }, compactions: 3,
+          contextTokens: 240_000, contextWindow: 1_000_000, compactionWindow: 250_000, peakContextTokens: 245_000,
+          openCall: { name: 'mcp__github_actions__wait_for_workflow_run', detail: 'x'.repeat(120), openMs: 80 * MINUTE },
+          ...facts,
+        })],
+        sinceLast: [],
+      }, name).split('\n')[1];
+
+      const duration = line({ reason: 'duration' });
+      expect(duration).toContain(`; its tool call ${call}; context 240k`);
+      expect(duration).toContain('has run long: 1h 35m running, past its 1h 30m threshold (3× the 30m 00s task #12 "t2 ');
+      const context = line({ reason: 'context', contextThreshold: 150_000 });
+      expect(context).toContain(`'s context reached its threshold after 1h 35m running; its tool call ${call}; context 240k`);
+      const compaction = line({ reason: 'compaction' });
+      expect(compaction).toContain(`3 times this attempt, after 1h 35m running; its tool call ${call}; context 240k`);
     });
 
     it('names an automatic compaction of its runner\'s session, whatever the time', () => {

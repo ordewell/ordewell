@@ -74,11 +74,22 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   starts rather than when it succeeds, since one that fails, times out or is
   aborted may have written. It is set with or without a worktree, since a
   sealed run still writes the attempt's scratch directory. Every command after
-  it goes through the sealed run's checks, so S3 holds. The result of the run
-  that sets it says once why later commands are sealed, and each later sealed
-  result names it. Where no sandbox can seal, no sealed run starts and nothing
-  switches. A continue has a fresh worktree and shell and starts unsealed; the
-  planner's own shell is unaffected.
+  it goes through the sealed run's checks, so S3 holds. The first sealed result
+  of the attempt says once what sealed means and that every later command runs
+  sealed; later ones start with the mark alone, `[Ran sealed]`. It is said again
+  once the runner has compacted, and in full to a subagent of the runner's own,
+  whose context is not the task's and which leaves the task's agent its own.
+  Codex says a subagent made a call; for Claude Code the call's id is looked up
+  among those its transcript names under one, once the command has run. A call
+  that cannot be told apart counts as the task's, and `run_command`'s
+  description states the same rules either way. A failed run says what a sealed
+  one cannot do only where its output shows that stopped it, not for a plain
+  non-zero exit: a refused connection counts, to a local server too, and so does
+  curl's exit 6 or 7 with nothing printed. Another client that fails without a
+  word gets no note, since nothing tells it from any other failure. Where no
+  sandbox can seal, no sealed run starts and nothing switches. A continue has a
+  fresh worktree and shell and starts unsealed; the planner's own shell is
+  unaffected.
 - **Its sealed runs** have ADR-0036's profile with the task's own worktree
   writable: the workspace readable, the worktree writable, no network, no home
   directory, and a scratch directory of the attempt's own as `TMPDIR` and
@@ -527,3 +538,5 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
 - 2026-11-20 — a read-only task's Pi starts with `--no-context-files`, the repository's instruction files handed to it as text (#78).
 - 2026-11-21 — a plan change that brings a read-only AI task on a host with no sandbox says, in its answer, that the task can run no test, build or script.
 - 2026-11-28 — a read-only task's native reads also read its attempt's own sealed scratch directory, never write it.
+- 2026-12-23 — the sealed header is said once in an attempt, and the failure note only where the output shows a sandbox denial.
+- 2026-12-23 — from review: the header is said again after the runner compacts and in full to its subagents, and a refused connection or a silent curl's exit 6 or 7 is a sandbox denial.

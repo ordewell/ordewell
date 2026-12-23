@@ -1113,6 +1113,61 @@ describe('StructuredRunner: tools or nothing (ADR-0022)', () => {
     change.kill();
   });
 
+  it("tells a read-only attempt's shell which commands a subagent of its runner ran, and when the runner compacted (ADR-0046)", async () => {
+    let handler: TaskToolHandler | undefined;
+    const server = {
+      issueTaskToken: async (_scope: TaskTokenScope, issued: TaskToolHandler) => {
+        handler = issued;
+        return { url: 'http://127.0.0.1:1/mcp', token: 'tok-1', readOnly: true as const };
+      },
+      revoke: () => {},
+    } as unknown as OrdewellMcpServer;
+    let emit: ((event: AgentEvent) => void) | undefined;
+    const createAdapter = (): TaskModeAgentAdapter => ({
+      agentId: 'claude-code',
+      exited: false,
+      start: async () => {},
+      send: async (_text, onEvent) => { emit = onEvent; },
+      nativeSessionId: () => null,
+      dispose: () => {},
+      interrupt: async () => true,
+      onProcessExit: () => {},
+      answerPermission: () => false,
+      mcpAttached: async () => true,
+    });
+    const heard: Array<[command: string, bySubagent: boolean] | 'compacted'> = [];
+    /** What the runner prints while the command runs: a subagent's request can come before the line that announces it. */
+    let meanwhile = (): void => {};
+    const shell: NonNullable<RunnerSpawnOptions['shell']> = {
+      run: async (command, _signal, opts) => {
+        meanwhile();
+        heard.push([command, opts?.bySubagent?.() ?? false]);
+        return { success: true, output: 'ok', truncated: false };
+      },
+      compacted: () => { heard.push('compacted'); },
+      end: () => {},
+    };
+    const session = await new StructuredRunner({ createAdapter, mcp: server }).spawn(options({ shell }));
+    await until(() => emit !== undefined);
+    const run = (command: string, caller?: Parameters<NonNullable<TaskToolHandler['runCommand']>>[1]['caller']) =>
+      handler!.runCommand!({ command }, { signal: new AbortController().signal, ...(caller ? { caller } : {}) });
+    const called = (id: string, subagentId?: string): AgentEvent =>
+      ({ type: 'tool_call', id, name: 'mcp__ordewell__run_command', args: {}, ...(subagentId ? { subagentId } : {}) });
+
+    await run('codex subagent', { subagent: true });
+    meanwhile = () => emit!(called('toolu_1', 'agent-1'));
+    await run('claude subagent', { toolUseId: 'toolu_1' });
+    meanwhile = () => emit!(called('toolu_2'));
+    await run('claude main', { toolUseId: 'toolu_2' });
+    meanwhile = () => {};
+    await run('names no one');
+    emit!({ type: 'compaction', trigger: 'auto' });
+    emit!({ type: 'compaction', trigger: 'manual' });
+
+    expect(heard).toEqual([['codex subagent', true], ['claude subagent', true], ['claude main', false], ['names no one', false], 'compacted', 'compacted']);
+    session.kill();
+  });
+
   it('sends the prompt to the first process when the runner reports the server connected', async () => {
     const env = attaching([true]);
     const session = await env.spawn();

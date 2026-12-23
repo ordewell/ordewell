@@ -7,7 +7,7 @@ import { PlanStore } from '../PlanStore';
 import { planStartWaits, type StartRuleInput } from '../readiness';
 import { runningLongThreshold } from '../RunningLong';
 import { Supervisor, type RunEventInput, type SupervisorHost } from '../Supervisor';
-import { VerdictEngine } from '../VerdictEngine';
+import { silenceDetail, VerdictEngine } from '../VerdictEngine';
 import { planWakeFacts, type RunEventKind, type WakeBatch } from '../WakePolicy';
 
 /**
@@ -39,8 +39,8 @@ export type ReplayStep =
   /** The attempt starts: its quiet timer and, for an AI task, its running-long clock. A second one for a task is a retry. */
   | { atMin: number; do: 'start'; task: string }
   | { atMin: number; do: 'output'; task: string }
-  /** A tool call in flight for `forMin`: a waiting runner is not quiet, but it is still running. */
-  | { atMin: number; do: 'tool'; task: string; forMin: number }
+  /** A tool call in flight for `forMin`, or that never returns without one. */
+  | { atMin: number; do: 'tool'; task: string; forMin?: number }
   /** A runner's permission request, answered `forMin` later. */
   | { atMin: number; do: 'approval'; task: string; forMin: number }
   /** The task waits on a person, for input or at a checkpoint, and goes on `forMin` later. */
@@ -74,6 +74,8 @@ export interface Wake {
   advisoryOnly: boolean;
   /** The size of the run updates the planner was handed. */
   chars: number;
+  /** Those updates, as the planner reads them. */
+  text: string;
 }
 
 export interface Replay {
@@ -152,7 +154,10 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
     deliver: (digest) => {
       requestAt = Date.now();
       const wake = wakes.at(-1);
-      if (wake) wake.chars += digest.length;
+      if (wake) {
+        wake.chars += digest.length;
+        wake.text += digest;
+      }
       return Promise.resolve();
     },
     pump: () => {},
@@ -188,6 +193,7 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
       passed: batch.sinceLast.filter((e) => e.kind === 'task_passed').length,
       advisoryOnly: kinds.every((kind) => ADVISORY_KINDS.has(kind)),
       chars: 0,
+      text: '',
     });
     deliver(batch);
   };
@@ -195,8 +201,8 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
   const sessions = new Map<string, FakeRunnerSession>();
   const attempts = new Map<string, number>();
   const engine = new VerdictEngine({ runningLongThreshold: (id) => runningLongThreshold(store.planTasks, id) });
-  engine.onIdleChange((taskId, idleSince) => {
-    if (idleSince) supervisor.observe({ kind: 'task_idle', taskId, detail: `no output since ${idleSince}` });
+  engine.onIdleChange((taskId, idleSince, longSilenceMs) => {
+    if (idleSince) supervisor.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs) });
   });
   engine.onRunningLong((taskId, facts) => {
     supervisor.observe({ kind: 'running_long', taskId, runningLong: { ...facts, attempt: attempts.get(taskId) ?? 1 } });
@@ -242,7 +248,8 @@ async function replay(scenario: ReplayScenario, { level = 'watch', cacheTtlMs }:
         break;
       case 'tool': {
         const id = `call-${++callId}`;
-        act(step.atMin, () => session(step.task).emitEvent({ type: 'tool_call', id, name: 'Bash', args: {} }));
+        act(step.atMin, () => session(step.task).emitEvent({ type: 'tool_call', id, name: 'Bash', args: { command: 'gh pr checks 12 --watch' } }));
+        if (step.forMin === undefined) break;
         act(step.atMin + step.forMin, () => {
           session(step.task).emitEvent({ type: 'tool_result', id, name: 'Bash', output: '', success: true });
           session(step.task).emitOutput('.\n');

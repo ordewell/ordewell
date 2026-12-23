@@ -128,6 +128,7 @@ import { TurnEffects } from './TurnEffects';
 import { actsForUser } from './autonomy';
 import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
 import type { RunnerInstallation } from './RunnerInstallation';
+import { silenceDetail } from './VerdictEngine';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -826,6 +827,8 @@ export class Session {
   });
 
   private readonly backend: PlannerBackend;
+  /** The planner conversations opened so far, each a fresh model context. */
+  private openings = 0;
   private readonly usage: PlannerUsageLedger;
   private readonly windows: SessionWindows;
   private readonly events: SessionEventRelay;
@@ -1001,6 +1004,8 @@ export class Session {
     this.signIn = parts.signIn;
     // A planner shell without an OS sandbox is said once, here, rather than in every command's output (ADR-0011 B5).
     this.fsAdapter.setNotice?.((message) => this.notice('warn', message));
+    // The planner's sealed header is said once per context: per conversation opened, and again once compacted (ADR-0046).
+    this.fsAdapter.setPlannerContext?.(() => `${this.openings}.${this.backend.current().compactions?.() ?? 0}`);
     this.modelResolver = parts.modelResolver;
     this.authority = parts.position.authority(() => this.rootSettings());
     this.runnerConfig = parts.runnerConfig;
@@ -2201,8 +2206,8 @@ export class Session {
         if (kind !== 'usage-limit') this.supervision.observe({ kind: 'turn_retry', taskId, resumeAt, detail: why });
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
-      onTaskIdle: ({ taskId, idleSince }) => {
-        this.supervision.observe({ kind: 'task_idle', taskId, detail: `no output since ${idleSince}` });
+      onTaskIdle: ({ taskId, idleSince, longSilenceMs }) => {
+        this.supervision.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs) });
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {
@@ -3082,6 +3087,7 @@ export class Session {
   }
 
   private async conversationOpening(runners: RunnerId[], { autorun = true }: { autorun?: boolean } = {}): Promise<ConversationOpening> {
+    this.openings++;
     const { filteredModels, runnerModes } = await this.catalog.planning(runners);
     return {
       runners,
@@ -3119,7 +3125,7 @@ export class Session {
    * runs uncounted, still decided by the envelope (ADR-0068 R2, ADR-0008).
    */
   private async ownCommand(command: string, signal?: AbortSignal, opts?: BashOptions, caller?: McpCaller): Promise<ToolOutcome> {
-    if (!this.readLimit.owns(caller)) return this.fsAdapter.bash(command, signal, opts);
+    if (!this.readLimit.owns(caller)) return this.fsAdapter.bash(command, signal, { ...opts, reader: {} });
     const admission = this.readLimit.admit();
     if (!admission.allowed) return { success: false, output: admission.reason, truncated: false };
     const outcome = await this.fsAdapter.bash(command, signal, opts);
