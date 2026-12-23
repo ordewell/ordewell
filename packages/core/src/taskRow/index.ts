@@ -1,6 +1,7 @@
-export { isTaskRunning, taskStatusKind, STALLED_LABEL, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, redoneByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
+export { isTaskRunning, taskStatusKind, taskStatusLabel, STALLED_LABEL, awaitingLabel, approvalLabel, receiptLabel, attachingLabel, runningLongLabel, resumeLabel, resumeTime, blockedByLabel, redoneByLabel, holdLabel, repairWaitLabel, skippedLabel, NOT_STARTED, WAITS_FOR_APPROVAL_LABEL } from './status';
 export type { TaskStatusKind } from './status';
-export { countsAsDone, planProgressCount } from './progress';
+export { countsAsDone, planProgressCount, withRunStatus } from './progress';
+export { needsYou } from './needsYou';
 export { cardEditable, cardEditNeedsUnstarted, editableWhileRunning, runHoldsEditors } from './editability';
 export type { TaskRunFacts } from './editability';
 export { taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, opsEditable } from './actions';

@@ -12,7 +12,8 @@ import type { Task } from '@ordewell/core';
  *
  * The case that matters is the idle plan: a run that failed has ended, so the
  * card is drawn with `isExecuting` false. A control drawn only while a run is
- * live would never be reachable after the failure.
+ * live would never be reachable after the failure. Which tasks are offered one
+ * is core's rule, tested there.
  */
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -53,16 +54,6 @@ describe('retrying a failed task from its card', () => {
     );
 
     expect(buttons()).toEqual(['Retry', 'Skip']);
-  });
-
-  it('offers no Retry on a task that has not failed', () => {
-    render(
-      <TaskCard task={makeTask({ status: 'pending' })} models={[]} isExecuting={false} expanded onExpandedChange={() => {}}
-        onRetry={() => {}} onRunTask={() => {}} />,
-    );
-
-    expect(screen.queryByRole('button', { name: /^retry$/i })).toBeNull();
-    expect(screen.getByText('Run Task')).toBeTruthy();
   });
 
   it('offers Retry on a failed subtask after its run ended', () => {

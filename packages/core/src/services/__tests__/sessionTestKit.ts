@@ -102,6 +102,7 @@ export interface SessionOverrides {
   openTaskLog?: SessionDeps['openTaskLog'];
   /** Defaults to none: a session saving through the fake store owns nothing on disk. */
   leaseHost?: SessionDeps['leaseHost'];
+  onDeletedElsewhere?: SessionDeps['onDeletedElsewhere'];
   mcpServer?: SessionDeps['mcpServer'];
   /** A fake network for web reads (ADR-0027); the real transport, DNS, cache and search provider unless given. */
   web?: SessionDeps['web'];
@@ -231,6 +232,7 @@ export function makeSession(overrides: SessionOverrides = {}): Session {
     openTaskLog: overrides.openTaskLog ?? (overrides.placement ? undefined : memoryTaskLogs()),
     mcpServer: overrides.mcpServer,
     leaseHost: overrides.leaseHost,
+    onDeletedElsewhere: overrides.onDeletedElsewhere,
     web: overrides.web,
     runNotifyCommand: overrides.runNotifyCommand,
     child: overrides.child,

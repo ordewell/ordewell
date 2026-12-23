@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  taskRowView, taskStatusKind, isTaskRunning, awaitingLabel, approvalLabel, resumeLabel, resumeTime, taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, opsEditable, revertEffect, revertListLine, revertTaskRef,
+  taskRowView, taskStatusKind, taskStatusLabel, isTaskRunning, awaitingLabel, approvalLabel, resumeLabel, resumeTime, taskRowActions, markAction, taskActionCommand, overrideNeedsConfirmation, confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, opsEditable, revertEffect, revertListLine, revertTaskRef,
   titledRefs, dependentsNotice, pastGateConfirmation, newTaskFields, noExecutorRefusal, blockedByLabel, redoneByLabel, holdLabel, skippedLabel, type TaskRowSubject, type TaskRowAction,
 } from '..';
 import { taskRef, titledTaskRef } from '../../services/TaskRefs';
@@ -175,6 +175,15 @@ describe('a task paused on a usage limit', () => {
   });
 });
 
+describe('the word for a status', () => {
+  it.each([
+    ['todo', 'Not started'], ['running', 'Running'], ['quiet', 'Stalled'], ['awaiting', 'Needs you'],
+    ['blocked', 'Blocked'], ['failed', 'Failed'], ['skipped', 'Skipped'], ['done', 'Passed'],
+  ] as const)('%s reads "%s"', (kind, label) => {
+    expect(taskStatusLabel(kind)).toBe(label);
+  });
+});
+
 describe('actions per status', () => {
   const table: [string, 'ai' | 'user', TaskRowAction[], TaskRowAction[]][] = [
     ['pending', 'ai', ['force-start', 'skip'], ['force-start', 'skip']],
@@ -183,7 +192,7 @@ describe('actions per status', () => {
     ['in_progress', 'ai', ['cancel'], ['cancel', 'complete']],
     ['awaiting_user', 'ai', ['skip', 'complete'], ['complete']],
     ['completed', 'ai', ['uncomplete'], ['uncomplete']],
-    ['failed', 'ai', ['skip'], ['skip']],
+    ['failed', 'ai', ['retry', 'skip'], ['retry', 'skip']],
     ['skipped', 'ai', ['complete'], ['complete']],
     ['pending', 'user', ['complete', 'skip'], ['skip']],
     ['approved', 'user', ['complete', 'skip'], ['skip']],
@@ -200,6 +209,14 @@ describe('actions per status', () => {
     expect(taskRowActions({ status, type }, 'subtask')).toEqual(asSubtask);
     expect(taskRowView(subject({ status, type })).actions).toEqual(asTask);
     expect(taskRowView(subject({ status, type }), { parent: { order: 1 } }).actions).toEqual(asSubtask);
+  });
+
+  // Only a manual task has no runner to try again: Mark complete is its way on.
+  it.each(['ai', 'script', 'delegated', 'user'] as const)('offers Retry on a failed %s task unless it is manual, and on no other status', (type) => {
+    for (const placement of ['task', 'subtask'] as const) {
+      expect(taskRowActions({ status: 'failed', type }, placement).includes('retry')).toBe(type !== 'user');
+      for (const status of STATUSES.filter((s) => s !== 'failed')) expect(taskRowActions({ status, type }, placement)).not.toContain('retry');
+    }
   });
 
   // The user's Skip of a top-level task not started (ADR-0029), and where it stays off.

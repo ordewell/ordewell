@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import type { ExecutionCommand } from '@ordewell/core';
-import { ChatRouter, type ChatHostPort, type ChildPlanPort } from '../ChatRouter';
+import { RUN_SETTINGS_DEFAULTS, type ExecutionCommand } from '@ordewell/core';
+import { ChatRouter, type ChatHostPort } from '../ChatRouter';
 import type { ChatTurn, SessionPort, TurnOutcome } from '../ChatSessionHost';
 import { ConversationViewHost } from '../ConversationViewHost';
+import type { ChildPlanPort } from '../WebviewHandler';
 import type { HostToWebview, WebviewToHost } from '../../protocol';
 
 type Call = [string, ...unknown[]];
@@ -52,34 +53,41 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     refresh: recordAsync('children.refresh'),
     open: recordAsync('children.open'),
     close: record('children.close'),
-    message: recordAsync('children.message'),
+    message: async (...args) => { calls.push(['children.message', ...args]); return 'queued'; },
     answer: recordAsync('children.answer'),
+    show: async () => {},
     openTaskLog: recordAsync('children.openTaskLog'),
   };
+  const outcome = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); return { ok: true as const, message: '' }; };
+  const edit = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args.filter((arg) => arg !== undefined)]); return {}; };
   const port: ChatHostPort = {
+    planMoved: () => {},
+    redraw: record('redraw'),
+    reviewDiff: record('reviewDiff'),
+    session: {
+      id: 's1', awaitsCheckpoint: () => true, execute: outcome('session.execute'), answerEscalation: outcome('session.answerEscalation'), decideApproval: outcome('session.decideApproval'),
+      cardEdit: edit('session.cardEdit'), addTask: edit('session.addTask'), removeTask: edit('session.removeTask'),
+      reviewRunDiff: async () => '', discardRun: recordAsync('session.discardRun'), cleanupRun: recordAsync('session.cleanupRun'), resolveConflict: recordAsync('session.resolveConflict'),
+      removeAttachments: async () => { calls.push(['session.removeAttachments']); return { tasks: [] } as never; }, stopPlanner: async () => { calls.push(['session.stopPlanner']); return { texts: [] }; },
+      invokeTaskCommand: recordAsync('session.invokeTaskCommand'), taskLogAttempts: async (taskId) => { calls.push(['session.taskLogAttempts', taskId]); return []; }, taskLog: async () => [],
+    },
+    post: (msg) => { posts.push(msg); },
     ready: record('ready'),
     refreshModels: record('refreshModels'),
     slashCommand: async (text) => {
       calls.push(['slashCommand', text]);
       if (state.slashFails) throw new Error(state.slashFails);
     },
-    stopPlanning: record('stopPlanning'),
     newSession: record('newSession'),
     setPlanner: recordAsync('setPlanner'),
     setPlannerModel: recordAsync('setPlannerModel'),
-    setRunnerEnabled: recordAsync('setRunnerEnabled'),
-    changeSettings: recordAsync('changeSettings'),
+    setRunnerEnabled: async (runnerId, enabled) => { calls.push(['setRunnerEnabled', runnerId, enabled]); return enabled; },
+    runnerOn: () => false,
+    runnersSettled: () => {},
+    runBlock: async () => ({ autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, maxParallel: 3 }),
+    saveRunBlock: async (change) => { calls.push(['saveRunBlock', change]); return { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, maxParallel: 3 }; },
+    showRunBlock: () => {},
     loginPlanner: recordAsync('loginPlanner'),
-    resolveApproval: recordAsync('resolveApproval'),
-    answerCheckpoint: recordAsync('answerCheckpoint'),
-    answerEscalation: recordAsync('answerEscalation'),
-    editTask: recordAsync('editTask'),
-    removeTask: recordAsync('removeTask'),
-    addTask: recordAsync('addTask'),
-    taskMessage: record('taskMessage'),
-    taskCommands: record('taskCommands'),
-    invokeTaskCommand: record('invokeTaskCommand'),
-    isolationAction: recordAsync('isolationAction'),
     openTaskLog: record('openTaskLog'),
     openFile: record('openFile'),
     openLink: record('openLink'),
@@ -225,33 +233,15 @@ describe('ChatRouter: the chat\'s prompts', () => {
 });
 
 describe('ChatRouter: what the host answers', () => {
-  const task = { type: 'sendTaskMessage', taskId: 't1', text: 'use zod' } as const;
-  const checkpoint = { type: 'answerCheckpoint', answerId: 'a1', taskId: 't1', approved: false, reason: 'not yet' } as const;
-  const escalation = { type: 'answerEscalation', requestId: 'r1', id: 'e1', option: 'retry' } as const;
   it.each<[string, WebviewToHost, Call[]]>([
     ['ready', { type: 'ready' }, [['ready']]],
     ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
     ['refreshModels asked for by the user', { type: 'refreshModels', rediscover: true }, [['refreshModels', true]]],
-    ['stopResearch', { type: 'stopResearch' }, [['stopPlanning']]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
-    ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code', 'p1']]],
-    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', 'm', 'high', 'anthropic']]],
-    ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
-    ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
-    ['resolveApproval', { type: 'resolveApproval', id: 'ap1', granted: true }, [['resolveApproval', 'ap1', true]]],
-    ['answerCheckpoint', checkpoint, [['answerCheckpoint', checkpoint]]],
-    ['answerEscalation', escalation, [['answerEscalation', escalation]]],
-    ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' } }, [['editTask', 't1', { kind: 'prompt', prompt: 'p' }]]],
-    ['removeTask', { type: 'removeTask', taskId: 't1' }, [['removeTask', 't1']]],
-    ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, [['addTask', { title: 'Docs', dependencies: [] }]]],
-    ['sendTaskMessage', task, [['taskMessage', task]]],
-    ['sendTaskMessageNow', { type: 'sendTaskMessageNow', taskId: 't1', text: 'now' }, [['taskMessage', { type: 'sendTaskMessageNow', taskId: 't1', text: 'now' }]]],
-    ['removeQueuedTaskMessage', { type: 'removeQueuedTaskMessage', taskId: 't1', id: 'q' }, [['taskMessage', { type: 'removeQueuedTaskMessage', taskId: 't1', id: 'q' }]]],
-    ['sendQueuedTaskMessageNow', { type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'q' }, [['taskMessage', { type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'q' }]]],
-    ['interruptTask', { type: 'interruptTask', taskId: 't1' }, [['taskMessage', { type: 'interruptTask', taskId: 't1' }]]],
-    ['getTaskCommands', { type: 'getTaskCommands', taskId: 't1' }, [['taskCommands', 't1']]],
-    ['invokeTaskCommand', { type: 'invokeTaskCommand', taskId: 't1', name: 'model', args: 'opus' }, [['invokeTaskCommand', 't1', 'model', 'opus']]],
-    ['isolationAction', { type: 'isolationAction', action: 'merge', taskId: 't1' }, [['isolationAction', 'merge', 't1']]],
+    ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code']]],
+    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', { provider: 'anthropic', model: 'm', effort: 'high' }]]],
+    ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true]]],
+    ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['saveRunBlock', { maxParallel: 2 }]]],
     ['openTaskLog', { type: 'openTaskLog', taskId: 't1' }, [['openTaskLog', 't1']]],
     ['openFile', { type: 'openFile', path: '.ordewell/patch.diff' }, [['openFile', '.ordewell/patch.diff']]],
     ['openLink', { type: 'openLink', url: 'https://example.com' }, [['openLink', 'https://example.com']]],
@@ -260,6 +250,30 @@ describe('ChatRouter: what the host answers', () => {
     const h = harness();
     await h.route(msg);
     expect(h.calls).toEqual(expected);
+    expect(h.failures).toEqual([]);
+  });
+
+  // What they do and answer is the handler's: WebviewHandler.test.ts.
+  it.each<[string, WebviewToHost, Call]>([
+    ['answerCheckpoint', { type: 'answerCheckpoint', answerId: 'a1', taskId: 't1', approved: false, reason: 'not yet' }, ['session.execute', { command: 'answer_checkpoint', task: 't1', answer: 'reject', reason: 'not yet' }]],
+    ['answerEscalation', { type: 'answerEscalation', requestId: 'r1', id: 'e1', option: 'retry' }, ['session.answerEscalation', 'e1', 'retry', undefined, undefined]],
+    ['resolveApproval', { type: 'resolveApproval', id: 'ap1', granted: true }, ['session.decideApproval', 'ap1', true]],
+    ['sendTaskMessage', { type: 'sendTaskMessage', taskId: 't1', text: 'use zod' }, ['session.execute', { command: 'message_task', task: 't1', text: 'use zod' }]],
+    ['sendTaskMessageNow', { type: 'sendTaskMessageNow', taskId: 't1', text: 'now' }, ['session.execute', { command: 'message_task', task: 't1', text: 'now', force: true }]],
+    ['removeQueuedTaskMessage', { type: 'removeQueuedTaskMessage', taskId: 't1', id: 'q' }, ['session.execute', { command: 'remove_queued', task: 't1', id: 'q' }]],
+    ['sendQueuedTaskMessageNow', { type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'q' }, ['session.execute', { command: 'force_send_queued', task: 't1', id: 'q' }]],
+    ['interruptTask', { type: 'interruptTask', taskId: 't1' }, ['session.execute', { command: 'interrupt_task', task: 't1' }]],
+    ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' }, revision: 'r1' }, ['session.cardEdit', 't1', { kind: 'prompt', prompt: 'p' }, 'r1']],
+    ['removeTask', { type: 'removeTask', taskId: 't1' }, ['session.removeTask', 't1']],
+    ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, ['session.addTask', { title: 'Docs', description: 'Docs', prompt: 'Docs', type: 'ai', dependencies: [] }]],
+    ['stopResearch', { type: 'stopResearch' }, ['session.stopPlanner']],
+    ['isolationAction', { type: 'isolationAction', action: 'resolveConflict', taskId: 't1' }, ['session.resolveConflict', 't1']],
+    ['getTaskCommands', { type: 'getTaskCommands', taskId: 't1' }, ['session.taskLogAttempts', 't1']],
+    ['invokeTaskCommand', { type: 'invokeTaskCommand', taskId: 't1', name: 'model', args: 'opus' }, ['session.invokeTaskCommand', 't1', 'model', 'opus']],
+  ])('hands %s to the handler, over the host\'s session', async (_kind, msg, call) => {
+    const h = harness();
+    await h.route(msg);
+    expect(h.calls).toEqual([call]);
     expect(h.failures).toEqual([]);
   });
 

@@ -123,7 +123,7 @@ function taskKeyIds(task: TaskView | undefined, runActive: boolean): PlanKeyId[]
     case 'quiet':
       return chat(...(runActive ? ['log' as const, 'cancel' as const, 'stop' as const] : ['log' as const, 'cancel' as const]));
     case 'awaiting': return chat('log', 'mark', 'skip');
-    case 'failed': return chat('retry', 'skip', 'log');
+    case 'failed': return chat(row.actions.includes('retry') ? 'retry' : 'mark', 'skip', 'log');
     case 'skipped':
     case 'done': return chat('mark', 'log');
     case 'blocked': return chat('start', 'skip', 'runPlan', 'log');

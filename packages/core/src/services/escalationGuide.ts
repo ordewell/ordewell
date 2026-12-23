@@ -1,5 +1,6 @@
 import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } from './escalations';
 import { integrationBranchFor } from './isolationRecord';
+import { branchWords } from './mergeResultNotice';
 import { andList } from './modeRefusal';
 
 /**
@@ -67,8 +68,9 @@ function finished(refs: readonly string[]): string {
   return `${andList(refs)} ${refs.length === 1 ? 'has' : 'have'} finished`;
 }
 
-/** The branch Merge all lands on, by name where the run noted it. */
-function yourBranch(run: EscalationRun): string {
+/** The branch Merge all lands on: yours, by name where the run noted it, or for a child plan its delegated task's. */
+function mergeTarget(run: EscalationRun): string {
+  if (run.inChildPlan) return branchWords(true);
   const repos = (run.merge?.repos ?? []).filter((r) => r.baseBranch);
   const names = [...new Set(repos.map((r) => r.baseBranch))];
   if (names.length === 0) return 'the branch you have checked out';
@@ -117,17 +119,17 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
     case 'usage-limit':
       return `${who} hit its runner's usage limit, and no resume is scheduled.${held} It waits for you to go on, once the limit allows.`;
     case 'failed':
-      return `${who} did not pass, so the tasks that need it cannot start.${ended}`;
+      return `${who} did not pass, so the tasks that need it cannot start.${facts.byHand ? ' It waits for you to do it and mark it complete, or set it aside.' : ended}`;
     case 'out-of-rounds':
       return `${who} is a loop that used all its rounds without passing.${ended}`;
     case 'merge-gate':
-      return `${who} cannot start yet: it needs the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)}, and that work is still on ${integration(facts.run)}. It waits for Merge all.`;
+      return `${who} cannot start yet: it needs the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)}, and that work is still on ${integration(facts.run)}. It waits for Merge all.`;
     case 'unapproved': {
       const held = facts.startHeld ?? { by: 'added' };
       const because = held.by === 'added' ? 'it came after you ran the plan'
         : held.by === 'loop' ? 'its loop is carried on with no run scheduling it'
           : `${held.delegated}, the delegated task it follows, has ended with no run scheduling it`;
-      if (startsAtGate(escalation, facts)) return `${who} waits for your say, as ${because}, and it needs the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)} first. It waits for you to start it.`;
+      if (startsAtGate(escalation, facts)) return `${who} waits for your say, as ${because}, and it needs the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)} first. It waits for you to start it.`;
       return held.by === 'added'
         ? `${who} is ready, but ${because}, so Ordewell does not start it without your say. It waits for you to start it.`
         : `${who} is ready${held.by === 'loop' ? ', and' : ':'} ${because}, so Ordewell does not start it without your say. It waits for you to start it.`;
@@ -142,7 +144,7 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
     case 'by-hand':
       return byHandWhy(who);
     case 'merge-all':
-      return `The run's work has landed on ${integration(facts.run)}, not yet in ${yourBranch(facts.run)}. It waits for you to merge it.`;
+      return `The run's work has landed on ${integration(facts.run)}, not yet in ${mergeTarget(facts.run)}. It waits for you to merge it.`;
     case 'blocked-run':
       return 'The run could not start: tracked files have changes that are not committed, and each task works in its own copy of the repository. It waits for you to choose what happens to those changes.';
     case 'planner':
@@ -188,6 +190,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
       return pick('move-change', 'The change is kept as a task of its own, so this one can run as briefed.')
         ?? none('Only you know whether that change should stay: look at it first.');
     case 'failed':
+      if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
       return pick('switch-mode', 'Its runner cannot start in the mode asked, and this is a mode it can start in.')
         ?? pick('run', 'Its fix has landed, so its next round can run.')
         ?? pick('retry', 'A fresh attempt is the usual next step, once you have read why it failed.')
@@ -209,7 +212,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
     case 'by-hand':
       return none('Mark it complete only once you have done it yourself.');
     case 'merge-all':
-      return pick('merge-all', "It brings the run's work into your branch. Look over the changes first.") ?? none('Nothing can be merged now.');
+      return pick('merge-all', `It brings the run's work into ${branchWords(facts.run.inChildPlan)}. Look over the changes first.`) ?? none('Nothing can be merged now.');
     case 'blocked-run':
       return pick('stash', 'Your changes are kept in a stash, and each task still works in its own copy.') ?? none('Choose what happens to your changes.');
     case 'planner':
@@ -231,10 +234,10 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'land': return `Lands its kept work on ${integration(facts.run)}, without running it again.`;
     case 'retry': return 'Starts a fresh attempt from the beginning, on top of the work that has landed so far.';
     case 'run':
-      if (startsAtGate(escalation, facts)) return `Approves it: it waits at its merge gate, and starts once automatic merging brings the work of ${andList(facts.waitsOn)} into ${yourBranch(facts.run)}.`;
+      if (startsAtGate(escalation, facts)) return `Approves it: it waits at its merge gate, and starts once automatic merging brings the work of ${andList(facts.waitsOn)} into ${mergeTarget(facts.run)}.`;
       return escalation.kind === 'unapproved' ? 'Starts this task now.' : 'Runs its next round now, on the fix that landed.';
     case 'force-start':
-      if (escalation.kind === 'merge-gate') return `Starts it now, without the work of ${andList(facts.waitsOn)} in ${yourBranch(facts.run)}.`;
+      if (escalation.kind === 'merge-gate') return `Starts it now, without the work of ${andList(facts.waitsOn)} in ${mergeTarget(facts.run)}.`;
       return facts.waitsOn.length > 0 ? `Starts it now, without waiting for ${andList(facts.waitsOn)}.` : 'Starts it now, past what holds it.';
     case 'skip': {
       const aside = 'Sets it aside unfinished, and nothing it did lands.';
@@ -250,7 +253,7 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
       const { free, held } = freed(facts);
       return `${done}${free.length > 0 ? `, which starts ${andList(free)}, waiting on it` : ''}.${held}`;
     }
-    case 'merge-all': return `Lands the run's work on ${yourBranch(facts.run)}, not on ${integration(facts.run)}: all of it, or nothing if any part cannot merge.`;
+    case 'merge-all': return `Lands the run's work on ${mergeTarget(facts.run)}, not on ${integration(facts.run)}: all of it, or nothing if any part cannot merge.`;
     case 'resolve-conflict': return "Adds a resolver task to the plan that settles the clash, so this task's work can land.";
     case 'start-resolver': return `Starts ${facts.resolver ?? 'the resolver task'}, which was added to settle the clash.`;
     case 'stash': return 'Puts your uncommitted changes in a git stash, then starts the run with each task in its own copy. Your changes wait in the stash until you get them back.';
@@ -286,12 +289,13 @@ function afterwards(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): E
   switch (escalation.kind) {
     case 'blocked-run': return { byItself, text: 'Once you choose, the run starts by itself.' };
     case 'planner': return { byItself, text: 'Nothing moves until you reply. The planner then decides what comes next.' };
-    case 'merge-all': return { byItself, text: "Merging starts nothing new: once it is done, the run's work is in your branch." };
+    case 'merge-all': return { byItself, text: `Merging starts nothing new: once it is done, the run's work is in ${branchWords(facts.run.inChildPlan)}.` };
     default: break;
   }
+  const into = branchWords(facts.run.inChildPlan);
   const merges = facts.run.autoMerges
-    ? " Ordewell merges each approved task's work into your branch by itself."
-    : facts.run.mergesAtClose ? ' When the run ends, it merges what landed into your branch by itself.' : '';
+    ? ` Ordewell merges each approved task's work into ${into} by itself.`
+    : facts.run.mergesAtClose ? ` When the run ends, it merges what landed into ${into} by itself.` : '';
   return byItself
     ? { byItself, text: `Once you answer, the run carries on by itself.${merges}` }
     : { byItself, text: `Once you answer, nothing else starts by itself: Run plan to go on.${merges}` };

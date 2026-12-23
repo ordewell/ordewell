@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { isRunnerApproval } from '../interfaces/IApproval';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { flattenTasksWithParents, type Task, type TaskWithParent } from '../models/Task';
+import { taskRowActions } from '../taskRow/actions';
 import { manualOverrideConfirmation, pastGateConfirmation } from '../taskRow/texts';
 import { holdLabel } from '../taskRow/status';
 import { canContinue } from './continuation';
@@ -13,11 +14,12 @@ import type { PendingApproval } from './PendingApprovals';
 import type { RunMergeView } from './SessionMessage';
 import { redactAgentText } from '../utils/redactSecrets';
 import { andList, heldBehindRefusal, type ModeRefusal } from './modeRefusal';
-import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import type { MergeWaiting } from './MergeBlockWait';
 import type { IsolationMergeBlock } from '../interfaces/IWorktreeIsolation';
 import { hiddenTargets } from './Replaces';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
+import { checkpointCommand } from './checkpointAnswer';
 import { escalationGuide, type EscalationGuide, type StartHeld } from './escalationGuide';
 import { textHead } from '../utils/textCut';
 
@@ -144,6 +146,8 @@ export interface EscalationRun {
    * Null (or absent) when no stopped merge is waited on.
    */
   mergeWait?: MergeWaiting | null;
+  /** This is a child plan's run, which merges into its delegated task's branch (ADR-0055 D12). */
+  inChildPlan?: boolean;
   /** What Merge all would merge now. */
   merge: RunMergeView | null;
   /** The checks that have not passed work Merge all would merge (ADR-0055 D9): the user's is not held, and its confirmation names them. */
@@ -272,8 +276,9 @@ function inFront(row: TaskWithParent, input: EscalationInput): string[] {
   return [...new Set((input.waits.get(row.task.id) ?? []).flatMap((w) => (w.kind === 'dependencies' || w.kind === 'queued' ? w.waiting : w.kind === 'merge-gate' ? w.unmerged : w.kind === 'loop-check' ? [w.check] : [])))];
 }
 
-/** A fresh attempt, offered unless something holds any start of the task. */
+/** A fresh attempt, offered unless something holds any start of the task, and for a failed one only where its row offers it. */
 function retry(row: TaskWithParent, input: EscalationInput): EscalationOption[] {
+  if (row.task.status === 'failed' && !taskRowActions(row.task).includes('retry')) return [];
   return inFront(row, input).length === 0 ? [RETRY] : [];
 }
 
@@ -543,7 +548,7 @@ function unstarted(row: TaskWithParent, input: EscalationInput, rows: Rows): Wai
     return {
       kind: 'merge-gate',
       on: attemptsDigest(gate.unmerged, input, rows),
-      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into your branch yet.${mergeWaitNote(input.run)}`,
+      reason: `Waits for Merge all: the work of ${refs.join(', ')} is not merged into ${branchWords(input.run.inChildPlan)} yet.${mergeWaitNote(input.run)}`,
       ...heldBy(input.run),
       options: [
         mergeOption(input),
@@ -691,11 +696,11 @@ function heldByOps(run: EscalationRun): boolean {
 
 /** Why the automatic merge is held back and that it goes ahead by itself, as a sentence to append; empty when nothing holds it. */
 function mergeWaitNote(run: EscalationRun): string {
-  if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
+  if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in ${checkoutWords(run.inChildPlan)}.`;
   const wait = run.mergeWait;
   if (!wait) return '';
-  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop)}. ${retriesWhen(wait.stop)}.`;
-  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
+  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop, run.inChildPlan)}. ${retriesWhen(wait.stop, run.inChildPlan)}.`;
+  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked, run.inChildPlan).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
 }
 
 /** The blocks the user's checkout holds a merge back with, as an escalation's own field; nothing when none does. */
@@ -726,8 +731,8 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'allow': return command({ ...request, answer: 'allow' });
     case 'allow-for-task': return command({ ...request, answer: 'allowForTask' });
     case 'deny': return command({ ...request, answer: 'deny', ...(said ? { note: said } : {}) });
-    case 'approve': return command({ command: 'answer_checkpoint', task, answer: 'approve', ...(raiseTokens !== undefined ? { raiseTokens } : {}) });
-    case 'reject': return command({ command: 'answer_checkpoint', task, answer: 'reject', ...(said ? { reason: said } : {}) });
+    case 'approve': return command(checkpointCommand(task, 'approve', { raiseTokens }));
+    case 'reject': return command(checkpointCommand(task, 'reject', { reason: said }));
     case 'reply': return command({ command: 'message_task', task, text: note ?? '' });
     case 'resume':
     case 'continue': return command({ command: 'retry_task', task, from: 'session', ...(said ? { message: said } : {}) });

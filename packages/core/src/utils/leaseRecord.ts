@@ -50,6 +50,13 @@ export interface SessionLeaseRecord {
    * (ADR-0062 G7). Absent from a holder that predates it.
    */
   runLive?: boolean;
+  /**
+   * The session was deleted by the host this record names, while another live
+   * one held it: what tells that one to close it rather than save it back
+   * (ADR-0049 L9). To a holder that predates this it reads as a takeover,
+   * which stops its saves too.
+   */
+  deleted?: true;
 }
 
 const LEASE_FILE = 'lease.json';
@@ -60,7 +67,7 @@ export function leaseParts(sessionId: string): string[] {
 }
 
 /** A root session's lease file; a child writes none (ADR-0055 D13). */
-export function leaseFile(sessionId: string, workspace: string): string {
+export function leaseFile(sessionId: string, workspace?: string): string {
   return path.join(getSessionsDir(workspace), idSegment(sessionId), LEASE_FILE);
 }
 
@@ -112,7 +119,7 @@ export interface LiveHolderProbes {
  */
 export function readLiveHolder(sessionId: string, workspace: string, probes: LiveHolderProbes = {}): SessionLeaseRecord | null {
   const record = readLeaseRecord(leaseFile(sessionId, workspace));
-  if (!record) return null;
+  if (!record || record.deleted) return null;
   return holderLives(record, (probes.now ?? Date.now)(), probes.alive ?? processAlive) ? record : null;
 }
 

@@ -27,7 +27,7 @@ export interface SessionHeld {
 }
 
 /** A host named in the user's words: what it is, and the pid to look for. */
-export function describeHolder(record: SessionLeaseRecord): string {
+export function describeHolder(record: Pick<SessionLeaseRecord, 'pid' | 'host'>): string {
   const host = record.host;
   if (host?.kind === 'daemon') {
     return host.ownerPid !== undefined
@@ -45,6 +45,7 @@ function localTime(iso: string): string {
 
 /** Why a session cannot be opened here, as every surface says it. */
 export function describeHeld(held: SessionHeld): string {
+  if (held.holder.deleted) return `This session was deleted in ${describeHolder(held.holder)}.`;
   const holder = describeHolder(held.holder);
   const groups = held.orphanedRunners ?? [];
   if (groups.length > 0) {
@@ -58,6 +59,7 @@ export function describeHeld(held: SessionHeld): string {
 
 /** What a host that lost its session to another is told. */
 export function describeLost(held: SessionHeld): string {
+  if (held.holder.deleted) return `This session was deleted in ${describeHolder(held.holder)}, so it is closed here.`;
   return `Another Ordewell host took this session over: ${describeHolder(held.holder)}, at ${localTime(held.holder.since)}. `
     + 'Its run here is stopped and nothing more of it is saved from here; carry on in that host.';
 }
@@ -260,7 +262,7 @@ export class LeaseHost {
       const refusal = taken ? this.judge(taken) : null;
       if (refusal) return { taken, refusal };
       const holders = [...(this.held.get(file)?.holders ?? []), holder];
-      const record = current && !taken ? this.refreshed(current, holders) : this.fresh(holders);
+      const record = current && !taken && !current.deleted ? this.refreshed(current, holders) : this.fresh(holders);
       writeRecord(file, record);
       return { taken, record };
     }, 'take a session lease');
@@ -329,6 +331,30 @@ export class LeaseHost {
     return record && record.hostId !== this.id ? this.judge(record) : null;
   }
 
+  /**
+   * Take the lease of a session about to be deleted from the live host that
+   * holds it, leaving word that it was deleted: that host closes it, at its
+   * next save or heartbeat, instead of writing it back (ADR-0049 L9). A run
+   * at work there refuses the delete, so its holder is returned and nothing
+   * changes. Judged and written in one hold of the lock, so a run starting
+   * there either refuses the delete or finds the session gone and stops.
+   */
+  markDeleted(sessionId: string, workspace: string): SessionLeaseRecord | null {
+    const file = leaseFile(sessionId, workspace);
+    const heldLive = (): SessionLeaseRecord | null => {
+      const record = readLeaseRecord(file);
+      return record && record.hostId !== this.id && !record.deleted && this.lives(record) ? record : null;
+    };
+    // No live holder to tell: there may be no directory to lock in either.
+    if (!heldLive()) return null;
+    return withFileLock(file, () => {
+      const holder = heldLive();
+      if (!holder || holder.runLive === true) return holder;
+      writeRecord(file, { ...this.fresh([]), deleted: true });
+      return null;
+    }, 'delete a session');
+  }
+
   /** Null for a holder another host may take over from; otherwise why it may not. */
   private judge(record: SessionLeaseRecord): SessionHeld | null {
     if (this.lives(record)) return { holder: record };
@@ -376,6 +402,24 @@ export class LeaseHost {
   private stopHeartbeat(): void {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+  }
+}
+
+/** Remove what is left of a session deleted elsewhere, once its last holder has let go of it: the word it was left, and anything it wrote meanwhile. */
+export function finishDelete(sessionId: string, workspace: string): void {
+  const file = leaseFile(sessionId, workspace);
+  const dir = path.dirname(file);
+  try {
+    withFileLock(file, () => {
+      if (!readLeaseRecord(file)?.deleted) return;
+      const lock = `${path.basename(file)}.lock`;
+      for (const name of fs.readdirSync(dir)) {
+        if (name !== lock) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      }
+    }, 'finish deleting a session');
+    fs.rmdirSync(dir);
+  } catch {
+    // Already gone, or opened again under its id: what is there is someone's.
   }
 }
 

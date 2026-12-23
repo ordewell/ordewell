@@ -1,26 +1,24 @@
 import * as vscode from 'vscode';
-import { latestTaskCommands } from '../shared/taskCommands';
 import {
   Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel,
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
-  createEmptyPlan, installedPlannerAnswered, isRunnerApproval, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
+  createEmptyPlan, installedPlannerAnswered, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
-import type { ComposerFile, TaskDraft, TaskEdit, WebviewToHost } from '@ordewell/ui/protocol';
+import type { ComposerFile } from '@ordewell/ui/protocol';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 import {
-  removeAttachmentsConfirmation, removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
+  latestTaskCommands, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
 } from '@ordewell/ui/host';
 import { confirm } from './confirm';
-import { showPickRefusal } from '../runnerPick';
 import { markWalkthroughStep } from '../firstRun';
+import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationBlocked } from './isolation';
 import { takeDefaultRunners, userSpokeHere, windowRunners } from '../commands/enabledRunners';
-import { taskFromDraft } from './taskEdit';
 
 export interface PlanManagerDeps {
   session: Session;
@@ -192,15 +190,6 @@ function sentWith(attachments: readonly Attachment[] = []) {
  */
 export async function handleAttachFiles(files: readonly ComposerFile[], deps: PlanManagerDeps): Promise<Attachment[]> {
   return files.map(({ name, mime, data }) => deps.session.attach({ name, mime, bytes: Buffer.from(data, 'base64') }));
-}
-
-/** Remove attachments, once asked: the chat is drawn again from the transcript that now names each file. */
-export async function handleRemoveAttachments(deps: PlanManagerDeps): Promise<void> {
-  if (await confirm(removeAttachmentsConfirmation()) !== 'remove') return;
-  const plan = deps.session.removeAttachments();
-  deps.setCurrentPlan(plan);
-  deps.chatProvider.conversation.reload(plan);
-  deps.saveCurrentSession();
 }
 
 /**
@@ -382,164 +371,27 @@ function showSessionPlan(deps: PlanManagerDeps): void {
   deps.chatProvider.showPlan(deps.getCurrentPlan());
 }
 
-function settleDirectEdit(deps: PlanManagerDeps): void {
-  showSessionPlan(deps);
-  deps.persistState();
-  deps.saveCurrentSession();
-}
-
 /**
- * A field edit from a task card, through the Session like every other edit
- * so it is validated, broadcast and scheduled for. The plan is re-shown
- * either way: the card must end up showing what was accepted, not what was
- * attempted.
+ * The plan after an edit or an act on its run, landed or refused: shown from
+ * what the Session holds now, and saved. With its last task gone the window
+ * is back at the welcome, and nothing is kept to restore.
  */
-export async function handleTaskEdit(taskId: string, edit: TaskEdit, deps: PlanManagerDeps): Promise<void> {
-  try {
-    // Moving a task onto another runner is a new pick (ADR-0052); its own runner is kept.
-    if (edit.kind === 'runner' && deps.refuseBlockedRunner) {
-      const task = flattenTasks(deps.session.planTasks).find((t) => t.id === taskId);
-      if (task && task.assignedRunner !== edit.runner) await deps.refuseBlockedRunner(edit.runner);
-    }
-    // The Session derives the card's not-started precondition itself.
-    await deps.session.cardEdit(taskId, edit);
-  } catch (err) {
-    if (!showPickRefusal(err, deps.chatProvider)) void vscode.window.showWarningMessage(err instanceof Error ? err.message : String(err));
-  }
-  settleDirectEdit(deps);
-}
-
-export async function handleAddTask(draft: TaskDraft, deps: PlanManagerDeps): Promise<void> {
-  const task = taskFromDraft(draft);
-  if (!task) return;
-  await deps.session.addTask(task);
-  settleDirectEdit(deps);
-}
-
-export async function handleRemoveTask(taskId: string, deps: PlanManagerDeps): Promise<void> {
-  // Core refuses a loop's check; asking first would promise a removal it will not make (ADR-0045 L8).
-  const target = flattenTasks(deps.session.planTasks).find((t) => t.id === taskId);
-  const refusal = target && loopRemovalRefusal(target);
-  if (refusal) {
-    void vscode.window.showWarningMessage(refusal);
-    return;
-  }
-  if (!(await confirm(removeTaskConfirmation(deps.session.planTasks, taskId)))) return;
-  await deps.session.removeTask(taskId);
+export function settlePlan(deps: PlanManagerDeps): void {
   if (deps.session.planTasks.length > 0) {
-    settleDirectEdit(deps);
-    return;
+    showSessionPlan(deps);
+    deps.saveCurrentSession();
+  } else {
+    if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
+    deps.chatProvider.setState('empty');
+    deps.chatProvider.run.reset();
+    clearState(deps.fsAdapter.getWorkspaceRoot());
   }
-  if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
-  deps.chatProvider.setState('empty');
-  deps.chatProvider.run.reset();
-  clearState(deps.fsAdapter.getWorkspaceRoot());
   deps.persistState();
 }
 
 /** Shows what a control's refusal said, in the seam's own words. */
-function showRefusal(err: unknown): void {
+export function showRefusal(err: unknown): void {
   void vscode.window.showWarningMessage(err instanceof Error ? err.message : String(err));
-}
-
-type CheckpointAnswer = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
-
-/**
- * A rejection resumes the paused agent with the reason, rather than cancelling
- * the task. A delegated task's approval carries words and a raise of its budget
- * too (ADR-0056 M5, M8); the seam refuses them for any other task.
- */
-export async function handleCheckpointAnswer({ answerId, taskId, approved, reason, raiseTokens }: CheckpointAnswer, deps: Pick<PlanManagerDeps, 'session' | 'chatProvider'>): Promise<void> {
-  const result = (error?: string) => deps.chatProvider.postMessage({ type: 'checkpointResult', answerId, ...(error !== undefined ? { error } : {}) });
-  try {
-    await executeUserCommand(deps.session, approved
-      ? { command: 'answer_checkpoint', task: taskId, answer: 'approve', ...(reason ? { reason } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
-      : { command: 'answer_checkpoint', task: taskId, answer: 'reject', ...(reason ? { reason } : {}) });
-  } catch (err) {
-    showRefusal(err);
-    // The card closed when the answer was given; a refused one leaves the question waiting.
-    result(err instanceof Error ? err.message : String(err));
-    return;
-  }
-  // Said too, for the same question can be asked again: the webview must know this answer is no longer in doubt.
-  result();
-}
-
-/**
- * An inbox answer (ADR-0053) goes through `Session.answerEscalation`, which
- * derives the list afresh and refuses a stale id. Unlike the cards' controls,
- * the verdict goes back to the inbox rather than to a toast: the entry it names
- * has usually left the list by the time a refusal arrives.
- */
-export async function handleEscalationAnswer(
-  answer: Extract<WebviewToHost, { type: 'answerEscalation' }>,
-  deps: Pick<PlanManagerDeps, 'session' | 'chatProvider'>,
-): Promise<void> {
-  const { requestId, id } = answer;
-  try {
-    const outcome = await deps.session.answerEscalation(id, answer.option, answer.note, answer.confirmed);
-    deps.chatProvider.postMessage(outcome.ok
-      ? { type: 'escalationAnswered', requestId, id, ok: true }
-      : { type: 'escalationAnswered', requestId, id, ok: false, message: outcome.message });
-  } catch (err) {
-    deps.chatProvider.postMessage({ type: 'escalationAnswered', requestId, id, ok: false, message: err instanceof Error ? err.message : String(err) });
-  }
-}
-
-/**
- * Talking to a task (ADR-0018, M1). Every control is a command at the seam,
- * so a refusal (a task not running, a message already read) is the seam's
- * answer, shown rather than swallowed.
- */
-export async function handleTaskControl(
-  control:
-    | { kind: 'message' | 'messageNow'; text: string }
-    | { kind: 'removeQueued' | 'queuedNow'; id: string }
-    | { kind: 'interrupt' },
-  taskId: string,
-  deps: Pick<PlanManagerDeps, 'session'>,
-): Promise<void> {
-  try {
-    switch (control.kind) {
-      case 'message': return await executeUserCommand(deps.session, { command: 'message_task', task: taskId, text: control.text });
-      case 'messageNow': return await executeUserCommand(deps.session, { command: 'message_task', task: taskId, text: control.text, force: true });
-      case 'removeQueued': return await executeUserCommand(deps.session, { command: 'remove_queued', task: taskId, id: control.id });
-      case 'queuedNow': return await executeUserCommand(deps.session, { command: 'force_send_queued', task: taskId, id: control.id });
-      case 'interrupt': return await executeUserCommand(deps.session, { command: 'interrupt_task', task: taskId });
-    }
-  } catch (err) {
-    showRefusal(err);
-  }
-}
-
-/**
- * A runner's request answered from its chat card goes through the seam as the
- * user, so the timeline keeps it and the supervisor hears of it (ADR-0029).
- * Any other request (a planner's, a task start's) is not a task's to answer
- * there, and keeps the approval path.
- */
-export async function handleResolveApproval(id: string, granted: boolean, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
-  const request = deps.session.outstandingApprovals().find((pending) => pending.id === id)?.request;
-  if (request && isRunnerApproval(request) && request.taskId) {
-    try {
-      await executeUserCommand(deps.session, { command: 'answer_approval', task: request.taskId, approval: id, answer: granted ? 'allow' : 'deny' });
-    } catch (err) {
-      showRefusal(err);
-    }
-    return;
-  }
-  deps.session.resolveApproval(id, granted);
-}
-
-/**
- * Stop aborts the current planner turn only — never the plan, the dialogue or
- * the persisted state; that is a new session. The session stays busy until the
- * turn has unwound, so a prompt sent meanwhile is held, not raced against it.
- */
-export function handleStopPlanning(deps: PlanManagerDeps): void {
-  deps.session.abortPlannerTurn();
-  deps.chatProvider.conversation.stop();
-  deps.log('Research stopped');
 }
 
 /**
@@ -699,7 +551,9 @@ function applySessionCue(cue: SessionCue, deps: PlanManagerDeps): void {
       void handleIsolationBlocked(cue.request, deps);
       return;
     case 'commands':
-      chatProvider.postMessage({ type: 'taskCommands', taskId: cue.taskId, commands: latestTaskCommands(session, cue.taskId) });
+      void latestTaskCommands(inProcessWebviewSession(session), cue.taskId).then((commands) => {
+        chatProvider.postMessage({ type: 'taskCommands', taskId: cue.taskId, commands });
+      });
       return;
     case 'passed':
       deps.firstRunFeedback?.(cue.summary);

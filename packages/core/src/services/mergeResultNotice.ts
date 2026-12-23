@@ -2,10 +2,21 @@ import type { IsolationLandedTask, IsolationMergeBlock, IsolationMergeResult } f
 import { SELF_REPO } from './repoPath';
 import { capConflictFiles } from './conflictFiles';
 
+// `inChildPlan`, below: a child plan's run merges into its delegated task's branch, in that task's worktree, never the user's (ADR-0055 D12).
+
+/** What a run of a one-repo workspace merges into, and the tree that is checked out in, as whoever reads of the run calls them. */
+export const branchWords = (inChildPlan = false): string => place(SELF_REPO, inChildPlan);
+export const checkoutWords = (inChildPlan = false): string => tree(SELF_REPO, inChildPlan);
+
+/** The tree a merge goes into, as the user calls it: a workspace that is one repo has it at ".", which no user calls it. */
+function tree(repo: string, inChildPlan: boolean): string {
+  if (repo !== SELF_REPO) return repo;
+  return inChildPlan ? 'its delegated task\'s worktree' : 'your checkout';
+}
+
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
-export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock): string {
-  // A workspace that is one repo has it at ".", which no user calls it.
-  const where = repo === SELF_REPO ? 'your checkout' : repo;
+export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch }: IsolationMergeBlock, inChildPlan = false): string {
+  const where = tree(repo, inChildPlan);
   switch (reason) {
     case 'merge-in-progress': return `${where} has a merge in progress`;
     case 'conflict': return `${where} would conflict in ${files.join(', ')}`;
@@ -24,13 +35,14 @@ export function integrationGoneNotice(repo: string, branch = 'its integration br
 }
 
 /** Every repo's reason, in the order "Merge all" named them, so a surface can list them or join them. */
-export function blockNotices(blocked: readonly IsolationMergeBlock[]): string[] {
-  return blocked.map(blockNotice);
+export function blockNotices(blocked: readonly IsolationMergeBlock[], inChildPlan = false): string[] {
+  return blocked.map((block) => blockNotice(block, inChildPlan));
 }
 
 /** Where a merge stopped, as the user calls it. */
-function place(repo: string): string {
-  return repo === SELF_REPO ? 'your branch' : repo;
+function place(repo: string, inChildPlan: boolean): string {
+  if (repo !== SELF_REPO) return repo;
+  return inChildPlan ? 'its delegated task\'s branch' : 'your branch';
 }
 
 /**
@@ -38,23 +50,27 @@ function place(repo: string): string {
  * a clause: what a conflict, a partial landing or a git error leaves them to
  * put right, which nothing but them clears.
  */
-export function stoppedForYou(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>): string {
+export function stoppedForYou(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>, inChildPlan = false): string {
   switch (stop.outcome) {
     case 'conflict':
-      return `merging into ${place(stop.repo)} conflicts${stop.files?.length ? ` in ${stop.files.join(', ')}` : ''}: merge it with git and resolve the conflict, or change your branch so it no longer conflicts`;
+      return `merging into ${place(stop.repo, inChildPlan)} conflicts${stop.files?.length ? ` in ${stop.files.join(', ')}` : ''}: merge it with git and resolve the conflict, or change ${inChildPlan ? 'that' : 'your'} branch so it no longer conflicts`;
     case 'failed':
       return stop.error
         ? `git said "${stop.error}"${stop.repo === SELF_REPO ? '' : ` in ${stop.repo}`}: put right what it names`
-        : `${place(stop.repo)} could not take the merge: look at it with git`;
+        : `${place(stop.repo, inChildPlan)} could not take the merge: look at it with git`;
     case 'blocked':
-      return `${blockNotices(stop.blocked).join('; ')}: put that right with git`;
+      return `${blockNotices(stop.blocked, inChildPlan).join('; ')}: put that right with git`;
   }
 }
 
 /** When an automatic merge that stopped for the user is tried again, as a sentence without its full stop. */
-export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>): string {
+export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merged' }>, inChildPlan = false): string {
   const repos = [...new Set(stop.outcome === 'blocked' ? stop.blocked.map((b) => b.repo) : [stop.repo])].filter((repo) => repo !== SELF_REPO);
-  return `Ordewell tries again by itself once your checked-out branch moves${repos.length > 0 ? ` in ${repos.join(', ')}` : ''}, or when you use Merge all`;
+  const where = repos.length > 0 ? ` in ${repos.join(', ')}` : '';
+  // No surface offers a person Merge all on a child plan.
+  return inChildPlan
+    ? `Ordewell tries again by itself once its delegated task's branch moves${where}`
+    : `Ordewell tries again by itself once your checked-out branch moves${where}, or when you use Merge all`;
 }
 
 /** What to do about repos that are off their branch, when that is all that kept the merge back. */
@@ -108,12 +124,15 @@ export function describeMergeResult(
   branch: string,
   group: boolean,
   repaired: readonly IsolationLandedTask[] = [],
+  inChildPlan = false,
 ): { level: 'info' | 'warn' | 'error'; message: string } {
+  const untouched = `${inChildPlan ? 'its delegated task\'s worktree' : 'your tree'} is as it was.`;
   switch (result.outcome) {
     case 'merged': {
-      const base = group
-        ? `Merged ${branch} into the checked-out branch of every repository.`
-        : `Merged ${branch} into your checked-out branch.`;
+      const into = inChildPlan
+        ? `its delegated task's branch${group ? ' in every repository' : ''}`
+        : group ? 'the checked-out branch of every repository' : 'your checked-out branch';
+      const base = `Merged ${branch} into ${into}.`;
       const repairedNoticeText = repairedNotice({ landed: repaired });
       return { level: 'info', message: `${base}${repairedNoticeText}` };
     }
@@ -121,14 +140,14 @@ export function describeMergeResult(
       // Refused by git part-way, in a repo a preflight could not look at first: those before it took theirs.
       if (result.landed?.length) {
         const stoppedAt = result.blocked.map((b) => b.repo).join(', ');
-        return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked).join('; ')}. ${landedNotice(result.landed)}` };
+        return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}. ${landedNotice(result.landed)}` };
       }
-      return { level: 'warn', message: `Merged nothing, so every tree is as it was: ${blockNotices(result.blocked).join('; ')}.${branchFix(result.blocked)}` };
+      return { level: 'warn', message: `Merged nothing, so every tree is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked)}` };
     case 'conflict':
       return {
         level: 'warn',
         message: result.repo === SELF_REPO
-          ? `Merging ${branch} conflicted, so it was aborted: your tree is as it was.`
+          ? `Merging ${branch} conflicted, so it was aborted: ${untouched}`
           : `Merging ${branch} conflicted in ${result.repo}${result.files?.length ? ` (${result.files.join(', ')})` : ''}, so it was aborted there. ${landedNotice(result.landed ?? [])}`,
       };
     case 'failed': {
@@ -136,7 +155,7 @@ export function describeMergeResult(
       const where = lone ? '' : ` in ${result.repo}`;
       // Without git's words the only cause left is the user's own unfinished merge, the one case that never asks git.
       if (result.error) {
-        return { level: 'error', message: `Could not merge ${branch}${where}: git said "${result.error}". ${lone ? 'Your tree is as it was.' : landedNotice(result.landed ?? [])}` };
+        return { level: 'error', message: `Could not merge ${branch}${where}: git said "${result.error}". ${lone ? `${untouched[0].toUpperCase()}${untouched.slice(1)}` : landedNotice(result.landed ?? [])}` };
       }
       return {
         level: 'error',
