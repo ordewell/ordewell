@@ -19,8 +19,8 @@ export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL
 export { capConflictFiles } from './services/conflictFiles';
 // Which changed files agents load when they start (ADR-0028), so a list of changes marks them.
 export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
-// What the planner's decision record still holds (ADR-0067): a surface shows it without the superseded entries.
-export { live as standingRecord } from './services/decisionRecord';
+// What the planner's decision record still holds (ADR-0067): a surface shows it without the closed entries, or marks each with what closed it.
+export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
@@ -32,10 +32,13 @@ export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, ty
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 // What a loop's rows say (ADR-0045) is read the way the scheduler reads it.
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
+// A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).
+export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAnswer';
 // The run settings' own defaults, for a surface that restores them; pure, so a renderer may read them.
-export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';
-export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION, supervisorPausedLine, keptDelegationBudget, parseCount, rememberDelegationBudget, treeBudgetWarning } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION, supervisorPausedLine, keptDelegationBudget, parseCount, plural, rememberDelegationBudget, treeBudgetHint, treeBudgetWarning } from './services/runSettingsText';
+export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 // The empty planner composer's tips (#137), one table for both planner chats.
 export { COMPOSER_TIPS, composerTip, keyTipContext, type ComposerTip, type ComposerTipContext } from './services/composerTips';
 // The shared conversation view (#51) is pure too, so every surface — a webview

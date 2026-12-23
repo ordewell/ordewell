@@ -14,7 +14,7 @@ import { movedAsideSince, moveAsideDamaged } from './movedAside';
  *
  * Several processes record opens (each TUI starts a daemon of its own), so an
  * open is a read, a change and an atomic write under the file's lock, as a
- * pin is. The record is what the 60-day trim judges by, so a file that cannot
+ * pin is. The record is what the inactivity trim judges by, so a file that cannot
  * be read is never written over: one that will not parse is moved aside, its
  * bytes kept, and one that cannot be read at all refuses the open.
  */

@@ -12,6 +12,7 @@ import { heldBehind, RESUME_MESSAGE, resumePlan, type ResumedTask, type ResumeRu
 import { SELF_REPO } from './repoPath';
 import { quotedList } from '../utils/quotedList';
 import type { GuardTarget, GuardTrip } from './LoopGuards';
+import type { AttemptReads } from './Attempts';
 import { STOPPED_BEFORE_START, type StartAdmission, type TaskOrchestrator } from './TaskOrchestrator';
 import type { ApprovalRecord } from './ApprovalRecord';
 import type { RunControls } from './SessionSaves';
@@ -24,9 +25,10 @@ import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './merge
 import { revertStopped } from './taskRevert';
 import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirection } from '../taskRow/texts';
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
-import { actsForUser, asksToApprove, startsUnattended } from './delegation';
+import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
+import { checkpointNotWaiting } from './checkpointAnswer';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -190,7 +192,7 @@ export interface WaitingRequest {
  */
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
-  | 'getAttempt' | 'holdsSlot' | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope' | 'awaitsCheckpoint'
+  | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
   | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
@@ -308,6 +310,8 @@ export interface ExecutionHost {
 
 export interface ExecutionCommandsDeps {
   orchestrator: RunReads;
+  /** Each task's live attempt, as it stands at the call. */
+  attempts: Pick<AttemptReads, 'liveAttempt'>;
   /** The run controls a call reaches, each saved before any surface hears of it (`SessionSaves.controls`). */
   controls: RunControls;
   approvals: ApprovalReads;
@@ -454,6 +458,7 @@ type Prepared =
  */
 export class ExecutionCommands {
   private readonly orchestrator: RunReads;
+  private readonly attempts: ExecutionCommandsDeps['attempts'];
   private readonly controls: RunControls;
   private readonly approvals: ApprovalReads;
   private readonly host: ExecutionHost;
@@ -486,6 +491,7 @@ export class ExecutionCommands {
 
   constructor(private readonly deps: ExecutionCommandsDeps) {
     this.orchestrator = deps.orchestrator;
+    this.attempts = deps.attempts;
     this.controls = deps.controls;
     this.approvals = deps.approvals;
     this.host = deps.host;
@@ -776,7 +782,7 @@ export class ExecutionCommands {
     }
     if (waitOf(waits, 'merging')) return 'A Merge all is under way, and a script task never runs alongside one. Call run_script again once it has finished.';
     if (waitOf(waits, 'merge-gate')) return null;
-    const live = this.all().filter(({ task: t }) => this.orchestrator.holdsSlot(t.id)).length;
+    const live = this.all().filter(({ task: t }) => this.attempts.liveAttempt(t.id)?.holdsSlot).length;
     if (live >= this.host.maxParallel()) return `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.`;
     return null;
   }
@@ -1162,7 +1168,7 @@ export class ExecutionCommands {
     if (behind && how === 'run' && !settled && onlyAtGate(waits, ['unapproved', 'start-hold'])) return this.startAtGate(located, actor, waits, approval, behind);
     if (behind) return { refusal: behind };
     // A retry under a running scheduler is left to it, as the Retry button leaves it, so only a start of our own takes a slot.
-    const live = this.all(tasks).filter(({ task: t }) => this.orchestrator.holdsSlot(t.id)).length;
+    const live = this.all(tasks).filter(({ task: t }) => this.attempts.liveAttempt(t.id)?.holdsSlot).length;
     if (!(settled && this.orchestrator.isScheduling) && live >= this.host.maxParallel()) {
       return { refusal: `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` };
     }
@@ -1503,8 +1509,8 @@ export class ExecutionCommands {
 
   private prepareCheckpoint(located: Located, command: Extract<ExecutionCommand, { command: 'answer_checkpoint' }>, actor: ExecutionActor): Prepared {
     const label = describe(located);
-    if (!this.orchestrator.awaitsCheckpoint(located.task.id)) {
-      return { refusal: `${capitalize(label)} is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.` };
+    if (!this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
+      return { refusal: checkpointNotWaiting(capitalize(label)) };
     }
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
@@ -1673,7 +1679,7 @@ export class ExecutionCommands {
     const label = describe(located);
     if (located.task.type === 'script') return { refusal: scriptHasNoTurn(label, 'message') };
     if (command.force && actor.kind !== 'user') return { refusal: this.usersOnly('forceSend') };
-    if (this.orchestrator.awaitsCheckpoint(located.task.id)) {
+    if (this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
       return { refusal: `${capitalize(label)} is at a checkpoint${actor.kind === 'user' ? ':' : ', which a message does not answer:'} ${this.voiceOf(actor).atCheckpoint}` };
     }
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
@@ -1980,7 +1986,7 @@ export class ExecutionCommands {
 
   /** The task's attempt is live: starting, running or landing. */
   private running(taskId: string): boolean {
-    return this.orchestrator.getAttempt(taskId) !== undefined;
+    return this.attempts.liveAttempt(taskId) !== undefined;
   }
 
   private all(tasks: readonly Task[] = this.host.tasks() ?? []): Located[] {

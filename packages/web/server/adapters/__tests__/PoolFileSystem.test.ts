@@ -23,6 +23,7 @@ beforeAll(() => {
   // A definition plus a call site, so find_symbol can be shown to separate them.
   fs.writeFileSync(path.join(tmpDir, 'totals.ts'), 'export function computeTotal(xs: number[]) {\n  return xs.length;\n}\n');
   fs.writeFileSync(path.join(tmpDir, 'caller.ts'), "import { computeTotal } from './totals';\nconst total = computeTotal([1, 2]);\n");
+  fs.writeFileSync(path.join(tmpDir, 'server.go'), 'func (s *Server) Listen(port int) error {\n\treturn s.Listen(port)\n}\n');
   fsAdapter = new PoolFileSystem(tmpDir);
   linkedRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pfs-link-')), 'root');
   fs.symlinkSync(tmpDir, linkedRoot, 'dir');
@@ -238,6 +239,14 @@ describe('PoolFileSystem', () => {
       const definitions = result.output.slice(0, result.output.indexOf('References by file'));
 
       expect(definitions).not.toContain('const total = computeTotal(');
+    });
+
+    it.each([['the search this machine has', () => fsAdapter], ['grep', withoutRipgrep]])('finds a Go method, not a call of it, with %s', async (_engine, adapter) => {
+      const result = await adapter().findSymbol('Listen');
+      const definitions = result.output.slice(0, result.output.indexOf('References by file'));
+
+      expect(definitions).toContain('func (s *Server) Listen(port int) error {');
+      expect(definitions).not.toContain('return s.Listen(port)');
     });
 
     it('narrows to one language when asked', async () => {

@@ -56,7 +56,7 @@ describe('DELETE /api/sessions/:id when a child cannot be let go', () => {
         // What is still at work has gone before anything of its run is touched.
         expect(existsSync(join(worktree, 'a.txt'))).toBe(true);
       });
-      const pool = { hasSession: vi.fn().mockReturnValue(true), holds: vi.fn().mockReturnValue(true), heldElsewhere: vi.fn().mockReturnValue(false), close, stopTree } as unknown as OrchestratorPool;
+      const pool = { hasSession: vi.fn().mockReturnValue(true), holds: vi.fn().mockReturnValue(true), heldElsewhere: vi.fn().mockReturnValue(false), runLiveElsewhere: vi.fn().mockReturnValue(null), markDeleted: vi.fn().mockReturnValue(null), close, stopTree } as unknown as OrchestratorPool;
       const app = new Hono();
       app.route('/api/sessions', sessionsRoute(pool));
 

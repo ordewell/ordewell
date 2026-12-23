@@ -1,5 +1,5 @@
 import React from 'react';
-import { loopRowParts, scriptTaskText } from '@ordewell/core/plan-utils';
+import { loopRowParts, scriptTaskText, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView, TaskStatusKind } from '@ordewell/core';
 // The design kit's runner badge and status shape, by path: chat stays free of
 // Lucide, which neither runners.tsx nor status.tsx imports.
@@ -195,6 +195,17 @@ function KindBadges({ task, row, ai = true }: { task: Task; row: Pick<TaskRowVie
   );
 }
 
+/** How far a delegated task's child plan is and what its budget has left, and that a Stop is still winding it down. */
+export function DelegatedMeta({ delegated }: { delegated: TaskRowView['delegated'] }) {
+  if (!delegated || !(delegated.counts || delegated.tokens || delegated.stopping)) return null;
+  return (
+    <span className="task-delegated-meta">
+      {(delegated.counts || delegated.tokens) && <span className="task-delegated-line">{[delegated.counts, delegated.tokens].filter(Boolean).join(' · ')}</span>}
+      {delegated.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span>}
+    </span>
+  );
+}
+
 /** The badges that ask for the user or say where a loop is: a stale assignment, the loop's round, a merge gate, a conflict or its repair. */
 export function TaskSummaryBadges({ row }: { row: Pick<TaskRowView, 'assignmentFlag' | 'assignmentConsequence' | 'loop' | 'mergeGate' | 'conflict' | 'repairing' | 'repairWaiting'> }) {
   return (
@@ -278,17 +289,8 @@ const CHECK_STATE: Record<TaskStatusKind, 'done' | 'running' | 'stalled' | 'fail
  *  Mark complete / Mark not done at the bottom of the expanded details. */
 export function TaskCheck({ row }: { row: Pick<TaskRowView, 'status'> }) {
   const state = CHECK_STATE[row.status];
-  const title = state === 'done'
-    ? 'Executed'
-    : state === 'running'
-      ? 'Running'
-      : state === 'stalled'
-        ? 'Stalled: no output recently'
-        : state === 'skipped'
-          ? 'Skipped: nothing of it landed'
-          : state === 'failed'
-            ? 'Failed'
-            : 'To do';
+  const why = state === 'stalled' ? ': no output recently' : state === 'skipped' ? ': nothing of it landed' : '';
+  const title = `${taskStatusLabel(row.status)}${why}`;
   return (
     <span className={`task-check ${state}`} role="img" aria-label={title} title={title}>
       {state === 'done' && (

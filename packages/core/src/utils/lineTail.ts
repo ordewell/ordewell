@@ -9,6 +9,7 @@
  */
 
 import { openValueStart } from './redactSecrets';
+import { textTail } from './textCut';
 
 export interface LineTailLimits {
   /** Raw chars kept for redaction. Larger than `showChars`, so a line that will be shown is never one the buffer had to cut. */
@@ -101,7 +102,7 @@ export class LineTail {
     const kept = this.skipped === undefined ? this.text : this.text + tooLong(this.skipped, 'keep');
     const clean = redactUnder(this.head, kept, redact).trim();
     if (clean.length <= this.limits.showChars) return clean;
-    const cut = clean.slice(-this.limits.showChars);
+    const cut = textTail(clean, this.limits.showChars);
     if (clean[clean.length - cut.length - 1] === '\n') return cut;
     const newline = cut.indexOf('\n');
     return newline < 0 ? cut : cut.slice(newline + 1);

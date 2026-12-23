@@ -1,5 +1,7 @@
+import type { RecordHeld } from './decisionRecord';
 import { isUserMessage, type ContextCheckpoint, type ConversationMessage } from '../models/Task';
 import type { Attachment } from '../models/Attachment';
+import { textHead } from '../utils/textCut';
 
 /**
  * User messages a compaction keeps verbatim, with the replies that follow
@@ -16,7 +18,14 @@ const SUMMARY_CLOSE = '</conversation_summary>';
  * and a harness planner's summary turn alike: one source, so neither falls
  * behind the other.
  */
-export const HISTORY_KEEPS = 'Keep: the user\'s goal; every instruction, constraint and preference still standing, with any skill loaded into the conversation by name and what it requires; the decisions made and why; open questions and what the planner was waiting on; the findings; and what the planner said it did or would do.';
+const HISTORY_KEEPS = 'Keep: the user\'s goal; every instruction, constraint and preference still standing, with any skill loaded into the conversation by name and what it requires; the decisions made and why; open questions and what the planner was waiting on; the findings; and what the planner said it did or would do.';
+
+/** The same beside a decision record, which already keeps what was settled (ADR-0067). */
+const HISTORY_KEEPS_BESIDE_RECORD = 'Keep what the decision record below does not hold: the user\'s goal; any skill loaded into the conversation by name and what it requires; an instruction, preference, decision or open question still standing that it lacks; what the planner was waiting on; the findings; status, results and releases that still matter; and what the planner said it did or would do.';
+
+export function historyKeeps(record: string | null): string {
+  return record ? HISTORY_KEEPS_BESIDE_RECORD : HISTORY_KEEPS;
+}
 
 /** What every summary keeps, of the history or of a turn. */
 export const SUMMARY_KEEPS: readonly string[] = [
@@ -43,7 +52,7 @@ export function currentPlanBlock(planLines: readonly string[] | null): string[] 
 export function summaryRequest(planLines: readonly string[] | null, record: string | null = null, images: readonly string[] = []): string {
   return [
     'The user asked to condense this planning conversation. Write a summary that will replace everything said so far, so the conversation can carry on from it alone.',
-    HISTORY_KEEPS,
+    historyKeeps(record),
     ...SUMMARY_KEEPS,
     'Reply in plain prose or short lists. Do not emit task operations, plan JSON or task reads, and do not run tools — the tasks are not changing in this turn.',
     SUMMARY_TAGS,
@@ -72,7 +81,7 @@ export function imagesBeside(images: readonly string[]): string[] {
  */
 export function recordBeside(record: string | null): string[] {
   return record ? [
-    'The decision record below is restated whole beside your summary: do not repeat its entries. Say where things stand — what is in progress, what the planner was waiting on — and what else the record does not hold.',
+    'The decision record below is restated whole beside your summary. Repeat, reword or list nothing it holds, not even in brief or by its ids. Say where things stand — what is in progress, what the planner was waiting on — and what else the record does not hold.',
     record,
   ] : [];
 }
@@ -154,7 +163,7 @@ export function imagesSent(messages: readonly ConversationMessage[]): string[] {
 
 export function oneLine(text: string, max: number): string {
   const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  return line.length > max ? `${textHead(line, max - 1)}…` : line;
 }
 
 /** A saved or received checkpoint as it must be to be trusted: anything else is read as a plain marker. */
@@ -197,11 +206,12 @@ export function modelContext(transcript: readonly ConversationMessage[]): Conver
   return checkpoint ? [transcript[checkpoint.at], ...verbatim] : verbatim;
 }
 
-/** How many decision record entries the summary heading the model context restates (ADR-0067): none without a checkpoint. */
-export function seededRecord(transcript: readonly ConversationMessage[]): number {
+/** What the summary heading the model context restates of the decision record (ADR-0067): nothing without a checkpoint. */
+export function seededRecord(transcript: readonly ConversationMessage[]): RecordHeld {
   const checkpoint = newestCheckpoint(transcript);
-  const record = checkpoint ? transcript[checkpoint.at].checkpoint?.record : undefined;
-  return typeof record === 'number' && Number.isInteger(record) && record > 0 ? record : 0;
+  const { record, retired } = (checkpoint && transcript[checkpoint.at].checkpoint) || {};
+  const count = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0);
+  return { entries: count(record), retired: count(retired) };
 }
 
 /** Where the planner's context resumes verbatim: no new checkpoint may cut before it. */

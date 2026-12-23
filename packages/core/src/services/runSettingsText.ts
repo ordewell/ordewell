@@ -10,7 +10,7 @@ export const SUPERVISOR_LEVEL_LABEL: Record<SupervisorLevel, string> = { off: 'O
 export const supervisorPausedLine = (until: number): string =>
   `Paused by its wake-up rate guard until ${new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const onOff = (value: boolean): string => (value ? 'on' : 'off');
 
 export const supervisorSummary = (run: GlobalRunSettings): string =>
@@ -19,6 +19,10 @@ export const automergeSummary = (run: GlobalRunSettings): string => `Merge autom
 export const PLANNED_WITH_LABEL = 'Planned-with line in commits Ordewell writes';
 export const trailerSummary = (run: GlobalRunSettings): string => `${PLANNED_WITH_LABEL}: ${onOff(run.plannedWithTrailer)}`;
 export const autorunSummary = (run: GlobalRunSettings): string => `Autorun: ${onOff(run.autorun)}`;
+export const TASK_CONNECTORS_LABEL = 'Let tasks use my claude.ai connectors';
+// Names no subplanner: a surface that offers no delegation says nothing of one (ADR-0056 M9).
+export const TASK_CONNECTORS_HINT = 'Claude Code tasks load your claude.ai connectors, such as mail and documents, only when this is on. Your planner has them either way.';
+export const taskConnectorsSummary = (run: GlobalRunSettings): string => `${TASK_CONNECTORS_LABEL}: ${onOff(run.tasksUseClaudeAiConnectors)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>
   `Delegation: ${run.delegationTokens > 0 ? `on, ${run.delegationTokens} tokens for a tree` : run.delegationBudget > 0 ? `off, ${run.delegationBudget} tokens kept for a tree` : 'off'}`;
 
@@ -132,6 +136,11 @@ export function treeBudgetWarning(budget: number): string | null {
   return budget > 0 && budget < LOW_TREE_BUDGET
     ? `Under ${tokens(LOW_TREE_BUDGET)} tokens a tree may spend it all planning and stop blocked: each delegated task needs at least ${tokens(MIN_DELEGATED_TOKENS)}.`
     : null;
+}
+
+/** What a tree budget comes to, wherever a surface shows one: `note` is what that surface adds, and a budget too small to get past planning carries its warning last (ADR-0055 D19). */
+export function treeBudgetHint(budget: number, note?: string): string {
+  return [`A tree of plans may spend up to ${tokens(budget)} ${budget === 1 ? 'token' : 'tokens'}.`, note, treeBudgetWarning(budget)].filter(Boolean).join(' ');
 }
 
 /** `on`/`off` as a switch's value; null for anything else. */

@@ -162,14 +162,13 @@ describe('the frame, side by side and stacked', () => {
   });
 
   it('moves the run hint to the status row only when the body has no room for the plan header', () => {
-    const waiting: TaskView[] = [{ ...task(0), status: 'awaiting_user' }];
-    const hint = '1 task waits for you';
-    const count = (state: TuiState): number => render(state).filter((line) => line.includes(hint)).length;
+    const held = { tasks: [task(0)], runMerge: { waitingAtGate: true, paused: true, handoff: { repos: [], landed: [] } } };
+    const count = (state: TuiState): number => render(state).filter((line) => line.includes('paused')).length;
 
-    const roomy = withBody(6, 40, { tasks: waiting });
-    const cramped = withBody(1, 40, { tasks: waiting });
+    const roomy = withBody(6, 40, held);
+    const cramped = withBody(1, 40, held);
     expect(bodyPanes(roomy).plan!.rows).toBeGreaterThan(0);
-    expect(rowOf(render(roomy), `Plan 0/1 · ${hint}`)).toBe(bodyPanes(roomy).plan!.row);
+    expect(rowOf(render(roomy), 'Plan 0/1 · paused')).toBe(bodyPanes(roomy).plan!.row);
     expect(count(roomy)).toBe(1);
 
     expect(bodyPanes(cramped).plan!.rows).toBe(0);

@@ -130,9 +130,13 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
     case 'delete': {
       const discardUnmerged = args.includes('--discard-unmerged');
       const [sessionId] = args.filter((a) => a !== '--discard-unmerged');
-      return sessionId
-        ? step(state, [{ type: 'deleteSession', sessionId, ...(discardUnmerged ? { discardUnmerged: true as const } : {}) }])
-        : fail(state, 'Usage: /delete <session-id> [--discard-unmerged]');
+      if (sessionId) return step(state, [{ type: 'deleteSession', sessionId, ...(discardUnmerged ? { discardUnmerged: true as const } : {}) }]);
+      // Giving up unmerged work is typed for one named session, never picked off a list.
+      if (discardUnmerged) return fail(state, 'Usage: /delete <session-id> [--discard-unmerged]');
+      return step(
+        { ...state, overlay: { kind: 'picker', picker: picker('Delete a session', [], { kind: 'delete-session' }, { filterable: true }) } },
+        [{ type: 'loadSessions' }],
+      );
     }
 
     case 'add-task':

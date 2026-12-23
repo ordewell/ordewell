@@ -89,6 +89,9 @@ export async function daemonCall<Id extends DaemonRouteId>(transport: DaemonTran
   throw refusalOf(result.status, result.data, result.error);
 }
 
+/** {@link daemonCall} over the transport a host holds: the same rows, the same refusals. */
+export type DaemonCall = <Id extends DaemonRouteId>(route: Id, params?: DaemonRouteParams, body?: RouteBody<Id>) => Promise<RouteResponse<Id>>;
+
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

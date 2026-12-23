@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { addRunnerAccount, renameRunnerAccount, runnerAccountsFile, openTaskLog, RUN_SETTINGS_DEFAULTS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD,
-  createTask, defaultEnabledRunners, saveSession, saveState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
+  createTask, defaultEnabledRunners, saveSession, saveState, loadState, RunnerRegistry, recordedInstalledPlanner, resetInstalledPlanner,
   RunnerInstallation as RealRunnerInstallation, recordRunnerAuth, recordedRunnerAuth, resetRunnerAuth, verifyRunnerSignIn,
   type AiProvider, type DiscoveredModel, type GlobalRunSettings, type IRunner, type LegacyPlanState, type PlannerUsability,
   ModelResolver as RealModelResolver, type ModelResolver, type PlannerModelMemory, type RunnerInstallation,
@@ -961,6 +961,19 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     await vi.waitFor(() => expect(__panels).toHaveLength(1));
     expect(__panels[0].viewType).toBe('ordewellTaskLog');
     expect(__panels[0].title).toBe('Task 1 · Parse JSON');
+  });
+
+  it('drops a session another host deleted, its restore snapshot with it, so no later window saves it back (ADR-0049 L9)', async () => {
+    saveState(planWithOneTask('build a parser'), h.workspace, 'deleted-elsewhere');
+    await h.host.start();
+    h.chat.provider.setState.mockClear();
+
+    h.sessionDeps.current!.onDeletedElsewhere!();
+
+    expect(h.chat.provider.setState).toHaveBeenCalledWith('empty');
+    expect(loadState(h.workspace)).toBeNull();
+    h.host.dispose();
+    expect(loadState(h.workspace)).toBeNull();
   });
 
   it('has the plan loaded before VS Code asks it to restore a task-log tab', async () => {

@@ -6,6 +6,7 @@ import type { ResearchChat, ResearchTurn, ToolCall, ToolResult } from './BaseAiS
 import type { UserPart } from './model/types';
 import { ChatHistory, historyProblem, messageChars, type CompactableMessage } from './contextCompaction';
 import { condensedNotice } from './conversationSummary';
+import { CLEANUP_LIMITS, runCleanup, type RecordCleanup, type RecordCleanupCall } from './recordCleanup';
 import { callKey, condense, effectLedger, effectReceipts, summaryLimits, turnProgressNote, ContextSummaryError, type SummaryCall, type SummaryLimits, type SummarySubject } from './contextSummary';
 import { CONTEXT_BUDGET, PlannerContextExhaustedError, callBudget, replyTokens, type CallBudget, type ChatBudget, type ContextExhaustion, type ContextSummaryAttempt, type ModelLimits } from './plannerContextBudget';
 
@@ -39,6 +40,8 @@ export interface ConversationCompactionHost {
   planLines(): readonly string[] | null;
   /** The decision record a summary of the history is written beside and its checkpoint restates (ADR-0067); null when nothing in it stands. */
   record(): string | null;
+  /** The cleanup of the record a checkpoint opens with (ADR-0067); null when nothing in it stands. */
+  cleanup(): RecordCleanup | null;
 }
 
 export interface LandedHistory {
@@ -54,6 +57,7 @@ export interface LandedHistory {
 export interface ChatCompaction {
   host: ConversationCompactionHost;
   summarize: SummaryCall;
+  clean: RecordCleanupCall;
   /** One phase of a compaction, for the turn's stream. */
   onCompaction: (compaction: PlannerCompaction) => void;
 }
@@ -131,8 +135,8 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * again whole by {@link resend}, so no tool runs twice.
    */
   private held: CallInput<M> | null = null;
-  /** The open turn, and where its messages begin: its own context is never condensed as history that landed. */
-  private turn: { id: string; at: number } | null = null;
+  /** The open turn, and where its messages begin: its own context is never condensed as history that landed. `cleaned`: a cleanup of the record ran in it. */
+  private turn: { id: string; at: number; cleaned?: boolean } | null = null;
   /** The calls the open turn made that its condensed rounds no longer show, carried from one condensing to the next. */
   private done: string[] = [];
   /** The same calls by {@link callKey}, each to the head of what it returned: what answers one asked for again (see {@link answered}). */
@@ -492,7 +496,13 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     };
     let outcome: PlannerCompactionOutcome = 'stopped';
     try {
-      if (landed) await stage(() => this.condenseLanded(landed, id, summarize, compaction.host));
+      if (landed) await stage(async () => {
+        // One a turn: a summary that failed after it is tried again before the next call, and the record is as it left it.
+        const cleanup = turn.cleaned ? null : compaction.host.cleanup();
+        if (cleanup) turn.cleaned = true;
+        if (cleanup) await runCleanup(cleanup, (within) => cleanRecord(compaction.clean, { model, limits, cleanup, signal: within }, (record) => this.chat.onUsage?.(record)), signal);
+        return this.condenseLanded(landed, id, summarize, compaction.host);
+      });
       if (over()) await stage(async () => {
         const plan = this.planTurn(input, room, allowance);
         return plan ? this.condenseTurn(plan, summarize) : false;
@@ -660,6 +670,7 @@ export interface ContextSummarizer {
   wantedReply: number;
   charsPerToken: number;
   call: SummaryCall;
+  clean: RecordCleanupCall;
 }
 
 /**
@@ -686,4 +697,12 @@ export async function condenseConversation(live: ResearchChat | undefined, reque
     current: () => summarizer().model === model,
     onUsage: (record) => request.onProgress({ type: 'usage', record: { ...record, aggregate: true } }),
   });
+}
+
+/** An API planner's cleanup of the decision record, for `/compact` and an automatic compaction alike (ADR-0067). */
+export function cleanRecord(
+  call: RecordCleanupCall, { model, limits, cleanup, signal }: { model: string; limits: ModelLimits | undefined; cleanup: RecordCleanup; signal?: AbortSignal }, onUsage: (record: UsageRecord) => void,
+): Promise<void> {
+  // Spend, counted like any call's, that measures nothing of the live context.
+  return call({ model, cleanup, maxOutputTokens: replyTokens(limits, CLEANUP_LIMITS.maxOutputTokens), signal }, (record) => onUsage({ ...record, aggregate: true }));
 }

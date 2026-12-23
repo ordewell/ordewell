@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import http from 'http';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { ApiClient } from '../../apiClient';
 import { wireRoute } from '../../__tests__/wireRoute';
 
@@ -96,6 +99,24 @@ describe('handleResumeRun', () => {
     expect(hits).toEqual(['POST /api/plans/session-7/resume-run']);
     expect(stdout).toContain('To run it again: ordewell retry 5 --session-id session-7');
     srv.close();
+  });
+
+  it('resumes the short id from status in the selected workspace', async () => {
+    const full = 'session-9a407a988bb0706e009055b784ac2257';
+    const hits: string[] = [];
+    const srv = await daemon({ status: 200, body: { result: empty } }, hits);
+    const ws = mkdtempSync(join(tmpdir(), 'ow-resume-'));
+    try {
+      const dir = join(ws, '.ordewell', 'sessions');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 's.json'), JSON.stringify({ meta: { id: full } }));
+      const { handleResumeRun } = await import('../resume-run');
+      await capture(() => handleResumeRun(['84ac2257', '--workspace', ws], new ApiClient(srv.port, ws)));
+      expect(hits).toEqual([`POST /api/plans/${full}/resume-run`]);
+    } finally {
+      srv.close();
+      rmSync(ws, { recursive: true, force: true });
+    }
   });
 
   it('takes --session-id too', async () => {

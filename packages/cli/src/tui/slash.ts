@@ -1,4 +1,4 @@
-import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, walkPlan, type RunnerCommand } from '@ordewell/core';
+import { ALL_PROVIDERS, PROVIDER_PRIORITY, SSH_OSES, findRunnerCommand, isPlannerBackend, taskRowActions, walkPlan, type RunnerCommand, type TaskType } from '@ordewell/core';
 import { runnerIdList } from '../runnerNames';
 
 export interface ParsedCommand {
@@ -45,7 +45,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // Planning. There is deliberately no `/plan`: typing the goal *is* the way to
   // start planning, and an alias for it only shadowed `/planner` on completion.
   { name: 'run', usage: '/run', description: 'Run the plan: a drafted one starts, and a running one takes in the tasks that wait for approval', category: 'planning' },
-  { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: superseded entries too)", category: 'planning' },
+  { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: closed entries too)", category: 'planning' },
   { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active', category: 'planning' },
   { name: 'resume-run', usage: '/resume-run', description: 'After a restart: land the work it owed, continue the tasks it cut off in their saved sessions, start the rest, and list what is left for you', category: 'planning' },
   { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning', listedWhen: 'resend-pending' },
@@ -81,7 +81,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'compact', usage: '/compact [retry]', description: 'Condense what the planner is sent into a summary; the full conversation, the last two exchanges and all tasks are kept. retry: retry compaction of a planner paused on its context', category: 'session' },
   { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork the conversation from just before one of your messages, after a confirmation (the original is kept)', category: 'session' },
   { name: 'new', usage: '/new', description: 'Start a new session', category: 'session' },
-  { name: 'delete', usage: '/delete <id> [--discard-unmerged]', description: 'Delete a saved session', category: 'session' },
+  { name: 'delete', usage: '/delete [id] [--discard-unmerged]', description: 'Delete a saved session', category: 'session' },
 
   // System
   { name: 'help', usage: '/help', description: 'Show available commands', category: 'system' },
@@ -329,6 +329,7 @@ export interface ArgTask {
   id: string;
   order: number;
   title: string;
+  type: TaskType;
   status: string;
   awaitingReason?: string;
   subtasks?: readonly ArgTask[];
@@ -361,7 +362,7 @@ const FIXED_CHOICES: Record<string, readonly string[]> = {
 
 /** The tasks a command is for come first; the rest stay, because the daemon, not this list, decides what a command accepts. */
 const TASK_FIRST: Record<string, (task: ArgTask) => boolean> = {
-  retry: (t) => t.status === 'failed',
+  retry: (t) => taskRowActions(t).includes('retry'),
   cancel: (t) => t.status === 'in_progress',
   skip: (t) => t.status === 'pending' || t.status === 'approved' || t.status === 'failed',
   complete: (t) => t.status !== 'completed' && t.status !== 'skipped',

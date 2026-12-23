@@ -9,6 +9,7 @@ import { SANDBOX_EXEC, SeatbeltBackend } from './seatbelt';
 import { processAlive } from '../../utils/processTree';
 import { childEnv } from '../harness/childEnv';
 import { execProbe, MEMORY_LIMIT_SIGNAL, type ProbeExec, type SandboxBackend, type SandboxGitEntry, type SandboxInvocation, type SandboxLaunch, type SandboxLimits, type SandboxProfile } from './SandboxBackend';
+import { textHead } from '../../utils/textCut';
 
 /**
  * The planner's shell inside an OS sandbox (ADR-0011): every command the
@@ -329,7 +330,8 @@ function unavailable(cause: string, fix?: string): PlannerSandboxAvailability {
 const USERNS_FAILURE = /uid map|user namespace|RTM_NEWADDR|Operation not permitted|Permission denied/i;
 
 function firstLine(text: string): string {
-  return text.split('\n').find((line) => line.trim())?.trim().slice(0, 200) ?? text;
+  const first = text.split('\n').find((line) => line.trim())?.trim();
+  return first === undefined ? text : textHead(first, 200);
 }
 
 async function detect(deps: PlannerSandboxDeps): Promise<PlannerSandboxAvailability> {

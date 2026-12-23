@@ -17,7 +17,7 @@ import { savedWhileRunning, sessionDataDir } from './sessionStore';
  * does each read-only attempt's saved patch (ADR-0050): it is work, not a log.
  */
 
-const TRIM_AFTER_MS = TRIM_AFTER_DAYS * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Kept in the data dir, not the session file: a save rewrites the whole header, and a trim is no change of the session's own. */
 const MARK_FILE = 'trimmed.json';
@@ -31,15 +31,15 @@ const time = (at: string | undefined): number => (at === undefined ? NaN : Date.
 
 /**
  * Whether a listed session is due a trim at `now`: unpinned, and neither
- * opened, saved nor created in the last {@link TRIM_AFTER_DAYS} days. A save
- * counts: no session from before `lastOpenedAt` was recorded has one, and not
- * every way back into a session records an open. One trimmed since it was
- * last opened and last saved has nothing more to give.
+ * opened, saved nor created in the last `days` days. A save counts: no
+ * session from before `lastOpenedAt` was recorded has one, and not every way
+ * back into a session records an open. One trimmed since it was last opened
+ * and last saved has nothing more to give. 0 turns cleanup off.
  */
-export function trimDue(meta: SessionMeta, pinned: boolean, now: Date): boolean {
-  if (pinned) return false;
+export function trimDue(meta: SessionMeta, pinned: boolean, now: Date, days: number = TRIM_AFTER_DAYS): boolean {
+  if (pinned || days <= 0) return false;
   const last = Math.max(...[meta.lastOpenedAt, meta.updatedAt, meta.createdAt].map(time).filter((at) => !Number.isNaN(at)));
-  if (!Number.isFinite(last) || now.getTime() - last < TRIM_AFTER_MS) return false;
+  if (!Number.isFinite(last) || now.getTime() - last < days * DAY_MS) return false;
   const trimmed = time(meta.trimmedAt);
   return Number.isNaN(trimmed) || trimmed < last;
 }
@@ -61,13 +61,13 @@ export function sessionTrimmedAt(sessionId: string, baseDir?: string): string | 
  * removing nothing, for a session saved with a task still at work: the load
  * that settles such a task reads its verdict from the attempt's log
  * (ADR-0081). Null too while the workspace's record of opens cannot vouch for
- * the last 60 days (`opensRecordedSince`), or its list of pins cannot
+ * the last `days` days (`opensRecordedSince`), or its list of pins cannot
  * (`pinsRecordedSince`): a session opened in them would read as unopened, and
  * a pinned one as unpinned. The caller has made sure nobody holds the session.
  */
-export async function trimSession(sessionId: string, baseDir: string, now: Date): Promise<{ bytes: number } | null> {
-  if (savedWhileRunning(sessionId, baseDir)) return null;
-  const since = new Date(now.getTime() - TRIM_AFTER_MS);
+export async function trimSession(sessionId: string, baseDir: string, now: Date, days: number = TRIM_AFTER_DAYS): Promise<{ bytes: number } | null> {
+  if (days <= 0 || savedWhileRunning(sessionId, baseDir)) return null;
+  const since = new Date(now.getTime() - days * DAY_MS);
   if (!opensRecordedSince(baseDir, since) || !pinsRecordedSince(baseDir, since)) return null;
   const data = sessionDataDir(sessionId, baseDir);
   const bytes = await trimDataDir(data);

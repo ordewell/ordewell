@@ -9,10 +9,12 @@ const SHOW_CURSOR = '\x1b[?25h';
 // them as keystrokes, so a pasted newline cannot submit the input.
 const PASTE_MODE_ON = '\x1b[?2004h';
 const PASTE_MODE_OFF = '\x1b[?2004l';
-// Kitty keyboard protocol "disambiguate" flag: without it, most terminals send
-// Shift+Enter as the same bytes as plain Enter. Supporting terminals then emit
-// the CSI-u form keys.ts decodes; others just ignore the unrecognized CSI.
-const KITTY_KEYBOARD_ON = '\x1b[>1u';
+// Kitty keyboard protocol "disambiguate" flag (1): without it, most terminals
+// send Shift+Enter as the same bytes as plain Enter. Supporting terminals then
+// emit the CSI-u form keys.ts decodes; others just ignore the unrecognized CSI.
+// With it, Ctrl+C on a Cyrillic or Greek layout arrives as that layout's letter
+// instead of the ^C byte, so "alternate keys" (4) asks for the Latin key too.
+const KITTY_KEYBOARD_ON = '\x1b[>5u';
 const KITTY_KEYBOARD_OFF = '\x1b[<u';
 // Normal tracking (1000) reports button/wheel events; button-event tracking
 // (1002) adds motion reports, but only while a button is held — which is what a

@@ -1,4 +1,4 @@
-import { DISCONNECT_NOTE } from '@ordewell/core';
+import { DISCONNECT_NOTE, describeHolder } from '@ordewell/core';
 import { endpointUrlProblem, isApiProvider, noModelListMessage, overrideNeedsConfirmation, runnerHasNoModelList } from '@ordewell/core';
 import { bodyRows, explainScrollMax, helpScrollMax, recordScrollMax } from '../layout';
 import { findTask, refFor, visibleItems, type PickerItem, type PickerState, type TuiState } from '../state';
@@ -91,6 +91,7 @@ function runConfirm(
     const { sessionId, machine, name } = overlay.action;
     return step(closed, [{ type: 'disconnectMachine', sessionId, machine, name }]);
   }
+  if (overlay.action.kind === 'delete-session') return step(closed, [{ type: 'deleteSession', sessionId: overlay.action.sessionId }]);
   if (overlay.action.kind === 'remove-account') return step(closed, [{ type: 'removeAccount', runner: overlay.action.runnerId }]);
   if (overlay.action.kind === 'force-start-gated') {
     if (!state.sessionId) return step(closed);
@@ -296,8 +297,31 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return chooseAnswer(state, picker.action.escalationId, item.id);
     case 'rewind':
       return pickRewindTarget(state, Number(item.id));
-    case 'delete-session':
-      return step(closed, [{ type: 'deleteSession', sessionId: item.id }]);
+    case 'delete-session': {
+      // The daemon refuses to delete a run another process has at work (ADR-0049 L8), so there is nothing to ask.
+      const elsewhere = state.sessions.find((s) => s.id === item.id && s.run !== undefined)?.heldBy;
+      if (elsewhere) return step(say(state, 'error', `Session ${item.id.slice(-8)} is running in ${describeHolder(elsewhere)}. Stop it there first, then delete it.`));
+      // Two sessions can share a goal, so the question names the short id that
+      // `ordewell status` prints; a running one or an answering planner says
+      // deleting stops it.
+      const session = state.sessions.find((s) => s.id === item.id);
+      const running = session?.run !== undefined;
+      const planning = session?.planner !== undefined;
+      return step({
+        ...state,
+        overlay: {
+          kind: 'confirm',
+          title: `Delete session ${item.id.slice(-8)}?`,
+          message: running
+            ? 'It is running now. Deleting stops the run and removes its plan and conversation for good.'
+            : planning
+              ? 'The planner is answering now. Deleting stops it and removes its plan and conversation for good.'
+              : 'Its plan and conversation are removed for good.',
+          quote: item.label,
+          action: { kind: 'delete-session', sessionId: item.id },
+        },
+      });
+    }
     case 'connected':
       if (item.id === CONNECT_STEPS_ROW) return remoteGuide(closed, undefined);
       if (!state.sessionId) return step(closed);

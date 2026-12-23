@@ -136,7 +136,7 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
 
     pool.subscribe('s1', listening.ws, root);
 
-    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 2048, sessions: 1 }, unmerged: 2, unreadable: 0 }]));
+    await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 2048, sessions: 1, days: 60 }, unmerged: 2, unreadable: 0 }]));
     expect(listening.listChanged()).toEqual([{ type: 'sessions_changed', workspace: root, change: 'trimmed' }]);
     expect(existsSync(log)).toBe(false);
     expect(loadSession('s3', root)!.meta.trimmedAt).toBeDefined();

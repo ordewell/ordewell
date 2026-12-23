@@ -1,6 +1,6 @@
-import type { ConnectedMachine, SessionRunActivity } from '@ordewell/core';
+import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
 import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
-import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
@@ -192,10 +192,13 @@ export interface SessionView {
   status: string;
   createdAt: string;
   run?: SessionRunActivity;
+  planner?: SessionPlannerActivity;
   /** The other machines on it as the list said, on the machine doing the work (ADR-0084 M9). */
   connected?: readonly ConnectedMachine[];
   /** What its data dir holds on disk, as the daemon measured it; absent from a daemon older than that. */
   dataBytes?: number;
+  /** The live host that has it open, when that is not this daemon: a delete is refused while its run is at work there. */
+  heldBy?: SessionHolder;
 }
 
 export interface ModelView {
@@ -353,7 +356,7 @@ export interface ApprovalRequestView {
 
 export type Overlay =
   | { kind: 'help'; scroll?: number; sheet?: 'commands' | 'keys' }
-  /** The planner's decision record (ADR-0067), read-only; `all` also lists what a later entry superseded. */
+  /** The planner's decision record (ADR-0067), read-only; `all` also lists what was superseded or retired. */
   | { kind: 'record'; scroll?: number; all?: boolean }
   /** `scroll` is how far into the request's `body` the card is read, when the body does not fit. */
   | { kind: 'approval'; request: ApprovalRequestView; scroll?: number }
@@ -417,6 +420,7 @@ export type ConfirmAction =
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
   | { kind: 'remove-task'; taskId: string }
+  | { kind: 'delete-session'; sessionId: string }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
   | { kind: 'force-start-gated'; taskId: string }
@@ -599,7 +603,7 @@ export interface TuiState {
   mergeAsked: boolean;
   /** Derived from `run`; the pane's own shape for a run task. */
   tasks: TaskView[];
-  /** What the planner has recorded as it went (ADR-0067), every entry, superseded ones included. */
+  /** What the planner has recorded as it went (ADR-0067), every entry, closed ones included. */
   decisionRecord: DecisionRecordEntry[];
   focus: Focus;
   /** Index into `planRows` (top-level tasks, plus an expanded task's subtasks) for the plan pane's cursor. */

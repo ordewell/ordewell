@@ -46,21 +46,31 @@ on one machine can disagree.
 ## Decision
 
 **Full/Guarded, the supervisor level, merge at gates automatically, autorun,
-the retry limit, the wake-up read budget and delegation are the user's settings,
-saved machine-wide in `settings.json`.** Full/Guarded, the supervisor level, the
-merge setting, autorun, the retry limit and delegation are changed through
-`/settings` (or the headless commands behind it). The wake-up read budget and the Planned-with line
-have no panel row: only `ordewell supervisor reads <n>` or an edit of the file
-sets the budget, and only `ordewell trailer` or an edit of the file sets the
-line. A change made through `/settings` is saved to the file and applies at once
-to the session it is made in. Every other open session keeps the values it
-opened with; the file is the default a new session (or one reopened after
-closing) starts from, so the last change made anywhere is what the next session
-opens with. The Planned-with line is the exception: every session reads it from
-the user's setting as it writes a commit, so a change reaches the next landing in
-any session. Autorun, a new setting, starts the plan when the planner submits
-it. Full/Guarded and the parallel limit are not run settings and stay
-machine-wide: every open session sees a change to them.**
+the retry limit, the wake-up read budget, log cleanup days, whether tasks use
+the claude.ai connectors and delegation are
+the user's settings, saved machine-wide in `settings.json`.** Full/Guarded, the
+supervisor level, the merge setting, autorun, the retry limit, the connectors
+choice and delegation are
+changed through `/settings` (or the headless commands behind it). The wake-up
+read budget and the Planned-with line have no panel row: only
+`ordewell supervisor reads <n>` or an edit of the file sets the budget, and only
+`ordewell trailer` or an edit of the file sets the line. Unused-session log
+cleanup appears only in the desktop's Settings, under Advanced, and in the file;
+the `/settings` panels and the headless commands do not set it. A change made
+through `/settings` is saved to the file and applies at once to the session it
+is made in. Every other open session keeps the values it opened with; the file
+is the default a new session (or one reopened after closing) starts from, so the
+last change made anywhere is what the next session opens with. The Planned-with
+line and the log cleanup days are exceptions: every session reads the line from
+the user's setting as it writes a commit, and every workspace sweep reads the
+cleanup days from the file, so either change reaches the next landing or sweep
+in any session; every surface shows the file's cleanup days for an open session
+too. The connectors choice is one too: each Claude Code task and subplanner
+reads it from the file as it starts
+([ADR-0028](../planner-envelope/0028-planners-never-run-repository-config.md)),
+and every surface shows the file's value for an open session. Autorun, a new setting, starts the plan when the planner submits it.
+Full/Guarded and the parallel limit are not run settings and stay machine-wide:
+every open session sees a change to them.**
 
 ### One store, and a copy per open session
 
@@ -105,6 +115,8 @@ There is no per-plan value and no per-workspace override.
 | merge at gates automatically | on, off | off |
 | autorun | on, off | off |
 | Planned-with line in commits Ordewell writes (not in the panels) | on, off | **on** |
+| tasks use the claude.ai connectors (`tasksUseClaudeAiConnectors`, ADR-0028), shown in the desktop's Settings, under Advanced | on, off | **off** |
+| unused-session log cleanup (`logCleanupDays`, desktop Settings Advanced only) | whole number of days, 7 to 3650; 0 turns it off | **60** |
 | supervisor retry limit | whole number ≥ 0 | 2 |
 | wake-up read budget (not in the panels) | whole number ≥ 1 | 12 |
 | delegation (ADR-0055 D21), shown as Subplanners | off, or a tree's budget in tokens | **off** |
@@ -125,7 +137,8 @@ the TUI and the Run block of the chat's Settings panel in VS Code. A change is
 saved as it is made; there is no one-slash-command-per-setting on either surface.
 The headless CLI keeps one command per value for scripts, where no panel exists.
 The Planned-with line and the wake-up read budget have the command and no panel
-row.
+row. Unused-session log cleanup has neither a `/settings` row nor a headless
+command: the desktop's Settings > Advanced and `settings.json` set it.
 
 | headless command | sets |
 |---|---|
@@ -136,6 +149,7 @@ row.
 | `ordewell automerge [on\|off]` | merge at gates automatically |
 | `ordewell trailer [on\|off]` | Planned-with line in commits Ordewell writes |
 | `ordewell autorun [on\|off]` | autorun |
+| `ordewell connectors [on\|off]` | whether tasks use the claude.ai connectors |
 | `ordewell delegation [on\|off\|<tokens>]` | Subplanners on or off (`on` uses the kept budget), and a tree's token budget |
 | `ordewell delegation depth\|tasks\|child-tasks <n>` | a tree's depth, delegated tasks per plan and tasks per child plan |
 | `ordewell parallel [<n>]` | tasks that run at once |
@@ -648,3 +662,5 @@ the daemon reads it from there at generation.
 - 2026-12-21 — a tree's shape limits are set on every surface that sets the switch, the headless `ordewell delegation depth|tasks|child-tasks <n>` included, as ADR-0055 D21 says; this ADR had still said only the desktop set them.
 - 2026-12-21 — a first Subplanners budget is offered, 100,000,000, in the desktop's, the chat's and the TUI's box, and confirmed by the user as before; each warns of a budget under 10,000,000 (ADR-0055 D19).
 - 2026-12-22 — `ordewell delegation` names the suggested budget where none is kept, and warns of one under 10,000,000, as the other surfaces do.
+- 2026-12-23 — unused-session log cleanup (`logCleanupDays`) is a global run setting, 60 days by default, 7 to 3650 days, or 0 to turn it off (ADR-0018 P1). Unlike the per-session copies, each sweep reads it from the file and every surface shows the file's value; the desktop's Settings > Advanced is its only panel, with no `/settings` row or headless command. A session unpinned starts its interval again.
+- 2026-12-23 — whether tasks use the claude.ai connectors is a user setting, off by default (ADR-0028).

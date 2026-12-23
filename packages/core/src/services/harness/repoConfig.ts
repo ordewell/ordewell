@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'fs';
 import * as path from 'path';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp';
+import { textHead } from '../../utils/textCut';
 
 /**
  * What a runner would load from a repository, read by Ordewell for that
@@ -215,7 +216,7 @@ export function instructionsBlock(files: InstructionFile[], role = 'as the plann
     }
     const text = file.text.trim();
     left = room - text.length;
-    parts.push(header + (text.length > room ? `${text.slice(0, room)}\n[… truncated]` : text));
+    parts.push(header + (text.length > room ? `${textHead(text, room)}\n[… truncated]` : text));
   }
   // A reader stops reading at the bound, so how many files lie past it is unknown here.
   if (left <= 0) parts.push('[left out: the rest of the instruction files, past what the planner is given]');

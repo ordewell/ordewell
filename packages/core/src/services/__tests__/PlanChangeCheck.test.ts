@@ -179,7 +179,7 @@ describe('a script added below the root, where nothing can seal (ADR-0056 M9)', 
     tasks: () => [],
     runners: () => ['claude-code'],
     catalog: () => ({ modelsByRunner: {} }),
-    node: () => ({ mandate: child, level: 1 }),
+    node: () => ({ mandate: child, level: 1, offered: true }),
     canSeal: () => Promise.resolve(false),
   });
   const script = { id: 's', title: 'Lint', description: 'lint', type: 'script' as const, commands: [['npm', 'run', 'lint']], sliceType: 'AFK' as const, dependencies: [] };

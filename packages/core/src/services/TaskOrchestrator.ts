@@ -3,7 +3,7 @@ import { baselineCopyFile } from './configBaselineCopy';
 import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
-import type { IRunner, QueuedTaskMessage } from '../interfaces/IRunner';
+import type { IRunner } from '../interfaces/IRunner';
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { RunnerModelRef } from '../models/RunnerCommand';
@@ -11,7 +11,7 @@ import { checksHoldingMerge, checksOf, type DelegationRules } from '../models/De
 import { claimRunnerFirstUseNotice } from './RunnerFirstUseNotice';
 import { summarizeOutput } from './promptAugment';
 import { BufferedTaskOutputSource } from './BufferedTaskOutputSource';
-import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
+import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
 import { PlanStore, assertAssignedRunners } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type {
@@ -36,9 +36,9 @@ import { completesTask, Landing, type LandingMessage, type LandingOutcome, type 
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
-import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
-import { Attempts, type Admitted, type AttemptEnvironment, type AttemptEnded, type EndedAttempt, type TaskAttemptSnapshot } from './Attempts';
+import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
 import { TaskControlError } from './TaskControlError';
 import { landed, planStartWaits, selectReadyTasks, startWaits, waitOf, type ForcedStart, type Readiness, type StartRuleInput, type StartWait, type StartWaitKind } from './readiness';
 import type { ResearchTasks } from './ResearchTasks';
@@ -721,30 +721,8 @@ export class TaskOrchestrator {
     return orchestrator;
   }
 
-  /** Advisory silence timestamp for a task's live runner, or null if not idle. */
-  getIdleSince(taskId: string): string | null {
-    return this.attempts.idleSince(taskId);
-  }
-
-  /** What a live attempt's runner reported through `task_complete` while it winds down (ADR-0018, L1); null otherwise. */
-  getCompletionReceipt(taskId: string): Verdict['reported'] | null {
-    return this.attempts.receipt(taskId);
-  }
-
-  /** Which spawn of a live attempt's runner waits for Ordewell's tools to connect (ADR-0025); null when none does. */
-  getToolsAttaching(taskId: string): 1 | 2 | null {
-    return this.attempts.attaching(taskId);
-  }
-
-  /** A live attempt's latest running-long flag (ADR-0018 W1); null when it has none. */
-  getRunningLong(taskId: string): RunningLongEvent | null {
-    return this.attempts.runningLong(taskId);
-  }
-
-  /** Recent clean output of a task's latest attempt, running or ended; null if it never ran. */
-  getLiveOutput(taskId: string, opts: LiveTailOptions): LiveTail | null {
-    return this.attempts.liveTail(taskId, opts);
-  }
+  /** What a task's attempts say of themselves, read where they are kept: the orchestrator relays none of it. */
+  get attemptReads(): AttemptReads { return this.attempts; }
 
   get storeInstance(): PlanStore { return this.store; }
 
@@ -765,21 +743,6 @@ export class TaskOrchestrator {
   /** See {@link Attempts.holdQuestions}. */
   holdQuestions(held: boolean): void {
     this.attempts.holdQuestions(held);
-  }
-
-  /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
-  getCheckpointQuestion(taskId: string): string | undefined {
-    return this.attempts.checkpointQuestion(taskId);
-  }
-
-  /** Why the task's running attempt's last turn failed, in its runner's words; undefined when it did not. */
-  getTurnFailure(taskId: string): string | undefined {
-    return this.attempts.turnFailure(taskId);
-  }
-
-  /** Whether the task waits at a checkpoint its live attempt can still answer. */
-  awaitsCheckpoint(taskId: string): boolean {
-    return this.attempts.awaitsCheckpoint(taskId);
   }
 
   /** A line from Ordewell to a running task (ADR-0057 R6); false where nothing is running. */
@@ -829,11 +792,6 @@ export class TaskOrchestrator {
   /** Stop a structured task's running turn; it then waits for input like any turn that ends without a `task_complete` call. */
   async interruptTask(taskId: string): Promise<void> {
     await this.attempts.interrupt(taskId);
-  }
-
-  /** What is waiting for a structured task's turn to end; empty for any other task. */
-  getQueuedTaskMessages(taskId: string): QueuedTaskMessage[] {
-    return this.attempts.queued(taskId);
   }
 
   subscribe(observer: OrchestratorObserver): () => void {
@@ -887,20 +845,8 @@ export class TaskOrchestrator {
     if (this.runState.kind === 'scheduling') return 'running';
     return this.runState.kind === 'finished' ? 'completed' : 'approved';
   }
-  get activeTaskIds(): string[] { return [...this.activeSessionMap.keys()]; }
-  /** Task id → session id of every attempt whose runner is up; a spawn in flight has no session yet. */
-  get activeSessionMap(): Map<string, string> {
-    return this.attempts.sessionMap();
-  }
-
-  getAttempt(taskId: string): TaskAttemptSnapshot | undefined {
-    return this.attempts.snapshot(taskId);
-  }
-
-  /** The number of the task's latest attempt, live or ended; 0 before any ran. */
-  latestAttempt(task: Readonly<Task>): number {
-    return this.attempts.latestAttempt(task);
-  }
+  /** The tasks whose runner is up; a spawn in flight has no session yet. */
+  get activeTaskIds(): string[] { return this.attempts.taskIds().filter((id) => this.attempts.liveAttempt(id)?.sessionId); }
 
   /** A planner turn holds new starts: what is ready starts when it releases them. */
   get startsHeld(): boolean { return this.startHolds > 0; }
@@ -958,6 +904,11 @@ export class TaskOrchestrator {
    */
   get startsPending(): boolean {
     return this.admissions > 0 || this.starts.pendingUnasked() || this.runs.blocked || this.store.allTasks.some(resumesOnItsOwn) || this.carriedOn().length > 0;
+  }
+
+  /** A start is admitted and has not claimed its task yet: its run may still be opening. */
+  get startsAdmitted(): boolean {
+    return this.admissions > 0;
   }
 
   /**
@@ -1120,9 +1071,11 @@ export class TaskOrchestrator {
     this.emit('onAutoMerge', { trigger, result, ...(byItself ? { waitedOut: true as const } : {}) });
     if (threw !== undefined) this.tell('error', `Automatic Merge all could not finish: ${threw instanceof Error ? threw.message : String(threw)}`);
     const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
-    const after = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
-    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself).join('; ')}. Ordewell looks again by itself, changing nothing in your checkout, and merges once that clears.`);
-    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result)}. ${after}; ${retriesWhen(result)}.`);
+    const { inChildPlan } = this.runs;
+    const yours = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
+    const after = inChildPlan ? 'What landed stays on the run\'s integration branch' : yours;
+    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.`);
+    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}. ${after}; ${retriesWhen(result, inChildPlan)}.`);
     else this.tell('warn', `${what} stopped. ${after}.`);
   }
 
@@ -2407,7 +2360,7 @@ export class TaskOrchestrator {
       }
       this.retireResolvers(taskId);
       this.runs.takeResolver(taskId);
-      const phase = this.attempts.phaseOf(taskId);
+      const phase = this.attempts.liveAttempt(taskId)?.phase;
       if (phase === 'running' || phase === 'integrating') await this.cancelAttempt(taskId, 'released');
       else {
         // Not left in progress while its worktree goes: it is leaving the plan, not running.
@@ -3133,11 +3086,6 @@ export class TaskOrchestrator {
     await this.tick().catch((err: unknown) => this.tell('error', `Could not start what waited for a slot: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /** The task's live attempt holds a slot: every one does but a delegated task's (ADR-0055 D18). */
-  holdsSlot(taskId: string): boolean {
-    return this.attempts.holdsSlot(taskId);
-  }
-
   /** The task's live attempt waits on this Session's planner: what lets a turn pass the limit (ADR-0055 D18). */
   waitsOnPlanner(taskId: string): boolean {
     const task = this.store.get(taskId);
@@ -3214,7 +3162,10 @@ export class TaskOrchestrator {
 
   private sayQueuedAtGate(task: Readonly<Task>, queued: QueuedStart, unmerged: readonly string[]): void {
     const titles = unmerged.map((id) => `"${this.store.get(id)?.title ?? id}"`).join(', ');
-    this.sayOnce(queued, `Task "${task.title}" waits for Merge all: the work of ${titles} is not merged into your branch yet. Merge all to start it, or force start it again to start it without that work.`);
+    const { inChildPlan } = this.runs;
+    const waits = `Task "${task.title}" waits for Merge all: the work of ${titles} is not merged into ${branchWords(inChildPlan)} yet.`;
+    // Nobody can merge or force start a child plan's task themselves: its own merge is what starts it (ADR-0055 D12).
+    this.sayOnce(queued, inChildPlan ? waits : `${waits} Merge all to start it, or force start it again to start it without that work.`);
   }
 
   /** A start asked for under the whole rule that the rule holds back, in words the user can act on; a turn's hold ends by itself. */
@@ -3391,7 +3342,10 @@ export class TaskOrchestrator {
     if (unsaid.length === 0) return;
     for (const wait of unsaid) this.mergeWaitsSaid.add(wait);
     const one = holders.length === 1;
-    this.tell('warn', `Automatic merging waits for ${andList(holders.map((id) => `task ${this.namedTasks([id])}`))}, which ${one ? 'runs' : 'run'} in your checkout. Use Merge all to merge now, or it merges when ${one ? 'that task ends' : 'those tasks end'}.`);
+    const { inChildPlan } = this.runs;
+    const when = `merges when ${one ? 'that task ends' : 'those tasks end'}`;
+    // No surface offers a person Merge all on a child plan.
+    this.tell('warn', `Automatic merging waits for ${andList(holders.map((id) => `task ${this.namedTasks([id])}`))}, which ${one ? 'runs' : 'run'} in ${checkoutWords(inChildPlan)}. ${inChildPlan ? `It ${when}` : `Use Merge all to merge now, or it ${when}`}.`);
     this.emit('onAutoMergeHeld', { taskId: gate, holders });
   }
 
@@ -3671,7 +3625,7 @@ export class TaskOrchestrator {
     const waiting = this.judgingOnce(() => this.store.allTasks.filter((t) => (!within || within.has(t.id)) && this.getMergeGate(t.id).length > 0 && !startFirst(t)));
     const notice = waiting.length === 0
       ? ''
-      : `Waiting for Merge all: ${waiting.map((t) => `"${t.title}"`).join(', ')} ${waiting.length === 1 ? 'needs' : 'need'} work that is not merged into your branch yet.`;
+      : `Waiting for Merge all: ${waiting.map((t) => `"${t.title}"`).join(', ')} ${waiting.length === 1 ? 'needs' : 'need'} work that is not merged into ${branchWords(this.runs.inChildPlan)} yet.`;
     if (notice === this.gateNotice) return;
     this.gateNotice = notice;
     if (notice) this.tell('info', notice);

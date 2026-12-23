@@ -67,7 +67,10 @@ import {
   loadSession,
   appendUserAction,
   processLeaseHost,
+  describeHolder,
+  type SessionLeaseRecord,
   savedRunLooksLive,
+  needsYou,
   planProgressCount,
   type SessionListEntry,
   deleteSession,
@@ -623,6 +626,7 @@ export class OrchestratorPool {
       held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
       // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
       runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
+      trimAfterDays: () => this.settingsService.getRunSettings().logCleanupDays,
     });
   }
 
@@ -915,6 +919,22 @@ export class OrchestratorPool {
   }
 
   /**
+   * The other live host whose lease says a run of this session is at work,
+   * which refuses a delete here (ADR-0049 L8). Its word alone, since a run in
+   * the user's own folder leaves nothing else to judge by; a host that is
+   * gone says nothing, whatever its last lease reads.
+   */
+  runLiveElsewhere(sessionId: string, workspace: string): SessionLeaseRecord | null {
+    const held = (this.leaseHost ?? processLeaseHost()).peek(sessionId, workspace);
+    return held && !held.orphanedRunners && held.holder.runLive === true ? held.holder : null;
+  }
+
+  /** The last of {@link runLiveElsewhere} before the files go, which also tells an idle holder to close the session (ADR-0049 L9). */
+  markDeleted(sessionId: string, workspace: string): SessionLeaseRecord | null {
+    return (this.leaseHost ?? processLeaseHost()).markDeleted(sessionId, workspace);
+  }
+
+  /**
    * A user git action into the session's timeline (ADR-0062 G6): straight in
    * for a session open here, else left in its directory for whichever host
    * holds it, or next opens it, to fold (ADR-0049 L5).
@@ -963,11 +983,10 @@ export class OrchestratorPool {
     if (session) {
       const planner = session.plannerTurnId !== undefined || session.plannerCompaction() !== undefined ? { planner: { live: true as const } } : {};
       // What waits on the user, as the Needs you list derives it: a run that ended on a failure leaves its saved status Started.
-      const waits = session.escalations();
-      const failed = waits.some((wait) => wait.kind === 'failed' || wait.kind === 'out-of-rounds' || wait.kind === 'blocked-run');
-      const needsYou = waits.length > 0 ? { needsYou: { count: waits.length, ...(failed ? { failed: true as const } : {}) } } : {};
-      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...needsYou };
-      return { ...planner, ...needsYou, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
+      const waits = needsYou(session.escalations());
+      const waiting = waits ? { needsYou: waits } : {};
+      if (!session.isExecuting && !session.activity.advancesOnItsOwn) return { ...planner, ...waiting };
+      return { ...planner, ...waiting, run: { live: true, ...planProgressCount(session.runSnapshot().tasks) } };
     }
     let held: ReturnType<LeaseHost['peek']>;
     try {
@@ -1029,6 +1048,9 @@ export class OrchestratorPool {
       broadcast,
       // The notification channel above is silent here; this is how a client hears how the run isolates.
       onNotice: (notice) => this.broadcast(sessionId, workspace, notice),
+      onDeletedElsewhere: () => {
+        if (this.sessions.get(sessionId) === held.session) this.destroy(sessionId, { notifyClients: true });
+      },
       // The planner gate asks a signed-out planner again with this workspace's own probe (ADR-0052).
       signIn: this.sessionSignIn(workspace),
       modelResolver: this.resolverFor(workspace),
@@ -1242,6 +1264,7 @@ export class OrchestratorPool {
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     const config = this.plannerConfig(undefined, this.settingsWorkspace(sessionId, workspace), undefined, live ? () => live : undefined);
     const userSettings = this.settingsService.getAll();
+    const savedRun = this.settingsService.getRunSettings();
     const unusedPlanningKey = config.unusedPlanningKey();
     return {
       orchestratorModel: config.orchestratorModel,
@@ -1264,7 +1287,8 @@ export class OrchestratorPool {
       plannerModels: userSettings.plannerModels,
       // An open session shows what it was opened with; a closed or unknown id
       // falls back to the file, which is what a new session starts from (ADR-0030).
-      run: live?.runSettings() ?? this.settingsService.getRunSettings(),
+      // Cleanup is one setting for every session, so it always comes from the file.
+      run: live ? { ...live.runSettings(), logCleanupDays: savedRun.logCleanupDays } : savedRun,
       // Read here, where the kill switch lives: a renderer or webview cannot read this process's environment (ADR-0055 D21).
       delegationOffered: delegationOffered(),
       ...(this.unsavedChoices.size > 0 ? { unsavedEnvKeys: [...this.unsavedChoices] } : {}),
@@ -2456,9 +2480,15 @@ export function getSession(sessionId: string, workspace: string) { return loadSe
  * landed is still kept on a branch, which the answer names. That is asked
  * before the tree stops, so a delete refused for it leaves a session at work running, and
  * again once it has stopped, since a closing attempt brings its work back. A
- * run still live once this host's tree has stopped (another host's) refuses
- * the delete too: once the file has gone nothing would name it, nor list
- * what it lands. With `discardUnmerged` such a run is left as it was.
+ * run still live once this host's tree has stopped refuses the delete too:
+ * once the file has gone nothing would name it, nor list what it lands. With
+ * `discardUnmerged` such a run is left as it was.
+ *
+ * A run another live host has at work refuses the delete whatever was asked
+ * (ADR-0049 L8): that host would carry on and save the session back, its logs
+ * gone. Asked before anything stops, before anything is removed, and last
+ * before the files go, since the session is free to open elsewhere once closed.
+ * One that holds it with no run at work is told, and closes it (L9).
  */
 export async function removeSession(sessionId: string, workspace: string, stop: () => Promise<void>, close: () => Promise<void>, reclaim: () => Promise<void>, own: OwnRunRemoval = {}): Promise<RemovedSession> {
   const isolation = createWorktreeIsolation({ config: new WebConfig() });
@@ -2469,6 +2499,10 @@ export async function removeSession(sessionId: string, workspace: string, stop: 
     const children = await unmergedChildPlans(sessionId, workspace, isolation);
     if (ownHolds || children.length > 0) throw new Error(unmergedRefusal(ownHolds, children));
   };
+  const refuseLiveElsewhere = (holder = own.runLiveElsewhere?.()): void => {
+    if (holder) throw new Error(`The session was kept: its run is still at work in ${describeHolder(holder)}; stop it there first.`);
+  };
+  refuseLiveElsewhere();
   // A read of git alone, which a run at work can bear.
   await refuseUnmerged(ownRun(sessionId, workspace)?.run ?? null);
   await stop();
@@ -2477,6 +2511,7 @@ export async function removeSession(sessionId: string, workspace: string, stop: 
   if (live && keepUnmerged) throw new Error(LIVE_RUN);
   const run = live ? null : after?.run ?? null;
   await refuseUnmerged(run);
+  refuseLiveElsewhere();
   const kept = new Set<string>();
   const taken = (removal: IsolationRemoval): void => {
     for (const { branch } of removal.preserved) kept.add(branch);
@@ -2487,6 +2522,7 @@ export async function removeSession(sessionId: string, workspace: string, stop: 
     if (run) taken(await isolation.discard(run, { integration: 'delete' }));
     await close();
     await reclaim();
+    refuseLiveElsewhere(own.markDeleted?.());
   } catch (err) {
     // The worktrees that did go are not found again by the next delete, so their branches are named now or never.
     if (kept.size === 0) throw err;
@@ -2507,6 +2543,10 @@ export interface OwnRunRemoval {
   discardUnmerged?: boolean;
   /** Whether the saved run is live, which a delete refuses, or with `discardUnmerged` leaves alone (ADR-0062 G7). */
   runIsLive?: (plan: LegacyPlanState) => boolean;
+  /** The other live host with a run of the session at work, which refuses the delete even with `discardUnmerged` (ADR-0049 L8). */
+  runLiveElsewhere?: () => SessionLeaseRecord | null;
+  /** {@link runLiveElsewhere} asked for the last time, telling a holder with no run at work that the session is deleted (ADR-0049 L9). */
+  markDeleted?: () => SessionLeaseRecord | null;
 }
 
 export interface RemovedSession {
@@ -2522,7 +2562,7 @@ function unmergedRefusal(own: boolean, children: readonly UnmergedChildPlan[]): 
   return `The session was kept: ${holders.join(' and ')} ${Number(own) + children.length > 1 ? 'hold' : 'holds'} work your branch does not have. Merge it first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.`;
 }
 
-const LIVE_RUN = 'The session was kept: its run is still at work in another window or on another computer. Stop it there and merge what it made first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
+const LIVE_RUN = 'The session was kept: its run is still at work. Stop it and merge what it made first, or delete the session with discardUnmerged (--discard-unmerged in the CLI and in /delete in the TUI) to give that work up.';
 
 function refuseKept(refused: readonly { worktree: string; reason: string }[]): void {
   if (refused.length > 0) throw new Error(`The session was kept: ${refused.map(({ worktree, reason }) => `${worktree} (${reason})`).join(', ')}`);

@@ -31,11 +31,11 @@ Dokumen ini adalah terjemahan Bahasa Indonesia dari README.md. Jika terdapat per
 </p>
 
 <p align="center">
-  Edit rencananya, pilih agen tersendiri untuk setiap tugas, dan sebuah tugas hanya lulus berdasarkan bukti.
+  Edit rencananya, pilih agen tersendiri untuk setiap tugas, atau serahkan tugas besar kepada planner tersendiri.
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Eksekusi nyata di aplikasi terminal Ordewell: satu tujuan berubah menjadi rencana berisi lima tugas, Claude Code, Codex, dan OpenCode menjalankan tiga di antaranya secara paralel pada masing-masing git branch terpisah, pemeriksaan pengujian yang gagal diperbaiki, lalu hasilnya di-merge.">
+  <a href="https://ordewell.ai/terminal#watch"><img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Ordewell di terminal: satu tujuan menjadi empat tugas yang dijalankan sekaligus oleh Claude Code, Codex, dan OpenCode; pemeriksaan yang gagal diperbaiki; hasil akhirnya setelah di-merge adalah halaman web yang selesai."></a>
 </p>
 
 | Gunakan di | Instal |
@@ -68,7 +68,7 @@ Belum memiliki agen coding? `npx ordewell demo` memutar satu eksekusi Ordewell l
 Gunakan di [aplikasi desktop](#unduh-aplikasi-desktop),
 [terminal](#instal-aplikasi-terminal), [VS Code](#vs-code), atau baris perintah (CLI).
 Semuanya menggerakkan rencana, runner, dan pengaturan yang sama. README ini menjelaskan
-versi 0.17.11; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
+versi 0.18.1; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
 untuk versi yang dapat diinstal beserta catatan rilisnya.
 
 ## Mengapa Ordewell
@@ -108,12 +108,12 @@ untuk versi yang dapat diinstal beserta catatan rilisnya.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-run-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-run-light.png">
-    <img src="assets/readme/desktop-run-light.png" width="900" alt="Aplikasi desktop Ordewell menampilkan grafik rencana berisi enam tugas dalam tiga tahap. Tiga tugas tahap 1 berjalan paralel di Claude Code, Codex, dan GitHub Copilot CLI, masing-masing dengan model dan effort tersendiri; tahap berikutnya menunggu hingga selesai. Daftar rencana berada di sebelah kanan.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-own-plan-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-own-plan-light.webp">
+    <img src="assets/readme/desktop-own-plan-light.webp" width="900" alt="Aplikasi desktop Ordewell dengan rencana berisi tujuh tugas, empat di antaranya sedang berjalan. Tugas pertama, Build the trail map, dibuka dan menampilkan rencananya sendiri: empat tugas di Claude Code, Codex, dan OpenCode, yang lulus satu per satu. Tugas itu menutup kembali ke kartunya, dan seluruh rencana telah lulus.">
   </picture>
   <br>
-  <sub>Aplikasi desktop Ordewell.</sub>
+  <sub>Tugas besar bisa memiliki planner tersendiri. Buka untuk melihat rencananya.</sub>
 </p>
 
 Dapatkan installer untuk komputer Anda dari [ordewell.ai/download](https://ordewell.ai/download),

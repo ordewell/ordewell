@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EMPTY_RUN, replayTaskLog, type AttemptUsage, type RunnerCommand, type TaskLogEvent } from '@ordewell/core';
+import { EMPTY_RUN, replayTaskLog, taskStatusKind, taskStatusLabel, type AttemptUsage, type RunnerCommand, type TaskLogEvent } from '@ordewell/core';
 import { stripAnsi, width } from '../ansi';
 import { chatPaneWidth } from '../geometry';
 import { createInbound } from '../inbound';
@@ -733,24 +733,14 @@ describe('the task view header says what the task is doing', () => {
       taskView: loaded({ view: replayTaskLog([{ type: 'turn_start', message: 'Do the task' }]) }),
     });
 
-    expect(header(completed)).toContain('· done');
+    expect(header(completed)).toContain('· passed');
     expect(header(completed)).not.toContain('· working');
   });
 
-  // The header words the store's status the way the plan pane and VS Code do,
-  // rather than printing `pending`/`completed`/`skipped` raw.
-  it.each([
-    ['pending', 'to do'],
-    ['approved', 'to do'],
-    ['in_progress', 'running'],
-    ['completed', 'done'],
-    ['failed', 'failed'],
-    ['skipped', 'skipped'],
-    ['blocked', 'blocked'],
-    ['cancelled', 'to do'],
-  ])('words the store status %s as %s', (status, word) => {
+  // Core's word for each status, never `pending`/`completed`/`skipped` raw.
+  it.each(['pending', 'in_progress', 'completed', 'cancelled'])('draws core\'s word for the store status %s', (status) => {
     const state = opened({ tasks: [task({ status })], taskView: loaded({ view: replayTaskLog([]) }) });
-    expect(header(state)).toContain(`· ${word}`);
+    expect(header(state)).toContain(`· ${taskStatusLabel(taskStatusKind({ status })).toLowerCase()}`);
   });
 
   it('names a subtask by its dotted reference in the log header', () => {

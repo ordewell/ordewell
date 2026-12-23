@@ -26,12 +26,12 @@ import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
-import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
-import { planSummaryLabel, nextDock, withRunStatus } from './planDock';
+import { planCounts, planSummaryLabel, nextDock } from './planDock';
 import { OpenPatchContext } from './openPatch';
 import { useFollowOutput } from './followOutput';
 import { INBOX_OFF_NOTE, useInboxPrefs } from './inboxView';
@@ -1201,15 +1201,7 @@ export default function App({ layout = 'chat', selection, goal }: {
 
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
-  const runningCount = useMemo(() =>
-    liveTasks.filter((t) => t.status === 'in_progress').length,
-    [liveTasks],
-  );
-
-  const doneCount = useMemo(() =>
-    liveTasks.filter((t) => t.status === 'completed').length,
-    [liveTasks],
-  );
+  const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
 
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
@@ -1320,11 +1312,11 @@ export default function App({ layout = 'chat', selection, goal }: {
       {isExecuting && layout !== 'plan' && (
         <div className="executing-footer">
           <div className="queue-badge done-counter">
-            <span className="done-counter-check">✓</span> {doneCount}/{plan.tasks.length} done
+            <span className="done-counter-check">✓</span> {counts.done}/{counts.total} done
           </div>
-          {runningCount > 0 && (
+          {counts.running > 0 && (
             <div className="queue-badge executing">
-              <span className="queue-dot running" /> {runningCount} running
+              <span className="queue-dot running" /> {counts.running} running
             </div>
           )}
           <div className="executing-status">Tasks active: messages reach the planner now; new tasks wait while it replies</div>
@@ -1460,7 +1452,9 @@ export default function App({ layout = 'chat', selection, goal }: {
       answers={childAnswers.of(childView.child)}
       rootQuestion={checkpoint?.taskTitle}
       post={bridge.post}
+      rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
       onOpen={openChild}
+      onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
       onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent); }}
       onRootQuestion={() => { leaveChild(); setDockExpanded(true); }}

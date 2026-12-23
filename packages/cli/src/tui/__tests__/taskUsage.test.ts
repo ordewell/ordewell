@@ -93,10 +93,15 @@ describe('the plan total', () => {
     expect(lines([task({ attemptUsage: [estimate] })]).split('\n')).toContain('Tasks total: ≈$7.89 API-equivalent');
   });
 
+  it('is left out when no attempt reported a cost', () => {
+    const free: AttemptUsage = { ...usage, runner: 'claude-code', totals: { inputTokens: 5000 }, endedAt: '2026-10-19T10:00:05Z' };
+    expect(lines([task({ attemptUsage: [free] })])).not.toMatch(/Tasks total|no cost/);
+  });
+
   it('names the runner whose attempts reported no cost, beside the cost of the others', () => {
     const free: AttemptUsage = { ...usage, runner: 'codex', totals: { inputTokens: 5000 }, endedAt: '2026-10-19T10:00:05Z' };
     const paid: AttemptUsage = { ...usage, runner: 'claude-code' };
-    expect(lines([task({ attemptUsage: [paid] }), task({ id: 'u', attemptUsage: [free] })]).split('\n')).toContain('Tasks total: $0.42 · codex reports no cost');
+    expect(lines([task({ attemptUsage: [paid] }), task({ id: 'u', attemptUsage: [free] })]).split('\n')).toContain('Tasks total: $0.42 · Codex reports no cost');
   });
 });
 

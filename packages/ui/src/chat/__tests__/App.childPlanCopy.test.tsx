@@ -29,7 +29,7 @@ describe('VS Code 1.143 webview copy route in a child plan', () => {
     const composer = () => screen.getByLabelText('Message subplanner') as HTMLTextAreaElement;
     composer().focus();
     expect(document.activeElement).toBe(composer());
-    const container = () => document.querySelector('.child-plan-view') as HTMLElement;
+    const container = () => document.querySelector('.child-plan-scroll') as HTMLElement;
     const node = firstText(document.querySelector('.child-plan-view .chat-msg-content p'));
     expect(mouseSelect(node)).toBe('Run the suite before you commit.');
 

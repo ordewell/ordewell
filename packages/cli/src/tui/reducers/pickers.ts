@@ -204,7 +204,7 @@ export function pickerItemsFor(state: TuiState, action: PickerState['action']): 
       return {
         id: s.id,
         label: s.goal || s.id,
-        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${sessionStatusWord(s)}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}`,
+        detail: `${pinned.has(s.id) ? 'pinned · ' : ''}${s.taskCount} ${s.taskCount === 1 ? 'task' : 'tasks'} · ${sessionStatusWord(s)}${s.dataBytes !== undefined ? ` · ${bytesWord(s.dataBytes)}` : ''}${controlled ? ` · ${controlled}` : ''}${action.kind === 'delete-session' ? ` · ${s.id.slice(-8)}` : ''}`,
       };
     });
   }

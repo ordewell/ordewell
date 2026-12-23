@@ -1793,11 +1793,14 @@ describe('catalogs and sessions', () => {
     await runEffect({ type: 'loadSessions' }, h.deps);
     const loaded = h.actions.find((a) => a.type === 'sessionsLoaded');
     const { state } = reduce(initialState(), loaded!);
-    for (const kind of ['load-session', 'delete-session'] as const) {
-      expect(pickerItemsFor(state, { kind }).map((item) => item.detail)).toEqual([
-        '5 tasks · running 2/5', '5 tasks · running 0/5', '5 tasks · running', '5 tasks · running', '5 tasks · started',
-      ]);
-    }
+    expect(pickerItemsFor(state, { kind: 'load-session' }).map((item) => item.detail)).toEqual([
+      '5 tasks · running 2/5', '5 tasks · running 0/5', '5 tasks · running', '5 tasks · running', '5 tasks · started',
+    ]);
+    // The /delete list ends each row with the session's short id.
+    expect(pickerItemsFor(state, { kind: 'delete-session' }).map((item) => item.detail)).toEqual([
+      '5 tasks · running 2/5 · active', '5 tasks · running 0/5 · starting', '5 tasks · running · remote',
+      '5 tasks · running · partial', '5 tasks · started · past',
+    ]);
   });
 
   // Reading the file back is not enough: without adoption the daemon has no

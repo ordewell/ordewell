@@ -144,46 +144,345 @@ body {
 
 .chat-container[hidden] { display: none; }
 
-.child-plan-view {
+/* ---- A subplanner's plan (ChildPlanPanel.tsx) ----
+   One scroller holds whose plan it is, the plan and the conversation, so the
+   heading that takes the focus on opening scrolls all of it from the keyboard.
+   Only the way back stays put, and the message box sits under the scroller.
+   The rows, stage headings, bar and composer are the plan list's and the
+   chat's own classes: what is here places them. */
+.child-plan-scroll {
+  --child-plan-gutter: 14px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px;
+  /* A control tabbed to is never left under the way back. */
+  scroll-padding-top: calc(var(--ow-hit) + var(--ow-space-6));
 }
 
-.child-plan-view > nav button,
-.child-plan-view > form button,
-.child-plan-view > form textarea,
-.child-questions button,
-.child-choice button,
-.child-task button:not(.checkpoint-panel *) {
-  color: var(--text-primary);
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 5px 8px;
+/* VS Code's only muted colour is the one it draws disabled controls in, too pale to read a task's number or its state in. */
+body:is(.vscode-dark, .vscode-light, .vscode-high-contrast, .vscode-high-contrast-light) .child-plan-view {
+  --ow-fg-muted: var(--ow-fg-secondary);
+  --ow-status-idle: var(--ow-fg-secondary);
+}
+
+/* Its light themes' attention colour is an icon's; the words take the one made to be read (--warning-text, above). */
+body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-row-attention .task-row-status-text, .plan-head-needs) {
+  color: var(--warning-text);
+}
+
+.child-plan-nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--ow-space-2);
+  padding: var(--ow-space-2) var(--child-plan-gutter);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.child-plan-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ow-space-1);
+}
+
+.child-plan-crumbs {
+  display: flex;
+  min-width: 0;
+  list-style: none;
+  font: var(--ow-type-small);
+  color: var(--ow-fg-muted);
+}
+
+.child-plan-crumbs > li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The nearest plan is the one a person goes back to: a narrow panel cuts the ones above it first. */
+.child-plan-crumbs > li:not(:last-child) {
+  flex-shrink: 10000;
+}
+
+.child-plan-crumbs > li + li::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 var(--ow-space-2) 0 var(--ow-space-1);
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+.child-plan-crumbs button {
+  appearance: none;
+  min-width: 0;
+  min-height: var(--ow-hit);
+  padding: 0 var(--ow-space-1);
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: none;
+  color: var(--ow-fg-secondary);
   font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.child-plan-view form,
-.child-plan-view label {
+.child-plan-crumbs button:hover {
+  color: var(--ow-fg);
+  background: var(--ow-bg-hover);
+}
+
+.child-plan-crumbs button:focus-visible,
+.child-waiting:focus-visible,
+.child-plan-title > h2:focus-visible {
+  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
+  outline-offset: calc(-1 * var(--ow-focus-width));
+}
+
+.child-plan-title > h2:focus-visible {
+  outline-offset: var(--ow-focus-offset);
+  border-radius: var(--ow-radius-sm);
+}
+
+.child-plan-head {
+  padding: var(--ow-space-3) calc(var(--child-plan-gutter) - var(--ow-space-1)) 0;
+}
+
+.child-plan-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--ow-space-3);
+  padding: 0 var(--ow-space-1);
+}
+
+.child-plan-title > h2 {
+  min-width: 0;
+  margin: 0;
+  font: var(--ow-type-heading);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ow-fg);
+  overflow-wrap: anywhere;
+}
+
+.child-plan-count {
+  font: var(--ow-type-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ow-fg-secondary);
+}
+
+.child-plan-tasks {
+  container: child-plan / inline-size;
+  padding: 0 calc(var(--child-plan-gutter) - var(--ow-space-1)) var(--ow-space-2);
+}
+
+.child-plan-tasks:focus {
+  outline: none;
+}
+
+.child-plan-tasks .task-list,
+.child-plan-tasks .subtasks {
+  list-style: none;
+}
+
+/* A row here opens nothing by itself, so it does not light up as one that does. */
+.child-task .task-row-card,
+.child-task .task-card.task-row-card:not(:has(> .task-row-attention)):hover {
+  background: transparent;
+}
+
+.child-task .task-card-header {
+  cursor: default;
+}
+
+/* Nothing opens to say the rest of a cut title, and the end of a child plan's name is what tells it from the others. */
+.child-task .task-row-head .task-title-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.child-task .task-row-action {
+  max-width: 100%;
+  padding-block: var(--ow-space-half);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* A subplanner's state and buttons share a line, and its counts take the next. */
+.child-task .task-delegated-meta {
+  order: 1;
+  flex: 1 0 100%;
+}
+
+/* What a row says under its three lines starts where its title does. */
+.child-task .task-row-card > :is(.task-failure-peek, .child-task-note, .task-script-body, .child-question) {
+  margin: 0 var(--ow-space-2) var(--ow-space-2) calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-2));
+}
+
+.child-task .task-failure-peek,
+.child-task-note {
+  padding: 0;
+  font: var(--ow-type-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: auto;
+}
+
+/* The whole script is drawn below, so its first line is not said twice. */
+.child-task .task-row-assignment:has(> .task-row-command) {
+  display: none;
+}
+
+.child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
+.child-question > .checkpoint-panel { margin: 0; }
+
+/* Wide enough, a row is one line: the title, who runs it, then its state and its buttons. */
+@container child-plan (min-width: 720px) {
+  .child-task .task-with-controls-top > .task-card > .task-card-header.task-summary-row {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 6fr);
+    column-gap: var(--ow-space-4);
+    align-items: start;
+    min-height: 0;
+  }
+
+  .child-task :is(.task-row-assignment, .task-row-status) {
+    min-height: var(--ow-hit);
+    padding-left: 0;
+  }
+
+  .child-task .task-row-status {
+    grid-column: 3;
+  }
+
+  /* A subplanner's row has no runner to name: its counts take that column. */
+  .child-task .task-row-status:has(> .task-delegated-meta) {
+    grid-column: 2 / -1;
+  }
+
+  .child-task .task-delegated-meta {
+    order: -1;
+    flex: 0 0 calc((100% - var(--ow-space-4)) * 0.4);
+    margin-right: var(--ow-space-2);
+  }
+}
+
+.child-plan-conversation {
+  border-top: 1px solid var(--border-muted);
+  padding-bottom: var(--ow-space-2);
+}
+
+.child-plan-conversation > .plan-stage-head {
+  padding: 0 var(--child-plan-gutter) var(--ow-space-1);
+}
+
+/* The composer without its highlight layer: the box grows with its words where the browser can size it, and scrolls past the chat's own cap. */
+.child-plan-message .chat-input-inner textarea {
+  field-sizing: content;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.child-plan-notice,
+.child-plan-closed {
+  flex-shrink: 0;
+  padding: var(--ow-space-2) 14px;
+  font: var(--ow-type-small);
+  color: var(--ow-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.child-plan-closed {
+  border-top: 1px solid var(--border-muted);
+}
+
+.child-plan-closed > strong {
+  color: var(--ow-fg);
+}
+
+.child-questions,
+.child-choice {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  width: 100%;
+  gap: var(--ow-space-1);
+  padding: var(--ow-space-2) 14px;
 }
 
-.child-plan-view textarea { width: 100%; min-height: 60px; }
-.child-plan-view > nav { display: flex; flex-wrap: wrap; gap: 6px; }
-.child-task { width: 100%; }
-.child-question { border: 0; padding: 0; margin: 0; min-width: 0; }
-.child-questions,
-.child-choice { display: flex; flex-direction: column; gap: 4px; }
+.child-plan-scroll > .child-questions { padding-bottom: 0; }
+
+.child-choice {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
 .child-choice:focus { outline: none; }
+
+.child-waiting {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ow-space-2);
+  max-width: 100%;
+  width: 100%;
+  min-height: var(--ow-row);
+  padding: var(--ow-space-1) var(--ow-space-2);
+  border: 0;
+  border-radius: var(--ow-radius-md);
+  background: color-mix(in srgb, var(--ow-status-attention) 8%, transparent);
+  box-shadow: inset var(--ow-space-half) 0 0 var(--ow-status-attention);
+  color: var(--ow-fg);
+  font: var(--ow-type-small);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.child-waiting:hover {
+  background: color-mix(in srgb, var(--ow-status-attention) 14%, transparent);
+}
+
+.child-waiting > span { display: flex; min-width: 0; }
+
+.child-undelivered {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ow-space-1);
+  margin: var(--ow-space-2) 14px;
+  padding: var(--ow-space-2) var(--ow-space-3);
+  border: 1px solid var(--card-border);
+  border-radius: var(--ow-radius-md);
+  background: var(--bg-card-page);
+  font: var(--ow-type-small);
+  color: var(--ow-fg-secondary);
+}
+
+section:has(> .child-undelivered) > h3 {
+  margin: var(--ow-space-2) 14px 0;
+  font: var(--ow-type-body-strong);
+}
+
+.child-undelivered > blockquote {
+  padding-left: var(--ow-space-2);
+  border-left: var(--ow-space-half) solid var(--border-color);
+  color: var(--ow-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 /* Mouse focus targets only (App.tsx, ChildPlanPanel.tsx); a ring around the whole view would be noise. */
 .chat-container:focus,
+.child-plan-scroll:focus,
 .message-list:focus {
   outline: none;
 }
@@ -6737,12 +7036,15 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .pending-message .chat-msg-attachments {
-  flex-wrap: nowrap;
+  display: grid;
+  grid-auto-flow: column;
+  /* 18px is a chip's own padding and border: a narrower share would draw one
+     chip over the next, where the row's edge should cut them off. */
+  grid-auto-columns: minmax(18px, max-content);
   overflow: hidden;
 }
 
 .pending-message .chat-msg-attachment {
-  flex-shrink: 1;
   min-width: 0;
 }
 

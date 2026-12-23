@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { createTask } from '@ordewell/core';
 import { manualOverrideConfirmation, pastGateConfirmation } from '@ordewell/core/plan-utils';
 import {
   discardRunConfirmation, forkStopsRunConfirmation, mergeAllConfirmation, mergeBesideOpsQuestion, mergePastChecksQuestion, overrideConfirmation,
-  runSettingRiskConfirmations, startPastGateConfirmation,
+  removalPrompt, runSettingRiskConfirmations, startPastGateConfirmation,
 } from '../confirmations';
 
 describe('confirmations as data', () => {
@@ -37,5 +38,34 @@ describe('mergeAllConfirmation trailer disclosure', () => {
     const said = mergeAllConfirmation('main', '', false, 'This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.');
     expect(said.message).toContain('Planned-with: Ordewell');
     expect(mergeAllConfirmation('main', '', false).message).not.toContain('Planned-with');
+  });
+});
+
+describe('removalPrompt', () => {
+  const chain = () => [
+    createTask({ id: 'a', order: 1, title: 'Setup', subtasks: [createTask({ id: 'a1', order: 1, title: 'Nested' })] }),
+    createTask({ id: 'b', order: 2, title: 'Build', dependencies: ['a'] }),
+    createTask({ id: 'c', order: 3, title: 'Test', dependencies: ['a', 'b'] }),
+  ];
+
+  it('names the task, a subtask too, and the dependents that would lose the edge', () => {
+    expect(removalPrompt(chain(), 'c')).toBe('Remove "Test"?');
+    expect(removalPrompt(chain(), 'a1')).toBe('Remove "Nested"?');
+    expect(removalPrompt(chain(), 'b')).toContain('1 task depends on it');
+    expect(removalPrompt(chain(), 'a')).toMatch(/2 tasks depend on it.*#2 Build.*#3 Test/);
+  });
+
+  it('stays answerable when the id is already gone', () => {
+    expect(removalPrompt(chain(), 'ghost')).toBe('Remove this task?');
+  });
+
+  it('says a body task leaves its loop, and that the loop goes with its last one (ADR-0045 L8)', () => {
+    const loop = (body: string[]) => [
+      createTask({ id: 'c', order: 1, title: 'Review', loop: { body, maxRounds: 3 } }),
+      createTask({ id: 'f', order: 2, title: 'Fix', dependencies: ['c'] }),
+      createTask({ id: 'g', order: 3, title: 'Polish', dependencies: ['c'] }),
+    ];
+    expect(removalPrompt(loop(['f', 'g']), 'f')).toBe('Remove "Fix"?\n\nIt is in the body of #1 Review\'s loop, and leaves it.');
+    expect(removalPrompt(loop(['f']), 'f')).toBe('Remove "Fix"?\n\nIt is the whole body of #1 Review\'s loop, so the loop is dropped with it.');
   });
 });

@@ -60,7 +60,7 @@ describe('answering a task checkpoint over the daemon', () => {
 
     for (const res of [await post(app, 'approve'), await post(app, 'reject', { reason: 'no' })]) {
       expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: expect.stringContaining('not waiting at a checkpoint'), code: 'checkpoint_not_waiting' });
+      expect(await res.json()).toEqual({ error: 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.', code: 'checkpoint_not_waiting' });
     }
     expect(execute).not.toHaveBeenCalled();
   });

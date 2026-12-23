@@ -1129,14 +1129,20 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
 
     // A refusal, a run holding unmerged work among them, comes back in the daemon's words.
     case 'deleteSession': {
-      const { ok, message } = await api.deleteSession(effect.sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
+      const resolved = await resolveDeleteSessionId(effect.sessionId, deps);
+      if ('error' in resolved) {
+        dispatch({ type: 'failed', message: resolved.error });
+        return;
+      }
+      const { sessionId } = resolved;
+      const { ok, message } = await api.deleteSession(sessionId, workspace, { discardUnmerged: effect.discardUnmerged === true });
       await loadSessions(deps);
       // The session is gone: a reconnect would open a socket on nothing.
-      if (ok) sessionLink(deps, effect.sessionId).close();
-      if (ok) dispatch({ type: 'sessionDeleted', sessionId: effect.sessionId });
+      if (ok) sessionLink(deps, sessionId).close();
+      if (ok) dispatch({ type: 'sessionDeleted', sessionId });
       dispatch(ok
-        ? { type: 'notice', message: message ? `Deleted ${effect.sessionId}. ${message}` : `Deleted ${effect.sessionId}.` }
-        : { type: 'failed', message: `Could not delete ${effect.sessionId}: ${message ?? 'no saved session was removed.'}` });
+        ? { type: 'notice', message: message ? `Deleted ${sessionId}. ${message}` : `Deleted ${sessionId}.` }
+        : { type: 'failed', message: `Could not delete ${sessionId}: ${message ?? 'no saved session was removed.'}` });
       return;
     }
 
@@ -1600,6 +1606,32 @@ function fillModelsInBackground(deps: EffectDeps): void {
   });
 }
 
+const SESSION_PREFIX = 'session-';
+
+/**
+ * Matches the CLI's short-id rule (`utils/session.ts#expandSessionId`) against
+ * the daemon's session list rather than local files, since the workspace may
+ * live on another machine.
+ */
+async function resolveDeleteSessionId(
+  id: string,
+  deps: EffectDeps,
+): Promise<{ sessionId: string } | { error: string }> {
+  if (!id || id.startsWith(SESSION_PREFIX)) return { sessionId: id };
+  const sessions = await deps.api.getSessions(deps.workspace);
+  const matches = new Set<string>();
+  for (const s of sessions) {
+    const full = String(s.id);
+    if (full.endsWith(id) || (full.startsWith(SESSION_PREFIX) && full.slice(SESSION_PREFIX.length).startsWith(id))) {
+      matches.add(full);
+    }
+  }
+  if (matches.size > 1) {
+    return { error: `Could not delete ${id}: "${id}" matches more than one session (${[...matches].join(', ')}).` };
+  }
+  return { sessionId: matches.size === 1 ? [...matches][0] : id };
+}
+
 async function loadSessions(deps: EffectDeps): Promise<void> {
   // Before the read, so a pin made elsewhere after it is heard. A TUI that
   // follows no session has no socket to hear one on.
@@ -1615,8 +1647,10 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     status: String(s.status ?? ''),
     createdAt: String(s.createdAt ?? ''),
     ...(s.run?.live ? { run: s.run } : {}),
+    ...(s.planner?.live ? { planner: s.planner } : {}),
     ...(s.connected ? { connected: s.connected } : {}),
     ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
+    ...(s.heldBy ? { heldBy: s.heldBy } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
   // After the read, so a daemon that cannot answer is not asked again on a timer.

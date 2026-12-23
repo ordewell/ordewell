@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { initialState, reduce } from '../reducer';
 import type { TaskView, TuiState } from '../state';
-import { runHint } from '../layout';
+import { runHints } from '../layout';
 import { lastMessage } from './chat';
 
 function task(over: Partial<TaskView> = {}): TaskView {
@@ -28,19 +28,14 @@ describe('what the plan pane says the run waits on', () => {
     let { state } = reduce(running(), { type: 'runMessage', message: { type: 'task_started', taskId: 't1', order: 1, title: 'Add multiply', runner: 'claude-code' }, sessionId: 's1' });
     ({ state } = reduce(state, { type: 'runMessage', message: { type: 'task_started', taskId: 't2', order: 1, title: 'Add reverse', runner: 'opencode' }, sessionId: 's1' }));
 
-    expect(runHint(state)).toBe('');
+    expect(runHints(state)).toEqual([]);
   });
 
-  it('says the run is waiting on the user when a conflicted task is left', () => {
-    const { state } = reduce(running(), { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 't1', status: 'completed', verdict: null }, { id: 't2', status: 'awaiting_user', verdict: null }] }, sessionId: 's1' });
+  it('says how much needs the user, as the escalations the run sends count it', () => {
+    const waits = [{ id: 'conflict:t2:1', kind: 'conflict' as const, task: { id: 't2', ref: '2', title: 'Add reverse' }, reason: 'It could not land.', options: [] }];
+    const { state } = reduce(running(), { type: 'runMessage', message: { type: 'status_update', tasks: [{ id: 't1', status: 'completed', verdict: null }, { id: 't2', status: 'awaiting_user', verdict: null }], escalations: waits }, sessionId: 's1' });
 
-    expect(runHint(state)).toBe('1 task waits for you');
-  });
-
-  it('counts the tasks that wait', () => {
-    const state = initialState({ tasks: [task({ status: 'awaiting_user' }), task({ id: 't2', status: 'awaiting_user' })] });
-
-    expect(runHint(state)).toBe('2 tasks wait for you');
+    expect(runHints(state)[0]).toBe('1 needs you');
   });
 });
 
@@ -51,6 +46,6 @@ describe('the run across a plan refresh mid-run', () => {
     ({ state } = reduce(state, { type: 'planUpdated', plan, sessionId: 's1' }));
 
     expect(state.status).toBe('executing');
-    expect(runHint(state)).toBe('');
+    expect(runHints(state)).toEqual([]);
   });
 });

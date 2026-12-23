@@ -1363,6 +1363,61 @@ describe('the Settings view', () => {
       await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { wakeUpReadBudget: 20 } }));
     });
 
+    it('offers unused-session log cleanup in Advanced, off at 0 and back on at 60 days', async () => {
+      const { w } = await mount('dark', { advancedOpen: true });
+      const clean = await screen.findByRole('checkbox', { name: /Clean up logs of unused sessions/ });
+      expect(clean).toBeChecked();
+      expect(clean.closest('label')).toHaveTextContent("Removes a session's raw task logs, script output, research trace and attachments. Its conversation, reports and patches stay. Pinned sessions are never cleaned up.");
+      expect(screen.getByRole('textbox', { name: /Clean up after/ })).toHaveValue('60');
+
+      fireEvent.click(clean);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { logCleanupDays: 0 } }));
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: /Clean up after/ })).toBeNull());
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Clean up logs of unused sessions/ }));
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { logCleanupDays: 60 } }));
+      expect(await screen.findByRole('textbox', { name: /Clean up after/ })).toHaveValue('60');
+    });
+
+    it('shows no log cleanup control for a daemon older than the setting, which cleans up whatever is chosen', async () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, logCleanupDays: undefined as unknown as number };
+      await mount('dark', { advancedOpen: true, settings: { run } });
+      expect(await screen.findByRole('checkbox', { name: /Planned-with line/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /Clean up logs/ })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: /Clean up after/ })).toBeNull();
+    });
+
+    it('offers the claude.ai connectors for tasks in Advanced, off until the user turns them on', async () => {
+      const { w } = await mount('dark', { advancedOpen: true });
+      const lets = await screen.findByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ });
+      expect(lets).not.toBeChecked();
+      expect(lets.closest('label')).toHaveTextContent('Your planner has them either way.');
+
+      fireEvent.click(lets);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { tasksUseClaudeAiConnectors: true } }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: /Let tasks use my claude\.ai connectors/ })).toBeChecked());
+    });
+
+    it('shows no connectors control for a daemon older than the setting, which loads them whatever is chosen', async () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, tasksUseClaudeAiConnectors: undefined as unknown as boolean };
+      await mount('dark', { advancedOpen: true, settings: { run } });
+      expect(await screen.findByRole('checkbox', { name: /Planned-with line/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /claude\.ai connectors/ })).toBeNull();
+    });
+
+    it('saves changed log cleanup days within 7 to 3650', async () => {
+      const { w } = await mount('dark', { advancedOpen: true });
+      const days = await screen.findByRole('textbox', { name: /Clean up after/ });
+      fireEvent.change(days, { target: { value: '90' } });
+      fireEvent.blur(days);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { logCleanupDays: 90 } }));
+
+      const low = await screen.findByRole('textbox', { name: /Clean up after/ });
+      fireEvent.change(low, { target: { value: '3' } });
+      fireEvent.blur(low);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { logCleanupDays: 7 } }));
+    });
+
     it('holds Subplanners in its Experimental group, no containers setting, and no Restore defaults', async () => {
       await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5000, delegationBudget: 5000 } } });
       const group = (await screen.findByRole('heading', { name: 'Experimental', level: 4 })).closest('.settings-group') as HTMLElement;

@@ -11,14 +11,17 @@ import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './Se
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
-import { addToRecord, recordBefore, recordBlock, type DecisionRecordInput } from './decisionRecord';
+import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
+import type { UserWords } from './constraintSource';
+import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
+import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
 import { flattenTasksWithParents, isUserMessage, repeatsUnansweredOpening } from '../models/Task';
 import type { ExecutionActor, ExecutionRecord } from '../models/Execution';
 import { plannerMessage, plannerTranscript, skillLoadLabel, type SkillInvocation } from './skillInvocation';
 import { attachedNames, skillLoadNotice, surfaceStep } from '../conversation/records';
 import { planChangeErrorText, type CheckedChange, type PassedChange, type PlanChangeCheck, type PlanChangeError } from './PlanChangeCheck';
-import { PLANNER_TURN_ENDED } from './plannerTools';
+import { PLANNER_TURN_ENDED, recordReply } from './plannerTools';
 import { classifyRunnerStop, type TurnFailure } from './runnerExit';
 import type { PlannerLimit } from './PlannerResend';
 import type { AssignmentScope } from './AssignmentScope';
@@ -37,6 +40,7 @@ import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
 import { CATALOG_MODEL_CAP } from './PlanPrompts';
 import { turnFiles, type TurnFile } from './harness/turnFiles';
 import { attachmentFile, attachmentOnDisk, type AttachmentPlace } from '../utils/attachmentStore';
+import { textHead } from '../utils/textCut';
 
 /** Stands in for the catalog block where the planner pulls the catalog itself (ADR-0022, L3). */
 const PLANNER_TOOLS_REMINDER =
@@ -244,6 +248,8 @@ function bySupervisor(wakeUp: WakeUpTurn | undefined): boolean {
 
 /** One user turn, from the message to its settled outcome: every backend call it makes streams through `stream`. */
 interface UserTurn {
+  /** What the user sent it, empty in a wake-up turn. */
+  message: SentMessage;
   stream: TurnStream;
   planner: PlannerTurn;
   signal: AbortSignal;
@@ -308,6 +314,14 @@ interface TurnWrites {
   subagents: SubagentRuns;
 }
 
+/** The transcript with a turn's held entries landed in it. */
+function landing(transcript: readonly ConversationMessage[], held: TurnWrites['entries']): ConversationMessage[] {
+  const landed = [...transcript];
+  // Past the held entries already placed, which all belong at or before it.
+  held.forEach(({ at, entry }, placed) => landed.splice(Math.min(at + placed, landed.length), 0, entry));
+  return landed;
+}
+
 /**
  * A message a landing turn writes: in the turn's voice — the supervisor's in a
  * wake-up turn — unless it is the plan marker, which keeps its own kind and is
@@ -333,10 +347,16 @@ export type ToolCommit =
   | { ok: true; passed: PassedChange; before: readonly Task[] }
   | { ok: false; errors: PlanChangeError[]; runners?: RunnerId[] };
 
-/** What a record tool call came to: the entries it added, or why none was. */
+/** What a record tool call came to: the entries it added and retired, or why nothing changed. */
 export type RecordAnswer =
-  | { ok: true; added: DecisionRecordEntry[] }
+  /** `overBudget`: it took the record past its size budget, said once until a checkpoint tidies it. */
+  | { ok: true; added: DecisionRecordEntry[]; retired: string[]; overBudget?: true }
   | { ok: false; errors: string[] };
+
+/** A cleanup, with the way a harness planner's own `record` tool reaches it. */
+interface OpenCleanup extends RecordCleanup {
+  change(change: RecordChange): RecordAnswer;
+}
 
 interface SettledTurn {
   plan: LegacyPlanState;
@@ -552,7 +572,7 @@ function unsafeReplay(pause: PlannerContextPause, liveContext: boolean): string 
   const done = pause.done ?? [];
   const more = done.length - Math.min(done.length, REFUSAL_LISTED);
   const listed = [
-    ...done.slice(0, REFUSAL_LISTED).map((line) => (line.length > REFUSAL_LINE_CHARS ? `${line.slice(0, REFUSAL_LINE_CHARS - 1)}…` : line)),
+    ...done.slice(0, REFUSAL_LISTED).map((line) => (line.length > REFUSAL_LINE_CHARS ? `${textHead(line, REFUSAL_LINE_CHARS - 1)}…` : line)),
     ...(more > 0 || pause.doneTruncated ? [`- (${pause.doneTruncated ? 'more' : `${more} more`})`] : []),
   ];
   const why = liveContext ? 'it cannot be continued where it paused' : 'its live context is gone';
@@ -624,7 +644,12 @@ export interface ConversationCompaction {
 }
 
 /** A message as it was sent to the conversation: its words, its skills, the files sent with it, and the machine it came from (ADR-0084 M9). */
-export type SentMessage = SkillInvocation & { from?: MachineLabel; attachments?: readonly Attachment[] };
+export type SentMessage = SkillInvocation & {
+  from?: MachineLabel;
+  attachments?: readonly Attachment[];
+  /** The messages it joins, where it is several that waited: each may be sent again without the others. */
+  messages?: readonly string[];
+};
 
 export interface ReplyOptions {
   signal?: AbortSignal;
@@ -699,7 +724,10 @@ export class PlannerConversation {
     checkpoint: (content, keptFrom, id) => this.commitAutoCheckpoint(content, keptFrom, id),
     planLines: () => this.planRows()?.rows.map(({ line }) => line) ?? null,
     record: () => this.recordText(),
+    cleanup: () => this.autoCleanup(),
   };
+  /** The cleanup turn a harness planner is in, which its `record` calls answer to; null outside one. */
+  private cleanup: OpenCleanup | null = null;
 
   constructor(private readonly host: PlannerConversationHost, private readonly options: PlannerConversationOptions = {}) {
     this.briefing = new PlannerBriefing({
@@ -915,31 +943,113 @@ export class PlannerConversation {
   }
 
   /**
-   * Add to the decision record (ADR-0067) from a planner tool call in the open
+   * Change the decision record (ADR-0067) from a planner tool call in the open
    * turn `turnId`: saved and shown now, whole or not at all, where the turn's
    * inputs will land, so a rewind to before them drops it with them. Unlike a
    * plan change it lands nothing of the turn: an entry is a note about the
    * conversation, kept if the turn fails, and a constraint may quote the
    * message the turn is answering.
    */
-  recordFromTool(inputs: readonly DecisionRecordInput[], turnId: string | undefined): RecordAnswer {
-    const turn = this.toolTurn(turnId);
-    if (!turn) return { ok: false, errors: [PLANNER_TURN_ENDED] };
-    const transcript = this.transcript;
-    const held = turn.writes.entries.map(({ entry }) => entry);
-    const result = addToRecord(this.requirePlan().decisionRecord ?? [], inputs, {
-      at: Math.min(transcript.length, ...turn.writes.entries.map(({ at }) => at)),
+  recordFromTool(change: RecordChange, turnId: string | undefined): RecordAnswer {
+    if (this.cleanup) return this.cleanup.change(change);
+    return this.toolTurn(turnId) ? this.changeRecord(change) : { ok: false, errors: [PLANNER_TURN_ENDED] };
+  }
+
+  /** Whether a harness planner's cleanup of the record is its running turn, which may call `record` alone. */
+  get cleaningRecord(): boolean {
+    return this.cleanup !== null;
+  }
+
+  private changeRecord(change: RecordChange, cleanup?: { detached: boolean }): RecordAnswer {
+    const held = this.openTurn?.writes.entries ?? [];
+    const before = this.requirePlan().decisionRecord ?? [];
+    const result = changeRecord(before, change, {
+      at: Math.min(this.transcript.length, ...held.map(({ at }) => at)),
       timestamp: new Date().toISOString(),
-      userWords: [...transcript, ...held].filter(isUserMessage).map(({ content }) => content),
+      userWords: this.userWords(),
       redact: (text) => this.redactSummary(text),
+      cleanup: cleanup !== undefined,
     });
     if (!result.ok) return result;
+    const outgrown = !cleanup && !this.requirePlan().decisionRecordOverBudget && overBudget(result.record);
     this.host.mutate(() => {
-      this.requirePlan().decisionRecord = result.record;
+      const plan = this.requirePlan();
+      plan.decisionRecord = result.record;
+      if (outgrown) plan.decisionRecordOverBudget = true;
       return true;
     }, () => this.host.broadcastPlan());
-    this.blocks.recorded();
-    return { ok: true, added: result.added };
+    if (cleanup?.detached) this.blocks.recordedUnseen(before);
+    else this.blocks.recorded();
+    return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}) };
+  }
+
+  /** Every message of the user's, oldest first, those the open turn holds included. */
+  private userWords(): UserWords[] {
+    const open = this.openTurn;
+    let at = 0;
+    // Placed as they will land, so a message has one place before and after its turn does.
+    return landing(this.transcript, open?.writes.entries ?? [])
+      .map((entry, index, transcript) => {
+        // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
+        if (transcript[index - 1]?.kind !== 'wake_up') at = index;
+        return { at, entry };
+      })
+      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({
+        at, text: entry.content, timestamp: entry.timestamp,
+        // Read by its text: a planner tool's change lands the open turn's message before the turn is over.
+        ...(open?.message.messages && open.message.text === entry.content ? { messages: open.message.messages } : {}),
+      }));
+  }
+
+  /**
+   * A cleanup of the record for a checkpoint to open with (ADR-0067), good
+   * while `current` holds and until it is closed; null when nothing in the
+   * record stands. `detached`: its turn holds none of the conversation, so it
+   * is shown the user's words.
+   */
+  private openCleanup(current: () => boolean, detached: boolean): OpenCleanup | null {
+    const request = cleanupRequest(this.host.plan()?.decisionRecord ?? [], this.planRows()?.rows.map(({ line }) => line) ?? null, detached ? this.userWords().map(({ text }) => text) : undefined);
+    if (request === null) return null;
+    let open = true;
+    const change = (asked: RecordChange): RecordAnswer => (open && current() ? this.changeRecord(asked, { detached }) : { ok: false, errors: [PLANNER_TURN_ENDED] });
+    return {
+      request,
+      change,
+      record: (args) => PLANNER_RECORD.call({ record: (asked) => Promise.resolve(recordReply(change(asked))) }, args, { signal: new AbortController().signal }),
+      close: () => { open = false; },
+    };
+  }
+
+  /**
+   * `/compact`'s cleanup of the record, before its summary: an API planner's in
+   * calls of its own, a harness planner's in one hidden turn of its agent. Its
+   * failure is nobody's: the checkpoint is written of the record as it stands.
+   */
+  private async cleanRecord(cleanup: OpenCleanup, planner: PlannerTurn): Promise<void> {
+    const ai = this.host.aiService();
+    const onProgress = this.hiddenProgress();
+    if (ai.cleanRecord) {
+      await runCleanup(cleanup, (signal) => ai.cleanRecord!(cleanup, onProgress, signal), planner.signal);
+      return;
+    }
+    this.cleanup = cleanup;
+    try {
+      const outcome = await runCleanup(cleanup, async (signal) => {
+        const turn = await this.hiddenTurn(cleanup.request, onProgress, signal);
+        if (turn.kind === 'message' && turn.failed) throw new Error(turn.text);
+      }, planner.signal);
+      // A turn cut off may still be unwinding in the agent: the summary starts one of its own.
+      if (outcome === 'cut') this.dropContext();
+    } finally {
+      // An abandoned one unwinds late, maybe into its successor's.
+      if (this.cleanup === cleanup) this.cleanup = null;
+    }
+  }
+
+  /** An automatic compaction's, made during the open turn and good for it alone. */
+  private autoCleanup(): RecordCleanup | null {
+    const turnId = this.currentTurnId;
+    return this.toolTurn(turnId) ? this.openCleanup(() => this.toolTurn(turnId) !== undefined, true) : null;
   }
 
   /** The record as a checkpoint restates it and a summary is written beside: null when nothing in it stands. */
@@ -1097,6 +1207,8 @@ export class PlannerConversation {
     this.host.onProgress({ type: 'compaction', compaction: { phase: 'started', ...compaction, at: new Date().toISOString() } });
     let outcome: PlannerCompactionOutcome = 'failed';
     try {
+      const cleanup = this.openCleanup(() => this.host.plan() === plan && !turn.signal.aborted && !turn.abandoned, this.host.aiService().cleanRecord !== undefined);
+      if (cleanup) await this.cleanRecord(cleanup, turn);
       const summary = this.redactSummary(await this.summarize(turn.signal));
       if (this.host.plan() !== plan || compactionCut(this.transcript) !== cut) throw new ConversationEditError('The conversation changed while it was being condensed: nothing was condensed.');
       this.commitCheckpoint(condensedNotice(summary, 'manual', this.recordText()), cut, 'manual', compaction.id);
@@ -1131,13 +1243,14 @@ export class PlannerConversation {
     }
     const timestamp = new Date().toISOString();
     // What of the record its notice restated, which the next context is not told again (ADR-0067).
-    const record = this.host.plan()?.decisionRecord?.length ?? 0;
-    const checkpoint: ContextCheckpoint = { id, keptFrom, trigger, ...(record > 0 ? { record } : {}) };
+    const { entries: record, retired } = heldOf(this.host.plan()?.decisionRecord ?? []);
+    const checkpoint: ContextCheckpoint = { id, keptFrom, trigger, ...(record > 0 ? { record } : {}), ...(retired > 0 ? { retired } : {}) };
     const entry: ConversationMessage = { role: 'assistant', content: this.redactSummary(content), timestamp, kind: 'compaction', checkpoint };
     this.host.mutate(() => {
       this.appendEntries([entry]);
       // What the native session holds is what this condensed away.
       delete this.requirePlan().plannerSession;
+      delete this.requirePlan().decisionRecordOverBudget;
       return true;
     }, () => this.host.broadcastPlan());
   }
@@ -1190,14 +1303,7 @@ export class PlannerConversation {
     const ai = this.host.aiService();
     const planLines = this.planRows()?.rows.map(({ line }) => line) ?? null;
     const record = this.recordText();
-    // Only liveness and spend get through: streamed prose or research steps
-    // from this turn would land in the chat as if the planner had said them.
-    // Its calls are counted like any turn's, but the context they measure is
-    // dropped as the turn ends, condensed or not, so they move no meter.
-    const onProgress = (p: ResearchProgress) => {
-      if (p.type === 'liveness') this.host.onProgress(p);
-      else if (p.type === 'usage' && p.record) this.host.onProgress({ ...p, record: { ...p.record, aggregate: true } });
-    };
+    const onProgress = this.hiddenProgress();
     // A live context holds only the words an image was sent with, so the summary is told of the image beside it.
     const live = this.canContinueLive();
     const images = live ? imagesSent(modelContext(this.transcript)) : [];
@@ -1213,18 +1319,33 @@ export class PlannerConversation {
       }
     }
     const request = summaryRequest(planLines, record, images);
-    let turn: ConversationTurn;
-    if (live) {
-      turn = await ai.continueConversation(request, onProgress, signal);
-    } else {
-      turn = await this.resume(await this.reopen(), request, imagesAsText(modelContext(this.transcript)), signal, onProgress);
-    }
+    const turn = await this.hiddenTurn(request, onProgress, signal);
     // Not a ConversationEditError: the caller's catch turns an aborted turn into
     // the stop or discard it was, which a surface answers differently from a refusal.
     if (signal.aborted) throw new Error('Condensing was stopped: the conversation is unchanged.');
     const summary = extractSummary(turn.text);
     if (!summary) throw new ConversationEditError('The planner returned no summary, so the conversation is unchanged. Try again.');
     return summary;
+  }
+
+  /** One turn of a harness planner's agent that no chat shows, in the live context or in one replayed from the transcript. */
+  private async hiddenTurn(request: string, onProgress: (progress: ResearchProgress) => void, signal: AbortSignal): Promise<ConversationTurn> {
+    if (this.canContinueLive()) return this.host.aiService().continueConversation(request, onProgress, signal);
+    return this.resume(await this.reopen(), request, imagesAsText(modelContext(this.transcript)), signal, onProgress);
+  }
+
+  /**
+   * What a compaction's own turns report. Only liveness and spend get through:
+   * streamed prose or research steps from them would land in the chat as if
+   * the planner had said them. Their calls are counted like any turn's, but
+   * the context they measure is dropped as the compaction ends, condensed or
+   * not, so they move no meter.
+   */
+  private hiddenProgress(): (progress: ResearchProgress) => void {
+    return (p) => {
+      if (p.type === 'liveness') this.host.onProgress(p);
+      else if (p.type === 'usage' && p.record) this.host.onProgress({ ...p, record: { ...p.record, aggregate: true } });
+    };
   }
 
   /**
@@ -1606,7 +1727,7 @@ export class PlannerConversation {
       throw new ConversationEditError(retry.refused);
     }
     const turn: UserTurn = {
-      stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
+      message: prompt, stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
       writes: { entries: [], research: [], subagents },
       ...(wakeUp ? { wakeUp } : {}), ...(forced ? { forced } : {}),
       ...(recovery && retry ? { recovery: { pause: recovery, live: retry.live } } : {}),
@@ -1733,12 +1854,10 @@ export class PlannerConversation {
   private writeHeld(userTurn: UserTurn, researchLog: ResearchLogEntry[], settles: boolean): void {
     const plan = this.requirePlan();
     const { entries, research, subagents } = userTurn.writes;
-    const history = [...(plan.conversationHistory ?? [])];
+    const history = plan.conversationHistory ?? [];
     // A checkpoint written while the turn ran cut at or before its inputs (see commitCheckpoint), so none lands behind it.
     if (entries.some(({ at }) => at < contextFloor(history))) throw new Error('A held input would land behind the conversation\'s last summary.');
-    // Past the held entries already placed, which all belong at or before it.
-    entries.forEach(({ at, entry }, placed) => history.splice(Math.min(at + placed, history.length), 0, entry));
-    plan.conversationHistory = history;
+    plan.conversationHistory = landing(history, entries);
     this.recordResearch([...research, ...researchLog]);
     userTurn.writes.entries = [];
     userTurn.writes.research = [];

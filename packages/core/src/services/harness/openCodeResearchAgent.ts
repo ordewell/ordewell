@@ -17,6 +17,7 @@ import { RunnerProcess } from './runnerProcess';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { AgentProcessDeps } from './AgentAdapter';
 import { SERVER_USERNAME } from './OpenCodeAdapter';
+import { textHead } from '../../utils/textCut';
 
 /*
  * The research agent an OpenCode 2.x planner gets by default (ADR-0066): it
@@ -184,7 +185,7 @@ export async function startResearchServe(opts: StartResearchServeOptions): Promi
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           ...(deadline.signal ? { signal: deadline.signal } : {}),
         });
-        if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${proc.redact((await res.text()).slice(0, 300))}`);
+        if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${proc.redact(textHead(await res.text(), 300))}`);
         const text = await res.text();
         return (text ? JSON.parse(text) : {}) as T;
       } finally { deadline.clear(); }
@@ -509,7 +510,7 @@ async function runOne(deps: OpenCodeResearchAgentDeps, brief: string, subagentId
     const digest = (lastText || await readBack(serve, sessionId)).trim();
     if (!digest) return finish('failed', '[research agent returned no digest]');
     const max = SUBAGENT_LIMITS.digestMaxChars;
-    return finish('done', digest.length > max ? `${digest.slice(0, max)}\n[digest truncated to ${max} chars]` : digest);
+    return finish('done', digest.length > max ? `${textHead(digest, max)}\n[digest truncated to ${max} chars]` : digest);
   } finally {
     signal.removeEventListener('abort', onAbort);
     await stream.close().catch(() => undefined);
@@ -612,7 +613,7 @@ export function loginResearchAgent(deps: LoginResearchAgentDeps): LoginResearchA
   });
   const refusal = async (): Promise<McpToolReply> => {
     await serves.close();
-    const why = (unavailable ?? '').slice(0, 300);
+    const why = textHead(unavailable ?? '', 300);
     return { text: `[research agent unavailable: ${why}. Delegate this research with a research task instead.]`, isError: true };
   };
   return {

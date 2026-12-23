@@ -138,11 +138,11 @@ describe('/settings', () => {
   it('has no Supervisor reads step, at Watch, Off or Act, including after switching level with the panel open', () => {
     const labels = (state: TuiState): string[] => stepper(state).trail.map((t) => t.label);
     const watch = typed(base(), '/settings').state;
-    expect(labels(watch)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel', 'Subplanners']);
+    expect(labels(watch)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
     expect(labels(watch)).not.toContain('Supervisor reads');
 
     const off = press(walk(watch, 'tab', 'up'), 'enter').state;
-    expect(labels(off)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Subplanners']);
+    expect(labels(off)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
     expect(labels(off)).not.toContain('Supervisor reads');
 
     const asked = press(walk(watch, 'tab', 'down'), 'enter');
@@ -223,11 +223,11 @@ describe('/settings', () => {
 
   it('hides the supervisor retries step as soon as the supervisor is saved Off', () => {
     const atOff = typed(base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' } }), '/settings').state;
-    expect(stepper(atOff).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Subplanners']);
+    expect(stepper(atOff).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
 
     const { state, effects } = press(walk(typed(base(), '/settings').state, 'tab', 'up'), 'enter');
     expect(effects).toEqual([save({ supervisorLevel: 'off' }, 'Settings: Supervisor Off')]);
-    expect(stepper(state).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Subplanners']);
+    expect(stepper(state).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
     expect(onScreen(state).step).toBe('Supervisor');
     expect(onScreen(walk(state, 'right')).step).toBe('Automerge');
   });
@@ -268,14 +268,14 @@ describe('/settings', () => {
   });
 
   describe('Subplanners', () => {
-    const atSubplanners = (state: TuiState = base()) => walk(typed(state, '/settings').state, ...Array<string>(6).fill('tab'));
+    const atSubplanners = (state: TuiState = base()) => walk(typed(state, '/settings').state, ...Array<string>(7).fill('tab'));
     const withBudget = (over: Partial<typeof RUN_SETTINGS_DEFAULTS>) => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', ...over } });
     const note = (state: TuiState): string => (state.overlay?.kind === 'confirm' ? state.overlay.note ?? '' : '');
 
     it('is no step at all where the daemon does not offer it, whatever budget is stored', () => {
       const labels = (state: TuiState): string[] => stepper(state).trail.map((t) => t.label);
       const hidden = typed(base({ delegationOffered: false, runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100 } }), '/settings').state;
-      expect(labels(hidden)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel']);
+      expect(labels(hidden)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel', 'Connectors']);
       expect(JSON.stringify(stepper(hidden).definition.hint)).not.toMatch(/subplanner/i);
     });
 
@@ -447,6 +447,28 @@ describe('/settings', () => {
 
     it('stops the arrows at the cap', () => {
       expect(onScreen(walk(at('Depth'), 'up', 'up', 'up', 'up')).highlighted).toBe('4');
+    });
+  });
+
+  describe('Connectors', () => {
+    const atConnectors = (state: TuiState = base()): TuiState => walk(typed(state, '/settings').state, ...Array<string>(6).fill('tab'));
+
+    it('is Off by default, and says what it lets tasks use', () => {
+      const open = atConnectors();
+      expect(onScreen(open)).toEqual({ step: 'Connectors', highlighted: 'Off' });
+      expect(stepper(open).definition.steps[stepper(open).current]?.hint).toContain('Let tasks use my claude.ai connectors');
+    });
+
+    it('saves On through the same path as the other settings', () => {
+      const { state, effects } = press(walk(atConnectors(), 'up'), 'enter');
+      expect(effects).toEqual([save({ tasksUseClaudeAiConnectors: true }, 'Settings: Task connectors on')]);
+      expect(state.runSettings.tasksUseClaudeAiConnectors).toBe(true);
+    });
+
+    it('is no step for a daemon older than the setting, which would load them whatever is chosen', () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, tasksUseClaudeAiConnectors: undefined as unknown as boolean };
+      const open = typed(base({ runSettings: run }), '/settings').state;
+      expect(stepper(open).trail.map((t) => t.label)).not.toContain('Connectors');
     });
   });
 

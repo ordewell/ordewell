@@ -1,4 +1,5 @@
 import type { PlannerTurnFrame, PlannerTurnReplay, SessionMessage } from './SessionMessage';
+import { textTail } from '../utils/textCut';
 
 type Frame<T extends PlannerTurnFrame['type']> = Extract<PlannerTurnFrame, { type: T }>;
 type Delta = Frame<'planner_text_delta' | 'planner_thinking_delta'>;
@@ -191,7 +192,7 @@ export class OpenTurnRecord {
     if (turn.reasoning <= this.reasoningCap) return;
     const at = lastIndex(frames, (f) => f.type === 'planner_thinking_delta');
     const kept = frames[at] as Frame<'planner_thinking_delta'>;
-    const text = tail(kept.text.startsWith(REASONING_CUT) ? kept.text.slice(REASONING_CUT.length) : kept.text, Math.max(0, this.reasoningCap - REASONING_CUT.length));
+    const text = textTail(kept.text.startsWith(REASONING_CUT) ? kept.text.slice(REASONING_CUT.length) : kept.text, Math.max(0, this.reasoningCap - REASONING_CUT.length));
     frames[at] = { ...kept, text: REASONING_CUT + text };
     turn.reasoning = REASONING_CUT.length + text.length;
   }
@@ -202,14 +203,6 @@ type TranscriptWrittenEntries = Frame<'transcript_written'>['entries'];
 function lastIndex(frames: readonly PlannerTurnFrame[], test: (frame: PlannerTurnFrame) => boolean): number {
   for (let i = frames.length - 1; i >= 0; i--) if (test(frames[i])) return i;
   return -1;
-}
-
-/** The last `length` characters of `text`, never starting inside a surrogate pair. */
-function tail(text: string, length: number): string {
-  let from = Math.max(0, text.length - length);
-  const code = text.charCodeAt(from);
-  if (from > 0 && code >= 0xdc00 && code <= 0xdfff) from++;
-  return text.slice(from);
 }
 
 function sameLane(a: PlannerTurnFrame, b: PlannerTurnFrame): boolean {

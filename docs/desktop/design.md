@@ -664,10 +664,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     count.
 - **Actions.**
   - *Open subplanner* on a delegated task's row opens its child plan in the
-    planner tab, brought to the front, beside the plan it belongs to. *Back to
-    parent* goes up one level, and from the first gives the focus back to the
-    row. A retried task's several child plans are listed at the top of the
-    panel to pick from.
+    planner tab, brought to the front, beside the plan it belongs to. It reads
+    as the main plan does: the plans above it by name, its title, progress and
+    count, its tasks as the same rows by stage, then its conversation and a
+    message box. *Back* goes up one level, and from the first gives the focus
+    back to the row; the name of any plan above goes straight there. A retried
+    task's several child plans are listed at the top of the panel to pick from.
   - Select a row (↑ and ↓ with the panel focused). Its header is a toggle:
     a click, Enter or Space opens the card in place, and again closes it. A
     click inside the open card (a button, the prompt editor, a link, selecting
@@ -1718,8 +1720,9 @@ The layout of each variant:
 ## Status vocabulary
 
 Every status is a shape, a colour and a word, so none depends on colour alone.
-The mapping from core's `TaskStatusKind` is fixed here and lives in
-`packages/ui`. A shape drawn without its word (the rail, the stage strip, a
+The mapping from core's `TaskStatusKind` is fixed here: the word is core's
+(`taskStatusLabel`), the same in the terminal and VS Code, and the shape and
+colour live in `packages/ui`. A shape drawn without its word (the rail, the stage strip, a
 Compact card) carries the word in its accessible name and its tooltip.
 
 | Word | Shape | Colour token | From core |
@@ -2251,8 +2254,11 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
 - **Advanced.** A disclosure, collapsed by default and last in the tab, with no
   Restore defaults. Whether it is open is a desktop preference
   (`settingsAdvancedOpen`), so it comes back as it was left. It holds
-  "Planned-with line in commits", "Wake-up reads" (only while the supervisor is
-  on) and the Experimental group, for settings that are not ready for everyone.
+  "Clean up logs of unused sessions" (on by default, with its "Clean up after"
+  Count field, 7 to 3650 days, while on), "Planned-with line in commits",
+  "Let tasks use my claude.ai connectors" (off by default),
+  "Wake-up reads" (only while the supervisor is on) and the Experimental group,
+  for settings that are not ready for everyone.
   "Check for new versions", the daily version check's switch (ADR-0048), is
   in This app rather than here: it is on by default, and an off switch belongs
   where a person looks for it.
@@ -2701,7 +2707,7 @@ existing route that gains a field.
 | GET | `/api/server` | `pid`, `port`, **`version`, `contract`** | changed — ADR-0063 H3 |
 | GET | `/api/workspaces`, `/api/workspaces/isolation-preview` | repositories, the branch each lands on, or why not isolated | |
 | GET, POST | `/api/workspaces/leftovers`, `/leftovers/:sessionId/merge`, `/leftovers/:sessionId/discard`, `/leftovers/remove` | the Left over sidebar: earlier runs holding unmerged work, folders git can no longer read (`path`); each action, and the sweep at a workspace's first socket, says `leftovers_swept` | new — ADR-0013 |
-| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's 60-day trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
+| GET | `/api/sessions` | id, goal, updated, **`lastOpenedAt?`**, **`trimmedAt?`**, **`dataBytes`**, lease holder | changed — `lastOpenedAt` set only by `/:id/open`; `trimmedAt` by the sweep's configured-inactivity trim (ADR-0018 P1); `dataBytes` the session's data dir on disk |
 | GET, POST | `/api/sessions/pins`, `/api/sessions/pins/migrate` | the workspace's pinned ids, one list every surface shares; a surface's own pins taken in once per computer (machine headers, required) and `source` | new — contract 7 |
 | PUT, DELETE | `/api/sessions/:id/pin` | pin, unpin: the only way a pin goes | new — contract 7 |
 | POST | `/api/sessions/:id/open` | `lastOpenedAt`, when the user opens a session | new — contract 7 |

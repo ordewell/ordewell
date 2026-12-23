@@ -8,7 +8,7 @@ describe('planner modes', () => {
     expect(sessionRuntimeSettings({ modelAllowlist: { opencode: ['a/b'] }, enabledRunners: ['codex'] })).toEqual({
       modelAllowlist: { opencode: ['a/b'] },
       enabledRunners: ['codex'],
-      run: { supervisorLevel: 'watch', mergeAtGatesAutomatically: false, autorun: false, plannedWithTrailer: true, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 },
+      run: { supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 },
     });
   });
 

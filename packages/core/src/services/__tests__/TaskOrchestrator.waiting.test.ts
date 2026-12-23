@@ -101,7 +101,7 @@ describe('a structured turn that ends without a task_complete call', () => {
     expect(structured.delivered).toEqual(['also add tests']);
     expect(seen.every((s) => s === 'in_progress')).toBe(true);
     expect(settled).toEqual([]);
-    expect(orchestrator.getQueuedTaskMessages('t1')).toEqual([]);
+    expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.queued).toEqual([]);
   });
 
   it('pauses the idle flag while waiting, and resumes it with the next turn', async () => {
@@ -112,11 +112,11 @@ describe('a structured turn that ends without a task_complete call', () => {
       structured.waitForInput();
 
       vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
-      expect(orchestrator.getIdleSince('t1')).toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.idleSince).toBeNull();
 
       orchestrator.sendTaskMessage('t1', 'go on');
       vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
-      expect(orchestrator.getIdleSince('t1')).not.toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.idleSince).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -130,7 +130,7 @@ describe('a structured turn that ends without a task_complete call', () => {
 
       vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
       expect(task(orchestrator)).toMatchObject({ status: 'awaiting_user', awaitingReason: 'input' });
-      expect(orchestrator.getIdleSince('t1')).toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.idleSince).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -140,11 +140,14 @@ describe('a structured turn that ends without a task_complete call', () => {
     vi.useFakeTimers();
     try {
       const { orchestrator, structured } = await started();
+      const quiet: string[] = [];
+      orchestrator.subscribe({ onTaskIdle: ({ taskId }) => quiet.push(taskId) });
       structured.reportComplete({ status: 'done', summary: 'did it' });
       await vi.waitFor(() => expect(task(orchestrator).status).toBe('completed'));
 
       vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
-      expect(orchestrator.getIdleSince('t1')).toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')).toBeUndefined();
+      expect(quiet).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -190,14 +193,14 @@ describe('a runner that never finishes starting', () => {
       expect(runner.spawn).toHaveBeenCalledTimes(1);
 
       vi.advanceTimersByTime(IDLE_TIMEOUT_MS - 1);
-      expect(orchestrator.getIdleSince('t1')).toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.idleSince).toBeNull();
       vi.advanceTimersByTime(1);
-      expect(orchestrator.getIdleSince('t1')).not.toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.idleSince).not.toBeNull();
       expect(quiet).toEqual(['t1']);
       expect(task(orchestrator).status).toBe('in_progress');
 
       await orchestrator.cancelTask('t1');
-      expect(orchestrator.getIdleSince('t1')).toBeNull();
+      expect(orchestrator.attemptReads.liveAttempt('t1')).toBeUndefined();
       vi.advanceTimersByTime(2 * IDLE_TIMEOUT_MS);
       expect(quiet).toEqual(['t1']);
     } finally {
@@ -331,12 +334,12 @@ describe('sending a structured task a message', () => {
     const id = orchestrator.sendTaskMessage('t1', '  use the existing helper  ');
 
     expect(structured.delivered).toEqual([]);
-    expect(orchestrator.getQueuedTaskMessages('t1')).toEqual([{ id, text: 'use the existing helper' }]);
-    expect(serializeTaskStatus(task(orchestrator), { queued: orchestrator.getQueuedTaskMessages('t1') }).queued).toEqual([{ id, text: 'use the existing helper' }]);
+    expect(orchestrator.attemptReads.liveAttempt('t1')!.facts.queued).toEqual([{ id, text: 'use the existing helper' }]);
+    expect(serializeTaskStatus(task(orchestrator), { queued: orchestrator.attemptReads.liveAttempt('t1')!.facts.queued }).queued).toEqual([{ id, text: 'use the existing helper' }]);
 
     expect(orchestrator.removeQueuedTaskMessage('t1', id)).toBe(true);
     expect(orchestrator.removeQueuedTaskMessage('t1', id)).toBe(false);
-    expect(serializeTaskStatus(task(orchestrator), { queued: orchestrator.getQueuedTaskMessages('t1') })).not.toHaveProperty('queued');
+    expect(serializeTaskStatus(task(orchestrator), { queued: orchestrator.attemptReads.liveAttempt('t1')!.facts.queued })).not.toHaveProperty('queued');
   });
 
   it('delivers it at once to a task waiting for input, which is back in progress', async () => {
@@ -394,7 +397,7 @@ describe('talking to a task without a live turn', () => {
     }
     await expect(orchestrator.interruptTask('t1')).rejects.toThrow(/no turn/);
     expect(session.written).toEqual([]);
-    expect(orchestrator.getQueuedTaskMessages('t1')).toEqual([]);
+    expect(orchestrator.attemptReads.liveAttempt('t1')).toBeUndefined();
   });
 
   it('refuses a task that is not running, and one not in the plan', async () => {

@@ -28,6 +28,7 @@ import { withTurnBudgets, type TurnBudgets } from './PlannerBudgets';
 import { isModelError, type EffortLevel, type UserPart } from './model';
 import { userParts, type TurnFile } from './harness/turnFiles';
 import { writtenToolCall } from './textCall';
+import { textHead } from '../utils/textCut';
 
 /** What a one-shot plan call reports besides its text. */
 export interface PlanTextReply {
@@ -473,7 +474,7 @@ export abstract class BaseAiService {
       const MAX_RESPONSE_CHARS = 50000;
       const truncatedResponse = toolResult.success && (toolResult.truncated || toolResult.output.length > MAX_RESPONSE_CHARS);
       const llmOutput = toolResult.output.length > MAX_RESPONSE_CHARS
-        ? toolResult.output.slice(0, MAX_RESPONSE_CHARS) + `\n[... truncated to ${MAX_RESPONSE_CHARS} chars, total ${toolResult.output.length}]`
+        ? textHead(toolResult.output, MAX_RESPONSE_CHARS) + `\n[... truncated to ${MAX_RESPONSE_CHARS} chars, total ${toolResult.output.length}]`
         : toolResult.output;
 
       const LOG_MAX = 10000;
@@ -484,7 +485,7 @@ export abstract class BaseAiService {
         ...(named.toolLabel ? { toolLabel: named.toolLabel } : {}),
         args: JSON.stringify(tc.args),
         result: toolResult.output.length > LOG_MAX
-          ? toolResult.output.slice(0, LOG_MAX) + `\n[... truncated, total ${toolResult.output.length} chars]`
+          ? textHead(toolResult.output, LOG_MAX) + `\n[... truncated, total ${toolResult.output.length} chars]`
           : toolResult.output,
         success: toolResult.success,
         outcome,

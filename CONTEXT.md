@@ -231,7 +231,8 @@ nothing of its isolation run. Another host is refused the session
 the holder lives; it takes the lease over once the holder's pid is gone or its
 heartbeat is stale, and none of the holder's runner groups is still running. A
 holder that finds its lease taken has *lost* the session: it stops its run and
-never claims it back on its own.
+never claims it back on its own. One that finds its session deleted elsewhere
+closes it, saving nothing back.
 *Avoid:* "session lock" (the lease outlives no holder, and is taken over
 rather than waited for), "owner" for anything but the holder.
 
@@ -779,12 +780,15 @@ message, since those turns are gone.
 ADR-0067) — what the planner has settled, written by its `record` tool as each
 thing is said: decisions with their why (D1, …), the user's constraints in their
 own words (C1, …), rejected options with their why (R1, …) and open questions
-(Q1, …). Entries are only added, a later one superseding an earlier by id, and
-a batch lands whole or not at all. A constraint must quote a user message, and
+(Q1, …). Entries are only added; one that no longer stands is superseded by a
+later entry, which may merge several, or retired with a reason, and stays on the
+plan as closed. A batch lands whole or not at all. A constraint must quote a user message and
+keeps a mark of that message (`source`), which never closes it, sent again or not, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
-did not record itself; a **Context checkpoint** restates the record before its
-summary, so a restart keeps it word for word. Surfaces read it on the serialized
+did not record itself; a **Context checkpoint** opens with a cleanup turn that
+only retires and merges, then restates the record before its summary, so a
+restart keeps it word for word. Surfaces read it on the serialized
 plan.
 *Avoid:* "notes" or "memory", which say nothing of what it holds or that a
 checkpoint carries it; "summary", which is the paraphrase it exists to avoid.
@@ -2053,7 +2057,7 @@ methods are mandatory, with no optional capability or transport discriminator.
 
 **Task runner config** (`taskRunnerConfig`, `TaskRunnerConfig`) — what a task
 runner loads of the user's own setup: `user`, the default, is everything the
-runner would load for them, and below the root `minimal` is unless the settings
+runner would load for them but the claude.ai connectors (below), and below the root `minimal` is unless the settings
 file names one, for a **Subplanner**'s own process too, which then holds Ordewell's
 server and the native tools a planner reads with; `minimal` is what a task needs, Ordewell's server
 and what the repository ships or keeps for itself (its instructions, settings,
@@ -2062,7 +2066,12 @@ out the user's own connectors, servers, skills, commands, settings and
 instructions. A read-only task loads nothing of the repository's whatever this
 says, so there `minimal` leaves Ordewell's server alone. Saved in
 `settings.json` and read as each attempt spawns, so a change reaches the next
-one in any session; it is in no settings panel. Only Claude Code's task runner
+one in any session; it is in no settings panel. The claude.ai connectors of the
+user's account are a setting of their own, `tasksUseClaudeAiConnectors` (*Let
+tasks use my claude.ai connectors*), off by default and in the panels: off, no
+Claude Code task or subplanner loads them whatever `taskRunnerConfig` says; on,
+a `user` one does. The user's own planner always does (ADR-0028). Only Claude
+Code's task runner
 narrows its setup (`--setting-sources`, `ENABLE_CLAUDEAI_MCP_SERVERS`, and for a
 read-only task `--strict-mcp-config` and `--disable-slash-commands`); the others
 ignore it. A
@@ -2121,8 +2130,10 @@ so the task completes — and frees its dependents — only once its work is on 
 integration branch. Holds, retry counts and spawn counts are
 deliberately *not* on the record — they describe the task across attempts and
 must survive one ending; the spawn counts, which number the next attempt, are
-kept by `Attempts`, the rest by the scheduler. Surfaces read an attempt
-through `getAttempt`; `activeSessionMap` is derived from it. Runner session ids
+kept by `Attempts`, the rest by the scheduler. What a live attempt says of
+itself is one value, `Attempts.liveAttempt`, which the rest of the session reads
+through `TaskOrchestrator.attemptReads`: its `facts` go into the task's status as
+they are, so a new live flag is set there and relayed nowhere. Runner session ids
 are unique per spawn for the same reason: a retry reuses its task id, and a
 registry keyed by task let the old attempt's exit unregister the new one.
 *Avoid:* "session" for this concept — the session is the runner's process, one
@@ -2194,7 +2205,9 @@ reverted task in any run; and of the run itself, landed work with nothing left
 to move it, a *Blocked run*, and, below Act, a planner reply to a *Wake-up turn*
 that nothing will follow, which the user answers by writing to the planner or
 by acting on the run (a merge, run, retry or skip). The reply to the end-of-run
-wake-up alone is the wrap-up and asks nothing, so it is none.
+wake-up alone is the wrap-up and asks nothing, so it is none; nor is any reply
+once the run ended with every task completed or skipped, no blocker or open item
+handed over, and no research as the last work done.
 It carries an id that names the wait and not just its attempt, which can wait
 many times, so a later wait is another escalation; the task it belongs to, which
 links to the
@@ -2364,7 +2377,8 @@ every attempt (`ctx 61k (6%) · $1.75`) — and it carries no token count and no
 wall time. A part nobody reported is left out, the cost included. The plan's
 *Tasks total* is the cost summed per currency over every attempt, subtasks
 included, followed by the runners none of whose attempts reported a cost
-(`Tasks total: $3.20 · codex reports no cost`), each named only once an attempt
+(`Tasks total: $3.20 · Codex reports no cost`), and is not drawn when none
+reported any; each runner is named only once an attempt
 of it has ended having reported usage: Claude Code states its cost only at a
 turn's end, so a first attempt still in its turn has not said yet. It has no
 meter. A TUI plan row
@@ -3381,7 +3395,7 @@ a read never spends the corrective-retry budget a fumbled edit is owed. A
 read lands mid-run like any other turn's (it mutates nothing). One field reads execution state: `output` (with top-level
 `outputLines`, default 80 capped at 400, and `outputSince`, a previous
 answer's next offset) returns the clean-rendered tail of a task that is
-running right now, from `TaskOrchestrator.getLiveOutput` through the
+running right now, from `Attempts.liveTail` through the
 conversation host — the planner's way to diagnose a stuck task mid-execution.
 An ended task is pointed at its `handoff`/`verdict` instead, with
 `outputSummary` as the legacy fallback. The answer
@@ -3867,10 +3881,18 @@ every message the planner chat sends goes, for VS Code and the desktop app
 alike (ADR-0017 Q2). Prompts, holds, Send now and system commands go through
 `ChatSessionHost`; a built-in slash command (`isBuiltinSlashCommand`) is the
 host's to run, never held or drawn as the user's; any other `/word`, typed or
-a button's, is a skill the planner resolves. The rest is the `ChatHostPort`:
-what each host answers itself (the extension's handlers in-process, the
-daemon's routes on the desktop), its child plans if it shows them, and how it
-says a failure.
+a button's, is a skill the planner resolves. What only a host can do (open a
+file or a log, detect agents, sign one in, start a blank session) is its
+`ChatHostPort`'s. A message that acts on the session goes to the
+**Webview handler** (`WebviewHandler`, `WebviewSession`, ui's
+`host/WebviewHandler.ts`), which decides once what is sent, what is refused and
+what the webview is told (ADR-0063 H7). `WebviewSession` is the Session as it
+needs it, with two adapters: `inProcessWebviewSession` over VS Code's own
+Session and `daemonWebviewSession` over the daemon's routes. Each speaks for
+one session, so an act goes to the session it was asked of though the window
+has moved on. What a host keeps itself (the pickers' held choices, the Run
+block's store, its child plans) is the handler's `WebviewHandlerPort`.
+*Avoid:* a refusal's words or a reply's payload built in a host's adapter;
 *Avoid:* a host with its own switch over the chat's messages; that is how
 the desktop came to refuse a button's slash command VS Code sent on.
 
@@ -4316,19 +4338,24 @@ which holds a task until a merge has run.
 
 **Run settings** — the user settings that say how a run is
 started, watched and merged: **Supervisor level**, **Auto-merge at gates**,
-**Autorun**, **Delegation**, the supervisor's retry limit (ADR-0030) and the
-wake-up read budget (`wakeUpReadBudget`). The budget has no row in the UI: it is set only by
-`ordewell supervisor reads <n>` or in `settings.json`, never by `/settings`.
-All of them are saved in `settings.json` beside the Planned-with trailer, which
-is not a panel value; the rows `/settings` shows are changed only by the user
-there, a headless command, or `PATCH /api/settings`, never by the planner. Every
-open session holds its own copy, seeded from the file when it opens
-(`Session.runSettings()`); a change applies at once to the session it is made
-in, and every other open session keeps the values it opened with, its next run
-included. The file is the default a new session (or one reopened after closing)
-starts from, so the last change made anywhere is what the next session opens
-with. A run's own copy is `runSettings` on the plan, which only **Run
-supervision** writes; the plan stores no other copy.
+**Autorun**, **Delegation**, the supervisor's retry limit (ADR-0030), the
+wake-up read budget (`wakeUpReadBudget`) and unused-session log cleanup
+(`logCleanupDays`; desktop Settings > Advanced and `settings.json` only). The
+budget has no row in the UI: it is set only by `ordewell supervisor reads <n>`
+or in `settings.json`, never by `/settings`. Log cleanup is 60 days by default,
+7 to 3650 whole days, or 0 to turn it off; it is one global value read by each
+sweep. All of them are saved in `settings.json` beside the Planned-with trailer,
+which is not a panel value; the rows `/settings` shows are changed only by the
+user there, a headless command, or `PATCH /api/settings`, never by the planner.
+Every open session holds its own copy of the per-session values, seeded from
+the file when it opens (`Session.runSettings()`); a change applies at once to
+the session it is made in, and every other open session keeps the values it
+opened with, its next run included. The file is the default a new session (or
+one reopened after closing) starts from, so the last change made anywhere is
+what the next session opens with. The Planned-with line and log cleanup days
+are read from the file on each write or sweep, not copied onto sessions or runs.
+A run's own copy is `runSettings` on the plan, which only **Run supervision**
+writes; the plan stores no other copy.
 *Avoid:* "autonomy" or "autonomy settings" for them — *autonomy* is the
 Full/Guarded level only, shown on its own Setup row; *Avoid:* "plan settings"
 (they stopped being per plan).

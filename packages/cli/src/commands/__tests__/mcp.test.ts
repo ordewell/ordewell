@@ -179,6 +179,15 @@ describe('task_result', () => {
     expect(reply.text.endsWith('[Cut at 20000 characters: ask for one task with task_result(task).]')).toBe(true);
   });
 
+  it.each(['', 'x'])('splits no character past U+FFFF where it cuts (lead "%s")', async (lead) => {
+    const long = { ...PLAN.tasks[0], handoff: { summary: lead + '😀'.repeat(15_000), findings: [], findingCount: 0 } };
+    const api = { ...fakeApi(), getSession: vi.fn(async () => ({ ...DETAIL, plan: { ...PLAN, tasks: [long] } as unknown as SessionResponse['plan'] })) };
+    const reply = await call('task_result', { workspace: WS, session: SESSION }, api);
+    expect(reply.text).not.toMatch(/\p{Surrogate}/u);
+    expect(reply.text.length).toBeLessThanOrEqual(20_000);
+    expect(reply.text.endsWith('[Cut at 20000 characters: ask for one task with task_result(task).]')).toBe(true);
+  });
+
   it('gives one finding of a task whose handoff is past the bound, and says so when it cuts that task', async () => {
     const findings = Array.from({ length: 12 }, (_, i) => ({ id: `F${i + 1}`, severity: 'minor', title: `finding ${i + 1}`, detail: 'y'.repeat(1990) }));
     const big = { ...PLAN.tasks[0], handoff: { summary: 'Many findings.', findings, findingCount: 12 } };

@@ -4,6 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import TaskCard from '../TaskCard';
 import SubTaskCard from '../SubTaskCard';
 import type { Task, TaskIsolation } from '@ordewell/core';
+import { taskStatusKind, taskStatusLabel } from '@ordewell/core/plan-utils';
 
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -12,6 +13,9 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     ...overrides,
   };
 }
+
+/** Core's word for a status: which one it is belongs to core's tests, and a card draws it. */
+const word = (status: string): string => taskStatusLabel(taskStatusKind({ status }));
 
 const noop = () => {};
 const handlers = {
@@ -26,16 +30,16 @@ const badge = (): Element | null => document.querySelector('.task-status-badge')
 
 describe('a task card, pinned before its rules move to core', () => {
   it.each([
-    ['completed', 'Done', 'status-completed'],
-    ['failed', 'Failed', 'status-failed'],
-    ['in_progress', 'Running', 'status-running'],
-    ['blocked', 'Blocked', 'status-blocked'],
-    ['pending', 'To do', 'status-pending'],
-    ['approved', 'To do', 'status-pending'],
-    ['awaiting_user', 'Awaiting User', 'status-blocked'],
-  ] as const)('%s reads "%s"', (status, label, cls) => {
+    ['completed', 'status-completed'],
+    ['failed', 'status-failed'],
+    ['in_progress', 'status-running'],
+    ['blocked', 'status-blocked'],
+    ['pending', 'status-pending'],
+    ['approved', 'status-pending'],
+    ['awaiting_user', 'status-blocked'],
+  ] as const)('%s draws core\'s word, painted %s', (status, cls) => {
     render(<TaskCard task={makeTask({ status })} models={[]} isExecuting />);
-    expect(badge()?.textContent).toBe(label);
+    expect(badge()?.textContent).toBe(word(status));
     expect(badge()?.className).toBe(`task-status-badge ${cls}`);
   });
 
@@ -102,14 +106,9 @@ describe('a task card, pinned before its rules move to core', () => {
     expect(badge()?.textContent).toBe('Connecting Ordewell\'s tools');
   });
 
-  it.each([
-    ['completed', 'Executed'],
-    ['in_progress', 'Running'],
-    ['pending', 'To do'],
-    ['failed', 'Failed'],
-  ] as const)('the check on a %s task is titled "%s"', (status, title) => {
+  it.each(['completed', 'in_progress', 'pending', 'awaiting_user'] as const)('the check on a %s task is titled with core\'s word', (status) => {
     render(<TaskCard task={makeTask({ status })} models={[]} />);
-    expect(document.querySelector('.task-check')?.getAttribute('title')).toBe(title);
+    expect(document.querySelector('.task-check')?.getAttribute('title')).toBe(word(status));
   });
 
   it('labels an ops task that changed tracked files, and says what to do', () => {
@@ -431,14 +430,9 @@ describe('a subtask card, pinned before its rules move to core', () => {
     expect(check.className).not.toContain('clickable');
   });
 
-  it.each([
-    ['completed', 'Done'],
-    ['in_progress', 'Running'],
-    ['awaiting_user', 'Awaiting User'],
-    ['pending', 'To do'],
-  ] as const)('a %s subtask reads "%s", and is never stalled', (status, label) => {
+  it.each(['completed', 'in_progress', 'awaiting_user', 'pending'] as const)('a %s subtask draws core\'s word, and is never stalled', (status) => {
     render(<SubTaskCard task={makeTask({ id: 's1', status })} parentTask={parent} models={[]} isExecuting />);
-    expect(badge()?.textContent).toBe(label);
+    expect(badge()?.textContent).toBe(word(status));
   });
 
   it('labels itself by its dotted order', () => {

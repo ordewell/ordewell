@@ -167,31 +167,55 @@ function decodeMouse(seq: string): Key | undefined {
  *
  * The modifier field is one plus a bit field: shift (1), alt (2), ctrl (4),
  * with super/hyper/meta/lock bits above those.
+ *
+ * The code may carry two more after colons, `<code>:<shifted>:<base>`, from
+ * the "alternate keys" flag: the base is the key at that place on a US
+ * keyboard, so Ctrl+С on a Cyrillic layout, whose code is `с` (1089), is still
+ * known as Ctrl+C.
  */
 // eslint-disable-next-line no-control-regex
-const CSI_U = /^\x1b\[(\d+)(?:;(\d+))?u$/;
+const CSI_U = /^\x1b\[(\d+)(?::\d*(?::(\d+))?)?(?:;(\d+))?u$/;
 const KITTY_SHIFT = 1;
 const KITTY_ALT = 2;
 const KITTY_CTRL = 4;
+const KITTY_LOCKS = 64 | 128;
+
+/** The keypad has codes of its own under the protocol: its Enter and its arrows no longer arrive as the main keys' do. */
+const KEYPAD_ENTER = 57414;
+const KEYPAD: Record<number, string> = {
+  57417: 'left',
+  57418: 'right',
+  57419: 'up',
+  57420: 'down',
+  57421: 'pageup',
+  57422: 'pagedown',
+  57423: 'home',
+  57424: 'end',
+  57426: 'delete',
+};
 
 function decodeKitty(seq: string): Key | undefined {
   const match = CSI_U.exec(seq);
   if (!match) return undefined;
-  const code = Number(match[1]);
-  const mods = Number(match[2] ?? 1) - 1;
+  const mods = Number(match[3] ?? 1) - 1;
   const shift = (mods & KITTY_SHIFT) !== 0;
   const alt = (mods & KITTY_ALT) !== 0;
   const ctrl = (mods & KITTY_CTRL) !== 0;
+  // Only for a shortcut on a key outside ASCII: on a Latin layout that moves the letters (AZERTY), the letter is the one meant.
+  const own = Number(match[1]);
+  const code = own > 0x7f && match[2] !== undefined && (ctrl || alt) ? Number(match[2]) : own;
 
   if (code === 27) return { name: 'escape' };
-  if (code === 13) return { name: shift ? 'shift-enter' : alt ? 'alt-enter' : 'enter' };
+  if (code === 13 || code === KEYPAD_ENTER) return { name: shift ? 'shift-enter' : alt ? 'alt-enter' : 'enter' };
   if (code === 9) return { name: shift ? 'shift-tab' : 'tab' };
   if (code === 127 || code === 8) return { name: alt ? 'alt-backspace' : 'backspace' };
+  const keypad = KEYPAD[code];
+  if (keypad) return { name: keypad };
 
   if (code >= 97 && code <= 122) {
     const letter = String.fromCharCode(code);
     if (ctrl) return { name: `ctrl-${letter}` };
-    if (alt) return { name: `alt-${letter}` };
+    if (alt) return { name: ESCAPES[`\x1b${letter}`] ?? `alt-${letter}` };
     return { name: 'char', char: shift ? letter.toUpperCase() : letter };
   }
   // A text key is a Unicode scalar outside the surrogate range, and not one of
@@ -206,13 +230,31 @@ function decodeKitty(seq: string): Key | undefined {
   return { name: 'unknown' };
 }
 
+// eslint-disable-next-line no-control-regex
+const CSI_MODIFIED = /^\x1b\[(\d+);(\d+)([A-Z~])$/;
+
+/**
+ * An arrow, Home, Page Up and their like as the protocol sends them while Caps
+ * Lock or Num Lock is on, which it counts as modifiers of every key that types
+ * no text: Up is `CSI 1;129A` under Num Lock. Read as the key without the lock.
+ */
+function withoutLocks(seq: string): string {
+  const match = CSI_MODIFIED.exec(seq);
+  if (!match) return seq;
+  const [, number, modifiers, final] = match;
+  const mods = (Number(modifiers) - 1) & ~KITTY_LOCKS;
+  if (mods !== 0) return `\x1b[${number};${mods + 1}${final}`;
+  if (final === '~') return `\x1b[${number}~`;
+  return number === '1' ? `\x1b[${final}` : seq;
+}
+
 /**
  * One raw stdin chunk to one key event. Unrecognised escape sequences become
  * `unknown` rather than `char` so stray terminal reports (bracketed paste,
  * mouse, cursor position) never leak into the input buffer as garbage text.
  */
 export function decodeKey(seq: string): Key {
-  const escaped = ESCAPES[seq];
+  const escaped = ESCAPES[withoutLocks(seq)];
   if (escaped) return { name: escaped };
 
   const control = CONTROL[seq];

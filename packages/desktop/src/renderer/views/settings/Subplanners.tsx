@@ -1,12 +1,8 @@
 import { useState } from 'react';
 import { Badge, Button } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetWarning } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, keptDelegationBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetHint } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
-
-const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-/** A budget too small to get past planning carries its warning wherever the budget is shown (ADR-0055 D19). */
-const budgetHint = (n: number): string => [`A tree of plans may spend up to ${plural(n, 'token', 'tokens')}.`, treeBudgetWarning(n)].filter(Boolean).join(' ');
 
 /**
  * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
@@ -56,7 +52,7 @@ export function Subplanners({ run, busy, onChange }: {
             value={run.delegationTokens}
             min={1}
             busy={busy}
-            hint={(n) => [`A tree of plans may spend up to ${plural(n, 'token', 'tokens')}. Shared by every plan in the tree.`, treeBudgetWarning(n)].filter(Boolean).join(' ')}
+            hint={(n) => treeBudgetHint(n, 'Shared by every plan in the tree.')}
             onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }}
           />
           <NumberField
@@ -115,11 +111,11 @@ function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel():
               placeholder="Tokens"
               onChange={(event) => setTyped(event.target.value.replace(/\D/g, '').slice(0, 15))}
             />
-            <span className="settings-hint">{tokens > 0 ? budgetHint(tokens) : 'How many tokens the whole tree of plans may spend.'}</span>
+            <span className="settings-hint">{tokens > 0 ? treeBudgetHint(tokens) : 'How many tokens the whole tree of plans may spend.'}</span>
           </span>
         </label>
       ) : (
-        <p className="settings-hint">{budgetHint(kept)}</p>
+        <p className="settings-hint">{treeBudgetHint(kept)}</p>
       )}
       <div className="settings-confirm-actions">
         <Button size="sm" variant="primary" disabled={!(tokens > 0)} onClick={() => onTurnOn(tokens)}>Turn on</Button>

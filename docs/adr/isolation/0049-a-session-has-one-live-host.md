@@ -124,6 +124,28 @@ lets go of nothing.
   lease go on exit. A host in one process holds a lease once for all its
   Sessions of that session, so a daemon replacing a live Session under its id
   keeps it.
+- **A run at work elsewhere refuses a delete (L8).** Deleting a session is
+  refused while another live host's lease says its run is live (`runLive`),
+  isolated or not, its child plans' included since the root's lease speaks for
+  the tree, and with `discardUnmerged` too. The run would otherwise carry on
+  and save the session back, its logs gone. The refusal names the holder, and
+  nothing here stops first. It is asked again before anything is removed, and
+  once more before the files go. One whose holder is gone, judged as a
+  takeover judges it (L3), can be deleted, so a killed host's last lease blocks
+  nothing.
+- **A holder with no run at work closes a session deleted elsewhere (L9).** A
+  session another live host merely holds open, idle or planning, can be
+  deleted. Under the lock, and only if its run is still not live, the deleting
+  host writes its own record over the holder's, marked `deleted`, and leaves
+  that one file when the session's files go. The holder finds it at its next
+  save, start or heartbeat: it has lost the session (L6), says that it was
+  deleted and where, stops, and drops it, and once all it had under way has
+  gone it removes the file. VS Code drops its restore snapshot too, which would
+  bring the session back in the next window. A run starting there as the
+  session is deleted either refuses the delete or finds the mark and stops,
+  since both go through the lock. A holder that predates the mark reads a
+  takeover, which stops its saves as well; it, or one that dies first, leaves
+  the one small file behind.
 
 ## A TUI's daemon
 
@@ -162,7 +184,8 @@ M7), still holding its sessions' leases.
 | `since` | When this host took the lease. |
 | `heartbeatAt` | Refreshed every `LEASE_HEARTBEAT_MS` by a timer that never keeps the host up. |
 | `runnerGroups` | `runnerGroups()` from `processTree`: the groups this host leads that still have members, refreshed with every heartbeat and as each runner starts. |
-| `runLive` | Whether the holder's run is live (ADR-0062 G7), written with every heartbeat and as a run starts or merges; a Session that cannot say counts as live. Absent from a holder that predates it. |
+| `runLive` | Whether the holder's run is live (ADR-0062 G7), written with every heartbeat, as a run starts or merges, and as any control of the user's begins and ends, a single task's start or retry among them; a Session that cannot say counts as live. Absent from a holder that predates it. |
+| `deleted` | Set by a host that deleted the session while another held it (L9); then `hostId` and `pid` are the deleting host's, and the session is no one's. |
 
 A record naming this very pid under another host id is a host that died and
 whose pid this process was given, unless that id is another `LeaseHost` alive
@@ -186,7 +209,6 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - Cleaning up the worktrees the incident orphaned.
 - Read-only viewing of a held session beyond what `GET /api/sessions/:id`
   already serves from the file.
-- Refusing `DELETE /api/sessions/:id` for a session another host holds.
 
 ## Considered options
 
@@ -214,6 +236,15 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
   several layers below the Session. A host records all its groups in every
   lease it holds, which can refuse a takeover over a runner of another of its
   sessions, and never lets one through beside a live runner.
+
+- **Refuse a delete while any live host holds the session.** Rejected: a host
+  commonly holds sessions nobody is looking at. A daemon keeps every session it
+  adopted until it stops, a CLI command's among them; the desktop app keeps every
+  one clicked in it, and offers no way to close one; VS Code reopens its last.
+  "Close it there first" would often mean stopping a daemon, or quitting the app.
+- **Take a lease file that has gone as the word that the session was deleted.**
+  Rejected: a `git clean` removes it too, and the holder then writes the session
+  again from memory, which is what saves it.
 
 - **Stopping a killed host's runners only from the next host.** Dropped: a real
   run's runner went on for as long as its turn lasted, committed to its task's
@@ -248,3 +279,5 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - 2026-11-03 — the record carries `runLive`, for ADR-0062 G7's interlock in another host.
 - 2026-11-03 — L5's one exception: a non-holder appends a user-action line to `user-actions.jsonl` under the lock (ADR-0062 G6).
 - 2026-12-07 — a TUI's daemon outlives it, retires once idle, and a later TUI in the folder rejoins it (ADR-0084 M7).
+- 2026-12-23 — L8: a delete is refused while another live host runs the session. A run in a shared folder leaves no isolation run to judge by, so it was deleted from under its host.
+- 2026-12-23 — L9: an idle holder closes a session deleted elsewhere: it had saved it back, its task logs gone. `runLive` is written as a single task starts or is retried too, which a delete and ADR-0062 G7's interlock read up to a heartbeat late.

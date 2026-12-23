@@ -66,6 +66,7 @@ import { recordRunnerAuth, signedOutAuth, signedOutFromFailure } from './runnerA
 import { describeSignIn, RunnerSignedOutError, TERMINAL_UI_SIGN_IN } from './signInHint';
 import { compactionStartOf } from './compactionStart';
 import { modeRefusalOf, modeRefusedReason } from './modeRefusal';
+import { textHead } from '../utils/textCut';
 
 class TaskStartConfigError extends Error {
   constructor(found: StartConfigFound, inChildPlan: boolean) {
@@ -240,16 +241,55 @@ const CHECKPOINT_NO_DECISION = 'no decision in time: nobody answered this checkp
 
 const DEFAULT_GIT: GitInvoker = { exec: defaultExecFile, resolvePath: () => augmentedPath() };
 
-/** Read-only view of a task's live attempt. */
-export interface TaskAttemptSnapshot {
-  taskId: string;
-  attempt: number;
-  phase: AttemptPhase;
-  sessionId: string | null;
-  runner: string;
-  cwd: string | null;
-  startedAt: string;
-  skills: readonly TaskSkillSnapshot[];
+/**
+ * What a live attempt tells a task's status that the plan does not hold: each
+ * fact ends with the attempt. A status update carries them as they are
+ * (`TaskStatusFacts`), so a new one is added here, set in
+ * {@link Attempts.liveAttempt}, and nothing between here and there names it.
+ */
+export interface LiveAttemptFacts {
+  /** Since when its runner has been silent, advisory; null while it is not idle. */
+  idleSince: string | null;
+  /** Messages waiting for its turn to end, oldest first. */
+  queued: readonly QueuedTaskMessage[];
+  /** The whole question of the checkpoint it waits at; undefined once that settles or when none waits. */
+  checkpoint: string | undefined;
+  /** What its runner reported through `task_complete`, while the report stands (ADR-0018, L1); null otherwise. */
+  completionReceived: Verdict['reported'] | null;
+  /** Which spawn of its runner waits for Ordewell's tools to connect (ADR-0025): 1, or 2 after its one respawn; null when none does. */
+  attaching: 1 | 2 | null;
+  /** Its latest running-long flag (ADR-0018 W1); null when it has none. */
+  runningLong: RunningLongEvent | null;
+}
+
+/** A task's live attempt as it stands when asked: starting, running or landing. */
+export interface LiveAttempt {
+  readonly taskId: string;
+  readonly attempt: number;
+  readonly phase: AttemptPhase;
+  /** Null while its spawn is in flight. */
+  readonly sessionId: string | null;
+  readonly runner: string;
+  readonly cwd: string | null;
+  readonly startedAt: string;
+  readonly skills: readonly TaskSkillSnapshot[];
+  /** It holds a slot: every one does but a delegated task's (ADR-0055 D18). */
+  readonly holdsSlot: boolean;
+  /** An answer to its checkpoint would reach it. */
+  readonly awaitsCheckpoint: boolean;
+  /** Why its last turn failed, in its runner's words; undefined when it did not. */
+  readonly turnFailure: string | undefined;
+  readonly facts: LiveAttemptFacts;
+}
+
+/** What the rest of the session reads of a plan's attempts: {@link Attempts} answers it, so nothing in between relays it. */
+export interface AttemptReads {
+  /** The task's live attempt; undefined when none is. */
+  liveAttempt(taskId: string): LiveAttempt | undefined;
+  /** The number of the task's latest attempt, live or ended; 0 before any ran. */
+  latestAttempt(task: Readonly<Task>): number;
+  /** Recent clean output of the task's latest attempt, running or ended; null if it never ran. */
+  liveTail(taskId: string, opts: LiveTailOptions): LiveTail | null;
 }
 
 /** What the user is told of a start that failed. */
@@ -486,7 +526,7 @@ export interface AttemptsDeps {
  * one {@link AttemptEnded} to the scheduler's `settle`, as Landing answers
  * with a LandingOutcome, so this never marks a task done, failed or held.
  */
-export class Attempts {
+export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
   /**
    * Attempts ended from under their spawn while it was in flight, until it
@@ -576,16 +616,8 @@ export class Attempts {
     return [...this.live.values()].filter((a) => a.lease.holdsSlot).length;
   }
 
-  holdsSlot(taskId: string): boolean {
-    return this.live.get(taskId)?.lease.holdsSlot ?? false;
-  }
-
   taskIds(): string[] {
     return [...this.live.keys()];
-  }
-
-  phaseOf(taskId: string): AttemptPhase | undefined {
-    return this.live.get(taskId)?.phase;
   }
 
   /** The task of a live attempt that no Merge all may run beside ({@link mergeExcludes}), if any. */
@@ -598,45 +630,35 @@ export class Attempts {
     return [...this.live.values()].filter((a) => mergeExcludes(a.kind)).map((a) => a.taskId);
   }
 
-  snapshot(taskId: string): TaskAttemptSnapshot | undefined {
-    const attempt = this.live.get(taskId);
-    if (!attempt) return undefined;
-    const { taskId: id, attempt: n, phase, session, runner, cwd, startedAt, skills } = attempt;
-    return { taskId: id, attempt: n, phase, sessionId: session?.id ?? null, runner, cwd, startedAt, skills };
-  }
-
-  /** Task id → session id of every attempt whose runner is up; a spawn in flight has no session yet. */
-  sessionMap(): Map<string, string> {
-    const map = new Map<string, string>();
-    for (const [taskId, attempt] of this.live) {
-      if (attempt.session) map.set(taskId, attempt.session.id);
-    }
-    return map;
+  liveAttempt(taskId: string): LiveAttempt | undefined {
+    const live = this.live.get(taskId);
+    if (!live) return undefined;
+    return {
+      taskId: live.taskId,
+      attempt: live.attempt,
+      phase: live.phase,
+      sessionId: live.session?.id ?? null,
+      runner: live.runner,
+      cwd: live.cwd,
+      startedAt: live.startedAt,
+      skills: live.skills,
+      holdsSlot: live.lease.holdsSlot,
+      awaitsCheckpoint: this.awaitsCheckpoint(taskId),
+      turnFailure: live.turnError?.message,
+      facts: {
+        idleSince: this.verifier.getIdleSince(taskId),
+        queued: live.session?.queued() ?? [],
+        checkpoint: this.verifier.getCheckpointQuestion(taskId),
+        completionReceived: live.receipt,
+        attaching: live.attaching,
+        runningLong: live.runningLong,
+      },
+    };
   }
 
   /** Recent clean output of a task's latest attempt, running or ended; null if it never ran. */
   liveTail(taskId: string, opts: LiveTailOptions): LiveTail | null {
     return this.deps.output.liveTail(taskId, opts);
-  }
-
-  /** Advisory silence timestamp for a task's live runner, or null if not idle. */
-  idleSince(taskId: string): string | null {
-    return this.verifier.getIdleSince(taskId);
-  }
-
-  /** What the live attempt's runner reported through `task_complete`, while its report stands; null otherwise. */
-  receipt(taskId: string): Verdict['reported'] | null {
-    return this.live.get(taskId)?.receipt ?? null;
-  }
-
-  /** Which spawn of the live attempt's runner waits for Ordewell's tools to connect; null when none does. */
-  attaching(taskId: string): 1 | 2 | null {
-    return this.live.get(taskId)?.attaching ?? null;
-  }
-
-  /** The live attempt's latest running-long flag; null when it has none. */
-  runningLong(taskId: string): RunningLongEvent | null {
-    return this.live.get(taskId)?.runningLong ?? null;
   }
 
   /** The kind a task's next attempt starts as, short of a repair or a continue: what is weighed before one exists. */
@@ -880,7 +902,7 @@ export class Attempts {
    * guard: a checkpoint reloaded from disk has no runner left to answer it,
    * and putting it back to in_progress would strand it with nothing behind it.
    */
-  awaitsCheckpoint(taskId: string): boolean {
+  private awaitsCheckpoint(taskId: string): boolean {
     return this.deps.store.get(taskId)?.awaitingReason === 'checkpoint' && this.live.has(taskId);
   }
 
@@ -956,16 +978,6 @@ export class Attempts {
     this.checkpointDeadlines.delete(taskId);
   }
 
-  /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
-  checkpointQuestion(taskId: string): string | undefined {
-    return this.verifier.getCheckpointQuestion(taskId);
-  }
-
-  /** Why the running attempt's last turn failed, in its runner's words; undefined when it did not. */
-  turnFailure(taskId: string): string | undefined {
-    return this.live.get(taskId)?.turnError?.message;
-  }
-
   /**
    * Hand the running task's runner `text` through `send`. A task waiting for
    * input is back in progress; one at a checkpoint is answered there instead.
@@ -999,10 +1011,6 @@ export class Attempts {
 
   async interrupt(taskId: string): Promise<void> {
     await this.runningSession(taskId, 'interrupt').interrupt();
-  }
-
-  queued(taskId: string): QueuedTaskMessage[] {
-    return this.live.get(taskId)?.session?.queued() ?? [];
   }
 
   private runningSession(taskId: string, control: TaskControl): IRunnerSession {
@@ -2310,7 +2318,7 @@ const COMPLETION_REMINDER = 'Your turn ended without calling `task_complete`. If
 /** How much of a provider's error a notice or the retry repeats: some carry a whole response body. */
 const PROVIDER_ERROR_CLIP = 300;
 
-const clip = (text: string): string => (text.length > PROVIDER_ERROR_CLIP ? `${text.slice(0, PROVIDER_ERROR_CLIP)}…` : text);
+const clip = (text: string): string => (text.length > PROVIDER_ERROR_CLIP ? `${textHead(text, PROVIDER_ERROR_CLIP)}…` : text);
 
 function providerRetryMessage(error: string): string {
   return `Your last turn failed on a provider error, not on the task: ${error}. Continue the task from where you left off.`;

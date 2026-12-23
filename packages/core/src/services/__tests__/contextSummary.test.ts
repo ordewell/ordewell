@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { CompactableMessage } from '../contextCompaction';
-import { summaryRequest } from '../conversationSummary';
+import { oneLine, summaryRequest } from '../conversationSummary';
 import { condense, effectLedger, renderMessages, summaryLimits, ContextSummaryError, SUMMARY_LIMITS, type SummaryCall, type SummaryCallRequest } from '../contextSummary';
 
 const tagged = (text: string) => `<conversation_summary>${text}</conversation_summary>`;
@@ -146,5 +146,12 @@ describe('what a summary is asked to keep, by an API planner or a harness one', 
       expect(await apiInstructions('history')).toContain(kept);
     }
     expect(harness).toContain('<current_plan>\n#1 build the lexer\n</current_plan>');
+  });
+});
+
+describe('oneLine', () => {
+  it('never ends inside a character past U+FFFF, which a model request cannot carry', () => {
+    expect(oneLine(`x${'😀'.repeat(10)}`, 3)).toBe('x…');
+    expect(oneLine(`x${'😀'.repeat(10)}`, 4)).toBe('x😀…');
   });
 });

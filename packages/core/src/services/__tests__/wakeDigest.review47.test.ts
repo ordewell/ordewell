@@ -42,3 +42,11 @@ describe('a ride-along digest line says what happened', () => {
     expect(digest).toContain('- task #1 "Short" has gone quiet');
   });
 });
+
+describe('a task name cut for the digest', () => {
+  it('never ends inside a character past U+FFFF, which a model request cannot carry', () => {
+    const digest = wakeUpDigest({ attention: [{ kind: 'task_idle', taskId: 't1', at: 1 }], sinceLast: [] }, () => `#1 "x${'😀'.repeat(100)}"`);
+
+    expect(digest).toContain(`#1 "x${'😀'.repeat(26)}…"`);
+  });
+});

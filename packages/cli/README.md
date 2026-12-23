@@ -6,7 +6,7 @@ and model assigned to each AI task. With worktree isolation enabled, code tasks
 run in separate worktrees; ops and script tasks run at the workspace root.
 Ordewell records task outcomes and combines code changes for review and merging.
 
-This README describes 0.17.11. See the [published releases](https://github.com/ordewell/ordewell/releases)
+This README describes 0.18.1. See the [published releases](https://github.com/ordewell/ordewell/releases)
 for versions available to install and their release notes.
 
 ## Installation
@@ -96,7 +96,7 @@ in the full-screen terminal, where a shell has no view to switch to
 (`ordewell checkpoint` answers from one); `/inbox` lists everything waiting on you
 and answers it in place, with a count on the status row while anything waits; `/mouse` configures that terminal; and
 `/settings` is a panel over headless commands that remain for scripts
-(`ordewell auto`, `supervisor`, `automerge`, `autorun` and `parallel`);
+(`ordewell auto`, `supervisor`, `automerge`, `autorun`, `connectors` and `parallel`);
 `ordewell supervisor reads` and `ordewell trailer` have no panel row. `/planner` has its own `ordewell planner`, and its model and effort
 steps are `ordewell model` and `ordewell planner-effort`.
 
@@ -107,7 +107,7 @@ ordewell plan --goal "Add rate limiting to the public API"
 ordewell run
 ordewell merge review               # read the diff
 ordewell merge                      # bring it onto your branch
-ordewell decisions                  # what the planner recorded as standing (`all` adds the superseded)
+ordewell decisions                  # what the planner recorded as standing (`all` adds the closed)
 ```
 
 `ordewell plan --no-chat` plans in one pass, with no dialogue. When that plan's

@@ -170,7 +170,10 @@ escalation (`wakeUpReply` in `packages/core/src/models/Task.ts`, the session's
 `plannerWaits`) and ends when the user writes to the planner. At Act it is not
 listed, since the supervisor carries the run, and neither is a subplanner's,
 whose reply goes to its parent. Every Watch run that ends with a supervisor note
-lists it, and so does an Off run whose last report turn only talked. That is
+that left something to decide lists it, and so does an Off run whose last
+report turn only talked. One that ended with everything passed and nothing left
+to decide lists none, whatever its closing words
+([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)). That is
 deliberate: below Act nobody but the user answers the planner, and an
 unattended run that stops there should say so where the user looks.
 

@@ -259,6 +259,13 @@ it, since the queue may land several entries on the last one's run alone.
 `Required checks` accepts that one skip, and still fails on an `ios` that was
 cancelled or failed.
 
+A release waits for no macOS runner, on its pull request or in the queue. The
+package manifests, `package-lock.json` and the authors lists run every other
+check, since selection cannot judge them, but the `ios` job checks out
+`ios/`, `protocol/` and `scripts/` alone and installs nothing, so they are
+left out of it. A dependency upgrade is left out the same way. One other file
+selection cannot judge beside them runs it.
+
 A push to `main`, a release, the nightly run (03:17 UTC) and a run started by
 hand from the Actions tab always run everything, and neither they nor the
 queue's runs are cancelled by a later one. There are two exceptions, and anything
@@ -306,7 +313,7 @@ When you change CI itself:
   start. A step a verdict rests on needs an `id`, listed under its job in
   `STEPS_BY_JOB` (`scripts/change-scope.mjs`).
 - `relay/` has its own lockfile and installs on its own: the `relay` job sets Node up with `actions/setup-node` and not the setup action, which would install the root's `node_modules` for nothing. A change under `relay/` owes only that job (and lint for its `.ts`), and one under `protocol/` owes it beside core's suites.
-- `ios/` is Swift and installs nothing from npm: the `ios` job runs on macOS, sets Node up with `actions/setup-node` only for its confirm step, and fetches XcodeGen at the version and SHA-256 it pins. A change under `ios/` owes only that job, one under `protocol/` owes it too, and `ios/README.md` owes nothing. `npm run ci` skips its steps and `npm run test:changed` names them unverified; `ios/README.md` runs them by hand.
+- `ios/` is Swift and installs nothing from npm: the `ios` job runs on macOS, sets Node up with `actions/setup-node` only for its confirm step, and fetches XcodeGen at the version and SHA-256 it pins. Its checkout is `ios/`, `protocol/` and `scripts/` alone: a file it comes to read from elsewhere goes in that list, and out of `IOS_NEVER_HAS` (`scripts/change-scope.mjs`). A change under `ios/` owes only that job, one under `protocol/` owes it too, and `ios/README.md` owes nothing. `npm run ci` skips its steps and `npm run test:changed` names them unverified; `ios/README.md` runs them by hand.
 - A new job goes in `STEPS_BY_JOB` and in `Required checks`' needs, and sets up
   through `.github/actions/setup` rather than `npm ci`. `Required checks` must
   stay unskippable by a failed or skipped need: GitHub reads a skip as a pass.

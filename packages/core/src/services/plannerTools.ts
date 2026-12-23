@@ -1,4 +1,4 @@
-import { flattenTasks, type RunnerId, type SkillLoad, type Task } from '../models/Task';
+import { flattenTasks, type DecisionRecordEntry, type RunnerId, type SkillLoad, type Task } from '../models/Task';
 import { skillTooLarge, type SkillInfo } from './SkillsService';
 import { modelInvocablePlannerSkills, snapshotSkill } from './skillInvocation';
 import { autonomyLevelLabel, readOnlyMode } from './ModeResolver';
@@ -8,10 +8,11 @@ import {
   OUTPUT_LINES_DEFAULT, OUTPUT_LINES_MAX, OUTPUT_TAIL_MAX_CHARS, TASK_QUERY_TASK_FIELDS, TASK_READ_ANSWER_OR_EDIT,
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
+import { checkpointCommand } from './checkpointAnswer';
 import type { TaskOp } from './TaskOps';
 import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
-import type { DecisionRecordInput } from './decisionRecord';
+import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisionRecord';
 import type { McpCaller } from './mcp/mcpCaller';
 import { commandReply, type McpToolReply, type PlannerToolHandler, type PostArgs, type ReadTaskArgs } from './mcp/tools';
 import { isBoardRef } from '../models/Board';
@@ -55,8 +56,10 @@ export interface PlannerToolsHost {
   unread?(): boolean;
   /** Check a batch against the live catalog and commit it now, whole or not at all, in the planner turn `turn` the call was made in. */
   editPlan(ops: TaskOp[], turn: string): Promise<PlanEditOutcome>;
-  /** Add to the decision record in the planner turn `turn` the call was made in (ADR-0067). */
-  record?(entries: readonly DecisionRecordInput[], turn: string): RecordAnswer;
+  /** Change the decision record in the planner turn `turn` the call was made in, or in the cleanup a checkpoint opens with (ADR-0067). */
+  record?(change: RecordChange, turn: string | undefined): RecordAnswer;
+  /** The record as it stands, closed entries included. */
+  decisionRecord?(): readonly DecisionRecordEntry[];
   /** The plan's tasks as they are now. */
   tasks(): readonly Task[];
   /** Spend one read of the open turn's budget, shared with the envelope's reads, and answer it. */
@@ -152,11 +155,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       ...(approval !== undefined ? { approval } : {}),
       ...(note !== undefined ? { note } : {}),
     }),
-    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }) => execute({
-      command: 'answer_checkpoint', task: String(task), answer: reply,
-      ...(reason !== undefined ? { reason } : {}),
-      ...(raiseTokens !== undefined ? { raiseTokens } : {}),
-    }),
+    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }) => execute(checkpointCommand(String(task), reply, { reason, raiseTokens })),
     mergeAll: () => execute({ command: 'merge_all' }),
     runScript: ({ title, commands, script, timeoutMs, outsideCheckout, dependencies }, { signal }) => execute({
       command: 'run_script', title,
@@ -258,8 +257,8 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       return await host.post?.(args) ?? { text: 'This session has no board.', isError: true };
     },
 
-    async taskQuery({ tasks, fields, catalog }) {
-      const query: TaskQuery = { tasks: (tasks ?? []).map(String), fields: fields ?? [...TASK_QUERY_TASK_FIELDS], catalog: catalog === true };
+    async taskQuery({ tasks, fields, catalog, closedRecord }) {
+      const query: TaskQuery = { tasks: (tasks ?? []).map(String), fields: fields ?? [...TASK_QUERY_TASK_FIELDS], catalog: catalog === true, ...(closedRecord ? { closedRecord } : {}) };
       return read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
         const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => taskDetail(plan, ref, task, query.fields ?? []), (detail) => JSON.stringify(detail).length);
@@ -267,6 +266,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
           tasks: reads,
           ...(unread ? { unread } : {}),
           ...(query.catalog ? { catalog: catalogDetail(await host.liveCatalog()) } : {}),
+          ...(query.closedRecord ? closedRecordDetail(host.decisionRecord?.() ?? []) : {}),
         };
       });
     },
@@ -385,14 +385,38 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       });
     },
 
-    async record({ entries }) {
-      const turn = host.turnId();
-      if (turn === undefined || !host.record) return { isError: true, text: JSON.stringify({ ok: false, errors: ['No planning turn is open to take the entries.'] }) };
-      const outcome = host.record(entries, turn);
-      if (!outcome.ok) return { isError: true, text: JSON.stringify(outcome) };
-      return answer({ ok: true, added: outcome.added.map(({ id, kind }) => ({ id, kind })) });
+    record(change) {
+      return Promise.resolve(recordReply(host.record?.(change, host.turnId()) ?? { ok: false, errors: ['No planning turn is open to take the entries.'] }));
     },
   };
+}
+
+/** What a `record` call is answered with: the ids it gave, those it retired, and once, that the record has outgrown its budget. */
+export function recordReply(outcome: RecordAnswer): McpToolReply {
+  if (!outcome.ok) return { isError: true, text: JSON.stringify(outcome) };
+  return answer({
+    ok: true,
+    added: outcome.added.map(({ id, kind }) => ({ id, kind })),
+    ...(outcome.retired.length > 0 ? { retired: outcome.retired } : {}),
+    ...(outcome.overBudget ? { note: `The record is over its budget of about ${RECORD_BUDGET_TOKENS} tokens. It will be tidied at the next compaction: nothing for you to do now.` } : {}),
+  });
+}
+
+/** While `cleaning`, every tool but `record` is refused: a checkpoint's cleanup has no other job (ADR-0067). */
+export function recordAloneWhile(cleaning: () => boolean, handler: PlannerToolHandler): PlannerToolHandler {
+  const refused: McpToolReply = { isError: true, text: JSON.stringify({ ok: false, error: 'This turn only cleans up the decision record: call record, or end the turn.' }) };
+  return Object.fromEntries(Object.entries(handler).map(([name, run]) => [
+    name,
+    name === 'record' ? run : (...call: unknown[]) => (cleaning() ? Promise.resolve(refused) : (run as (...args: unknown[]) => Promise<McpToolReply>)(...call)),
+  ])) as PlannerToolHandler;
+}
+
+/** The record's closed entries, newest kept where they pass what an answer may carry. */
+function closedRecordDetail(record: readonly DecisionRecordEntry[]): { closedRecord: string[]; closedRecordLeftOut?: number } {
+  const lines = closedEntries(record);
+  let from = lines.length;
+  for (let used = 0; from > 0 && used + lines[from - 1].length <= OUTPUT_TAIL_MAX_CHARS; from--) used += lines[from - 1].length;
+  return { closedRecord: lines.slice(from), ...(from > 0 ? { closedRecordLeftOut: from } : {}) };
 }
 
 /** A plan's refusal pinned to the task and field it is about. */

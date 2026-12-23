@@ -135,7 +135,7 @@ export { GeminiService } from './services/GeminiService';
 export { OpenAiService } from './services/OpenAiService';
 export { TaskOrchestrator, TaskControlError, STOPPED_BEFORE_START } from './services/TaskOrchestrator';
 export type { AutoMergeTrigger, OrchestratorObserver, StartAdmission, TaskOrchestratorDeps, TaskOrchestratorOptions } from './services/TaskOrchestrator';
-export type { TaskAttemptSnapshot } from './services/Attempts';
+export type { AttemptReads, LiveAttempt, LiveAttemptFacts } from './services/Attempts';
 export { PlanStore } from './services/PlanStore';
 export { Planner } from './services/Planner';
 export type { PlanRequest } from './services/Planner';
@@ -231,6 +231,7 @@ export type { QueuedPlannerMessage } from './services/SessionMessage';
 export type * from './daemonContract';
 export { DaemonRefusal, refusalOf } from './utils/daemonRefusal';
 export { redactAgentText } from './utils/redactSecrets';
+export { textHead } from './utils/textCut';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type PhoneAccess, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 export { phoneAccessFor, phoneSettingsRefusal } from './phoneAccess';
 export { StreamOrder, stampOf, type Placement } from './utils/streamOrder';
@@ -250,6 +251,8 @@ export type { TaskEditOptions } from './services/PlanEditor';
 export { cardEditPatch, isCardEdit, type CardEdit } from './services/CardEdit';
 export type { RevertPreviewTask, RevertRefusal, RevertRefusalReason, RevertScope, TaskRevertPreview } from './services/taskRevert';
 export { ExecutionCommands } from './services/ExecutionCommands';
+export { checkpointCommand, checkpointNotWaiting, type CheckpointCommand } from './services/checkpointAnswer';
+export { approvalCommand, APPROVAL_NOT_OUTSTANDING, type ApprovalCommand } from './services/approvalAnswer';
 export type { ExecutionCommand, CommandOutcome, CommandPayload, Consent, LoopGuard, ExecutionHost } from './services/ExecutionCommands';
 export { FLOOR_GRANTS, GRANTS, SHAPE_LIMITS, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
 export { parseExecutionCommand, type ParsedCommand } from './services/executionCommandShape';
@@ -279,7 +282,7 @@ export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal,
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
 export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';
 // What a surface draws of a plan's decision record: the entries no later one supersedes (ADR-0067).
-export { live as standingRecord } from './services/decisionRecord';
+export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { installMethod, isSea, seaRuntimeDir, seaVersion, upgradeCommand } from './utils/seaRuntime';
 export type { InstallMethod, SeaDeps, SeaModule } from './utils/seaRuntime';
 export type {
@@ -313,6 +316,7 @@ export type {
   ChildControlOutcome,
 } from './services/SessionMessage';
 export { EMPTY_RUN, reduceRun } from './services/runView';
+export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';
 export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';
@@ -431,11 +435,11 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
-export { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export {
   PlannerModelMemory,
   type PlannerModelChoice,

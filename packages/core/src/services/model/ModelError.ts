@@ -1,4 +1,5 @@
 import { redactAgentText } from '../../utils/redactSecrets';
+import { textHead } from '../../utils/textCut';
 
 /**
  * What went wrong with a model request, in the terms a caller acts on:
@@ -341,7 +342,7 @@ function withUpstream(message: string, upstream: Upstream): string {
 }
 
 function bounded(value: string): string {
-  return value.length <= UPSTREAM_DETAIL_CHARS ? value : `${value.slice(0, UPSTREAM_DETAIL_CHARS)}…`;
+  return value.length <= UPSTREAM_DETAIL_CHARS ? value : `${textHead(value, UPSTREAM_DETAIL_CHARS)}…`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

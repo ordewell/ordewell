@@ -180,21 +180,21 @@ describe('the question a checkpoint asks', () => {
 
   it('is kept whole for as long as the checkpoint waits, and gone once it settles or is withdrawn', async () => {
     const { orchestrator, get, ask } = await asking();
-    expect(orchestrator.getCheckpointQuestion('t1')).toBeUndefined();
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.facts.checkpoint).toBeUndefined();
 
     const first = ask(question);
     await vi.waitFor(() => expect(get().awaitingReason).toBe('checkpoint'));
-    expect(orchestrator.getCheckpointQuestion('t1')).toBe(question);
-    expect(orchestrator.awaitsCheckpoint('t1')).toBe(true);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.facts.checkpoint).toBe(question);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.awaitsCheckpoint).toBe(true);
     orchestrator.approveCheckpoint('t1');
     await first;
-    expect(orchestrator.getCheckpointQuestion('t1')).toBeUndefined();
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.facts.checkpoint).toBeUndefined();
 
     const second = ask(question);
     await vi.waitFor(() => expect(get().awaitingReason).toBe('checkpoint'));
     await orchestrator.interruptTask('t1');
     await second;
-    expect(orchestrator.getCheckpointQuestion('t1')).toBeUndefined();
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.facts.checkpoint).toBeUndefined();
   });
 
   it('rides the task status, only while the task waits at the checkpoint', async () => {
@@ -202,7 +202,7 @@ describe('the question a checkpoint asks', () => {
     const call = ask(question);
     await vi.waitFor(() => expect(get().awaitingReason).toBe('checkpoint'));
 
-    expect(serializeTaskStatus(get(), { checkpoint: orchestrator.getCheckpointQuestion('t1') }).checkpoint).toBe(question);
+    expect(serializeTaskStatus(get(), { checkpoint: orchestrator.attemptReads.liveAttempt('t1')?.facts.checkpoint }).checkpoint).toBe(question);
     orchestrator.rejectCheckpoint('t1', 'no');
     await call;
     expect(serializeTaskStatus(get(), { checkpoint: question })).not.toHaveProperty('checkpoint');
@@ -210,7 +210,7 @@ describe('the question a checkpoint asks', () => {
 
   it('is refused cleanly when the task is not at a checkpoint', async () => {
     const { orchestrator, get } = await asking();
-    expect(orchestrator.awaitsCheckpoint('t1')).toBe(false);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.awaitsCheckpoint).toBe(false);
     orchestrator.approveCheckpoint('t1');
     orchestrator.rejectCheckpoint('t1', 'no');
     expect(get()).toMatchObject({ status: 'in_progress' });

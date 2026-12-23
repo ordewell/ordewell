@@ -8,6 +8,7 @@ import {
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogRefund, TaskLogStatus, TaskLogToHost } from '../shared/taskLogProtocol';
+import { taskMessageCommand } from './taskMessages';
 
 /** The plan fields a log's header and limits read, which a plan task and a run view's task both carry. */
 export interface TaskLogTask {
@@ -199,19 +200,15 @@ export class TaskLogViewHost {
         this.control(() => this.port.invokeTaskCommand(msg.name, msg.args));
         return;
       case 'sendTaskMessage':
-        this.control(() => this.port.execute({ command: 'message_task', task: this.taskId, text: msg.text }), { draft: msg.text });
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
         return;
       case 'removeQueuedTaskMessage':
-        this.control(() => this.port.execute({ command: 'remove_queued', task: this.taskId, id: msg.id }), { takeBack: msg.id });
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id });
         return;
       case 'sendTaskMessageNow':
-        this.control(() => this.port.execute({ command: 'message_task', task: this.taskId, text: msg.text, force: true }));
-        return;
       case 'sendQueuedTaskMessageNow':
-        this.control(() => this.port.execute({ command: 'force_send_queued', task: this.taskId, id: msg.id }));
-        return;
       case 'interruptTask':
-        this.control(() => this.port.execute({ command: 'interrupt_task', task: this.taskId }));
+        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)));
         return;
       case 'cancelResume':
         this.control(() => this.port.execute(taskActionCommand('cancel-resume', this.taskId)));

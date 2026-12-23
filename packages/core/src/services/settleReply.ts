@@ -9,6 +9,7 @@ import { redactAgentText } from '../utils/redactSecrets';
 import {
   classifyPlannerReply, type PlannerReplyClassification, reEmitPlanPrompt, reEmitTaskOpsPrompt, reEmitTaskQueryPrompt, repairLoop, truncatedPlanReEmitPrompt,
 } from './PlanRepair';
+import { textHead } from '../utils/textCut';
 
 /** Corrective re-emits a botched envelope is owed per turn, on every planner backend. */
 export const MAX_JSON_REPAIRS = 2;
@@ -223,7 +224,7 @@ const PROVIDER_ERROR_CLIP = 300;
 function providerRetryPrompt(failure: string): string {
   // The provider's words, which the conversation shows: redacted as all runner text is, then cut.
   const clean = redactAgentText(failure);
-  const error = clean.length > PROVIDER_ERROR_CLIP ? `${clean.slice(0, PROVIDER_ERROR_CLIP)}…` : clean;
+  const error = clean.length > PROVIDER_ERROR_CLIP ? `${textHead(clean, PROVIDER_ERROR_CLIP)}…` : clean;
   return `Your last reply failed on a provider error, not on anything you did: ${error}. Continue where you left off and answer the user's last message.`;
 }
 

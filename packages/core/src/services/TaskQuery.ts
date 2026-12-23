@@ -6,6 +6,7 @@ import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { commandLine, scriptBodyOf, type ScriptBody } from '../models/ScriptTask';
 import { betweenRounds, checkOf, loopRoundOf } from '../models/Loop';
 import { handoffLines, namedHandoff, type HandoffDigest } from '../models/Handoff';
+import { textTail } from '../utils/textCut';
 
 /**
  * The planner's read channel: a `{"taskQuery":{...}}` reply asking Ordewell to
@@ -104,6 +105,8 @@ export interface TaskQuery {
   fields?: TaskQueryField[];
   /** Also return the full runner/model catalog with labels, variants and mode descriptions. */
   catalog: boolean;
+  /** Also list what the decision record no longer holds as standing (ADR-0067); only the tool asks for it. */
+  closedRecord?: boolean;
   /** Line count for `output` reads. Clamped at render to [1, {@link OUTPUT_LINES_MAX}]. */
   outputLines?: number;
   /** A previous answer's next offset: the output tail then covers only what came after it. */
@@ -196,7 +199,7 @@ function parseTaskQueryObject(json: string, text: string): TaskQuery {
 
 /** Stable identity of a query, so a turn can recognise the planner asking the same thing twice. */
 export function taskQuerySignature(query: TaskQuery): string {
-  return JSON.stringify([query.tasks, query.fields ?? null, query.catalog, query.outputLines ?? null, query.outputSince ?? null]);
+  return JSON.stringify([query.tasks, query.fields ?? null, query.catalog, query.outputLines ?? null, query.outputSince ?? null, ...(query.closedRecord ? ['closedRecord'] : [])]);
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +300,7 @@ export function fitTail(text: string, budget: number): { text: string; trimmed: 
     kept.unshift(lines[i]);
     total += cost;
   }
-  if (kept.length === 0) return { text: text.slice(text.length - budget), trimmed: true };
+  if (kept.length === 0) return { text: textTail(text, budget), trimmed: true };
   return { text: kept.join('\n'), trimmed: true };
 }
 

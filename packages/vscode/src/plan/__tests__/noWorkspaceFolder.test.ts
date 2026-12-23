@@ -10,6 +10,7 @@ import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import { VsCodeFileSystem } from '../../adapters/VsCodeFileSystem';
 import { routeWebviewMessage, type WebviewRouterDeps } from '../webviewRouter';
+import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 import { restoreState } from '../../state/StatePersistence';
 import { __setWorkspaceFolders } from '../../test/vscode.mock';
 
@@ -74,12 +75,7 @@ function harness(initialFolders: readonly string[] | undefined) {
     sendRunners: vi.fn(),
     settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
     log: () => {},
-    extension: {
-      ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
-      refreshModels: vi.fn(), runSlashCommand: vi.fn(async () => {}), setPlanner: vi.fn(async () => {}), setPlannerModel: vi.fn(async () => {}),
-      openTaskLog: vi.fn(), openFile: vi.fn(), openLink: vi.fn(), setPlanDockHeight: vi.fn(), changeSettings: vi.fn(async () => {}),
-      setRunnerEnabled: vi.fn(async () => {}), loginPlanner: vi.fn(async () => {}),
-    },
+    extension: fakeExtensionHandlers(),
     getPendingRunners: () => undefined,
     setPendingRunners: () => {},
   };

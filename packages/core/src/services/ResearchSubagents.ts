@@ -8,6 +8,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { ResearchChat, ToolResult } from './BaseAiService';
 import type { ResearchProgress, ResearchStep } from '../models/Task';
 import type { UsageRecord, UsageTotals } from '../models/Usage';
+import { textHead, textTail } from '../utils/textCut';
 
 /**
  * Read-only research subagents (issue #34), opencode-style: one stateless
@@ -138,7 +139,7 @@ function withoutContext({ contextTokens: _context, ...record }: UsageRecord): Us
 /** What a research call asked for and never got, in a line the planner can hand to another agent. */
 export function describeCall(name: string, args: Record<string, unknown>): string {
   const text = JSON.stringify(args);
-  return `${name} ${text.length > 200 ? `${text.slice(0, 200)}...` : text}`;
+  return `${name} ${text.length > 200 ? `${textHead(text, 200)}...` : text}`;
 }
 
 /**
@@ -158,7 +159,7 @@ export function partialDigest(found: string, unread: string[], maxSteps = SUBAGE
   // Keep the end: an agent closes with what it did not cover, which is what
   // the planner needs most from a partial digest.
   const head = Math.max(0, Math.floor((room - marker.length) * 0.6));
-  const body = text.length > room ? `${text.slice(0, head)}${marker}${text.slice(text.length - Math.max(0, room - marker.length - head))}` : text;
+  const body = text.length > room ? `${textHead(text, head)}${marker}${textTail(text, room - marker.length - head)}` : text;
   return `${header}\n\n${body}\n\n${left}`;
 }
 
@@ -196,7 +197,7 @@ async function runLoop(prompt: string, deps: SubagentDeps): Promise<string> {
       // waits out every one of them.
       const res = await executeTool(tc.name, args, fs, deps.fetcher, deps.signal);
       const output = res.output.length > SUBAGENT_LIMITS.toolOutputMaxChars
-        ? res.output.slice(0, SUBAGENT_LIMITS.toolOutputMaxChars) + `\n[... truncated to ${SUBAGENT_LIMITS.toolOutputMaxChars} chars, total ${res.output.length}]`
+        ? textHead(res.output, SUBAGENT_LIMITS.toolOutputMaxChars) + `\n[... truncated to ${SUBAGENT_LIMITS.toolOutputMaxChars} chars, total ${res.output.length}]`
         : res.output;
       const stepEntry: ResearchStep = {
         // The subagentId in the id: two concurrent subagents run the same
@@ -234,7 +235,7 @@ async function runLoop(prompt: string, deps: SubagentDeps): Promise<string> {
   const digest = turn.text;
   if (unread) return partialDigest(digest, unread);
   return digest.length > SUBAGENT_LIMITS.digestMaxChars
-    ? digest.slice(0, SUBAGENT_LIMITS.digestMaxChars) + `\n[... digest truncated to ${SUBAGENT_LIMITS.digestMaxChars} chars, total ${digest.length}]`
+    ? textHead(digest, SUBAGENT_LIMITS.digestMaxChars) + `\n[... digest truncated to ${SUBAGENT_LIMITS.digestMaxChars} chars, total ${digest.length}]`
     : digest;
 }
 
@@ -291,6 +292,6 @@ export async function confinedRead(name: string, args: Record<string, unknown>, 
   const res = await executeTool(name, call, confinedFs(fs), undefined, signal);
   const max = SUBAGENT_LIMITS.toolOutputMaxChars;
   return res.output.length > max
-    ? { ...res, output: res.output.slice(0, max) + `\n[... truncated to ${max} chars, total ${res.output.length}]`, truncated: true }
+    ? { ...res, output: textHead(res.output, max) + `\n[... truncated to ${max} chars, total ${res.output.length}]`, truncated: true }
     : res;
 }

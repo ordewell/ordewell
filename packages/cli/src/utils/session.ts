@@ -59,3 +59,16 @@ export function expandSessionId(id: string, workspace: string): string {
   }
   return matches.size === 1 ? [...matches][0] : id;
 }
+
+/** Expand the first --session-id in place, preserving the spelling the command received. */
+export function expandSessionIdFlag(args: string[], workspace: string): void {
+  const name = '--session-id';
+  const at = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+  if (at < 0) return;
+  const inline = args[at] !== name;
+  const id = inline ? args[at].slice(name.length + 1) : args[at + 1];
+  if (!id) return;
+  const full = expandSessionId(id, workspace);
+  if (inline) args[at] = `${name}=${full}`;
+  else args[at + 1] = full;
+}

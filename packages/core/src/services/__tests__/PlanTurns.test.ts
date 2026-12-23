@@ -471,7 +471,7 @@ describe('turnPrompt', () => {
       { id: '1', source: 'user', text: '/tdd one', timestamp: 't', skills: [skill] },
       { id: '2', source: 'user', text: 'two', timestamp: 't' },
     ]);
-    expect(prompt).toEqual({ source: 'user', text: '/tdd one\n\ntwo', skills: [skill], wakeUps: [] });
+    expect(prompt).toEqual({ source: 'user', text: '/tdd one\n\ntwo', messages: ['/tdd one', 'two'], skills: [skill], wakeUps: [] });
   });
 });
 

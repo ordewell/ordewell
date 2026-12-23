@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
 import { createTask } from '@ordewell/core';
+import { removalPrompt } from '@ordewell/ui/host';
 import { handleSystemCommand, type PlanManagerDeps } from '../PlanManager';
-import { removalPrompt } from '../taskEdit';
 
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 

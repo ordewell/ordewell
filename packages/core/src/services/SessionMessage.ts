@@ -2,7 +2,7 @@ import type { MachineLabel } from '../models/Machine';
 import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -22,6 +22,7 @@ import type { AttachedName } from '../conversation/blocks';
 import { blockingFailures, type BlockingSubject } from './blocking';
 import type { SkipOrigin } from '../models/SkipOrigin';
 import type { RunningLongEvent } from './RunningLong';
+import type { LiveAttemptFacts } from './Attempts';
 
 export type SerializedTaskStatus = {
   id: string;
@@ -232,7 +233,7 @@ export type SerializedPlan = {
   generatedAt: string;
   conversationHistory?: SerializedConversationMessage[];
   prdMarkdown?: string;
-  /** The planner's decision record, superseded entries included (ADR-0067): `standingRecord()` reads what stands. */
+  /** The planner's decision record, closed entries included (ADR-0067): `standingRecord()` reads what stands. */
   decisionRecord?: LegacyPlanState['decisionRecord'];
 };
 
@@ -587,33 +588,22 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
 }
 
 /**
- * What a task's own record cannot say: each fact is gathered elsewhere in the
- * session when a status goes out. Taken as a `Partial`, so a caller that tracks
- * none of them emits the same status an older surface would.
+ * What a task's own record cannot say: what its live attempt says of itself,
+ * and what else the session gathers when a status goes out. Taken as a
+ * `Partial`, so a caller that tracks none of them emits the same status an
+ * older surface would.
  */
-export interface TaskStatusFacts {
-  /** Advisory silence timestamp from VerdictEngine; `null` when it has none. */
-  idleSince: string | null;
+export interface TaskStatusFacts extends LiveAttemptFacts {
   /** The task's worktree, when the plan isolates; `null` outside an isolation run. */
   isolation: TaskIsolation | null;
-  /** Messages waiting for the task's turn to end, oldest first. */
-  queued: readonly QueuedTaskMessage[];
   /** How many of the task's runner requests wait for an answer. */
   awaitingApproval: number;
   /** The ancestors whose landed work is not merged into the user's branch. */
   mergeGate: readonly string[];
-  /** The whole question of the checkpoint the task waits at. */
-  checkpoint: string;
   /** The task was added and not approved since, so the scheduler leaves it for the user. */
   waitsForApproval: boolean;
   /** Why the task is held out of auto-scheduling, in the user's words. */
   holdReason: string | null;
-  /** The receipt a runner's `task_complete` left while the attempt winds down. */
-  completionReceived: Verdict['reported'] | null;
-  /** Which spawn of a starting runner waits for Ordewell's tools: 1, or 2 after its one respawn. */
-  attaching: 1 | 2 | null;
-  /** The live attempt's latest running-long flag. */
-  runningLong: RunningLongEvent | null;
   /** A loop's check between rounds that nothing will run. */
   loopStranded: boolean;
   /** A delegated task's row: its child's tasks, what is left of its budget, a Stop still winding down. */
@@ -689,10 +679,16 @@ export function surfaceTask<T extends Task>({ attemptSkills, subtasks, runnerSes
   };
 }
 
+/** The decision record without the mark of the message each constraint came from, which only the session judges by (ADR-0067). */
+function surfaceRecord(record: readonly DecisionRecordEntry[]): DecisionRecordEntry[] {
+  return record.map(({ source: _source, ...entry }) => entry);
+}
+
 /** The one place a plan's skill bodies come off before it leaves the session: every wire path that carries plan state goes through here. */
 export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, ...plan }: LegacyPlanState): SurfacePlan {
   return {
     ...plan,
+    ...(plan.decisionRecord ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),
     tasks: plan.tasks.map(surfaceTask),
     revision: planRevision(plan.tasks),
     conversationHistory: surfaceConversation(plan.conversationHistory),
@@ -836,7 +832,7 @@ export function serializePlan(plan: LegacyPlanState): SerializedPlan {
     ...(plan.plannerContextPause ? { plannerContextPause: plan.plannerContextPause } : {}),
     conversationHistory: surfaceConversation(plan.conversationHistory),
     prdMarkdown: plan.prdMarkdown,
-    ...(plan.decisionRecord?.length ? { decisionRecord: plan.decisionRecord } : {}),
+    ...(plan.decisionRecord?.length ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),
   };
 }
 

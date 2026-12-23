@@ -51,7 +51,7 @@ describe('opening a session in the TUI', () => {
     expect(d.api.recordSessionOpen).not.toHaveBeenCalled();
   });
 
-  it('says, once it is loaded, that a trimmed session\'s logs went after 60 days unopened', async () => {
+  it('says, once it is loaded, that a trimmed session\'s logs were removed after inactivity', async () => {
     const d = deps();
     const said: unknown[] = [];
     d.dispatch = (action) => { said.push(action); };
@@ -59,7 +59,7 @@ describe('opening a session in the TUI', () => {
 
     await runEffect({ type: 'loadSession', sessionId: 'B' }, d);
 
-    expect(said).toContainEqual(expect.objectContaining({ type: 'notice', message: 'Loaded "Plan B". Logs removed after 60 days of inactivity.' }));
+    expect(said).toContainEqual(expect.objectContaining({ type: 'notice', message: 'Loaded "Plan B". Logs removed after a period of inactivity.' }));
   });
 
   it('loads the session all the same when the daemon cannot record the open', async () => {

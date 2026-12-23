@@ -6,6 +6,7 @@ import type { UsageRecord } from './Usage';
 import type { RunnerCommand, RunnerMcpServer, RunnerModelRef } from './RunnerCommand';
 import type { StoredHandoff } from './Handoff';
 import type { PromptPartSpan } from './PromptPart';
+import { textHead, textTail } from '../utils/textCut';
 
 /**
  * One entry of a structured task's log (ADR-0018, P1): what a runner did,
@@ -163,7 +164,7 @@ const DIGEST_ARGS_CHARS = 120;
 const DIGEST_MESSAGE_CHARS = 1000;
 
 function capLine(line: string): string {
-  return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}…` : line;
+  return line.length > MAX_LINE_CHARS ? `${textHead(line, MAX_LINE_CHARS)}…` : line;
 }
 
 /**
@@ -376,7 +377,7 @@ export function digestTaskLog(events: readonly TaskLogEvent[], maxCalls: number)
     }
     if (event.type !== 'tool_call') continue;
     const outcome = outcomes.get(event.id);
-    const args = event.args.length > DIGEST_ARGS_CHARS ? `${event.args.slice(0, DIGEST_ARGS_CHARS)}…` : event.args;
+    const args = event.args.length > DIGEST_ARGS_CHARS ? `${textHead(event.args, DIGEST_ARGS_CHARS)}…` : event.args;
     lines.push(`- ${event.name} ${args} → ${outcome === undefined ? 'no result' : outcome ? 'ok' : 'failed'}`);
   }
   if (step !== undefined) lines.push(`- ${step} → no result`);
@@ -385,7 +386,7 @@ export function digestTaskLog(events: readonly TaskLogEvent[], maxCalls: number)
   const gap = (): string[] => (out.length > 0 ? [''] : []);
   const said = lastText?.trim();
   if (said) {
-    const end = said.length > DIGEST_MESSAGE_CHARS ? `…${said.slice(-DIGEST_MESSAGE_CHARS)}` : said;
+    const end = said.length > DIGEST_MESSAGE_CHARS ? `…${textTail(said, DIGEST_MESSAGE_CHARS)}` : said;
     out.push(...gap(), 'Its last message:', ...end.split('\n').map((l) => `  ${l}`));
   }
   if (lastError) out.push(...gap(), `It stopped with an error: ${lastError}`);

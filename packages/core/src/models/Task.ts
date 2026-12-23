@@ -889,6 +889,8 @@ export interface ContextCheckpoint {
   trigger: 'manual' | 'auto';
   /** How many decision record entries the checkpoint's seed restates (ADR-0067); absent when it restated none. */
   record?: number;
+  /** How many of the record's entries were retired by then, which its seed leaves out; absent when none was. */
+  retired?: number;
 }
 
 /** What a decision record entry holds (ADR-0067): a choice, the user's own limit, a dropped option, or something still to settle. */
@@ -898,7 +900,8 @@ export type DecisionRecordKind = typeof DECISION_RECORD_KINDS[number];
 /**
  * One entry in the planner's decision record (ADR-0067). The record is only
  * appended to: an entry that no longer stands is superseded by a later one
- * naming it, so the record as it was at any transcript point is a prefix.
+ * naming it, or marked retired where nothing replaces it, so the record as it
+ * was at any transcript point is a prefix, less what was retired since.
  */
 export interface DecisionRecordEntry {
   /** The kind's letter and its count within the kind: D1, C2, R1, Q3. */
@@ -910,9 +913,26 @@ export interface DecisionRecordEntry {
   why?: string;
   /** The id of the entry this one replaces; a decision superseding a question answers it. */
   supersedes?: string;
+  /** The rest of what this one merges, after {@link supersedes}: apart, so a client older than merging still reads the first. */
+  alsoSupersedes?: string[];
+  /** Set where the entry was closed with nothing in its place; `at` is the retiring turn's, as the entry's own is. */
+  retired?: { reason: string; at: number; timestamp: string };
+  /** A constraint's: the message it came from, which never closes it. Absent on one saved before it was kept, and on every wire. */
+  source?: ConstraintSource;
   /** The transcript index of the user message whose turn recorded it, so a rewind before it drops it. */
   at: number;
   timestamp: string;
+}
+
+/**
+ * The mark of the user's message a constraint came from (ADR-0067), to know it
+ * by when it is sent again or joined with others: how long each message in it
+ * is, whitespace aside, and its fingerprint, never its words.
+ */
+export interface ConstraintSource {
+  /** Where its turn starts in the transcript, or would have where that turn landed nothing. */
+  at: number;
+  messages: { chars: number; hash: string }[];
 }
 
 /**
@@ -1041,6 +1061,24 @@ export function wakeUpReply(history: readonly ConversationMessage[]): string | u
     }
   }
   return woke && !wrapUp ? reply?.timestamp : undefined;
+}
+
+/**
+ * Whether the plan itself says a reply to a wake-up asks nothing (ADR-0053):
+ * every task completed or was skipped, and none left the user anything to
+ * decide. Read from the plan and never from the reply's words, which may be in
+ * any language. What a task handed over keeps the reply waiting: a blocker, or
+ * what a delegated task left open. So does research that nothing finished
+ * after, since what to do about its result is still to be chosen.
+ */
+export function closedWithNothingLeft(tasks: readonly Task[]): boolean {
+  const all = flattenTasks(tasks);
+  if (all.length === 0 || !all.every((t) => t.status === 'completed' || t.status === 'skipped')) return false;
+  if (all.some((t) => t.handoff?.findings.some((f) => f.severity === 'blocker') || (t.handoff?.subtree?.open.length ?? 0) > 0)) return false;
+  const lastEnd = (research: boolean): string => all
+    .filter((t) => t.status === 'completed' && !!t.research === research)
+    .reduce((last, t) => ((t.verdict?.decidedAt ?? '') > last ? t.verdict!.decidedAt : last), '');
+  return !all.some((t) => t.research && t.status === 'completed') || lastEnd(false) > lastEnd(true);
 }
 
 /** A follow-up an older build queued behind a run's batch boundary; read only to carry it over as a {@link PendingPlanTurn}. */
@@ -1238,6 +1276,8 @@ export interface LegacyPlanState {
   plannerSession?: PlannerNativeSession & { heard: number };
   /** What the planner recorded as decided, required, rejected and open, resent like the plan and seeding every checkpoint (ADR-0067). */
   decisionRecord?: DecisionRecordEntry[];
+  /** The record passed its size budget and the planner was told once: the next checkpoint, which tidies it, clears this (ADR-0067). */
+  decisionRecordOverBudget?: true;
   /** Full markdown PRD once written by the planner (PRD mode), also saved to .scratch/<slug>/PRD.md. */
   prdMarkdown?: string;
   /** Planner turn inputs no turn has answered yet (ADR-0029); a reload replays them. */

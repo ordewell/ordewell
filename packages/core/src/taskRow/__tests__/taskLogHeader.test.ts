@@ -21,16 +21,16 @@ afterEach(() => vi.useRealTimers());
 
 describe('what a task log header says the task is doing (ADR-0018, V1)', () => {
   it.each([
-    ['completed', {}, 'done', 'Done'],
+    ['completed', {}, 'done', 'Passed'],
     ['failed', {}, 'failed', 'Failed'],
     ['skipped', {}, 'skipped', 'Skipped'],
     ['skipped', { skipReason: 'no GPU on this host' }, 'skipped', 'Skipped: no GPU on this host'],
     ['blocked', {}, 'blocked', 'Blocked'],
-    ['pending', {}, 'todo', 'To do'],
-    ['approved', {}, 'todo', 'To do'],
+    ['pending', {}, 'todo', 'Not started'],
+    ['approved', {}, 'todo', 'Not started'],
     ['in_progress', {}, 'running', 'Running'],
     ['in_progress', { idleSince: '2026-10-24T12:00:00Z' }, 'quiet', 'Stalled'],
-    ['awaiting_user', {}, 'awaiting', 'Waiting for your input'],
+    ['awaiting_user', {}, 'awaiting', 'Needs you'],
     ['awaiting_user', { awaitingReason: 'input' }, 'awaiting', 'Waiting for your input'],
     ['awaiting_user', { awaitingReason: 'checkpoint' }, 'checkpoint', 'Checkpoint'],
     ['awaiting_user', { awaitingReason: 'conflict' }, 'awaiting', 'Merge conflict'],
@@ -50,7 +50,7 @@ describe('what a task log header says the task is doing (ADR-0018, V1)', () => {
   });
 
   it('a settled task wins over a stale live turn and a waiting request', () => {
-    expect(header({ status: 'completed' }, { working: true }, 2).state).toEqual({ kind: 'done', label: 'Done' });
+    expect(header({ status: 'completed' }, { working: true }, 2).state).toEqual({ kind: 'done', label: 'Passed' });
     expect(header({ status: 'failed' }, { working: true }, 1).state).toEqual({ kind: 'failed', label: 'Failed' });
     expect(header({ status: 'skipped' }, { working: true }, 1).state.label).toBe('Skipped');
   });

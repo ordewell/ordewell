@@ -55,6 +55,8 @@ function app(overrides: Partial<OrchestratorPool> = {}) {
     holds: vi.fn().mockReturnValue(true),
     heldElsewhere: vi.fn().mockReturnValue(false),
     userRunIsLive: vi.fn().mockReturnValue(false),
+    runLiveElsewhere: vi.fn().mockReturnValue(null),
+    markDeleted: vi.fn().mockReturnValue(null),
     stopTree: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
     reclaim: vi.fn(async () => undefined),
@@ -172,7 +174,7 @@ describe('DELETE /api/sessions/:id and the session\'s own run', () => {
     expect(ownBranches(ws)).toContain(branch);
   });
 
-  it('refuses for a run still at work on another host once this one\'s tree has stopped, whatever it holds yet', async () => {
+  it('refuses for a run still at work once this host\'s tree has stopped, whatever it holds yet', async () => {
     const { worktree, branch } = await sessionWithKeptWork();
     git(ws, 'merge', '-q', '--squash', branch);
     git(ws, 'commit', '-q', '-m', 'Squashed');
@@ -186,6 +188,21 @@ describe('DELETE /api/sessions/:id and the session\'s own run', () => {
     expect(pool.close).not.toHaveBeenCalled();
     expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
     expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('refuses for a run another live host has at work even with discardUnmerged, stopping and removing nothing', async () => {
+    const { worktree, branch } = await sessionWithKeptWork();
+    const holder = { hostId: 'host-a', pid: 4242, host: { kind: 'vscode' }, since: '', heartbeatAt: '', runnerGroups: [], runLive: true };
+    const { hono, pool } = app({ runLiveElsewhere: vi.fn().mockReturnValue(holder) } as Partial<OrchestratorPool>);
+
+    const body = await (await del(hono, '&discardUnmerged=true')).json();
+
+    expect(body).toEqual({ ok: false, message: 'The session was kept: its run is still at work in a VS Code window (extension host pid 4242); stop it there first.' });
+    expect(pool.stopTree).not.toHaveBeenCalled();
+    expect(pool.close).not.toHaveBeenCalled();
+    expect(listSessions(ws).map((s) => s.id)).toEqual(['root']);
+    expect(existsSync(worktree)).toBe(true);
+    expect(ownBranches(ws)).toContain(branch);
   });
 
   it('leaves a live run as it was with discardUnmerged, and deletes the session as before', async () => {

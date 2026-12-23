@@ -16,7 +16,7 @@ export interface SessionMeta {
    */
   lastOpenedAt?: string;
   /**
-   * When its raw logs were removed after 60 days unopened
+   * When its raw logs were removed after the configured interval unopened
    * (`sessionTrim`); absent for one never trimmed. A listing or a load adds
    * it, from the data dir: no save writes it.
    */

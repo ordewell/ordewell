@@ -93,6 +93,73 @@ describe('edit matching', () => {
     expect(t.content()).toBe('a\r\nB\nc\r\n');
   });
 
+  // Bug: the file was read and written back as UTF-8, so one edit turned every é of a Windows-1252 file into U+FFFD.
+  it('keeps every other byte of a file that is not UTF-8', async () => {
+    const t = setup('');
+    writeFileSync(t.file, Buffer.from('titre=Caf\xe9 \x80\r\nport=80\r\nville=Orl\xe9ans\r\n', 'latin1'));
+    const result = await t.edit({ oldString: 'port=80\n', newString: 'port=81\nhost=a\n' });
+    expect(result.isError).toBe(false);
+    expect(readFileSync(t.file, 'latin1')).toBe('titre=Caf\xe9 \x80\r\nport=81\r\nhost=a\r\nville=Orl\xe9ans\r\n');
+  });
+
+  it.each([
+    ['oldString', { oldString: 'Caf\uFFFD', newString: 'Bar' }],
+    ['newString', { oldString: 'port=80', newString: 'port=80 # é' }],
+  ])('refuses a character that is not ASCII in the %s of an edit to a file that is not UTF-8, and says why', async (_name, args) => {
+    const t = setup('');
+    const before = Buffer.from('titre=Caf\xe9\nport=80\n', 'latin1');
+    writeFileSync(t.file, before);
+    const result = await t.edit(args);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('is not UTF-8');
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  it('never matches half a character of a file that is not UTF-8', async () => {
+    const t = setup('');
+    // `à` is C3 A0, and A0 alone is a no-break space; the last byte is what makes the file not UTF-8.
+    const before = Buffer.from('d\xc3\xa0 x\n\xe9\n', 'latin1');
+    writeFileSync(t.file, before);
+    expect((await t.edit({ oldString: '  x', newString: 'y' })).isError).toBe(true);
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  // In Shift-JIS \x83\x41 is one character and \x95\x5c another: their second bytes are "A" and a backslash.
+  it.each([
+    ['a letter', '\x83\x41 = "A"\n', 'A'],
+    ['a backslash', '\x95\x5c\n', '\\'],
+  ])('refuses a match that may be the second half of a two-byte character: %s', async (_name, text, oldString) => {
+    const t = setup('');
+    const before = Buffer.from(text, 'latin1');
+    writeFileSync(t.file, before);
+    const result = await t.edit({ oldString, newString: 'B', replaceAll: true });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('two-byte character');
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  it('keeps a trailing 0xA0 of a file that is not UTF-8 when lines are matched by trailing whitespace', async () => {
+    const t = setup('');
+    const before = Buffer.from('abc\xa0\ndef\n\xe9\n', 'latin1');
+    writeFileSync(t.file, before);
+    const result = await t.edit({ oldString: 'abc\ndef', newString: 'x' });
+    expect(result.isError).toBe(true);
+    expect(readFileSync(t.file).equals(before)).toBe(true);
+  });
+
+  it('shows the closest lines of a file that is not UTF-8 as read shows them', async () => {
+    const t = setup('');
+    writeFileSync(t.file, Buffer.from('titre=Caf\xe9 au lait\n', 'latin1'));
+    const result = await t.edit({ oldString: 'titre=Cafe au lait', newString: 'x' });
+    expect(result.text).toContain('1: titre=Caf\uFFFD au lait');
+  });
+
+  it('keeps a byte-order mark and characters past U+FFFF', async () => {
+    const t = setup('\uFEFF// 😀 é\nport = 80\n');
+    expect((await t.edit({ oldString: 'port = 80', newString: 'port = 81 // 😀' })).isError).toBe(false);
+    expect(t.content()).toBe('\uFEFF// 😀 é\nport = 81 // 😀\n');
+  });
+
   it('reports a missing file and a directory', async () => {
     const t = setup('x');
     expect((await runTool(editTool, { path: 'nope.txt', oldString: 'a', newString: 'b' }, t.context)).text).toContain('does not exist');

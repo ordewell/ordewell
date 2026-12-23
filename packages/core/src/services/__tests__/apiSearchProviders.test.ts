@@ -259,6 +259,13 @@ describe('BraveSearch', () => {
       ],
     });
   });
+
+  it('never cuts a long snippet inside a character past U+FFFF, which a model request cannot carry', async () => {
+    const long = { type: 'search', web: { results: [{ title: 'Emoji', url: 'https://emoji.example/', description: '😀'.repeat(200) }] } };
+    const outcome = await new BraveSearch({ apiKey: 'BSA-test', fetch: vi.fn().mockResolvedValue(json(long)) }).search('emoji', unusedGet);
+
+    expect(outcome).toEqual({ kind: 'hits', hits: [{ title: 'Emoji', url: 'https://emoji.example/', snippet: `${'😀'.repeat(149)}…` }] });
+  });
 });
 
 describe('SearxngSearch', () => {

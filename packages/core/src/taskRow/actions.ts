@@ -3,11 +3,12 @@ import type { TaskStatus, TaskType } from '../models/Task';
 import type { ExecutionCommand } from '../services/ExecutionCommands';
 
 /**
- * What a user can do to one task from its row. For a task paused on a usage
+ * What a user can do to one task from its row. `retry` is a failed task's
+ * fresh attempt, its way back since core refuses a plain start. For a task paused on a usage
  * limit, `resume-now` resumes it in its saved session once the user says the
  * limit has reset, and `cancel-resume` keeps it from resuming on its own.
  */
-export type TaskRowAction = 'cancel' | 'resume-now' | 'cancel-resume' | 'skip' | 'force-start' | 'complete' | 'uncomplete';
+export type TaskRowAction = 'retry' | 'cancel' | 'resume-now' | 'cancel-resume' | 'skip' | 'force-start' | 'complete' | 'uncomplete';
 
 /** A subtask runs with its parent, so its row offers a different set than a top-level task's. */
 export type TaskRowPlacement = 'task' | 'subtask';
@@ -55,11 +56,15 @@ const UNSTARTED_SKIP = (t: ActionSubject): boolean => QUEUED(t)
   && !t.openSubtasks
   && !((t.ops || t.type === 'script') && (t.mergeGate?.length ?? 0) > 0);
 
+/** A failed task its runner can try again. A manual one has no runner: the user marks it done or skips it. */
+const RETRYABLE = (t: ActionSubject): boolean => t.status === 'failed' && t.type !== 'user';
+
 /** There is something for a Stop to end: a runner, or a repair about to start one. */
 const STOPPABLE = (t: ActionSubject): boolean => t.status === 'in_progress' || !!t.repairWaits;
 
 // Order is the order a surface lays the actions out in.
 const TASK_RULES: readonly Rule[] = [
+  ['retry', RETRYABLE],
   ['cancel', STOPPABLE],
   ['resume-now', RESUMABLE],
   ['cancel-resume', RESUMES],
@@ -74,6 +79,7 @@ const TASK_RULES: readonly Rule[] = [
 ];
 
 const SUBTASK_RULES: readonly Rule[] = [
+  ['retry', RETRYABLE],
   ['cancel', STOPPABLE],
   ['resume-now', RESUMABLE],
   ['cancel-resume', RESUMES],
@@ -99,10 +105,10 @@ export function markAction(task: { status: string }): 'complete' | 'uncomplete' 
 }
 
 /**
- * What a surface's task control can ask: a row's action, a start, or a fresh
- * retry. Every one is a single call at the command seam; see {@link taskActionCommand}.
+ * What a surface's task control can ask: a row's action, or a start. Every one
+ * is a single call at the command seam; see {@link taskActionCommand}.
  */
-export type TaskAction = TaskRowAction | 'run' | 'retry';
+export type TaskAction = TaskRowAction | 'run';
 
 /**
  * The command a task control sends the seam as the user (ADR-0029). One table

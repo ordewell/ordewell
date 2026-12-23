@@ -2,6 +2,134 @@
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-23
+
+### Changed
+
+- **Claude Code tasks start without your claude.ai connectors** (mail, documents
+  and the like) unless you turn on **Let tasks use my claude.ai connectors** in
+  the Run block of Settings. It applies from the next task that starts. Your
+  planner keeps the connectors as before, and subplanners follow the rule for
+  tasks (#689).
+- **Opening a subplanner looks like the rest of the app.** You see which plan it
+  belongs to, how far it is and what each of its tasks is doing, with the same
+  status marks, runner, model and stages as the main plan. Back stays in view and
+  names the plan it returns to, the goal is shown once, and the message box works
+  like the planner's: Enter sends and Shift+Enter starts a new line (#669).
+- In a long planning conversation, compacting it, with `/compact` or by itself
+  with an API planner, now also tidies the planner's decision record: finished
+  work, answered questions and status notes are closed and related decisions are
+  merged, while your constraints keep your own words. The record panel marks
+  which entries are closed (#679, #690).
+
+### Fixed
+
+- **A finished run no longer says "1 Needs you" when nothing is asked.** With the
+  supervisor Off, the planner's closing words after the last run update were
+  listed as a question waiting for your reply. A reply after a failure, a
+  reported blocker or a research-only plan is still listed (#672).
+- The Tasks total is shown only when an agent reported a cost, and a partial
+  total names the agents without one as you know them (#672).
+- **The built-in runner no longer destroys the characters of a file that is not
+  UTF-8**, such as Windows-1252 or Shift-JIS. Changing one line with its `edit`
+  tool replaced every accented character in the file with `�`. In such a file,
+  `edit` refuses text that is not ASCII and a match that could start in the
+  middle of a two-byte character, and `write` refuses content holding `�` (#673,
+  #685; thanks @FayazNoor and @nabeelbaghoor).
+- When the planner looks up where a method is defined, it now finds Go methods,
+  TypeScript methods with a return type, Java methods with `throws`, C++ members
+  defined outside their class and Ruby names such as `valid?`, instead of being
+  told that nothing matched (#674; thanks @FayazNoor).
+- A short attachment name on a queued message, such as `a.png`, stays whole
+  beside a long one in a narrow panel (#678; thanks @ADAMAMZAR).
+
+## [0.18.0] - 2026-12-22
+
+- **Nested plans under one token budget:** hand a big task to a planner of its
+  own, a subplanner, then open its plan and answer its questions. Off by default.
+- **"Needs you" in plain words:** why a run stopped, what Ordewell recommends and
+  what each choice does.
+
+### Added
+
+- **Subplanners:** a task in a plan can be delegated to a subplanner, which
+  plans that part of the goal as a child plan on its own branch and runs it. The
+  work lands in the parent plan once every child task has passed (#33).
+  - Off by default. Turn them on in the Run block of the chat by giving a tree
+    of plans a token budget. Ordewell asks you to confirm, and the change applies
+    the next time a planner conversation opens.
+  - Subplanners nest up to 2 levels below your plan by default (at most 4), with
+    up to 8 delegated tasks in a plan (at most 30) and 30 tasks in a child plan
+    (at most 100). One token budget covers the whole tree.
+  - A subplanner approves and runs its own plan, and nobody reads it first. You
+    can open its child plan, message it and answer its questions.
+  - A question that is passed up to a person waits for that person, however many
+    levels down it was asked. Otherwise it closes after 10 minutes and the
+    subplanner is told that nobody answered.
+  - They need a run with worktree isolation, so a git repository with a commit.
+  - `ORDEWELL_DELEGATION=0` turns subplanners off entirely.
+- **Needs you in plain words:** each item that waits on you, and each checkpoint
+  card, says why the run stopped, what Ordewell recommends and why, what each
+  choice does and whether the run carries on by itself (#505).
+
+### Changed
+
+- Messages say what to do next: a session that cannot be read names its id and
+  points to `/sessions`, `/rewind` with a bad argument asks for a message number,
+  and the empty-model-list warning no longer tells an installed extension to run
+  `npm run build:core` (that advice goes to the log) (#571; thanks @jay23606).
+
+### Fixed
+
+- The commands of every script task are shown before you approve a plan,
+  including a script nested under another task. A nested script's card said
+  "Manual" and showed no commands (#656).
+- A damaged or unreadable `pins.json` no longer makes the background cleanup
+  remove the logs of sessions you pinned (#660).
+- At Act, a retried task's checkpoint gets its own ten minutes instead of what
+  was left of the last attempt's (#649).
+- A setting saved, or an account renamed, on another surface in the moment a
+  window opens is shown there. On macOS the window kept the old value until the
+  next save (#648).
+- Text that Ordewell cuts to length before sending it to a model, or keeping it
+  in a transcript, no longer splits an emoji or another character past U+FFFF in
+  two. Half a character could make the model API refuse the request, and every
+  turn after it (thanks @FayazNoor).
+- A web page the planner or a read-only task fetches is turned into text in one
+  pass, so a page with many unclosed tags no longer holds Ordewell for minutes
+  (thanks @FayazNoor).
+- A fetched web page whose server sets `s-maxage` is kept in the shared cache no
+  longer than that (thanks @FayazNoor).
+- A plan, task edit or detail request the planner writes as text keeps the code
+  fences and the commas before `]` or `}` inside its strings (thanks
+  @FayazNoor).
+- On a machine without ripgrep, a search limited to `src/**/*.tsx` now finds
+  `src/App.tsx`, as it does with ripgrep (thanks @FayazNoor).
+- A queued message in the planner chat lists the files it was sent with. A
+  message with files and no text shows its files (#575; thanks @ADAMAMZAR).
+- A long file name on a sent or queued message ends in an ellipsis (thanks
+  @ADAMAMZAR).
+- The `/help` list in the chat stays until you close it or send something else,
+  instead of disappearing after 6 seconds. It has a Close button, and scrolls in
+  a narrow or short panel (#655; thanks @Advitiyyaaa).
+- The chat model picker works from the keyboard: Tab reaches it, Enter or Space
+  opens it and picks a model, and Escape closes it (#569; thanks
+  @himanshujain112).
+- A task card's guide steps, description, review summary and check details wrap
+  a long word such as a file path inside the card, instead of running past its
+  edge and being cut off (#574; thanks @nabeelbaghoor).
+- A sanitized name made from a title, for a PRD folder, a task branch or a
+  worktree, no longer keeps runs of hyphens (#567; thanks @BalderSKY).
+- Sizes and token counts just under the next unit are said in that unit: the
+  session list shows `1.0 MB`, not `1024.0 KB` (thanks @FayazNoor).
+- Grok Build and DeepSeek Harness planners are no longer told to use agents of
+  their own, which they do not have while planning.
+
+### Security
+
+- The extension ships dependencies upgraded to versions with security fixes,
+  among them zod 4.6 and ws 8.23.
+
 ## [0.17.10] - 2026-12-20
 
 ### Fixed

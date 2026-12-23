@@ -8,6 +8,7 @@ import { onOneLine } from '../models/lineBreaks';
 import type { UsageRecord } from '../models/Usage';
 import { AbstractRunner, AbstractRunnerSession, type RunnerSpawnOptions } from './AbstractRunner';
 import type { CheckpointAnswer, McpToolReply, TaskCompleteArgs } from './mcp/tools';
+import { textHead } from '../utils/textCut';
 
 /** Why a node may do nothing more, and the status that ends it with (ADR-0056 M5, M8). */
 export interface NodeEnd {
@@ -507,7 +508,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** An end no subplanner reported: its handoff is what the plan and run show, and the verdict comes from there. */
   private end(status: 'blocked' | 'failed', why: string): void {
     if (this.ended || this.accepted) return;
-    const report: TaskCompleteArgs = { status, summary: why.slice(0, 1500), reason: why };
+    const report: TaskCompleteArgs = { status, summary: textHead(why, 1500), reason: why };
     const taken = this.node?.takeReport(report);
     this.accepted = { report: taken?.ok ? taken.handoff : report };
     void this.publish();

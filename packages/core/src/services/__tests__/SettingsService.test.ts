@@ -687,7 +687,8 @@ describe('SettingsService', () => {
       expect(service.getRunSettings()).toEqual({
         supervisorLevel: 'watch',
         mergeAtGatesAutomatically: false,
-        plannedWithTrailer: true,
+        plannedWithTrailer: true, tasksUseClaudeAiConnectors: false,
+        logCleanupDays: 60,
         autorun: false,
         supervisorRetryLimit: 2,
         wakeUpReadBudget: 12,
@@ -705,7 +706,8 @@ describe('SettingsService', () => {
       expect(new SettingsService(tempFile).getRunSettings()).toEqual({
         supervisorLevel: 'act',
         mergeAtGatesAutomatically: true,
-        plannedWithTrailer: true,
+        plannedWithTrailer: true, tasksUseClaudeAiConnectors: false,
+        logCleanupDays: 60,
         autorun: false,
         supervisorRetryLimit: 2,
         wakeUpReadBudget: 12,

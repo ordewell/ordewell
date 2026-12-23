@@ -286,7 +286,7 @@ describe('the task log tab (ADR-0018, V1)', () => {
     expect(more).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Show less of the report' }));
     expect(document.querySelector('.task-handoff-report')).not.toHaveTextContent('Report line 9');
-    expect(screen.getByText('Done')).toBeTruthy();
+    expect(screen.getByText('Passed')).toBeTruthy();
   });
 
   it.each(['script', 'user'])('draws a %s handoff with no findings and nothing to open for a short report', (kind) => {
@@ -321,7 +321,7 @@ describe('the task log tab (ADR-0018, V1)', () => {
   it('offers no interrupt or send-now on a settled task with a stale open turn', () => {
     render(<TaskLogApp />);
     init({ planStatus: 'completed', working: true });
-    expect(screen.getByText('Done')).toBeTruthy();
+    expect(screen.getByText('Passed')).toBeTruthy();
     expect(screen.queryByLabelText('Interrupt')).toBeNull();
     const input = screen.getByPlaceholderText(/Message the task/);
     fireEvent.keyDown(input, { key: 'Escape' });

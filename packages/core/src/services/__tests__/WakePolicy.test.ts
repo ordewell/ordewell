@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createWakePolicy, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
+import { createWakePolicy, cut, planWakeFacts, UNKNOWN_CACHE_TTL_MS, wakeDue, type RunEvent, type WakeFacts } from '../WakePolicy';
 import { createTask, type Task } from '../../models/Task';
 import type { StartWait } from '../readiness';
 
@@ -506,5 +506,13 @@ describe('a running-long flag held past its attempt', () => {
     expect(policy.snapshot().attention).toEqual([event('running_long', 10, 't2')]);
     policy.push(event('task_failed', 600, 't2'));
     expect(policy.snapshot().attention).toEqual([event('task_failed', 600, 't2')]);
+  });
+});
+
+describe('cut', () => {
+  it('never ends inside a character past U+FFFF, which a model request cannot carry', () => {
+    expect(cut('task a😀b failed', 8)).toBe('task a…');
+    expect(cut('task a😀b failed', 9)).toBe('task a😀…');
+    expect(cut('short', 9)).toBe('short');
   });
 });

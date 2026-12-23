@@ -89,8 +89,8 @@ own presentation; it never re-derives the conversation from raw messages.
   it, shows what a compaction left or nothing until the next call, and reads a
   window any stream of the Ordewell session was told for that model, saved with
   the plan. The plan's Tasks total is the cost summed per currency, followed by the runners
-  that reported none (`codex reports no cost`) once an attempt of theirs has
-  ended having reported usage; a price table stays forbidden.
+  that reported none (`Codex reports no cost`) once an attempt of theirs has
+  ended having reported usage, and left out while no attempt reported a cost; a price table stays forbidden.
 - **The saved subset for reload (R1).** `fromTranscript` rebuilds the view a
   session reopens with from its persisted transcript, research log and pending
   turns: settled messages — a reply run by run, each at the time it began among
@@ -378,3 +378,4 @@ the same word.)
 - 2026-12-02 — Q2: one `ChatRouter` for the chat's messages in VS Code and the desktop app, over a `ChatHostPort`. The desktop app no longer refuses a button's slash command it does not answer; VS Code sends Try Again through `sendAgain` and no longer draws a typed built-in command as the user's.
 - 2026-12-14 — R1: a surface that (re)joins a session while a planner turn runs draws what the turn has shown so far, from the daemon's `plannerTurn` in the load, before the frames after it. Seen live (#467): leaving a session in mid-turn and coming back in the desktop app lost the turn's tool rows and commands until it was reopened, and its streamed reply until the turn settled.
 - 2026-12-14 — R1: until the running turn's reply lands, a joining surface draws the transcript only as it stood when the turn started, and what it gained meanwhile from the record where it went out, so a mid-turn change's line, a compaction, a command's record or a skill the planner loaded is no longer drawn above the turn, or twice; the record keeps the turn's approval cards, and the desktop app puts back the cards the socket's greeting says still wait. A reasoning block the cap cuts into is led by `…`. Found in review of #467.
+- 2026-12-22 — U1: the Tasks total is drawn only when an attempt reported a cost, and names the runners that did not by their display names. Seen while recording a demo: `Tasks total: claude-code reports no cost` said nothing a reader could use.
