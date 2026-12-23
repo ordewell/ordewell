@@ -10,7 +10,7 @@ import {
 import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview } from '@ordewell/ui/protocol';
-import { handleNewSession, handleStartPlanning, type PlanManagerDeps } from '../PlanManager';
+import { handleNewSession, handleStartPlanning } from '../PlanManager';
 import { routeWebviewMessage, type WebviewRouterDeps } from '../webviewRouter';
 import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 

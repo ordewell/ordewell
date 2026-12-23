@@ -24,7 +24,8 @@ export interface LandedEdit { revision?: string }
  * The session a webview's messages act on, in the Session's own terms. Two
  * adapters supply it: the extension host's over the Session in its process, and
  * {@link daemonWebviewSession} over a daemon's routes. An outcome is the
- * Session's; an adapter throws only when it got none.
+ * Session's, and is thrown over only when none came; where a method answers
+ * something else, its refusal is thrown.
  */
 export interface WebviewSession {
   /** Whose session this is. One adapter speaks for one session, wherever the window is by the time it is used. */

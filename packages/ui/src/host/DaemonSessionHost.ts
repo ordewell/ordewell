@@ -1,7 +1,7 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
   SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
@@ -24,7 +24,6 @@ import { runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { daemonWebviewSession } from './daemonWebviewSession';
-import { isolationFailed, type RunBlock } from './WebviewHandler';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -35,6 +34,7 @@ import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange 
 import { HeldRunnerList } from './runnerChoice';
 import { SessionView, type SessionCue } from './SessionView';
 import { TaskLogViewHost } from './TaskLogViewHost';
+import { isolationFailed, type RunBlock } from './WebviewHandler';
 
 /** What the frame shows of the session; the chat instances read their own state off the messages instead. */
 export interface SessionSnapshotView {
