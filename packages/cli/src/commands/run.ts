@@ -1,7 +1,7 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
-import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel } from '@ordewell/core';
+import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { connect, headlessSignedOut, scriptBodyLines } from './shared';
 import { taskHandoffLines } from './taskHandoff';
@@ -11,16 +11,17 @@ const inLine = (label: string): string => label.charAt(0).toLowerCase() + label.
 /** A task's status; a run joined midway holds the plan's looser `type` and `research`. */
 type TaskLine = Omit<SerializedTaskStatus, 'type' | 'research'> & { type?: string; research?: boolean };
 
-/** A task as the line names it: the stream carries no order, so its id's tail. */
-const refOf = (id: string): string => `#${id.slice(-4)}`;
+/** A task no plan read so far holds: a status update carries no order, so its id's tail. */
+const unknownRef = (id: string): string => `#${id.slice(-4)}`;
 
 /**
  * What a loop's check or body task says of its place in the loop (ADR-0045),
  * read off the statuses the stream has sent; null for a task in no loop.
+ * `refOf` names the check as its own line does.
  * `repeating` is whether a check between rounds goes on, which a body task
  * that failed or was skipped stops, and so does nothing being left to run it.
  */
-function loopNote(task: TaskLine, all: readonly TaskLine[]): { text: string; repeating: boolean } | null {
+function loopNote(task: TaskLine, all: readonly TaskLine[], refOf: (id: string) => string): { text: string; repeating: boolean } | null {
   if (task.loop) {
     const check = { id: task.id, status: task.status, loop: task.loop, loopRound: task.loopRound, ...(task.verdict ? { verdict: task.verdict } : {}) };
     const halted = task.loop.body.some((id) => ['failed', 'skipped'].includes(all.find((t) => t.id === id)?.status ?? ''));
@@ -204,6 +205,9 @@ const bare = (ref: string): string => ref.replace(/^#/, '');
  * The run is left as it is, nothing answered: it is the follower that stops
  * waiting, so it is neither a deadline nor a default answer (ADR-0053).
  *
+ * `tasks` is the plan as the caller read it, which names the task lines until
+ * the stream sends a newer one.
+ *
  * `start` is the call that hands over the work, made only once the stream is
  * open: what it starts can answer before the call returns — a dirty tree's
  * block is broadcast from inside it — and a stream opened afterwards waited
@@ -216,13 +220,14 @@ export async function followExecution(
   start: (above: (print: () => void) => void) => Promise<unknown>,
   onBlocked?: 'stash' | 'shared',
   unattended = false,
+  tasks: readonly Task[] = [],
 ): Promise<void> {
   const level = await sessionLevel(api, sessionId);
   if (level) {
     process.stderr.write(`· Supervisor: ${SUPERVISOR_LEVEL_LABEL[level]}.\n`);
     if (level !== 'act') process.stderr.write('· A task waiting on a person waits until someone answers it.\n');
   }
-  const summary = await followRun(api, sessionId, start, onBlocked, level, unattended);
+  const summary = await followRun(api, sessionId, start, onBlocked, level, unattended, tasks);
   if (summary === 'waits') process.exitCode = RUN_WAITS_EXIT;
   else if (summary && (summary.failed > 0 || blockedOf(summary) > 0)) process.exitCode = RUN_FAILED_EXIT;
 }
@@ -242,6 +247,7 @@ async function followRun(
   onBlocked: 'stash' | 'shared' | undefined,
   startLevel: SupervisorLevel | null,
   unattended: boolean,
+  tasks: readonly Task[],
 ): Promise<ExecutionSummary | null | 'waits'> {
   let level = startLevel;
   let concluded: ExecutionSummary | null = null;
@@ -265,6 +271,16 @@ async function followRun(
   let noteOverdue: () => void = () => {};
   const overdue = new Promise<'overdue'>((resolve) => { noteOverdue = () => resolve('overdue'); });
   const refs = new Map<string, string>();
+  const titles = new Map<string, string>();
+  /** Take each task's number, the one `ordewell status` gives it, and its title off a plan: a status update carries neither. */
+  const nameFrom = (plan: Iterable<{ task: { id: string; title: string }; label: string }>): void => {
+    for (const { task, label } of plan) {
+      refs.set(task.id, `#${label}`);
+      titles.set(task.id, task.title);
+    }
+  };
+  nameFrom(walkPlan(tasks));
+  const refOf = (id: string): string => refs.get(id) ?? unknownRef(id);
   const supervisorTurns = new Set<string>();
   const waitsSaid = new Set<string>();
   /** When the planner's context pause began, once it is said: the plan goes out again and again while it lasts. */
@@ -308,15 +324,18 @@ async function followRun(
     const entries = Array.from(taskStates.values());
     const lines: string[] = [];
     for (const t of entries) {
-      const loop = loopNote(t, entries);
+      const loop = loopNote(t, entries, refOf);
       // Between rounds a check is stored failed, and no failure while its fix runs.
       const icon = iconFor(loop?.repeating ? 'pending' : t.status);
       const verdict = t.verdict
         ? `: ${t.verdict.outcome.toUpperCase()}: ${t.verdict.reason.slice(0, 60)}`
         : '';
       // Nothing starts it on its own (ADR-0035), so a line that only said "pending" would read as next in line.
-      const waits = t.waitsForApproval ? `: ${inLine(WAITS_FOR_APPROVAL_LABEL)}: \`ordewell force-start <id>\` approves it, \`ordewell run\` approves all` : '';
-      lines.push(`  ${icon} ${refOf(t.id)}${t.type === 'script' ? ' [SCR]' : t.research ? ' [RES]' : ''} ${t.status}${verdict}${waits}${loop ? ` · ↻ ${inLine(loop.text)}` : ''}`);
+      const known = refs.get(t.id);
+      const waits = t.waitsForApproval ? `: ${inLine(WAITS_FOR_APPROVAL_LABEL)}: \`ordewell force-start ${known ? bare(known) : '<id>'}\` approves it, \`ordewell run\` approves all` : '';
+      const kind = t.type === 'script' ? ' [SCR]' : t.research ? ' [RES]' : '';
+      const title = sessionGoalPreview(titles.get(t.id) ?? '', 40);
+      lines.push(`  ${icon} ${refOf(t.id)}${title ? ` ${title}${kind} ·` : kind} ${t.status}${verdict}${waits}${loop ? ` · ↻ ${inLine(loop.text)}` : ''}`);
       if (t.holdReason) lines.push(`      ${holdLabel(t.holdReason)}`);
       if (t.isolation?.state === 'conflict' && t.isolation.repairWaits) lines.push(`      ${repairWaitLabel(t.isolation.repairWaits)}`);
       if (t.status === 'skipped') lines.push(`      ${skippedLabel(t.skipReason ?? null)}`);
@@ -373,16 +392,14 @@ async function followRun(
   const stream = api.streamExecution(sessionId, (event) => {
     // An update leaves out what has not moved, so joining a run starts from the whole of it.
     if (event.type === 'run_snapshot') {
-      for (const { task, label } of walkPlan(event.view.tasks)) {
-        taskStates.set(task.id, { ...task, verdict: task.verdict ?? null });
-        refs.set(task.id, `#${label}`);
-      }
+      for (const { task } of walkPlan(event.view.tasks)) taskStates.set(task.id, { ...task, verdict: task.verdict ?? null });
+      nameFrom(walkPlan(event.view.tasks));
       level = levelOf(event.view.runSettings) ?? level;
       if (event.view.activity) runWaitsOnUser = event.view.activity.waitsOnUser === true;
       if (event.view.escalations) noteEscalations(event.view.escalations);
     }
     if (event.type === 'plan_generated' && 'tasks' in event.plan) {
-      for (const { task, label } of walkPlan(event.plan.tasks)) refs.set(task.id, `#${label}`);
+      nameFrom(walkPlan(event.plan.tasks));
       level = levelOf(event.plan.runSettings) ?? level;
       // A supervisor that stood down leaves its waits to nobody.
       judgeWaits();
@@ -413,6 +430,8 @@ async function followRun(
     if (event.type === 'task_started') {
       // The closing turn continued the run: its next end starts the bound afresh.
       stopBound();
+      // Its title alone: the order it carries is its place among its siblings, not a subtask's number.
+      titles.set(event.taskId, event.title);
       note(`· ${taskStartedNotice(event.title, event.runner)}\n`);
     }
     if (event.type === 'checkpoint') {
@@ -422,7 +441,10 @@ async function followRun(
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
       for (const wait of event.escalations) {
-        if (wait.task) refs.set(wait.task.id, wait.task.ref);
+        if (wait.task) {
+          refs.set(wait.task.id, wait.task.ref);
+          titles.set(wait.task.id, wait.task.title);
+        }
         // A checkpoint has its own line, with the question; the other waits on a person are said once each.
         if (!wait.task || waitsSaid.has(wait.id)) continue;
         if (wait.kind === 'on-hold') {
@@ -538,7 +560,7 @@ async function followRun(
     console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first, or \`--without-isolation\` to run in your working tree this once.`);
     process.exit(1);
   }
-  return followRun(api, sessionId, () => (onBlocked === 'stash' ? api.continueWithStash(sessionId) : api.continueWithoutIsolation(sessionId)), undefined, level, unattended);
+  return followRun(api, sessionId, () => (onBlocked === 'stash' ? api.continueWithStash(sessionId) : api.continueWithoutIsolation(sessionId)), undefined, level, unattended, tasks);
 }
 
 /**
@@ -547,10 +569,10 @@ async function followRun(
  * depth (ADR-0035), so a headless user reads what they are approving before it
  * can run.
  */
-function printScriptBodies(plan: Record<string, unknown>): void {
-  for (const { task: t } of walkPlan(allTasksOf(plan))) {
+function printScriptBodies(tasks: readonly Task[]): void {
+  for (const { task: t, label } of walkPlan(tasks)) {
     if (t.type !== 'script' || t.status === 'completed' || t.status === 'skipped') continue;
-    console.log(`  Script ${refOf(t.id)} "${t.title}":`);
+    console.log(`  Script #${label} "${t.title}":`);
     for (const line of scriptBodyLines(t, '        ')) console.log(line);
   }
 }
@@ -560,14 +582,14 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
   const workspace = workspaceOf(subArgs);
   const api = await connect(subArgs, injectedApi);
 
-  let plan: Record<string, unknown>;
+  let tasks: Task[];
   try {
-    plan = (await api.getSession(sessionId, workspace)).plan as unknown as Record<string, unknown>;
+    tasks = allTasksOf((await api.getSession(sessionId, workspace)).plan as unknown as Record<string, unknown>);
   } catch (err) {
     console.error(`Failed to read the plan: ${(err as Error).message}`);
     process.exit(1);
   }
-  printScriptBodies(plan);
+  printScriptBodies(tasks);
 
   console.error(`Executing plan...`);
   const onBlocked = hasFlag(subArgs, '--stash') ? 'stash' : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
@@ -579,5 +601,5 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
       console.error(`Failed to start execution: ${(err as Error).message}`);
       process.exit(1);
     }
-  }, onBlocked, hasFlag(subArgs, '--unattended'));
+  }, onBlocked, hasFlag(subArgs, '--unattended'), tasks);
 }
