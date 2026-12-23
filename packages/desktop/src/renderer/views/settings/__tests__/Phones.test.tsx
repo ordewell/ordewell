@@ -51,6 +51,12 @@ describe("Settings' Phones", () => {
     expect(daemon.call).toHaveBeenCalledTimes(1);
   });
 
+  it('is not there for an answer it cannot read', async () => {
+    state = { ok: true } as unknown as PhonesResponse;
+    const { container } = await mount();
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('says what is wrong with a relay that cannot be used, and offers no pairing', async () => {
     state = { relay: null, link: 'off', problem: "ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.", phones: [] };
     await mount();

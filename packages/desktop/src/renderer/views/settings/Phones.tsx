@@ -44,7 +44,8 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   // Read again when a daemon is back: it may have been restarted with a relay.
   useEffect(() => { if (connected) void read(); }, [connected, read]);
 
-  const shown = answer !== undefined && (answer.relay !== null || answer.problem !== undefined);
+  // Only an answer that says so: one section must not take Settings down with it over an answer it cannot read.
+  const shown = answer !== undefined && Array.isArray(answer.phones) && (typeof answer.relay === 'string' || answer.problem !== undefined);
   useEffect(() => {
     if (!shown) return undefined;
     const timer = setInterval(() => { void read(); }, pairing ? WAITING_MS : RESTING_MS);

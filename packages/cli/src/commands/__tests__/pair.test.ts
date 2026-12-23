@@ -150,8 +150,8 @@ describe('ordewell pair list and remove', () => {
     const old = { ...OLD, lastSeen: new Date(Date.now() - 2 * 86_400_000 - 60_000).toISOString() };
     await world({ 0: { relay: null, link: 'off', phones: [old, NEW] } }).run(['list']);
     const lines = out.join('\n');
-    expect(lines).toMatch(/AAAAAAAAAAAAAAAAAAAAAA {2}Old iPhone {2}· {2}Last seen 2 days ago/);
-    expect(lines).toMatch(/BBBBBBBBBBBBBBBBBBBBBB {2}Ada's iPhone {2}· {2}Not seen since it was paired/);
+    expect(lines).toMatch(/AAAAAAAAAAAAAAAAAAAAAA {2}Old iPhone · Last seen 2 days ago/);
+    expect(lines).toMatch(/BBBBBBBBBBBBBBBBBBBBBB {2}Ada's iPhone · Not seen since it was paired/);
   });
 
   it('says how to pair one when there are none', async () => {
