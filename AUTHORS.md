@@ -140,8 +140,9 @@ record of who built what, rather than `git log`.
   stopping a run (#667).
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made the built-in
   runner's edit tool keep the bytes of a file that is not UTF-8 (#673) and the
-  planner's symbol lookup find more method definitions (#674), and made the
-  terminal app read keys as Kitty-protocol terminals send them (#686).
+  planner's symbol lookup find more method definitions (#674), made the terminal
+  app read keys as Kitty-protocol terminals send them (#686), and kept a comment
+  after a value in `~/.ordewell/.env` out of the value (#701).
 - **Soubhagya Kumar Behera**
   ([@soubhagya-behera](https://github.com/soubhagya-behera)) — made the cleanup of
   unused sessions' logs configurable (#671).
@@ -151,6 +152,9 @@ record of who built what, rather than `git log`.
   UTF-8 (#685).
 - **Adam Amzar** ([@ADAMAMZAR](https://github.com/ADAMAMZAR)) — kept short
   attachment names whole on a queued message (#678).
+- **Mikeias Yuri** ([@MikeiasYuri](https://github.com/MikeiasYuri)) — made
+  `/delete` in the terminal app take a session's short id and warn when the
+  planner is answering (#684).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
