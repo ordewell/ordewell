@@ -100,8 +100,11 @@ on iOS 18 and iOS 26.
 
 The `ios` job in `.github/workflows/ci.yml` runs on `macos-26`. It generates
 the project, runs OrdewellKit's tests on a simulator, and builds the app for
-the simulator. `scripts/change-scope.mjs` runs it for a change under `ios/` or
-`protocol/`, and for no other change; a change to this README runs nothing.
+the simulator. It checks out `ios/`, `protocol/` and `scripts/` alone, so
+nothing here can read a file from the rest of the repository.
+`scripts/change-scope.mjs` runs it for a change under `ios/` or `protocol/`, and
+for one it cannot judge, such as to the workflow or the scope scripts; a change
+to this README runs nothing.
 `npm run ci` skips its steps, and `npm run test:changed` names them as
 unverified: run them by hand as above.
 

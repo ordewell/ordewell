@@ -142,7 +142,7 @@ describe('a merge never deletes a live task\'s worktree', () => {
 
       expect(await orchestrator.mergeRun()).toEqual({ outcome: 'merged' });
 
-      expect(orchestrator.getAttempt('t2')?.phase).toBe('running');
+      expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running');
       expect(latest('t2').killed).toBe(false);
       expect(orchestrator.runs.taskIsolation('t2')).toMatchObject({ state: 'active' });
       expect(isolation.calls.filter((c) => c.op === 'release' || c.op === 'discard')).toEqual([]);

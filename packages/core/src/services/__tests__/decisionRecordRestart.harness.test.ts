@@ -39,7 +39,14 @@ const RECORDED = {
   entries: [
     { kind: 'decision', text: 'Stream with a pull parser', why: 'the files are large' },
     { kind: 'constraint', text: CONSTRAINT },
+    { kind: 'decision', text: 'Released v0.1', why: 'the parser compiled' },
+    { kind: 'decision', text: 'Read in 64 kB chunks', why: 'the files are large' },
   ],
+};
+/** What the cleanup each checkpoint opens with sends: status retired, two decisions merged. */
+const CLEANED = {
+  entries: [{ kind: 'decision', text: 'Stream with a pull parser, in 64 kB chunks', why: 'the files are large', supersedes: ['D1', 'D3'] }],
+  retire: [{ id: 'D2', reason: 'the release is out' }],
 };
 const WHERE = 'The parser is half planned; the planner waits on the user to pick an error format.';
 
@@ -49,7 +56,9 @@ const said = (log: string): Said[] => readFileSync(log, 'utf8').trim().split('\n
 /** What every backend's restart is checked by: the first prompt of the session after the checkpoint. */
 function expectSeeded(prompt: string | undefined) {
   expect(prompt).toContain('<decision_record>');
-  expect(prompt).toContain('- D1: Stream with a pull parser. Why: the files are large');
+  expect(prompt).toContain('- D4: Stream with a pull parser, in 64 kB chunks. Why: the files are large');
+  // Closed entries stay on the plan and are told to no fresh session.
+  expect(prompt).not.toMatch(/Released v0\.1|- D1:|- D2:|- D3:/);
   expect(prompt).toContain(`- C1: "${CONSTRAINT}"`);
   expect(prompt).toContain(`Where we are:\n${WHERE}`);
 }
@@ -62,19 +71,22 @@ describe('a compaction restarts the planner seeded with the decision record', ()
     const cue = (spec: unknown) => `<fake-claude>${JSON.stringify(spec)}</fake-claude>`;
     const before = join(state, 'before.json');
     const after = join(state, 'after.json');
-    writeFileSync(before, JSON.stringify([[['record', RECORDED]], [], [], { text: `<conversation_summary>${WHERE}</conversation_summary>` }]));
+    writeFileSync(before, JSON.stringify([[['record', RECORDED]], [], [], [['task_query', { catalog: true }], ['record', CLEANED]], { text: `<conversation_summary>${WHERE}</conversation_summary>` }]));
     writeFileSync(after, JSON.stringify([[]]));
     const session = makeSession({ workspaceRoot: () => state, config: fakeConfig({ aiProvider: 'claude-code' }) });
 
     await session.startPlanning(`${GOAL} ${cue({ turnsFrom: before })}`, ['claude-code']);
     await session.continueConversation('Large files, yes.');
     await session.continueConversation('Let me think about errors.');
-    expect(session.planState?.decisionRecord).toHaveLength(2);
+    expect(session.planState?.decisionRecord).toHaveLength(4);
     expect(await session.compactConversation()).toMatchObject({ summary: WHERE });
     await session.continueConversation(`Report errors with line numbers. ${cue({ turnsFrom: after })}`);
 
     const lines = said(log);
-    expect(lines.find((l) => l.tool === 'record')?.reply).toMatchObject({ isError: false });
+    expect(lines.filter((l) => l.tool === 'record').map((l) => l.reply?.isError)).toEqual([false, false]);
+    expect(session.planState?.decisionRecord?.find((entry) => entry.id === 'D2')?.retired).toMatchObject({ reason: 'the release is out' });
+    // The cleanup's turn has no other job: every other tool of Ordewell's is refused in it.
+    expect(lines.find((l) => l.tool === 'task_query')?.reply).toMatchObject({ isError: true, text: expect.stringContaining('only cleans up the decision record') });
     const first = lines.find((l) => l.prompt !== undefined)!.sessionId;
     expectSeeded(lines.find((l) => l.prompt !== undefined && l.sessionId !== first)?.prompt);
   }, patient(60_000));
@@ -84,18 +96,19 @@ describe('a compaction restarts the planner seeded with the decision record', ()
     const log = join(state, 'said.jsonl');
     restores.push(setEnv({ PATH: pathWithFake(FAKE_ACP, 'copilot', process.env.PATH), FAKE_ACP_LOG: log }));
     const cue = (spec: unknown) => `<fake-acp>${JSON.stringify(spec)}</fake-acp>`;
-    const turns = [{ role: 'planner' }, { role: 'planner' }, { role: 'planner', text: `<conversation_summary>${WHERE}</conversation_summary>` }];
+    const turns = [{ role: 'planner' }, { role: 'planner' }, { role: 'planner', calls: [['record', CLEANED]] }, { role: 'planner', text: `<conversation_summary>${WHERE}</conversation_summary>` }];
     const session = makeSession({ workspaceRoot: () => state, config: fakeConfig({ aiProvider: 'copilot-cli', enabledRunners: ['copilot-cli'] }) });
 
     await session.startPlanning(`${GOAL} ${cue({ role: 'planner', calls: [['record', RECORDED]], turns })}`, ['copilot-cli']);
     await session.continueConversation('Large files, yes.');
     await session.continueConversation('Let me think about errors.');
-    expect(session.planState?.decisionRecord).toHaveLength(2);
+    expect(session.planState?.decisionRecord).toHaveLength(4);
     expect(await session.compactConversation()).toMatchObject({ summary: WHERE });
     await session.continueConversation(`Report errors with line numbers. ${cue({ role: 'planner' })}`);
 
     const lines = said(log);
-    expect(lines.find((l) => l.tool === 'record')?.reply).toMatchObject({ isError: false });
+    expect(lines.filter((l) => l.tool === 'record').map((l) => l.reply?.isError)).toEqual([false, false]);
+    expect(session.planState?.decisionRecord?.find((entry) => entry.id === 'D2')?.retired).toMatchObject({ reason: 'the release is out' });
     const first = lines.find((l) => l.prompt !== undefined)!.sessionId;
     expectSeeded(lines.find((l) => l.prompt !== undefined && l.sessionId !== first)?.prompt);
   }, patient(60_000));

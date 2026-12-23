@@ -234,7 +234,7 @@ async function removedWhileAtWork() {
   await vi.waitFor(() => expect(sessions.some((s) => s.taskId === 'B')).toBe(true));
   sessions.filter((s) => s.taskId === 'B').at(-1)!.reportComplete({ status: 'done', summary: '' });
   await done('B');
-  await vi.waitFor(() => expect(orchestrator.getAttempt('C')?.phase).toBe('running'));
+  await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('C')?.phase).toBe('running'));
 
   // The edit removes B while C is at work; C's worktree was cut before it.
   await orchestrator.releaseTask('B');
@@ -277,7 +277,7 @@ describe('a dependent that lands after its dependency left the plan', () => {
     await vi.waitFor(() => expect(sessions.some((s) => s.taskId === 'A')).toBe(true));
     sessions[0].reportComplete({ status: 'done', summary: '' });
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('A')!.status).toBe('completed'));
-    await vi.waitFor(() => expect(orchestrator.getAttempt('C')?.phase).toBe('running'));
+    await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('C')?.phase).toBe('running'));
 
     orchestrator.storeInstance.update('C', { dependencies: [] });
 

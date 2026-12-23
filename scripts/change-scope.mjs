@@ -4,7 +4,8 @@
 // Selection only ever narrows from everything: a path no owner here claims, a
 // git failure and every event but a pull request all mean the full run, less,
 // in the merge queue, the checks QUEUE_MAY_SKIP names. So a new root config or
-// a new package costs time, never a missed check.
+// a new package costs time, never a missed check. The one check a full run of
+// a change may leave out is ios, for files its job never has (IOS_NEVER_HAS).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
@@ -243,7 +244,8 @@ const owes = (...checks) => () => ({ checks });
  * scripts that decide what CI runs (ci.mjs, change-scope.mjs, ci-scope.mjs,
  * test-changed.mjs, npm.mjs), generate-third-party-notices.mjs, which every
  * package build runs, and the root manifests, the lockfile, the workflows and
- * the setup action, which change what every job installs or runs.
+ * the setup action, which change what every job installs or runs. Of these,
+ * IOS_NEVER_HAS names what still cannot reach the ios job.
  */
 const ROOT_OWNERS = [
   // Root lint (`eslint . --ext .ts,.tsx`) reads it, and so does ui's
@@ -379,7 +381,9 @@ const ROOT_OWNERS = [
   [/^scripts\/(desktop-package-check|desktop-package|test-stdout)\.test\.mjs$/, owes('bench')],
   // The Windows partition proof reads the real suite configs and manifests.
   // Assignment and its measured data owe Windows; their tooling also runs in bench.
-  [/^scripts\/windows-(shards|sequencer)\.mjs$|^scripts\/windows-durations\.json$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['bench'] })],
+  // ci-scope.mjs imports windows-shards.mjs, so the ios job's confirm step loads it.
+  [/^scripts\/windows-shards\.mjs$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['bench', 'ios'] })],
+  [/^scripts\/windows-sequencer\.mjs$|^scripts\/windows-durations\.json$/, () => ({ windows: allFull(WINDOWS_SUITES), checks: ['bench'] })],
   [/^scripts\/(windows-shards\.test|refresh-windows-durations)\.mjs$/, owes('bench')],
   // The local proof's tests and portability guard run in bench. Selection
   // itself, ci-scope.mjs and the rest of
@@ -409,12 +413,35 @@ const ROOT_OWNERS = [
   [/^scripts\/(network-retry\.test|node-test-annotations(\.test)?)\.mjs$/, owes('bench')],
 ];
 
+/**
+ * The manifests, the lockfile and the authors lists: files a release changes
+ * that selection cannot judge for the other jobs, and that the ios job never
+ * has, since its checkout is ios/, protocol/ and scripts/ alone (ci.yml) and
+ * it installs nothing. Such a path runs everything else.
+ */
+const IOS_NEVER_HAS = /^(packages\/[^/]+\/)?(package\.json|AUTHORS\.md)$|^package-lock\.json$/;
+
 /** What a path owes, or nothing when only the full run can judge it. */
 function ownerOf(path, workspaces) {
   if (DOCS.test(path)) return {};
   const workspace = workspaces.find((w) => path.startsWith(`${w.dir}/`));
   if (workspace) return workspaceOwner(path, workspace, workspaces);
   return ROOT_OWNERS.find(([pattern]) => pattern.test(path))?.[1](workspaces);
+}
+
+/** Whether the ios job can do without running for `path`: it never has it, or its owner does not ask for the job. */
+function leavesIosAlone(path, workspaces) {
+  if (IOS_NEVER_HAS.test(path)) return true;
+  const owner = ownerOf(path, workspaces);
+  return owner !== undefined && !owner.checks?.includes('ios');
+}
+
+/** The full run for a change holding `path`, which no owner judges, less ios when the whole change leaves it alone. */
+function unjudgedScope(path, paths, workspaces) {
+  const reason = `${path} is outside what selection can judge`;
+  if (!paths.every((each) => leavesIosAlone(each, workspaces))) return fullScope(reason, workspaces);
+  const scope = fullScope(`${reason}; ios left out: nothing it reads changed`, workspaces);
+  return { ...scope, checks: { ...scope.checks, ios: false } };
 }
 
 function merge(into, suites = {}, dirs) {
@@ -449,7 +476,7 @@ export function selectScope(paths, workspaces) {
   const owed = new Set();
   for (const path of paths) {
     const owner = ownerOf(path, workspaces);
-    if (!owner) return fullScope(`${path} is outside what selection can judge`, workspaces);
+    if (!owner) return unjudgedScope(path, paths, workspaces);
     merge(suites, owner.suites, dirs);
     merge(windows, owner.windows, dirs);
     for (const check of owner.checks ?? []) owed.add(check);

@@ -1,4 +1,5 @@
 import type { OrchestratorObserver, TaskOrchestrator } from './TaskOrchestrator';
+import type { AttemptReads, LiveAttemptFacts } from './Attempts';
 import type { PlanStore } from './PlanStore';
 import type { PlannerUsageLedger } from './PlannerUsage';
 import {
@@ -20,6 +21,9 @@ import type { Escalation } from './escalations';
 import type { DelegatedRow } from '../models/Delegation';
 
 type PlannerCompactionMessage = Extract<SessionMessage, { type: 'planner_compaction' }>;
+
+/** The facts of a status the session gathers itself: the rest are its live attempt's, there only while one is. */
+type SessionFacts = Omit<TaskStatusFacts, keyof LiveAttemptFacts>;
 
 /** The least time between status updates that nothing a person decides on asked for. */
 const STATUS_INTERVAL_MS = 1000;
@@ -78,15 +82,15 @@ export interface SessionEventRelayDeps {
   /** Where isolation notices go, for a host whose notifications are not seen by the user. */
   onNotice?: (notice: SessionNotice) => void;
   store: Pick<PlanStore, 'allTasks' | 'planTasks' | 'snapshot' | 'statusMark'>;
-  orchestrator: Pick<TaskOrchestrator, 'judgingOnce' | 'getIdleSince' | 'getCompletionReceipt' | 'getToolsAttaching' | 'getRunningLong' | 'getQueuedTaskMessages' | 'getMergeGate' | 'holdReason' | 'loopStranded' | 'runMergeView' | 'activity' | 'isolationView'>;
+  orchestrator: Pick<TaskOrchestrator, 'judgingOnce' | 'getMergeGate' | 'holdReason' | 'loopStranded' | 'runMergeView' | 'activity' | 'isolationView'>;
+  /** What each live attempt says of itself, which a status carries as it is. */
+  attempts: Pick<AttemptReads, 'liveAttempt'>;
   /** Shared with the Session, which snapshots, restores and clears it. */
   usage: PlannerUsageLedger;
   /** What a subplanner's budget hears of each planner call (ADR-0056 M5); absent at the root, which is charged nothing. */
   spent?: (record: UsageRecord) => void;
   /** How many of a task's runner requests wait for an answer (ADR-0018, A1). */
   awaitingApproval?: (taskId: string) => number;
-  /** What a task's waiting checkpoint asks, whole. */
-  checkpointQuestion?: (taskId: string) => string | undefined;
   /** A delegated task's row (ADR-0055 D20). */
   delegation?: (taskId: string) => DelegatedRow | undefined;
   /** The task waits for the user's approval to start (ADR-0035). */
@@ -137,10 +141,10 @@ export class SessionEventRelay implements StatusGate {
   private readonly onNotice?: (notice: SessionNotice) => void;
   private readonly store: SessionEventRelayDeps['store'];
   private readonly orchestrator: SessionEventRelayDeps['orchestrator'];
+  private readonly attempts: SessionEventRelayDeps['attempts'];
   private readonly usage: PlannerUsageLedger;
   private readonly spent: (record: UsageRecord) => void;
   private readonly awaitingApproval: (taskId: string) => number;
-  private readonly checkpointQuestion: (taskId: string) => string | undefined;
   private readonly waitsForApproval: (taskId: string) => boolean;
   private readonly delegation: (taskId: string) => DelegatedRow | undefined;
   private readonly escalations: () => Escalation[];
@@ -180,10 +184,10 @@ export class SessionEventRelay implements StatusGate {
     this.onNotice = deps.onNotice;
     this.store = deps.store;
     this.orchestrator = deps.orchestrator;
+    this.attempts = deps.attempts;
     this.usage = deps.usage;
     this.spent = deps.spent ?? (() => {});
     this.awaitingApproval = deps.awaitingApproval ?? (() => 0);
-    this.checkpointQuestion = deps.checkpointQuestion ?? (() => undefined);
     this.waitsForApproval = deps.waitsForApproval ?? (() => false);
     this.delegation = deps.delegation ?? (() => undefined);
     this.escalations = deps.escalations ?? (() => []);
@@ -363,18 +367,13 @@ export class SessionEventRelay implements StatusGate {
     const isolation = this.orchestrator.isolationView();
     const built = new Map<string, BuiltStatus>();
     const tasks = this.store.allTasks.map((t) => {
-      const facts: TaskStatusFacts = {
-        idleSince: this.orchestrator.getIdleSince(t.id),
+      const facts: SessionFacts & Partial<LiveAttemptFacts> = {
+        ...this.attempts.liveAttempt(t.id)?.facts,
         isolation: isolation ? isolation.tasks[t.id] ?? { state: 'none' } : null,
-        queued: this.orchestrator.getQueuedTaskMessages(t.id),
         awaitingApproval: this.awaitingApproval(t.id),
         mergeGate: this.orchestrator.getMergeGate(t.id),
-        checkpoint: this.checkpointQuestion(t.id) ?? '',
         waitsForApproval: this.waitsForApproval(t.id),
         holdReason: this.orchestrator.holdReason(t.id),
-        completionReceived: this.orchestrator.getCompletionReceipt(t.id),
-        attaching: this.orchestrator.getToolsAttaching(t.id),
-        runningLong: this.orchestrator.getRunningLong(t.id),
         loopStranded: this.orchestrator.loopStranded(t.id),
         delegation: t.type === 'delegated' ? this.delegation(t.id) : undefined,
       };

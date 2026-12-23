@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTask, type Task } from '../../models/Task';
 import { PlanStore } from '../PlanStore';
 import { AttemptEnder } from '../attemptEnd';
@@ -12,6 +12,7 @@ import type { LandingOutcome } from '../Landing';
 import type { IsolationRunController } from '../IsolationRunController';
 import { LocalWorktreeLease } from '../LocalWorktreeLease';
 import { SlotPool } from '../SlotPool';
+import type { LeaseRequest } from '../executionLease';
 import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
@@ -98,8 +99,8 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
   };
   const notifications = fakeNotification();
   const leases = new LocalWorktreeLease({ pool: new SlotPool(() => Infinity), node: { tick: async () => undefined, openTurn: () => undefined, waitsOnPlanner: () => false, limitFound: () => undefined }, runs, workspaceRoot: () => '/repo' });
-  const leaseOf = () => {
-    const reserved = leases.reserve({ node: { sessionId: 's' }, role: 'task' });
+  const leaseOf = (role: LeaseRequest['role'] = 'task') => {
+    const reserved = leases.reserve({ node: { sessionId: 's' }, role });
     if ('refused' in reserved) throw new Error(reserved.refused);
     return reserved.lease;
   };
@@ -127,7 +128,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     host,
   });
   const start = (taskId = 't1', claim: Partial<Parameters<Attempts['start']>[1]> = {}) => attempts.start(store.get(taskId)!, { admission: admitted, lease: leaseOf(), isolationDecision: { epoch: 1, mode: 'isolated' }, ...claim });
-  return { attempts, store, runner, runs, landing, sessions, ended, events, told, notifications, start, task: (id = 't1') => store.get(id)! };
+  return { attempts, store, runner, runs, landing, sessions, ended, events, told, notifications, leaseOf, start, task: (id = 't1') => store.get(id)! };
 }
 
 describe('Attempts: a claim', () => {
@@ -152,11 +153,10 @@ describe('Attempts: a claim', () => {
     const spawned = env.start();
 
     expect(env.attempts.has('t1')).toBe(true);
-    expect(env.attempts.snapshot('t1')).toMatchObject({ attempt: 3, phase: 'starting', sessionId: null, runner: 'claude-code' });
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ attempt: 3, phase: 'starting', sessionId: null, runner: 'claude-code' });
     expect(env.task().status).toBe('in_progress');
     await spawned;
-    expect(env.attempts.snapshot('t1')).toMatchObject({ phase: 'running', sessionId: 's1', cwd: '/repo/.ordewell/worktrees/t1' });
-    expect(env.attempts.sessionMap()).toEqual(new Map([['t1', 's1']]));
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ phase: 'running', sessionId: 's1', cwd: '/repo/.ordewell/worktrees/t1' });
     expect(env.runner.spawn).toHaveBeenCalledWith(expect.objectContaining({ taskId: 't1', attempt: 3, cwd: '/repo/.ordewell/worktrees/t1' }));
     expect(env.notifications.info).toHaveBeenCalledWith('Task "One" started (Claude Code)');
   });
@@ -297,7 +297,7 @@ describe('Attempts: a verdict is reported, never applied', () => {
   it('reports a conflict repair as repaired, keeping the verdict the task\'s own work earned', async () => {
     const env = setup({ repairs: ['t1'] });
     await env.start();
-    expect(env.attempts.snapshot('t1')?.cwd).toBe('/repo/.ordewell/worktrees/t1');
+    expect(env.attempts.liveAttempt('t1')?.cwd).toBe('/repo/.ordewell/worktrees/t1');
 
     env.sessions[0].reportComplete({ status: 'done', summary: 'Resolved it.' });
 
@@ -312,17 +312,17 @@ describe('Attempts: a verdict is reported, never applied', () => {
     await env.start();
 
     env.sessions[0].emitEvent({ type: 'completion_received', status: 'done' });
-    expect(env.attempts.receipt('t1')).toBe('done');
+    expect(env.attempts.liveAttempt('t1')?.facts.completionReceived).toBe('done');
     env.sessions[0].reportComplete({ status: 'done', summary: 'Did it.' });
     await vi.waitFor(() => expect(env.landing.landPassed).toHaveBeenCalled());
 
-    expect(env.attempts.receipt('t1')).toBe('done');
+    expect(env.attempts.liveAttempt('t1')?.facts.completionReceived).toBe('done');
     expect(env.task().verdict).toBeUndefined();
     expect(env.ended).toEqual([]);
 
     land({ kind: 'nothing-to-land', messages: [] });
     await vi.waitFor(() => expect(env.ended).toHaveLength(1));
-    expect(env.attempts.receipt('t1')).toBeNull();
+    expect(env.attempts.liveAttempt('t1')).toBeUndefined();
   });
 
   it('shows only the current attempt\'s receipt, whatever an earlier runner still says', async () => {
@@ -333,11 +333,11 @@ describe('Attempts: a verdict is reported, never applied', () => {
     const [earlier, current] = env.sessions;
 
     earlier.emitEvent({ type: 'completion_received', status: 'done' });
-    expect(env.attempts.receipt('t1')).toBeNull();
+    expect(env.attempts.liveAttempt('t1')?.facts.completionReceived).toBeNull();
 
     current.emitEvent({ type: 'completion_received', status: 'failed' });
     earlier.emitEvent({ type: 'turn_start', text: 'late' });
-    expect(env.attempts.receipt('t1')).toBe('failed');
+    expect(env.attempts.liveAttempt('t1')?.facts.completionReceived).toBe('failed');
   });
 
   it('drops a verdict that arrives once its attempt has ended', async () => {
@@ -632,6 +632,116 @@ describe('Attempts: a turn', () => {
 
     expect(env.sessions[0].delivered.at(-1)).toBe('Use the staging account.');
     expect(env.task().status).toBe('in_progress');
+  });
+});
+
+describe('Attempts: what it says of a live attempt', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is nothing before a claim and once the attempt ends, and names the attempt from its claim on', async () => {
+    const env = setup();
+    expect(env.attempts.liveAttempt('t1')).toBeUndefined();
+
+    const spawned = env.start();
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ taskId: 't1', attempt: 1, phase: 'starting', sessionId: null, runner: 'claude-code', cwd: null, holdsSlot: true });
+    await spawned;
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ phase: 'running', sessionId: 's1', cwd: '/repo/.ordewell/worktrees/t1', skills: [] });
+
+    env.attempts.end('t1', 'cancelled');
+    expect(env.attempts.liveAttempt('t1')).toBeUndefined();
+  });
+
+  /** Nothing to tell of it. */
+  const QUIET = { idleSince: null, queued: [], checkpoint: undefined, completionReceived: null, attaching: null, runningLong: null };
+  const facts = (env: ReturnType<typeof setup>) => env.attempts.liveAttempt('t1')?.facts;
+
+  it('has nothing to tell of one that just runs', async () => {
+    const env = setup();
+    await env.start();
+    expect(facts(env)).toEqual(QUIET);
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ awaitsCheckpoint: false, turnFailure: undefined });
+  });
+
+  it('says a delegated task\'s attempt holds no slot (ADR-0055 D18)', async () => {
+    const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', type: 'delegated', prompt: 'Plan it' })] });
+    await env.start('t1', { lease: env.leaseOf('child-plan') });
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ holdsSlot: false });
+  });
+
+  it('says which spawn waits for the tools, until its runner is up (ADR-0025)', async () => {
+    let up!: () => void;
+    let attaching: ((spawn: 1 | 2) => void) | undefined;
+    const env = setup({ spawn: async (o) => {
+      attaching = o.onAttaching;
+      await new Promise<void>((resolve) => { up = resolve; });
+      return new FakeRunnerSession('s1', o.taskId);
+    } });
+    const spawned = env.start();
+    await vi.waitFor(() => expect(attaching).toBeDefined());
+
+    attaching!(1);
+    expect(facts(env)).toEqual({ ...QUIET, attaching: 1 });
+    attaching!(2);
+    expect(facts(env)).toEqual({ ...QUIET, attaching: 2 });
+    up();
+    await spawned;
+    expect(facts(env)).toEqual(QUIET);
+  });
+
+  it('lists what waits for its turn to end', async () => {
+    const env = setup();
+    await env.start();
+    const id = env.attempts.message('t1', 'use the existing helper', 'message', (s, m) => s.sendMessage(m));
+    expect(facts(env)).toEqual({ ...QUIET, queued: [{ id, text: 'use the existing helper' }] });
+    env.attempts.removeQueued('t1', id);
+    expect(facts(env)).toEqual(QUIET);
+  });
+
+  it('holds the whole question of a checkpoint until it is answered', async () => {
+    const env = setup();
+    await env.start();
+    const question = `Drop the table? ${'It holds a year of orders. '.repeat(40)}`.trim();
+
+    const answered = env.sessions[0].callCheckpoint(question);
+    expect(facts(env)).toEqual({ ...QUIET, checkpoint: question });
+    expect(env.attempts.liveAttempt('t1')?.awaitsCheckpoint).toBe(true);
+
+    env.attempts.approveCheckpoint('t1', 'go on');
+    expect(await answered).toEqual({ kind: 'continue', note: 'go on' });
+    expect(facts(env)).toEqual(QUIET);
+    expect(env.attempts.liveAttempt('t1')?.awaitsCheckpoint).toBe(false);
+  });
+
+  it('is gone with its attempt, though the task still says it waits at a checkpoint', async () => {
+    const env = setup({ tasks: [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it', status: 'awaiting_user', awaitingReason: 'checkpoint' })] });
+    expect(env.attempts.liveAttempt('t1')).toBeUndefined();
+  });
+
+  it('says why the last turn failed until the next one starts', async () => {
+    const env = setup();
+    await env.start();
+    env.sessions[0].emitEvent({ type: 'error', message: 'Invalid tool input' });
+    expect(env.attempts.liveAttempt('t1')?.turnFailure).toBe('Invalid tool input');
+    env.sessions[0].emitEvent({ type: 'turn_start', text: 'again' });
+    expect(env.attempts.liveAttempt('t1')?.turnFailure).toBeUndefined();
+  });
+
+  it('says since when its runner is silent, and that a compaction or a long run flagged it, both advisory (ADR-0018 W1)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T08:00:00Z'));
+    const env = setup();
+    await env.start();
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(facts(env)).toEqual({ ...QUIET, idleSince: '2026-11-14T08:10:00.000Z' });
+    env.sessions[0].emitOutput('still here');
+    expect(facts(env)).toEqual(QUIET);
+
+    env.sessions[0].emitEvent({ type: 'compaction', trigger: 'auto', postTokens: 30_000 });
+    expect(facts(env)?.runningLong).toMatchObject({ attempt: 1, compactions: 1 });
+    env.attempts.end('t1', 'retried');
+    await env.start();
+    expect(facts(env)).toEqual(QUIET);
   });
 });
 

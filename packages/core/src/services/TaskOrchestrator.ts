@@ -3,7 +3,7 @@ import { baselineCopyFile } from './configBaselineCopy';
 import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
-import type { IRunner, QueuedTaskMessage } from '../interfaces/IRunner';
+import type { IRunner } from '../interfaces/IRunner';
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { RunnerModelRef } from '../models/RunnerCommand';
@@ -11,7 +11,7 @@ import { checksHoldingMerge, checksOf, type DelegationRules } from '../models/De
 import { claimRunnerFirstUseNotice } from './RunnerFirstUseNotice';
 import { summarizeOutput } from './promptAugment';
 import { BufferedTaskOutputSource } from './BufferedTaskOutputSource';
-import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
+import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
 import { PlanStore, assertAssignedRunners } from './PlanStore';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import type {
@@ -38,7 +38,7 @@ import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
 import { blockNotices, retriesWhen, stoppedForYou } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
-import { Attempts, type Admitted, type AttemptEnvironment, type AttemptEnded, type EndedAttempt, type TaskAttemptSnapshot } from './Attempts';
+import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
 import { TaskControlError } from './TaskControlError';
 import { landed, planStartWaits, selectReadyTasks, startWaits, waitOf, type ForcedStart, type Readiness, type StartRuleInput, type StartWait, type StartWaitKind } from './readiness';
 import type { ResearchTasks } from './ResearchTasks';
@@ -721,30 +721,8 @@ export class TaskOrchestrator {
     return orchestrator;
   }
 
-  /** Advisory silence timestamp for a task's live runner, or null if not idle. */
-  getIdleSince(taskId: string): string | null {
-    return this.attempts.idleSince(taskId);
-  }
-
-  /** What a live attempt's runner reported through `task_complete` while it winds down (ADR-0018, L1); null otherwise. */
-  getCompletionReceipt(taskId: string): Verdict['reported'] | null {
-    return this.attempts.receipt(taskId);
-  }
-
-  /** Which spawn of a live attempt's runner waits for Ordewell's tools to connect (ADR-0025); null when none does. */
-  getToolsAttaching(taskId: string): 1 | 2 | null {
-    return this.attempts.attaching(taskId);
-  }
-
-  /** A live attempt's latest running-long flag (ADR-0018 W1); null when it has none. */
-  getRunningLong(taskId: string): RunningLongEvent | null {
-    return this.attempts.runningLong(taskId);
-  }
-
-  /** Recent clean output of a task's latest attempt, running or ended; null if it never ran. */
-  getLiveOutput(taskId: string, opts: LiveTailOptions): LiveTail | null {
-    return this.attempts.liveTail(taskId, opts);
-  }
+  /** What a task's attempts say of themselves, read where they are kept: the orchestrator relays none of it. */
+  get attemptReads(): AttemptReads { return this.attempts; }
 
   get storeInstance(): PlanStore { return this.store; }
 
@@ -765,21 +743,6 @@ export class TaskOrchestrator {
   /** See {@link Attempts.holdQuestions}. */
   holdQuestions(held: boolean): void {
     this.attempts.holdQuestions(held);
-  }
-
-  /** What the task's waiting checkpoint asks, whole; undefined once it settles or when none waits. */
-  getCheckpointQuestion(taskId: string): string | undefined {
-    return this.attempts.checkpointQuestion(taskId);
-  }
-
-  /** Why the task's running attempt's last turn failed, in its runner's words; undefined when it did not. */
-  getTurnFailure(taskId: string): string | undefined {
-    return this.attempts.turnFailure(taskId);
-  }
-
-  /** Whether the task waits at a checkpoint its live attempt can still answer. */
-  awaitsCheckpoint(taskId: string): boolean {
-    return this.attempts.awaitsCheckpoint(taskId);
   }
 
   /** A line from Ordewell to a running task (ADR-0057 R6); false where nothing is running. */
@@ -829,11 +792,6 @@ export class TaskOrchestrator {
   /** Stop a structured task's running turn; it then waits for input like any turn that ends without a `task_complete` call. */
   async interruptTask(taskId: string): Promise<void> {
     await this.attempts.interrupt(taskId);
-  }
-
-  /** What is waiting for a structured task's turn to end; empty for any other task. */
-  getQueuedTaskMessages(taskId: string): QueuedTaskMessage[] {
-    return this.attempts.queued(taskId);
   }
 
   subscribe(observer: OrchestratorObserver): () => void {
@@ -887,20 +845,8 @@ export class TaskOrchestrator {
     if (this.runState.kind === 'scheduling') return 'running';
     return this.runState.kind === 'finished' ? 'completed' : 'approved';
   }
-  get activeTaskIds(): string[] { return [...this.activeSessionMap.keys()]; }
-  /** Task id → session id of every attempt whose runner is up; a spawn in flight has no session yet. */
-  get activeSessionMap(): Map<string, string> {
-    return this.attempts.sessionMap();
-  }
-
-  getAttempt(taskId: string): TaskAttemptSnapshot | undefined {
-    return this.attempts.snapshot(taskId);
-  }
-
-  /** The number of the task's latest attempt, live or ended; 0 before any ran. */
-  latestAttempt(task: Readonly<Task>): number {
-    return this.attempts.latestAttempt(task);
-  }
+  /** The tasks whose runner is up; a spawn in flight has no session yet. */
+  get activeTaskIds(): string[] { return this.attempts.taskIds().filter((id) => this.attempts.liveAttempt(id)?.sessionId); }
 
   /** A planner turn holds new starts: what is ready starts when it releases them. */
   get startsHeld(): boolean { return this.startHolds > 0; }
@@ -2407,7 +2353,7 @@ export class TaskOrchestrator {
       }
       this.retireResolvers(taskId);
       this.runs.takeResolver(taskId);
-      const phase = this.attempts.phaseOf(taskId);
+      const phase = this.attempts.liveAttempt(taskId)?.phase;
       if (phase === 'running' || phase === 'integrating') await this.cancelAttempt(taskId, 'released');
       else {
         // Not left in progress while its worktree goes: it is leaving the plan, not running.
@@ -3131,11 +3077,6 @@ export class TaskOrchestrator {
   /** A pool's tick: it has nobody to tell of a failure, so it is said. */
   async offered(): Promise<void> {
     await this.tick().catch((err: unknown) => this.tell('error', `Could not start what waited for a slot: ${err instanceof Error ? err.message : String(err)}`));
-  }
-
-  /** The task's live attempt holds a slot: every one does but a delegated task's (ADR-0055 D18). */
-  holdsSlot(taskId: string): boolean {
-    return this.attempts.holdsSlot(taskId);
   }
 
   /** The task's live attempt waits on this Session's planner: what lets a turn pass the limit (ADR-0055 D18). */

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { SessionEventRelay } from '../SessionEventRelay';
+import { SessionEventRelay, type SessionEventRelayDeps } from '../SessionEventRelay';
+import type { LiveAttempt, LiveAttemptFacts } from '../Attempts';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { PlanStore } from '../PlanStore';
 import { PlannerUsageLedger } from '../PlannerUsage';
@@ -13,7 +14,7 @@ function plan(): LegacyPlanState {
   return { tasks: [], generatedAt: '2026-01-01T00:00:00Z', status: 'approved', runners: ['claude-code'], lastUpdated: '2026-01-01T00:00:00Z' };
 }
 
-function setup(holds: ReadonlyMap<string, string> = new Map(), escalations?: () => Escalation[], isolationView: () => IsolationView | null = () => null) {
+function setup(holds: ReadonlyMap<string, string> = new Map(), escalations?: () => Escalation[], isolationView: () => IsolationView | null = () => null, attempts: SessionEventRelayDeps['attempts'] = { liveAttempt: () => undefined }) {
   const sent: SessionMessage[] = [];
   const notices: SessionNotice[] = [];
   const store = new PlanStore();
@@ -29,7 +30,8 @@ function setup(holds: ReadonlyMap<string, string> = new Map(), escalations?: () 
     broadcast: (m) => sent.push(m),
     onNotice: (n) => notices.push(n),
     store,
-    orchestrator: { judgingOnce: (read) => read(), getIdleSince: () => null, getCompletionReceipt: () => null, getToolsAttaching: () => null, getRunningLong: () => null, getQueuedTaskMessages: () => [], getMergeGate: () => [], holdReason: (id) => holds.get(id) ?? null, loopStranded: (id) => id === 't2', runMergeView: () => null, activity: { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false }, isolationView },
+    orchestrator: { judgingOnce: (read) => read(), getMergeGate: () => [], holdReason: (id) => holds.get(id) ?? null, loopStranded: (id) => id === 't2', runMergeView: () => null, activity: { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false }, isolationView },
+    attempts,
     usage,
     escalations,
   });
@@ -56,6 +58,7 @@ function planReadsPerStatus(n: number): number {
     broadcast: () => {},
     store,
     orchestrator,
+    attempts: orchestrator.attemptReads,
     usage: new PlannerUsageLedger(),
     escalations: () => { orchestrator.planStartWaits(); return []; },
   });
@@ -67,6 +70,17 @@ function planReadsPerStatus(n: number): number {
 describe('SessionEventRelay', () => {
   it('judges the plan once per status update, whatever its size', () => {
     expect(planReadsPerStatus(100)).toBe(planReadsPerStatus(10));
+  });
+
+  it('carries what a live attempt says of itself in its task\'s status, and nothing of it for a task with none', () => {
+    const facts = { idleSince: '2026-11-14T08:10:00.000Z', queued: [{ id: 'm1', text: 'go on' }], checkpoint: undefined, completionReceived: 'done', attaching: 2, runningLong: { attempt: 1, reason: 'compaction', elapsedMs: 60_000, thresholdMs: 1_800_000, compactions: 3 } } satisfies LiveAttemptFacts;
+    const { relay } = setup(undefined, undefined, undefined, { liveAttempt: (id) => (id === 't3' ? { facts } as Partial<LiveAttempt> as LiveAttempt : undefined) });
+
+    const [t1, , t3] = relay.statusMessage().tasks;
+
+    expect(t3).toMatchObject({ idleSince: '2026-11-14T08:10:00.000Z', queued: [{ id: 'm1', text: 'go on' }], completionReceived: 'done', attaching: 2, runningLong: { attempt: 1, compactions: 3 } });
+    expect(t1.idleSince).toBeNull();
+    for (const key of ['queued', 'completionReceived', 'attaching', 'runningLong']) expect(t1).not.toHaveProperty(key);
   });
 
   describe('a status update as a change', () => {

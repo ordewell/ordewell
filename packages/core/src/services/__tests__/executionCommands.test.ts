@@ -6,6 +6,7 @@ import type { IRunner } from '../../interfaces/IRunner';
 import type { SessionMessage } from '../SessionMessage';
 import type { ExecutionActor } from '../../models/Execution';
 import type { ConversationRequest, ConversationTurn } from '../AiService';
+import type { LiveAttempt } from '../Attempts';
 import { ExecutionCommands, mergeStopped, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
 import type { StartWait } from '../readiness';
 import type { RunControls } from '../SessionSaves';
@@ -1162,13 +1163,15 @@ describe('the command seam: tasks started one by one with run_task', () => {
 
 describe('the command seam\'s extension points', () => {
   /** What a test sets of each part of the seam: the rest is a stub that reads as a quiet run. */
-  interface Over { host?: Partial<ExecutionHost>; orchestrator?: Partial<RunReads>; controls?: Partial<RunControls>; approvals?: Partial<ApprovalReads> }
+  interface Over { host?: Partial<ExecutionHost>; orchestrator?: Partial<RunReads>; attempts?: ExecutionCommandsDeps['attempts']; controls?: Partial<RunControls>; approvals?: Partial<ApprovalReads> }
 
-  /** The orchestrator's reading of every task's attempt: a live one, or none. */
-  const attempts = (live: boolean): RunReads['getAttempt'] => (taskId) =>
-    (live ? { taskId, attempt: 1, phase: 'running', sessionId: null, runner: 'claude-code', cwd: null, startedAt: '', skills: [] } : undefined);
+  /** The reading of every task's attempt: a live one, or none. */
+  const attempts = (live: boolean, over: Partial<LiveAttempt> = {}): ExecutionCommandsDeps['attempts'] => ({ liveAttempt: (taskId) => (live ? {
+    taskId, attempt: 1, phase: 'running', sessionId: null, runner: 'claude-code', cwd: null, startedAt: '', skills: [], holdsSlot: true, awaitsCheckpoint: false, turnFailure: undefined,
+    facts: { idleSince: null, queued: [], checkpoint: undefined, completionReceived: null, attaching: null, runningLong: null }, ...over,
+  } : undefined) });
   /** No attempt live and no work at all. */
-  const IDLE: Partial<RunReads> = { getAttempt: attempts(false), hasLiveWork: false };
+  const IDLE: Over = { attempts: attempts(false), orchestrator: { hasLiveWork: false } };
 
   function stubs(over: Over = {}) {
     const tasks = [task('t1', 1)];
@@ -1183,7 +1186,7 @@ describe('the command seam\'s extension points', () => {
     };
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
-      getAttempt: attempts(true), holdsSlot: () => true, repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }), awaitsCheckpoint: () => false,
+      repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
       admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, gatesMergeByThemselves: false,
       ...over.orchestrator,
     };
@@ -1194,7 +1197,7 @@ describe('the command seam\'s extension points', () => {
       ...over.controls,
     };
     const approvals: ApprovalReads = { planApproved: true, isApproved: () => true, waitsForApproval: () => false, approve: vi.fn(), approvePlan: vi.fn(), ...over.approvals };
-    return { host, orchestrator, controls, approvals };
+    return { host, orchestrator, attempts: over.attempts ?? attempts(true), controls, approvals };
   }
 
   function seam(over: Over = {}, deps: Omit<Partial<ExecutionCommandsDeps>, keyof Over> = {}) {
@@ -1206,7 +1209,7 @@ describe('the command seam\'s extension points', () => {
     let tasks: Task[] = [{ ...task('t1', 1), status: 'awaiting_user', awaitingReason: 'landing-failed', runnerSessionId: 'sess-1' }];
     const { commands, host, controls } = seam({
       host: { tasks: () => tasks },
-      orchestrator: { getAttempt: attempts(false) },
+      attempts: attempts(false),
       controls: { landKeptWork: vi.fn(async () => { tasks = [{ ...tasks[0], status: 'completed', awaitingReason: undefined }]; }) },
     });
 
@@ -1224,7 +1227,7 @@ describe('the command seam\'s extension points', () => {
     store.load([task('t1', 1)], ['claude-code']);
     const held = plan([...store.planTasks], { approved: false, approvedTasks: [] });
     const record = new ApprovalRecord({ plan: () => held, store, runnerModes: () => undefined });
-    const parts = { ...stubs({ host: { tasks: () => store.planTasks, autorun: () => true }, orchestrator: IDLE }), approvals: record };
+    const parts = { ...stubs({ host: { tasks: () => store.planTasks, autorun: () => true }, ...IDLE }), approvals: record };
     const commands = new ExecutionCommands({ ...parts, consent: { request: vi.fn() } });
     const { host } = parts;
     expect(record.isApproved('t1')).toBe(false);
@@ -1240,7 +1243,8 @@ describe('the command seam\'s extension points', () => {
     const tasks = [task('t1', 1, { status: 'completed' }), task('t2', 2, { dependencies: ['t1'], ...t2 })];
     return {
       host: { tasks: () => tasks, mergesByThemselves: () => mergesByThemselves },
-      orchestrator: { getAttempt: attempts(false), startWaits: () => waits, gatesMergeByThemselves: mergesByThemselves },
+      attempts: attempts(false),
+      orchestrator: { startWaits: () => waits, gatesMergeByThemselves: mergesByThemselves },
     };
   }
 
@@ -1312,7 +1316,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('tells a planner how the user answers a checkpoint a message cannot (ADR-0030)', async () => {
-    const { commands } = seam({ orchestrator: { awaitsCheckpoint: () => true } });
+    const { commands } = seam({ attempts: attempts(true, { awaitsCheckpoint: true }) });
 
     const outcome = await commands.run({ command: 'message_task', task: 't1', text: 'go on' }, PLANNER);
     expect(outcome.message).toContain('the user answers it themselves (/checkpoint <id> approve, or /checkpoint <id> reject <reason>)');
@@ -1320,7 +1324,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('tells a planner how the user approves the plan or a task, as their surface takes it (ADR-0030)', async () => {
-    const { commands } = seam({ host: { autonomous: () => false }, orchestrator: { getAttempt: attempts(false) }, approvals: { planApproved: false, isApproved: () => false } });
+    const { commands } = seam({ host: { autonomous: () => false }, attempts: attempts(false), approvals: { planApproved: false, isApproved: () => false } });
 
     expect((await commands.run({ command: 'run_task', task: 't1' }, PLANNER)).message)
       .toBe('The user has not run this plan yet, so task #1 "Task t1" does not start: they start it by running the plan themselves (/run), or by starting the task (/force-start <id>). Ask them to.');
@@ -1337,7 +1341,7 @@ describe('the command seam\'s extension points', () => {
         addScript: vi.fn((added: Task) => { tasks.push(added); }),
         ...host,
       },
-      orchestrator: { getAttempt: attempts(false) },
+      attempts: attempts(false),
       approvals: { isApproved: () => false },
     };
   }
@@ -1419,7 +1423,7 @@ describe('the command seam\'s extension points', () => {
   // ADR-0022 P2: an edit the turn made is in the plan as its call answers, so a start after it runs it as edited, now.
   it('starts at once a task named by the handle an edit of the turn gave it, as the plan holds it', async () => {
     const edited = [task('t1', 1), task('t2', 2, { title: 'Add divide' })];
-    const { commands, host } = seam({ host: { tasks: () => edited, turnHandle: vi.fn((name: string) => (name === 'divide' ? 't2' : undefined)) }, orchestrator: IDLE });
+    const { commands, host } = seam({ host: { tasks: () => edited, turnHandle: vi.fn((name: string) => (name === 'divide' ? 't2' : undefined)) }, ...IDLE });
 
     expect(await commands.run({ command: 'run_task', task: 'divide' }, PLANNER)).toMatchObject({ ok: true });
     expect(host.turnHandle).toHaveBeenCalledWith('divide');
@@ -1427,7 +1431,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('reads no handle for the user, who names a task as the plan lists it', async () => {
-    const { commands, host } = seam({ host: { turnHandle: vi.fn(() => 't1') }, orchestrator: IDLE });
+    const { commands, host } = seam({ host: { turnHandle: vi.fn(() => 't1') }, ...IDLE });
 
     expect(await commands.run({ command: 'run_task', task: 'divide' }, { kind: 'user' })).toMatchObject({ ok: false, outcome: 'refused' });
     expect(host.turnHandle).not.toHaveBeenCalled();
@@ -1435,7 +1439,7 @@ describe('the command seam\'s extension points', () => {
 
   // Seen live: the planner added a task and started it in the same turn, and was told only that no task matched.
   it('names every way to name a task when none matches, a handle of the turn\'s edits included', async () => {
-    const { commands, host } = seam({ orchestrator: IDLE });
+    const { commands, host } = seam({ ...IDLE });
 
     const outcome = await commands.run({ command: 'run_task', task: 'Add divide' }, PLANNER);
 
@@ -1451,7 +1455,7 @@ describe('the command seam\'s extension points', () => {
     const edited = [task('t1', 1), task('t2', 2, { title: 'Fix it' })];
     const actor: ExecutionActor = { kind: 'supervisor', level: 'act' };
     const request = vi.fn();
-    const { commands, host } = seam({ host: { tasks: () => edited }, orchestrator: IDLE, approvals: { isApproved: () => true } }, { consent: { request } });
+    const { commands, host } = seam({ host: { tasks: () => edited }, ...IDLE, approvals: { isApproved: () => true } }, { consent: { request } });
 
     expect(await commands.run(asked, actor)).toMatchObject({ ok: true });
     expect(host.startTask).toHaveBeenCalledWith('t2', actor);
@@ -1459,7 +1463,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('still refuses an unapproved task the plan holds to the Act supervisor', async () => {
-    const { commands, host } = seam({ orchestrator: IDLE, approvals: { isApproved: () => false } });
+    const { commands, host } = seam({ ...IDLE, approvals: { isApproved: () => false } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: false, outcome: 'refused', message: expect.stringContaining('so it waits for them') });
     expect(host.startTask).not.toHaveBeenCalled();
@@ -1467,7 +1471,7 @@ describe('the command seam\'s extension points', () => {
 
   it.each(['watch', 'off'] as const)('still refuses the %s supervisor\'s start of a task its edit added, in the words of its level', async (level) => {
     const edited = [task('t1', 1), task('t2', 2, { title: 'Fix it' })];
-    const { commands, host } = seam({ host: { tasks: () => edited }, orchestrator: IDLE });
+    const { commands, host } = seam({ host: { tasks: () => edited }, ...IDLE });
 
     const outcome = await commands.run({ command: 'run_task', task: 'Fix it' }, { kind: 'supervisor', level });
 
@@ -1485,7 +1489,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('with autorun on and Full, starts an unapproved task the planner asks for, and approves it with its subtasks', async () => {
-    const { commands, host, approvals } = seam({ host: { autorun: () => true }, orchestrator: IDLE, approvals: { isApproved: () => false } });
+    const { commands, host, approvals } = seam({ host: { autorun: () => true }, ...IDLE, approvals: { isApproved: () => false } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, PLANNER)).toMatchObject({ ok: true });
     expect(host.startTask).toHaveBeenCalledWith('t1', PLANNER);
@@ -1493,7 +1497,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('with autorun on and Full, lets a supervisor at Act start an unapproved task on a first plan, which approves the plan', async () => {
-    const { commands, host, approvals } = seam({ host: { autorun: () => true }, orchestrator: IDLE, approvals: { planApproved: false, isApproved: () => false } });
+    const { commands, host, approvals } = seam({ host: { autorun: () => true }, ...IDLE, approvals: { planApproved: false, isApproved: () => false } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: true });
     expect(host.startTask).toHaveBeenCalled();
@@ -1502,7 +1506,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('never lets the supervisor at Watch start anything on the autorun exception', async () => {
-    const { commands, host, approvals } = seam({ host: { autorun: () => true }, orchestrator: IDLE, approvals: { planApproved: false, isApproved: () => false } });
+    const { commands, host, approvals } = seam({ host: { autorun: () => true }, ...IDLE, approvals: { planApproved: false, isApproved: () => false } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, { kind: 'supervisor', level: 'watch' })).toMatchObject({ ok: false, outcome: 'refused' });
     expect(host.startTask).not.toHaveBeenCalled();
@@ -1543,7 +1547,7 @@ describe('the command seam\'s extension points', () => {
     ['in Guarded', { autonomous: () => false }],
     ['with autorun off', { autorun: () => false }],
   ])('never approves the plan for a planner start %s', async (_how, over) => {
-    const { commands, approvals } = seam({ host: { autorun: () => true, ...over }, orchestrator: IDLE }, { consent: { request: vi.fn(async () => true) } });
+    const { commands, approvals } = seam({ host: { autorun: () => true, ...over }, ...IDLE }, { consent: { request: vi.fn(async () => true) } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, PLANNER)).toMatchObject({ ok: true });
     expect(approvals.approvePlan).not.toHaveBeenCalled();
@@ -1551,7 +1555,7 @@ describe('the command seam\'s extension points', () => {
 
   it('in Guarded, refuses the supervisor\'s start of a task the user has not approved, without asking', async () => {
     const request = vi.fn(async () => true);
-    const { commands } = seam({ host: { autonomous: () => false }, orchestrator: IDLE, approvals: { isApproved: () => false } }, { consent: { request } });
+    const { commands } = seam({ host: { autonomous: () => false }, ...IDLE, approvals: { isApproved: () => false } }, { consent: { request } });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, { kind: 'supervisor', level: 'act' })).toEqual({
       ok: false, outcome: 'refused', message: 'Task #1 "Task t1" was added after the user ran the plan, so it waits for them. Ask the user to start it, or to run the plan again.',
@@ -1562,7 +1566,7 @@ describe('the command seam\'s extension points', () => {
   // Seen live: run_plan behind an edit adding tasks answered Queued, and was refused only after the reply ended.
   it('refuses at once a run of the plan whose committed edit added tasks it may not start', async () => {
     const edited = [task('t1', 1), task('t2', 2, { title: 'Add divide' })];
-    const { commands, host } = seam({ host: { tasks: () => edited }, orchestrator: IDLE, approvals: { isApproved: (id) => id === 't1' } });
+    const { commands, host } = seam({ host: { tasks: () => edited }, ...IDLE, approvals: { isApproved: (id) => id === 't1' } });
 
     expect(await commands.run({ command: 'run_plan' }, PLANNER)).toEqual({
       ok: false, outcome: 'refused', message: 'Task #2 "Add divide" was added after the user ran the plan, so it waits for them. Ask the user to run the plan again themselves.',
@@ -1571,7 +1575,7 @@ describe('the command seam\'s extension points', () => {
   });
 
   it('refuses at once a start of a task the turn\'s committed edit removed', async () => {
-    const { commands, host } = seam({ host: { tasks: () => [] }, orchestrator: IDLE });
+    const { commands, host } = seam({ host: { tasks: () => [] }, ...IDLE });
 
     expect(await commands.run({ command: 'run_task', task: 't1' }, PLANNER)).toMatchObject({
       ok: false, outcome: 'refused', message: expect.stringMatching(/^No task matches "t1" in the current plan\./),
@@ -1584,12 +1588,12 @@ describe('the command seam\'s extension points', () => {
     let live = true;
     const stop = vi.fn();
     stop.mockImplementation(async () => { live = false; return ''; });
-    return { stop, orchestrator: { ...IDLE, admitStart: () => ({ current: () => live, release: vi.fn() }) } };
+    return { stop, attempts: attempts(false), orchestrator: { ...IDLE.orchestrator, admitStart: () => ({ current: () => live, release: vi.fn() }) } };
   }
 
   it('refuses a Run whose start a Stop ended while its spawn was under way, as stopped before it started', async () => {
-    const { stop, orchestrator } = stoppedWhileActing();
-    const { commands } = seam({ host: { startTask: stop }, orchestrator });
+    const { stop, orchestrator, attempts: idle } = stoppedWhileActing();
+    const { commands } = seam({ host: { startTask: stop }, orchestrator, attempts: idle });
 
     const outcome = await commands.run({ command: 'run_task', task: 't1' }, PLANNER);
 
@@ -1602,8 +1606,8 @@ describe('the command seam\'s extension points', () => {
     ['force_start', { command: 'force_start', task: 't1' }, (stop: Mock): Over => ({ controls: { forceStartTask: stop } })],
     ['approve_review', { command: 'approve_review' }, (stop: Mock): Over => ({ controls: { approveReview: stop } })],
   ] as const)('refuses a %s whose start a Stop ended while it acted, as stopped before it started', async (_name, command, at) => {
-    const { stop, orchestrator } = stoppedWhileActing();
-    const { commands } = seam({ ...at(stop), orchestrator });
+    const { stop, orchestrator, attempts: idle } = stoppedWhileActing();
+    const { commands } = seam({ ...at(stop), orchestrator, attempts: idle });
 
     const outcome = await commands.run(command, { kind: 'user' });
 
@@ -1625,7 +1629,8 @@ describe('the command seam\'s extension points', () => {
     const { commands } = seam({
       ...acting,
       host: { tasks: () => [...tasks], ...acting.host },
-      orchestrator: { ...orchestrator, getAttempt: attempts(liveWork), hasLiveWork: liveWork },
+      attempts: attempts(liveWork),
+      orchestrator: { ...orchestrator, hasLiveWork: liveWork },
     });
 
     const outcome = await commands.run(command, actor);

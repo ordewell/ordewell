@@ -779,12 +779,14 @@ message, since those turns are gone.
 ADR-0067) — what the planner has settled, written by its `record` tool as each
 thing is said: decisions with their why (D1, …), the user's constraints in their
 own words (C1, …), rejected options with their why (R1, …) and open questions
-(Q1, …). Entries are only added, a later one superseding an earlier by id, and
-a batch lands whole or not at all. A constraint must quote a user message, and
+(Q1, …). Entries are only added; one that no longer stands is superseded by a
+later entry, which may merge several, or retired with a reason, and stays on the
+plan as closed. A batch lands whole or not at all. A constraint must quote a user message, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
-did not record itself; a **Context checkpoint** restates the record before its
-summary, so a restart keeps it word for word. Surfaces read it on the serialized
+did not record itself; a **Context checkpoint** opens with a cleanup turn that
+only retires and merges, then restates the record before its summary, so a
+restart keeps it word for word. Surfaces read it on the serialized
 plan.
 *Avoid:* "notes" or "memory", which say nothing of what it holds or that a
 checkpoint carries it; "summary", which is the paraphrase it exists to avoid.
@@ -2121,8 +2123,10 @@ so the task completes — and frees its dependents — only once its work is on 
 integration branch. Holds, retry counts and spawn counts are
 deliberately *not* on the record — they describe the task across attempts and
 must survive one ending; the spawn counts, which number the next attempt, are
-kept by `Attempts`, the rest by the scheduler. Surfaces read an attempt
-through `getAttempt`; `activeSessionMap` is derived from it. Runner session ids
+kept by `Attempts`, the rest by the scheduler. What a live attempt says of
+itself is one value, `Attempts.liveAttempt`, which the rest of the session reads
+through `TaskOrchestrator.attemptReads`: its `facts` go into the task's status as
+they are, so a new live flag is set there and relayed nowhere. Runner session ids
 are unique per spawn for the same reason: a retry reuses its task id, and a
 registry keyed by task let the old attempt's exit unregister the new one.
 *Avoid:* "session" for this concept — the session is the runner's process, one
@@ -3384,7 +3388,7 @@ a read never spends the corrective-retry budget a fumbled edit is owed. A
 read lands mid-run like any other turn's (it mutates nothing). One field reads execution state: `output` (with top-level
 `outputLines`, default 80 capped at 400, and `outputSince`, a previous
 answer's next offset) returns the clean-rendered tail of a task that is
-running right now, from `TaskOrchestrator.getLiveOutput` through the
+running right now, from `Attempts.liveTail` through the
 conversation host — the planner's way to diagnose a stuck task mid-execution.
 An ended task is pointed at its `handoff`/`verdict` instead, with
 `outputSummary` as the legacy fallback. The answer
