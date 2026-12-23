@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { ExecutionCommand } from '@ordewell/core';
+import { RUN_SETTINGS_DEFAULTS, type ExecutionCommand } from '@ordewell/core';
 import { ChatRouter, type ChatHostPort, type ChildPlanPort } from '../ChatRouter';
 import type { ChatTurn, SessionPort, TurnOutcome } from '../ChatSessionHost';
 import { ConversationViewHost } from '../ConversationViewHost';
@@ -79,8 +79,12 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     newSession: record('newSession'),
     setPlanner: recordAsync('setPlanner'),
     setPlannerModel: recordAsync('setPlannerModel'),
-    setRunnerEnabled: recordAsync('setRunnerEnabled'),
-    changeSettings: recordAsync('changeSettings'),
+    setRunnerEnabled: async (runnerId, enabled) => { calls.push(['setRunnerEnabled', runnerId, enabled]); return enabled; },
+    runnerOn: () => false,
+    runnersSettled: () => {},
+    runBlock: async () => ({ autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, maxParallel: 3 }),
+    saveRunBlock: async (change) => { calls.push(['saveRunBlock', change]); return { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, maxParallel: 3 }; },
+    showRunBlock: () => {},
     loginPlanner: recordAsync('loginPlanner'),
     openTaskLog: record('openTaskLog'),
     openFile: record('openFile'),
@@ -232,10 +236,10 @@ describe('ChatRouter: what the host answers', () => {
     ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
     ['refreshModels asked for by the user', { type: 'refreshModels', rediscover: true }, [['refreshModels', true]]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
-    ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code', 'p1']]],
-    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', 'm', 'high', 'anthropic']]],
-    ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
-    ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
+    ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code']]],
+    ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', { provider: 'anthropic', model: 'm', effort: 'high' }]]],
+    ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true]]],
+    ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['saveRunBlock', { maxParallel: 2 }]]],
     ['openTaskLog', { type: 'openTaskLog', taskId: 't1' }, [['openTaskLog', 't1']]],
     ['openFile', { type: 'openFile', path: '.ordewell/patch.diff' }, [['openFile', '.ordewell/patch.diff']]],
     ['openLink', { type: 'openLink', url: 'https://example.com' }, [['openLink', 'https://example.com']]],

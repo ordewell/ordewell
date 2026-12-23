@@ -9,6 +9,7 @@ import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from '../webviewRouter';
+import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 
@@ -80,20 +81,7 @@ function harness(aiService: Partial<IAiService> = { hasActiveConversation: () =>
     sendRunners: vi.fn(),
     settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
     log: () => {},
-    extension: {
-      ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
-      refreshModels: vi.fn(),
-      runSlashCommand: vi.fn(async () => {}),
-      setPlanner: vi.fn(async () => {}),
-      setPlannerModel: vi.fn(async () => {}),
-      openTaskLog: vi.fn(),
-      openFile: vi.fn(),
-      openLink: vi.fn(),
-      setPlanDockHeight: vi.fn(),
-      changeSettings: vi.fn(async () => {}),
-      setRunnerEnabled: vi.fn(async () => {}),
-      loginPlanner: vi.fn(async () => {}),
-    },
+    extension: fakeExtensionHandlers(),
     getPendingRunners: () => pending,
     setPendingRunners: (r) => { pending = r; },
   };
@@ -423,8 +411,9 @@ describe('webview messages reach the session through one entry point each', () =
     it.each([
       ['setPlanner', { type: 'setPlanner', provider: 'openrouter', requestId: 'req-1' }],
       ['setPlannerModel', { type: 'setPlannerModel', modelId: 'some/model' }],
-      ['changeSettings', { type: 'changeSettings', change: { key: 'maxParallelSessions', value: 2 } }],
-    ] as unknown as Array<[keyof WebviewRouterDeps['extension'], WebviewToHost]>)(
+      ['saveRunBlock', { type: 'changeSettings', change: { maxParallel: 2 } }],
+      ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'req-1' }],
+    ] as Array<[keyof WebviewRouterDeps['extension'], WebviewToHost]>)(
       'tells the user instead of leaving %s an unhandled rejection',
       async (handler, msg) => {
         vi.mocked(h.deps.extension[handler] as (...args: unknown[]) => unknown).mockRejectedValueOnce(new Error('config write refused'));
@@ -496,7 +485,7 @@ describe('webview messages reach the session through one entry point each', () =
       await h.route({ type: 'sendMessage', text: '/refresh', typed: true });
       await h.route({ type: 'sendMessage', text: '/my-skill do it', typed: true });
 
-      expect(h.deps.extension.runSlashCommand).toHaveBeenCalledWith('/refresh');
+      expect(h.deps.extension.slashCommand).toHaveBeenCalledWith('/refresh');
       expect(converse).toHaveBeenCalledWith('/my-skill do it', { surface: 'vscode' });
     });
 
@@ -661,13 +650,13 @@ describe('webview messages reach the session through one entry point each', () =
     [{ type: 'ready' }, 'ready', []],
     [{ type: 'refreshModels' }, 'refreshModels', [false]],
     [{ type: 'refreshModels', rediscover: true }, 'refreshModels', [true]],
-    [{ type: 'setPlanner', provider: 'codex', requestId: 'req-2' }, 'setPlanner', ['codex', 'req-2']],
-    [{ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' }, 'setPlannerModel', ['gpt-5', 'high', 'openai']],
+    [{ type: 'setPlanner', provider: 'codex', requestId: 'req-2' }, 'setPlanner', ['codex']],
+    [{ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' }, 'setPlannerModel', [{ provider: 'openai', model: 'gpt-5', effort: 'high' }]],
     [{ type: 'openTaskLog', taskId: 't1' }, 'openTaskLog', ['t1']],
     [{ type: 'openFile', path: '.ordewell/sessions/s1/tasks/t1/1.patch' }, 'openFile', ['.ordewell/sessions/s1/tasks/t1/1.patch']],
     [{ type: 'setPlanDockHeight', height: 320 }, 'setPlanDockHeight', [320]],
-    [{ type: 'changeSettings', change: { run: { autorun: true } } }, 'changeSettings', [{ run: { autorun: true } }]],
-    [{ type: 'setRunnerEnabled', runnerId: 'codex', enabled: false, requestId: 'req-1' }, 'setRunnerEnabled', ['codex', false, 'req-1']],
+    [{ type: 'changeSettings', change: { run: { wakeUpReadBudget: 20 } } }, 'saveRunBlock', [{ run: { wakeUpReadBudget: 20 } }, expect.any(String)]],
+    [{ type: 'setRunnerEnabled', runnerId: 'codex', enabled: false, requestId: 'req-1' }, 'setRunnerEnabled', ['codex', false]],
     [{ type: 'loginPlanner', runner: 'codex' }, 'loginPlanner', ['codex']],
     // No runner is the active planner's login, which the host resolves.
     [{ type: 'loginPlanner' }, 'loginPlanner', [undefined]],

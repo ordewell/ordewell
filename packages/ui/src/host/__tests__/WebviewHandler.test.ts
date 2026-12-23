@@ -1,25 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { createTask, type CommandOutcome, type IsolationMergeBlock, type SurfacePlan, type Task, type TaskLogEvent } from '@ordewell/core';
-import type { HostToWebview, WebviewToHost } from '../../protocol';
+import { createTask, RUN_SETTINGS_DEFAULTS, type CommandOutcome, type IsolationMergeBlock, type SurfacePlan, type Task, type TaskLogEvent } from '@ordewell/core';
+import type { HostToWebview, SettingsChange, WebviewToHost } from '../../protocol';
 import { messageOf } from '../daemonTransport';
-import { WebviewHandler, type TakenBack, type WebviewSession } from '../WebviewHandler';
+import { WebviewHandler, type RunBlock, type TakenBack, type WebviewSession } from '../WebviewHandler';
 
 const DONE: CommandOutcome = { ok: true, message: 'Done.' };
 const NOT_WAITING = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
+const BLOCK: RunBlock = { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, maxParallel: 3, delegationOffered: true };
 const TRANSCRIPT = { tasks: [], runners: [], status: 'draft', generatedAt: '', lastUpdated: '' } as SurfacePlan;
 
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack; on?: boolean; block?: Partial<RunBlock> } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
   /** What the host said outside a card, in its own place for a refusal. */
   const refused: string[] = [];
-  const window = { shows: 's1', plansDrawn: 0, says: undefined as string | undefined };
+  const window = { shows: 's1', runnerOn: false, plansDrawn: 0, says: undefined as string | undefined };
   const asked: string[] = [];
   const picked: string[] = [];
   const drawn: unknown[] = [];
+  const failed: string[][] = [];
   const answer = async (...call: unknown[]): Promise<CommandOutcome> => {
     calls.push(call);
     const outcome = answers.outcome ?? DONE;
@@ -58,6 +60,15 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
       planMoved: () => { window.plansDrawn += 1; },
       runnerPicked: (runner) => picked.push(runner),
       redraw: (saved) => drawn.push(saved),
+      setPlanner: async (provider) => { await answer('setPlanner', provider); },
+      setPlannerModel: async (change) => { await answer('setPlannerModel', change); },
+      setRunnerEnabled: async (runnerId, enabled) => { await answer('setRunnerEnabled', runnerId, enabled); return answers.on ?? enabled; },
+      runnerOn: () => window.runnerOn,
+      runnersSettled: () => { calls.push(['runnersSettled']); },
+      runBlock: async (sessionId) => { calls.push(['runBlock', sessionId]); return { ...BLOCK, ...answers.block }; },
+      saveRunBlock: async (change, sessionId) => { await answer('saveRunBlock', change, sessionId); return { ...BLOCK, maxParallel: 9 }; },
+      showRunBlock: (block) => drawn.push(block),
+      failed: (what, error) => failed.push([what, messageOf(error)]),
       reviewDiff: async (read) => { drawn.push(await read()); },
       mergeInReview: async () => { if (answers.reviewing) calls.push(['mergeInReview']); return answers.reviewing === true; },
     },
@@ -69,7 +80,7 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
     { stop: () => { calls.push(['stopped on screen']); }, giveBack: (...given) => { calls.push(['giveBack', ...given]); } },
     { mergeAll: async () => { await answer('mergeAll'); return true; } },
   );
-  return { handler, calls, posts, refusals, refused, window, asked, picked, drawn };
+  return { handler, calls, posts, refusals, refused, window, asked, picked, drawn, failed };
 }
 
 type Checkpoint = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
@@ -411,5 +422,110 @@ describe('WebviewHandler: Stop', () => {
     moved.window.shows = 's2';
     await stopping;
     expect(moved.calls).toEqual([['stopped on screen'], ['stopPlanner', 's1']]);
+  });
+});
+
+describe('WebviewHandler: who plans', () => {
+  it('answers a switch once it is made, and one that was refused all the same', async () => {
+    const h = harness();
+    await h.handler.setPlanner({ type: 'setPlanner', provider: 'codex', requestId: 'p1' });
+    expect(h.calls).toEqual([['setPlanner', 'codex']]);
+    expect(h.posts).toEqual([{ type: 'plannerChoiceSaved', requestId: 'p1' }]);
+
+    const refused = harness({ outcome: new Error('Codex is signed out.') });
+    await expect(refused.handler.setPlanner({ type: 'setPlanner', provider: 'codex', requestId: 'p1' })).rejects.toThrow('Codex is signed out.');
+    expect(refused.posts).toEqual([{ type: 'plannerChoiceSaved', requestId: 'p1' }]);
+  });
+
+  it('saves a model with the planner it was listed for, and its default effort where none was picked', async () => {
+    const h = harness();
+    await h.handler.setPlannerModel({ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' });
+    await h.handler.setPlannerModel({ type: 'setPlannerModel', modelId: 'gpt-5' });
+    expect(h.calls).toEqual([['setPlannerModel', { provider: 'openai', model: 'gpt-5', effort: 'high' }], ['setPlannerModel', { model: 'gpt-5', effort: '' }]]);
+  });
+});
+
+describe('WebviewHandler: a Runners pill', () => {
+  const click = { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' } as const;
+  const answered = (enabled: boolean) => [{ type: 'runnerChoiceSaved', requestId: 'q1', runnerId: 'codex', enabled }];
+
+  it('is answered with what the session holds after the save, then the lists are drawn', async () => {
+    const h = harness({ on: false });
+    await h.handler.setRunnerEnabled(click);
+    expect(h.posts).toEqual(answered(false));
+    expect(h.calls).toEqual([['setRunnerEnabled', 'codex', true], ['runnersSettled']]);
+  });
+
+  it('goes back to what is held when the switch is refused, saying why', async () => {
+    const h = harness({ outcome: new Error('Codex is signed out.') });
+    await h.handler.setRunnerEnabled(click);
+    expect(h.posts).toEqual(answered(false));
+    expect(h.failed).toEqual([['setRunnerEnabled', 'Codex is signed out.']]);
+    expect(h.calls.at(-1)).toEqual(['runnersSettled']);
+  });
+
+  it.each([['saved', undefined], ['refused', new Error('Codex is signed out.')]] as const)('settles on what the session moved to shows when it was %s for the one left', async (_what, outcome) => {
+    const h = harness({ outcome });
+    h.window.runnerOn = false;
+    const switching = h.handler.setRunnerEnabled(click);
+    h.window.shows = 's2';
+    await switching;
+    expect(h.posts).toEqual(answered(false));
+    expect(h.failed).toEqual([]);
+    expect(h.calls).toEqual([['setRunnerEnabled', 'codex', true]]);
+  });
+});
+
+describe('WebviewHandler: the Run block', () => {
+  const change = (h: ReturnType<typeof harness>, fields: SettingsChange) => h.handler.changeSettings({ type: 'changeSettings', change: fields });
+  const saves = (h: ReturnType<typeof harness>) => h.calls.filter(([name]) => name === 'saveRunBlock').map(([, saved]) => saved);
+
+  it('saves a change that risks nothing with no question, and shows what is held then', async () => {
+    const h = harness();
+    await change(h, { autonomous: false, maxParallel: 9, run: { wakeUpReadBudget: 20 } });
+    expect(h.calls).toEqual([['runBlock', 's1'], ['saveRunBlock', { autonomous: false, maxParallel: 9, run: { wakeUpReadBudget: 20 } }, 's1']]);
+    expect(h.asked).toEqual([]);
+    expect(h.drawn).toEqual([expect.objectContaining({ maxParallel: 9 })]);
+  });
+
+  it('saves nothing of a change whose risk was declined, and shows the values held', async () => {
+    const h = harness();
+    await change(h, { autonomous: false, run: { autorun: true } });
+    expect(h.asked).toEqual(['Start plans without review?']);
+    expect(saves(h)).toEqual([]);
+    expect(h.drawn).toEqual([BLOCK]);
+
+    h.window.says = 'accept';
+    await change(h, { run: { autorun: true } });
+    expect(saves(h)).toEqual([{ run: { autorun: true } }]);
+  });
+
+  it('asks about Subplanners only as their budget turns them on, and never saves the kept one', async () => {
+    const h = harness();
+    h.window.says = 'accept';
+    await change(h, { run: { delegationTokens: 5, delegationBudget: 1 } });
+    expect(h.asked).toEqual(['Turn Subplanners on?']);
+    expect(saves(h)).toEqual([{ run: { delegationTokens: 5 } }]);
+
+    const on = harness({ block: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 4 } } });
+    await change(on, { run: { delegationTokens: 5 } });
+    expect(on.asked).toEqual([]);
+  });
+
+  it.each([false, undefined])('drops a Subplanners budget where they are not offered (%s), and saves the rest', async (delegationOffered) => {
+    const h = harness({ block: { delegationOffered } });
+    await change(h, { run: { delegationTokens: 5, supervisorLevel: 'off' } });
+    expect(h.asked).toEqual([]);
+    expect(saves(h)).toEqual([{ run: { supervisorLevel: 'off' } }]);
+  });
+
+  it('is saved to the session it was changed in, and draws nothing over the one moved to', async () => {
+    const h = harness();
+    h.window.says = 'accept';
+    const changing = change(h, { run: { autorun: true } });
+    h.window.shows = 's2';
+    await changing;
+    expect(h.calls.at(-1)).toEqual(['saveRunBlock', { run: { autorun: true } }, 's1']);
+    expect(h.drawn).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, SentFile, SettingsChange, WebviewToHost,
+  ChildCheckpointAnswer, SentFile, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -37,11 +37,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   /** A built-in slash command (`isBuiltinSlashCommand`), trimmed. Its alias is the host's to resolve. */
   slashCommand(text: string): Promise<void>;
   newSession(): void | Promise<void>;
-  setPlanner(provider: string, requestId: string): Promise<void>;
-  /** `provider`: the planner the model was listed for, to be applied with it; absent from an older chat. */
-  setPlannerModel(modelId: string, effort: string | undefined, provider?: string): Promise<void>;
-  setRunnerEnabled(runnerId: RunnerId, enabled: boolean, requestId: string): Promise<void>;
-  changeSettings(change: SettingsChange): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
@@ -50,8 +45,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   openLink(url: string): void;
   setPlanDockHeight(height: number): void;
   children?: ChildPlanPort;
-  /** A message's handling threw: the host says so its own way, since a listener drops the promise. */
-  failed(what: string, error: unknown): void;
 }
 
 /**
@@ -155,16 +148,16 @@ export class ChatRouter {
         await port.loginPlanner(msg.runner);
         return;
       case 'setPlanner':
-        await port.setPlanner(msg.provider, msg.requestId);
+        await this.handler.setPlanner(msg);
         return;
       case 'setPlannerModel':
-        await port.setPlannerModel(msg.modelId, msg.effort, msg.provider);
+        await this.handler.setPlannerModel(msg);
         return;
       case 'setRunnerEnabled':
-        await port.setRunnerEnabled(msg.runnerId, msg.enabled, msg.requestId);
+        await this.handler.setRunnerEnabled(msg);
         return;
       case 'changeSettings':
-        await port.changeSettings(msg.change);
+        await this.handler.changeSettings(msg);
         return;
       case 'resolveApproval':
         await this.handler.resolveApproval(msg);

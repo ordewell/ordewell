@@ -12,6 +12,7 @@ import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import { handleNewSession, handleStartPlanning, type PlanManagerDeps } from '../PlanManager';
 import { routeWebviewMessage, type WebviewRouterDeps } from '../webviewRouter';
+import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 
 /** No AI_PROVIDER and no key: the planner is whatever the probe records, openrouter until it answers. */
 function keylessConfig() {
@@ -101,20 +102,7 @@ describe('a first goal waiting for the installed-agent probe', () => {
       sendRunners: vi.fn(),
       settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
       log: () => {},
-      extension: {
-        ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
-        refreshModels: vi.fn(),
-        runSlashCommand: vi.fn(async () => {}),
-        setPlanner: vi.fn(async () => {}),
-        setPlannerModel: vi.fn(async () => {}),
-        openTaskLog: vi.fn(),
-        openFile: vi.fn(),
-        openLink: vi.fn(),
-        setPlanDockHeight: vi.fn(),
-        changeSettings: vi.fn(async () => {}),
-        setRunnerEnabled: vi.fn(async () => {}),
-        loginPlanner: vi.fn(async () => {}),
-      },
+      extension: fakeExtensionHandlers(),
       getPendingRunners: () => pending,
       setPendingRunners: (r) => { pending = r; },
     };

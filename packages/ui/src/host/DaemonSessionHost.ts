@@ -24,7 +24,7 @@ import { runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { daemonWebviewSession } from './daemonWebviewSession';
-import { isolationFailed } from './WebviewHandler';
+import { isolationFailed, type RunBlock } from './WebviewHandler';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -258,6 +258,10 @@ function isLeftoversSwept(frame: { type: string }): frame is LeftoversSweptFrame
  */
 type CatalogListener = (why?: 'settings' | 'accounts') => void;
 
+function runBlockOf(settings: SettingsResponse): RunBlock {
+  return { autonomous: settings.autonomousMode, run: settings.run, maxParallel: settings.maxParallel, delegationOffered: settings.delegationOffered === true };
+}
+
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */
 function holderViewOf(record: SessionHeld['holder']): HolderView {
   const host = record.host;
@@ -413,7 +417,7 @@ export class DaemonSessionHost {
   /** Planner picks, one after another, so the last one asked for is the one saved. */
   private plannerPicks: Promise<void> = Promise.resolve();
   /** The last pick asked for in each session: a pick overtakes only an earlier one of its own session. */
-  private readonly latestPlannerPick = new Map<string, string>();
+  private readonly latestPlannerPick = new Map<string, symbol>();
   /**
    * A new session's planner pick, until its first message starts the session
    * with it (ADR-0085). Each new session gets its own, as its runner list
@@ -442,8 +446,6 @@ export class DaemonSessionHost {
   private readonly releasing = new WeakMap<HeldRunnerList, Promise<unknown>>();
   /** Picks made in a new session that are still being held: its first message waits for them (ADR-0085). */
   private heldPicks: Promise<unknown> = Promise.resolve();
-  /** `/planner <id>` picks join the same queue under ids of the host's own, which no chat pick holds. */
-  private slashPlannerPicks = 0;
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
   /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
@@ -1239,10 +1241,14 @@ export class DaemonSessionHost {
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);
       },
       newSession: () => this.newSession(),
-      setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
-      setPlannerModel: (modelId, effort, provider) => this.setPlannerModel(modelId, effort, provider),
-      setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
-      changeSettings: (change) => this.changeSettings(change),
+      setPlanner: (provider) => this.setPlanner(provider),
+      setPlannerModel: (change) => this.setPlannerModel(change),
+      setRunnerEnabled: (runnerId, enabled) => this.setRunnerEnabled(runnerId, enabled),
+      runnerOn: (runnerId) => this.snapshot.state.enabledRunnerIds.includes(runnerId),
+      runnersSettled: () => this.rereadCatalog(),
+      runBlock: async (sessionId) => runBlockOf(await this.call('settings.get', { workspace: this.workspace, sessionId })),
+      saveRunBlock: (change, sessionId) => this.saveRunBlock(change, sessionId),
+      showRunBlock: (block) => this.emit({ type: 'setRunSettings', ...block }),
       loginPlanner: (runner) => this.loginPlanner(runner),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
@@ -1511,8 +1517,7 @@ export class DaemonSessionHost {
       this.view.conversation.note('system', chosen.reason ?? `${chosen.label} is not available.`);
       return;
     }
-    this.slashPlannerPicks += 1;
-    await this.setPlanner(chosen.id, `slash-${this.slashPlannerPicks}`);
+    await this.setPlanner(chosen.id);
   }
 
   /**
@@ -1732,13 +1737,14 @@ export class DaemonSessionHost {
    * the planner and catalog the daemon holds have been sent, since the chat
    * keeps the picker closed until then.
    */
-  private async setPlanner(provider: string, requestId: string): Promise<void> {
+  private async setPlanner(provider: string): Promise<void> {
+    const pick = Symbol(provider);
     // The session the pick was made in, which a write still queued behind another goes to (ADR-0085).
     const sessionId = this.sessionId;
     const wasFresh = this.fresh;
     const held = this.heldFor(wasFresh);
-    this.latestPlannerPick.set(sessionId, requestId);
-    const latest = () => this.latestPlannerPick.get(sessionId) === requestId;
+    this.latestPlannerPick.set(sessionId, pick);
+    const latest = () => this.latestPlannerPick.get(sessionId) === pick;
     const saved = this.plannerPicks.then(async () => {
       if (!latest()) return;
       try {
@@ -1755,17 +1761,12 @@ export class DaemonSessionHost {
       if (latest()) await this.rereadCatalog({ planner: true });
     });
     this.plannerPicks = turn.catch(() => undefined);
-    try {
-      await turn;
-    } finally {
-      this.emit({ type: 'plannerChoiceSaved', requestId });
-    }
+    await turn;
   }
 
   /** The planner's own model and effort, a pair so neither outlives the other, saved with the planner it was listed for (ADR-0009). */
-  private async setPlannerModel(modelId: string, effort: string | undefined, provider: string | undefined): Promise<void> {
-    // An effort is a variant of this model; the default is the empty string, never the last model's.
-    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), { ...(provider ? { provider } : {}), model: modelId, effort: effort ?? '' });
+  private async setPlannerModel(change: PlannerChange): Promise<void> {
+    await this.savePlannerPick(this.sessionId, this.heldFor(this.fresh), change);
     await this.rereadCatalog({ planner: true });
   }
 
@@ -1873,35 +1874,20 @@ export class DaemonSessionHost {
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
-  /**
-   * A Runners pill: the open session's own list (ADR-0086), answered with
-   * what it holds now. An answer that comes after the window moved on settles
-   * the click with what the open session shows, so it paints nothing there.
-   */
-  private async setRunnerEnabled(runnerId: string, enabled: boolean, requestId: string): Promise<void> {
+  /** A Runners pill: the open session's own list (ADR-0086), answered with what the daemon holds of it now. */
+  private async setRunnerEnabled(runnerId: string, enabled: boolean): Promise<boolean> {
     const sessionId = this.sessionId;
     const held = this.fresh;
-    let saved = !enabled;
+    const on = await this.chooseRunner(sessionId, runnerId, enabled);
+    if (held || sessionId !== this.sessionId) return on;
     try {
-      saved = await this.chooseRunner(sessionId, runnerId, enabled);
-      // The write landed: a list that cannot be read leaves the click's own
-      // state as the answer, never the state it asked to leave.
-      if (!held && sessionId === this.sessionId) {
-        try {
-          const list = await this.call('runners.list', { workspace: this.workspace, sessionId });
-          const row = list.runners.find((entry) => entry.id === runnerId);
-          if (row) saved = row.enabled !== false;
-        } catch {
-          // Detection below reads the list again; a save is not undone by a read.
-        }
-      }
-    } catch (error) {
-      if (sessionId === this.sessionId) this.showError(error);
-    } finally {
-      const shown = sessionId === this.sessionId ? saved : this.snapshot.state.enabledRunnerIds.includes(runnerId);
-      this.emit({ type: 'runnerChoiceSaved', requestId, runnerId: runnerId as RunnerId, enabled: shown });
+      const { runners } = await this.call('runners.list', { workspace: this.workspace, sessionId });
+      const row = runners.find((entry) => entry.id === runnerId);
+      return row ? row.enabled !== false : on;
+    } catch {
+      // The write landed: a list that cannot be read does not undo it, and the detection that follows reads it again.
+      return on;
     }
-    if (sessionId === this.sessionId) await this.rereadCatalog();
   }
 
   /**
@@ -2045,33 +2031,16 @@ export class DaemonSessionHost {
     ).finally(done);
   }
 
-  /**
-   * The chat's Run block (ADR-0030): the same risk questions the extension
-   * asks, then one write, then the values as the daemon holds them so a
-   * declined or refused change puts its old value back.
-   */
-  private async changeSettings(change: SettingsChange): Promise<void> {
-    const current = await this.call('settings.get', { workspace: this.workspace, sessionId: this.sessionId });
-    const run = change.run && { ...change.run };
-    if (run) {
-      // The panel shows no delegation row until the daemon offers it (ADR-0056 M9), and never sets the kept budget.
-      const offered = current.delegationOffered === true;
-      if (!offered) delete run.delegationTokens;
-      delete run.delegationBudget;
-      for (const request of runSettingRiskConfirmations(run, current.run.delegationTokens, offered)) {
-        if (await this.env.confirm(request) === null) {
-          this.emitRunSettings(current);
-          return;
-        }
-      }
-    }
-    const body: Record<string, unknown> = { workspace: this.workspace, sessionId: this.sessionId };
-    if (change.autonomous !== undefined) body.autonomousMode = change.autonomous;
-    if (run && Object.keys(run).length > 0) body.run = run;
-    if (change.maxParallel !== undefined) body.env = { ORDEWELL_MAX_PARALLEL: String(change.maxParallel) };
-    const next = await this.call('settings.update', undefined, body);
-    this.emitRunSettings(next);
-    this.noteUnsavedChoices(next);
+  /** The chat's Run block (ADR-0030): one write, answered with the values as the daemon holds them. */
+  private async saveRunBlock({ autonomous, run, maxParallel }: SettingsChange, sessionId: string): Promise<RunBlock> {
+    const saved = await this.call('settings.update', undefined, {
+      workspace: this.workspace, sessionId,
+      ...(autonomous !== undefined ? { autonomousMode: autonomous } : {}),
+      ...(run ? { run } : {}),
+      ...(maxParallel !== undefined ? { env: { ORDEWELL_MAX_PARALLEL: String(maxParallel) } } : {}),
+    });
+    this.noteUnsavedChoices(saved);
+    return runBlockOf(saved);
   }
 
   /**
@@ -2113,13 +2082,7 @@ export class DaemonSessionHost {
   }
 
   private emitRunSettings(settings: SettingsResponse): void {
-    this.emit({
-      type: 'setRunSettings',
-      autonomous: settings.autonomousMode,
-      run: settings.run,
-      maxParallel: settings.maxParallel,
-      delegationOffered: settings.delegationOffered === true,
-    });
+    this.emit({ type: 'setRunSettings', ...runBlockOf(settings) });
   }
 
   /** Approve and run the plan, or, with a run under way, approve what waits for approval (#95). */

@@ -1,11 +1,12 @@
 import type { Attachment, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
-import type { HostToWebview, TaskEdit, WebviewToHost } from '../shared/protocol';
+import type { HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
 import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
-import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation } from './confirmations';
+import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
 import { messageOf } from './daemonTransport';
+import type { PlannerChange } from './plannerChoice';
 import type { TaskActionPort } from './TaskControls';
 import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
 
@@ -65,6 +66,9 @@ export interface WebviewSession {
   taskLog(taskId: string, attempt: number): Promise<readonly TaskLogEvent[]>;
 }
 
+/** What the chat's Run block shows (ADR-0030). */
+export type RunBlock = Omit<Extract<HostToWebview, { type: 'setRunSettings' }>, 'type'>;
+
 export interface WebviewHandlerPort {
   /**
    * The session on screen when it is read: a host may show another by the next
@@ -86,6 +90,26 @@ export interface WebviewHandlerPort {
   reviewDiff(read: () => Promise<string>): void | Promise<void>;
   /** Merge all in the host's own view of the changes, whose preflight asks there (ADR-0062 G8). False, or absent: it has none open, and the chat asks. */
   mergeInReview?(): Promise<boolean>;
+  /**
+   * Who plans (ADR-0009, ADR-0085). Resolves once the planner now held has been
+   * sent, a refused switch's too; a refusal is thrown, or said here if it
+   * should not wait for that.
+   */
+  setPlanner(provider: string): Promise<void>;
+  /** The planner's model and effort, with the planner they were listed for. */
+  setPlannerModel(change: PlannerChange): Promise<void>;
+  /** Switches a runner in the open session (ADR-0086), and answers whether it is on now. A refusal is thrown. */
+  setRunnerEnabled(runnerId: RunnerId, enabled: boolean): Promise<boolean>;
+  /** Whether the session on screen has the runner on, as this host holds it. */
+  runnerOn(runnerId: RunnerId): boolean;
+  /** A switch was answered: the lists are drawn again from what is held. */
+  runnersSettled(): void | Promise<void>;
+  runBlock(sessionId: string): Promise<RunBlock>;
+  /** Saves what is given, for the session and as the default, and answers with what is held then. */
+  saveRunBlock(change: SettingsChange, sessionId: string): Promise<RunBlock>;
+  showRunBlock(block: RunBlock): void;
+  /** A message's handling failed: the host says so its own way, since a listener drops the promise. */
+  failed(what: string, error: unknown): void;
   /** A card moves its task to `runner`: a host that reads each runner's models on demand reads its now, beside the edit. */
   runnerPicked?(runner: RunnerId): void;
 }
@@ -255,6 +279,66 @@ export class WebviewHandler {
     this.conversation.stop();
     const { texts, attachments } = await session.stopPlanner();
     if (texts.length > 0 && this.shown(session)) this.conversation.giveBack(texts.join('\n'), attachments);
+  }
+
+  /** Answered whatever happened: the chat keeps the model picker closed until this request is. */
+  async setPlanner({ provider, requestId }: Message<'setPlanner'>): Promise<void> {
+    try {
+      await this.port.setPlanner(provider);
+    } finally {
+      this.port.post({ type: 'plannerChoiceSaved', requestId });
+    }
+  }
+
+  /** An effort is a variant of its model, so a model picked with none is a pick of its default, never the last model's. */
+  async setPlannerModel({ modelId, effort, provider }: Message<'setPlannerModel'>): Promise<void> {
+    await this.port.setPlannerModel({ ...(provider ? { provider } : {}), model: modelId, effort: effort ?? '' });
+  }
+
+  /**
+   * The pill shows the click until this request is answered, so the answer
+   * goes out whatever happened, with the state the session on screen holds:
+   * that puts back the pill of a refused switch, and paints nothing of a
+   * session the window has left.
+   */
+  async setRunnerEnabled({ runnerId, enabled, requestId }: Message<'setRunnerEnabled'>): Promise<void> {
+    const { port } = this;
+    const { session } = port;
+    let on: boolean | undefined;
+    try {
+      on = await port.setRunnerEnabled(runnerId, enabled);
+    } catch (error) {
+      if (this.shown(session)) port.failed('setRunnerEnabled', error);
+    }
+    const shown = this.shown(session);
+    port.post({ type: 'runnerChoiceSaved', requestId, runnerId, enabled: shown && on !== undefined ? on : port.runnerOn(runnerId) });
+    if (shown) await port.runnersSettled();
+  }
+
+  /**
+   * A change in the Run block: the risk questions first, then one write. The
+   * values are shown again as held either way, so a no to any question, which
+   * keeps the whole change, puts the old ones back.
+   */
+  async changeSettings({ change }: Message<'changeSettings'>): Promise<void> {
+    const { port } = this;
+    const { session } = port;
+    const held = await port.runBlock(session.id);
+    const { run: changed, ...rest } = change;
+    const run = { ...changed };
+    // The panel shows no delegation row where it is not offered (ADR-0056 M9), and never sets the kept
+    // budget, which follows the one Subplanners are turned on at: a change with either did not come from it.
+    const offered = held.delegationOffered === true;
+    if (!offered) delete run.delegationTokens;
+    delete run.delegationBudget;
+    for (const request of runSettingRiskConfirmations(run, held.run.delegationTokens, offered)) {
+      if (await this.surface.ask(request) !== 'accept') {
+        if (this.shown(session)) port.showRunBlock(held);
+        return;
+      }
+    }
+    const saved = await port.saveRunBlock({ ...rest, ...(Object.keys(run).length > 0 ? { run } : {}) }, session.id);
+    if (this.shown(session)) port.showRunBlock(saved);
   }
 
   private said(outcome: Settled): void {

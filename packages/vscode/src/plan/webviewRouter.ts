@@ -1,5 +1,5 @@
 import type { RunnerId } from '@ordewell/core';
-import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
+import type { ChildCheckpointAnswer, WebviewToHost } from '@ordewell/ui/protocol';
 import { ChatRouter, type ChatHostPort, type SessionPort } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
 import { showPickRefusal } from '../runnerPick';
@@ -10,35 +10,20 @@ import {
   handleSendMessage, handleSendMessageNow, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
-/** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
-export interface ExtensionHandlers {
-  ready(): void;
-  /** A task's model dropdown opened (`false`: draw what is held) or a Retry, Refresh or Detect again (`true`: ask every agent afresh). */
-  refreshModels(rediscover: boolean): void;
-  runSlashCommand(text: string): Promise<void>;
-  /** Switch who plans; the host answers `requestId` once the planner it holds has been sent, whether or not the switch lands. */
-  setPlanner(provider: string, requestId: string): Promise<void>;
-  /** `provider`: the planner the model was listed for, applied with it (ADR-0009). */
-  setPlannerModel(modelId: string, effort?: string, provider?: string): Promise<void>;
-  /** Open (or focus) the on-demand task-log tab for a structured task (ADR-0018, V1). */
-  openTaskLog(taskId: string): void;
+/** What the extension itself answers: the catalog, the pickers and what only it can open, none of it a plan action. */
+export type ExtensionHandlers = Pick<ChatHostPort,
+  | 'ready' | 'refreshModels' | 'slashCommand' | 'loginPlanner'
+  | 'setPlanner' | 'setPlannerModel' | 'setRunnerEnabled' | 'runnerOn' | 'runnersSettled'
+  | 'runBlock' | 'saveRunBlock' | 'showRunBlock'
+  | 'openTaskLog' | 'openFile' | 'openLink' | 'setPlanDockHeight'
+> & {
   openChild(childId: string): Promise<void>;
   refreshChildren(): Promise<void>;
   closeChild(): void;
   messageChild(childId: string, text: string): Promise<void>;
   answerChildCheckpoint(answer: ChildCheckpointAnswer): Promise<void>;
   openChildTaskLog(childId: string, taskId: string): Promise<void>;
-  /** Open a workspace-relative file Ordewell kept, such as a handoff's saved patch (ADR-0050). */
-  openFile(path: string): void;
-  /** Open an https page, such as an agent's install guide, in the user's browser. */
-  openLink(url: string): void;
-  setPlanDockHeight(height: number): void;
-  changeSettings(change: SettingsChange): Promise<void>;
-  /** Sign a coding agent in with its own login in a terminal; no runner means the active planner. */
-  loginPlanner(runner?: string): Promise<void>;
-  /** Save a Runners pill's choice; the host answers `requestId` with what was saved, whether or not the save lands. */
-  setRunnerEnabled(runnerId: RunnerId, enabled: boolean, requestId: string): Promise<void>;
-}
+};
 
 export interface WebviewRouterDeps extends PlanManagerDeps {
   extension: ExtensionHandlers;
@@ -102,6 +87,7 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
 function hostPort(deps: WebviewRouterDeps): ChatHostPort {
   const { extension } = deps;
   return {
+    ...extension,
     get session() { return inProcessWebviewSession(deps.session, deps.refuseBlockedRunner); },
     post: (message) => deps.chatProvider.postMessage(message),
     refused: showRefusal,
@@ -112,21 +98,7 @@ function hostPort(deps: WebviewRouterDeps): ChatHostPort {
       deps.saveCurrentSession();
     },
     reviewDiff: async (read) => openDiff(await read()),
-    ready: () => extension.ready(),
-    refreshModels: (rediscover) => extension.refreshModels(rediscover),
-    slashCommand: (text) => extension.runSlashCommand(text),
     newSession: () => handleNewSession(deps),
-    setPlanner: (provider, requestId) => extension.setPlanner(provider, requestId),
-    setPlannerModel: (modelId, effort, provider) => extension.setPlannerModel(modelId, effort, provider),
-    setRunnerEnabled: (runnerId, enabled, requestId) => extension.setRunnerEnabled(runnerId, enabled, requestId),
-    changeSettings: (change) => extension.changeSettings(change),
-    // Awaited on purpose: the flow waits on the user's own terminal, and a
-    // poll that throws must still reach the user instead of vanishing.
-    loginPlanner: (runner) => extension.loginPlanner(runner),
-    openTaskLog: (taskId) => extension.openTaskLog(taskId),
-    openFile: (path) => extension.openFile(path),
-    openLink: (url) => extension.openLink(url),
-    setPlanDockHeight: (height) => extension.setPlanDockHeight(height),
     children: {
       refresh: () => extension.refreshChildren(),
       open: (childId) => extension.openChild(childId),
@@ -135,6 +107,6 @@ function hostPort(deps: WebviewRouterDeps): ChatHostPort {
       answer: (answer) => extension.answerChildCheckpoint(answer),
       openTaskLog: (childId, taskId) => extension.openChildTaskLog(childId, taskId),
     },
-    failed: (what, err) => reportFailure(what, err, deps),
+    failed: (what, err) => { if (!showPickRefusal(err, deps.chatProvider)) reportFailure(what, err, deps); },
   };
 }
