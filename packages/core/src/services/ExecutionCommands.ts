@@ -25,7 +25,7 @@ import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './merge
 import { revertStopped } from './taskRevert';
 import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirection } from '../taskRow/texts';
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
-import { actsForUser, asksToApprove, startsUnattended } from './delegation';
+import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';

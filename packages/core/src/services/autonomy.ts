@@ -12,7 +12,7 @@ export function actsForUser(level: SupervisorLevel): level is 'act' {
 
 /**
  * The same question read off a mandate: Act is the level whose grants include
- * `control`. At the root the two answer alike, which delegation.test.ts holds.
+ * `control`. At the root the two answer alike, which autonomy.test.ts holds.
  * Below the root a mandate ignores the level it is read at, so this is the one
  * to use where a mandate is what answers for the actor.
  */

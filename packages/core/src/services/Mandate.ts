@@ -228,20 +228,23 @@ const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
   models: ({ models }, { models: asked }) => intersectModels(models, asked),
 };
 
+/** The one rule for who may delegate: `delegate` is worth nothing with no depth left, since every delegated task written there would be refused (ADR-0055 D19). */
+const mayDelegate = (grants: ReadonlySet<Grant>, depth: number): boolean => grants.has('delegate') && depth > 0;
+
 /**
  * Both `grants` and `grantable`: a child hands on what it holds (M2). Absent
  * `grants` ask for `delegate` and `research` too, so a subtree nests by default
  * and explores the way its prompt teaches, with read-only tasks bounded by its
  * own budget; a written list is the whole ask, so one that leaves either out
- * withholds it. `effect` comes only by name, and a child with no depth left
- * holds no `delegate`, since every delegated task it wrote would be refused.
+ * withholds it. `effect` comes only by name, and `delegate` goes only where
+ * the child could use it ({@link mayDelegate}).
  */
 function handedOn(parent: Mandate, request: MandateRequest): Ruled<ReadonlySet<Grant>> {
   const asked = new Set<Grant>([...FLOOR_GRANTS, ...(request.grants ?? DEFAULT_CHILD_GRANTS)]);
   const lost = FLOOR_GRANTS.some((grant) => !parent.grantable.has(grant));
   if (lost) return { refused: { field: 'grants', asked: listed(asked), there: listed(parent.grantable) } };
-  const deep = childDepth(parent.limits.depth, request.depth) > 0;
-  return { value: new Set([...asked].filter((grant) => parent.grantable.has(grant) && (grant !== 'delegate' || deep))) };
+  const delegates = mayDelegate(parent.grantable, childDepth(parent.limits.depth, request.depth));
+  return { value: new Set([...asked].filter((grant) => (grant === 'delegate' ? delegates : parent.grantable.has(grant)))) };
 }
 
 /** Each field's rule. Mapped over the keys, so a new field or limit fails to compile until it has one. */
@@ -343,6 +346,41 @@ export function allowsCommand(mandate: Mandate, command: ExecutionCommandName): 
 /** Why a node refuses what its mandate leaves out, naming the level that refused (M4). */
 export function missingGrant(depth: number, mandate: Mandate, needed: string): string {
   return `Level ${depth} refused this: it needs the ${needed} grant, and this node holds ${listed(mandate.grants)}.`;
+}
+
+/** Whether a node may delegate, and what that comes to for its planner, its plan and its children. */
+export interface DelegationStance {
+  /** Its planner is taught delegated tasks, and a plan that holds one is taken. */
+  taught: boolean;
+  /** Why one is refused; null where none is. Undefined where the planner was never taught the grant a reason would name, so it is refused as in a build with no delegation (ADR-0055 D21). */
+  refusal: string | null | undefined;
+  /** What a delegated task of its plan can ask for past the floor. */
+  grantable: readonly Grant[];
+}
+
+/**
+ * The one answer to whether a node may delegate (ADR-0055 D19, D21): what its
+ * planner is taught, what its plan is held to and what it hands a child are
+ * read here, so none can promise what another refuses. `offered` is the build's
+ * switch. What a budget still has room for is not asked: it moves as the tree
+ * spends, and the check of each budget written answers for it.
+ */
+export function delegationStance(mandate: Mandate, { offered, level }: { offered: boolean; level: number }): DelegationStance {
+  const { grants, limits: { depth } } = mandate;
+  const taught = offered && mayDelegate(grants, depth);
+  return {
+    taught,
+    refusal: taught ? null : delegationRefusal(mandate, offered, level),
+    grantable: offered ? [...grants].filter((grant) => !FLOOR_GRANTS.includes(grant) && (grant !== 'delegate' || mayDelegate(grants, depth - 1))) : [],
+  };
+}
+
+function delegationRefusal(mandate: Mandate, offered: boolean, level: number): string | undefined {
+  if (!offered || (level === 0 && !mandate.grants.has('delegate'))) return undefined;
+  // The depth first: it is what a node at the bottom lacks, whatever it holds.
+  return mandate.limits.depth <= 0
+    ? mandateRefusalText({ level, field: 'limits.depth', asked: 'a child', there: 'no depth left' })
+    : missingGrant(level, mandate, 'delegate');
 }
 
 /** Why a child's script may not run as it stands (M9). */

@@ -72,7 +72,7 @@ describe('scope overlap on an edit', () => {
 
   function checker(tasks: Task[]) {
     const mandate = rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 50_000_000, runners, models: {} });
-    const scope: PlanChangeScope = { tasks: () => tasks, runners: () => runners, catalog: () => ({ modelsByRunner: {}, runnerModes: modes }), node: () => ({ mandate, level: 0 }) };
+    const scope: PlanChangeScope = { tasks: () => tasks, runners: () => runners, catalog: () => ({ modelsByRunner: {}, runnerModes: modes }), node: () => ({ mandate, level: 0, offered: true }) };
     return new PlanChangeCheck(scope);
   }
 

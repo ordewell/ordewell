@@ -1,8 +1,6 @@
-import type { ChildDirectory, ChildPlanHandle } from '@ordewell/core';
+import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanHandle } from '@ordewell/core';
 import { ChildView } from '@ordewell/ui/host';
 import type { ChildCheckpointAnswer, HostToWebview } from '@ordewell/ui/protocol';
-
-const NOT_OPEN = 'The child plan is no longer open.';
 
 /**
  * What a surface says for a refusal. An ended child's own text offers a
@@ -10,7 +8,7 @@ const NOT_OPEN = 'The child plan is no longer open.';
  * certain.
  */
 export function refusalText(outcome: { code: string; message: string }): string {
-  return outcome.code === 'view_only' ? 'This child plan has ended, so it only reads.' : outcome.message;
+  return outcome.code === 'view_only' ? CHILD_PLAN_ENDED : outcome.message;
 }
 
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
@@ -86,7 +84,7 @@ export class ChildViewHost {
     const report = (result: { status?: 'woken' | 'queued'; error?: string }) => this.post({ type: 'childMessageResult', childId: id, ...result });
     let handle: ChildPlanHandle;
     try {
-      if (!text.trim()) throw new Error(NOT_OPEN);
+      if (!text.trim()) throw new Error(CHILD_PLAN_NOT_OPEN);
       handle = await this.reach(id);
       const outcome = handle.message(text);
       report(outcome.ok ? { status: outcome.status } : { error: refusalText(outcome) });
@@ -116,9 +114,9 @@ export class ChildViewHost {
 
   /** A handle speaks for the tree it was found in, so every action finds it again. */
   private async reach(id: string): Promise<ChildPlanHandle> {
-    if (this.selected?.id !== id) throw new Error(NOT_OPEN);
+    if (this.selected?.id !== id) throw new Error(CHILD_PLAN_NOT_OPEN);
     const handle = await this.directory().find(id);
-    if (!handle || this.selected?.id !== id) throw new Error(NOT_OPEN);
+    if (!handle || this.selected?.id !== id) throw new Error(CHILD_PLAN_NOT_OPEN);
     return handle;
   }
 
@@ -131,7 +129,7 @@ export class ChildViewHost {
     if (handle) { this.post({ type: 'childView', view: handle.view() }); return; }
     this.close();
     this.post({ type: 'childClosed' });
-    this.post({ type: 'childNotice', childId: selected.id, message: NOT_OPEN });
+    this.post({ type: 'childNotice', childId: selected.id, message: CHILD_PLAN_NOT_OPEN });
   }
 
   private showView(id: string, handle: ChildPlanHandle): void {
