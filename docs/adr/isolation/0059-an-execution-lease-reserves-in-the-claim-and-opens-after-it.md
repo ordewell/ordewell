@@ -161,7 +161,7 @@ be. A broker holds API keys and cloud-provider credentials only, never a Claude 
     stops its run, and is `gone` once its runners have and `settle` has taken its containers, relays and gateways: what a
     close waits on, so a session adopted next finds nothing of it at work. A task's volume stays for a Continue.
   - A change task of a runner proven in a container runs there: Claude Code, Codex at Full access, and OpenCode, which
-    `containerRunners.ts` lists with what a lease needs of each. So does every script, whatever its
+    `containerRunners.ts` lists from each connector's `container`, which says what a lease needs of it. So does every script, whatever its
     runner: a body is a person's or a planner's, but what it runs over is what containers wrote, so `npm test` on the host
     would run that code outside the boundary. Read-only tasks and planners stay out, under their envelope and their seal,
     as does a subplanner ([ADR-0055](../supervision/0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md)). A

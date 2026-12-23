@@ -1,4 +1,4 @@
-import { baseRunnerOf } from './runnerAccountIds';
+import { connectorFor } from './harness/connectors';
 import { taughtForbiddenFields, taskKinds, TASK_KINDS } from '../models/TaskKind';
 import { SESSION_RESERVE_CAP_TOKENS, SESSION_RESERVE_TOKENS } from '../models/TreeEvent';
 import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
@@ -167,29 +167,10 @@ export type InTurnAgents = string | null;
 export function inTurnAgents(harness: boolean, runner?: RunnerId, subagents = true, research = false): InTurnAgents {
   if (!subagents) return null;
   if (!harness) return 'spawn_research_agent';
-  // An account's runner plans as its agent does (ADR-0082).
-  switch (runner && baseRunnerOf(runner)) {
-    case 'claude-code': return 'your Agent tool';
-    // Codex's multi-agent tool, on by default (codex-cli 0.167.0; its `features.multi_agent`).
-    case 'codex': return 'your spawn_agent tool';
-    // Ordewell's own agent, served over MCP where the session can run one; OpenCode's own subagents stay withheld (ADR-0026).
-    case 'opencode': return research ? 'spawn_research_agent' : null;
-    // No ACP planner's own subagents are confirmed inside the envelope, so each start withholds them (ADR-0026).
-    // Pi is not ACP and has none to withhold: it starts with read/grep/find/ls and Ordewell's tools, and is not offered the research agent.
-    case 'pi':
-    case 'copilot-cli':
-    case 'qwen-code':
-    case 'cline':
-    case 'gemini-cli':
-    case 'cursor-agent':
-    case 'goose':
-    case 'antigravity-cli':
-    case 'kimi-code':
-    case 'grok-build':
-    case 'deepseek-harness':
-      return null;
-    default: return 'your own agents, if you have any';
-  }
+  const agents = runner && connectorFor(runner)?.plannerAgents;
+  if (!agents) return 'your own agents, if you have any';
+  if (agents.kind === 'ordewell') return research ? 'spawn_research_agent' : null;
+  return agents.kind === 'own' ? agents.name : null;
 }
 
 /**

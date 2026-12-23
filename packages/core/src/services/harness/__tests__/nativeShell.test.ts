@@ -52,6 +52,14 @@ describe('nativeShellOffer', () => {
     }
   });
 
+  it("names an unchecked harness as every surface does, and an account's as its agent", () => {
+    for (const runner of ['gemini-cli', 'gemini-cli:work']) {
+      expect(nativeShellOffer({ runner, version: '1.0.0', platform: 'darwin' })).toEqual({
+        offered: false, reason: 'Gemini CLI has not been checked live, so its own shell is not offered.',
+      });
+    }
+  });
+
   it('refuses a harness it has never checked', () => {
     const offer = nativeShellOffer({ runner: 'unknown-agent', version: '1.0.0', platform: 'darwin' });
     expect(offer.offered).toBe(false);

@@ -8,7 +8,7 @@ import { join } from 'path';
 import { CredentialBroker } from '../credentialBroker';
 import { DockerExecutionBackend, PLACE_FILE_SCRIPT, whereItRuns } from '../dockerLease';
 import { LOGIN_VOLUME } from '../containerPreflight';
-import { CODEX_LOGIN_VOLUME } from '../containerRunners';
+import { CODEX_LOGIN_VOLUME } from '../../harness/codexContainer';
 import { parseContainerSettings } from '../containerSettings';
 import { EGRESS_ENTRY, type EgressRoute } from '../egressSidecar';
 import { RELAY_ENTRY } from '../leaseRelay';

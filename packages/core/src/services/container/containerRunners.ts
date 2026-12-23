@@ -1,13 +1,6 @@
-import { posix } from 'path';
 import type { RunnerLaunch } from '../executionLease';
-import { SIGN_IN_HOSTS } from './credentialBroker';
-import { ANTHROPIC_API, OPENAI_API, type ModelApi } from './modelGateway';
-import { ASK_SIGN_IN, COPY_CODEX_SIGN_IN, COPY_OPENCODE_SIGN_IN, COPY_SIGN_IN, CODEX_SIGN_IN_FILE, OPENCODE_SIGN_IN_COPY, SIGN_IN_COPY, TASK_ROOT } from './taskWorkspace';
-
-/** Where a person's own sign-in to a runner is kept: theirs, made in a container, and never read here (ADR-0059 L7). */
-export const LOGIN_VOLUME = 'ordewell-login-claude-code';
-export const CODEX_LOGIN_VOLUME = 'ordewell-login-codex';
-export const OPENCODE_LOGIN_VOLUME = 'ordewell-login-opencode';
+import { CONNECTORS } from '../harness/connectors';
+import type { ModelApi } from './modelGateway';
 
 /** What a task's container holds for its runner to find. */
 export interface PlacedRunner {
@@ -31,9 +24,8 @@ export interface ContainerSignIn {
   env: Readonly<Record<string, string>>;
 }
 
-/** One runner a container has been proven with: all a lease knows of it. A protocol that needs this host's loopback or its own sandbox has not. */
-export interface ContainerRunner {
-  id: string;
+/** What a container needs to run one runner, declared by its connector: all a lease knows of it. */
+export interface RunnerContainer {
   /** What the image has to hold. */
   binary: string;
   /** The model API its login is for: a key for any other stays on this host. */
@@ -45,67 +37,14 @@ export interface ContainerRunner {
   args(launch: RunnerLaunch, placed: PlacedRunner): readonly string[];
 }
 
-/*
- * `app-server` reads neither OPENAI_API_KEY nor OPENAI_BASE_URL: only a provider
- * of its own in `-c` reaches a base URL with a key, and it names the variable
- * that holds the key, which is the gateway's token here. Not over WebSockets,
- * which the gateway does not carry.
- */
-function codexArgs(launch: RunnerLaunch, { gatewayPort, signedIn }: PlacedRunner): readonly string[] {
-  if (launch.args[0] !== 'app-server') return launch.args;
-  const { keyVariable, basePath } = OPENAI_API;
-  const gateway = gatewayPort === null ? [] : [
-    '-c', `model_providers.gateway={name="gateway",base_url="http://127.0.0.1:${gatewayPort}${basePath}",env_key="${keyVariable}",wire_api="responses",supports_websockets=false}`,
-    '-c', 'model_provider="gateway"',
-  ];
-  // No keyring in a container, and a task's copy is the file a helper wrote.
-  const store = signedIn ? ['-c', 'cli_auth_credentials_store="file"'] : [];
-  return [...launch.args, ...gateway, ...store];
+/** One runner a container has been proven with. A protocol that needs this host's loopback or its own sandbox has not. */
+export interface ContainerRunner extends RunnerContainer {
+  id: string;
 }
 
-/**
- * OpenCode keeps every provider's login in its data directory, so the copy is
- * the directory itself and `XDG_DATA_HOME` names its parent. It signs in to
- * whichever provider a person chose, so the list covers the providers its own
- * login flow offers and the API each one calls; another provider needs its
- * hosts in `containers.allow` (docs/containers.md).
- */
-const OPENCODE_HOSTS: readonly string[] = [
-  'opencode.ai',
-  'api.anthropic.com', 'claude.ai', 'platform.claude.com',
-  'api.openai.com', 'auth.openai.com', 'chatgpt.com',
-  'api.individual.githubcopilot.com', 'api.githubcopilot.com',
-  'generativelanguage.googleapis.com', 'cloudcode-pa.googleapis.com',
-  'openrouter.ai',
-];
-
-export const CONTAINER_RUNNERS: readonly ContainerRunner[] = [
-  {
-    id: 'claude-code',
-    binary: 'claude',
-    api: ANTHROPIC_API,
-    signIn: { volume: LOGIN_VOLUME, hosts: SIGN_IN_HOSTS, copy: ['sh', '-c', COPY_SIGN_IN], ask: ['sh', '-c', ASK_SIGN_IN], path: SIGN_IN_COPY, env: { CLAUDE_CONFIG_DIR: SIGN_IN_COPY } },
-    args: (launch) => launch.args,
-  },
-  {
-    id: 'codex',
-    binary: 'codex',
-    api: OPENAI_API,
-    // Without auth.openai.com: no task's copy holds a refresh token to spend there (ADR-0059 L7).
-    signIn: { volume: CODEX_LOGIN_VOLUME, hosts: ['chatgpt.com'], copy: ['node', '-e', COPY_CODEX_SIGN_IN], path: CODEX_SIGN_IN_FILE, env: {} },
-    args: codexArgs,
-  },
-  {
-    id: 'opencode',
-    binary: 'opencode',
-    // Its own login is for whichever provider a person chose. An Anthropic key stops at the lease's gateway, an OpenAI key is Codex's and stays on this host, and any other is handed over (ADR-0059 L7).
-    api: ANTHROPIC_API,
-    unbrokered: { openai: OPENAI_API },
-    // The copy is the runner's data directory, which `XDG_DATA_HOME` names the parent of.
-    signIn: { volume: OPENCODE_LOGIN_VOLUME, hosts: OPENCODE_HOSTS, copy: ['sh', '-c', COPY_OPENCODE_SIGN_IN], path: OPENCODE_SIGN_IN_COPY, env: { XDG_DATA_HOME: posix.join(TASK_ROOT, 'login') } },
-    args: (launch) => launch.args,
-  },
-];
+/** The runners a container has been proven with: those whose connector says what one needs. */
+export const CONTAINER_RUNNERS: readonly ContainerRunner[] = Object.entries(CONNECTORS)
+  .flatMap(([id, { container }]) => (container ? [{ id, ...container }] : []));
 
 export const containerRunner = (id: string | undefined): ContainerRunner | undefined => CONTAINER_RUNNERS.find((runner) => runner.id === id);
 

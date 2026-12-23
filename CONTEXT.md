@@ -276,7 +276,8 @@ host, and this moves a writing one off it), "push" for anything but the gate.
 runner whose change tasks have been proven in a container: its id, the binary its
 image must carry, and its **sign-in**: the volume a person signs in to, where a helper
 mounts it, the copy a task gets, what tells the runner to read that copy, and the
-hosts its own login talks to. Claude Code, Codex and OpenCode are the three; a task on
+hosts its own login talks to. It is the runner's connector that says so (`container`,
+null for the rest). Claude Code, Codex and OpenCode are the three; a task on
 another runner refuses rather than running with a login or a home it was not given.
 *Avoid:* "supported runner" (every runner is supported; this is the narrower fact that
 it has been proven in a container).
@@ -1068,8 +1069,13 @@ The planner pickers show the same details through `ModelCatalog`.
 Ordewell holds for a runner it drives, over the runner's own protocol or, for the
 built-in runner, in process: the
 adapter that serves it as a harness planner (ADR-0009) and as a structured
-task's runner (ADR-0018), its *Ordewell tool binding*, and optionally how it
-words a usage-limit reset. Its `plans` says whether the runner can also be the
+task's runner (ADR-0018), its *Ordewell tool binding*, and the answer to every
+other question core asks about a runner: the agents its planner explores with
+(`plannerAgents`), whether it may be offered its own shell (`nativeShell`), how
+its account's limits are read (`accountLimits`), what a container needs to run
+it (`container`), and optionally how it words a usage-limit reset. A renderer,
+which cannot load it, reads the runner catalog (`runnerCatalog.ts`), checked
+against it by a test. Its `plans` says whether the runner can also be the
 planner: a runner may be task-only, as an ACP agent whose profile claims no
 planner role is. The registry is
 keyed by runner id; a runner without a connector cannot run. A runner id shares

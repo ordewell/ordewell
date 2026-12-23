@@ -31,10 +31,10 @@ describe('the name of every runner Ordewell ships', () => {
     expect(runnerName(id)).toBe(label);
   });
 
-  it('names a Kimi Code account as the host lists it, in neutral for an agent with no colour of its own', () => {
+  it('names a Kimi Code account as the host lists it, in its agent\'s colour', () => {
     expect(runnerName('kimi-code:work', { listed: 'Kimi Code · Day job' })).toBe('Kimi Code · Day job');
-    const { container } = render(<RunnerBadge runner="kimi-code" />);
-    expect(badge(container).textContent).toBe('Kimi Code');
-    expect(badge(container).classList.contains('ow-runner-other')).toBe(true);
+    const { container } = render(<RunnerBadge runner="kimi-code:work" />);
+    expect(badge(container).textContent).toBe('Kimi Code · work');
+    expect(badge(container).classList.contains('ow-runner-kimi-code')).toBe(true);
   });
 });

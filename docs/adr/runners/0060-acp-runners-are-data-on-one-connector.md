@@ -107,7 +107,13 @@ the judge.
 
 - **A new agent is a profile and a manifest (R1).** The adapter holds no
   agent's name. A behaviour one agent needs becomes a profile field every
-  agent can use, never a branch on a runner id.
+  agent can use, never a branch on a runner id. The same holds outside the
+  adapter, for every runner: a question core asks about one is a field of its
+  connector (`plannerAgents`, `nativeShell`, `accountLimits`, `container`),
+  required, so a runner without an answer does not compile, and
+  `acpConnector` gives the answer true of every ACP agent. Browser code, which
+  can load no connector, reads one catalog row per agent (`RUNNER_CATALOG`),
+  which a test holds to the manifest and the connector.
 - **Native ACP servers only (R2).** A runner is admitted only when the agent's
   own maintainers ship its ACP server. Claude Code, Codex, Amp and Pi are
   reachable over ACP only through third-party adapters, which do not qualify:
@@ -2185,3 +2191,4 @@ route's shape.
 - 2026-12-18 — R9: each connector declares its key grant (`keyGrant`): `never` for Claude Code, Codex, OpenCode, Pi and every ACP agent without a route, `in-process` for the built-in runner, `route` for the rest. Cline's, Gemini CLI's and Qwen's credential hooks are key routes now, so `checkKeyRoute` holds them too, and the `credentials` hook is gone. Shown first by failing tests: Qwen was handed an Anthropic key as `OPENAI_API_KEY` at `api.anthropic.com/v1`, and a key over an auth type its settings chose; Cline was handed Ordewell's key over the provider `cline auth` chose; Gemini CLI was handed `GEMINI_API_KEY` over an auth type its settings chose, which 0.66 then takes over the key its own `/auth` kept; none turned telemetry off; and Qwen and Gemini read no key VS Code keeps in the shared store. Now Qwen reaches no Anthropic or Cohere key, the agent's own sign-in wins (`ownSettings`, Cline's `ownStore` ahead of the key), each route turns telemetry off, every route reads the shared store, and Cline and Gemini pin the endpoint themselves (`agentPinsEndpoint`).
 - 2026-12-18 — R4, R7: a profile may add extra `_meta` fields to `session/new` and `session/resume` or `session/load` (`sessionMeta`); Antigravity CLI sends `_meta.antigravity.eagerMcpServers: ["ordewell"]` so agy 1.5.30 exposes Ordewell's tools eagerly, and its binding also recognises agy 1.5.30's lazy `call_mcp_tool` by reading `ServerName` and `ToolName` from `rawInput` and `args`, requiring both copies and the request and report to agree on kind, server (`ordewell` exactly) and tool while leaving unknown-tool refusal in the binding and refusing other servers.
 - 2026-12-22 — a turn's tokens from its prompt answer are an aggregate: read as one call, a long turn filled the context meter and pinned a subplanner's reserve at its cap (ADR-0056 M5).
+- 2026-12-23 — R1: the per-runner tables outside `CONNECTORS` are gone: a planner's in-turn agents, the native-shell checks, the account-limit readers and the container runners are required connector fields, checked for every connector by `connectorAnswers.test.ts`; the catalog says only where a connector does not plan, holds the first-screen installers and short names, and decides which agents' badges have a colour, which five had been missing.

@@ -48,7 +48,6 @@ import { workspaceEnvOf } from '../workspaceEnv';
 import { augmentedPath } from '../../utils/shellPath';
 import { childEnv } from './childEnv';
 import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
-import { baseRunnerOf } from '../runnerAccountIds';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
 import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitSignal } from './AgentAdapter';
@@ -474,7 +473,7 @@ export class CliAgentAiService implements IAiService {
     if (firstUse) req.notice?.('info', firstUse);
 
     // Only a runner whose own agents are withheld gets Ordewell's (ADR-0066); a session refused agents gets none.
-    if (baseRunnerOf(this.runner) === 'opencode' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
+    if (connectorFor(this.runner)?.plannerAgents.kind === 'ordewell' && !req.plannerTools.noSubagents) await this.offerResearchAgent(session, req, req.plannerTools.sessionId);
     const contextStr = await collectResearchContext(req.fs, req.runners);
     const researchShell = this.researchShell();
     const systemPrompt = buildConversationSystemPrompt(
@@ -1249,9 +1248,9 @@ export class CliAgentAiService implements IAiService {
    */
   private noticeNativeShell(session: PlannerSession, adapter: AgentAdapter): void {
     if (!this.config.plannerNativeShell || session.nativeShellNoticed) return;
-    // Codex already has its own shell (N1), so the setting changes nothing and
-    // there is no loss to explain.
-    if (baseRunnerOf(this.runner) === 'codex') return;
+    // The setting changes nothing for a runner settled without it, as Codex
+    // with its own shell is (N1), so there is no loss to explain.
+    if (connectorFor(this.runner)?.nativeShell.kind === 'settled') return;
     const version = adapter.version?.() ?? null;
     const offer = nativeShellOffer({ runner: this.runner, version, platform: this.processDeps.platform ?? process.platform });
     if (offer.offered) return;

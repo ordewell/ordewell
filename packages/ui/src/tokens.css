@@ -130,6 +130,16 @@
   --ow-runner-cursor-agent-tint: #363635;
   --ow-runner-pi: #99b3ff;
   --ow-runner-pi-tint: #2e3442;
+  --ow-runner-goose: #fec766;
+  --ow-runner-goose-tint: #3c372c;
+  --ow-runner-antigravity-cli: #64f5c9;
+  --ow-runner-antigravity-cli-tint: #263d3a;
+  --ow-runner-deepseek-harness: #e1c3f9;
+  --ow-runner-deepseek-harness-tint: #383641;
+  --ow-runner-grok-build: #faa9c1;
+  --ow-runner-grok-build-tint: #3b3239;
+  --ow-runner-kimi-code: #ff7ef6;
+  --ow-runner-kimi-code-tint: #3c2c41;
 
   /* What a raised surface and an overlay drawer cast: scale.css composes them into elevations. */
   --ow-shadow-color: rgb(0 0 0 / 0.5);
