@@ -46,6 +46,8 @@ import {
   type MachineLabel,
   type Attachment,
   attachedFiles,
+  checkpointCommand,
+  checkpointNotWaiting,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
   clientSurface,
@@ -59,8 +61,6 @@ import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
 import { failure, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { callerMachine, recordedMachine, userActor } from './machine';
-
-const NO_CHECKPOINT = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
 /** The id of the task a reference names, as the seam resolves it — the user's unique id prefix included; the reference itself when the plan holds no such task, for the seam to refuse. */
 function idOfRef(session: ReturnType<OrchestratorPool['session']>, ref: string): string {
@@ -355,8 +355,8 @@ export function plansRoute(pool: OrchestratorPool) {
         const taskId = idOfRef(session, c.req.param('taskId'));
         // Resolved once: the pre-check and the seam judge the same task, the
         // user's unique id prefix included (ADR-0029).
-        if (!session.awaitsCheckpoint(taskId)) return refuse(c, 409, NO_CHECKPOINT, 'checkpoint_not_waiting');
-        const { message } = await runUserCommand(session, { command: 'answer_checkpoint', task: taskId, answer, ...(reason ? { reason } : {}), ...(raise !== undefined ? { raiseTokens: raise } : {}) }, callerMachine(c, pool));
+        if (!session.awaitsCheckpoint(taskId)) return refuse(c, 409, checkpointNotWaiting(), 'checkpoint_not_waiting');
+        const { message } = await runUserCommand(session, checkpointCommand(taskId, answer, { reason, raiseTokens: raise }), callerMachine(c, pool));
         return c.json({ ok: true, message } satisfies OkResponse);
       } catch (err) {
         return failure(c, err, 'task edit');

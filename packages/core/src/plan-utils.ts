@@ -32,6 +32,8 @@ export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, ty
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 // What a loop's rows say (ADR-0045) is read the way the scheduler reads it.
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
+// A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).
+export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAnswer';
 // The run settings' own defaults, for a surface that restores them; pure, so a renderer may read them.
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';

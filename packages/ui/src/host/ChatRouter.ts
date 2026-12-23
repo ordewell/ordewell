@@ -5,14 +5,12 @@ import type {
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
+import { WebviewHandler, type WebviewHandlerPort } from './WebviewHandler';
 
 /** The messages a task's composer sends, from its card or its log: the task log host answers the same ones. */
 export type TaskComposerMessage = Extract<WebviewToHost, {
   type: 'sendTaskMessage' | 'sendTaskMessageNow' | 'removeQueuedTaskMessage' | 'sendQueuedTaskMessageNow' | 'interruptTask';
 }>;
-
-export type CheckpointAnswerMessage = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
-export type EscalationAnswerMessage = Extract<WebviewToHost, { type: 'answerEscalation' }>;
 
 /**
  * The child plans a host shows beside its own (ADR-0055). A host with no
@@ -32,8 +30,10 @@ export interface ChildPlanPort {
  * What a chat host answers itself: the extension host in-process, the desktop
  * renderer over the daemon. Everything the two do alike is the router's; each
  * of these is where they differ, in transport or in what the host can show.
+ * What a message does to the session is {@link WebviewHandler}'s where it has
+ * moved there, over the `session` the host supplies.
  */
-export interface ChatHostPort {
+export interface ChatHostPort extends WebviewHandlerPort {
   /** The chat mounted, or mounted again: it is owed the host's state. */
   ready(): void | Promise<void>;
   /** Detect coding agents and discover models again. */
@@ -54,10 +54,6 @@ export interface ChatHostPort {
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
   resolveApproval(id: string, granted: boolean): Promise<void>;
-  /** Answered back with `checkpointResult`, refused or not. */
-  answerCheckpoint(answer: CheckpointAnswerMessage): Promise<void>;
-  /** Answered back with `escalationAnswered`, refused or not. */
-  answerEscalation(answer: EscalationAnswerMessage): Promise<void>;
   /** `revision`: the plan the edit was made on; a session with one client may ignore it. */
   editTask(taskId: string, edit: TaskEdit, revision?: string): Promise<void>;
   removeTask(taskId: string, revision?: string): Promise<void>;
@@ -87,6 +83,7 @@ export interface ChatHostPort {
 export class ChatRouter {
   /** The chat over the host's session, for what the host starts itself (a Merge all from its own view). */
   readonly chat: ChatSessionHost;
+  private readonly handler: WebviewHandler;
 
   constructor(
     private readonly conversation: ConversationViewHost,
@@ -94,6 +91,7 @@ export class ChatRouter {
     private readonly port: ChatHostPort,
   ) {
     this.chat = new ChatSessionHost(conversation, session);
+    this.handler = new WebviewHandler(port);
   }
 
   /** Never rejects: a host's listener drops the promise, so a failure is the port's to say. */
@@ -188,10 +186,10 @@ export class ChatRouter {
         await port.resolveApproval(msg.id, msg.granted);
         return;
       case 'answerCheckpoint':
-        await port.answerCheckpoint(msg);
+        await this.handler.answerCheckpoint(msg);
         return;
       case 'answerEscalation':
-        await port.answerEscalation(msg);
+        await this.handler.answerEscalation(msg);
         return;
       case 'editTask':
         await port.editTask(msg.taskId, msg.edit, ...(msg.revision === undefined ? [] : [msg.revision] as const));

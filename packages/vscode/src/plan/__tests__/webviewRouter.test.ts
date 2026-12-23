@@ -320,74 +320,41 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.session.planTasks.at(-1)).toMatchObject({ title: 'Docs', prompt: 'Docs', dependencies: ['t2'] });
     });
 
-    it('answers a checkpoint either way through the seam, a rejection carrying its reason', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
+    // What an answer sends and says is the shared handler's (ui's WebviewHandler.test.ts); these are the Session under it, and this window's toast.
+    it('answers a waiting checkpoint through the seam as the user, and shows a refusal as a warning beside the card', async () => {
+      vi.spyOn(h.session, 'awaitsCheckpoint').mockReturnValue(true);
+      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The budget is spent.' });
 
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true });
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t2', taskId: 't2', approved: false, reason: 'wrong approach' });
+      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.', raiseTokens: 700_000 });
 
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'answer_checkpoint', task: 't1', answer: 'approve' }, { kind: 'user' }],
-        [{ command: 'answer_checkpoint', task: 't2', answer: 'reject', reason: 'wrong approach' }, { kind: 'user' }],
-      ]);
-    });
-
-    it('tells the webview when the seam refuses a checkpoint answer, so the question is its to show again', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The budget is spent.' });
-
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.' });
-
+      expect(execute.mock.calls).toEqual([[{ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Round half up.', raiseTokens: 700_000 }, { kind: 'user' }]]);
       expect(showWarningMessage).toHaveBeenCalledWith('The budget is spent.');
-      // The answer's id travels back, so a refusal that comes after the question moved on still finds its words.
       expect(h.posts).toContainEqual({ type: 'checkpointResult', answerId: 'a-t1', error: 'The budget is spent.' });
     });
 
-    it('tells the webview when the answer was taken, as no refusal', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
+    it('refuses the checkpoint of a task that waits at none in the daemon\'s words, before the seam', async () => {
+      const execute = vi.spyOn(h.session, 'execute');
 
       await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true });
 
-      expect(h.posts.filter((m) => m.type === 'checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a-t1' }]);
-    });
-
-    it('approves a delegated task\'s question with words and a raise, as the TUI and the daemon do', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
-
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.', raiseTokens: 700_000 });
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t2', taskId: 't2', approved: true, raiseTokens: 5 });
-
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Round half up.', raiseTokens: 700_000 }, { kind: 'user' }],
-        [{ command: 'answer_checkpoint', task: 't2', answer: 'approve', raiseTokens: 5 }, { kind: 'user' }],
+      expect(execute).not.toHaveBeenCalled();
+      expect(h.posts.filter((m) => m.type === 'checkpointResult')).toEqual([
+        { type: 'checkpointResult', answerId: 'a-t1', error: 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.' },
       ]);
     });
 
-    it('answers an escalation through the session and tells the webview what it said, a refusal in its own words', async () => {
+    it('answers an escalation through the session, and says what held a Merge all it stopped, with no toast', async () => {
+      const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['src/login.tsx'] }];
       const answer = vi.spyOn(h.session, 'answerEscalation')
-        .mockResolvedValueOnce({ ok: true, message: 'Retried.' })
-        .mockResolvedValueOnce({ ok: false, outcome: 'refused', message: 'That is no longer waiting on you.' });
+        .mockResolvedValueOnce({ ok: false, outcome: 'refused', message: 'Merge all stopped.', payload: { kind: 'merge', result: { outcome: 'blocked', blocked } } });
 
-      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'failed:t1:2', option: 'retry' });
-      await h.route({ type: 'answerEscalation', requestId: 'r2', id: 'failed:t1:1', option: 'complete', note: 'by hand', confirmed: true });
+      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'merge-gate:t2', option: 'merge', note: 'go', confirmed: true });
 
-      expect(answer.mock.calls).toEqual([
-        ['failed:t1:2', 'retry', undefined, undefined],
-        ['failed:t1:1', 'complete', 'by hand', true],
-      ]);
+      expect(answer.mock.calls).toEqual([['merge-gate:t2', 'merge', 'go', true]]);
       expect(h.posts.filter((m) => m.type === 'escalationAnswered')).toEqual([
-        { type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: true },
-        { type: 'escalationAnswered', requestId: 'r2', id: 'failed:t1:1', ok: false, message: 'That is no longer waiting on you.' },
+        { type: 'escalationAnswered', requestId: 'r1', id: 'merge-gate:t2', ok: false, message: 'Merge all stopped.', heldBy: blocked },
       ]);
-    });
-
-    it('tells the webview an escalation answer threw, so its entry does not stay sending', async () => {
-      vi.spyOn(h.session, 'answerEscalation').mockRejectedValue(new Error('git said no'));
-
-      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'failed:t1:2', option: 'retry' });
-
-      expect(h.posts.filter((m) => m.type === 'escalationAnswered')).toEqual([
-        { type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: false, message: 'git said no' },
-      ]);
+      expect(showWarningMessage).not.toHaveBeenCalled();
     });
 
     it('sends a message, a removal, an interrupt and a force send through the command seam as the user', async () => {

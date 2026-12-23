@@ -3,10 +3,11 @@ import type { RunnerId } from '@ordewell/core';
 import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
 import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort, type TaskComposerMessage } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
+import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationAction, mergePort } from './isolation';
 import {
-  handleAddTask, handleAttachFiles, handleCheckpointAnswer, handleEscalationAnswer, handleResolveApproval, handleNewSession, handleRemoveAttachments, handleRemoveTask,
-  handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskControl, handleTaskEdit, taskControlPort, type PlanManagerDeps,
+  handleAddTask, handleAttachFiles, handleResolveApproval, handleNewSession, handleRemoveAttachments, handleRemoveTask,
+  handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskControl, handleTaskEdit, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
 /** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
@@ -100,6 +101,9 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
 function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHostPort {
   const { extension } = deps;
   return {
+    session: inProcessWebviewSession(deps.session),
+    post: (message) => deps.chatProvider.postMessage(message),
+    refused: showRefusal,
     ready: () => extension.ready(),
     refreshModels: (rediscover) => extension.refreshModels(rediscover),
     slashCommand: (text) => extension.runSlashCommand(text),
@@ -122,8 +126,6 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
         deps.log(`Approval ${id} could not be resolved: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    answerCheckpoint: (answer) => handleCheckpointAnswer(answer, deps),
-    answerEscalation: (answer) => handleEscalationAnswer(answer, deps),
     editTask: (taskId, edit) => handleTaskEdit(taskId, edit, deps),
     removeTask: (taskId) => handleRemoveTask(taskId, deps),
     addTask: (draft) => handleAddTask(draft, deps),

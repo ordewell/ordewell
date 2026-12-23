@@ -28,6 +28,7 @@ import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceCo
 import { actsForUser, asksToApprove, startsUnattended } from './delegation';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
+import { checkpointNotWaiting } from './checkpointAnswer';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -1509,7 +1510,7 @@ export class ExecutionCommands {
   private prepareCheckpoint(located: Located, command: Extract<ExecutionCommand, { command: 'answer_checkpoint' }>, actor: ExecutionActor): Prepared {
     const label = describe(located);
     if (!this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
-      return { refusal: `${capitalize(label)} is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.` };
+      return { refusal: checkpointNotWaiting(capitalize(label)) };
     }
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
