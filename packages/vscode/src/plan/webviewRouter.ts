@@ -1,13 +1,13 @@
 import type { RunnerId } from '@ordewell/core';
 import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
-import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort } from '@ordewell/ui/host';
+import { ChatRouter, type ChatHostPort, type SessionPort } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
 import { showPickRefusal } from '../runnerPick';
 import { inProcessWebviewSession } from './inProcessWebviewSession';
-import { handleIsolationAction, mergePort } from './isolation';
+import { mergePort, openDiff } from './isolation';
 import {
-  handleAttachFiles, handleNewSession, handleRemoveAttachments,
-  handleSendMessage, handleSendMessageNow, handleStopPlanning, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
+  handleAttachFiles, handleNewSession, 
+  handleSendMessage, handleSendMessageNow, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
 /** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
@@ -77,8 +77,7 @@ function reportFailure(what: string, err: unknown, deps: WebviewRouterDeps): voi
  * message.
  */
 function chatRouter(deps: WebviewRouterDeps): ChatRouter {
-  const router: ChatRouter = new ChatRouter(deps.chatProvider.conversation, sessionPort(deps), hostPort(deps, () => router.chat));
-  return router;
+  return new ChatRouter(deps.chatProvider.conversation, sessionPort(deps), hostPort(deps));
 }
 
 function sessionPort(deps: WebviewRouterDeps): SessionPort {
@@ -100,18 +99,22 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
   };
 }
 
-function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHostPort {
+function hostPort(deps: WebviewRouterDeps): ChatHostPort {
   const { extension } = deps;
   return {
     get session() { return inProcessWebviewSession(deps.session, deps.refuseBlockedRunner); },
     post: (message) => deps.chatProvider.postMessage(message),
     refused: showRefusal,
     planMoved: () => settlePlan(deps),
+    redraw: (saved) => {
+      if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
+      deps.chatProvider.conversation.reload(saved);
+      deps.saveCurrentSession();
+    },
+    reviewDiff: async (read) => openDiff(await read()),
     ready: () => extension.ready(),
     refreshModels: (rediscover) => extension.refreshModels(rediscover),
     slashCommand: (text) => extension.runSlashCommand(text),
-    stopPlanning: () => handleStopPlanning(deps),
-    removeAttachments: () => handleRemoveAttachments(deps),
     newSession: () => handleNewSession(deps),
     setPlanner: (provider, requestId) => extension.setPlanner(provider, requestId),
     setPlannerModel: (modelId, effort, provider) => extension.setPlannerModel(modelId, effort, provider),
@@ -120,7 +123,6 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     // Awaited on purpose: the flow waits on the user's own terminal, and a
     // poll that throws must still reach the user instead of vanishing.
     loginPlanner: (runner) => extension.loginPlanner(runner),
-    isolationAction: (action, taskId) => handleIsolationAction(action, taskId, deps, chat()),
     openTaskLog: (taskId) => extension.openTaskLog(taskId),
     openFile: (path) => extension.openFile(path),
     openLink: (url) => extension.openLink(url),

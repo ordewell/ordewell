@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { createTask, type CommandOutcome, type IsolationMergeBlock, type Task, type TaskLogEvent } from '@ordewell/core';
+import { createTask, type CommandOutcome, type IsolationMergeBlock, type SurfacePlan, type Task, type TaskLogEvent } from '@ordewell/core';
 import type { HostToWebview, WebviewToHost } from '../../protocol';
 import { messageOf } from '../daemonTransport';
-import { WebviewHandler, type WebviewSession } from '../WebviewHandler';
+import { WebviewHandler, type TakenBack, type WebviewSession } from '../WebviewHandler';
 
 const DONE: CommandOutcome = { ok: true, message: 'Done.' };
 const NOT_WAITING = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
+const TRANSCRIPT = { tasks: [], runners: [], status: 'draft', generatedAt: '', lastUpdated: '' } as SurfacePlan;
+
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string } } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string }; reviewing?: boolean; back?: TakenBack } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
@@ -17,6 +19,7 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
   const window = { shows: 's1', plansDrawn: 0, says: undefined as string | undefined };
   const asked: string[] = [];
   const picked: string[] = [];
+  const drawn: unknown[] = [];
   const answer = async (...call: unknown[]): Promise<CommandOutcome> => {
     calls.push(call);
     const outcome = answers.outcome ?? DONE;
@@ -38,6 +41,12 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
     answerEscalation: (...given) => answer('answerEscalation', ...given),
     decideApproval: (...given) => answer('decideApproval', ...given),
     invokeTaskCommand: async (...given) => { await answer('invokeTaskCommand', ...given); },
+    reviewRunDiff: async () => { await answer('reviewRunDiff', id); return 'diff --git a/x b/x'; },
+    discardRun: async () => { await answer('discardRun', id); },
+    cleanupRun: async () => { await answer('cleanupRun', id); },
+    resolveConflict: async (taskId) => { await answer('resolveConflict', id, taskId); },
+    removeAttachments: async () => { await answer('removeAttachments', id); return TRANSCRIPT; },
+    stopPlanner: async () => { await answer('stopPlanner', id); return answers.back ?? { texts: [] }; },
     taskLogAttempts: async () => Object.keys(answers.logs ?? {}).map(Number),
     taskLog: async (_taskId, attempt) => answers.logs![attempt]!,
   });
@@ -48,14 +57,19 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
       refused: (message) => refusals.push(message),
       planMoved: () => { window.plansDrawn += 1; },
       runnerPicked: (runner) => picked.push(runner),
+      redraw: (saved) => drawn.push(saved),
+      reviewDiff: async (read) => { drawn.push(await read()); },
+      mergeInReview: async () => { if (answers.reviewing) calls.push(['mergeInReview']); return answers.reviewing === true; },
     },
     {
       tasks: () => answers.tasks ?? [],
       ask: async (request) => { asked.push(request.message); return window.says as never; },
       refuse: (error) => refused.push(messageOf(error)),
     },
+    { stop: () => { calls.push(['stopped on screen']); }, giveBack: (...given) => { calls.push(['giveBack', ...given]); } },
+    { mergeAll: async () => { await answer('mergeAll'); return true; } },
   );
-  return { handler, calls, posts, refusals, refused, window, asked, picked };
+  return { handler, calls, posts, refusals, refused, window, asked, picked, drawn };
 }
 
 type Checkpoint = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
@@ -303,5 +317,99 @@ describe('WebviewHandler: plan edits', () => {
     await h.handler.removeTask({ type: 'removeTask', taskId: 'c' });
     expect(h.refused).toEqual([expect.stringContaining('"Review" is a loop\'s check: remove its body tasks first')]);
     expect([h.asked, h.calls]).toEqual([[], []]);
+  });
+});
+
+describe('WebviewHandler: the run\'s isolated work', () => {
+  const act = (h: ReturnType<typeof harness>, action: Extract<WebviewToHost, { type: 'isolationAction' }>['action'], taskId?: string) =>
+    h.handler.isolationAction({ type: 'isolationAction', action, ...(taskId ? { taskId } : {}) });
+
+  it('hands the host the diff to show, and draws no plan again for a read', async () => {
+    const h = harness();
+    await act(h, 'reviewDiff');
+    expect(h.drawn).toEqual(['diff --git a/x b/x']);
+    expect(h.window.plansDrawn).toBe(0);
+  });
+
+  it('merges through the chat\'s questions, or through the host\'s own view where it has one open', async () => {
+    const chat = harness();
+    await act(chat, 'merge');
+    expect(chat.calls).toEqual([['mergeAll']]);
+
+    const review = harness({ reviewing: true });
+    await act(review, 'merge');
+    expect(review.calls).toEqual([['mergeInReview']]);
+    expect(review.window.plansDrawn).toBe(1);
+  });
+
+  it('discards the run only on a yes, and the run it was asked of', async () => {
+    const h = harness();
+    await act(h, 'discard');
+    expect(h.asked).toEqual([expect.stringContaining('Discard the whole run?')]);
+    expect(h.calls).toEqual([]);
+
+    h.window.says = 'discard';
+    const discarding = act(h, 'discard');
+    h.window.shows = 's2';
+    await discarding;
+    expect(h.calls).toEqual([['discardRun', 's1']]);
+  });
+
+  it('cleans up, and adds the task that resolves a conflict, with no question', async () => {
+    const h = harness();
+    await act(h, 'cleanup');
+    await act(h, 'resolveConflict', 't1');
+    await act(h, 'resolveConflict');
+    expect(h.calls).toEqual([['cleanupRun', 's1'], ['resolveConflict', 's1', 't1']]);
+    expect(h.asked).toEqual([]);
+  });
+
+  it.each(['reviewDiff', 'merge', 'cleanup', 'resolveConflict'] as const)('says in the chat why %s failed', async (action) => {
+    const h = harness({ outcome: new Error('The run is still running: stop it first') });
+    await act(h, action, 't1');
+    expect(h.posts).toEqual([{ type: 'showError', error: 'Isolation action failed: The run is still running: stop it first' }]);
+  });
+});
+
+describe('WebviewHandler: attachments', () => {
+  it('removes them only on a yes, and draws the chat from the transcript that names them', async () => {
+    const h = harness();
+    await h.handler.removeAttachments();
+    expect([h.calls, h.drawn]).toEqual([[], []]);
+
+    h.window.says = 'remove';
+    await h.handler.removeAttachments();
+    expect(h.calls).toEqual([['removeAttachments', 's1']]);
+    expect(h.drawn).toEqual([TRANSCRIPT]);
+  });
+
+  it('draws nothing over a session the window moved to meanwhile', async () => {
+    const h = harness();
+    h.window.says = 'remove';
+    const removing = h.handler.removeAttachments();
+    h.window.shows = 's2';
+    await removing;
+    expect(h.calls).toEqual([['removeAttachments', 's1']]);
+    expect(h.drawn).toEqual([]);
+  });
+});
+
+describe('WebviewHandler: Stop', () => {
+  it('ends the turn on screen at once, then the planner\'s, giving back what waited behind it as one message', async () => {
+    const h = harness({ back: { texts: ['use sqlite', 'add a cache'], attachments: [] } });
+    await h.handler.stopPlanning();
+    expect(h.calls).toEqual([['stopped on screen'], ['stopPlanner', 's1'], ['giveBack', 'use sqlite\nadd a cache', []]]);
+  });
+
+  it('gives nothing back where nothing waited, nor into another session\'s composer', async () => {
+    const none = harness();
+    await none.handler.stopPlanning();
+    expect(none.calls).toEqual([['stopped on screen'], ['stopPlanner', 's1']]);
+
+    const moved = harness({ back: { texts: ['use sqlite'] } });
+    const stopping = moved.handler.stopPlanning();
+    moved.window.shows = 's2';
+    await stopping;
+    expect(moved.calls).toEqual([['stopped on screen'], ['stopPlanner', 's1']]);
   });
 });

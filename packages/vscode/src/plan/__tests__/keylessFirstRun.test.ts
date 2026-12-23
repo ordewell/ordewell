@@ -33,7 +33,7 @@ import { SecretStore } from '../../adapters/SecretStore';
 import { PlannerSelection } from '../../PlannerSelection';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview } from '@ordewell/ui/protocol';
-import { handleStartPlanning, handleContinueConversation, handleStopPlanning, handleSendMessageNow, type PlanManagerDeps } from '../PlanManager';
+import { handleStartPlanning, handleContinueConversation, handleSendMessageNow, type PlanManagerDeps } from '../PlanManager';
 
 interface FakeAgentProcess extends ChildProcess { emitStdout(chunk: string): void }
 
@@ -218,7 +218,7 @@ describe('VS Code keyless first-run process boundary', () => {
     const h = harness();
     const detection = probe();
     const started = handleStartPlanning('Do not run this', h.deps);
-    handleStopPlanning(h.deps);
+    h.session.abortPlannerTurn();
     await started;
     detection.answer();
     await detection.done;
@@ -247,7 +247,7 @@ describe('VS Code keyless first-run process boundary', () => {
     const plan = restored();
     plan.pendingTurns = [{ id: 'pending', source: 'user', text: 'Use Postgres', timestamp: plan.lastUpdated }];
     h.session.loadPlan(plan, 'Build a ledger', dir);
-    handleStopPlanning(h.deps);
+    h.session.abortPlannerTurn();
     detection.answer();
     await detection.done;
     await flushMicrotasks(100);

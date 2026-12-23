@@ -60,9 +60,13 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
   const edit = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args.filter((arg) => arg !== undefined)]); return {}; };
   const port: ChatHostPort = {
     planMoved: () => {},
+    redraw: record('redraw'),
+    reviewDiff: record('reviewDiff'),
     session: {
       id: 's1', awaitsCheckpoint: () => true, execute: outcome('session.execute'), answerEscalation: outcome('session.answerEscalation'), decideApproval: outcome('session.decideApproval'),
       cardEdit: edit('session.cardEdit'), addTask: edit('session.addTask'), removeTask: edit('session.removeTask'),
+      reviewRunDiff: async () => '', discardRun: recordAsync('session.discardRun'), cleanupRun: recordAsync('session.cleanupRun'), resolveConflict: recordAsync('session.resolveConflict'),
+      removeAttachments: async () => { calls.push(['session.removeAttachments']); return { tasks: [] } as never; }, stopPlanner: async () => { calls.push(['session.stopPlanner']); return { texts: [] }; },
       invokeTaskCommand: recordAsync('session.invokeTaskCommand'), taskLogAttempts: async (taskId) => { calls.push(['session.taskLogAttempts', taskId]); return []; }, taskLog: async () => [],
     },
     post: (msg) => { posts.push(msg); },
@@ -72,14 +76,12 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
       calls.push(['slashCommand', text]);
       if (state.slashFails) throw new Error(state.slashFails);
     },
-    stopPlanning: record('stopPlanning'),
     newSession: record('newSession'),
     setPlanner: recordAsync('setPlanner'),
     setPlannerModel: recordAsync('setPlannerModel'),
     setRunnerEnabled: recordAsync('setRunnerEnabled'),
     changeSettings: recordAsync('changeSettings'),
     loginPlanner: recordAsync('loginPlanner'),
-    isolationAction: recordAsync('isolationAction'),
     openTaskLog: record('openTaskLog'),
     openFile: record('openFile'),
     openLink: record('openLink'),
@@ -229,13 +231,11 @@ describe('ChatRouter: what the host answers', () => {
     ['ready', { type: 'ready' }, [['ready']]],
     ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
     ['refreshModels asked for by the user', { type: 'refreshModels', rediscover: true }, [['refreshModels', true]]],
-    ['stopResearch', { type: 'stopResearch' }, [['stopPlanning']]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
     ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code', 'p1']]],
     ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', 'm', 'high', 'anthropic']]],
     ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
     ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
-    ['isolationAction', { type: 'isolationAction', action: 'merge', taskId: 't1' }, [['isolationAction', 'merge', 't1']]],
     ['openTaskLog', { type: 'openTaskLog', taskId: 't1' }, [['openTaskLog', 't1']]],
     ['openFile', { type: 'openFile', path: '.ordewell/patch.diff' }, [['openFile', '.ordewell/patch.diff']]],
     ['openLink', { type: 'openLink', url: 'https://example.com' }, [['openLink', 'https://example.com']]],
@@ -260,6 +260,8 @@ describe('ChatRouter: what the host answers', () => {
     ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' }, revision: 'r1' }, ['session.cardEdit', 't1', { kind: 'prompt', prompt: 'p' }, 'r1']],
     ['removeTask', { type: 'removeTask', taskId: 't1' }, ['session.removeTask', 't1']],
     ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, ['session.addTask', { title: 'Docs', description: 'Docs', prompt: 'Docs', type: 'ai', dependencies: [] }]],
+    ['stopResearch', { type: 'stopResearch' }, ['session.stopPlanner']],
+    ['isolationAction', { type: 'isolationAction', action: 'resolveConflict', taskId: 't1' }, ['session.resolveConflict', 't1']],
     ['getTaskCommands', { type: 'getTaskCommands', taskId: 't1' }, ['session.taskLogAttempts', 't1']],
     ['invokeTaskCommand', { type: 'invokeTaskCommand', taskId: 't1', name: 'model', args: 'opus' }, ['session.invokeTaskCommand', 't1', 'model', 'opus']],
   ])('hands %s to the handler, over the host\'s session', async (_kind, msg, call) => {

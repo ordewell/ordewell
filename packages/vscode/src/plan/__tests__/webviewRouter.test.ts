@@ -400,6 +400,25 @@ describe('webview messages reach the session through one entry point each', () =
     });
   });
 
+  describe('the run\'s isolated work', () => {
+    it('opens the run\'s diff in an editor, and says when there is none', async () => {
+      vi.spyOn(h.session, 'reviewRunDiff').mockResolvedValueOnce('diff --git a/x b/x').mockResolvedValueOnce('');
+      await h.route({ type: 'isolationAction', action: 'reviewDiff' });
+      expect(vscode.workspace.openTextDocument).toHaveBeenCalledWith({ content: 'diff --git a/x b/x', language: 'diff' });
+
+      await h.route({ type: 'isolationAction', action: 'reviewDiff' });
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith('The isolated run has no changes against its base ref.');
+    });
+
+    it('re-shows and saves the plan after an act on it', async () => {
+      const resolve = vi.spyOn(h.session, 'resolveConflictAsTask').mockResolvedValue(h.session.planState!);
+      await h.route({ type: 'isolationAction', action: 'resolveConflict', taskId: 't1' });
+      expect(resolve).toHaveBeenCalledWith('t1');
+      expect(h.lastPlan()?.tasks).toHaveLength(2);
+      expect(h.deps.persistState).toHaveBeenCalled();
+    });
+  });
+
   describe('a handler that rejects', () => {
     it.each([
       ['setPlanner', { type: 'setPlanner', provider: 'openrouter', requestId: 'req-1' }],

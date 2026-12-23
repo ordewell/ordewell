@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, IsolationActionKind, SentFile, SettingsChange, WebviewToHost,
+  ChildCheckpointAnswer, SentFile, SettingsChange, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -36,10 +36,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   refreshModels(rediscover: boolean): void | Promise<void>;
   /** A built-in slash command (`isBuiltinSlashCommand`), trimmed. Its alias is the host's to resolve. */
   slashCommand(text: string): Promise<void>;
-  /** Stop the planner turn in flight, if any. */
-  stopPlanning(): void | Promise<void>;
-  /** Remove attachments: the session's files go, and the chat is redrawn from the transcript that names them. */
-  removeAttachments(): Promise<void>;
   newSession(): void | Promise<void>;
   setPlanner(provider: string, requestId: string): Promise<void>;
   /** `provider`: the planner the model was listed for, to be applied with it; absent from an older chat. */
@@ -48,7 +44,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   changeSettings(change: SettingsChange): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
-  isolationAction(action: IsolationActionKind, taskId: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
   openFile(path: string): void;
   /** An https page; the host decides what it opens. */
@@ -77,7 +72,7 @@ export class ChatRouter {
     private readonly port: ChatHostPort,
   ) {
     this.chat = new ChatSessionHost(conversation, session);
-    this.handler = new WebviewHandler(port, session);
+    this.handler = new WebviewHandler(port, session, conversation, this.chat);
   }
 
   /** Never rejects: a host's listener drops the promise, so a failure is the port's to say. */
@@ -138,7 +133,7 @@ export class ChatRouter {
         else await this.chat.sendNow(msg.text, msg.attachments);
         return;
       case 'removeAttachments':
-        await port.removeAttachments();
+        await this.handler.removeAttachments();
         return;
       // A Retry compaction is a planner turn the chat did not send, so nothing
       // else releases what was typed while it ran.
@@ -150,7 +145,7 @@ export class ChatRouter {
         this.conversation.note('system', msg.text);
         return;
       case 'stopResearch':
-        await port.stopPlanning();
+        await this.handler.stopPlanning();
         return;
       case 'newSession':
         await port.newSession();
@@ -203,7 +198,7 @@ export class ChatRouter {
         await this.handler.invokeTaskCommand(msg);
         return;
       case 'isolationAction':
-        await port.isolationAction(msg.action, msg.taskId);
+        await this.handler.isolationAction(msg);
         return;
       // The log is its own view; the chat only asks for it to be opened.
       case 'openTaskLog':

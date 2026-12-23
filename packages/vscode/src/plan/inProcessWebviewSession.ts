@@ -1,4 +1,4 @@
-import { approvalCommand, APPROVAL_NOT_OUTSTANDING, flattenTasks, type Session } from '@ordewell/core';
+import { approvalCommand, APPROVAL_NOT_OUTSTANDING, flattenTasks, surfacePlan, type Session } from '@ordewell/core';
 import type { WebviewSession } from '@ordewell/ui/host';
 
 const USER = { kind: 'user' } as const;
@@ -35,6 +35,16 @@ export function inProcessWebviewSession(session: Session, refuseBlockedRunner?: 
     },
     addTask: async (task) => { await session.addTask(task); return {}; },
     removeTask: async (taskId) => { await session.removeTask(taskId); return {}; },
+    reviewRunDiff: () => session.reviewRunDiff(),
+    discardRun: () => session.discardRun(),
+    cleanupRun: () => session.cleanupRun(),
+    resolveConflict: async (taskId) => { await session.resolveConflictAsTask(taskId); },
+    removeAttachments: async () => surfacePlan(session.removeAttachments()),
+    // What waits behind a turn waits in this window's chat, not in the session, so nothing comes back.
+    stopPlanner: async () => {
+      session.abortPlannerTurn();
+      return { texts: [] };
+    },
     taskLogAttempts: async (taskId) => session.taskLogAttempts(taskId),
     taskLog: async (taskId, attempt) => session.taskLog(taskId, attempt),
   };

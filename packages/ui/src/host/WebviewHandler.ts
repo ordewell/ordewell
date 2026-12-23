@@ -1,8 +1,10 @@
-import type { CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, Task, TaskLogEvent } from '@ordewell/core';
+import type { Attachment, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
 import type { HostToWebview, TaskEdit, WebviewToHost } from '../shared/protocol';
-import { removeTaskConfirmation } from './confirmations';
+import type { ChatSessionHost } from './ChatSessionHost';
+import type { ConversationViewHost } from './ConversationViewHost';
+import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation } from './confirmations';
 import { messageOf } from './daemonTransport';
 import type { TaskActionPort } from './TaskControls';
 import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
@@ -10,6 +12,9 @@ import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
 type Message<T extends WebviewToHost['type']> = Extract<WebviewToHost, { type: T }>;
 export type CheckpointAnswerMessage = Message<'answerCheckpoint'>;
 export type EscalationAnswerMessage = Message<'answerEscalation'>;
+
+/** Messages given back unsent, for the composer: each one's words, and the files they were sent with. */
+export interface TakenBack { texts: readonly string[]; attachments?: readonly Attachment[] }
 
 /** What an edit that landed left the plan at, where the session is shared and says so. */
 export interface LandedEdit { revision?: string }
@@ -45,6 +50,16 @@ export interface WebviewSession {
   cardEdit(taskId: string, edit: TaskEdit, revision?: string): Promise<LandedEdit>;
   addTask(task: Partial<Task>, revision?: string): Promise<LandedEdit>;
   removeTask(taskId: string, revision?: string): Promise<LandedEdit>;
+  /** The run's isolated work (ADR-0013). Each refusal is thrown. */
+  reviewRunDiff(): Promise<string>;
+  discardRun(): Promise<void>;
+  cleanupRun(): Promise<void>;
+  /** Adds the task that merges a conflicted task's branch by hand. */
+  resolveConflict(taskId: string): Promise<void>;
+  /** Deletes the session's files, and answers with the transcript that now names each. */
+  removeAttachments(): Promise<SurfacePlan>;
+  /** Stops the planner's turn, if any, and gives back what this window had queued behind it. */
+  stopPlanner(): Promise<TakenBack>;
   /** The attempts whose log is saved, oldest first. */
   taskLogAttempts(taskId: string): Promise<readonly number[]>;
   taskLog(taskId: string, attempt: number): Promise<readonly TaskLogEvent[]>;
@@ -65,6 +80,12 @@ export interface WebviewHandlerPort {
    * drawn from what the session holds now, not from what was attempted.
    */
   planMoved(): void;
+  /** The session's transcript was rewritten: the chat is drawn again from it, and the plan with it. */
+  redraw(saved: SurfacePlan): void;
+  /** The run's diff, where this host shows one; `read` is the session's, for a host that draws it from the text. */
+  reviewDiff(read: () => Promise<string>): void | Promise<void>;
+  /** Merge all in the host's own view of the changes, whose preflight asks there (ADR-0062 G8). False, or absent: it has none open, and the chat asks. */
+  mergeInReview?(): Promise<boolean>;
   /** A card moves its task to `runner`: a host that reads each runner's models on demand reads its now, beside the edit. */
   runnerPicked?(runner: RunnerId): void;
 }
@@ -80,6 +101,8 @@ export class WebviewHandler {
     private readonly port: WebviewHandlerPort,
     /** What the task controls ask the same host for: the plan as drawn, its dialog and its place to say no. */
     private readonly surface: Pick<TaskActionPort, 'tasks' | 'ask' | 'refuse'>,
+    private readonly conversation: Pick<ConversationViewHost, 'stop' | 'giveBack'>,
+    private readonly chat: Pick<ChatSessionHost, 'mergeAll'>,
   ) {}
 
   /**
@@ -182,6 +205,58 @@ export class WebviewHandler {
     }
   }
 
+  /**
+   * The handoff and conflict actions. Merge and discard cannot be undone, so
+   * each is asked first. A failure is said in the chat, whose card asked.
+   */
+  async isolationAction({ action, taskId }: Message<'isolationAction'>): Promise<void> {
+    const { port, surface } = this;
+    const { session } = port;
+    try {
+      switch (action) {
+        case 'reviewDiff':
+          await port.reviewDiff(() => session.reviewRunDiff());
+          return;
+        case 'merge':
+          if (!(await port.mergeInReview?.())) await this.chat.mergeAll();
+          break;
+        case 'discard':
+          if (await surface.ask(discardRunConfirmation()) === 'discard') await session.discardRun();
+          break;
+        case 'cleanup':
+          await session.cleanupRun();
+          break;
+        case 'resolveConflict':
+          if (taskId) await session.resolveConflict(taskId);
+          break;
+      }
+    } catch (error) {
+      port.post({ type: 'showError', error: isolationFailed(error) });
+    }
+    // A read of the diff moves nothing; any of the others may have moved a task, refused or not.
+    if (action !== 'reviewDiff') port.planMoved();
+  }
+
+  /** Remove attachments, once asked: the files go, and the transcript names what each message was sent with. */
+  async removeAttachments(): Promise<void> {
+    const { session } = this.port;
+    if (await this.surface.ask(removeAttachmentsConfirmation()) !== 'remove') return;
+    const saved = await session.removeAttachments();
+    if (this.shown(session)) this.port.redraw(saved);
+  }
+
+  /**
+   * Stop ends the planner's turn alone, never the plan or the dialogue. The
+   * session stays busy until the turn has unwound, so what is typed meanwhile
+   * is held, not raced against it.
+   */
+  async stopPlanning(): Promise<void> {
+    const { session } = this.port;
+    this.conversation.stop();
+    const { texts, attachments } = await session.stopPlanner();
+    if (texts.length > 0 && this.shown(session)) this.conversation.giveBack(texts.join('\n'), attachments);
+  }
+
   private said(outcome: Settled): void {
     if (!outcome.ok) this.surface.refuse(new Error(outcome.message));
   }
@@ -189,6 +264,11 @@ export class WebviewHandler {
   private shown(session: WebviewSession): boolean {
     return session.id === this.port.session.id;
   }
+}
+
+/** How an act on the run's isolated work that failed is said, whichever view asked for it. */
+export function isolationFailed(error: unknown): string {
+  return `Isolation action failed: ${messageOf(error)}`;
 }
 
 /**

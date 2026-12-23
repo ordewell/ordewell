@@ -12,7 +12,7 @@ import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 import {
-  latestTaskCommands, removeAttachmentsConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
+  latestTaskCommands, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
 } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import { markWalkthroughStep } from '../firstRun';
@@ -190,15 +190,6 @@ function sentWith(attachments: readonly Attachment[] = []) {
  */
 export async function handleAttachFiles(files: readonly ComposerFile[], deps: PlanManagerDeps): Promise<Attachment[]> {
   return files.map(({ name, mime, data }) => deps.session.attach({ name, mime, bytes: Buffer.from(data, 'base64') }));
-}
-
-/** Remove attachments, once asked: the chat is drawn again from the transcript that now names each file. */
-export async function handleRemoveAttachments(deps: PlanManagerDeps): Promise<void> {
-  if (await confirm(removeAttachmentsConfirmation()) !== 'remove') return;
-  const plan = deps.session.removeAttachments();
-  deps.setCurrentPlan(plan);
-  deps.chatProvider.conversation.reload(plan);
-  deps.saveCurrentSession();
 }
 
 /**
@@ -401,17 +392,6 @@ export function settlePlan(deps: PlanManagerDeps): void {
 /** Shows what a control's refusal said, in the seam's own words. */
 export function showRefusal(err: unknown): void {
   void vscode.window.showWarningMessage(err instanceof Error ? err.message : String(err));
-}
-
-/**
- * Stop aborts the current planner turn only — never the plan, the dialogue or
- * the persisted state; that is a new session. The session stays busy until the
- * turn has unwound, so a prompt sent meanwhile is held, not raced against it.
- */
-export function handleStopPlanning(deps: PlanManagerDeps): void {
-  deps.session.abortPlannerTurn();
-  deps.chatProvider.conversation.stop();
-  deps.log('Research stopped');
 }
 
 /**

@@ -15,15 +15,16 @@ import { INITIAL_HOST_STATE, reduceHost, type HostState } from '../chat/hostStat
 import { runnerName } from '../design/runnerName';
 import {
   resolveSlashAlias, slashHelp,
-  type ComposerFile, type HostToWebview, type IsolationActionKind, type SettingsChange, type WebviewToHost,
+  type ComposerFile, type HostToWebview, type SettingsChange, type WebviewToHost,
 } from '../protocol';
 import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
-import { discardRunConfirmation, removeAttachmentsConfirmation, runSettingRiskConfirmations } from './confirmations';
+import { runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { daemonWebviewSession } from './daemonWebviewSession';
+import { isolationFailed } from './WebviewHandler';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -1201,12 +1202,29 @@ export class DaemonSessionHost {
 
   /** What the shared chat router asks of this window: the daemon's routes, and the frame for what only it can open. */
   private chatHostPort(): ChatHostPort {
-    const shown = () => daemonWebviewSession((route, params, body) => this.call(route, params, body), { id: this.sessionId, workspace: this.workspace });
+    const shown = () => daemonWebviewSession((route, params, body) => this.call(route, params, body), {
+      id: this.sessionId, workspace: this.workspace, client: this.clientId, started: !this.fresh || this.firstMessage !== null,
+    });
     return {
       get session() { return shown(); },
       post: (message) => this.emit(message),
       // An edit answers only ok and the plan's new revision, so the plan is read again; one refused as outdated shows the other client's change by it.
       planMoved: () => this.refreshPlan(),
+      redraw: (saved) => {
+        this.view.reload(saved);
+        this.showPlan(saved);
+      },
+      // The run's diff is the Changes view's to draw (#19); without it, the daemon's read is what it says.
+      reviewDiff: async (read) => {
+        if (this.reviewer) this.reviewer.open();
+        else await read();
+      },
+      // Every Merge all, the plan card's too, goes through the preflight where the Changes view is there to ask it.
+      mergeInReview: async () => {
+        const { reviewer } = this;
+        await reviewer?.mergeAll();
+        return reviewer !== null;
+      },
       // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
       runnerPicked: (runner) => { void this.agents.runnerChosen(runner); },
       ready: async () => {
@@ -1220,18 +1238,12 @@ export class DaemonSessionHost {
         const [word, ...args] = text.split(/\s+/);
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);
       },
-      stopPlanning: async () => {
-        this.view.conversation.stop();
-        if (!this.fresh || this.firstMessage !== null) await this.stopPlanning(this.sessionId);
-      },
       newSession: () => this.newSession(),
-      removeAttachments: () => this.removeAttachments(),
       setPlanner: (provider, requestId) => this.setPlanner(provider, requestId),
       setPlannerModel: (modelId, effort, provider) => this.setPlannerModel(modelId, effort, provider),
       setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
       changeSettings: (change) => this.changeSettings(change),
       loginPlanner: (runner) => this.loginPlanner(runner),
-      isolationAction: (action, taskId) => this.isolation(action, taskId),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
       openLink: (url) => this.env.openExternal(url),
@@ -1264,16 +1276,6 @@ export class DaemonSessionHost {
     const kept: Attachment[] = [];
     for (const file of files) kept.push(await this.call('sessions.uploadAttachment', { id: sessionId, workspace: this.workspace }, file));
     return kept;
-  }
-
-  /** Remove attachments, once asked: the transcript the daemon answers names what each message was sent with. */
-  private async removeAttachments(): Promise<void> {
-    if (await this.env.confirm(removeAttachmentsConfirmation()) !== 'remove') return;
-    const sessionId = this.sessionId;
-    const { plan } = await this.call('sessions.removeAttachments', { id: sessionId, workspace: this.workspace });
-    if (sessionId !== this.sessionId) return;
-    this.view.reload(plan);
-    this.showPlan(plan);
   }
 
   private async turn(text: string, { now, queued, runners, attachments: files }: ChatTurn): Promise<TurnOutcome> {
@@ -1400,17 +1402,6 @@ export class DaemonSessionHost {
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
     this.follow(sessionId);
-  }
-
-  /** Stop the planner's turn on the daemon. One it holds no session for has nothing to stop: the goal never reached it. */
-  private async stopPlanning(sessionId: string): Promise<void> {
-    try {
-      // Only what this window queued comes back; another client's stays queued.
-      const { returned, returnedAttachments } = await this.call('plans.stopPlanning', { sessionId }, { client: this.clientId });
-      if (returned?.length && sessionId === this.sessionId) this.view.conversation.giveBack(returned.join('\n'), returnedAttachments);
-    } catch (error) {
-      if (!(error instanceof DaemonRefusal && error.code === 'session_not_found')) throw error;
-    }
   }
 
   /**
@@ -2178,46 +2169,6 @@ export class DaemonSessionHost {
   }
 
   /**
-   * The handoff and conflict actions, as the extension's isolation module
-   * takes them. Merge and discard cannot be undone, so each is asked in the
-   * window first, in ui's words.
-   */
-  private async isolation(action: IsolationActionKind, taskId: string | undefined): Promise<void> {
-    const sessionId = this.sessionId;
-    try {
-      switch (action) {
-        case 'reviewDiff':
-          // The run's diff is the Changes view's to draw (#19); without it, the daemon's read is what it says.
-          if (this.reviewer) { this.reviewer.open(); return; }
-          await this.call('plans.isolationDiff', { sessionId });
-          return;
-        case 'merge':
-          // Every Merge all, the plan card's too, goes through the preflight where the Changes view is there to ask it (ADR-0062 G8).
-          if (this.reviewer) { await this.reviewer.mergeAll(); return; }
-          if (!(await this.chat.mergeAll())) return;
-          break;
-        case 'discard':
-          if (await this.env.confirm(discardRunConfirmation()) !== 'discard') return;
-          await this.call('plans.isolationDiscard', { sessionId });
-          break;
-        case 'cleanup':
-          await this.call('plans.isolationCleanup', { sessionId });
-          break;
-        case 'resolveConflict': {
-          if (!taskId) return;
-          const resolved = await this.call('plans.resolveConflict', { sessionId, taskId });
-          if (resolved.plan) this.showPlan(resolved.plan);
-          break;
-        }
-      }
-    } catch (error) {
-      throw new Error(`Isolation action failed: ${messageOf(error)}`);
-    } finally {
-      this.refreshPlan();
-    }
-  }
-
-  /**
    * Merge all once the person has said yes elsewhere: the Changes view's
    * preflight asks its own question (ADR-0062 G8). False when it did not merge,
    * the refusal already shown.
@@ -2226,7 +2177,7 @@ export class DaemonSessionHost {
     try {
       return await this.chat.mergeConfirmed();
     } catch (error) {
-      this.showError(new Error(`Isolation action failed: ${messageOf(error)}`));
+      this.showError(new Error(isolationFailed(error)));
       return false;
     } finally {
       this.refreshPlan();
