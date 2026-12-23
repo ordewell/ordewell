@@ -681,8 +681,11 @@ is not written to the plan.
 
 Reopening the session does not start anything by itself. In the terminal UI,
 type `/resume-run`; from a shell, run `ordewell resume-run [session]` (the last
-session if you name none). It lands work that was owed, continues the tasks it
-cut off in their saved sessions, starts what is left, and prints each part.
+session if you name none). In the desktop app, click **Resume run** on the
+**Restored from disk** banner; in VS Code, click **Resume run** in the
+notification after the window reloads, or run **Ordewell: Resume Run** from the
+Command Palette. It lands work that was owed, continues the tasks it cut off in
+their saved sessions, starts what is left, and says each part.
 
 A script task or an ops task that was cut off is never run again by it, since
 running one twice could repeat something outside its worktree. It is listed

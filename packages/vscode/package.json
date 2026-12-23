@@ -195,6 +195,10 @@
         "title": "Ordewell: Regenerate Plan"
       },
       {
+        "command": "ordewell.resumeRun",
+        "title": "Ordewell: Resume Run"
+      },
+      {
         "command": "ordewell.saveSession",
         "title": "Ordewell: Save Session"
       },
@@ -231,6 +235,10 @@
         {
           "command": "ordewell.containers",
           "when": "ordewell.containersOffered"
+        },
+        {
+          "command": "ordewell.resumeRun",
+          "when": "ordewell.runToResume"
         }
       ],
       "view/title": [
