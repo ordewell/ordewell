@@ -121,13 +121,20 @@ the summary alone.
   a context pause sends it again elsewhere, so neither its place nor its words in
   the transcript can tell it afterwards. The source sent again never closes the
   constraint. Any other message in its place or after it is later, even one that
-  repeats the constraint's words.
+  repeats the constraint's words. Later means later in the conversation, not by
+  the time it was sent: a message that waited while a newer one was answered
+  counts as the later of the two.
   - *Several messages in one turn.* Messages that waited together are answered as
     one, so all of them are the source, and none is later than another. Each is
-    marked by itself, since one may be sent again without the others.
+    marked by itself, since one may be sent again without the others, but only
+    when the constraint is recorded in that turn: recorded in a later one, it is
+    marked with the joined text as one message. Going back to an earlier message of
+    the same joined turn needs new words, since that message sent again is the source.
   - *The source joined with others.* What waited on a limit goes with what the
-    user sent meanwhile, as one message. The lines that are the source sent again
-    are left out of it, and the rest counts as later.
+    user sent meanwhile, as one message. A quote that lies wholly in the lines that
+    are the source sent again closes nothing. Any other quote of it does, one that
+    runs from those lines into the rest included, so a correction that repeats the
+    source as a line of its own can be quoted whole.
   - *An edited copy is another message.* The user said it anew.
   - *An entry without the mark*, from an older Ordewell, came from the last message
     up to its turn that holds its words. Where none does any more, a message sent
@@ -236,3 +243,4 @@ the summary alone.
 - 2026-12-23 — a review's fixes: a held entry whose successor closed is told as closed, "later" is judged from the message a constraint came from, a context that outlives a failed summary is told its cleanup's changes, and the limit is judged on what a call leaves live.
 - 2026-12-23 — a second review's fix: where a failed or stopped turn dropped the message a constraint came from, "later" is judged by when a message was sent, so the next one can replace it.
 - 2026-12-23 — a constraint keeps a mark of the message it came from, in place of working it out from the transcript: that message sent again after a limit or a pause no longer closes it, and a correction that repeats its words does.
+- 2026-12-23 — a review's fixes: a correction that repeats its source as a line of its own can be quoted whole, and a message keeps one place before and after it lands, also after a rewind to a message a wake-up rode with.

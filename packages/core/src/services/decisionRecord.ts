@@ -1,6 +1,6 @@
 import type { DecisionRecordEntry, DecisionRecordKind } from '../models/Task';
 import { estimateTokens } from '../utils/tokenEstimate';
-import { laterWords, sourceOf, squeeze, type UserWords } from './constraintSource';
+import { saidLater, sourceOf, squeeze, type UserWords } from './constraintSource';
 
 /**
  * The planner's decision record (ADR-0067): what it decided and why, the
@@ -76,7 +76,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
   const inputs = change.entries ?? [];
   const retirements = change.retire ?? [];
   const heard = context.userWords.map(({ text }) => squeeze(text));
-  const saidAfter = (constraint: DecisionRecordEntry) => laterWords(constraint, context.userWords, context.redact);
+  const saidAfter = (constraint: DecisionRecordEntry, quote: string) => saidLater(quote, constraint, context.userWords, context.redact);
   const next = [...record];
   const errors: string[] = [];
 
@@ -87,7 +87,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     if (!entry) return fail(`there is no live entry ${id} to retire.`);
     const why = squeeze(reason);
     if (!why) return fail(`retiring ${id} needs its reason.`);
-    if (entry.kind === 'constraint' && !(cause === 'ended' || (cause === 'replaced' && quotes(why).some((quote) => saidAfter(entry).some((words) => words.includes(quote)))))) {
+    if (entry.kind === 'constraint' && !(cause === 'ended' || (cause === 'replaced' && quotes(why).some((quote) => saidAfter(entry, quote))))) {
       return fail(`${id} is the user's own words. Retire it with cause "replaced", quoting in double quotes in the reason the later message of theirs that replaces it, or with cause "ended", naming the work it governed that has ended.`);
     }
     next[next.indexOf(entry)] = { ...entry, retired: { reason: context.redact(why), at: context.at, timestamp: context.timestamp } };
@@ -114,7 +114,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
       return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. Quote them, or record a decision.`);
     }
     const constraint = standing.find((entry) => entry.kind === 'constraint' && targets.includes(entry.id));
-    if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint).some((words) => words.includes(quoted)))) {
+    if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint, quoted))) {
       return fail(`${constraint.id} is the user's own words: it is never reworded or merged. Only a constraint quoting a later message of theirs supersedes it, alone; otherwise retire it.`);
     }
     const [supersedes, ...alsoSupersedes] = targets;

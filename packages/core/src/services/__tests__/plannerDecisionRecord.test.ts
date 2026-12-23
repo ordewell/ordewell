@@ -495,6 +495,7 @@ describe('a constraint against the message it came from', () => {
     'the same message again': { send: ({ conversation }) => conversation.reply(SOURCE), quote: 'Log nothing.', accepted: false },
     'a correction': { send: ({ conversation }) => conversation.reply('Changed my mind. It may grow.'), quote: 'It may grow.', accepted: true },
     'a correction repeating the constraint': { send: ({ conversation }) => conversation.reply('I said "Keep it small." Changed my mind, it may grow.'), quote: 'Changed my mind, it may grow.', accepted: true },
+    'a correction with the constraint\'s message as a line of its own': { send: ({ conversation }) => conversation.reply(`${SOURCE}\nBut tests may be long.`), quote: `${SOURCE} But tests may be long.`, accepted: true },
     'an unrelated message': { send: ({ conversation }) => conversation.reply('Which file holds the parser?'), quote: 'Log nothing.', accepted: false },
     'a wake-up': { send: ({ conversation }) => conversation.reply('', { wakeUps: ['Task 1 finished.'], wakeUp: { readBudget: 1, refused: () => undefined } }), quote: 'Log nothing.', accepted: false },
   };
@@ -568,5 +569,30 @@ describe('a constraint against the message it came from', () => {
 
     expect(answer).toMatchObject({ ok: false });
     expect(standingRecord(fork.state.plan.decisionRecord!)).toMatchObject([{ id: 'C1' }]);
+  });
+
+  it.each(Object.keys(CLOSES))('recorded in a failed turn after a rewind to a message a wake-up rode with; then a correction, quoted a turn later; %s: accepted', async (closed) => {
+    const original = planner(longPlan());
+    await original.conversation.reply('Carry on.', { wakeUps: ['Task 1 finished.'] });
+    const { dialogue } = original.conversation.cloneBefore(7);
+    expect(dialogue.conversationHistory!.at(-1)).toMatchObject({ kind: 'wake_up' });
+    const { conversation, during } = planner({ ...longPlan(), ...dialogue });
+    const answers: unknown[] = [];
+    const { change, cleanup } = CLOSES[closed];
+    const does = (asked: RecordChange) => async () => { answers.push(conversation.recordFromTool(asked, conversation.currentTurnId)); };
+    during.push(async () => {
+      await does({ entries: [{ kind: 'constraint', text: 'Keep it small.' }] })();
+      throw new Error('socket hang up');
+    });
+    await expect(conversation.reply(SOURCE)).rejects.toThrow('socket hang up');
+    // Its own message sent again still closes nothing, in that place or the next.
+    during.push(does(change('Log nothing.')));
+    await conversation.reply('Changed my mind. It may grow.');
+    during.push(does(change('Log nothing.')), does(change('It may grow.')));
+    await conversation.reply(SOURCE);
+    if (cleanup) await conversation.compact();
+    else await conversation.reply('Please update the record.');
+
+    expect(answers).toMatchObject([{ ok: true }, { ok: false }, { ok: false }, { ok: true }]);
   });
 });

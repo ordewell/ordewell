@@ -314,6 +314,14 @@ interface TurnWrites {
   subagents: SubagentRuns;
 }
 
+/** The transcript with a turn's held entries landed in it. */
+function landing(transcript: readonly ConversationMessage[], held: TurnWrites['entries']): ConversationMessage[] {
+  const landed = [...transcript];
+  // Past the held entries already placed, which all belong at or before it.
+  held.forEach(({ at, entry }, placed) => landed.splice(Math.min(at + placed, landed.length), 0, entry));
+  return landed;
+}
+
 /**
  * A message a landing turn writes: in the turn's voice — the supervisor's in a
  * wake-up turn — unless it is the plan marker, which keeps its own kind and is
@@ -977,14 +985,15 @@ export class PlannerConversation {
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
   private userWords(): UserWords[] {
-    let at = 0;
-    const landed = this.transcript.map((entry, index) => {
-      // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
-      if (this.transcript[index - 1]?.kind !== 'wake_up') at = index;
-      return { at, entry };
-    });
     const open = this.openTurn;
-    return [...landed, ...(open?.writes.entries ?? [])]
+    let at = 0;
+    // Placed as they will land, so a message has one place before and after its turn does.
+    return landing(this.transcript, open?.writes.entries ?? [])
+      .map((entry, index, transcript) => {
+        // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
+        if (transcript[index - 1]?.kind !== 'wake_up') at = index;
+        return { at, entry };
+      })
       .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({
         at, text: entry.content, timestamp: entry.timestamp,
         // Read by its text: a planner tool's change lands the open turn's message before the turn is over.
@@ -1845,12 +1854,10 @@ export class PlannerConversation {
   private writeHeld(userTurn: UserTurn, researchLog: ResearchLogEntry[], settles: boolean): void {
     const plan = this.requirePlan();
     const { entries, research, subagents } = userTurn.writes;
-    const history = [...(plan.conversationHistory ?? [])];
+    const history = plan.conversationHistory ?? [];
     // A checkpoint written while the turn ran cut at or before its inputs (see commitCheckpoint), so none lands behind it.
     if (entries.some(({ at }) => at < contextFloor(history))) throw new Error('A held input would land behind the conversation\'s last summary.');
-    // Past the held entries already placed, which all belong at or before it.
-    entries.forEach(({ at, entry }, placed) => history.splice(Math.min(at + placed, history.length), 0, entry));
-    plan.conversationHistory = history;
+    plan.conversationHistory = landing(history, entries);
     this.recordResearch([...research, ...researchLog]);
     userTurn.writes.entries = [];
     userTurn.writes.research = [];

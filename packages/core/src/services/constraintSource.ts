@@ -31,32 +31,36 @@ export function sourceOf(constraint: string, said: readonly UserWords[]): Constr
   return { at: from.at, messages: messages.map((text) => ({ chars: text.length, hash: fingerprint(text) })) };
 }
 
-/** What the user said after the message a constraint came from, which alone can replace it. */
-export function laterWords(constraint: DecisionRecordEntry, said: readonly UserWords[], redact: (text: string) => string): string[] {
+/** Whether the user said `quote` after the message a constraint came from: only such words can replace it. */
+export function saidLater(quote: string, constraint: DecisionRecordEntry, said: readonly UserWords[], redact: (text: string) => string): boolean {
   const { source } = constraint;
-  if (!source) return unmarkedLater(constraint, said, redact);
+  if (!source) return unmarkedLater(constraint, said, redact).some((words) => words.includes(quote));
   // Another message in the source's own place took it from one its turn dropped.
-  return said.filter(({ at }) => at >= source.at).flatMap(({ text }) => without(source, text));
+  return said.some(({ at, text }) => at >= source.at && holdsAnew(quote, text, source));
 }
 
 /**
- * A message's words, less each message of the source sent again in it: alone,
- * or joined with what else waited. Messages are joined by line breaks, whose
- * number may differ from one sending to the next, so whole lines are compared.
+ * Whether a message holds the quote other than wholly within the source sent
+ * again in it: alone, or joined with what else waited. Messages are joined by
+ * line breaks, whose number may differ from one sending to the next, so whole
+ * lines are compared.
  */
-function without({ messages }: ConstraintSource, text: string): string[] {
+function holdsAnew(quote: string, text: string, { messages }: ConstraintSource): boolean {
   const lines = text.split('\n').map(squeeze).filter(Boolean);
-  const longestFirst = [...messages].sort((a, b) => b.chars - a.chars);
-  const kept: string[][] = [[]];
-  for (let i = 0; i < lines.length;) {
-    const again = longestFirst.map((message) => endOf(message, lines, i)).find((end) => end !== undefined);
-    if (again === undefined) kept.at(-1)!.push(lines[i++]);
-    else {
-      kept.push([]);
-      i = again;
+  const again = new Set<number>();
+  for (const message of messages) {
+    for (let from = 0; from < lines.length; from++) {
+      const end = endOf(message, lines, from) ?? from;
+      for (let line = from; line < end; line++) again.add(line);
     }
   }
-  return kept.filter((run) => run.length > 0).map((run) => run.join(' '));
+  const words = lines.join(' ');
+  // One character for each of `words`: '+' where a line says something new.
+  const anew = lines.map((line, i) => (again.has(i) ? '-' : '+').repeat(line.length)).join('-');
+  for (let start = words.indexOf(quote); start !== -1; start = words.indexOf(quote, start + 1)) {
+    if (anew.slice(start, start + quote.length).includes('+')) return true;
+  }
+  return false;
 }
 
 /** The line after the message, where it starts at line `from`. */

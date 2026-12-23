@@ -366,11 +366,23 @@ describe('a constraint is closed only by the user', () => {
     const later = (text: string, quote: string) => refusal([kept], { entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] }, { userWords: ['unrelated', text] });
     const joined = 'First of all:\nKeep  it small.\nLog nothing.\n\nIt may\ngrow.';
     expect(later(joined, 'Log nothing.')).toHaveLength(1);
-    expect(later(joined, 'First of all: Keep it small.')).toHaveLength(1);
+    expect(later(joined, 'Keep it small. Log nothing.')).toHaveLength(1);
+    // With words that are new, the quote is of what the user said now.
+    expect(later(joined, 'First of all: Keep it small.')).toEqual([]);
     expect(later(joined, 'It may grow.')).toEqual([]);
     expect(later(joined, 'First of all:')).toEqual([]);
     // Another message, though it holds the first one's words within a line.
     expect(later('Not "Keep it small. Log nothing." but log errors.', 'but log errors.')).toEqual([]);
+  });
+
+  it('is not closed by a quote across several messages of its turn, sent again together', () => {
+    const joined = { at: 0, text: 'Log nothing.\nKeep it small.', timestamp: 't', messages: ['Log nothing.', 'Keep it small.'] };
+    const result = changeRecord([], { entries: [{ kind: 'constraint', text: 'Keep it small.' }] }, { ...context(), userWords: [joined] });
+    const kept = result.ok ? result.record : [];
+    const later = (text: string, quote: string) => refusal(kept, { entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] }, { userWords: ['unrelated', text] });
+    expect(later('Log nothing.\n\nKeep it small.', 'Log nothing. Keep it small.')).toHaveLength(1);
+    expect(later('Keep it small.\nLog nothing.\nGo on.', 'Keep it small. Log nothing.')).toHaveLength(1);
+    expect(later('Keep it small.\nBut log errors.\nLog nothing.', 'Keep it small. But log errors.')).toEqual([]);
   });
 
   it('keeps no mark on an entry of another kind', () => {
