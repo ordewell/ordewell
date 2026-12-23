@@ -140,10 +140,17 @@ record of who built what, rather than `git log`.
   stopping a run (#667).
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made the built-in
   runner's edit tool keep the bytes of a file that is not UTF-8 (#673) and the
-  planner's symbol lookup find more method definitions (#674).
+  planner's symbol lookup find more method definitions (#674), and made the
+  terminal app read keys as Kitty-protocol terminals send them (#686).
 - **Soubhagya Kumar Behera**
   ([@soubhagya-behera](https://github.com/soubhagya-behera)) — made the cleanup of
   unused sessions' logs configurable (#671).
+- **Nabeel Hassan** ([@nabeelbaghoor](https://github.com/nabeelbaghoor)) — made
+  the desktop app keep a file's byte-order mark when saving (#683) and the
+  built-in runner's write tool refuse to lose the characters of a file that is not
+  UTF-8 (#685).
+- **Adam Amzar** ([@ADAMAMZAR](https://github.com/ADAMAMZAR)) — kept short
+  attachment names whole on a queued message (#678).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
