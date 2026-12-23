@@ -168,6 +168,15 @@ describe('reduceConversation', () => {
       expect(read).toMatchObject({ output: result });
     });
 
+    it('marks a later sealed result, which carries the mark alone, the same way (ADR-0046)', () => {
+      const view = play([
+        { type: 'research_step', tool: 'bash', args: '{"command":"ls"}', toolCallId: 'c1' },
+        { type: 'research_step_done', step: { id: 'rs-1', tool: 'bash', args: '{"command":"ls"}', result: '[Ran sealed]\nsrc', success: true, outcome: 'success', toolCallId: 'c1', timestamp: '2026-10-21T10:00:00.000Z' } },
+      ]);
+
+      expect(unkeyed(view.blocks).filter((b) => b.type === 'tool')).toEqual([expect.objectContaining({ sealed: true, output: 'src', outputLineCount: 1 })]);
+    });
+
     it('falls back to the tool name for calls announced without an id', () => {
       const view = play([
         { type: 'research_step', tool: 'grep', args: '{"pattern":"a"}' },

@@ -10,7 +10,7 @@ import { PlannerConversation } from '../PlannerConversation';
 import { composeCompactionNudge, composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
 import { PromptBlocks, type PlanView } from '../PromptBlocks';
 import { plannerToolDefinitions } from '../researchTools';
-import { sealedRunHeader } from '../sandbox/plannerSandbox';
+import { SEALED_RUN_AGAIN, sealedRunHeader } from '../sandbox/plannerSandbox';
 import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../Supervisor';
 import { PROMPT_SCENARIOS } from './fixtures/promptScenarios';
 
@@ -76,7 +76,7 @@ function composedPart(kind: PromptPartKind, opts: ComposeOptions): string {
   return text;
 }
 
-const sealedTask = (worktree: boolean, first: boolean) => sealedRunHeader('asked', { worktree, first });
+const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree });
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
@@ -129,10 +129,9 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
 
   ['sealed header: planner, as asked', () => sealedRunHeader('asked'), 250],
   ['sealed header: planner, instead of a refusal', () => sealedRunHeader('refused'), 270],
-  ['sealed header: planner, after its first sealed run', () => sealedRunHeader('after'), 300],
-  ['sealed header: task, first run in its worktree', () => sealedTask(true, true), 470],
-  ['sealed header: task, later run in its worktree', () => sealedTask(true, false), 350],
-  ['sealed header: task without a worktree', () => sealedTask(false, true), 350],
+  ['sealed header: every later run of a context', () => SEALED_RUN_AGAIN, 30],
+  ['sealed header: task, first run in its worktree', () => sealedTask(true), 470],
+  ['sealed header: task without a worktree', () => sealedTask(false), 350],
 ];
 
 describe('the size of what Ordewell sends a model', () => {

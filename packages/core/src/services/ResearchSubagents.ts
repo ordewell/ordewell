@@ -112,6 +112,8 @@ function confinedFs(fs: IFileSystem): IFileSystem {
     resolveWithin(fs.getWorkspaceRoot(), p ?? '.').inside;
 
   const outsideRefusal = (p: string) => refused(subagentOutside(p));
+  // One agent's context: its sealed runs say what sealed means once (ADR-0046).
+  const reader = {};
 
   return {
     getWorkspaceRoot: () => fs.getWorkspaceRoot(),
@@ -127,7 +129,7 @@ function confinedFs(fs: IFileSystem): IFileSystem {
     // A filesystem that cannot judge a command is not one a subagent may run
     // an unjudged command on.
     bash: (command, signal, opts) => fs.subagentBash
-      ? fs.subagentBash(command, signal, opts)
+      ? fs.subagentBash(command, signal, { ...opts, reader })
       : Promise.resolve(refused('Command refused: this filesystem cannot judge a command for a research agent. Use the read-only research tools, and note in your digest that this command would answer the question.')),
   };
 }

@@ -85,6 +85,12 @@ export interface BashOptions {
    * the host has no sandbox to seal it in.
    */
   sealed?: boolean;
+  /**
+   * Whose model context reads the result, where that is not the planner's: a
+   * research agent's, or a runner's own subagent's. One object for one
+   * context, which hears the whole sealed header once (ADR-0046).
+   */
+  reader?: object;
 }
 
 /** Where a read-only task's commands run (ADR-0046). */
@@ -174,6 +180,12 @@ export interface IFileSystem {
    * test doubles stay small; every adapter extending `BaseFileSystem` has it.
    */
   setApproval?(approval: import('./IApproval').IApproval): void;
+  /**
+   * Names the planner's current model context, read live at each sealed run:
+   * the whole sealed header is said once per name (ADR-0046), so it changes
+   * when a conversation opens or compacts.
+   */
+  setPlannerContext?(context: () => string): void;
   /** Held credentials read live by the outbound secret check. */
   setOutboundSecrets?(secrets: () => Iterable<string>): void;
   /** Where the filesystem tells the session, once, that the planner's shell runs without an OS sandbox here (ADR-0011 B5). */

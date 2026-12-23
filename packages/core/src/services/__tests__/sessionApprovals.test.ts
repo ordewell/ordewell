@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { describe, it, expect, vi } from 'vitest';
-import { makeSession, FakeRunnerSession, testWorkspace } from './sessionTestKit';
+import { makeSession, fakeFs, scriptedPlanner, FakeRunnerSession, testWorkspace } from './sessionTestKit';
 import { createTask } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import { BaseFileSystem } from '../BaseFileSystem';
@@ -740,6 +740,7 @@ describe('Session planner read limit', () => {
   it("neither counts nor refuses a run_command its runner says a subagent made, and still sends it through the envelope (ADR-0068 R2)", async () => {
     const mcp = fakeMcpServer();
     const fsAdapter = new ProbeFileSystem();
+    const bash = vi.spyOn(fsAdapter, 'bash');
     const answers: McpToolReply[] = [];
     const spawned = fakeSpawn([(_written, proc) => {
       void (async () => {
@@ -765,8 +766,36 @@ describe('Session planner read limit', () => {
     try {
       await session.startPlanning('upgrade the library', ['claude-code']);
       expect(fsAdapter.bashCalls).toEqual(['ls', 'cat a.ts', 'cat b.ts', 'cat d.ts', 'cat e.ts']);
+      // A subagent reads its results in a context of its own, so it does not use up the planner's one sealed header (ADR-0046).
+      expect(bash.mock.calls.map(([command, , opts]) => [command, opts?.reader !== undefined])).toEqual([
+        ['ls', false], ['cat a.ts', true], ['cat b.ts', true], ['rm c.ts', true], ['cat d.ts', true], ['cat e.ts', false],
+      ]);
       expect(JSON.stringify(answers[3])).toContain('Command refused');
       expect(JSON.stringify(answers[6])).toContain('Read limit reached: you have made 2 reads this turn');
+    } finally {
+      session.destroy();
+    }
+  });
+
+  it('names the planner context to its filesystem, anew for each conversation and compaction (ADR-0046)', async () => {
+    let compactions = 0;
+    let context: (() => string) | undefined;
+    const { service } = scriptedPlanner([]);
+    const session = makeSession({
+      aiService: { ...service, compactions: () => compactions },
+      fsAdapter: { ...fakeFs(), setPlannerContext: (name) => { context = name; } },
+    });
+    try {
+      await session.startPlanning('upgrade the library', ['claude-code']);
+      const opened = context!();
+      expect(context!()).toBe(opened);
+      compactions = 1;
+      const compacted = context!();
+      expect(compacted).not.toBe(opened);
+      session.reset();
+      await session.startPlanning('upgrade the library', ['claude-code']);
+      expect(context!()).not.toBe(compacted);
+      expect(context!()).not.toBe(opened);
     } finally {
       session.destroy();
     }

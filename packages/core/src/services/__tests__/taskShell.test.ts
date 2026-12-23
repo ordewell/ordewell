@@ -139,11 +139,9 @@ describe("a read-only task's shell (ADR-0046)", () => {
     expect(profile.write).toContain(worktree);
     expect(profile.read).toContain(workspace);
     expect(profile.network).toBe(false);
-    for (const outcome of [tests, write, loop]) {
-      expect(ranSealed(outcome.output)).toBe(true);
-      expect(outcome.output).toContain("This task's worktree is writable and is thrown away when the task ends.");
-      expect(outcome.output).toContain('git can read the repository but not record anything in it');
-    }
+    expect([tests, write, loop].every((outcome) => ranSealed(outcome.output))).toBe(true);
+    expect(tests.output).toContain("This task's worktree is writable and is thrown away when the task ends.");
+    expect(tests.output).toContain('git can read the repository but not record anything in it');
   });
 
   it('names its own sealed scratch once a sealed run made it, apart from another attempt\'s, for its native reads (ADR-0046)', async () => {
@@ -356,7 +354,7 @@ describe("a read-only task's shell (ADR-0046)", () => {
       expect(asked).toEqual(['npm test']);
     });
 
-    it('is explained once, in the header of the run that started it, and named in every later one', async () => {
+    it('is explained once, in the header of the run that started it; later results carry the mark alone', async () => {
       const fs = session(new RecordingBackend(), guarded({ preApproved: ['gh issue list'] }));
       const shell = fs.taskShell({ cwd: worktree, writable: worktree });
       const scratchOnly = fs.taskShell({ cwd: workspace });
@@ -369,10 +367,25 @@ describe("a read-only task's shell (ADR-0046)", () => {
       expect(header(first)).toMatch(/^\[Ran sealed instead of being refused: .*\]$/);
       expect(header(first)).toContain("It may have written this task's worktree, so every later command of this task runs sealed too, without the network.");
       expect(header(firstWithout)).toContain("It may have written this task's scratch directory, so every later command of this task runs sealed too, without the network.");
-      for (const outcome of later) {
-        expect(header(outcome)).toMatch(/^\[Ran sealed, as every command of this task is after its first sealed run: no network and no home directory\. .*\]$/);
-        expect(header(outcome)).not.toContain('may have written');
+      expect(later.map(header)).toEqual(['[Ran sealed]', '[Ran sealed]']);
+      expect(later.every((outcome) => ranSealed(outcome.output))).toBe(true);
+    });
+
+    it('reads "Permission denied" as the sandbox\'s only for a path outside the worktree and scratch', async () => {
+      const fs = session(new RecordingBackend(), guarded({ preApproved: [] }));
+      const shell = fs.taskShell({ cwd: worktree, writable: worktree });
+      await shell.run('npm test');
+      const scratch = fs.ran[0].profile!.write[0];
+      const after = async (output: string) => {
+        fs.result = { success: false, output, truncated: false };
+        return (await shell.run('npm test')).output;
+      };
+
+      for (const own of [`bash: ${worktree}/run.sh: Permission denied`, `rm: ${scratch}/x: Permission denied`, 'bash: ./run.sh: Permission denied']) {
+        expect(await after(own)).not.toContain('cannot reach the network');
       }
+      expect(await after(`cp: ${workspace}/src/a.ts: Permission denied`)).toContain('cannot reach the network');
+      expect(await after("Error: EACCES: permission denied, open '/var/db/thing'")).toContain('cannot reach the network');
     });
 
     it('never happens where no sandbox can seal, since no sealed run ever started', async () => {
@@ -398,7 +411,7 @@ describe("a read-only task's shell (ADR-0046)", () => {
       await shell.run('npm test');
 
       await fs.bash('gh issue list');
-      await fs.bash('for f in *.md; do wc -l "$f"; done');
+      const plannerFirst = await fs.bash('for f in *.md; do wc -l "$f"; done');
       await fs.bash('git status');
       const plannerSealed = await fs.bash('for f in *.md; do wc -l "$f"; done');
       await fs.bash('gh issue list');
@@ -411,7 +424,9 @@ describe("a read-only task's shell (ADR-0046)", () => {
         { command: 'gh issue list', sealed: false, network: true },
       ]);
       expect(fs.ran.slice(1).every((r) => r.cwd === workspace)).toBe(true);
-      expect(plannerSealed.output).toMatch(/^\[Ran sealed instead of being refused: no network, no home directory, and nothing it writes reaches the workspace\./);
+      // The task's header was its own; the planner's context still hears its own once.
+      expect(plannerFirst.output).toMatch(/^\[Ran sealed instead of being refused: no network, no home directory, and nothing it writes reaches the workspace\./);
+      expect(plannerSealed.output.split('\n')[0]).toBe('[Ran sealed]');
     });
   });
 

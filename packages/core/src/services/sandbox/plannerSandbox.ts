@@ -647,6 +647,38 @@ export class PlannerShellSandbox {
 const SANDBOX_DENIAL = /Operation not permitted|Read-only file system|Could not resolve host|Temporary failure in name resolution|Network is unreachable|nodename nor servname|ENOTFOUND|EAI_AGAIN/;
 
 /**
+ * Beyond {@link SANDBOX_DENIAL}, how a sealed run's denials read: the same
+ * refusals in other tools' words, and the login it has none of.
+ */
+const SEALED_DENIAL = /EPERM|EROFS|ENETUNREACH|operation not permitted|read-only file system|network is unreachable|Name or service not known|no such host|unable to resolve host|error connecting to |gh auth login|az login|Unable to locate credentials|could not read Username/;
+
+/** Where an absolute path starts in a message, POSIX or drive-lettered. */
+const ROOT = String.raw`(?:[A-Za-z]:[\\/]|/)`;
+/** A path written bare in the text of a message, and one written in quotes. */
+const BARE_PATH = new RegExp(String.raw`(?:^|[\s'"])(${ROOT}[^\s'":]*)`, 'g');
+const QUOTED_PATH = new RegExp(String.raw`['"](${ROOT}[^'"]*)['"]`, 'g');
+
+/**
+ * Whether a sealed run's output shows the sandbox stopping it (ADR-0046). A
+ * refused permission is also how a file with no execute bit reads, so it
+ * counts only where it names a path outside `writable`, the directories the
+ * run may write.
+ */
+export function sealedDenial(output: string, writable: readonly string[]): boolean {
+  if (SANDBOX_DENIAL.test(output) || SEALED_DENIAL.test(output)) return true;
+  return output.split('\n').some((line) => {
+    const denied = /permission denied/i.exec(line) ?? /EACCES/.exec(line);
+    if (!denied) return false;
+    // The path the message is about: in the part just before it (a shell's, a
+    // coreutil's, Go's), or quoted after it (Node's). Earlier parts name the
+    // program complaining.
+    const subject = line.slice(0, denied.index).replace(/:\s*$/, '').split(': ').pop() ?? '';
+    const paths = [...subject.matchAll(BARE_PATH), ...line.slice(denied.index).matchAll(QUOTED_PATH)].map((match) => match[1]);
+    return paths.some((p) => !writable.some((dir) => p === dir || strictlyWithin(p, dir)));
+  });
+}
+
+/**
  * A line appended to a sandboxed command's failure that looks like the
  * sandbox's doing, so the planner reads "the sandbox stopped this" rather
  * than "the repository is broken", and does not retry it.
@@ -671,23 +703,24 @@ const SEALED_RUN_REASONS: Record<SealedRunReason, string> = {
 };
 
 /**
- * The line a sealed run's result starts with (ADR-0036 S4): that it ran
- * sealed and what that means, so a loop of cloud calls that fails on the
- * network is understood rather than retried.
+ * The line the first sealed run of a context starts with (ADR-0036 S4): that
+ * it ran sealed and what that means, so a loop of cloud calls that fails on
+ * the network is understood rather than retried. Said once in a context;
+ * later results start with {@link SEALED_RUN_AGAIN} (ADR-0046).
  */
-export function sealedRunHeader(why: SealedRunReason, task?: { worktree: boolean; first: boolean }): string {
+export function sealedRunHeader(why: SealedRunReason, task?: { worktree: boolean }): string {
   const how = `${SEALED_RUN_MARK}${SEALED_RUN_REASONS[why]}`;
   if (!task) return `${how}: no network, no home directory, and nothing it writes reaches the workspace. $HOME and $TMPDIR are the scratch directory of this session's sealed runs, the one place it can write, which later sealed runs can read.]`;
   // A worktree's `.git` is a file pointing into the repository's own, which stays read-only (ADR-0046).
   const where = task.worktree
     ? "This task's worktree is writable and is thrown away when the task ends. git can read the repository but not record anything in it: a commit, an add or a stash fails, or is gone when the command ends."
     : 'The workspace is read-only: this task has no worktree of its own.';
-  // Said once, by the run that sealed the task's shell; later headers name it (ADR-0046).
-  const onward = task.first
-    ? ` It may have written this task's ${task.worktree ? 'worktree' : 'scratch directory'}, so every later command of this task runs sealed too, without the network.`
-    : '';
+  const onward = ` It may have written this task's ${task.worktree ? 'worktree' : 'scratch directory'}, so every later command of this task runs sealed too, without the network.`;
   return `${how}: no network and no home directory. ${where} $HOME and $TMPDIR are this task's scratch directory, which later commands can read.${onward}]`;
 }
+
+/** A later sealed result's first line, the mark alone: the context has had the whole header (ADR-0046). */
+export const SEALED_RUN_AGAIN = `${SEALED_RUN_MARK}]`;
 
 /** A read-only task's {@link SEALED_FAILURE_NOTE}: it has nowhere to send the work but its report (ADR-0046). */
 export const TASK_SEALED_FAILURE_NOTE = "A sealed run cannot reach the network, the user's credentials or their files outside the workspace, and writes nothing but this task's worktree and scratch directory, so running it again fails the same way. If what it could not do matters, say so in your report.";
