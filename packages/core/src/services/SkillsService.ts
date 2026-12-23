@@ -139,17 +139,33 @@ function boolean(value: string): boolean | undefined {
   return undefined;
 }
 
-/** The frontmatter's `key: value` lines and the body after it; null when the file has none. */
+/** What a block scalar opens with: `>` or `|`, its indicators, and maybe a comment. */
+const BLOCK_SCALAR = /^[|>][-+\d]{0,2}(?:\s+#.*)?$/;
+
+/**
+ * The frontmatter's `key: value` lines and the body after it; null when the file has none.
+ * Lines indented under a key belong to its value, joined with spaces since every
+ * surface shows a field on one line; a key nested in `metadata` is no field either.
+ */
 function splitFrontmatter(raw: string): { fields: Map<string, string>; body: string } | null {
   if (!raw.startsWith('---\n')) return null;
   const end = raw.indexOf('\n---', 4);
   if (end === -1) return null;
-  const fields = new Map<string, string>();
+  const entries: { key: string; indent: number; value: string[] }[] = [];
   for (const line of raw.slice(4, end).split('\n')) {
-    const idx = line.indexOf(':');
+    const text = line.trim();
+    const indent = line.search(/\S/);
+    const open = entries.at(-1);
+    if (open && indent > open.indent) {
+      // A `#` line is a comment, but text in a block scalar.
+      if (!text.startsWith('#') || BLOCK_SCALAR.test(open.value[0])) open.value.push(text);
+      continue;
+    }
+    const idx = text.indexOf(':');
     if (idx === -1) continue;
-    fields.set(line.slice(0, idx).trim(), scalar(line.slice(idx + 1)));
+    entries.push({ key: text.slice(0, idx).trim(), indent, value: [text.slice(idx + 1).trim()] });
   }
+  const fields = new Map(entries.map(({ key, value: [first, ...rest] }) => [key, BLOCK_SCALAR.test(first) ? rest.join(' ') : scalar([first, ...rest].join(' '))]));
   return { fields, body: raw.slice(end + 4).replace(/^\n+/, '') };
 }
 
