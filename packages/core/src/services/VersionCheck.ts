@@ -5,6 +5,7 @@ import { globalDataDir } from '../utils/globalDataDir';
 import { writePrivateFile } from '../utils/privateFile';
 import { upgradeCommand } from '../utils/seaRuntime';
 import { comparePrereleases } from '../utils/version';
+import { inCi } from './FirstRunFeedback';
 
 /**
  * The daily version check (ADR-0048): one ping a day that counts installs
@@ -62,6 +63,12 @@ export interface VersionCheckOptions {
   howToUpdate?: string;
   /** False turns the whole check off, as the off-switch variables do. */
   telemetryEnabled?: boolean;
+  /**
+   * False for a copy that is not an install, someone working on the code: it
+   * sends nothing, shows no notice and mints no install ID, and still names a
+   * newer version an installed copy on the machine left in the state file.
+   */
+  ping?: boolean;
   env?: Record<string, string | undefined>;
   /** Where the state file lives; `globalDataDir()` by default. */
   stateDir?: string;
@@ -281,6 +288,12 @@ export function startVersionCheck(options: VersionCheckOptions): VersionCheck {
       },
     };
   };
+
+  // CI machines are thrown away, so each would count as a new install (ADR-0048).
+  if (options.ping === false || inCi(env)) {
+    check(false);
+    return recheckEveryHour(false);
+  }
 
   const state = rotateInstallId(file, readState(file), now());
   // A notice without an install ID starts over too: no ID means no ping, so

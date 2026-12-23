@@ -275,6 +275,13 @@ describe('Check for updates…', () => {
     expect(shown).toHaveTextContent('the environment this app started in or in ~/.ordewell/.env');
   });
 
+  it('says why a copy that is not counted asked nothing', async () => {
+    main(NONE, { kind: 'off', reason: 'not-sent' });
+    await run(mount());
+    expect(await screen.findByRole('region', { name: 'Checking for new versions is off' }))
+      .toHaveTextContent('This copy asks nothing: it runs from a source checkout, or CI is set in its environment.');
+  });
+
   it('says why when it fails', async () => {
     main(NONE, { kind: 'failed', message: 'offline' });
     await run(mount());

@@ -158,8 +158,9 @@ describe('the brew install check of release.yml and homebrew-publish.yml', () =>
     assert.deepEqual(released.steps.map(({ name, uses }) => name ?? uses.split('@')[0]), ['actions/checkout', 'Install ordewell with brew and test it']);
     assert.deepEqual(released.steps[0].with, { ref: '${{ inputs.tag || github.ref }}', 'persist-credentials': false });
     assert.equal(released.steps[1].run, 'scripts/verify-brew-install.sh "${TAG#v}"');
-    assert.deepEqual(released.env, { TAG: '${{ inputs.tag || github.ref_name }}' });
-    assert.deepEqual(manually.env, { TAG: '${{ inputs.tag }}' });
+    // What brew installs runs here, and must not count as a user's machine (ADR-0048).
+    assert.deepEqual(released.env, { TAG: '${{ inputs.tag || github.ref_name }}', ORDEWELL_NO_VERSION_CHECK: '1' });
+    assert.deepEqual(manually.env, { TAG: '${{ inputs.tag }}', ORDEWELL_NO_VERSION_CHECK: '1' });
   });
 
   it('waits for the publish, and in a release runs only when the homebrew job put the formula in the tap', () => {

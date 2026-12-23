@@ -10,6 +10,12 @@ ordewell.ai. To turn the check off, set `ORDEWELL_NO_VERSION_CHECK=1` or
 Settings, or turn off VS Code's telemetry for the extension. See
 [version check details](https://ordewell.ai/docs#version-check).
 
+Only an installed copy sends that check. A copy run from a source checkout, the
+desktop app or the VS Code extension run for development, and any run with `CI`
+set (to anything but `0`, `false` or `no`) send nothing and show no notice.
+They can still tell you about a newer release that an installed copy on the same
+machine has heard of.
+
 The first time a run on your machine ends with every task passed, the terminal
 UI, the desktop app or VS Code asks once how it went, with links to the
 [feedback discussion](https://github.com/ordewell/ordewell/discussions/115) and

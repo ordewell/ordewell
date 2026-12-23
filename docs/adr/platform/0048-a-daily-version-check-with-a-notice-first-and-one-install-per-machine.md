@@ -18,9 +18,9 @@ read it as a promise.
 
 ## Decision
 
-**Once a day, Ordewell sends `GET https://ordewell.ai/api/v1/ping?v=<version>&id=<installId>`
+**Once a day, an installed Ordewell sends `GET https://ordewell.ai/api/v1/ping?v=<version>&id=<installId>`
 and nothing else, never before a one-time notice has been shown, and never
-when any off switch is set.**
+when any off switch is set. A copy that is not an install sends nothing.**
 
 `startVersionCheck` in core owns the whole behaviour behind one call; a
 surface passes its version and two callbacks, one for the notice and one for
@@ -110,6 +110,21 @@ the update line, and decides only where they appear.
   ID, no file written, no request, and no update line, even from a version a
   file written earlier remembers. Nothing else does: the check is on by
   default on every surface.
+- **Only installs are counted.** The ping is also the count of machines in use,
+  so these send nothing: a CLI or TUI run from a source checkout or a
+  development build (a script node runs that npm or npx did not install, as
+  `ordewell update` reads it), the desktop app run from source
+  (`app.isPackaged` is false), the VS Code extension in development or test
+  mode, and every surface where `CI` is set to anything but `0`, `false`, `no`
+  or nothing. Such a copy shows no notice, mints no install ID, leaves
+  `lastCheckAt` alone and makes no request. It still reads the state file, so it
+  names a newer version an installed copy on the machine learned, which a
+  source CLI or TUI words "pull and rebuild this checkout"; a headless
+  command's daily line still records `updateShownAt`. With no installed copy on
+  the machine it names none. The desktop app's **Check for updates…**, finding
+  none, says this copy asks nothing rather than that it is up to date.
+  Ordewell does not try to tell whether an AI agent started it: people run it
+  through them.
 
 ## Where it runs
 
@@ -223,7 +238,8 @@ directory and a fake `fetch`, so a remembered version, one another surface
 already showed today, the toggle and each variable are asserted on what the
 service names, and its renderer tests drive the real frame from a fake main,
 from that state to the banner, its actions and the status bar item.
-`vitest.setup.ts`, `scripts/ci.mjs` and the CI job set
+`vitest.setup.ts`, `scripts/ci.mjs`, the CI job and the jobs of `release.yml`
+and `homebrew-publish.yml` that install with brew set
 `ORDEWELL_NO_VERSION_CHECK=1`, so code that starts a check as a side effect
 never reaches ordewell.ai from a test or a CI run. The TUI's notice is asserted
 in the rendered welcome, like the rest of the welcome, and its update line in
@@ -249,6 +265,10 @@ still running afterwards, and one with the same contract is driven.
   Rejected: the user would pay for a request and get nothing back. The update
   line is what the check gives in return, and since the server may still answer
   204, a count-only server costs the contract nothing.
+- **Have an uncounted copy ask a public source for the latest version**, such
+  as the GitHub releases API, so a checkout with no installed copy beside it
+  still hears of one. Rejected: it adds a request, to a third party, for a
+  person who learns of releases by pulling.
 - **Ask npm directly.** Read the latest version from the npm registry, as
   update notifiers do. Rejected: it counts nothing, the extension is not
   installed from npm, and it still hands the IP address to a third party. One
@@ -299,6 +319,8 @@ still running afterwards, and one with the same contract is driven.
 
 ## Consequences
 
+- A machine where Ordewell only runs from source hears of no newer version.
+- A standalone binary built by hand is counted like a released one.
 - A headless command that finishes before the day's ping answers stays alive
   until the answer or the three-second abort, once a day at most.
 - Two surfaces starting in the same instant on a day that is due can both ping;
@@ -327,3 +349,4 @@ still running afterwards, and one with the same contract is driven.
 - 2026-11-17 — VS Code's message keeps its own once-a-day clock in `globalState`, apart from `updateShownAt`.
 - 2026-11-17 — every answer's version is kept for every copy and never cleared by no news; the hourly timer re-reads it, in the process that showed the notice too.
 - 2026-12-02 — `ordewell demo` starts no version check ([ADR-0079](../surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md)).
+- 2026-12-23: only installs are counted: a source checkout, a development run of the desktop app or the VS Code extension, and CI send nothing.
