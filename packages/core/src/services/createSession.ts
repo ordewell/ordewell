@@ -1699,8 +1699,9 @@ export class Session {
 
   /** The run settings this session shows and starts its runs with (ADR-0030): its own copy, not the file's. */
   runSettings(): GlobalRunSettings {
-    // The Planned-with line keeps no copy: every landing reads the user's saved setting (ADR-0030).
-    return { ...this.runSettingsValue, plannedWithTrailer: this.plannedWithTrailer() };
+    // The Planned-with line and the connectors choice keep no copy: every landing, and every task as it starts, reads the user's saved setting (ADR-0030).
+    const tasksUseClaudeAiConnectors = this.settingsFn().run?.tasksUseClaudeAiConnectors ?? this.runSettingsValue.tasksUseClaudeAiConnectors;
+    return { ...this.runSettingsValue, plannedWithTrailer: this.plannedWithTrailer(), tasksUseClaudeAiConnectors };
   }
 
   /**

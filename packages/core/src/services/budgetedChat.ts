@@ -135,8 +135,8 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * again whole by {@link resend}, so no tool runs twice.
    */
   private held: CallInput<M> | null = null;
-  /** The open turn, and where its messages begin: its own context is never condensed as history that landed. */
-  private turn: { id: string; at: number } | null = null;
+  /** The open turn, and where its messages begin: its own context is never condensed as history that landed. `cleaned`: a cleanup of the record ran in it. */
+  private turn: { id: string; at: number; cleaned?: boolean } | null = null;
   /** The calls the open turn made that its condensed rounds no longer show, carried from one condensing to the next. */
   private done: string[] = [];
   /** The same calls by {@link callKey}, each to the head of what it returned: what answers one asked for again (see {@link answered}). */
@@ -497,7 +497,9 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     let outcome: PlannerCompactionOutcome = 'stopped';
     try {
       if (landed) await stage(async () => {
-        const cleanup = compaction.host.cleanup();
+        // One a turn: a summary that failed after it is tried again before the next call, and the record is as it left it.
+        const cleanup = turn.cleaned ? null : compaction.host.cleanup();
+        if (cleanup) turn.cleaned = true;
         if (cleanup) await runCleanup(cleanup, (within) => cleanRecord(compaction.clean, { model, limits, cleanup, signal: within }, (record) => this.chat.onUsage?.(record)), signal);
         return this.condenseLanded(landed, id, summarize, compaction.host);
       });

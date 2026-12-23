@@ -492,6 +492,17 @@ launch, before a tool call exists for the approval policy to see. A read-only
 task instead withholds project configuration and native writes as ADR-0046
 specifies.
 
+- **Account connectors are not part of it.** The claude.ai connectors (mail,
+  documents, a to-do list) come with the user's account, not with the
+  repository, and no setting source governs them. A Claude Code task, root or
+  delegated, and a subplanner's process start with
+  `ENABLE_CLAUDEAI_MCP_SERVERS=false` under every `taskRunnerConfig`, unless
+  the user turns on *Let tasks use my claude.ai connectors*
+  (`tasksUseClaudeAiConnectors`, off by default,
+  [ADR-0030](../supervision/0030-global-run-settings.md)); a `minimal` one
+  starts without them even then. The setting is read as each process starts.
+  The user's own planner keeps them: they may ask it to use one. The user's
+  skills, settings, plugins and MCP servers load as before.
 - **That is deliberate.** A task is where the repository's own tools run: its
   formatter, its lint rules, its test harness, the skills and commands its
   authors set up, and the servers that reach the systems they work with. A
@@ -791,3 +802,4 @@ specifies.
 - 2026-12-03 — a DeepSeek Harness planner starts in a private directory with homes of its own and its skill and instruction rows off, out of reach of the repository's instruction files and skills, which are handed it as text where they are instructions (ADR-0060).
 - 2026-12-03 — a Grok Build planner starts in a private directory with a home of its own, trusting no folder and with its Claude Code and Cursor loaders off, out of reach of the repository's and the home's rules, hooks and servers; its rule files are handed it as text (ADR-0060).
 - 2026-12-03 — a Kimi Code planner starts in a private directory with a home of its own, out of reach of the repository's instructions, skills, agent profiles and MCP config, its instruction files handed it as text (ADR-0060).
+- 2026-12-23 — a Claude Code task and a subplanner start without the account's claude.ai connectors unless the user turns them on: a connector is not the repository's toolchain, what it carries rides in every call of the attempt, and a tool that acts on the user's accounts is within reach of a prompt injection where nobody is watching.

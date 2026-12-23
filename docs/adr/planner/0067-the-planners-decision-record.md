@@ -51,7 +51,11 @@ The planner is told the record the way it is told the plan block (ADR-0012
 T10). It sees the standing entries whole once per live context, in a
 `<decision_record>` block grouped by kind. After that it sees only the entries
 and retirements it did not make itself in that context, in a
-`<decision_record_changes>` block. What it recorded itself it was answered with. A
+`<decision_record_changes>` block. What it recorded itself it was answered with.
+An entry it holds is told as closed even where the one that superseded it was
+closed since. An API planner's cleanup is not its context's own: where the
+summary after it fails and that context goes on, the next turn tells what the
+cleanup changed, and again what the planner recorded after it. A
 checkpoint's notice restates the standing record whole, so the context the
 checkpoint starts already holds the record. The checkpoint stores how many
 entries the record had and how many of them were retired (`checkpoint.record`,
@@ -91,7 +95,7 @@ the summary alone.
   redaction (`redactSummaryText`, ADR-0061 P1) after R1's check has read the
   raw words.
 - **The record is bounded (R5).** It holds at most 150 live entries. Past that,
-  an addition is refused and the planner is told to supersede or retire what no
+  an addition is refused, judged on what its call would leave live, and the planner is told to supersede or retire what no
   longer stands: a superseding entry replaces a live one, so it is never refused,
   and closed entries, which no fresh context is told, do not count. This is the
   last backstop behind the budget.
@@ -102,7 +106,8 @@ the summary alone.
   may record too.
 - **Only the user's words or the end of the work close a constraint.** A
   constraint is never merged, nor superseded by anything but another constraint
-  quoting a later message of the user's. It is retired only with a cause:
+  quoting a later message of the user's: later than the last one that held its
+  words when it was recorded, so never the message it came from. It is retired only with a cause:
   `replaced`, whose reason must quote a later message of theirs, or `ended`,
   whose reason names the work it governed. The quote is checked; that the work
   ended is the planner's judgement, kept with its reason.
@@ -113,7 +118,8 @@ the summary alone.
 - **No upkeep during a run.** Nothing in a normal turn asks the planner to review
   or tidy the record. That is the cleanup's job alone.
 - **A cleanup never stands in a checkpoint's way.** It is bounded to one turn and
-  to `CLEANUP_LIMITS`. If it fails, runs out of time or changes nothing, the
+  to `CLEANUP_LIMITS`, and runs once in a user's turn however often an automatic
+  compaction is tried in it. If it fails, runs out of time or changes nothing, the
   checkpoint is written of the record as it stands. A stop during it stops the
   compaction, and what the cleanup had recorded by then is kept.
 - **Closing is additive on the wire.** `retired` and `alsoSupersedes` are optional
@@ -196,3 +202,4 @@ the summary alone.
 - 2026-11-10 — accepted and implemented: the `record` tool, the record on the plan, and the seeded checkpoint for `/compact` and automatic compaction.
 - 2026-11-13 — R5 counts live entries only, so a superseding entry is accepted at the limit; counting superseded ones froze a full record for good.
 - 2026-12-23 — entries can be retired and merged, every checkpoint opens with a cleanup under a soft size budget, a constraint is closed only by the user's later words or the end of its work, and closed entries are read with `task_query`.
+- 2026-12-23 — a review's fixes: a held entry whose successor closed is told as closed, "later" is judged from the message a constraint came from, a context that outlives a failed summary is told its cleanup's changes, and the limit is judged on what a call leaves live.

@@ -414,7 +414,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   under `research` and the shell tools under ADR-0036's opt-in), no setting source, `--strict-mcp-config`, connectors
   off, and Ordewell's server alone. These go together and never apart: with a connector left on, its tools come along.
   `ToolSearch` stays though it finds little here: without it a model reopened on a Continue read Ordewell's tools as
-  missing and ended saying it had no `task_complete`. `user` leaves the spawn as a planner's. Ordewell's own list for the role is not cut: it is what the role does. Codex and OpenCode
+  missing and ended saying it had no `task_complete`. `user` leaves the spawn as a planner's, but for the
+  claude.ai connectors, which it goes without as a task does (ADR-0028). Ordewell's own list for the role is not cut: it is what the role does. Codex and OpenCode
   are started as they were.
 - **Plain `tools/call` (R12).** No MCP Tasks, subscriptions, sampling or internal A2A. MCP 2026-07-28 is
   stateless, and references passed as arguments fit it. Delivery goes over each runner's own message path

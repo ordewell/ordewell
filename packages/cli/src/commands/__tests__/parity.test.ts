@@ -15,7 +15,7 @@ const TUI_ONLY: Record<string, string> = {
   quit: 'nothing to exit — a CLI command has already returned',
   new: 'every `ordewell plan` already starts a fresh session',
   delete: '`ordewell sessions delete <id>`',
-  settings: 'a stepped panel over the headless `ordewell auto`, `supervisor`, `automerge`, `trailer`, `autorun`, `delegation` and `parallel` commands',
+  settings: 'a stepped panel over the headless `ordewell auto`, `supervisor`, `automerge`, `trailer`, `autorun`, `connectors`, `delegation` and `parallel` commands',
   open: 'it opens a task\'s view in the full-screen terminal; a shell has no view to switch to, and `ordewell checkpoint` answers from one',
   inbox: 'it lists what the run waits on from the full-screen terminal\'s live run view and answers in place; each answer is already a headless command (`ordewell retry`, `skip`, `checkpoint`, `merge`)',
   mouse: 'it configures the full-screen terminal, which only the TUI holds (ORDEWELL_TUI_MOUSE persists it)',
@@ -31,7 +31,7 @@ const CLI_ONLY = [
   'web', 'setup', 'models', 'skills', 'tui', 'status', 'report',
   'stop-server', 'run-task', 'mark-complete', 'plan',
   // The headless form of the `/settings` panel's rows.
-  'auto', 'supervisor', 'automerge', 'trailer', 'autorun', 'delegation', 'parallel',
+  'auto', 'supervisor', 'automerge', 'trailer', 'autorun', 'connectors', 'delegation', 'parallel',
   // The headless form of `/planner`'s model and effort steps.
   'model', 'planner-effort',
   // A checkout's own setup, for the daemon's Docker; a task's container is not a thing to manage from a run.

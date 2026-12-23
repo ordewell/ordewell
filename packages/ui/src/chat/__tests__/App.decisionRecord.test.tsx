@@ -35,8 +35,19 @@ describe('the planner\'s decision record', () => {
 
   it('shows the superseded entries, marked, when asked', () => {
     const { container } = render(<DecisionRecordPanel record={RECORD} />);
-    fireEvent.click(screen.getByLabelText(/Show 1 superseded/));
+    fireEvent.click(screen.getByLabelText(/Show 1 closed/));
     expect(container.textContent).toContain('D1 Use SQLite (superseded by D2)');
+  });
+
+  it('marks every merged entry and each retired one', () => {
+    const { container } = render(<DecisionRecordPanel record={[
+      ...RECORD,
+      entry({ id: 'D3', kind: 'decision', text: 'Released v1', why: 'it was ready', retired: { reason: 'the release is out', at: 1, timestamp: 't' } }),
+      entry({ id: 'D4', kind: 'decision', text: 'LMDB, migrated by hand', why: 'one table', supersedes: 'D2', alsoSupersedes: ['Q1'] }),
+    ]} />);
+    fireEvent.click(screen.getByLabelText(/Show 4 closed/));
+    expect(container.textContent).toContain('Q1 Which migration tool? (superseded by D4)');
+    expect(container.textContent).toContain('D3 Released v1 (retired)');
   });
 
   it('draws nothing for a plan with no record, and offers no toggle without superseded entries', () => {

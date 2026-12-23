@@ -45,6 +45,7 @@ export interface UserGitScope {
   repo?: string;
 }
 
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const ORDEWELL_BRANCH = /^ordewell(-preserved)?\//;
 const WORKTREES = `${path.sep}.ordewell${path.sep}worktrees${path.sep}`;
 
@@ -203,13 +204,18 @@ export function createUserGit(deps: UserGitDeps) {
       const checkout = await open(scope, { folder: true });
       const file = reader.writable(checkout.root, request.path);
       let now: string | null = null;
+      let marked = false;
       if (fs.existsSync(file)) {
         if (!fs.statSync(file).isFile()) refused(`"${request.path}" is not a file.`);
-        now = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+        const bytes = fs.readFileSync(file);
+        now = createHash('sha256').update(bytes).digest('hex');
+        marked = bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM);
       }
       if (now !== request.baseHash) throw new UserGitError('stale', `"${request.path}" ${now === null ? 'is gone' : request.baseHash === null ? 'exists now' : 'changed'} since you opened it: reopen it before saving.`);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, request.text);
+      // A read decodes the byte-order mark away, so the text cannot say whether the file has one.
+      const text = request.text.replace(/^\uFEFF/, '');
+      fs.writeFileSync(file, marked ? `\uFEFF${text}` : text);
       record(scope, checkout, `saved ${request.path}`);
       return answer(checkout, scope.workspace);
     },
