@@ -976,7 +976,7 @@ export class PlannerConversation {
       return { at, entry };
     });
     return [...landed, ...(this.openTurn?.writes.entries ?? [])]
-      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({ at, text: entry.content }));
+      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({ at, text: entry.content, timestamp: entry.timestamp }));
   }
 
   /**
