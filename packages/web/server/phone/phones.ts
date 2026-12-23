@@ -1,4 +1,5 @@
 import { E2eStore, encodePairingUri, isDisplayName, relayUrlProblem, thisMachine, type PairPhoneResponse, type PhonesResponse, type RelayLinkState } from '@ordewell/core';
+import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
 
 export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
@@ -54,11 +55,15 @@ export class Phones {
 
   list(): PhonesResponse {
     const { url, link, problem } = this.reach();
+    const seen = new LastSeen(this.store.dir).all();
     return {
       relay: url ?? null,
       link,
       ...(problem ? { problem } : {}),
-      phones: this.store.phones().map(({ id, name, pairedAt }) => ({ id, name, pairedAt })),
+      phones: this.store.phones().map(({ id, name, pairedAt }) => {
+        const lastSeen = seen.get(id);
+        return { id, name, pairedAt, ...(lastSeen === undefined ? {} : { lastSeen }) };
+      }),
     };
   }
 
@@ -69,7 +74,14 @@ export class Phones {
     const { id, secret, expires } = this.store.openPairing(Math.floor(Date.now() / 1000));
     this.changed();
     const uri = encodePairingUri({ relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) });
-    return { uri, expires, link, ...(problem ? { problem } : {}) };
+    return { id, uri, expires, link, ...(problem ? { problem } : {}) };
+  }
+
+  /** Ends the invite `id` before a phone takes it. False when there is no such invite left. */
+  endInvite(id: string): boolean {
+    const ended = this.store.consumePairing(id);
+    if (ended) this.changed();
+    return ended;
   }
 
   /** False when this computer holds no such phone. */

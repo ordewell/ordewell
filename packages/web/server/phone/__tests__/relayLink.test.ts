@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { encodePairedPhones, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeDir } from '@ordewell/core/testing';
 import { startComputer, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
 import { PhoneSocket, TestPhone, until } from './testPhone';
@@ -46,6 +48,20 @@ describe('pairing', () => {
     }
     const order = relay.told.map((message) => message.type);
     expect(order).toEqual(['allowlist', ...Array.from({ length: 3 }, () => ['pairing.open', 'allow', 'pairing.close']).flat()]);
+  });
+
+  it('says when a paired phone was last here, and nothing of one that has not come back', async () => {
+    const before = Date.now();
+    await computer.pairedPhone('Mine');
+    const other = new TestPhone();
+    await other.pair(computer.phones.pair().uri, 'Other');
+    await until(() => computer.store.phones().length === 2, 'the second phone');
+    computer.link.look();
+
+    const [mine, idle] = ['Mine', 'Other'].map((name) => computer.phones.list().phones.find((phone) => phone.name === name));
+    expect(Date.parse(mine?.lastSeen ?? '')).toBeGreaterThanOrEqual(before);
+    expect(idle).toBeDefined();
+    expect(idle).not.toHaveProperty('lastSeen');
   });
 
   it('pairs one phone with one code', async () => {
@@ -106,6 +122,22 @@ describe('pairing', () => {
     for (const frame of session.send(Buffer.from(JSON.stringify({ v: 1, name: 'Late' })))) phone.socket.send(frame);
     await settled();
 
+    expect(computer.store.phones()).toEqual([]);
+  });
+
+  it('is refused with a code that was put away before it was used', async () => {
+    const { uri, id } = computer.phones.pair();
+    const phone = new TestPhone();
+    phone.scan(uri);
+    await until(() => relay.told.some((message) => message.type === 'pairing.open'), 'the invite');
+    expect(computer.phones.endInvite(id)).toBe(true);
+
+    await until(() => relay.told.some((message) => message.type === 'pairing.close'), 'the relay to be told');
+    relay.dishonest = true;
+    phone.socket = await PhoneSocket.open(phone.invite.relay, phone.invite.room, phone, phone.invite.pairing);
+    void phone.greetForPairing().catch(() => undefined);
+    await settled(500);
+    expect(phone.socket.data).toEqual([]);
     expect(computer.store.phones()).toEqual([]);
   });
 
@@ -200,6 +232,27 @@ describe('a paired phone', () => {
     expect(computer.session.resolveApproval).not.toHaveBeenCalled();
   });
 
+  it('has a few reads at a time done, the rest in turn, and anything else at once', async () => {
+    const phone = await computer.pairedPhone();
+    const waiting: Array<() => void> = [];
+    let most = 0;
+    computer.pool.discoverPlannerCatalogs.mockImplementation(() => new Promise<undefined>((resolve) => {
+      waiting.push(() => resolve(undefined));
+      most = Math.max(most, waiting.length);
+    }));
+    const reads = Array.from({ length: 12 }, () => phone.call('GET', '/api/settings?workspace=%2Fw'));
+    await until(() => waiting.length === 4, 'the first reads');
+    await settled();
+    expect((await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true })).status).toBe(200);
+    expect(computer.requests.filter((line) => line.startsWith('GET /api/settings'))).toHaveLength(4);
+
+    let done = false;
+    const all = Promise.all(reads).then((answers) => { done = true; return answers; });
+    await until(() => { waiting.splice(0).forEach((finish) => finish()); return done; }, 'the rest');
+    expect((await all).map(({ status }) => status)).toEqual(Array.from({ length: 12 }, () => 200));
+    expect(most).toBeLessThanOrEqual(4);
+  });
+
   it('is told to wait when it asks for more than any app would', async () => {
     const phone = await computer.pairedPhone();
     const statuses: number[] = [];
@@ -208,6 +261,44 @@ describe('a paired phone', () => {
     }
     expect(statuses).toContain(429);
     expect(statuses.slice(0, 200).every((status) => status === 200)).toBe(true);
+  });
+});
+
+describe('a phone that does not read what it asked for', () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), 'ordewell-large-'));
+    // 60 MiB once it is an answer, in base64: two of them are near all the computer keeps for one phone.
+    writeFileSync(join(folder, 'large.png'), Buffer.alloc(45 * 1024 * 1024));
+  });
+  afterEach(() => removeDir(folder));
+
+  it('is kept two whole answers at most, and is served again once it has let them go', async () => {
+    const phone = await computer.pairedPhone();
+    const stream = phone.follow('/ws/session/s1');
+    await until(() => stream.frames.length === 1, 'the stream');
+    // It goes on answering and grants no more of any answer.
+    Object.assign(phone.channel as object, { nextCredit: () => undefined });
+    const first = stream.id + 1;
+    const ends: string[] = [];
+    const path = `/api/files/content?workspace=${encodeURIComponent(folder)}&repo=.&path=large.png&encoding=base64`;
+    for (let i = 0; i < 6; i += 1) void phone.ask('GET', path).then((end) => ends.push('closed' in end ? end.closed : String(end.status)));
+
+    await until(() => ends.length >= 4, 'the answers there was no room for', 20_000);
+    await settled();
+    expect(ends).toEqual(['unavailable', 'unavailable', 'unavailable', 'unavailable']);
+    // A short answer still fits, and a frame that does not ends its stream.
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
+    computer.sockets.get('s1')?.[0].send(JSON.stringify({ type: 'text', text: 'x'.repeat(12 * 1024 * 1024) }));
+    await until(() => stream.closed !== undefined, 'the stream to be closed');
+    expect(stream.closed?.code).toBe('behind');
+
+    for (let id = first; id < first + 6; id += 1) phone.channel?.close(id, 'cancelled');
+    phone.flush();
+    void phone.ask('GET', path).then((end) => ends.push(JSON.stringify(end)));
+    expect(await phone.responds()).toBe(true);
+    await settled(500);
+    expect(ends).toHaveLength(4);
   });
 });
 
@@ -474,6 +565,78 @@ describe('a relay that lies', () => {
     for (let i = 0; i < 500; i += 1) relay.toComputer({ kind: 'data', peer: phone.key, payload: greeting });
     await settled(300);
     expect(answers() - before).toBeLessThanOrEqual(12);
+  });
+
+  describe.each<[string, (relay: TestRelay) => void]>([
+    ['frames of no phone', (from) => from.toComputer({ kind: 'data', peer: toBase64url(randomBytes(32)), payload: randomBytes(128) })],
+    ['news of phones', (from) => from.toComputer({ kind: 'control', message: { type: 'presence', peer: toBase64url(randomBytes(32)), online: true } })],
+    ['pings', (from) => from.computer?.ping()],
+    ['pongs nobody asked for', (from) => from.computer?.pong()],
+  ])('and floods the computer with %s', (_what, send) => {
+    it('is hung up on, and not dialled again for a minute', async () => {
+      const connected = relay.computers.length;
+      const flooded = relay.computer;
+      /** The computer read everything so far, or reads no more. */
+      const heard = () => new Promise<void>((resolve) => {
+        const late = setTimeout(resolve, 200);
+        const mark = String(Math.random());
+        flooded?.on('pong', function answered(data: Buffer) {
+          if (data.toString() !== mark) return;
+          flooded.off('pong', answered);
+          clearTimeout(late);
+          resolve();
+        });
+        flooded?.ping(mark);
+      });
+      for (let i = 0; i < 30_000 && relay.computer === flooded; i += 1) {
+        send(relay);
+        // Paced: `ws` itself hangs up on pings that come faster than it answers.
+        if (i % 50 === 49) await heard();
+      }
+      await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
+      expect(computer.phones.list().problem).toBe('The relay sent far more than any phone would. Trying again in a minute.');
+      // Any other loss is dialled again within a second.
+      await settled(1_500);
+      expect(relay.computers).toHaveLength(connected);
+    });
+  });
+
+  // The pieces of one message are read and never told of, so no count of messages holds them.
+  describe('and cuts a message into pieces', () => {
+    const cut = (bytes: Uint8Array, size: number, empty = 0) => {
+      for (let at = 0; at < bytes.length; at += size) relay.computer?.send(bytes.subarray(at, at + size), { fin: false });
+      for (let i = 0; i < empty; i += 1) relay.computer?.send(Buffer.alloc(0), { fin: false });
+      relay.computer?.send(Buffer.alloc(0), { fin: true });
+    };
+    const frame = (bytes: number) => encodeRelayFrame({ kind: 'data', peer: toBase64url(randomBytes(32)), payload: randomBytes(bytes) });
+
+    it('is heard when they are what a proxy could make of the largest one', async () => {
+      const connected = relay.computers.length;
+      const phone = await computer.pairedPhone();
+      for (let i = 0; i < 20; i += 1) cut(frame(65_535), 4_096);
+      expect((await phone.call('GET', '/api/server')).status).toBe(200);
+      expect(relay.computers).toHaveLength(connected);
+    });
+
+    it('is hung up on for a minute when they are far more', async () => {
+      const connected = relay.computers.length;
+      cut(frame(128), 1_024, 200);
+      await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
+      expect(computer.phones.list().problem).toBe('The relay sent far more than any phone would. Trying again in a minute.');
+      await settled(1_500);
+      expect(relay.computers).toHaveLength(connected);
+    });
+  });
+
+  it('is heard out while its frames are a phone\'s, however many', async () => {
+    const phone = await computer.pairedPhone();
+    for (let i = 0; i < 12_000; i += 1) {
+      phone.channel?.ping();
+      phone.flush();
+      if (i % 1000 === 999) await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(await phone.responds()).toBe(true);
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
   });
 
   it('gets nothing done with random bytes under any key', async () => {

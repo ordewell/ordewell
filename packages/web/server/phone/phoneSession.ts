@@ -8,6 +8,7 @@ import { bodyCap } from '../nodeAdapter';
 import { decidePhoneRequest, decidePhoneSocket } from '../security/phoneGate';
 import { sessionOfCall, sessionOfStream, type Door, type Doors } from './doors';
 import { Allowance } from './allowance';
+import { Turns } from './turns';
 
 /** Calls and streams a phone may open at once and over time: far past what an app's screens ask for. */
 const OPENS = { burst: 256, perSecond: 64 };
@@ -18,6 +19,19 @@ const OPENS = { burst: 256, perSecond: 64 };
 const MAX_UNDERWAY = 128;
 /** Their request bodies, together. */
 const MAX_UNDERWAY_BYTES = 2 * CHANNEL_LIMITS.maxBodyBytes;
+/**
+ * Answers and frames held for one phone until it reads them, those still coming
+ * from the daemon included. The channel limits each alone, and a phone may have
+ * 64 of them open.
+ */
+const MAX_UNREAD_BYTES = 2 * CHANNEL_LIMITS.maxAnswerBytes;
+/**
+ * Reads the daemon does at once for one phone: each may make a whole file into
+ * an answer before the phone's room for it is known. Only one while another
+ * whole answer would not fit. What is no read never waits, so a phone can
+ * always stop a run or answer an approval.
+ */
+const READS_AT_ONCE = 4;
 
 /**
  * How long a greeting waits for the phone's first transport frame, which alone
@@ -44,8 +58,11 @@ export class PhoneSession {
   /** The calls the phone still waits for. */
   private readonly waited = new Set<number>();
   private readonly streams = new Map<number, WebSocket | undefined>();
+  private readonly reads = new Turns(() => (this.roomFor(CHANNEL_LIMITS.maxAnswerBytes) ? READS_AT_ONCE : 1));
   private underway = 0;
   private underwayBytes = 0;
+  /** Answer bytes read from the daemon and not yet the channel's. */
+  private arriving = 0;
   private over = false;
   private greeted = false;
   private heardAt = Date.now();
@@ -81,6 +98,11 @@ export class PhoneSession {
   /** The channel ended and its last word is taken: nothing more will come of this session. */
   get spent(): boolean {
     return this.over || this.channel.ended;
+  }
+
+  /** Its phone sent a frame only it could: the greeting was no replay. */
+  get proved(): boolean {
+    return this.session.peerConfirmed;
   }
 
   /** Ends a phone that never proved itself, or has gone silent without the relay saying it left. */
@@ -141,36 +163,54 @@ export class PhoneSession {
 
   // ---- calls -----------------------------------------------------------------
 
-  private async call({ id, method, path, body }: Call): Promise<void> {
+  private async call(call: Call): Promise<void> {
+    const { id, method, path, body } = call;
     const busy = this.underway >= MAX_UNDERWAY || this.underwayBytes + body.length > MAX_UNDERWAY_BYTES;
     if (!this.opens.take() || busy) return this.refuse(id, 429, 'Too many requests at once: wait a moment and try again.');
     // As the daemon refuses it, but before it is parsed here: hung up on, a daemon on another port could be heard to say nothing.
     const cap = bodyCap(method, path);
     if (body.length > cap.max) return this.refuse(id, 413, cap.message, cap.code);
     const target = new URL(path, 'http://daemon');
-    const json = body.length > 0 ? parsed(body) : undefined;
+    const json = body.length > 0 ? jsonObjectIn(body) : undefined;
     const decision = decidePhoneRequest({ method, path: target.pathname, workspaces: target.searchParams.getAll('workspace'), body: json });
     if (!decision.allow) return this.refuse(id, decision.status, decision.reason);
+    // What cannot be read here cannot be judged here, and another daemon that reads it judges nothing.
+    if (body.length > 0 && !json) return this.refuse(id, 400, 'The request body must be a JSON object.');
 
     this.underway += 1;
     this.underwayBytes += body.length;
     try {
-      const door = await this.doors.for(sessionOfCall(method, target, json));
-      // The phone left, was removed or gave this up while its daemon was looked for: nothing was asked yet, so nothing is.
-      if (!this.waited.has(id)) return;
-      if (!door) return this.drop(id, 'unavailable');
-      const answer = await this.ask(door, id, method, path, body);
-      if (answer === 'too-large') return this.drop(id, 'too-large');
-      if (this.waited.delete(id)) this.channel.answer(id, answer.status, answer.body);
-    } catch (err) {
-      this.drop(id, isConnectionRefused(err) ? 'unavailable' : 'failed');
+      const serve = (): Promise<void> => this.serve(call, sessionOfCall(method, target, json));
+      await (method === 'GET' ? this.reads.run(serve) : serve());
     } finally {
       this.underway -= 1;
       this.underwayBytes -= body.length;
     }
   }
 
-  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large'> {
+  /** Has the daemon that holds `session` do what was asked, and hands the phone its answer. */
+  private async serve({ id, method, path, body }: Call, session: ReturnType<typeof sessionOfCall>): Promise<void> {
+    try {
+      // The phone left, was removed or gave this up while it waited its turn.
+      if (!this.waited.has(id)) return;
+      const door = await this.doors.for(session);
+      // Or while its daemon was looked for: nothing was asked yet, so nothing is.
+      if (!this.waited.has(id)) return;
+      if (!door) return this.drop(id, 'unavailable');
+      const answer = await this.ask(door, id, method, path, body);
+      if (typeof answer === 'string') return this.drop(id, answer);
+      if (this.waited.delete(id)) this.channel.answer(id, answer.status, answer.body);
+    } catch (err) {
+      this.drop(id, isConnectionRefused(err) ? 'unavailable' : 'failed');
+    }
+  }
+
+  private roomFor(bytes: number): boolean {
+    return this.channel.waitingBytes + this.arriving + bytes <= MAX_UNREAD_BYTES;
+  }
+
+  /** The daemon's answer, or why the phone gets none. */
+  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'unavailable'> {
     const headers: Record<string, string> = {
       Host: `127.0.0.1:${door.port}`, Accept: 'application/json', Authorization: bearerHeaderValue(door.token), ...machineHeaders(this.phone),
     };
@@ -178,24 +218,32 @@ export class PhoneSession {
       headers['Content-Type'] = 'application/json';
       headers['Content-Length'] = String(body.length);
     }
-    return new Promise((resolve, reject) => {
+    let chunks: Buffer[] = [];
+    let size = 0;
+    const release = (): void => {
+      this.arriving -= size;
+      size = 0;
+      chunks = [];
+    };
+    return new Promise<Awaited<ReturnType<PhoneSession['ask']>>>((resolve, reject) => {
       const request = http.request({
         host: '127.0.0.1', port: door.port, method, path, headers,
         // With an agent of any kind node dials the port itself, past `createConnection`.
         ...(door.connect ? { createConnection: door.connect } : { agent: false }),
       }, (response) => {
-        let chunks: Buffer[] = [];
-        let size = 0;
         response.on('data', (chunk: Buffer) => {
+          if (request.destroyed) return;
           // Read to its end and kept no longer: the daemon finishes what it took, for nobody.
-          if (!this.waited.has(id)) chunks = [];
-          else {
+          if (!this.waited.has(id)) return release();
+          const fits = size + chunk.length <= CHANNEL_LIMITS.maxAnswerBytes;
+          if (fits && this.roomFor(chunk.length)) {
             size += chunk.length;
+            this.arriving += chunk.length;
             chunks.push(chunk);
-            if (size <= CHANNEL_LIMITS.maxAnswerBytes) return;
-            resolve('too-large');
-            request.destroy();
+            return;
           }
+          resolve(fits ? 'unavailable' : 'too-large');
+          request.destroy();
         });
         response.on('end', () => resolve({ status: response.statusCode ?? 502, body: Buffer.concat(chunks) }));
         response.on('error', reject);
@@ -203,7 +251,7 @@ export class PhoneSession {
       });
       request.on('error', reject);
       request.end(body.length > 0 ? body : undefined);
-    });
+    }).finally(release);
   }
 
   /** A refusal of the link's own, in the shape the daemon's are. */
@@ -240,6 +288,7 @@ export class PhoneSession {
     let failed: ChannelCloseCode = 'unavailable';
     socket.on('message', (data: Buffer) => {
       if (this.streams.get(id) !== socket) return;
+      if (!this.roomFor(data.length)) this.channel.close(id, 'behind');
       // Behind, or too large: the channel has said so, and the daemon's socket goes too.
       if (!this.channel.frame(id, data)) {
         this.streams.delete(id);
@@ -274,11 +323,12 @@ export class PhoneSession {
   }
 }
 
-function parsed(body: Uint8Array): unknown {
+/** The body as the daemon will read it: `Request.json` drops a byte order mark, as TextDecoder does and Buffer does not. */
+function jsonObjectIn(body: Uint8Array): Record<string, unknown> | undefined {
   try {
-    return JSON.parse(Buffer.from(body).toString('utf8'));
+    const value: unknown = JSON.parse(new TextDecoder().decode(body));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
   } catch {
-    // The route says what it makes of it; the row judged by its body is refused without one.
     return undefined;
   }
 }

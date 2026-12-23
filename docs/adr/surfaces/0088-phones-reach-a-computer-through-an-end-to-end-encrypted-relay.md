@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts). Not built: the push endpoint, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -221,7 +221,7 @@ The second handshake message's payload is empty.
 
 Each transport message is one DATA frame, and its plaintext starts with one
 byte of kind: `0x01` the last or only piece of a message, `0x02` a piece with
-more to follow, `0x03` REKEY, with no body. A sender rekeys its sending key
+more to follow, which is never empty, `0x03` REKEY, with no body. A sender rekeys its sending key
 (Noise's `Rekey()`) right after a REKEY frame, and the receiver its receiving
 key right after decrypting one; a session rekeys by itself every 2^20 frames.
 A phone with nothing to say yet sends a REKEY as its first transport frame, so
@@ -246,7 +246,8 @@ only it lists the phone. What else travels inside the session is
 
    `relay` is a `wss://` URL with a host and an optional path, with no
    credentials, query, fragment or trailing slash (`ws://` only to loopback,
-   for development). The parameters come in this order, each once, and each
+   for development). The host is a name of `a-z 0-9 -`, an IPv4 address or
+   `[::1]`, and no part of the path is empty or has an escape or an `@`. The parameters come in this order, each once, and each
    value is written as JavaScript's `encodeURIComponent` writes it: every byte
    but `A-Z a-z 0-9 - _ . ! ~ * ' ( )` as `%` and two upper-case hex digits,
    so only `relay` and `name` have escapes. `name` may be absent, and is held to
@@ -263,7 +264,21 @@ only it lists the phone. What else travels inside the session is
    file; whichever daemon deletes it first pairs, and a wrong secret fails the
    AEAD check. A daemon that finds an expired pairing file deletes it.
 4. After the phone's first transport message, the computer adds it to
-   `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
+   `devices.json`, sends `allow` and `pairing.close`, and shows the notice: in
+   the dialog or command that showed the code, and in every Desktop window as a
+   banner for any phone the user has not yet been told of, whichever surface made
+   its code. The banner offers *Remove* and stays until it is answered, over a
+   restart too.
+
+The terminal and Desktop show the same code. Desktop draws it and nothing more;
+`ordewell pair` also prints the URI, to paste where there is no camera. Both draw
+it dark on light whatever the theme, and watch `phones.list` for a phone that was
+not there before. A code is good only while someone would be told who used it:
+closing the dialog, or stopping the command, ends it (`phones.endInvite`), unless
+a phone has just taken it, which is then named. A dialog or command that is killed
+ends nothing, and the code stays good until it is used, replaced or five minutes
+old; Desktop's banner names a phone that uses it. A window on another machine pairs and lists that machine's
+phones (ADR-0084 M10).
 
 ### Removing a phone
 
@@ -290,8 +305,8 @@ leave open, it settles so:
   the link once that process is gone, 45 seconds pass without a beat, or the
   holder lets go as it stops. The file also says which relay the holder is on and
   how the connection stands, so any daemon can answer its own user.
-- **The phones API.** `phones.list`, `phones.pair` and `phones.remove`
-  (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
+- **The phones API.** `phones.list`, `phones.pair`, `phones.endInvite` and
+  `phones.remove` (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
   daemon serves them. `phones.pair` answers the QR code's URI, which is a secret,
   and `phones.list` names no key. The code names the computer by its host name.
 - **Looking at the files.** Once a second, and before each message in either
@@ -311,7 +326,11 @@ leave open, it settles so:
   workspace ([ADR-0071](../planner-envelope/0071-any-folder-is-a-workspace.md)), so
   `~/.ordewell` named as one would have let a phone's own file requests read
   `identity.json` or write `devices.json`. A request that names it, or a folder in
-  it, is refused, by what the folder is and not how it is spelled.
+  it, is refused, by what the folder is and not how it is spelled; so is a folder
+  that is there and whose real path cannot be read. A name that is not absolute, or
+  has a `..` in it, is refused too: the system follows a link before it goes up from
+  it, so such a name does not say which folder it opens. A body the link cannot read as
+  a JSON object is answered 400, since what it cannot read it cannot judge.
 - **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
   once the holder proves to be that process and speaks the same contract.
 - **Limits.** Ten greetings at once and one each two seconds after for a phone's
@@ -320,7 +339,10 @@ leave open, it settles so:
   128 calls at work for one phone, given up on or not. A phone whose
   greeting no transport frame follows is let go after 15 seconds, and one with an
   open channel after 90 of silence. One that sent its REKEY and has no channel yet
-  is kept for as long as its socket.
+  is kept for as long as its socket. The relay may send 8192 frames that belong to
+  no phone's live session and 512 a second after, its own CONTROL and pings
+  included, each in at most 64 WebSocket fragments; past that the computer hangs up
+  and waits a minute.
 - **Reconnecting** waits half a second, doubling to 30 seconds, spread by a
   quarter either way, and starts again after a connection that lasted 30 seconds.
   A 429 or a 4008 waits a minute. A computer that slept dials again at once.
@@ -338,6 +360,10 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   line of at most 64 UTF-8 bytes, with no control or direction characters;
   `push` is the phone's credential once it has sent one.
 - `pairing/<id>.json`: `{ v: 1, id, secret, expires }`.
+- `seen.json`: `{ v: 1, phones: { <id>: <ISO time> } }`, when each phone was last
+  connected, written once a minute while it is, by the daemon that holds the link.
+  Only the lists of phones read it. It is not in `devices.json`, which says who may
+  come in and is rewritten only when that changes.
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
   daemon that holds the relay link. It holds no secret.
 
@@ -368,7 +394,7 @@ a week old.
 | Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
-| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
+| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
 | Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
 | A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
@@ -473,5 +499,13 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
   pairing code gained an optional `name`, so the phone can ask which computer it
   is about to pair with.
+- 2026-12-23: `ordewell pair` and Desktop's *Settings > Phones*; the daemon
+  writes down when each phone was last connected (`seen.json`), and
+  `DAEMON_CONTRACT` is 12.
+- 2026-12-23: a security review of the link and the pairing: closing the dialog or
+  the command ends its code, Desktop announces every phone the user has not been
+  told of, and the relay's flood and a phone's unread answers are limited.
+- 2026-12-23: its second round: a phone names a workspace by an absolute path with no
+  `..`, and a relay's message comes in at most 64 fragments.
 - 2026-12-23: the iOS app lists a computer's sessions, and follows and controls
   one (ADR-0090).

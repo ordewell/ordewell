@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DAEMON_CONTRACT, type DaemonProbe, type SessionLeaseRecord } from '@ordewell/core';
+import { DAEMON_CONTRACT, globalDataDir, type DaemonProbe, type SessionLeaseRecord } from '@ordewell/core';
+import { removeDir } from '@ordewell/core/testing';
 import { Doors, sessionOfCall, sessionOfStream, type DoorProbes } from '../doors';
 import { startComputer, startDaemon, type Computer } from './linkHarness';
 import { until } from './testPhone';
@@ -118,6 +122,50 @@ describe('a session another daemon on the computer holds', () => {
     const refused = await phone.call('PATCH', '/api/settings', { sessionId: 'theirs', workspace: '/w', env: { OPENAI_API_KEY: 'sk-x' } });
     expect(refused.status).toBe(403);
     expect(holder.requests).toEqual([]);
+  });
+
+  // The link must read a body as that daemon will: what it cannot read, it cannot judge.
+  it('is refused a body the link reads in another way than that daemon', async () => {
+    const own = globalDataDir();
+    const planning = vi.fn(async () => undefined);
+    Object.assign(holder.pool, { startUnattendedPlanning: planning, workspacesHeld: () => [] });
+    const phone = await computer.pairedPhone();
+    const start = (body: string) => phone.call('POST', '/api/plans/theirs/start?workspace=%2Fw', body);
+    mkdirSync(own, { recursive: true });
+
+    const naming = JSON.stringify({ goal: 'x', workspace: own });
+    expect((await start(naming)).status).toBe(403);
+    expect((await start(`\uFEFF${naming}`)).status).toBe(403);
+    for (const body of [`\uFEFF\uFEFF${naming}`, `${naming}}`, `[${naming}]`, '"x"', 'null']) {
+      expect(await start(body)).toEqual({ status: 400, body: { error: 'The request body must be a JSON object.' } });
+    }
+    expect(planning).not.toHaveBeenCalled();
+    expect(holder.requests).toEqual([]);
+  });
+
+  // That daemon opens the name as it is given, and the system follows the link before it goes up from it.
+  it('is refused a folder whose name goes up from a link', async () => {
+    const planning = vi.fn(async () => undefined);
+    for (const { pool } of [holder, computer]) Object.assign(pool, { startUnattendedPlanning: planning, workspacesHeld: () => [] });
+    const inside = join(globalDataDir(), 'e2e');
+    mkdirSync(inside, { recursive: true });
+    const work = mkdtempSync(join(tmpdir(), 'ordewell-doors-'));
+    try {
+      symlinkSync(inside, join(work, 'x'), 'junction');
+      const workspace = `${work}/x/..`;
+      const phone = await computer.pairedPhone();
+      for (const id of ['mine', 'theirs']) {
+        expect((await phone.call('POST', `/api/plans/${id}/start?workspace=%2Fw`, { goal: 'x', workspace })).status, id).toBe(403);
+        expect((await phone.call('GET', `/api/approvals/${id}?workspace=${encodeURIComponent(workspace)}`)).status, id).toBe(403);
+        const stream = phone.follow(`/ws/session/${id}?workspace=${encodeURIComponent(workspace)}`);
+        await until(() => stream.closed !== undefined, 'the close');
+        expect(stream.closed?.code, id).toBe('refused');
+      }
+      expect(planning).not.toHaveBeenCalled();
+      expect(holder.requests).toEqual([]);
+    } finally {
+      removeDir(work);
+    }
   });
 
   it('is unavailable, not answered from here, while that daemon does not answer', async () => {

@@ -6,6 +6,7 @@ import {
 } from '@ordewell/core';
 import { Allowance } from './allowance';
 import type { Doors } from './doors';
+import { LastSeen } from './lastSeen';
 import { LINK_BEAT_MS, LinkLease } from './linkLease';
 import { PhoneList } from './phoneList';
 import { PhoneSession } from './phoneSession';
@@ -57,6 +58,7 @@ export interface RelayLinkDeps {
 export class RelayLink {
   private readonly lease: LinkLease;
   private readonly list: PhoneList;
+  private readonly seen: LastSeen;
   private connection: RelayConnection | undefined;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
@@ -78,6 +80,7 @@ export class RelayLink {
   constructor(private readonly deps: RelayLinkDeps) {
     this.lease = deps.lease ?? new LinkLease(deps.store.dir, deps.relay);
     this.list = new PhoneList(deps.store);
+    this.seen = new LastSeen(deps.store.dir);
   }
 
   start(): void {
@@ -116,6 +119,14 @@ export class RelayLink {
       if (this.connection?.isOpen) this.sync();
       this.pump();
     });
+    // Apart: a time that cannot be written down holds up no phone.
+    this.quietly(() => this.noteSeen(now));
+  }
+
+  /** Only a phone that proved itself was here: a greeting may be a replay of its last. */
+  private noteSeen(now: number): void {
+    const here = [...this.sessions.values()].filter((session) => session.proved).map((session) => session.phone.id);
+    if (here.length > 0) this.seen.note(here, this.list.now()?.map((phone) => phone.id) ?? here, now);
   }
 
   // ---- the connection ----------------------------------------------------------
@@ -130,7 +141,7 @@ export class RelayLink {
     }
     this.connection = new RelayConnection(this.deps.relay, key, {
       opened: () => this.quietly(() => this.opened()),
-      frame: (frame) => this.quietly(() => this.read(frame)),
+      frame: (frame) => this.quietly(() => this.read(frame)) ?? false,
       closed: () => this.forgetAll(),
       word: (word) => this.quietly(() => this.lease.say(word)),
     });
@@ -226,11 +237,12 @@ export class RelayLink {
 
   // ---- frames --------------------------------------------------------------------
 
-  private read(frame: RelayFrame): void {
+  /** True for a frame of a phone's live session: the relay itself could have made any other. */
+  private read(frame: RelayFrame): boolean {
     if (frame.kind === 'data') {
-      this.data(frame.peer, frame.payload);
+      const live = this.data(frame.peer, frame.payload);
       this.pump();
-      return;
+      return live;
     }
     const { message } = frame;
     // The phone's socket came or went, or this one is new: whatever session it had is over (ADR-0090).
@@ -239,20 +251,22 @@ export class RelayLink {
       if (this.pairings.has(message.peer)) this.endPairing(message.peer);
     } else if (message.type === 'ready') this.forgetAll();
     else if (message.type === 'error') this.log(`the relay refused what it was told: ${message.code}`);
+    return false;
   }
 
-  private data(peer: string, payload: Uint8Array): void {
+  private data(peer: string, payload: Uint8Array): boolean {
     this.dropRemoved();
     const session = this.sessions.get(peer);
     if (session) {
-      if (session.receive(payload)) return;
+      if (session.receive(payload)) return true;
       // Read once more, as a greeting: a phone that lost its session has no other way to say so (ADR-0090).
       this.drop(peer);
     } else if (this.pairings.has(peer)) {
       this.confirm(peer, payload);
-      return;
+      return false;
     }
     this.greet(peer, payload);
+    return false;
   }
 
   private greet(peer: string, message: Uint8Array): void {

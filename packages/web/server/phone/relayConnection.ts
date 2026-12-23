@@ -4,6 +4,7 @@ import {
   RELAY_AUTH_HEADER, RELAY_CLOSE, RELAY_LIMITS, RELAY_PATHS, decodeRelayFrame, encodeRelayAuth, encodeRelayFrame, fromBase64url,
   relayAuthSigningString, relayHostOf, signEd25519, toBase64url, type KeyPair, type RelayAuth, type RelayFrame,
 } from '@ordewell/core';
+import { Allowance } from './allowance';
 import type { LinkWord } from './linkLease';
 
 const FIRST_RETRY_MS = 500;
@@ -14,10 +15,26 @@ const RATE_LIMITED_MS = 60_000;
 const SETTLED_MS = 30_000;
 const PING_MS = 30_000;
 const HANDSHAKE_MS = 10_000;
+/**
+ * What the relay may send that is no live phone's: its own words, pings, and
+ * the rest of what phones had on the way when their sessions ended. Reading it
+ * costs this computer a little each time, so a relay that sends no end of it is
+ * hung up on. Far past what eight phones leave behind.
+ */
+const UNASKED = { burst: 8_192, perSecond: 512 };
+/**
+ * The most pieces one of its messages may come in. `ws` tells of a message only
+ * once it is whole, so the pieces are in no allowance. The relay sends a message
+ * whole, and a proxy that cuts the largest into 4 KiB makes 17 of it.
+ */
+const MAX_PIECES = 64;
+/** For a close frame to go out before the socket is cut. */
+const GOODBYE_MS = 500;
 
 export interface RelayEvents {
   opened(): void;
-  frame(frame: RelayFrame): void;
+  /** True for a frame that was a phone's with a live session. */
+  frame(frame: RelayFrame): boolean;
   closed(): void;
   /** The connection's state changed, for a surface to show. */
   word(word: LinkWord): void;
@@ -27,7 +44,8 @@ export interface RelayEvents {
  * The computer's one socket to the relay (ADR-0088): dialled out, proved with
  * the relay key, kept alive with WebSocket pings, and dialled again whenever it
  * is lost, sooner at first and then every half a minute. What arrives is the
- * relay's word, so a frame that is none of the protocol's ends the connection.
+ * relay's word, so a frame that is none of the protocol's ends the connection,
+ * and so does a flood of frames no phone sent.
  */
 export class RelayConnection {
   private socket: WebSocket | undefined;
@@ -81,17 +99,19 @@ export class RelayConnection {
       return Promise.resolve();
     }
     return new Promise((resolve) => {
-      const late = setTimeout(() => { socket.terminate(); resolve(); }, 500);
+      const late = setTimeout(() => { socket.terminate(); resolve(); }, GOODBYE_MS);
       socket.once('close', () => { clearTimeout(late); resolve(); });
       socket.close(RELAY_CLOSE.goingAway);
     });
   }
 
   private dial(): void {
-    const socket = new WebSocket(`${this.relay}${RELAY_PATHS.connect}`, {
+    // `@types/ws` does not know `maxFragments` yet.
+    const options: WebSocket.ClientOptions & { maxFragments: number } = {
       headers: { [RELAY_AUTH_HEADER]: connectHeader(this.relay, this.key) },
-      perMessageDeflate: false, followRedirects: false, handshakeTimeout: HANDSHAKE_MS, maxPayload: RELAY_LIMITS.maxFrameBytes,
-    });
+      perMessageDeflate: false, followRedirects: false, handshakeTimeout: HANDSHAKE_MS, maxPayload: RELAY_LIMITS.maxFrameBytes, maxFragments: MAX_PIECES,
+    };
+    const socket = new WebSocket(`${this.relay}${RELAY_PATHS.connect}`, options);
     this.socket = socket;
     const current = (): boolean => this.socket === socket;
     let problem = 'The relay could not be reached.';
@@ -99,6 +119,19 @@ export class RelayConnection {
     let openedAt = 0;
     let answered = true;
     let ping: NodeJS.Timeout | undefined;
+    const unasked = new Allowance(UNASKED.burst, UNASKED.perSecond);
+    const hangUp = (why: string, code: number, after?: number): void => {
+      problem = why;
+      socket.close(code);
+      // Unread from here: a relay that ignores the close could otherwise go on taking this computer's time.
+      socket.pause();
+      setTimeout(() => socket.terminate(), GOODBYE_MS).unref();
+      this.lost(problem, after);
+    };
+    const flooded = (): void => hangUp('The relay sent far more than any phone would. Trying again in a minute.', RELAY_CLOSE.rateLimited, RATE_LIMITED_MS);
+    const count = (): void => {
+      if (current() && !unasked.take()) flooded();
+    };
 
     socket.on('open', () => {
       if (!current()) return socket.terminate();
@@ -114,14 +147,16 @@ export class RelayConnection {
       this.events.word({ link: 'connected' });
       this.events.opened();
     });
-    socket.on('pong', () => { answered = true; });
+    socket.on('ping', count);
+    socket.on('pong', () => {
+      if (answered) count();
+      answered = true;
+    });
     socket.on('message', (data: Buffer, isBinary) => {
       if (!current()) return;
       const frame = isBinary ? decodeRelayFrame(data, 'relay') : undefined;
-      if (frame?.ok) return this.events.frame(frame.value);
-      problem = 'The relay sent something that is not part of the protocol.';
-      socket.close(RELAY_CLOSE.badFrame);
-      this.lost(problem);
+      if (!frame?.ok) return hangUp('The relay sent something that is not part of the protocol.', RELAY_CLOSE.badFrame);
+      if (!this.events.frame(frame.value)) count();
     });
     socket.on('unexpected-response', (request, response) => {
       problem = refusal(response.statusCode ?? 0);
@@ -131,7 +166,9 @@ export class RelayConnection {
       if (current()) this.lost(problem, wait);
     });
     // What it was is the network's word or the relay's, never shown or logged; the close that follows is what is acted on.
-    socket.on('error', () => undefined);
+    socket.on('error', (error: NodeJS.ErrnoException) => {
+      if (current() && error.code === 'WS_ERR_TOO_MANY_BUFFERED_PARTS') flooded();
+    });
     socket.on('close', (code) => {
       clearInterval(ping);
       if (!current()) return;

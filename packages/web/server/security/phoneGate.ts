@@ -8,7 +8,7 @@
  */
 
 import { statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { globalDataDir, phoneAccessFor, phoneSettingsRefusal, realPathOf } from '@ordewell/core';
 
 export type PhoneDecision = { allow: true } | { allow: false; status: 403; reason: string };
@@ -70,26 +70,47 @@ export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequ
  * from one (`allowedPath`).
  */
 function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
-  return workspaces.some(inOrdewellsFolder) ? refuse("Refused: Ordewell's own folder is not a workspace a phone may open.") : ALLOW;
+  for (const workspace of workspaces) {
+    if (workspace && !opensAsRead(workspace)) return refuse('Refused: a phone must name a workspace by its full path, with no ".." in it.');
+    const real = existing(resolve(workspace));
+    if (real === undefined) return refuse('Refused: where that workspace really is cannot be read.');
+    if (inOrdewellsFolder(real)) return refuse("Refused: Ordewell's own folder is not a workspace a phone may open.");
+  }
+  return ALLOW;
 }
 
-function inOrdewellsFolder(workspace: string): boolean {
+/**
+ * Whether the text of a name says which folder it opens. The daemon hands it on
+ * as it is, and the system follows a link before it goes up from it, where
+ * `resolve` takes `link/..` for the folder the link is in. A name that is not
+ * absolute is another folder in each daemon.
+ */
+function opensAsRead(workspace: string): boolean {
+  return isAbsolute(workspace) && !workspace.split(/[\\/]/).includes('..');
+}
+
+function inOrdewellsFolder(real: string): boolean {
   const own = fileId(globalDataDir());
   if (own === undefined) return false;
   // By what each folder is and not what it is called: macOS names one folder two
   // ways with no link between them, and case and short names differ on others.
-  for (let at = existing(resolve(workspace)); ; at = dirname(at)) {
+  for (let at = real; ; at = dirname(at)) {
     if (fileId(at) === own) return true;
     if (dirname(at) === at) return false;
   }
 }
 
-/** The real path of `path`, or of the nearest folder above it that is there. */
-function existing(path: string): string {
+/**
+ * The real path of `path`, or of the nearest folder above it that is there.
+ * Undefined when what is there gives none, as macOS's `/.vol/<dev>/<inode>`
+ * names do: the folders above such a name say nothing of the one it opens.
+ */
+function existing(path: string): string | undefined {
   for (let at = path; ; at = dirname(at)) {
     try {
       return realPathOf(at);
     } catch {
+      if (fileId(at) !== undefined) return undefined;
       if (dirname(at) === at) return at;
     }
   }

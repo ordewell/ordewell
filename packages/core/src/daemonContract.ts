@@ -505,6 +505,8 @@ export interface PairedPhoneEntry {
   name: string;
   /** ISO time. */
   pairedAt: string;
+  /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
+  lastSeen?: string;
 }
 
 export interface PhonesResponse {
@@ -518,6 +520,8 @@ export interface PhonesResponse {
 
 /** An invite for one phone: used once, and until `expires`. A newer one replaces it. */
 export interface PairPhoneResponse {
+  /** Names the invite, for whoever showed it to end it (`phones.endInvite`). No secret: the relay sees it too. */
+  id: string;
   /** The `ordewell://pair` URI to show as a QR code. Whoever reads it can pair, so it is shown and never kept. */
   uri: string;
   /** Unix seconds. */
@@ -525,6 +529,11 @@ export interface PairPhoneResponse {
   /** Whether the relay can be reached now: until it is `connected`, no phone can use the invite. */
   link: RelayLinkState;
   problem?: string;
+}
+
+export interface EndInviteResponse {
+  /** False when there was no such invite left to end: a phone has just taken it, a newer one replaced it, or it expired. */
+  ended: boolean;
 }
 
 /**

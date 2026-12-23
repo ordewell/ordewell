@@ -72,6 +72,28 @@ describe('the phones API', () => {
     expect(store.pendingPairing(now())?.id).not.toBe(invite.value.pairing);
   });
 
+  it('ends the invite it is told to, at once, and never a newer one', async () => {
+    const { call, changed } = api(RELAY);
+    const first = (await call('POST', '/api/phones/pair')).body;
+    const second = (await call('POST', '/api/phones/pair')).body;
+    changed.mockClear();
+
+    expect(await call('DELETE', `/api/phones/pair/${first.id}`)).toEqual({ status: 200, body: { ended: false } });
+    expect(store.pendingPairing(now())?.id).toBe(second.id);
+    expect(await call('DELETE', `/api/phones/pair/${second.id}`)).toEqual({ status: 200, body: { ended: true } });
+    expect(store.pendingPairing(now())).toBeUndefined();
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes nothing but an invite\'s id for one', async () => {
+    const { call } = api(RELAY);
+    store.addPhone(phone('Mine'));
+    for (const id of ['..%2Fdevices', '..%5Cdevices', 'devices', 'A'.repeat(23)]) {
+      expect(await call('DELETE', `/api/phones/pair/${id}`)).toEqual({ status: 200, body: { ended: false } });
+    }
+    expect(store.phones()).toHaveLength(1);
+  });
+
   it.each([
     ['studio', 'studio'],
     ["Ada's Mac\u202e \u00e8\n", "Ada's Mac \u00e8"],

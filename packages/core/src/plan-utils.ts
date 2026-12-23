@@ -112,6 +112,10 @@ export { pinnedFirst } from './utils/pinnedFirst';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type PhoneAccess, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
+// The phones list and the pairing code a renderer draws (ADR-0088).
+export { lastSeenWords } from './remote/phoneWords';
+export { RELAY_LIMITS } from './remote/relay/codec';
+export { qrCode } from './utils/qrCode';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';
 // The attachment contract and its caps, so a renderer checks a file the way the daemon does before it sends it.

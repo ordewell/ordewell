@@ -64,6 +64,8 @@ export function fakeDaemon(answers: Partial<Record<RouteId, Answer>> = {}) {
       for (const id of offered) if (!pins.includes(id)) pins.push(id);
       return ok({ migrated: true, pins: [...pins] });
     },
+    // No relay set, as on most computers: nothing about phones is shown (ADR-0088).
+    'phones.list': () => ok({ relay: null, link: 'off', phones: [] }),
     'sessions.open': () => ok({ lastOpenedAt: '2026-12-11T09:00:00.000Z' }),
   };
   const prefsGet = vi.fn(async () => ({ sessionPins: { ...sessionPins } }));

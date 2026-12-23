@@ -209,6 +209,14 @@ describe('a remote window', () => {
   const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 2, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
   const invoke = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
 
+  it('lists, pairs and removes the phones of its machine, never this one\'s (ADR-0088)', async () => {
+    await invoke(CHANNELS.daemonCall, 'phones.list');
+    await invoke(CHANNELS.daemonCall, 'phones.pair');
+    await invoke(CHANNELS.daemonCall, 'phones.remove', { id: 'ICEiIyQlJicoKSorLC0uLw' });
+    expect(remoteCalls).toEqual(['/api/phones', '/api/phones/pair', '/api/phones/ICEiIyQlJicoKSorLC0uLw'].map((path) => ({ host: 'me@devbox', path })));
+    expect(local.call).not.toHaveBeenCalled();
+  });
+
   it('sends its calls and sockets to its machine\'s daemon, naming the folder there', async () => {
     await invoke(CHANNELS.daemonCall, 'plans.stop', { sessionId: 's1' });
     invoke(CHANNELS.daemonSubscribe, { sessionId: 's1' });

@@ -42,6 +42,8 @@ const CLI_ONLY = [
   'demo',
   // Runner accounts (ADR-0082): the user's sign-ins, kept by the daemon; the TUI's own screen for them is its next step.
   'accounts',
+  // Phones (ADR-0088): the computer's own list, which no session holds; it draws a code the full-screen terminal has no room for.
+  'pair',
   // An MCP client's way in (ADR-0083): it serves JSON-RPC over stdio, and a terminal user has the TUI.
   'mcp',
   // Read-only list of what earlier runs left: the TUI shows a count in its sweep notice and points here or to Desktop's Left over list.

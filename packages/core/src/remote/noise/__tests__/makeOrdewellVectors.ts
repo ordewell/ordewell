@@ -162,15 +162,16 @@ export function makeOrdewellVectors(wire: WireVectors): unknown {
 
   // The connect transcript's frames, by index into its messages: 0 and 1 are the handshake.
   const c = (index: number) => sent(connect, index).toString('hex');
-  const unknownKind = (() => {
+  /** The phone's first frame after the handshake, carrying `plain`. */
+  const firstFrame = (plain: Buffer): string => {
     const keys = new HandshakeState({
       protocolName: NOISE_PROTOCOLS.connect, initiator: true, prologue: noisePrologue('connect', room, phoneRelay), staticKey: phoneNoise.privateKey,
       remoteStatic: computerNoise.publicKey, ephemeral: connectPlan.initEphemeral,
     });
     keys.writeMessage(phoneRelay);
     keys.readMessage(sent(connect, 1));
-    return (keys.finish().send as NonNullable<HandshakeResult['send']>).encryptWithAd(new Uint8Array(0), frame(0x07, 'what is this'));
-  })();
+    return (keys.finish().send as NonNullable<HandshakeResult['send']>).encryptWithAd(new Uint8Array(0), plain).toString('hex');
+  };
 
   const refusals: OrdewellNoiseRefusal[] = [
     { name: 'a pairing message made with another secret', transcript: 'pair', party: 'responder', error: 'decrypt',
@@ -201,7 +202,8 @@ export function makeOrdewellVectors(wire: WireVectors): unknown {
       received: [c(0), sent(connect, 2).subarray(0, 16).toString('hex')] },
     { name: 'a frame after a REKEY frame that was dropped', transcript: 'connect', party: 'responder', error: 'decrypt',
       received: [c(0), c(2), c(3), c(4), c(5), c(8)] },
-    { name: 'a frame of an unknown kind', transcript: 'connect', party: 'responder', error: 'bad-frame', received: [c(0), unknownKind.toString('hex')] },
+    { name: 'a frame of an unknown kind', transcript: 'connect', party: 'responder', error: 'bad-frame', received: [c(0), firstFrame(frame(0x07, 'what is this'))] },
+    { name: 'a piece with more to follow and nothing in it', transcript: 'connect', party: 'responder', error: 'bad-frame', received: [c(0), firstFrame(frame(FRAME_KIND.more))] },
     { name: 'a push sealed for another phone', transcript: 'push', party: 'responder', error: 'decrypt',
       received: [firstMessage({ ...pushPlan, initRemoteStatic: otherPhone.publicKey }).toString('hex')] },
     { name: 'a push sealed by another computer', transcript: 'push', party: 'responder', error: 'decrypt',
