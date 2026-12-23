@@ -1,8 +1,11 @@
-import { flag, hasFlag, positionals, readLastSession, resolveTaskId, workspaceOf } from '../utils';
+import { flag, hasFlag, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
 import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
+
+/** The options of every command that names a task. */
+const TASK_OPTIONS = ['--session-id', '--workspace', '--port'];
 
 type Action = Extract<TaskAction, 'run' | 'force-start' | 'retry' | 'cancel'>;
 
@@ -130,7 +133,7 @@ function makeHandler(action: Action, command: string = action) {
  */
 export async function handleContinue(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--session-id <id>] [--workspace /path]';
-  const message = positionals(subArgs).slice(1).join(' ').trim();
+  const message = textAfter(subArgs, 1, TASK_OPTIONS);
   if (!message) {
     console.error(usage);
     process.exit(1);
@@ -153,8 +156,8 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
-  const [, answer, ...words] = positionals(subArgs);
-  const reason = words.join(' ').trim();
+  const [, answer, ...note] = positionals(subArgs);
+  const reason = textAfter(subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
   if (answer !== 'approve' && answer !== 'reject') {
     console.error(usage);
     process.exit(1);
@@ -166,7 +169,7 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
     console.error(`A raise is a whole number of tokens, and it and --answer go with approve.\n${usage}`);
     process.exit(1);
   }
-  if (answer === 'approve' && reason) {
+  if (answer === 'approve' && note.join(' ').trim()) {
     console.error(`Approving takes no note: reject with a reason to tell the task something.\n${usage}`);
     process.exit(1);
   }

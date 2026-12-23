@@ -81,6 +81,18 @@ describe('ordewell checkpoint', () => {
     srv.close();
   });
 
+  it.each([
+    { typed: ['do', 'not', 'use', '--force', 'here'], reason: 'do not use --force here' },
+    { typed: ['--force is not allowed'], reason: '--force is not allowed' },
+    { typed: ['name', 'the', '--model', 'option', '--session-id', 'session-1'], reason: 'name the --model option' },
+  ])('sends a rejection\'s reason with the options it mentions: $reason', async ({ typed, reason }) => {
+    const { srv, hits, api } = await daemon();
+    const { handleCheckpoint } = await import('../task-control');
+    await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'reject', ...typed], api));
+    expect(hits).toEqual([`POST /api/plans/session-1/tasks/3/checkpoint/reject ${JSON.stringify({ reason })}`]);
+    srv.close();
+  });
+
   it('refuses a raise that is not a whole number, and one that goes with a rejection', async () => {
     const { srv, hits, api } = await daemon();
     const { handleCheckpoint } = await import('../task-control');

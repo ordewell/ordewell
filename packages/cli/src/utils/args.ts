@@ -80,6 +80,23 @@ export function positionals(args: string[]): string[] {
 }
 
 /**
+ * The free text a command takes after its first `leading` positionals. Only
+ * the command's own `options`, each with a value, are taken out: any other
+ * `--name` is a word of the text, since a reply without it ("do not use here")
+ * says something else.
+ */
+export function textAfter(args: string[], leading: number, options: readonly string[]): string {
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (options.includes(arg)) i++;
+    else if (options.some((name) => inlineValue(arg, name) !== undefined)) continue;
+    else if (words.length >= leading ? arg !== '--' : !arg.startsWith('--')) words.push(arg);
+  }
+  return words.slice(leading).join(' ').trim();
+}
+
+/**
  * Whether a command's arguments ask for its help: a bare `--help` or `-h`.
  * An argument is only ever the exact token, so a quoted sentence that contains
  * "--help" is text; the value a flag consumes (`--goal -h`) is text too; and
