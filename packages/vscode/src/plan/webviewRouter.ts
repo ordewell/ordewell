@@ -2,11 +2,12 @@ import type { RunnerId } from '@ordewell/core';
 import type { ChildCheckpointAnswer, SettingsChange, WebviewToHost } from '@ordewell/ui/protocol';
 import { ChatRouter, type ChatHostPort, type ChatSessionHost, type SessionPort } from '@ordewell/ui/host';
 import { markWalkthroughStep } from '../firstRun';
+import { showPickRefusal } from '../runnerPick';
 import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationAction, mergePort } from './isolation';
 import {
-  handleAddTask, handleAttachFiles, handleNewSession, handleRemoveAttachments, handleRemoveTask,
-  handleSendMessage, handleSendMessageNow, handleStopPlanning, handleTaskEdit, showRefusal, taskControlPort, type PlanManagerDeps,
+  handleAttachFiles, handleNewSession, handleRemoveAttachments,
+  handleSendMessage, handleSendMessageNow, handleStopPlanning, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
 /** What the extension itself answers: the catalog, the planner choice and the task skills — none of it a plan action. */
@@ -84,6 +85,8 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
   return {
     ...taskControlPort(deps),
     ...mergePort(deps),
+    // A pick refused for an agent that cannot run is said in the chat, with that agent's Sign in.
+    refuse: (err) => { if (!showPickRefusal(err, deps.chatProvider)) showRefusal(err); },
     generating: () => deps.isGeneratingPlan(),
     // The Session's busy state is the turn itself, with no frame to trail it.
     answering: () => deps.isGeneratingPlan(),
@@ -100,9 +103,10 @@ function sessionPort(deps: WebviewRouterDeps): SessionPort {
 function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHostPort {
   const { extension } = deps;
   return {
-    get session() { return inProcessWebviewSession(deps.session); },
+    get session() { return inProcessWebviewSession(deps.session, deps.refuseBlockedRunner); },
     post: (message) => deps.chatProvider.postMessage(message),
     refused: showRefusal,
+    planMoved: () => settlePlan(deps),
     ready: () => extension.ready(),
     refreshModels: (rediscover) => extension.refreshModels(rediscover),
     slashCommand: (text) => extension.runSlashCommand(text),
@@ -116,9 +120,6 @@ function hostPort(deps: WebviewRouterDeps, chat: () => ChatSessionHost): ChatHos
     // Awaited on purpose: the flow waits on the user's own terminal, and a
     // poll that throws must still reach the user instead of vanishing.
     loginPlanner: (runner) => extension.loginPlanner(runner),
-    editTask: (taskId, edit) => handleTaskEdit(taskId, edit, deps),
-    removeTask: (taskId) => handleRemoveTask(taskId, deps),
-    addTask: (draft) => handleAddTask(draft, deps),
     isolationAction: (action, taskId) => handleIsolationAction(action, taskId, deps, chat()),
     openTaskLog: (taskId) => extension.openTaskLog(taskId),
     openFile: (path) => extension.openFile(path),

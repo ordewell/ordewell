@@ -3,10 +3,10 @@ import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
   AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
-  SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
+  SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, loopRemovalRefusal, planEditChain, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
   runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -20,7 +20,7 @@ import {
 import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
-import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
+import { discardRunConfirmation, removeAttachmentsConfirmation, runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { daemonWebviewSession } from './daemonWebviewSession';
@@ -445,7 +445,6 @@ export class DaemonSessionHost {
   private slashPlannerPicks = 0;
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
-  private readonly edits = planEditChain();
   /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
   private queuedTurns = 0;
 
@@ -1206,6 +1205,10 @@ export class DaemonSessionHost {
     return {
       get session() { return shown(); },
       post: (message) => this.emit(message),
+      // An edit answers only ok and the plan's new revision, so the plan is read again; one refused as outdated shows the other client's change by it.
+      planMoved: () => this.refreshPlan(),
+      // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
+      runnerPicked: (runner) => { void this.agents.runnerChosen(runner); },
       ready: async () => {
         this.view.conversation.resync();
         this.replayPlanDockHeight();
@@ -1228,17 +1231,6 @@ export class DaemonSessionHost {
       setRunnerEnabled: (runnerId, enabled, requestId) => this.setRunnerEnabled(runnerId, enabled, requestId),
       changeSettings: (change) => this.changeSettings(change),
       loginPlanner: (runner) => this.loginPlanner(runner),
-      editTask: (taskId, edit, revision) => {
-        const { sessionId } = this;
-        // The card's model picker shows the chosen runner's models: read beside the edit, not after it.
-        if (edit.kind === 'runner') void this.agents.runnerChosen(edit.runner);
-        return this.planEdit(revision, (on) => this.call('plans.cardEdit', { sessionId, taskId, ...on }, edit));
-      },
-      removeTask: (taskId, revision) => this.removeTask(taskId, revision),
-      addTask: (draft, revision) => {
-        const { sessionId } = this;
-        return this.planEdit(revision, (on) => this.call('plans.addTask', { sessionId, ...on }, draft));
-      },
       isolationAction: (action, taskId) => this.isolation(action, taskId),
       openTaskLog: (taskId) => this.navigator?.openTask(taskId, 'chat'),
       openFile: (path) => this.navigator?.openFile(path),
@@ -2185,21 +2177,6 @@ export class DaemonSessionHost {
     return withRunStatus((this.snapshot.state.plan?.tasks ?? []) as Task[], this.view.run.current.tasks);
   }
 
-  private planTask(taskId: string): { tasks: Task[]; task: Task | undefined } {
-    const tasks = this.planTasks();
-    return { tasks, task: [...walkPlan(tasks)].find((placed) => placed.task.id === taskId)?.task };
-  }
-
-  private async removeTask(taskId: string, revision?: string): Promise<void> {
-    const { tasks, task } = this.planTask(taskId);
-    // The daemon refuses it too; asking first would be asking about a removal that cannot happen.
-    const refusal = task && loopRemovalRefusal(task);
-    if (refusal) throw new Error(refusal);
-    if (await this.env.confirm(removeTaskConfirmation(tasks, taskId)) !== 'remove') return;
-    const { sessionId } = this;
-    await this.planEdit(revision, (on) => this.call('plans.deleteTask', { sessionId, taskId, ...on }));
-  }
-
   /**
    * The handoff and conflict actions, as the extension's isolation module
    * takes them. Merge and discard cannot be undone, so each is asked in the
@@ -2278,19 +2255,6 @@ export class DaemonSessionHost {
 
   private async execute(command: ExecutionCommand): Promise<void> {
     await this.call('plans.executeCommand', { sessionId: this.sessionId }, command);
-  }
-
-  /**
-   * A task edit answers only ok and the plan's new revision: the plan is read
-   * again, as the chat's cards show only what was accepted. One made on a plan
-   * another client has since changed is refused, and the same read shows theirs.
-   */
-  private async planEdit(revision: string | undefined, send: (on: { revision?: string }) => Promise<PlanEditResponse>): Promise<void> {
-    try {
-      await this.edits(revision, (base) => send(base === undefined ? {} : { revision: base }));
-    } finally {
-      this.refreshPlan();
-    }
   }
 
   /** The plan as the daemon holds it now. A load is the read that returns the whole surface plan; this host holds the lease already. */

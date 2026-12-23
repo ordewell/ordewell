@@ -57,9 +57,12 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     openTaskLog: recordAsync('children.openTaskLog'),
   };
   const outcome = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); return { ok: true as const, message: '' }; };
+  const edit = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args.filter((arg) => arg !== undefined)]); return {}; };
   const port: ChatHostPort = {
+    planMoved: () => {},
     session: {
       id: 's1', awaitsCheckpoint: () => true, execute: outcome('session.execute'), answerEscalation: outcome('session.answerEscalation'), decideApproval: outcome('session.decideApproval'),
+      cardEdit: edit('session.cardEdit'), addTask: edit('session.addTask'), removeTask: edit('session.removeTask'),
       invokeTaskCommand: recordAsync('session.invokeTaskCommand'), taskLogAttempts: async (taskId) => { calls.push(['session.taskLogAttempts', taskId]); return []; }, taskLog: async () => [],
     },
     post: (msg) => { posts.push(msg); },
@@ -76,9 +79,6 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     setRunnerEnabled: recordAsync('setRunnerEnabled'),
     changeSettings: recordAsync('changeSettings'),
     loginPlanner: recordAsync('loginPlanner'),
-    editTask: recordAsync('editTask'),
-    removeTask: recordAsync('removeTask'),
-    addTask: recordAsync('addTask'),
     isolationAction: recordAsync('isolationAction'),
     openTaskLog: record('openTaskLog'),
     openFile: record('openFile'),
@@ -235,9 +235,6 @@ describe('ChatRouter: what the host answers', () => {
     ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', 'm', 'high', 'anthropic']]],
     ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
     ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
-    ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' } }, [['editTask', 't1', { kind: 'prompt', prompt: 'p' }]]],
-    ['removeTask', { type: 'removeTask', taskId: 't1' }, [['removeTask', 't1']]],
-    ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, [['addTask', { title: 'Docs', dependencies: [] }]]],
     ['isolationAction', { type: 'isolationAction', action: 'merge', taskId: 't1' }, [['isolationAction', 'merge', 't1']]],
     ['openTaskLog', { type: 'openTaskLog', taskId: 't1' }, [['openTaskLog', 't1']]],
     ['openFile', { type: 'openFile', path: '.ordewell/patch.diff' }, [['openFile', '.ordewell/patch.diff']]],
@@ -260,6 +257,9 @@ describe('ChatRouter: what the host answers', () => {
     ['removeQueuedTaskMessage', { type: 'removeQueuedTaskMessage', taskId: 't1', id: 'q' }, ['session.execute', { command: 'remove_queued', task: 't1', id: 'q' }]],
     ['sendQueuedTaskMessageNow', { type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'q' }, ['session.execute', { command: 'force_send_queued', task: 't1', id: 'q' }]],
     ['interruptTask', { type: 'interruptTask', taskId: 't1' }, ['session.execute', { command: 'interrupt_task', task: 't1' }]],
+    ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' }, revision: 'r1' }, ['session.cardEdit', 't1', { kind: 'prompt', prompt: 'p' }, 'r1']],
+    ['removeTask', { type: 'removeTask', taskId: 't1' }, ['session.removeTask', 't1']],
+    ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, ['session.addTask', { title: 'Docs', description: 'Docs', prompt: 'Docs', type: 'ai', dependencies: [] }]],
     ['getTaskCommands', { type: 'getTaskCommands', taskId: 't1' }, ['session.taskLogAttempts', 't1']],
     ['invokeTaskCommand', { type: 'invokeTaskCommand', taskId: 't1', name: 'model', args: 'opus' }, ['session.invokeTaskCommand', 't1', 'model', 'opus']],
   ])('hands %s to the handler, over the host\'s session', async (_kind, msg, call) => {

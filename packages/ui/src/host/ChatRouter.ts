@@ -1,6 +1,6 @@
 import type { RunnerId } from '@ordewell/core';
 import type {
-  ChildCheckpointAnswer, IsolationActionKind, SentFile, SettingsChange, TaskDraft, TaskEdit, WebviewToHost,
+  ChildCheckpointAnswer, IsolationActionKind, SentFile, SettingsChange, WebviewToHost,
 } from '../shared/protocol';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
 import { ChatSessionHost, type SessionPort } from './ChatSessionHost';
@@ -48,10 +48,6 @@ export interface ChatHostPort extends WebviewHandlerPort {
   changeSettings(change: SettingsChange): Promise<void>;
   /** Sign a coding agent in with its own login; none named is the active planner. */
   loginPlanner(runner: string | undefined): Promise<void>;
-  /** `revision`: the plan the edit was made on; a session with one client may ignore it. */
-  editTask(taskId: string, edit: TaskEdit, revision?: string): Promise<void>;
-  removeTask(taskId: string, revision?: string): Promise<void>;
-  addTask(draft: TaskDraft, revision?: string): Promise<void>;
   isolationAction(action: IsolationActionKind, taskId: string | undefined): Promise<void>;
   openTaskLog(taskId: string): void;
   openFile(path: string): void;
@@ -185,13 +181,13 @@ export class ChatRouter {
         await this.handler.answerEscalation(msg);
         return;
       case 'editTask':
-        await port.editTask(msg.taskId, msg.edit, ...(msg.revision === undefined ? [] : [msg.revision] as const));
+        await this.handler.editTask(msg);
         return;
       case 'removeTask':
-        await port.removeTask(msg.taskId, ...(msg.revision === undefined ? [] : [msg.revision] as const));
+        await this.handler.removeTask(msg);
         return;
       case 'addTask':
-        await port.addTask(msg.draft, ...(msg.revision === undefined ? [] : [msg.revision] as const));
+        await this.handler.addTask(msg);
         return;
       case 'sendTaskMessage':
       case 'sendTaskMessageNow':

@@ -44,4 +44,20 @@ describe('daemonWebviewSession', () => {
     expect(await session.decideApproval('ap-1', true)).toEqual({ ok: false, outcome: 'refused', message: 'Approval is no longer outstanding.' });
     expect(calls).toEqual([['approvals.decide', { sessionId: 's1', approvalId: 'ap-1' }, { granted: true }]]);
   });
+
+  it('names the plan an edit was made on only where the chat did, and throws a refusal as the daemon gave it', async () => {
+    const { session, calls } = over({ ok: true, status: 200, data: { ok: true, revision: 'r2' } });
+    expect(await session.cardEdit('t1', { kind: 'mode', mode: 'plan' }, 'r1')).toMatchObject({ revision: 'r2' });
+    await session.addTask({ title: 'Docs' });
+    await session.removeTask('t1', 'r2');
+    expect(calls).toEqual([
+      ['plans.cardEdit', { sessionId: 's1', taskId: 't1', revision: 'r1' }, { kind: 'mode', mode: 'plan' }],
+      ['plans.addTask', { sessionId: 's1' }, { title: 'Docs' }],
+      ['plans.deleteTask', { sessionId: 's1', taskId: 't1', revision: 'r2' }, undefined],
+    ]);
+
+    const signIn = { runner: 'codex' };
+    const refused = over({ ok: false, status: 409, error: 'HTTP 409', data: { error: 'Codex is signed out.', signIn } }).session;
+    await expect(refused.cardEdit('t1', { kind: 'runner', runner: 'codex' })).rejects.toMatchObject({ message: 'Codex is signed out.', signIn });
+  });
 });

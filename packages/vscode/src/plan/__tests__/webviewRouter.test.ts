@@ -170,12 +170,6 @@ describe('webview messages reach the session through one entry point each', () =
       expect(taskOf(h.session, 't1')?.taskMode).toBe('plan');
     });
 
-    it('hand-set skills land in the session, trimmed and deduplicated', async () => {
-      await h.route({ type: 'editTask', taskId: 't1', edit: { kind: 'skills', skills: [' tdd', 'tdd'] } });
-
-      expect(taskOf(h.session, 't1')?.skills).toEqual(['tdd']);
-    });
-
     it('a prompt edit lands in the session and is shown', async () => {
       await h.route({ type: 'editTask', taskId: 't2', edit: { kind: 'prompt', prompt: 'stream it in chunks' } });
 
@@ -183,12 +177,6 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.lastPlan()?.tasks.find((t) => t.id === 't2')?.prompt).toBe('stream it in chunks');
     });
 
-    it('clearing every dependency is an edit, not a removal', async () => {
-      await h.route({ type: 'editTask', taskId: 't2', edit: { kind: 'dependencies', dependencies: [] } });
-
-      expect(taskOf(h.session, 't2')?.dependencies).toEqual([]);
-      expect(h.session.planTasks).toHaveLength(2);
-    });
   });
 
   describe('task actions', () => {
@@ -312,6 +300,13 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.session.planTasks.map((t) => t.id)).toEqual(['t2']);
     });
 
+    it('goes back to the welcome once the last task is removed', async () => {
+      showWarningMessage.mockResolvedValue('Remove');
+      await h.route({ type: 'removeTask', taskId: 't1' });
+      await h.route({ type: 'removeTask', taskId: 't2' });
+      expect(h.posts.filter((m) => m.type === 'setState').at(-1)).toEqual({ type: 'setState', state: 'empty' });
+    });
+
     it('adds a drafted task, and ignores a draft with no title', async () => {
       await h.route({ type: 'addTask', draft: { title: '   ', dependencies: [] } });
       expect(h.session.planTasks).toHaveLength(2);
@@ -424,13 +419,13 @@ describe('webview messages reach the session through one entry point each', () =
     it.each<['addTask' | 'removeTask', WebviewToHost]>([
       ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }],
       ['removeTask', { type: 'removeTask', taskId: 't2' }],
-    ])('tells the user when the session refuses a %s', async (method, msg) => {
+    ])('tells the user when the session refuses a %s, as it does for an edit', async (method, msg) => {
       showWarningMessage.mockResolvedValue('Remove');
       vi.spyOn(h.session, method).mockRejectedValue(new Error('plan is locked'));
 
       await expect(h.route(msg)).resolves.toBeUndefined();
 
-      expect(h.deps.notifications.error).toHaveBeenCalledWith(expect.stringContaining('plan is locked'));
+      expect(showWarningMessage).toHaveBeenLastCalledWith('plan is locked');
     });
   });
 

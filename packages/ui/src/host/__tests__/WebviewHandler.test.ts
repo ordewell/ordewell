@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandOutcome, IsolationMergeBlock, TaskLogEvent } from '@ordewell/core';
+import { createTask, type CommandOutcome, type IsolationMergeBlock, type Task, type TaskLogEvent } from '@ordewell/core';
 import type { HostToWebview, WebviewToHost } from '../../protocol';
 import { messageOf } from '../daemonTransport';
 import { WebviewHandler, type WebviewSession } from '../WebviewHandler';
@@ -8,21 +8,31 @@ const DONE: CommandOutcome = { ok: true, message: 'Done.' };
 const NOT_WAITING = 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.';
 
 /** A session that answers what the test says, behind the port both hosts supply. */
-function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]> } = {}) {
+function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; logs?: Record<number, TaskLogEvent[]>; tasks?: Task[]; edits?: (revision?: string) => { revision?: string } } = {}) {
   const calls: unknown[][] = [];
   const posts: HostToWebview[] = [];
   const refusals: string[] = [];
   /** What the host said outside a card, in its own place for a refusal. */
   const refused: string[] = [];
-  const window = { shows: 's1' };
+  const window = { shows: 's1', plansDrawn: 0, says: undefined as string | undefined };
+  const asked: string[] = [];
+  const picked: string[] = [];
   const answer = async (...call: unknown[]): Promise<CommandOutcome> => {
     calls.push(call);
     const outcome = answers.outcome ?? DONE;
     if (outcome instanceof Error) throw outcome;
     return outcome;
   };
-  const session = (): WebviewSession => ({
-    id: window.shows,
+  const edit = (name: string, of: string) => async (...given: unknown[]) => {
+    const revision = given.at(-1) as string | undefined;
+    await answer(name, of, ...given);
+    return answers.edits?.(revision) ?? {};
+  };
+  const session = (id = window.shows): WebviewSession => ({
+    id,
+    cardEdit: edit('cardEdit', id),
+    addTask: edit('addTask', id),
+    removeTask: edit('removeTask', id),
     awaitsCheckpoint: () => ('waits' in answers ? answers.waits : true),
     execute: (command) => answer('execute', command),
     answerEscalation: (...given) => answer('answerEscalation', ...given),
@@ -32,10 +42,20 @@ function harness(answers: { waits?: boolean; outcome?: CommandOutcome | Error; l
     taskLog: async (_taskId, attempt) => answers.logs![attempt]!,
   });
   const handler = new WebviewHandler(
-    { get session() { return session(); }, post: (message) => posts.push(message), refused: (message) => refusals.push(message) },
-    { refuse: (error) => refused.push(messageOf(error)) },
+    {
+      get session() { return session(); },
+      post: (message) => posts.push(message),
+      refused: (message) => refusals.push(message),
+      planMoved: () => { window.plansDrawn += 1; },
+      runnerPicked: (runner) => picked.push(runner),
+    },
+    {
+      tasks: () => answers.tasks ?? [],
+      ask: async (request) => { asked.push(request.message); return window.says as never; },
+      refuse: (error) => refused.push(messageOf(error)),
+    },
   );
-  return { handler, calls, posts, refusals, refused, window };
+  return { handler, calls, posts, refusals, refused, window, asked, picked };
 }
 
 type Checkpoint = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
@@ -198,5 +218,90 @@ describe('WebviewHandler: the commands a task\'s runner offers', () => {
     h.window.shows = 's2';
     await asked;
     expect(offered(h)).toEqual([]);
+  });
+});
+
+describe('WebviewHandler: plan edits', () => {
+  const PLAN = [
+    createTask({ id: 't1', order: 1, title: 'Parse' }),
+    createTask({ id: 't2', order: 2, title: 'Stream', dependencies: ['t1'] }),
+  ];
+  const prompt = { kind: 'prompt', prompt: 'Do it differently' } as const;
+
+  it('sends a card\'s edit whole, with the plan it was made on, and draws the plan the session holds', async () => {
+    const h = harness();
+    await h.handler.editTask({ type: 'editTask', taskId: 't1', edit: prompt, revision: 'r1' });
+    expect(h.calls).toEqual([['cardEdit', 's1', 't1', prompt, 'r1']]);
+    expect(h.window.plansDrawn).toBe(1);
+    expect(h.picked).toEqual([]);
+  });
+
+  it('tells the host of the runner a card moves its task to', async () => {
+    const h = harness();
+    await h.handler.editTask({ type: 'editTask', taskId: 't1', edit: { kind: 'runner', runner: 'codex' } });
+    expect(h.picked).toEqual(['codex']);
+  });
+
+  it('makes an edit sent before the last was answered on the plan that one left', async () => {
+    const h = harness({ edits: (revision) => ({ revision: `${revision}+` }) });
+    await Promise.all([
+      h.handler.editTask({ type: 'editTask', taskId: 't1', edit: prompt, revision: 'r1' }),
+      h.handler.addTask({ type: 'addTask', draft: { title: 'Docs', dependencies: [] }, revision: 'r1' }),
+    ]);
+    expect(h.calls.map((call) => call.at(-1))).toEqual(['r1', 'r1+']);
+  });
+
+  it('says why an edit was refused, and draws the plan as it stands', async () => {
+    const h = harness({ outcome: new Error('The plan changed since.') });
+    await h.handler.editTask({ type: 'editTask', taskId: 't1', edit: prompt });
+    await h.handler.addTask({ type: 'addTask', draft: { title: 'Docs', dependencies: [] } });
+    expect(h.refused).toEqual(['The plan changed since.', 'The plan changed since.']);
+    expect(h.window.plansDrawn).toBe(2);
+  });
+
+  it('adds what the form filled in and nothing else, its title standing in for a prompt left blank', async () => {
+    const h = harness();
+    const smuggled = { title: ' Docs ', dependencies: ['t2'], id: 'hijack', status: 'completed' };
+    await h.handler.addTask({ type: 'addTask', draft: smuggled });
+    await h.handler.addTask({ type: 'addTask', draft: { title: 'Docs', prompt: 'write it', assignedRunner: 'codex', assignedModel: { modelId: 'm', modelLabel: 'M' }, taskMode: 'agent', dependencies: [] } });
+    expect(h.calls.map((call) => call[2])).toEqual([
+      { title: 'Docs', description: 'Docs', prompt: 'Docs', type: 'ai', dependencies: ['t2'] },
+      { title: 'Docs', description: 'Docs', prompt: 'write it', type: 'ai', dependencies: [], assignedRunner: 'codex', assignedModel: { modelId: 'm', modelLabel: 'M' }, taskMode: 'agent' },
+    ]);
+  });
+
+  it('adds no nameless task', async () => {
+    const h = harness();
+    await h.handler.addTask({ type: 'addTask', draft: { title: '   ', dependencies: [] } });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('removes a task only on a yes to the question that names what depends on it', async () => {
+    const h = harness({ tasks: PLAN });
+    await h.handler.removeTask({ type: 'removeTask', taskId: 't1' });
+    expect(h.asked[0]).toContain('#2 Stream');
+    expect(h.calls).toEqual([]);
+
+    h.window.says = 'remove';
+    await h.handler.removeTask({ type: 'removeTask', taskId: 't1' });
+    expect(h.calls).toEqual([['removeTask', 's1', 't1', undefined]]);
+    expect(h.window.plansDrawn).toBe(1);
+  });
+
+  it('removes it from the session it was asked of, wherever the window is by the time of the yes', async () => {
+    const h = harness({ tasks: PLAN });
+    h.window.says = 'remove';
+    const removing = h.handler.removeTask({ type: 'removeTask', taskId: 't1' });
+    h.window.shows = 's2';
+    await removing;
+    expect(h.calls).toEqual([['removeTask', 's1', 't1', undefined]]);
+  });
+
+  it('refuses to remove a loop\'s check in core\'s words, without asking', async () => {
+    const h = harness({ tasks: [createTask({ id: 'c', order: 1, title: 'Review', loop: { body: ['f'], maxRounds: 3 } }), createTask({ id: 'f', order: 2, title: 'Fix', dependencies: ['c'] })] });
+    h.window.says = 'remove';
+    await h.handler.removeTask({ type: 'removeTask', taskId: 'c' });
+    expect(h.refused).toEqual([expect.stringContaining('"Review" is a loop\'s check: remove its body tasks first')]);
+    expect([h.asked, h.calls]).toEqual([[], []]);
   });
 });

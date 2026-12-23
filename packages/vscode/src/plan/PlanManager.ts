@@ -2,25 +2,23 @@ import * as vscode from 'vscode';
 import {
   Session, LegacyPlanState, Task, flattenTasks, RunnerId, DiscoveredModel,
   saveState, clearState, ModelResolver, RunnerRegistry, plannerNotReadyFor, describePlannerNotReady, CHAT_COMMANDS,
-  createEmptyPlan, installedPlannerAnswered, loopRemovalRefusal, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
+  createEmptyPlan, installedPlannerAnswered, PlannerNotReadyError, PlannerTurnDiscardedError, PlannerTurnStoppedError, type INotification, type IRunner, type SettingsService,
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
-import type { ComposerFile, TaskDraft, TaskEdit } from '@ordewell/ui/protocol';
+import type { ComposerFile } from '@ordewell/ui/protocol';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 import {
-  latestTaskCommands, removeAttachmentsConfirmation, removeTaskConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
+  latestTaskCommands, removeAttachmentsConfirmation, TaskActions, TaskControls, type SessionCue, type TaskActionPort, type TaskControlPort, type TurnOutcome,
 } from '@ordewell/ui/host';
 import { confirm } from './confirm';
-import { showPickRefusal } from '../runnerPick';
 import { markWalkthroughStep } from '../firstRun';
 import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { handleIsolationBlocked } from './isolation';
 import { takeDefaultRunners, userSpokeHere, windowRunners } from '../commands/enabledRunners';
-import { taskFromDraft } from './taskEdit';
 
 export interface PlanManagerDeps {
   session: Session;
@@ -382,58 +380,21 @@ function showSessionPlan(deps: PlanManagerDeps): void {
   deps.chatProvider.showPlan(deps.getCurrentPlan());
 }
 
-function settleDirectEdit(deps: PlanManagerDeps): void {
-  showSessionPlan(deps);
-  deps.persistState();
-  deps.saveCurrentSession();
-}
-
 /**
- * A field edit from a task card, through the Session like every other edit
- * so it is validated, broadcast and scheduled for. The plan is re-shown
- * either way: the card must end up showing what was accepted, not what was
- * attempted.
+ * The plan after an edit or an act on its run, landed or refused: shown from
+ * what the Session holds now, and saved. With its last task gone the window
+ * is back at the welcome, and nothing is kept to restore.
  */
-export async function handleTaskEdit(taskId: string, edit: TaskEdit, deps: PlanManagerDeps): Promise<void> {
-  try {
-    // Moving a task onto another runner is a new pick (ADR-0052); its own runner is kept.
-    if (edit.kind === 'runner' && deps.refuseBlockedRunner) {
-      const task = flattenTasks(deps.session.planTasks).find((t) => t.id === taskId);
-      if (task && task.assignedRunner !== edit.runner) await deps.refuseBlockedRunner(edit.runner);
-    }
-    // The Session derives the card's not-started precondition itself.
-    await deps.session.cardEdit(taskId, edit);
-  } catch (err) {
-    if (!showPickRefusal(err, deps.chatProvider)) void vscode.window.showWarningMessage(err instanceof Error ? err.message : String(err));
-  }
-  settleDirectEdit(deps);
-}
-
-export async function handleAddTask(draft: TaskDraft, deps: PlanManagerDeps): Promise<void> {
-  const task = taskFromDraft(draft);
-  if (!task) return;
-  await deps.session.addTask(task);
-  settleDirectEdit(deps);
-}
-
-export async function handleRemoveTask(taskId: string, deps: PlanManagerDeps): Promise<void> {
-  // Core refuses a loop's check; asking first would promise a removal it will not make (ADR-0045 L8).
-  const target = flattenTasks(deps.session.planTasks).find((t) => t.id === taskId);
-  const refusal = target && loopRemovalRefusal(target);
-  if (refusal) {
-    void vscode.window.showWarningMessage(refusal);
-    return;
-  }
-  if (!(await confirm(removeTaskConfirmation(deps.session.planTasks, taskId)))) return;
-  await deps.session.removeTask(taskId);
+export function settlePlan(deps: PlanManagerDeps): void {
   if (deps.session.planTasks.length > 0) {
-    settleDirectEdit(deps);
-    return;
+    showSessionPlan(deps);
+    deps.saveCurrentSession();
+  } else {
+    if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
+    deps.chatProvider.setState('empty');
+    deps.chatProvider.run.reset();
+    clearState(deps.fsAdapter.getWorkspaceRoot());
   }
-  if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
-  deps.chatProvider.setState('empty');
-  deps.chatProvider.run.reset();
-  clearState(deps.fsAdapter.getWorkspaceRoot());
   deps.persistState();
 }
 

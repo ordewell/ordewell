@@ -1,7 +1,8 @@
-import type { CommandOutcome, ExecutionCommand, RunnerCommand, TaskLogEvent } from '@ordewell/core';
+import type { CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, Task, TaskLogEvent } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
-import { checkpointCommand, checkpointNotWaiting } from '@ordewell/core/plan-utils';
-import type { HostToWebview, WebviewToHost } from '../shared/protocol';
+import { checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
+import type { HostToWebview, TaskEdit, WebviewToHost } from '../shared/protocol';
+import { removeTaskConfirmation } from './confirmations';
 import { messageOf } from './daemonTransport';
 import type { TaskActionPort } from './TaskControls';
 import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
@@ -9,6 +10,9 @@ import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
 type Message<T extends WebviewToHost['type']> = Extract<WebviewToHost, { type: T }>;
 export type CheckpointAnswerMessage = Message<'answerCheckpoint'>;
 export type EscalationAnswerMessage = Message<'answerEscalation'>;
+
+/** What an edit that landed left the plan at, where the session is shared and says so. */
+export interface LandedEdit { revision?: string }
 
 /**
  * The session a webview's messages act on, in the Session's own terms. Two
@@ -33,6 +37,14 @@ export interface WebviewSession {
   decideApproval(id: string, granted: boolean): Promise<CommandOutcome>;
   /** Runs one of the runner's own commands (ADR-0018, R1). A refusal is thrown. */
   invokeTaskCommand(taskId: string, name: string, args: string): Promise<void>;
+  /**
+   * The plan's edits. A refusal is thrown as the session gave it, since it may
+   * name an agent to sign in. `revision` is the plan the edit was made on, for
+   * a session other clients edit too (ADR-0084 M8).
+   */
+  cardEdit(taskId: string, edit: TaskEdit, revision?: string): Promise<LandedEdit>;
+  addTask(task: Partial<Task>, revision?: string): Promise<LandedEdit>;
+  removeTask(taskId: string, revision?: string): Promise<LandedEdit>;
   /** The attempts whose log is saved, oldest first. */
   taskLogAttempts(taskId: string): Promise<readonly number[]>;
   taskLog(taskId: string, attempt: number): Promise<readonly TaskLogEvent[]>;
@@ -48,6 +60,13 @@ export interface WebviewHandlerPort {
   post(message: HostToWebview): void;
   /** A card's answer was refused: a host that says so outside the chat too does it here. */
   refused?(message: string): void;
+  /**
+   * The plan may have moved under an act on it, refused or not: the cards are
+   * drawn from what the session holds now, not from what was attempted.
+   */
+  planMoved(): void;
+  /** A card moves its task to `runner`: a host that reads each runner's models on demand reads its now, beside the edit. */
+  runnerPicked?(runner: RunnerId): void;
 }
 
 /**
@@ -55,10 +74,12 @@ export interface WebviewHandlerPort {
  * of it, once for every host (ADR-0063 H7).
  */
 export class WebviewHandler {
+  private readonly edits = planEditChain();
+
   constructor(
     private readonly port: WebviewHandlerPort,
-    /** What the task controls ask the same host for: its place to say no. */
-    private readonly surface: Pick<TaskActionPort, 'refuse'>,
+    /** What the task controls ask the same host for: the plan as drawn, its dialog and its place to say no. */
+    private readonly surface: Pick<TaskActionPort, 'tasks' | 'ask' | 'refuse'>,
   ) {}
 
   /**
@@ -120,6 +141,45 @@ export class WebviewHandler {
     const { session } = this.port;
     const commands = await latestTaskCommands(session, taskId);
     if (this.shown(session)) this.port.post({ type: 'taskCommands', taskId, commands });
+  }
+
+  async editTask({ taskId, edit, revision }: Message<'editTask'>): Promise<void> {
+    const { session } = this.port;
+    if (edit.kind === 'runner') this.port.runnerPicked?.(edit.runner);
+    await this.planEdit(revision, (base) => session.cardEdit(taskId, edit, base));
+  }
+
+  /** Only what the form fills in is read across: the id, the status and any assignment left blank are the session's to derive. */
+  async addTask({ draft, revision }: Message<'addTask'>): Promise<void> {
+    const { session } = this.port;
+    const fields = newTaskFields(draft.title, draft.prompt);
+    if (!fields) return;
+    const { dependencies, assignedRunner, assignedModel, taskMode } = draft;
+    await this.planEdit(revision, (base) => session.addTask({ ...fields, dependencies, assignedRunner, assignedModel, taskMode }, base));
+  }
+
+  /** The question names what depends on the task. A loop's check is refused without one: asking would promise a removal the session will not make (ADR-0045 L8). */
+  async removeTask({ taskId, revision }: Message<'removeTask'>): Promise<void> {
+    const { session } = this.port;
+    const tasks = this.surface.tasks();
+    const task = [...walkPlan(tasks)].find((placed) => placed.task.id === taskId)?.task;
+    const refusal = task && loopRemovalRefusal(task);
+    if (refusal) {
+      this.surface.refuse(new Error(refusal));
+      return;
+    }
+    if (await this.surface.ask(removeTaskConfirmation(tasks, taskId)) !== 'remove') return;
+    await this.planEdit(revision, (base) => session.removeTask(taskId, base));
+  }
+
+  private async planEdit(revision: string | undefined, send: (base: string | undefined) => Promise<LandedEdit>): Promise<void> {
+    try {
+      await this.edits(revision, send);
+    } catch (error) {
+      this.surface.refuse(error);
+    } finally {
+      this.port.planMoved();
+    }
   }
 
   private said(outcome: Settled): void {

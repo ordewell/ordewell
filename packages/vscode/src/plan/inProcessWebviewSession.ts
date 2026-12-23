@@ -1,10 +1,15 @@
-import { approvalCommand, APPROVAL_NOT_OUTSTANDING, type Session } from '@ordewell/core';
+import { approvalCommand, APPROVAL_NOT_OUTSTANDING, flattenTasks, type Session } from '@ordewell/core';
 import type { WebviewSession } from '@ordewell/ui/host';
 
 const USER = { kind: 'user' } as const;
 
-/** {@link WebviewSession} over the Session this window runs itself (ADR-0063 H1): each call is the Session's own, as the user. */
-export function inProcessWebviewSession(session: Session): WebviewSession {
+/**
+ * {@link WebviewSession} over the Session this window runs itself (ADR-0063 H1):
+ * each call is the Session's own, as the user. `refuseBlockedRunner` refuses a
+ * new pick of a runner whose readiness blocks one, as the daemon's route does
+ * (ADR-0052); absent, every pick is let through.
+ */
+export function inProcessWebviewSession(session: Session, refuseBlockedRunner?: (runner: string) => Promise<void>): WebviewSession {
   return {
     id: session.sessionId,
     awaitsCheckpoint: (taskId) => session.awaitsCheckpoint(taskId),
@@ -18,6 +23,18 @@ export function inProcessWebviewSession(session: Session): WebviewSession {
         : { ok: false, outcome: 'refused', message: APPROVAL_NOT_OUTSTANDING };
     },
     invokeTaskCommand: async (taskId, name, args) => { session.invokeTaskCommand(taskId, name, args); },
+    // An edit's revision is not passed on: no other client edits this session (ADR-0084 M8).
+    cardEdit: async (taskId, edit) => {
+      // Moving a task onto another runner is a new pick; its own runner is kept.
+      if (edit.kind === 'runner' && refuseBlockedRunner) {
+        const task = flattenTasks(session.planTasks).find((t) => t.id === taskId);
+        if (task && task.assignedRunner !== edit.runner) await refuseBlockedRunner(edit.runner);
+      }
+      await session.cardEdit(taskId, edit);
+      return {};
+    },
+    addTask: async (task) => { await session.addTask(task); return {}; },
+    removeTask: async (taskId) => { await session.removeTask(taskId); return {}; },
     taskLogAttempts: async (taskId) => session.taskLogAttempts(taskId),
     taskLog: async (taskId, attempt) => session.taskLog(taskId, attempt),
   };
