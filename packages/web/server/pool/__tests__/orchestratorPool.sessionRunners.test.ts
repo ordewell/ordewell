@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   addRunnerAccount, detectInstalledPlanner, ModelResolver, OpenAiService, resetInstalledPlanner, SettingsService, saveSession, type IConfig, type ConversationTurn, type LegacyPlanState,
 } from '@ordewell/core';
-import { homeEnv, setEnv } from '@ordewell/core/testing';
+import { homeEnv, removeDir, setEnv } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
 // The enabled-runner list belongs to the session (ADR-0086): a toggle in one
@@ -53,14 +53,15 @@ describe('OrchestratorPool enabled runners per session', () => {
     pool = daemon();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     pool.destroyAll();
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
     restoreHome();
-    rmSync(dir, { recursive: true, force: true });
+    // destroyAll does not wait for what its sessions had started, which may still write here.
+    await removeDir(dir);
     vi.restoreAllMocks();
   });
 
