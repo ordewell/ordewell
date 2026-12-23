@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-23
+
+### Changed
+
+- **Opening a subplanner looks like the rest of the app.** You see which plan it
+  belongs to, how far it is and what each of its tasks is doing, with the same
+  status marks, runner, model and stages as the main plan. Back stays in view and
+  names the plan it returns to, the goal is shown once, and the message box works
+  like the planner's: Enter sends and Shift+Enter starts a new line (#669).
+
+### Fixed
+
+- **A finished run no longer says "1 Needs you" when nothing is asked.** With the
+  supervisor Off, the planner's closing words after the last run update were
+  listed as a question waiting for your reply. A reply after a failure, a
+  reported blocker or a research-only plan is still listed (#672).
+- The Tasks total is shown only when an agent reported a cost, and a partial
+  total names the agents without one as you know them (#672).
+- The built-in runner's `edit` tool no longer damages a file that is not UTF-8,
+  such as Windows-1252 or Shift-JIS: changing one line replaced every accented
+  character in the file with `�`. In such a file, text that is not ASCII, and a
+  match that could start in the middle of a two-byte character, are refused with
+  the reason (#673; thanks @FayazNoor).
+
 ## [0.18.0] - 2026-12-22
 
 - **Nested plans under one token budget:** hand a big task to a planner of its

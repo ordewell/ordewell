@@ -135,6 +135,14 @@ record of who built what, rather than `git log`.
   short session ids work with `resume-run` and `--session-id=<id>` (#664).
 - [@calvinl345](https://github.com/calvinl345) — suggested saying in plain words
   why a run stopped and what each choice does (#505).
+- **Malcolm Chen** ([@MalcolmChen97](https://github.com/MalcolmChen97)) — made
+  the terminal app's `/delete` list show each session's short id and warn before
+  stopping a run (#667).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made the built-in
+  runner's edit tool keep the bytes of a file that is not UTF-8 (#673).
+- **Soubhagya Kumar Behera**
+  ([@soubhagya-behera](https://github.com/soubhagya-behera)) — made the cleanup of
+  unused sessions' logs configurable (#671).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

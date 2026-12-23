@@ -8,6 +8,50 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-23
+
+### Added
+
+- **Choose when the logs of unused sessions are removed**, or turn that off: in
+  the desktop app, Settings, Advanced, **Clean up logs of unused sessions** and
+  **Clean up after** (60 days by default, from 7 to 3650). It is one setting for
+  every session, `logCleanupDays` in the settings file. The terminal app, the
+  CLI and VS Code have no control for it yet (#671; thanks @soubhagya-behera).
+
+### Changed
+
+- **Opening a subplanner looks like the rest of the app**, in the desktop app and
+  VS Code. You see which plan it belongs to, how far it is and what each of its
+  tasks is doing, with the same status marks, runner, model and stages as the
+  main plan. Back stays in view and names the plan it returns to, the goal is
+  shown once, and the message box works like the planner's: Enter sends and
+  Shift+Enter starts a new line (#669).
+- In the terminal app, each row of the `/delete` list ends with the session's
+  short id, the confirmation names it, and it warns when deleting will stop a run
+  (#667; thanks @MalcolmChen97).
+- Unpinning a session starts its log cleanup days again, so its logs are not
+  removed the next time you open the project (#671; thanks @soubhagya-behera).
+
+### Fixed
+
+- **A finished run no longer says "1 Needs you" when nothing is asked.** With the
+  supervisor Off, the planner's closing words after the last run update were
+  listed as a question waiting for your reply. Once every task has passed or was
+  skipped and nothing is left to decide, they wait on nobody. A reply after a
+  failure, a reported blocker or a research-only plan is still listed (#672).
+- **The Tasks total is shown only when there is one.** When no agent reported a
+  cost, the plan panel, the terminal app and `ordewell status` no longer show a
+  line such as "Tasks total: claude-code reports no cost". When only some did,
+  the total still says it is partial and names the others as you know them:
+  "Tasks total: $3.20 · Codex reports no cost" (#672).
+- The built-in runner's `edit` tool no longer damages a file that is not UTF-8,
+  such as Windows-1252 or Shift-JIS: changing one line replaced every accented
+  character in the file with `�`. Now only the edit changes. In such a file, text
+  that is not ASCII, and a match that could start in the middle of a two-byte
+  character, are refused with the reason (#673; thanks @FayazNoor).
+- A session you pin or open while the log cleanup is still running keeps its logs
+  (#671).
+
 ## [0.18.0] - 2026-12-22
 
 - **Nested plans under one token budget:** hand a big task to a planner of its
