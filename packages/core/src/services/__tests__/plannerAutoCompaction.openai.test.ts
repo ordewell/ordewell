@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { IFileSystem, ToolOutcome } from '../../interfaces/IFileSystem';
 import type { ConversationMessage, PlannerCompaction } from '../../models/Task';
 import type { Attachment } from '../../models/Attachment';
@@ -304,6 +304,45 @@ describe('an API planner that cannot prune enough room condenses the history tha
     const checkpoint = history(session).find((m) => m.kind === 'compaction')!;
     expect(checkpoint.content).toContain('- D2: Released v1. Why: it was ready');
     expect(checkpoint.checkpoint).toMatchObject({ trigger: 'auto', record: 3 });
+  });
+
+  /** A turn of several calls in which every summary fails, after a cleanup that retired D2. */
+  async function unsummarised() {
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', recorded), callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make test' }), callsTool('rec_1', 'record', { entries: [{ kind: 'question', text: 'Which eviction size?' }] }),
+      callsTool('bash_2', 'bash', { command: 'a' }), callsTool('bash_3', 'bash', { command: 'b' }), says('Tested.'), says('Next.'), says('Last.'),
+    ], Array.from({ length: 40 }, () => () => { throw Object.assign(new Error('401 no'), { status: 401 }); }));
+    provider.cleanupReplies = [callsTool('fix_0', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }] })];
+    let builds = 0;
+    const kit = plannerSession(provider, fakeFileSystem({ bash: vi.fn(async () => out(builds++ < 2 ? 45_000 : 20, 'b')) }));
+    await kit.session.continueConversation('run the build. Never add a runtime dependency.');
+    kit.catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.6);
+    kit.catalog.maxOutput = 4_096;
+    await kit.session.continueConversation('run the tests');
+    return { ...kit, provider };
+  }
+
+  it('cleans the record up once in a turn, however often its summary fails', async () => {
+    const { provider, compactions } = await unsummarised();
+
+    expect(compactions().filter((c) => c.phase === 'ended' && c.outcome === 'failed').length).toBeGreaterThan(1);
+    expect(provider.cleanups).toHaveLength(1);
+  });
+
+  it('tells the planner what the cleanup closed when its live context outlives the failed summary, once', async () => {
+    const { session, provider, catalog } = await unsummarised();
+    catalog.windows['vendor/model'] = 1_000_000;
+
+    await session.continueConversation('what next?');
+    const next = provider.requests.at(-1)!.messages;
+    await session.continueConversation('and then?');
+    const after = provider.requests.at(-1)!.messages;
+
+    expect(history(session).some((m) => m.kind === 'compaction')).toBe(false);
+    expect(JSON.stringify(next)).toContain('Released v1');
+    expect(next.at(-1)!.content).toContain('- retired D2: the release is out');
+    expect(after.at(-1)!.content).not.toContain('<decision_record_changes>');
   });
 
   it('cleans up for /compact too, outside the live context', async () => {
@@ -680,6 +719,37 @@ describe('a planner turn stopped while its context is condensed', () => {
     expect(pairsValid(next.messages)).toBe(true);
     expect(toolOutputs(next).find((m) => m.tool_call_id === 'bash_1')?.content).toBe('b'.repeat(45_000));
     expect(bash).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a planner turn that records a constraint and then lands nothing', () => {
+  beforeEach(() => {
+    createSpy.mockReset();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-25T10:00:00Z') });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(['stopped', 'failed'] as const)('lets the next message replace the constraint of a turn that was %s', async (how) => {
+    const ending: { now?: () => never } = {};
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', { entries: [{ kind: 'constraint', text: 'Write no YAML.' }] }),
+      () => ending.now!(),
+      callsTool('rec_1', 'record', { entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] }), says('Ok.'),
+    ]);
+    const { session } = plannerSession(provider, fakeFileSystem());
+    ending.now = () => {
+      if (how === 'failed') throw Object.assign(new Error('401 no'), { status: 401 });
+      session.abortPlannerTurn();
+      throw Object.assign(new Error('Request was aborted.'), { name: 'AbortError' });
+    };
+
+    await expect(session.continueConversation('Write no YAML.')).rejects.toThrow(how === 'failed' ? /401 no/ : /stopped/i);
+    expect(history(session).map((m) => m.content)).toEqual([GOAL]);
+    expect(session.planState!.decisionRecord).toMatchObject([{ id: 'C1', text: 'Write no YAML.' }]);
+
+    vi.setSystemTime(new Date('2026-10-25T10:01:00Z'));
+    await session.continueConversation('Changed my mind. Write YAML as well.');
+    expect(session.planState!.decisionRecord).toMatchObject([{ id: 'C1' }, { id: 'C2', text: 'Write YAML as well.', supersedes: 'C1' }]);
   });
 });
 

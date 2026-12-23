@@ -280,7 +280,7 @@ export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal,
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
 export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';
 // What a surface draws of a plan's decision record: the entries no later one supersedes (ADR-0067).
-export { live as standingRecord } from './services/decisionRecord';
+export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { installMethod, isSea, seaRuntimeDir, seaVersion, upgradeCommand } from './utils/seaRuntime';
 export type { InstallMethod, SeaDeps, SeaModule } from './utils/seaRuntime';
 export type {

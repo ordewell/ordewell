@@ -107,7 +107,7 @@ ordewell plan --goal "Add rate limiting to the public API"
 ordewell run
 ordewell merge review               # read the diff
 ordewell merge                      # bring it onto your branch
-ordewell decisions                  # what the planner recorded as standing (`all` adds the superseded)
+ordewell decisions                  # what the planner recorded as standing (`all` adds the closed)
 ```
 
 `ordewell plan --no-chat` plans in one pass, with no dialogue. When that plan's

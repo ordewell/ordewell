@@ -352,6 +352,65 @@ describe('a checkpoint opens with a cleanup of the record', () => {
     expect(state.plan.decisionRecord).toEqual(saved);
   });
 
+  it('closes no constraint by the very message it came from', async () => {
+    const plan = longPlan([entry('C1', 'constraint', 'JSON only', 2)]);
+    plan.conversationHistory![0].content = 'build me a parser. JSON only, or more formats?';
+    const { conversation, state, during } = planner(plan);
+    let answer: unknown;
+    during.push(async () => { answer = conversation.recordFromTool({ entries: [{ kind: 'constraint', text: 'Never add a runtime dependency.', supersedes: 'C1' }] }, undefined); });
+
+    await conversation.compact();
+
+    expect(answer).toMatchObject({ ok: false });
+    expect(checkpointOf(state).content).toContain('- C1: "JSON only"');
+  });
+
+  it('counts a message as the turn\'s own when a wake-up landed ahead of it', async () => {
+    // Recorded in the turn that opened with the wake-up at 6: its entries carry that index, the user's words the next.
+    const plan = longPlan([entry('C1', 'constraint', 'Keep it small', 6)]);
+    const at = '2026-01-01T00:00:07Z';
+    plan.conversationHistory!.push(
+      { role: 'user', content: 'Task 1 finished.', timestamp: at, kind: 'wake_up' },
+      { role: 'user', content: 'Keep it small. Log nothing.', timestamp: at },
+      { role: 'assistant', content: 'Noted.', timestamp: at },
+    );
+    const { conversation, during } = planner(plan);
+    const answers: unknown[] = [];
+    const supersede = (text: string) => async () => { answers.push(conversation.recordFromTool({ entries: [{ kind: 'constraint', text, supersedes: 'C1' }] }, conversation.currentTurnId)); };
+    during.push(supersede('Log nothing.'), supersede('It may grow now.'));
+
+    await conversation.reply('go on');
+    await conversation.reply('It may grow now.');
+
+    expect(answers).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
+  });
+
+  it('lets the message sent after a turn that threw replace what that turn recorded, though it lands in the same place', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T00:01:00Z') });
+    try {
+      const { conversation, state, during } = planner(longPlan());
+      const answers: unknown[] = [];
+      const record = (change: RecordChange) => { answers.push(conversation.recordFromTool(change, conversation.currentTurnId)); };
+      during.push(async () => {
+        vi.setSystemTime(new Date('2026-01-01T00:01:05Z'));
+        record({ entries: [{ kind: 'constraint', text: 'Write no YAML.' }] });
+        // The turn's own message, stamped as it opened, is no later one.
+        record({ entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] });
+        throw new Error('socket hang up');
+      });
+      await expect(conversation.reply('Write no YAML. Log nothing.')).rejects.toThrow('socket hang up');
+      expect(state.plan.conversationHistory).toHaveLength(6);
+
+      vi.setSystemTime(new Date('2026-01-01T00:02:00Z'));
+      during.push(async () => { record({ entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] }); });
+      await conversation.reply('Changed my mind. Write YAML as well.');
+
+      expect(answers).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is not asked for a record in which nothing stands', async () => {
     const { conversation, sent } = planner(longPlan());
     await conversation.compact();
@@ -368,6 +427,20 @@ describe('a checkpoint opens with a cleanup of the record', () => {
     await conversation.reply('Next?');
 
     expect(sent.at(-1)).toContain('<decision_record_changes>\n- retired D3: the release is out\n</decision_record_changes>');
+  });
+
+  it('tells a replay that what its checkpoint restates was superseded, though the superseding entry was retired', async () => {
+    const { conversation, state, sent, during } = planner(longPlan([entry('D1', 'decision', 'Use Mongo', 4, 'fast')]));
+    await conversation.compact();
+    during.push(async () => { conversation.recordFromTool({ entries: [{ kind: 'decision', text: 'Use Postgres', why: 'transactions', supersedes: 'D1' }] }, conversation.currentTurnId); });
+    await conversation.reply('Postgres then.');
+    during.push(async () => { conversation.recordFromTool({ retire: [{ id: 'D2', reason: 'the host app stores it' }] }, conversation.currentTurnId); });
+    await conversation.reply('Store nothing ourselves.');
+    conversation.reset();
+    await conversation.reply('Next?');
+
+    expect(checkpointOf(state).content).toContain('- D1: Use Mongo');
+    expect(sent.at(-1)).toContain('<decision_record_changes>\n- closed D1: superseded by D2, since retired: the host app stores it\n</decision_record_changes>');
   });
 });
 

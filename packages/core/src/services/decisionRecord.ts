@@ -40,12 +40,21 @@ export interface RecordChange {
   retire?: readonly DecisionRetirement[];
 }
 
+/** One of the user's messages. */
+export interface UserWords {
+  /** Where its turn starts in the transcript, as an entry recorded in that turn carries it. */
+  at: number;
+  text: string;
+  /** When it was sent. */
+  timestamp: string;
+}
+
 export interface RecordContext {
   /** The transcript index of the recording turn's user message. */
   at: number;
   timestamp: string;
   /** Every user message so far, oldest first, the open turn's included: a constraint must quote one. */
-  userWords: readonly string[];
+  userWords: readonly UserWords[];
   /** Applied to what is kept, after the constraint check has read the raw words (ADR-0061 P1). */
   redact: (text: string) => string;
   /** A checkpoint's cleanup, which only retires and merges. */
@@ -75,14 +84,8 @@ function supersededBy(entry: DecisionRecordEntry): string[] {
 export function changeRecord(record: readonly DecisionRecordEntry[], change: RecordChange, context: RecordContext): RecordResult {
   const inputs = change.entries ?? [];
   const retirements = change.retire ?? [];
-  // A superseding entry replaces a live one, so it adds nothing net; counting it (or the superseded) would freeze a full record, where superseding is the way out.
-  const plain = inputs.filter((input) => input.supersedes === undefined).length;
-  if (plain > 0 && live(record).length - retirements.length + plain > RECORD_LIMIT) {
-    return { ok: false, errors: [`The record holds its limit of ${RECORD_LIMIT} live entries: supersede or retire what no longer stands rather than add to it.`] };
-  }
-  const heard = context.userWords.map(squeeze);
-  // Only words said after a constraint can replace it. One not found (its text was redacted) is taken as older than all of them.
-  const saidAfter = (constraint: DecisionRecordEntry) => heard.slice(heard.findIndex((words) => words.includes(squeeze(constraint.text))) + 1);
+  const heard = context.userWords.map(({ text }) => squeeze(text));
+  const saidAfter = (constraint: DecisionRecordEntry) => laterWords(constraint, context).map(({ text }) => squeeze(text));
   const next = [...record];
   const errors: string[] = [];
 
@@ -137,12 +140,36 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     next.push(entry);
     added.push(entry);
   });
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, record: next, added, retired };
+  if (errors.length > 0) return { ok: false, errors };
+  // Judged on what is left standing, a merge's room counted. A batch that only supersedes adds nothing net: refusing it would freeze a full record, where superseding is the way out.
+  if (inputs.some((input) => input.supersedes === undefined) && live(next).length > RECORD_LIMIT) {
+    return { ok: false, errors: [`The record holds its limit of ${RECORD_LIMIT} live entries: supersede or retire what no longer stands rather than add to it.`] };
+  }
+  return { ok: true, record: next, added, retired };
+}
+
+/**
+ * The user's messages after the one a constraint came from, which alone can
+ * replace it. It came from the last that holds its words, as said or as
+ * redacted, by the turn that recorded it. Where none does any more, a message
+ * is later by its place or by its time: a turn that threw keeps what it
+ * recorded and drops its message, so the next one lands in that place.
+ */
+function laterWords(constraint: DecisionRecordEntry, { userWords, redact }: RecordContext): UserWords[] {
+  const kept = squeeze(constraint.text);
+  const from = userWords.filter(({ at, text }) => at <= constraint.at && (squeeze(text).includes(kept) || squeeze(redact(text)).includes(kept)));
+  const source = from.at(-1);
+  return userWords.filter(({ at, timestamp }) => (source ? at > source.at : at > constraint.at || timestamp > constraint.timestamp));
 }
 
 /** What a reason quotes, in straight or curly double quotes. */
 function quotes(reason: string): string[] {
   return [...reason.matchAll(/["“]([^"“”]+)["”]/g)].map((match) => match[1].trim()).filter(Boolean);
+}
+
+/** Each superseded entry's id, with the id of the one that superseded it, merged ones included. */
+export function successors(record: readonly DecisionRecordEntry[]): ReadonlyMap<string, string> {
+  return new Map(record.flatMap((entry) => supersededBy(entry).map((id) => [id, entry.id] as const)));
 }
 
 /** The entries that stand: none retired, and none a later entry supersedes. */
@@ -206,29 +233,43 @@ export function heldOf(record: readonly DecisionRecordEntry[]): RecordHeld {
 }
 
 /**
- * What changed past what the planner already `held`: each entry added, naming
- * what it supersedes, and each it holds that was retired since. Null when
- * nothing did.
+ * What changed past what the planner already `held`: each entry added that
+ * stands, naming what it supersedes, and each it holds as standing that no
+ * longer does. Null when nothing did.
  */
 export function recordChanges(record: readonly DecisionRecordEntry[], held: RecordHeld): string | null {
-  const added = record.slice(held.entries).filter((entry) => !entry.retired);
+  const standing = live(record);
+  const added = record.slice(held.entries).filter((entry) => standing.includes(entry));
   // In the order they were retired, the count a context holds is a prefix.
-  const retired = record.flatMap((entry, index) => (entry.retired ? [{ id: entry.id, index, ...entry.retired }] : []))
-    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
-    .slice(held.retired)
-    .filter(({ index }) => index < held.entries);
-  if (added.length === 0 && retired.length === 0) return null;
-  return [
-    '<decision_record_changes>',
+  const retired = record.flatMap((entry) => (entry.retired ? [{ id: entry.id, ...entry.retired }] : []))
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  const known = new Set(retired.slice(0, held.retired).map(({ id }) => id));
+  const stood = new Set(live(record.slice(0, held.entries).map((entry) => (known.has(entry.id) ? entry : { ...entry, retired: undefined }))).map(({ id }) => id));
+  const told = new Set(added.flatMap(supersededBy));
+  // Closed by an entry this block does not list, since that one is closed too: only a line of its own tells it.
+  const closed = record.filter((entry) => stood.has(entry.id) && !entry.retired && !standing.includes(entry) && !told.has(entry.id));
+  const lines = [
     ...added.map((entry) => `- ${entry.kind} ${entry.id}: ${body(entry)}${entry.supersedes ? ` (supersedes ${supersededBy(entry).join(', ')})` : ''}`),
-    ...retired.map(({ id, reason }) => `- retired ${id}: ${reason}`),
-    '</decision_record_changes>',
-  ].join('\n');
+    ...retired.filter(({ id }) => stood.has(id)).map(({ id, reason }) => `- retired ${id}: ${reason}`),
+    ...closed.map((entry) => `- closed ${entry.id}: ${howClosed(record, entry)}`),
+  ];
+  return lines.length === 0 ? null : ['<decision_record_changes>', ...lines, '</decision_record_changes>'].join('\n');
+}
+
+/** What closed an entry, followed to the end of the entries that replaced it. */
+function howClosed(record: readonly DecisionRecordEntry[], entry: DecisionRecordEntry): string {
+  const by = successors(record);
+  const steps: string[] = [];
+  for (let at: DecisionRecordEntry | undefined = entry; at; at = record.find(({ id }) => id === by.get(at!.id))) {
+    if (at.retired) steps.push(`retired: ${at.retired.reason}`);
+    else if (by.has(at.id)) steps.push(`superseded by ${by.get(at.id)}`);
+  }
+  return steps.join(', since ');
 }
 
 /** What no longer stands, a line each, oldest first: what it said, and what closed it. */
 export function closedEntries(record: readonly DecisionRecordEntry[]): string[] {
-  const by = new Map(record.flatMap((entry) => supersededBy(entry).map((id) => [id, entry.id] as const)));
+  const by = successors(record);
   return record.flatMap((entry) => {
     const how = entry.retired ? `retired ${entry.retired.timestamp.slice(0, 10)}: ${entry.retired.reason}`
       : by.has(entry.id) ? `superseded by ${by.get(entry.id)}` : undefined;
