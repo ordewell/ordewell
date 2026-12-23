@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { encodePairedPhones, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeDir } from '@ordewell/core/testing';
 import { startComputer, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
 import { PhoneSocket, TestPhone, until } from './testPhone';
@@ -214,6 +216,27 @@ describe('a paired phone', () => {
     expect(computer.session.resolveApproval).not.toHaveBeenCalled();
   });
 
+  it('has a few reads at a time done, the rest in turn, and anything else at once', async () => {
+    const phone = await computer.pairedPhone();
+    const waiting: Array<() => void> = [];
+    let most = 0;
+    computer.pool.discoverPlannerCatalogs.mockImplementation(() => new Promise<undefined>((resolve) => {
+      waiting.push(() => resolve(undefined));
+      most = Math.max(most, waiting.length);
+    }));
+    const reads = Array.from({ length: 12 }, () => phone.call('GET', '/api/settings?workspace=%2Fw'));
+    await until(() => waiting.length === 4, 'the first reads');
+    await settled();
+    expect((await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true })).status).toBe(200);
+    expect(computer.requests.filter((line) => line.startsWith('GET /api/settings'))).toHaveLength(4);
+
+    let done = false;
+    const all = Promise.all(reads).then((answers) => { done = true; return answers; });
+    await until(() => { waiting.splice(0).forEach((finish) => finish()); return done; }, 'the rest');
+    expect((await all).map(({ status }) => status)).toEqual(Array.from({ length: 12 }, () => 200));
+    expect(most).toBeLessThanOrEqual(4);
+  });
+
   it('is told to wait when it asks for more than any app would', async () => {
     const phone = await computer.pairedPhone();
     const statuses: number[] = [];
@@ -222,6 +245,44 @@ describe('a paired phone', () => {
     }
     expect(statuses).toContain(429);
     expect(statuses.slice(0, 200).every((status) => status === 200)).toBe(true);
+  });
+});
+
+describe('a phone that does not read what it asked for', () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), 'ordewell-large-'));
+    // 60 MiB once it is an answer, in base64: two of them are near all the computer keeps for one phone.
+    writeFileSync(join(folder, 'large.png'), Buffer.alloc(45 * 1024 * 1024));
+  });
+  afterEach(() => removeDir(folder));
+
+  it('is kept two whole answers at most, and is served again once it has let them go', async () => {
+    const phone = await computer.pairedPhone();
+    const stream = phone.follow('/ws/session/s1');
+    await until(() => stream.frames.length === 1, 'the stream');
+    // It goes on answering and grants no more of any answer.
+    Object.assign(phone.channel as object, { nextCredit: () => undefined });
+    const first = stream.id + 1;
+    const ends: string[] = [];
+    const path = `/api/files/content?workspace=${encodeURIComponent(folder)}&repo=.&path=large.png&encoding=base64`;
+    for (let i = 0; i < 6; i += 1) void phone.ask('GET', path).then((end) => ends.push('closed' in end ? end.closed : String(end.status)));
+
+    await until(() => ends.length >= 4, 'the answers there was no room for', 20_000);
+    await settled();
+    expect(ends).toEqual(['unavailable', 'unavailable', 'unavailable', 'unavailable']);
+    // A short answer still fits, and a frame that does not ends its stream.
+    expect((await phone.call('GET', '/api/server')).status).toBe(200);
+    computer.sockets.get('s1')?.[0].send(JSON.stringify({ type: 'text', text: 'x'.repeat(12 * 1024 * 1024) }));
+    await until(() => stream.closed !== undefined, 'the stream to be closed');
+    expect(stream.closed?.code).toBe('behind');
+
+    for (let id = first; id < first + 6; id += 1) phone.channel?.close(id, 'cancelled');
+    phone.flush();
+    void phone.ask('GET', path).then((end) => ends.push(JSON.stringify(end)));
+    expect(await phone.responds()).toBe(true);
+    await settled(500);
+    expect(ends).toHaveLength(4);
   });
 });
 

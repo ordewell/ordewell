@@ -96,6 +96,7 @@ a phone that needs one call done before another waits for its answer.
 | One response body, or one frame of a stream | 64 MiB |
 | Unread bytes of one exchange, each way | 256 KiB |
 | Frames of a stream waiting on the computer | 1 MiB |
+| Everything waiting on the computer for one phone | 128 MiB |
 | A path | 16384 bytes |
 | `detail` | 512 bytes |
 
@@ -109,6 +110,13 @@ A phone that reads a stream more slowly than the session writes it is behind,
 not broken: the computer holds up to 1 MiB of frames, then closes the stream
 with `behind`. It never drops a frame from a stream that goes on. A single frame
 over 1 MiB, a large plan's snapshot, still goes whole.
+
+The computer also limits what it holds for one phone in all, since 64 whole
+answers nobody reads would take the daemon's memory. A call whose answer does not
+fit is closed with `unavailable`, and a stream whose frame does not with
+`behind`: the phone asks again once it has read what came before. The daemon
+does four of a phone's GETs at once, and one while a whole answer more would not
+fit; the others wait their turn, and no other call waits.
 
 The daemon's own caps still apply below these, an attachment's larger one
 included. The link refuses a body over them before it parses it, and the
@@ -126,7 +134,7 @@ loopback. CLOSE is for what has no answer:
 | `refused` | Not something a phone may open. | Says so; does not retry. |
 | `behind` | The phone read the stream too slowly. | Opens it again. |
 | `too-large` | A response or a frame over the limit. | Says so. |
-| `unavailable` | The daemon that holds the session did not answer. | Retries later. |
+| `unavailable` | The daemon that holds the session did not answer, or too much already waits for the phone. | Retries later. |
 | `failed` | Anything else, and any code the reader does not know. | Retries later. |
 
 With id 0 a CLOSE ends the channel: `protocol` (the peer broke it, `detail` says
