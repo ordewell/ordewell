@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-23
+
+### Changed
+
+- **Claude Code tasks start without your claude.ai connectors** (mail, documents
+  and the like) unless you turn on **Let tasks use my claude.ai connectors** in
+  the Run block of Settings. It applies from the next task that starts. Your
+  planner keeps the connectors as before, and subplanners follow the rule for
+  tasks (#689).
+- **Opening a subplanner looks like the rest of the app.** You see which plan it
+  belongs to, how far it is and what each of its tasks is doing, with the same
+  status marks, runner, model and stages as the main plan. Back stays in view and
+  names the plan it returns to, the goal is shown once, and the message box works
+  like the planner's: Enter sends and Shift+Enter starts a new line (#669).
+- In a long planning conversation, compacting it, with `/compact` or by itself
+  with an API planner, now also tidies the planner's decision record: finished
+  work, answered questions and status notes are closed and related decisions are
+  merged, while your constraints keep your own words. The record panel marks
+  which entries are closed (#679, #690).
+
+### Fixed
+
+- **A finished run no longer says "1 Needs you" when nothing is asked.** With the
+  supervisor Off, the planner's closing words after the last run update were
+  listed as a question waiting for your reply. A reply after a failure, a
+  reported blocker or a research-only plan is still listed (#672).
+- The Tasks total is shown only when an agent reported a cost, and a partial
+  total names the agents without one as you know them (#672).
+- **The built-in runner no longer destroys the characters of a file that is not
+  UTF-8**, such as Windows-1252 or Shift-JIS. Changing one line with its `edit`
+  tool replaced every accented character in the file with `�`. In such a file,
+  `edit` refuses text that is not ASCII and a match that could start in the
+  middle of a two-byte character, and `write` refuses content holding `�` (#673,
+  #685; thanks @FayazNoor and @nabeelbaghoor).
+- When the planner looks up where a method is defined, it now finds Go methods,
+  TypeScript methods with a return type, Java methods with `throws`, C++ members
+  defined outside their class and Ruby names such as `valid?`, instead of being
+  told that nothing matched (#674; thanks @FayazNoor).
+- A short attachment name on a queued message, such as `a.png`, stays whole
+  beside a long one in a narrow panel (#678; thanks @ADAMAMZAR).
+
 ## [0.18.0] - 2026-12-22
 
 - **Nested plans under one token budget:** hand a big task to a planner of its
