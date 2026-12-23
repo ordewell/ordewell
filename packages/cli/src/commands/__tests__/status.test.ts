@@ -724,3 +724,44 @@ describe('handleStatus and the session\'s runner list', () => {
     }
   });
 });
+
+describe('handleStatus for one session', () => {
+  it('keeps the goal on one line and uses the list\'s status word', async () => {
+    const meta = { ...SESSION.meta, goal: 'Add login\n\n- email and password', status: 'approved' };
+    const api = {
+      getSession: async () => ({ meta, plan: { pendingTasks: [] } }),
+      getSessions: async () => [meta],
+    } as unknown as ApiClient;
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus(['--session-id', meta.id], api));
+    expect(stdout).toContain('Goal:     Add login - email and password\n');
+    expect(stdout).toContain('Status: started');
+  });
+
+  it('reads a run from the list, not from the session the daemon holds', async () => {
+    const meta = { ...SESSION.meta, status: 'approved' };
+    const running = {
+      getSession: async () => ({ meta, plan: { pendingTasks: [] } }),
+      getSessions: async () => [{ ...meta, run: { live: true, done: 1, total: 3 } }],
+    } as unknown as ApiClient;
+    const { handleStatus } = await import('../status');
+    expect((await capture(() => handleStatus(['--session-id', meta.id], running))).stdout).toContain('Status: running 1/3');
+
+    const settled = { ...SESSION.meta, status: 'completed' };
+    const held = {
+      getSession: async () => ({ meta: settled, plan: { pendingTasks: [] }, run: { tasks: [] } }),
+      getSessions: async () => [settled],
+    } as unknown as ApiClient;
+    expect((await capture(() => handleStatus(['--session-id', settled.id], held))).stdout).toContain('Status: settled');
+  });
+
+  it('falls back to the stored status for a session the list lacks', async () => {
+    const meta = { ...SESSION.meta, status: 'approved' };
+    const api = {
+      getSession: async () => ({ meta, plan: { pendingTasks: [] } }),
+      getSessions: async () => [{ ...meta, id: 'another', run: { live: true, done: 1, total: 3 } }],
+    } as unknown as ApiClient;
+    const { handleStatus } = await import('../status');
+    expect((await capture(() => handleStatus(['--session-id', meta.id], api))).stdout).toContain('Status: started');
+  });
+});

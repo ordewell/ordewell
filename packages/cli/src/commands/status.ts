@@ -7,7 +7,7 @@ import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
 import { taskHandoffLines } from './taskHandoff';
-import { sessionEnabledRunners } from './shared';
+import { listedStatusWord, sessionEnabledRunners } from './shared';
 import { childLines, readChildPlans, summaryLines, waitLines, type ChildPlans } from './delegatedStatus';
 
 export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
@@ -27,11 +27,12 @@ export async function handleStatus(subArgs: string[], injectedApi?: ApiClient): 
       return;
     }
     const delegates = flattenTasks(allTasksOf(session.plan)).some((t) => t.type === 'delegated');
-    const [runnerScope, childPlans] = await Promise.all([
+    const [runnerScope, childPlans, statusWord] = await Promise.all([
       assignmentScope(api, sessionId, workspace),
       delegates ? readChildPlans(api, sessionId) : undefined,
+      listedStatusWord(api, session.meta, workspace),
     ]);
-    printOneSession(sessionId, session.meta, session.plan, runnerScope, session.run, childPlans, commandScope(subArgs, sessionId, workspace));
+    printOneSession(sessionId, session.meta, statusWord, session.plan, runnerScope, session.run, childPlans, commandScope(subArgs, sessionId, workspace));
   } else {
     const sessions = await api.getSessions(workspace);
     if (asJson) {
@@ -103,6 +104,7 @@ async function assignmentScope(api: ApiClient, sessionId: string, workspace: str
 function printOneSession(
   sessionId: string,
   meta: SessionMeta,
+  statusWord: string,
   plan: Record<string, unknown>,
   runnerScope: AssignmentScope | undefined,
   run: RunView | undefined,
@@ -133,8 +135,8 @@ function printOneSession(
   const count = (status: string) => everyTask.filter((t) => (t.status === status && !(status === 'failed' && goesOn(t.id))) || (status === 'blocked' && blocked.has(t.id))).length;
 
   console.log(`Session:  ${sessionId}`);
-  console.log(`Goal:     ${meta.goal}`);
-  console.log(`Runner:   ${(meta.runners || []).join(', ')}  |  Status: ${meta.status}`);
+  console.log(`Goal:     ${sessionGoalPreview(meta.goal, 200)}`);
+  console.log(`Runner:   ${(meta.runners || []).join(', ')}  |  Status: ${statusWord}`);
   console.log(`Phase:    ${plan?.phase || 'unknown'}  |  Created: ${meta.createdAt}`);
   const isolation = isolationViewOfPlan(plan);
   if (isolation) console.log(`Base:     ${handoffBaseLine(isolation.handoff, 8)}`);
