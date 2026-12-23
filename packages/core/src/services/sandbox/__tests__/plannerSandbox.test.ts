@@ -574,7 +574,7 @@ describe('the environment the research shell is launched with', () => {
 describe('sealedRunHeader', () => {
   it("tells the planner its other commands have another $TMPDIR, and a task that its later commands share this one (ADR-0036 S8)", () => {
     expect(sealedRunHeader('asked')).toContain('which later sealed runs can read');
-    expect(sealedRunHeader('after', { worktree: true, first: false })).toContain('which later commands can read');
+    expect(sealedRunHeader('after', { worktree: true })).toContain('which later commands can read');
   });
 });
 

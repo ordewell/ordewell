@@ -14,7 +14,7 @@ import { IApproval, DENY_ALL, withUnattendedNote } from '../interfaces/IApproval
 import { decide, type GateSite, type GateWho, type Settled } from './commandGate';
 import { ParsedLine } from './parsedLine';
 import { resolveResearchShell, researchShellWarning, researchLineShell, type ResearchShell, type ShellLaunch } from './researchShell';
-import { PlannerShellSandbox, SEALED_FAILURE_NOTE, SEALED_SINGLE_FAILURE_NOTE, TASK_SEALED_FAILURE_NOTE, TASK_SEALED_LIMITS, sandboxedFailureNote, sealedMemoryLimitNote, sealedRunHeader, sealedTimeLimitNote, type SealedRunOptions } from './sandbox/plannerSandbox';
+import { PlannerShellSandbox, SEALED_FAILURE_NOTE, SEALED_SINGLE_FAILURE_NOTE, TASK_SEALED_FAILURE_NOTE, TASK_SEALED_LIMITS, sandboxedFailureNote, sealedDenial, sealedMemoryLimitNote, SEALED_RUN_AGAIN, sealedRunHeader, sealedTimeLimitNote, type SealedRunOptions } from './sandbox/plannerSandbox';
 import { resolveWithin, grantScopeFor } from './pathScope';
 import { definitionPattern, referencePattern, languageForId, includeGlobFor } from './symbolPatterns';
 import { resolveAll, vetEgress, type ResolveAll } from './egressGuard';
@@ -39,6 +39,8 @@ interface ShellSite {
   /** The session's approvals as they stand at each command, which the gate reads as {@link who} may. */
   approval(): IApproval;
   sandbox: PlannerShellSandbox;
+  /** Whether whoever reads this site's results has had the whole sealed header; marks it as had (ADR-0046). */
+  hearSealed(): boolean;
   /** What a sealed run reads, and the one directory beyond scratch it may write. */
   sealed: SealedRunOptions;
   /**
@@ -77,6 +79,11 @@ const GIT_CHANGED = "A .git entry this task's checkout brought changed during a 
 export abstract class BaseFileSystem implements IFileSystem {
   private approval: IApproval = DENY_ALL;
   private outboundSecrets: () => Iterable<string> = () => [];
+  private plannerContext: () => string = () => '';
+  /** The planner context that last had the whole sealed header. */
+  private plannerHeard: string | undefined;
+  /** The other contexts that have had it (`BashOptions.reader`). */
+  private readonly heardBy = new WeakSet<object>();
 
   constructor(
     private readonly resolveWebHost: ResolveAll = resolveAll,
@@ -100,11 +107,16 @@ export abstract class BaseFileSystem implements IFileSystem {
     this.outboundSecrets = secrets;
   }
 
+  setPlannerContext(context: () => string): void {
+    this.plannerContext = context;
+  }
+
   setNotice(notice: (message: string) => void): void {
     this.sandbox.setNotice(notice);
   }
 
   endSession(): void {
+    this.plannerHeard = undefined;
     this.sandbox.end();
   }
 
@@ -257,18 +269,29 @@ export abstract class BaseFileSystem implements IFileSystem {
     return ParsedLine.parse(command, researchLineShell(this.researchShell));
   }
 
-  private plannerSite(): ShellSite {
-    return this.workspaceSite('planner');
+  private plannerSite(reader?: object): ShellSite {
+    return this.workspaceSite('planner', reader ? () => this.hasHeard(reader) : () => {
+      const context = this.plannerContext();
+      const heard = this.plannerHeard === context;
+      this.plannerHeard = context;
+      return heard;
+    });
   }
 
-  private subagentSite(): ShellSite {
-    return this.workspaceSite('subagent');
+  private subagentSite(reader?: object): ShellSite {
+    return this.workspaceSite('subagent', () => reader !== undefined && this.hasHeard(reader));
   }
 
-  private workspaceSite(who: 'planner' | 'subagent'): ShellSite {
+  private hasHeard(reader: object): boolean {
+    const heard = this.heardBy.has(reader);
+    this.heardBy.add(reader);
+    return heard;
+  }
+
+  private workspaceSite(who: 'planner' | 'subagent', hearSealed: () => boolean): ShellSite {
     const root = this.getWorkspaceRoot();
     const { approval } = this;
-    return { who, root, approval: () => approval, sandbox: this.sandbox, sealed: { workspace: root } };
+    return { who, root, approval: () => approval, sandbox: this.sandbox, hearSealed, sealed: { workspace: root } };
   }
 
   /**
@@ -285,7 +308,7 @@ export abstract class BaseFileSystem implements IFileSystem {
    * directory the next command names.
    */
   async bash(command: string, signal?: AbortSignal, opts: BashOptions = {}): Promise<ToolOutcome> {
-    return this.runIn(this.plannerSite(), command, signal, opts);
+    return this.runIn(this.plannerSite(opts.reader), command, signal, opts);
   }
 
   /**
@@ -295,7 +318,7 @@ export abstract class BaseFileSystem implements IFileSystem {
    * report in the digest instead.
    */
   async subagentBash(command: string, signal?: AbortSignal, opts: BashOptions = {}): Promise<ToolOutcome> {
-    return this.runIn(this.subagentSite(), command, signal, opts);
+    return this.runIn(this.subagentSite(opts.reader), command, signal, opts);
   }
 
   /**
@@ -310,11 +333,17 @@ export abstract class BaseFileSystem implements IFileSystem {
   taskShell({ cwd, writable, worktrees, writes, attachments }: TaskShellSite): TaskShell {
     const sandbox = this.sandbox.withOwnScratch();
     const task: NonNullable<ShellSite['task']> = { worktree: writable !== undefined, sealed: false };
+    let heard = false;
     const site: ShellSite = {
       who: 'task',
       root: cwd,
       approval: () => this.approval,
       sandbox,
+      hearSealed: () => {
+        const had = heard;
+        heard = true;
+        return had;
+      },
       sealed: { workspace: this.getWorkspaceRoot(), ...(writable ? { writable } : {}), ...(worktrees?.length ? { worktrees } : {}), ...(writes ? { writes } : {}), ...(attachments ? { attachments } : {}), limits: TASK_SEALED_LIMITS },
       task,
     };
@@ -394,17 +423,26 @@ export abstract class BaseFileSystem implements IFileSystem {
   private async runSealed(site: ShellSite, { command, why, note }: Extract<Settled, { kind: 'sealed' }>, signal?: AbortSignal): Promise<ToolOutcome> {
     const sealed = await this.sealedRun(site, command, site.root, signal);
     if ('refused' in sealed) return sealed.refused;
-    const { outcome, shell, first, swept } = sealed;
+    const { outcome, shell, swept } = sealed;
     if (signal?.aborted) return { ...outcome, output: `${outcome.output}${swept}` };
-    const failed = outcome.timedOut && shell.wallTimeMs !== undefined
-      ? sealedTimeLimitNote(shell.wallTimeMs, site.task !== undefined)
-      : sealedMemoryLimitNote(outcome, shell.memoryBytes, site.task !== undefined)
-        // One command: the advice to split a loop or inline code into commands of their own does not apply.
-        ?? (site.task ? TASK_SEALED_FAILURE_NOTE : this.parse(command).lexed.segments.length === 1 ? SEALED_SINGLE_FAILURE_NOTE : SEALED_FAILURE_NOTE);
-    // Why it ran sealed matters once it fails (ADR-0036 S4): the rule it met is what to act on.
-    const failure = outcome.success ? '' : `\n\n[${note ? `${note} ` : ''}${failed}]`;
-    const output = `${sealedRunHeader(why, site.task && { worktree: site.task.worktree, first })}\n${outcome.output}${failure}${swept}`;
+    const failed = outcome.success ? undefined : this.sealedFailure(site, command, outcome, shell);
+    // Why it ran sealed matters once the sandbox stops it (ADR-0036 S4): the rule it met is what to act on.
+    const failure = failed ? `\n\n[${note ? `${note} ` : ''}${failed}]` : '';
+    const header = site.hearSealed() ? SEALED_RUN_AGAIN : sealedRunHeader(why, site.task);
+    const output = `${header}\n${outcome.output}${failure}${swept}`;
     return { ...outcome, output };
+  }
+
+  /** What a failed sealed run's result says of it: the limit that ended it, or what a sealed run cannot do where its output shows that stopped it. A plain non-zero exit is the command's own answer. */
+  private sealedFailure(site: ShellSite, command: string, outcome: ToolOutcome, shell: ShellLaunch): string | undefined {
+    const forTask = site.task !== undefined;
+    if (outcome.timedOut && shell.wallTimeMs !== undefined) return sealedTimeLimitNote(shell.wallTimeMs, forTask);
+    const ended = sealedMemoryLimitNote(outcome, shell.memoryBytes, forTask);
+    if (ended) return ended;
+    if (!sealedDenial(outcome.output, [site.sealed.writable, site.sandbox.sealedScratch()].filter((dir): dir is string => dir !== undefined))) return undefined;
+    if (forTask) return TASK_SEALED_FAILURE_NOTE;
+    // One command: the advice to split a loop or inline code into commands of their own does not apply.
+    return this.parse(command).lexed.segments.length === 1 ? SEALED_SINGLE_FAILURE_NOTE : SEALED_FAILURE_NOTE;
   }
 
   /**
@@ -413,7 +451,7 @@ export abstract class BaseFileSystem implements IFileSystem {
    * every link out of the worktree removed, and the shell stopped where that
    * could not hold. `swept` says what was removed, for the result.
    */
-  private async sealedRun(site: ShellSite, command: string, cwd: string, signal?: AbortSignal): Promise<{ outcome: ToolOutcome; shell: ShellLaunch; first: boolean; swept: string } | { refused: ToolOutcome }> {
+  private async sealedRun(site: ShellSite, command: string, cwd: string, signal?: AbortSignal): Promise<{ outcome: ToolOutcome; shell: ShellLaunch; swept: string } | { refused: ToolOutcome }> {
     // What the writable directory held before the first sealed run, so the
     // sweep can tell a repository the checkout brought from one a run planted
     // (ADR-0046). Taken lazily, here, before the first run can write.
@@ -435,7 +473,6 @@ export abstract class BaseFileSystem implements IFileSystem {
     }
     // As the run starts, not once it succeeds: one that fails, times out or is
     // aborted may still have written.
-    const first = site.task !== undefined && !site.task.sealed;
     if (site.task) site.task.sealed = true;
     const outcome = await this.execBashImpl(command, shell, signal, cwd);
     let removedLinks: string[] = [];
@@ -467,7 +504,7 @@ export abstract class BaseFileSystem implements IFileSystem {
       + `${removedGit.length > 0 ? `\n\n[${PLANTED_GIT_REMOVED} ${removedGit.join(', ')}]` : ''}`
       + `${stuckGit.length > 0 ? `\n\n[${PLANTED_GIT_STUCK} ${stuckGit.join(', ')}]` : ''}`
       + `${changedGit.length > 0 ? `\n\n[${GIT_CHANGED} ${changedGit.join(', ')}]` : ''}`;
-    return { outcome, shell, first, swept };
+    return { outcome, shell, swept };
   }
 
   /** Every command the planner's shell starts goes through here, inside the sandbox where this host has one (ADR-0011 B1, B6). */
