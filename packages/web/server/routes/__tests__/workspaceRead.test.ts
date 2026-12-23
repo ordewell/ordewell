@@ -122,6 +122,14 @@ describe.skipIf(!hasGit)('the user\'s file and git reads over HTTP (ADR-0064)', 
     expect(root.body.entries.map((e) => e.name)).not.toContain('.git');
   });
 
+  it('says where a link leads, in the tree and in the refusal of one that leads out', async () => {
+    const root = await get<FileTreeResponse>('/api/files/tree', { workspace: group, repo: 'api' });
+    const link = root.body.entries.find((e) => e.name === 'leak.txt')?.link;
+    expect(link).toMatchObject({ to: 'outside', why: expect.stringMatching(/^leak\.txt is a link that leads out of the workspace, to /) });
+    const refused = await get<ErrorBody>('/api/files/content', { workspace: group, repo: 'api', path: 'leak.txt' });
+    expect(refused).toEqual({ status: 403, body: { error: link && 'why' in link ? link.why : undefined, code: 'path_refused', link } });
+  });
+
   it('answers a file\'s text, a binary file and a file over the cap', async () => {
     const text = await get<FileContentResponse>('/api/files/content', { workspace: group, repo: 'web', path: 'index.js' });
     expect(text).toMatchObject({ status: 200, body: { kind: 'text', text: 'console.log("web");\n' } });

@@ -153,6 +153,7 @@ export function failure(
     ...(err instanceof RunnerNotReadyError ? { runnerNotReady: { runner: err.runner, readiness: err.readiness } } : {}),
     ...(err instanceof RunnerSignedOutError ? { signIn: err.signIn } : {}),
     ...(err instanceof SessionHeldError ? { sessionHeld: err.held } : {}),
+    ...(err instanceof WorkspaceReadError && err.link ? { link: err.link } : {}),
     ...(err instanceof UserGitError && err.detail.held ? { landingBranchHeld: err.detail.held } : {}),
     ...(err instanceof UserGitError && err.detail.difference ? { confirmStale: err.detail.difference } : {}),
   };

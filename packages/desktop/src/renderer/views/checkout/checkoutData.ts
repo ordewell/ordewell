@@ -83,7 +83,7 @@ function lineCount(text: string): number[] {
 
 async function workingContent(workspace: string, repo: string, path: string): Promise<{ text: string } | 'binary' | undefined> {
   try {
-    const content = await filesApi.content({ workspace, repo, scope: { kind: 'checkout' } }, path);
+    const content = await filesApi.tracked({ workspace, repo, scope: { kind: 'checkout' } }, path);
     if (content.kind === 'text') return { text: content.text };
     if (content.kind === 'binary') return 'binary';
     return undefined;

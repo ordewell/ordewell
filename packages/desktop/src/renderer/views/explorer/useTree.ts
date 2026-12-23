@@ -3,6 +3,8 @@ import { describeError, filesApi, FilesError, type ReadTarget } from '../../file
 import { sortEntries, type DirState } from './treeModel';
 
 export interface TreeController {
+  /** The scope `dirs` and `expanded` are of: for one render after a switch, still the last one. */
+  scopeId: string;
   dirs: ReadonlyMap<string, DirState>;
   expanded: ReadonlySet<string>;
   toggle(dir: string): void;
@@ -20,6 +22,7 @@ export interface TreeController {
 export function useTree(target: ReadTarget, scopeId: string, onGone: (message: string) => void): TreeController {
   const [dirs, setDirs] = useState<ReadonlyMap<string, DirState>>(new Map());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [shown, setShown] = useState(scopeId);
   // Reads that were started for an earlier scope must not land in this one.
   const generation = useRef(0);
   const targetRef = useRef(target);
@@ -49,6 +52,7 @@ export function useTree(target: ReadTarget, scopeId: string, onGone: (message: s
   useEffect(() => {
     generation.current += 1;
     requested.current = new Set(['']);
+    setShown(scopeId);
     setDirs(new Map());
     setExpanded(new Set());
     load('');
@@ -72,6 +76,7 @@ export function useTree(target: ReadTarget, scopeId: string, onGone: (message: s
   }, [target.scope.kind, reload]);
 
   return {
+    scopeId: shown,
     dirs,
     expanded,
     toggle: (dir) => (expanded.has(dir) ? setExpanded((prev) => { const next = new Set(prev); next.delete(dir); return next; }) : open(dir)),

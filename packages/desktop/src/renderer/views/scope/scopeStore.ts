@@ -37,7 +37,7 @@ export interface ScopeState {
   repo: string;
   scopes: Readonly<Record<string, ViewScope>>;
   session: ScopeSession | undefined;
-  /** Why the last scope fell back to the checkout; shown until dismissed or a scope is chosen. */
+  /** Why the last scope fell back to the checkout, or a row did not open; shown until dismissed or a scope is chosen. */
   notice: string | undefined;
 }
 
@@ -205,6 +205,11 @@ export class ScopeStore {
    */
   fallBack(repo: string, reason: string): void {
     this.set({ scopes: { ...this.state.scopes, [repo]: CHECKOUT }, notice: reason });
+  }
+
+  /** Says, where the Explorer shows it, why what was asked for did not open. */
+  say(notice: string): void {
+    this.set({ notice });
   }
 
   dismissNotice(): void {

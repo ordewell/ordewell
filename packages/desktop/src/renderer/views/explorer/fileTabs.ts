@@ -93,19 +93,36 @@ export function onAnchorRequest(listener: (key: string) => void): () => void {
   return () => { anchorListeners.delete(listener); };
 }
 
+/** The link a tab was opened by, where the tab is on the file it leads to and not on the link itself. */
+const openedBy = new Map<string, string>();
+const openedByListeners = new Set<() => void>();
+
+export const linkOfTab = {
+  get: (key: string): string | undefined => openedBy.get(key),
+  subscribe: (listener: () => void): (() => void) => {
+    openedByListeners.add(listener);
+    return () => { openedByListeners.delete(listener); };
+  },
+};
+
 export interface OpenFileOptions extends OpenTabOptions {
   line?: number;
   /** Open on the preview, scrolled to this heading's anchor; '' for the top. */
   anchor?: string;
+  /** The link it is opened by, from the workspace folder: the tab says so. */
+  via?: string;
 }
 
 /** Opens a file of `repo` in `scope`; a single click passes `preview`, a double click keeps it. */
 export function openFile(api: FrameApi, repo: string, path: string, scope: ViewScope, options: OpenFileOptions = {}): void {
-  const { line, anchor, ...tabOptions } = options;
+  const { line, anchor, via, ...tabOptions } = options;
   const session = scopeStoreFor(api).getSnapshot().session;
   const plain = { kind: 'file', id: fileTabId(repo, path), title: fileTabTitle(path, scope, session), scope };
   // A tab closed with unsaved edits reopens with them (drafts.ts), so it reopens marked.
   const ref = { ...plain, title: withDirtyMark(plain.title, hasDraft(tabKey(plain))) };
+  if (via !== undefined) openedBy.set(tabKey(ref), via);
+  else openedBy.delete(tabKey(ref));
+  for (const listener of openedByListeners) listener();
   if (line !== undefined) requestLine(tabKey(ref), line);
   if (anchor !== undefined) requestAnchor(tabKey(ref), anchor);
   api.openTab(ref, tabOptions);

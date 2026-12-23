@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'util';
 import type {
-  FileBytesResponse, FileChangeStatus, FileContentResponse, FileFindMatch, FileFindResponse, FileTreeEntry, FileTreeResponse, GitDiffFile, GitDiffResponse,
+  FileBytesResponse, FileChangeStatus, FileContentResponse, FileFindMatch, FileFindResponse, FileLink, FileTreeEntry, FileTreeResponse, GitDiffFile, GitDiffResponse,
   GitBranchesResponse, GitBranchInfo, GitCommitResponse, GitCommitSummary, GitLogResponse, GitRepoInfo, GitReposResponse,
   GitStatusChange, GitStatusResponse, GitWorktreeInfo, MergePreflightRepo, MergePreflightResponse, OrdewellRefOwner, ReadAt, ReadTarget, ViewScopeKind,
 } from '../daemonContract';
@@ -12,6 +12,7 @@ import type { IConfig } from '../interfaces/IConfig';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { savedPatchOf } from '../models/Handoff';
 import type { LegacyPlanState } from '../models/Task';
+import { openConfined, PathSwappedError } from '../utils/confinedOpen';
 import { realPathOf } from '../utils/realPath';
 import { contentTypeOf } from './contentType';
 import { listSessions, readSession } from '../utils/sessionStore';
@@ -24,6 +25,7 @@ import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { NEVER_SCANNED } from './worktreeBootstrap';
 import { savedRunFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
+import { insideOf as inside, linkInCommit, LINK_MODE, linkOnDisk, notReadHere, repoHolding, type CommitEntry } from './workspaceLinks';
 import {
   allowedPath, diffWithoutRecord, readLandedDiff, readOnlyGitArgs, readSavedPatch, readTaskDiff, taskForkPoint,
   type TaskDiffRead, type TaskDiffResult,
@@ -39,7 +41,7 @@ import {
 export type WorkspaceReadErrorCode = 'gone' | 'path_refused' | 'path_not_found' | 'refused';
 
 export class WorkspaceReadError extends Error {
-  constructor(readonly code: WorkspaceReadErrorCode, message: string) {
+  constructor(readonly code: WorkspaceReadErrorCode, message: string, /** The link the refused path is. */ readonly link?: FileLink) {
     super(message);
     this.name = 'WorkspaceReadError';
   }
@@ -112,11 +114,6 @@ export function userPath(file: string): boolean {
   if (allowedPath(file)) return true;
   if (file === SKILLS) return true;
   return file.startsWith(`${SKILLS}/`) && allowedPath(file.slice(SKILLS.length + 1));
-}
-
-function inside(root: string, target: string): boolean {
-  const rel = path.relative(root, target);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 const SHA = /^[a-f0-9]{40,64}$/;
@@ -200,11 +197,11 @@ function realOrSelf(file: string): string {
 }
 
 /**
- * The first `size` bytes of a file, the size its stat gave: a file that grows
+ * The first `size` bytes of a checked real path, the size its stat gave: a file that grows
  * between the stat and the read is not read past the cap it was checked against.
  */
 function readAtMost(file: string, size: number): Buffer {
-  const fd = fs.openSync(file, 'r');
+  const fd = openConfined(file, fs.constants.O_RDONLY);
   try {
     const buffer = Buffer.alloc(size);
     let filled = 0;
@@ -462,6 +459,11 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const scope = await scopeOf(target, true);
     const join = (name: string) => (rel === '' ? name : `${rel}/${name}`);
     const entries = scope.root === null ? await entriesAt(scope, rel, dir) : entriesOnDisk({ ...scope, root: scope.root }, rel, dir);
+    const linkOf = linksOf(target, scope);
+    for (const entry of entries) {
+      const link = entry.kind === 'symlink' ? await linkOf(entry.path) : undefined;
+      if (link) entry.link = link;
+    }
     if (scope.folder) return { at: scope.at, dir: rel, entries: (await markIgnoredInRepo(target, rel, entries)).sort(byKindThenName) };
     const { changed, untracked } = await changesBelow(scope, rel);
     const childOf = (file: string): string | null => {
@@ -499,6 +501,49 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       entry.ignored = ignored.has(entry.path) || ignored.has(`${entry.path}/`);
     }
     return { at: scope.at, dir: rel, entries: entries.sort(byKindThenName) };
+  }
+
+  /** The workspace's repositories by their real folders, spelled as `onDisk` spells the paths they are compared with. */
+  function repoRoots(workspace: string): Array<{ repo: string; root: string }> {
+    return workspaceRepoGroup(workspace, deps.config.workspaceRepos).map((repo) => ({ repo, root: fs.realpathSync(repoRootOf(workspace, repo)) }));
+  }
+
+  /**
+   * What follows a scope's links, for one answer. A checkout's may lead to
+   * another repository of the workspace; a run's own never leave its scope,
+   * so none shows the user's checkout as if it were the task's version.
+   */
+  function linksOf(target: ReadTarget, scope: Scope): (file: string) => Promise<FileLink | undefined> {
+    const { root } = scope;
+    if (root !== null) {
+      const workspace = scope.at.scope === 'checkout' ? { root: fs.realpathSync(target.workspace), repos: repoRoots(target.workspace) } : undefined;
+      const where = workspace ? 'the workspace' : 'the task\'s worktree';
+      return async (file) => linkOnDisk({ repo: scope.at.repo, root, where, workspace }, file, userPath);
+    }
+    let read: ReturnType<typeof commitTree> | undefined;
+    const where = scope.at.scope === 'task' ? 'the task\'s branch' : 'the integration branch';
+    return async (file) => linkInCommit({ repo: scope.at.repo, where, ...(await (read ??= commitTree(scope))) }, file, userPath);
+  }
+
+  /** Every entry of a commit scope, and what its links hold: a link may lead through any of them. */
+  async function commitTree(scope: Scope): Promise<{ entries: Map<string, CommitEntry>; textOf(object: string): string | undefined }> {
+    const rows = scope.at.commit === null ? [] : lsRows(await gitOut(scope.cwd, ['ls-tree', '-r', '-t', '-z', scope.at.commit, '--', '.']));
+    const links = [...new Set(rows.filter((r) => r.mode === LINK_MODE).map((r) => r.object))];
+    const texts = new Map<string, string>();
+    if (links.length > 0) {
+      const batch = await tryGit(invoker, scope.cwd, [...await readOnlyGitArgs(invoker, scope.cwd), 'cat-file', '--batch'], `${links.join('\n')}\n`);
+      if (!batch.ok) throw new Error(`git cat-file failed: ${batch.stderr.trim()}`);
+      let rest = Buffer.from(batch.stdout, 'utf8');
+      for (const object of links) {
+        const end = rest.indexOf(0x0a);
+        const size = Number(new RegExp(`^${object} blob (\\d+)$`).exec(rest.subarray(0, end).toString('utf8'))?.[1] ?? NaN);
+        // A name that is no UTF-8 decodes to another length: what follows it cannot be placed, and reads as a link to nowhere.
+        if (Number.isNaN(size)) break;
+        texts.set(object, rest.subarray(end + 1, end + 1 + size).toString('utf8'));
+        rest = rest.subarray(end + 1 + size + 1);
+      }
+    }
+    return { entries: new Map(rows.map((r) => [r.path, r])), textOf: (object) => texts.get(object) };
   }
 
   /** The entries git is asked about, a directory named with its trailing slash. */
@@ -617,10 +662,13 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       return { at: scope.at, query, mode: 'text', matches, truncated };
     }
     const needle = query.toLowerCase();
-    for (const file of await filesOf(scope)) {
+    const linkOf = linksOf(target, scope);
+    const { files, isLink } = await filesOf(scope);
+    for (const file of files) {
       if (!file.toLowerCase().includes(needle) || !userPath(file)) continue;
       if (matches.length === limit) { truncated = true; break; }
-      matches.push({ path: file });
+      const link = isLink(file) ? await linkOf(file) : undefined;
+      matches.push({ path: file, ...(link ? { link } : {}) });
     }
     return { at: scope.at, query, mode: 'name', matches, truncated };
   }
@@ -637,6 +685,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const needle = options.query.toLowerCase();
     const matches: FileFindMatch[] = [];
     const walked = looseFiles(root, new Set(repos));
+    const linkOf = linksOf(target, scope);
     let truncated = walked.truncated;
     const add = (match: FileFindMatch): boolean => {
       if (matches.length === limit) { truncated = true; return false; }
@@ -645,9 +694,13 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     };
     outer: for (const file of walked.files) {
       if (!options.text) {
-        if (file.toLowerCase().includes(needle) && !add({ path: file })) break;
+        if (!file.toLowerCase().includes(needle)) continue;
+        const link = walked.links.has(file) ? await linkOf(file) : undefined;
+        if (!add({ path: file, ...(link ? { link } : {}) })) break;
         continue;
       }
+      // Its text is the file's it leads to, found there, or none a search may read.
+      if (walked.links.has(file)) continue;
       for (const match of textMatches(path.join(root, file), file, needle)) if (!add(match)) break outer;
     }
     for (const repo of repos) {
@@ -659,9 +712,10 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return { at: scope.at, query: options.query, mode, matches, truncated };
   }
 
-  /** The workspace folder's files outside its repositories, never following a link, nor into what is never scanned. */
-  function looseFiles(root: string, repos: ReadonlySet<string>): { files: string[]; truncated: boolean } {
+  /** The workspace folder's files outside its repositories, its links named among them and never followed, nor what is never scanned. */
+  function looseFiles(root: string, repos: ReadonlySet<string>): { files: string[]; links: Set<string>; truncated: boolean } {
     const files: string[] = [];
+    const links = new Set<string>();
     const visit = (rel: string): boolean => {
       let dirents: fs.Dirent[];
       try {
@@ -675,15 +729,16 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
         if (dirent.isDirectory()) {
           if (NEVER_SCANNED.has(dirent.name) || repos.has(file) || !listable(file)) continue;
           if (!visit(file)) return false;
-        } else if (dirent.isFile() && userPath(file)) {
+        } else if ((dirent.isFile() || dirent.isSymbolicLink()) && userPath(file)) {
           if (files.length === MAX_FOLDER_FILES) return false;
           files.push(file);
+          if (dirent.isSymbolicLink()) links.add(file);
         }
       }
       return true;
     };
     const whole = visit('');
-    return { files, truncated: !whole };
+    return { files, links, truncated: !whole };
   }
 
   /** The lines of a text file holding `needle`, case folded as git grep -i folds it; a binary or too large file holds none. */
@@ -704,14 +759,17 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   }
 
   /** Every file of the scope, relative to its root: what git tracks or would, on disk; what the commit holds, otherwise. */
-  async function filesOf(scope: Scope): Promise<string[]> {
+  async function filesOf(scope: Scope): Promise<{ files: string[]; isLink(file: string): boolean }> {
     if (scope.root === null) {
-      if (scope.at.commit === null) return [];
-      return nulList(await gitOut(scope.cwd, ['ls-tree', '-r', '-z', '--name-only', scope.at.commit, '--', '.']));
+      const rows = scope.at.commit === null ? [] : lsRows(await gitOut(scope.cwd, ['ls-tree', '-r', '-z', scope.at.commit, '--', '.']));
+      const links = new Set(rows.filter((r) => r.mode === LINK_MODE).map((r) => r.path));
+      return { files: rows.map((r) => r.path), isLink: (file) => links.has(file) };
     }
     const root = scope.root;
     const listed = nulList(await gitOut(scope.cwd, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', '.']));
-    return [...new Set(listed)].filter((file) => fs.existsSync(path.join(root, file)));
+    const stat = (file: string) => fs.lstatSync(path.join(root, file), { throwIfNoEntry: false });
+    // A link to nowhere is there, as the tree lists it.
+    return { files: [...new Set(listed)].filter((file) => stat(file) !== undefined), isLink: (file) => stat(file)?.isSymbolicLink() === true };
   }
 
   async function status(target: ReadTarget): Promise<GitStatusResponse> {
@@ -929,38 +987,48 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     }
   }
 
-  function answer(at: ReadAt, file: string, bytes: Buffer): FileContentResponse {
+  function answer(at: ReadAt, file: string, bytes: Buffer, linked: { link?: FileLink }): FileContentResponse {
     const text = textOf(bytes);
-    if (text === undefined) return { at, path: file, kind: 'binary', size: bytes.length };
-    return { at, path: file, kind: 'text', text, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+    if (text === undefined) return { at, path: file, kind: 'binary', size: bytes.length, ...linked };
+    return { at, path: file, kind: 'text', text, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, ...linked };
   }
 
   /**
    * One file of a scope, confined (ADR-0064 R3) and sized, with a way to read
    * it: `content` and `bytes` share it, so they refuse exactly the same paths.
    */
-  async function located(target: ReadTarget, file: string): Promise<{ at: ReadAt; rel: string; size: number; read(): Promise<Buffer> }> {
+  async function located(target: ReadTarget, file: string): Promise<{ at: ReadAt; rel: string; size: number; linked: { link?: FileLink }; read(): Promise<Buffer> }> {
     const rel = checked(file);
     const scope = await scopeOf(target, true);
     if (scope.root !== null) {
-      const real = onDisk({ ...scope, root: scope.root }, rel);
-      const stat = fs.statSync(real);
-      if (!stat.isFile()) throw new WorkspaceReadError('path_not_found', `"${file}" is not a file.`);
-      return { at: scope.at, rel, size: stat.size, read: async () => readAtMost(real, stat.size) };
+      const link = await linksOf(target, scope)(rel);
+      try {
+        const real = onDisk({ ...scope, root: scope.root }, rel);
+        const stat = fs.statSync(real);
+        if (!stat.isFile()) throw new WorkspaceReadError('path_not_found', `"${file}" is not a file.`);
+        return { at: scope.at, rel, size: stat.size, linked: link ? { link } : {}, read: async () => unswapped(file, () => readAtMost(real, stat.size)) };
+      } catch (error) {
+        // The refusal stands as it was judged; a link's says where it leads.
+        throw link && error instanceof WorkspaceReadError ? new WorkspaceReadError(error.code, notReadHere(rel, link), link) : error;
+      }
     }
-    const [blob] = await treeEntries(scope, rel);
+    let [blob] = await treeEntries(scope, rel);
     if (!blob || blob.path !== rel) throw new WorkspaceReadError('path_not_found', `No file "${file}" in this scope.`);
-    // A link in a commit has no disk to resolve against, so it is shown as a link and never followed (ADR-0064 R3).
-    if (blob.mode === '120000') refusePath(file);
+    // A link in a commit is followed in that commit's tree, never on disk (ADR-0064 R3).
+    const link = blob.mode === LINK_MODE ? await linksOf(target, scope)(rel) : undefined;
+    if (link) {
+      if (link.to !== 'file') throw new WorkspaceReadError(link.to === 'outside' || link.to === 'refused' ? 'path_refused' : 'path_not_found', notReadHere(rel, link), link);
+      [blob] = await treeEntries(scope, link.path);
+    }
     if (blob.type !== 'blob') throw new WorkspaceReadError('path_not_found', `"${file}" is not a file.`);
     const size = Number((await gitOut(scope.cwd, ['cat-file', '-s', blob.object])).trim());
-    return { at: scope.at, rel, size, read: () => blobBytes(scope.cwd, blob.object) };
+    return { at: scope.at, rel, size, linked: link ? { link } : {}, read: () => blobBytes(scope.cwd, blob.object) };
   }
 
   async function content(target: ReadTarget, file: string): Promise<FileContentResponse> {
-    const { at, rel, size, read } = await located(target, file);
-    if (size > maxFileBytes) return { at, path: rel, kind: 'too-large', size, limit: maxFileBytes };
-    return answer(at, rel, await read());
+    const { at, rel, size, linked, read } = await located(target, file);
+    if (size > maxFileBytes) return { at, path: rel, kind: 'too-large', size, limit: maxFileBytes, ...linked };
+    return answer(at, rel, await read(), linked);
   }
 
   /**
@@ -968,12 +1036,12 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    * they still hash to `unlessHash`, so a preview asking whether its file changed is not sent it again.
    */
   async function bytes(target: ReadTarget, file: string, unlessHash?: string): Promise<FileBytesResponse> {
-    const { at, rel, size, read } = await located(target, file);
-    if (size > maxPreviewBytes) return { at, path: rel, kind: 'too-large', size, limit: maxPreviewBytes };
+    const { at, rel, size, linked, read } = await located(target, file);
+    if (size > maxPreviewBytes) return { at, path: rel, kind: 'too-large', size, limit: maxPreviewBytes, ...linked };
     const data = await read();
     const hash = createHash('sha256').update(data).digest('hex');
     if (hash === unlessHash) return { at, path: rel, kind: 'unchanged', hash, size: data.length };
-    return { at, path: rel, kind: 'bytes', base64: data.toString('base64'), contentType: contentTypeOf(rel), hash, size: data.length };
+    return { at, path: rel, kind: 'bytes', base64: data.toString('base64'), contentType: contentTypeOf(linked.link?.to === 'file' ? linked.link.path : rel), hash, size: data.length, ...linked };
   }
 
   /**
@@ -1030,6 +1098,52 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return real;
   }
 
+  /** `file` itself in a checkout, a link not followed: what a deletion of it removes. */
+  function entryOf(root: string, file: string): string {
+    const rel = checked(file);
+    const dir = path.posix.dirname(rel);
+    return path.join(dir === '.' ? root : onDisk({ root }, dir), path.posix.basename(rel));
+  }
+
+  /**
+   * Opens what a save writes, confined as a read is: a link is written
+   * through to its file and stays a link. Null where there is no file yet.
+   */
+  function openToSave(target: Pick<ReadTarget, 'workspace'>, checkout: CheckoutScope, file: string): { fd: number | null; create(): number; owner: { repo: string; path: string } | undefined } {
+    const rel = checked(file);
+    const repos = repoRoots(target.workspace);
+    const link = linkOnDisk({ repo: checkout.repo, root: checkout.root, where: 'the workspace', workspace: { root: fs.realpathSync(target.workspace), repos } }, rel, userPath);
+    // Made here, the file of a link to nowhere would be wherever that link says, which nothing checked.
+    if (link && link.to === 'missing') throw new WorkspaceReadError('path_refused', link.why, link);
+    let real: string;
+    try {
+      real = writable(checkout.root, rel);
+    } catch (error) {
+      throw link && error instanceof WorkspaceReadError ? new WorkspaceReadError(error.code, notReadHere(rel, link), link) : error;
+    }
+    const open = (flags: number) => unswapped(file, () => openConfined(real, flags));
+    const stat = fs.statSync(real, { throwIfNoEntry: false });
+    if (stat && !stat.isFile()) throw new WorkspaceReadError('refused', `"${file}" is not a file.`);
+    return {
+      fd: stat ? open(fs.constants.O_RDWR) : null,
+      create: () => {
+        fs.mkdirSync(path.dirname(real), { recursive: true });
+        return open(fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL);
+      },
+      owner: repoHolding(repos, real),
+    };
+  }
+
+  /** `open`, where a path swapped since it was checked is refused as any other that leaves the scope. */
+  function unswapped<T>(file: string, open: () => T): T {
+    try {
+      return open();
+    } catch (error) {
+      if (error instanceof PathSwappedError) refusePath(file);
+      throw error;
+    }
+  }
+
   /**
    * What stands in Merge all's way in each repository (ADR-0062 G8): the
    * person's uncommitted files the merge would bring in, which a stash of
@@ -1062,7 +1176,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return { runId: run.id, repos, stashMessage: `ordewell: before Merge all of ${run.id}` };
   }
 
-  return { repos, tree, content, bytes, find, status, diff, log, commit, branches, taskDiff, checkout, writable, mergePreflight };
+  return { repos, tree, content, bytes, find, status, diff, log, commit, branches, taskDiff, checkout, writable, entryOf, openToSave, mergePreflight };
 }
 
 /** A repository's checkout, resolved for a write: `root` is real, `prefix` the root's place in its repository. */

@@ -14,6 +14,14 @@
 .fv-meta > .ow-badge { max-width: 200px; }
 .fv-actions { display: inline-flex; align-items: center; flex: none; gap: var(--ow-space-1); }
 
+/* A line of its own under the path, whatever the bar's width. */
+.fv-link { display: flex; align-items: center; flex: 1 0 100%; gap: var(--ow-space-1); min-width: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.fv-link > .ow-icon { flex: none; }
+.fv-link-text { min-width: 0; overflow-wrap: anywhere; }
+.fv-link-to { padding: 0; border: 0; background: transparent; color: var(--ow-fg-link); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.fv-link-to:hover { text-decoration: underline; }
+.fv-link-to:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring, var(--ow-accent)); outline-offset: var(--ow-focus-offset); }
+
 .fv-banner { display: flex; align-items: flex-start; flex: none; gap: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border-bottom: 1px solid var(--ow-border); background: var(--ow-bg-selected); color: var(--ow-fg); font: var(--ow-type-small); }
 .fv-banner-attention { background: var(--ow-bg-overlay); }
 .fv-banner-icon { flex: none; margin-top: var(--ow-space-half); color: var(--ow-fg-secondary); }

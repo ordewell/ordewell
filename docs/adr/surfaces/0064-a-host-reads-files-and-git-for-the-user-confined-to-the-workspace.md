@@ -64,13 +64,29 @@ every answer is bounded and typed (R5) and runs git read-only (R6).**
 - **Confined to its scope (R3).** A path is relative and passes `allowedPath`
   (`packages/core/src/services/taskDiffRead.ts`): not empty, not absolute, no
   drive letter, and no `..`, `.git` or `.ordewell` segment. On disk, its
-  `realpath` must also stay inside the scope root, so a symlink pointing out of
-  the workspace is listed as a link and not followed. The one exception is
+  `realpath` must also stay inside the scope root, and the file is opened by
+  that real path with no link followed and checked to be the one it names, so
+  one swapped in after the check leads nowhere. The one exception is
   `.ordewell/skills/`, which is committed by design
   ([ADR-0024](../planner/0024-unified-skills.md)) and is shown, and in the
   checkout edited, like any other committed file. The rest of `.ordewell`
   (sessions, worktrees, state) and every `.git` are never listed or read. Files
   git ignores are listed and marked as ignored, not hidden.
+- **A link says where it leads (R8).** The daemon follows each link it lists,
+  finds by name or is asked to read, and answers `link`: the repository of the
+  workspace and the path of the file or folder it leads to, or that it leads
+  out of the scope, to a path never shown, or nowhere, with a sentence (`why`)
+  every surface shows as it is. That describes the link and grants nothing: R3
+  still judges each read and save on its real path, so a link from one
+  repository to another is opened as that other repository's file. A save
+  through a link writes its file and leaves the link, and is recorded on the
+  repository that holds the file; it never creates the file a link to nowhere
+  names. A discard of an untracked link removes the link alone. In a commit a
+  link is followed in that commit's own tree, and in a task's worktree inside
+  that worktree, so neither ever shows the user's checkout as the task's
+  version. No tree expands a link in place, so links that go round cannot hang
+  one. The field is additive: a client that finds none opens the link's path
+  and shows the answer.
 - **No lease needed (R4).** A read changes nothing, so it does not take or need
   the session lease, as L5 already lets reads of git through. An `integration` or `task`
   scope is resolved from the session's saved isolation record on disk, without
@@ -87,8 +103,8 @@ every answer is bounded and typed (R5) and runs git read-only (R6).**
   a file's bytes, text or not, as base64 in the JSON every other answer is, with
   a `contentType` read from its extension alone, under a cap of its own (50 MiB,
   a tuning value) that answers `too-large` past it. It is confined exactly as a
-  text read is, from the same code: the same paths are refused, a link out of a
-  disk scope is refused, and a link in a commit is never followed. Base64 rides
+  text read is, from the same code: the same paths are refused, and a link is
+  followed or refused as there (R8). Base64 rides
   the per-window daemon call main already relays, so a remote window's preview
   reads that machine's daemon and never this machine's disk
   ([ADR-0084](0084-another-machine-drives-a-session-over-ssh-and-the-session-stays-where-it-runs.md)
@@ -188,7 +204,7 @@ opens its preview, at the heading its fragment names.
 ## Testing decisions
 
 - Bytes are tested as text reads are: every refusal, a link out of a disk
-  scope, a link and a path in a commit scope, the cap, and bytes read back
+  scope, a link and a path in a commit scope (R8), the cap, and bytes read back
   equal to what was written. The proxy and IPC carry every byte value intact
   and send a remote window's read to its machine's daemon.
 
@@ -263,3 +279,4 @@ opens its preview, at the heading its fragment names.
 - 2026-12-12 — Previews: a Markdown document draws its raw HTML through a sanitizer and GitHub's allowlist, its pictures by the app's theme, and GitHub's task lists, footnotes, alerts and autolinks; remote images stay unloaded.
 - 2026-12-12 — Previews: a document's remote images load once the user asks, fetched by main from public https addresses only and handed to the page as bytes.
 - 2026-12-17 — Previews: a web link opens over http as well as https, as a chat or terminal link does (#465).
+- 2026-12-23 — R8: a link inside the workspace opens, saves and is found as its file, in a commit too, and one that is not followed says why; until now the desktop's row did nothing at a click. A file is opened by its checked real path with no link followed, and a discard of an untracked link no longer removes the file it led to.

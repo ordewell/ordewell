@@ -163,7 +163,7 @@ export async function readFileDiff(workspace: string, scope: ReviewScope, repo: 
     if (patch.deleted) after = '';
     else {
       try {
-        const content = await filesApi.content({ workspace, repo, scope }, path);
+        const content = await filesApi.tracked({ workspace, repo, scope }, path);
         if (content.kind === 'text') after = content.text;
       } catch {
         // The hunks alone, below.

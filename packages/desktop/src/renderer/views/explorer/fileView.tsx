@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, Info, Lock } from 'lucide-react';
+import { AlertTriangle, Info, Link2, Lock } from 'lucide-react';
 import { Badge, Icon, Toolbar, type IconComponent } from '@ordewell/ui/design';
 import './fileView.css';
 
@@ -20,6 +20,8 @@ export interface FileHeaderProps {
   meta?: ReactNode;
   /** Icon buttons and the like, pushed to the end. */
   actions?: ReactNode;
+  /** A quiet line under them: that the file is a link. */
+  note?: ReactNode;
 }
 
 /** A file's size as the tabs write it: `2.0 KB`, `9.0 MB`. */
@@ -58,7 +60,7 @@ function PathLabel({ path }: { path: string }): JSX.Element {
  * task link, and the actions. Every item keeps its own box and the row wraps
  * instead of overlapping, because the centre can be as narrow as 560px.
  */
-export function FileHeader({ label, path, scope, meta, actions }: FileHeaderProps): JSX.Element {
+export function FileHeader({ label, path, scope, meta, actions, note }: FileHeaderProps): JSX.Element {
   return (
     <Toolbar label={label} className="fv-head">
       <PathLabel path={path} />
@@ -68,7 +70,33 @@ export function FileHeader({ label, path, scope, meta, actions }: FileHeaderProp
       </span>
       <span className="ow-toolbar-spacer" />
       {actions && <span className="fv-actions">{actions}</span>}
+      {note}
     </Toolbar>
+  );
+}
+
+export interface LinkNoteProps {
+  /** The link, where the tab is on the file it leads to; absent where the tab is on the link. */
+  link?: string;
+  /** The real file, from the workspace folder. */
+  place: string;
+  /** Whether the tab can edit it. */
+  edits: boolean;
+  /** Shows the real file in the tree. */
+  onShow(): void;
+}
+
+/** That an open file is a link, where it leads, and what an edit of it changes. */
+export function LinkNote({ link, place, edits, onShow }: LinkNoteProps): JSX.Element {
+  return (
+    <span className="fv-link">
+      <Icon icon={Link2} size={12} />
+      <span className="fv-link-text">
+        {link ? `${link} is a link to ` : 'Link to '}
+        <button type="button" className="fv-link-to" title={`Show ${place} in the Explorer`} onClick={onShow}>{place}</button>
+        {edits && '. Edits change that file.'}
+      </span>
+    </span>
   );
 }
 
