@@ -295,8 +295,11 @@ export interface UpdateState {
 export type UpdateCheckOutcome =
   | { kind: 'available'; latest: string }
   | { kind: 'up-to-date' }
-  /** The version check is off, by the Settings toggle or an environment variable. */
-  | { kind: 'off'; reason: 'setting' | 'environment' }
+  /**
+   * The version check is off, by the Settings toggle or an environment
+   * variable, or this copy sends none: a run from a source checkout, or in CI.
+   */
+  | { kind: 'off'; reason: 'setting' | 'environment' | 'not-sent' }
   | { kind: 'failed'; message: string };
 
 /** Where a terminal opens: a repo of the window's workspace, and the scope the view is in. */

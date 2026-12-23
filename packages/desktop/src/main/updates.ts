@@ -1,4 +1,4 @@
-import { globalEnvFile, startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
+import { globalEnvFile, inCi, startVersionCheck, type PingFetch, type VersionCheck } from '@ordewell/core';
 import type { UpdateCheckOutcome, UpdateState } from '../shared/bridge';
 import { withSavedSwitches } from './savedSwitches';
 import type { UpdateController } from './updater';
@@ -8,6 +8,8 @@ export interface UpdateServiceDeps {
   updater: UpdateController;
   /** Settings' "Check for new versions" as it stands at launch; on unless the person turned it off. */
   versionCheck: boolean;
+  /** False for a run from a source checkout, which sends nothing (ADR-0048). */
+  ping?: boolean;
   env?: Record<string, string | undefined>;
   /** Where core keeps `version-check.json`; the machine's shared one by default. */
   stateDir?: string;
@@ -35,7 +37,7 @@ const offByEnvironment = (env: Record<string, string | undefined>): boolean =>
  * keys stay out of this process, and the daemon loads them for itself.
  */
 export function versionCheckEnv(env: Record<string, string | undefined> = process.env, file: string = globalEnvFile()): Record<string, string | undefined> {
-  return withSavedSwitches(OFF_SWITCHES, env, file);
+  return withSavedSwitches(OFF_SWITCHES, env, file, ['CI']);
 }
 
 /**
@@ -68,6 +70,7 @@ export class UpdateService {
     this.check_ = startVersionCheck({
       version: this.deps.version,
       telemetryEnabled: this.enabled,
+      ping: this.deps.ping,
       // Never the once-a-day line: a dismissal elsewhere must not hide that a version is out here.
       updateLine: 'every-start',
       onNotice: (text) => {
@@ -139,7 +142,10 @@ export class UpdateService {
     await this.check_?.settled();
     this.start();
     await this.check_?.settled();
-    return this.pinged !== undefined ? { kind: 'available', latest: this.pinged } : { kind: 'up-to-date' };
+    if (this.pinged !== undefined) return { kind: 'available', latest: this.pinged };
+    // Core sends nothing for such a copy, so it cannot say this one is the latest.
+    const sends = this.deps.ping !== false && !inCi(this.deps.env ?? process.env);
+    return sends ? { kind: 'up-to-date' } : { kind: 'off', reason: 'not-sent' };
   }
 
   /** [Update] on a signed build. */

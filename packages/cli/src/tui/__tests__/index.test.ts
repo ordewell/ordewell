@@ -858,6 +858,8 @@ describe('handleTui', () => {
       beforeEach(() => {
         vi.stubEnv('ORDEWELL_NO_VERSION_CHECK', '');
         vi.stubEnv('DO_NOT_TRACK', '');
+        // In CI the check sends nothing, and these cases are about what a ping brings.
+        vi.stubEnv('CI', '');
         vi.stubEnv('NO_COLOR', '1');
       });
       afterEach(() => {

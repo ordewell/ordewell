@@ -83,7 +83,7 @@ export { HttpWebFetcher } from './services/HttpWebFetcher';
 export type { HttpWebFetcherOptions, WebResponse, WebTransport } from './services/HttpWebFetcher';
 export { startVersionCheck, VERSION_CHECK_URL, VERSION_CHECK_NOTICE } from './services/VersionCheck';
 export type { PingFetch, VersionCheck, VersionCheckOptions } from './services/VersionCheck';
-export { claimFirstRunFeedback, type FirstRunFeedbackOptions } from './services/FirstRunFeedback';
+export { claimFirstRunFeedback, inCi, type FirstRunFeedbackOptions } from './services/FirstRunFeedback';
 export { claimTrailerDisclosure, TRAILER_DISCLOSURE, type TrailerDisclosureOptions } from './services/TrailerDisclosure';
 export { claimShareHint, type ShareHintOptions } from './services/ShareHint';
 export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL, type FeedbackAction } from './services/feedbackNotice';
