@@ -29,11 +29,11 @@
 </p>
 
 <p align="center">
-  계획을 편집하고, 작업마다 에이전트를 고르세요. 작업은 증거가 있을 때만 통과합니다.
+  계획을 편집하고, 작업마다 에이전트를 고르거나, 큰 작업은 전용 플래너에게 맡기세요.
 </p>
 
 <p align="center">
-  <img src="assets/readme/hero-plan-to-run.webp" width="800" alt="A real run in the Ordewell terminal app: one goal becomes a plan of five tasks, Claude Code, Codex and OpenCode run three of them in parallel, each on its own git branch, a failing test check is fixed, and the work merges.">
+  <a href="https://ordewell.ai/terminal#watch"><img src="assets/readme/hero-plan-to-run.webp" width="800" alt="Ordewell in the terminal: one goal becomes four tasks run by Claude Code, Codex and OpenCode at once; a failing check is fixed; the merged result is a finished web page."></a>
 </p>
 
 | 사용 환경 | 설치 |
@@ -79,12 +79,12 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-run-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-run-light.png">
-    <img src="assets/readme/desktop-run-light.png" width="900" alt="The Ordewell desktop app showing a plan graph of six tasks in three stages. The three stage 1 tasks are running side by side, on Claude Code, Codex and GitHub Copilot CLI, each with its own model and effort; the later stages wait for them. The plan list sits on the right.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/desktop-own-plan-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/desktop-own-plan-light.webp">
+    <img src="assets/readme/desktop-own-plan-light.webp" width="900" alt="The Ordewell desktop app with a plan of seven tasks, four of them running. The first task, Build the trail map, is opened and shows a plan of its own: four tasks on Claude Code, Codex and OpenCode, which pass one after another. It closes back into its card, and the whole plan has passed.">
   </picture>
   <br>
-  <sub>Ordewell 데스크톱 앱.</sub>
+  <sub>큰 작업에는 전용 플래너를 둘 수 있습니다. 열면 그 계획이 보입니다.</sub>
 </p>
 
 사용하는 컴퓨터에 맞는 설치 파일을 [ordewell.ai/download](https://ordewell.ai/download)에서 받거나, 최신 릴리스에서 바로 받을 수 있습니다.
