@@ -18,6 +18,8 @@ export interface ChatHostPort extends WebviewHandlerPort {
   /** Detect coding agents and discover models again. */
   /** `rediscover`: the user asked, so what a host holds of each runner's models is asked again. */
   refreshModels(rediscover: boolean): void | Promise<void>;
+  /** Asked every few seconds while no agent is ready, so it overlaps nothing and says nothing unless what can plan changed. */
+  lookForAgents(): void | Promise<void>;
   /** A built-in slash command (`isBuiltinSlashCommand`), trimmed. Its alias is the host's to resolve. */
   slashCommand(text: string): Promise<void>;
   newSession(): void | Promise<void>;
@@ -87,6 +89,9 @@ export class ChatRouter {
       // otherwise keep showing an empty catalog until the next reconnect.
       case 'refreshModels':
         await port.refreshModels(msg.rediscover === true);
+        return;
+      case 'lookForAgents':
+        await port.lookForAgents();
         return;
       case 'sendMessage':
         if (msg.again) await this.chat.sendAgain(msg.text, msg.runners);

@@ -167,7 +167,7 @@ export interface DaemonSessionHostOptions {
 
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
 const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToHost['type']>([
-  'ready', 'refreshModels', 'openLink', 'openTaskLog', 'openFile', 'getTaskCommands', 'newSession',
+  'ready', 'refreshModels', 'lookForAgents', 'openLink', 'openTaskLog', 'openFile', 'getTaskCommands', 'newSession',
 ]);
 
 /** Why a read-only view changes nothing: the chat's pickers and the Settings tab's say the same. */
@@ -1249,6 +1249,7 @@ export class DaemonSessionHost {
         if (!this.catalogRead) { this.catalogRead = true; await Promise.all([this.agents.detect(), this.sendSkills()]); }
       },
       refreshModels: (rediscover) => this.agents.detect({ refresh: rediscover }),
+      lookForAgents: () => this.agents.look(),
       slashCommand: (text) => {
         const [word, ...args] = text.split(/\s+/);
         return this.slashCommand(resolveSlashAlias(word ?? ''), args);

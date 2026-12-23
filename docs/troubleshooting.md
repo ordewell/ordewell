@@ -679,6 +679,8 @@ is not written to the plan.
 
 ## Ordewell stopped in the middle of a run
 
+It is the same whether Ordewell crashed, was quit or updated, or its window was
+closed: a task that was running is shown as interrupted.
 Reopening the session does not start anything by itself. In the terminal UI,
 type `/resume-run`; from a shell, run `ordewell resume-run [session]` (the last
 session if you name none). In the desktop app, click **Resume run** on the
@@ -691,7 +693,8 @@ A script task or an ops task that was cut off is never run again by it, since
 running one twice could repeat something outside its worktree. It is listed
 with the reason and the command to retry it: look at what it did first, then
 retry it or mark it complete. A task whose kept work git refused again is
-listed too.
+listed too, and so are a task that was waiting for your answer and one you had
+stopped: they stay as they were until you decide.
 
 ## A session is open in another Ordewell host
 

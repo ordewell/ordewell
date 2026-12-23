@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef } 
 import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
 import GetStarted, { type RedetectState } from './components/GetStarted';
+import { useLookForAgents } from '../design/agentReady';
 import { orNames } from './runnerNames';
 import ChatInput from './components/ChatInput';
 import ElapsedTime from './components/ElapsedTime';
@@ -27,7 +28,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -207,6 +208,9 @@ export default function App({ layout = 'chat', selection, goal }: {
   const hasContent = blocks.length > 0 || isResearchActive || isExecuting || !!error;
   /** The first screen is on show, with every signed-out agent's own row. */
   const emptyStateShown = !hasContent && isReady && canPlan;
+  /** Nothing installed, or nothing that is signed in: the next step ends in a terminal, which tells this view nothing. */
+  const noAgentReady = plannerKnown && configuredProviders.length === 0 && !planner.backends.some((b) => b.usable && b.auth?.state !== 'signed-out');
+  useLookForAgents(!hasContent && isReady && noAgentReady, () => bridge.post({ type: 'lookForAgents' }));
   // Told as news only for a compaction this view saw run: one restored with
   // the transcript is history, already drawn where it happened.
   const seenRunning = useRef(new Set<string>());
@@ -1034,6 +1038,8 @@ export default function App({ layout = 'chat', selection, goal }: {
         label: backend.label,
         hint,
         ...(setsUpKey(signIn) ? { setsUp: true } : {}),
+        // An account's folder reaches the agent only through Ordewell: its bare command would sign in the default one (ADR-0082).
+        ...(signIn?.login && !setsUpKey(signIn) && !isAccountRunnerId(runner) ? { command: signIn.login.join(' ') } : {}),
         ...(provider ? { keyProvider: provider } : {}),
         ...(action === 'login' ? { logIn: () => handleRunnerLogin(runner) } : {}),
         // A key needs no runner process, so nothing waits on it: the key entry is the whole action.
@@ -1071,6 +1077,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           failure: loginFailure[runner],
           hint: signInByRunner[runner]?.hint,
           ...(signInByRunner[runner]?.setsUp ? { setsUp: true } : {}),
+          ...(signInByRunner[runner]?.command ? { command: signInByRunner[runner].command } : {}),
           ...(signInByRunner[runner]?.logIn ? { onLogIn: signInByRunner[runner].logIn } : {}),
         };
       });
@@ -1730,6 +1737,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             onLoadSession={handleLoadSession}
             runSettings={host.runSettings}
             signedOut={signedOutPlanners}
+            signInFirst={noAgentReady}
             isolationPreview={host.isolationPreview}
             plannerNote={planner.unusedPlanningKey && planner.runner ? describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER) : undefined}
           />

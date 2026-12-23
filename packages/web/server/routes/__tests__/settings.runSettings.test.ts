@@ -107,7 +107,7 @@ describe('run settings over /api/settings', () => {
   it('applies the change to the named session\'s run at once', async () => {
     let run = { ...RUN_SETTINGS_DEFAULTS };
     const applyRunSettings = vi.fn((changes: Partial<typeof RUN_SETTINGS_DEFAULTS>) => { run = { ...run, ...changes }; });
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, applyRunSettings, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, applyRunSettings, leaveAsItStands: vi.fn(), destroy: vi.fn() });
 
     const res = await patch({ run: { mergeAtGatesAutomatically: true }, sessionId: 's1' });
 
@@ -118,7 +118,7 @@ describe('run settings over /api/settings', () => {
 
   it('answers a live session with its own values, and an unknown or missing id with the file’s', async () => {
     const run = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' as const, autorun: true };
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, leaveAsItStands: vi.fn(), destroy: vi.fn() });
     new SettingsService().updateRunSettings({ supervisorLevel: 'off' });
 
     const live = await (await app.request('/api/settings?sessionId=s1')).json() as SettingsResponse;
@@ -132,7 +132,7 @@ describe('run settings over /api/settings', () => {
 
   it('answers the session\'s values even when the same write changes a global setting', async () => {
     const run = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' as const };
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, plannerChoice: () => undefined, leaveAsItStands: vi.fn(), destroy: vi.fn() });
 
     const res = await patch({ modelAllowlist: { opencode: ['a/b'] }, sessionId: 's1' });
 
@@ -142,7 +142,7 @@ describe('run settings over /api/settings', () => {
 
   it('refuses a value outside its range, saving nothing and applying nothing', async () => {
     const applyRunSettings = vi.fn();
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { applyRunSettings, destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { applyRunSettings, leaveAsItStands: vi.fn(), destroy: vi.fn() });
 
     const res = await patch({ run: { supervisorLevel: 'act', supervisorRetryLimit: -1 }, sessionId: 's1' });
 
@@ -165,7 +165,7 @@ describe('run settings over /api/settings', () => {
   });
 
   it('has no per-plan settings route any more', async () => {
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { destroy: vi.fn() });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { leaveAsItStands: vi.fn(), destroy: vi.fn() });
     const settings = await app.request('/api/plans/s1/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"supervisorLevel":"act"}' });
     const lower = await app.request('/api/plans/s1/supervisor/lower', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"level":"off"}' });
 

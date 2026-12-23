@@ -197,7 +197,9 @@ describe('a fresh attempt (ADR-0055 D15)', () => {
     await built.parent.stopSubtree();
     const child = childIdOf(built.parent, 'd')!;
     const run = childRunId(built.root, child)!;
-    expect(worktreesOf(built.root, run)).not.toEqual([]);
+    // Apart, so a failure says which it was: no run in the child's saved file, or no worktree of that run in git.
+    expect(run, 'the run the stopped child saved').toBeDefined();
+    expect(worktreesOf(built.root, run), `worktrees of ${run} among ${worktreesOf(built.root, '.ordewell').join(', ')}`).not.toEqual([]);
     expect(integrationOf(built.root, run)).not.toEqual([]);
     return { ...built, child, run };
   }

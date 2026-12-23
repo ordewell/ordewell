@@ -9,7 +9,8 @@ import { workspaceOf } from '../utils';
 import { allTasksOf } from '../utils/tasks';
 import type { TaskView } from '../tui/state';
 import { describePlannerNotReady, HEADLESS_CLI_COMMANDS, rewordSignIn, TERMINAL_UI_COMMANDS, type SerializedPlan, type SerializedTask, type SettingsUpdateResponse } from '@ordewell/core';
-import type { PlanBody } from '../apiClient';
+import type { PlanBody, SessionMeta } from '../apiClient';
+import { sessionStatusWord } from '../utils/output';
 
 export async function connect(subArgs: string[], injected?: ApiClient): Promise<ApiClient> {
   return injected ?? new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
@@ -132,6 +133,22 @@ export async function persistEnv(api: ApiClient, env: Record<string, string>): P
   const settings = await api.updateSettings({ env });
   writeEnv(env);
   return settings;
+}
+
+/**
+ * The word the session lists print for this session's status. Their entry carries
+ * the run; `getSession`'s `run` is there for any session the daemon holds, so a
+ * settled plan would read as running. A session the list lacks falls back to the
+ * stored status, and so does a list the daemon cannot read: the word is not worth
+ * leaving the session unprinted.
+ */
+export async function listedStatusWord(api: ApiClient, meta: SessionMeta, workspace: string): Promise<string> {
+  try {
+    const sessions = await api.getSessions(workspace);
+    return sessionStatusWord(sessions.find((s) => s.id === meta.id) ?? meta);
+  } catch {
+    return sessionStatusWord(meta);
+  }
 }
 
 /**

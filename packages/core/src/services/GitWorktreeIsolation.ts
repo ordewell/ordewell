@@ -2409,8 +2409,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return before === 'unknown' ? before : before === 'no' ? 'yes' : 'no';
   }
 
+  /** Under admin, as {@link revert} is: what it lists is what a worktree's removal is taking away. */
   async readLanded(run: IsolationRun, taskIds: readonly string[]): Promise<LandedWork> {
-    const read = await this.landedLines(run, taskIds);
+    const read = await this.admin(stateRootOf(run), () => this.landedLines(run, taskIds));
     return read.ok ? { ok: true, tasks: read.tasks, inBranch: read.inBranch } : read;
   }
 
@@ -2490,8 +2491,13 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return { task: null };
   }
 
+  /**
+   * Under admin too: a task that just ended has its worktree and branch
+   * removed under that lock alone, and git listing them meanwhile can fail on
+   * one half gone, on Windows above all, which refused the revert.
+   */
   revert(run: IsolationRun, taskIds: readonly string[], watch: RevertWatch): Promise<IsolationRevertResult> {
-    return this.inTurn(() => this.revertInTurn(run, taskIds, watch));
+    return this.inTurn(() => this.admin(stateRootOf(run), () => this.revertInTurn(run, taskIds, watch)));
   }
 
   private async revertInTurn(run: IsolationRun, taskIds: readonly string[], watch: RevertWatch): Promise<IsolationRevertResult> {

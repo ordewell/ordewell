@@ -292,6 +292,10 @@ const ROOT_OWNERS = [
   [/^ios\/OrdewellKit\/Sources\/OrdewellKit\/Resources\/session-routes\.json$/, () => ({ suites: allFull(['packages/ui']), checks: ['ios'] })],
   [/^ios\//, owes('ios')],
 
+  // The READMEs' pictures. One job opens them: desktop's e2e draws README.md
+  // and counts them (preview.markdown.spec.ts).
+  [/^assets\/readme\/[^/]+\.(gif|jpe?g|png|svg|webp)$/, owes('desktop')],
+
   // relay/: the relay Worker (ADR-0088). Not a workspace: it has its own
   // package.json and lockfile, and only the relay job installs it. Root lint
   // reads its sources, and nothing else reads it.

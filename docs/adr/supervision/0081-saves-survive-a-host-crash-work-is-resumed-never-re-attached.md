@@ -97,6 +97,17 @@ commands a person already has, and never re-attaches to a runner.**
   Windows it is not even tried, so there the save survives a crash of the
   process but a crash of the machine just after it can leave the previous copy
   in place; the new file's bytes are synced on every platform.
+- **A quit leaves what a crash leaves.** A host that goes on purpose (an app
+  that quits or updates, a daemon that is shut down, a window that closes)
+  first leaves each session as it stands (`Session.leaveAsItStands`): what the
+  disk lacks of its plan, its task logs and every child plan's is saved, and
+  nothing of them is written after. Only then does it stop what runs. That stop
+  is the host's, not the user's: saved, it read as theirs, so Resume run found
+  nothing to go on with and a script it had cut could run twice. So a load has
+  one state to settle, however the host went, and a quit cut short at any point
+  leaves it too. No host sends a run the user's Stop as it goes. What the user
+  stopped was saved when they did, and stays stopped; a close that tells them it
+  stops what runs (the TUI's new session, a delete) is their Stop.
 - **Nothing is redone by itself.** No load, now or in the phases below,
   runs a script, an ops task, a merge into the user's checkout or a push again
   on its own: each goes to the user, or the supervisor, as a wait or a failure
@@ -118,22 +129,41 @@ none of it:
 - **What is left starts as Execute starts it**, failures given their fresh
   chance (ADR-0053), but for what Resume run continues or lists, which the run
   leaves as it is, and the tasks that need what it lists, which say they wait.
+  A task the restart cut with nothing saved to go on in starts over here.
 - **A task the restart cut with a saved native session is continued** in it
   (K1), inside that run, so its dependents start once it ends. Its runner is
   told first that Ordewell restarted and its last turn was cut off. A task the
-  restart cut is one failed as interrupted; any other failure is Execute's.
-  A delegated task starts as Execute starts it (ADR-0055 D17).
+  restart cut is one failed as interrupted; any other failure is Execute's. So
+  is one paused on a usage limit or a failed turn with a saved session, which
+  its own resume would have continued. A delegated task goes on in its child
+  plan (ADR-0055 D17), one whose parked question the restart lost included,
+  since a fresh start would discard what landed there; one whose child cannot be
+  reopened is listed. In a child plan the same scripts and ops tasks are held,
+  and its subplanner is told why.
 - **A script or ops task the restart cut is listed, with its reason**, and
   never run again here: one failed as interrupted, or passed with the check of
-  the checkout it worked in never run. The user retries it or marks it
-  complete. A push is only ever such a task's, so it is listed with it. No save
+  the checkout it worked in never run, or waiting on the user for anything but
+  a landing or a conflict. The user retries it or marks it complete. A push is only ever such a task's, so it is listed with it. No save
   names a Merge all or a gate merge under way, so Resume run lists none and
   merges nothing of its own; a checkout a cut merge left mid-merge holds the
   next merge back as any merge block does.
 
+- **What waited on the user still waits.** A task at a question or waiting for
+  input when the host went has lost the runner that asked, but the choice is
+  still the user's: it is listed (`waiting`), and neither started over, which
+  would drop what it had done, nor continued. A conflict is Execute's to repair.
+- **What the user stopped stays stopped.** A task their Stop put back to not
+  started is listed (`stopped`) and held as that Stop held it, until they retry,
+  continue or force start it. Execute, which asks for the whole plan, starts it
+  as before.
+
+A surface offers Resume run while a restart left something to land, go on with,
+start over or list (`resumeOwed`). What was already the user's, a wait or a
+stopped task, is listed once they ask, and is no reason to offer it.
+
 The answer names what was landed, continued and started, each as the plan
 numbers it, and what was left, with each one's kind (`script`, `ops`,
-`landing`, `continue`) and reason. With a run already under way, Resume run
+`landing`, `continue`, `waiting`, `stopped`) and reason. With a run already under way, Resume run
 starts nothing more, as that run has its tasks: asked twice, it lands and
 starts nothing twice. A landing another act has under way (a second Resume
 run's, a Mark complete's) is that act's, as a running task is its run's: it is
@@ -161,6 +191,10 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   merges, once a runner reports its session, after a script's last exit), loads
   the session from the files alone into a new Session, and asserts the task's
   state and that nothing spawned. `sessionReload.test.ts` is the prior art.
+- A quit is held to a crash: `crashPoints.test.ts` compares the two over one
+  plan, `childRunLifecycle.quit.e2e.test.ts` quits a tree on real git, and web's
+  `main.shutdown.test.ts` shuts down, kills and half shuts down a real daemon,
+  starts another and resumes the run in it.
 - Resume run is tested at the same seam: `crashPoints.test.ts` resumes a run
   cut mid-landing, one with a saved session and one with a script and an ops
   task cut, each asked twice, two at once and one beside Execute during its
@@ -237,3 +271,8 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   left to it; a landing that cannot land again says why, as landing it from
   its session does; a listed landing names Resume run to land it, retry only
   as a fresh run; a TUI that rejoins a live session says nothing is owed (#31).
+- 2026-12-23: a quit leaves what a crash leaves: the plan, logs and child
+  plans are saved as they stand before anything is stopped, on every host, and
+  the Desktop no longer sends its runs a Stop as it quits. Resume run leaves
+  what waited on the user or was stopped by them, continues a pause and a
+  delegated task's child, and is offered for a cut task with no saved session.

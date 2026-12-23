@@ -111,6 +111,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     takeReport: vi.fn(),
     notice: (_level, message) => { notices.push(message); },
     stopSubtree: vi.fn(() => Promise.resolve()),
+    leaveAsItStands: vi.fn(),
     destroy: vi.fn(() => {
       order.push('destroy');
       return Promise.resolve();

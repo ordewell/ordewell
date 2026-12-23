@@ -227,6 +227,8 @@ export type WebviewToHost =
    */
   /** `rediscover` is the user asking (Detect again, a Retry), not a picker opening: every runner is asked again. */
   | { type: 'refreshModels'; rediscover?: boolean }
+  /** The first screen waits for an agent installed or signed in outside the view: ask every agent quietly, and draw the planners only if one changed. */
+  | { type: 'lookForAgents' }
   /** Open an https page in the user's browser, such as an agent's install guide: a desktop window does not follow a link itself. */
   | { type: 'openLink'; url: string }
   | { type: 'stopResearch' }

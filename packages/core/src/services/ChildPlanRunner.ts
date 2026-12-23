@@ -65,6 +65,8 @@ export interface ChildNode {
   state(): NodeState;
   /** A report held to its plan and subtree, its references pinned and what crosses a level read verbatim (ADR-0057 R1, R2). */
   takeReport(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
+  /** The host is going: it and every plan under it are saved as they stand, and no more (ADR-0081). */
+  leaveAsItStands(): void;
   /** End its subtree (D16). Resolves once nothing of it is left, however long that takes. */
   halt(): Promise<void>;
   /** Let its Session go, and what it did not spend return (ADR-0056 M5). */
@@ -550,6 +552,11 @@ export class ChildPlanSession extends AbstractRunnerSession {
     void this.stop();
   }
 
+  /** See {@link ChildNode.leaveAsItStands}. One still opening has saved nothing yet. */
+  leaveAsItStands(): void {
+    this.node?.leaveAsItStands();
+  }
+
   /** Where its child's tasks stand, as last read; absent before the first read and once the child has gone. */
   progress(): ChildTaskCounts | undefined {
     return this.ended ? undefined : this.counts;
@@ -605,6 +612,11 @@ export class ChildPlanRunner extends AbstractRunner<ChildPlanSession> {
   /** Every child's stop, for a node that waits on its subtree. */
   async stopEvery(): Promise<void> {
     await Promise.all([...this.sessions.values()].map((session) => session.stop()));
+  }
+
+  /** Every child is left as it stands, before the host that is going stops it. */
+  leaveEvery(): void {
+    for (const session of this.sessions.values()) session.leaveAsItStands();
   }
 
   /** Where the tasks of the child `taskId` runs stand, or nothing with no child live. */

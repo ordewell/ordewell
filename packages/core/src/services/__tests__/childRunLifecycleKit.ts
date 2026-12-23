@@ -18,7 +18,7 @@ import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import { fakeConfig, FakeRunnerSession } from '../../testing';
 import { loadChildSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
-import { fakeFs, makeSession, type PlannerTurn as Turn } from './sessionTestKit';
+import { fakeFs, makeSession, sealingFs, type PlannerTurn as Turn } from './sessionTestKit';
 
 export const env = () => {
   const e = { ...process.env };
@@ -148,6 +148,8 @@ export const BLOCKED: Turn = async (tools) => {
 
 export interface TreeOptions {
   runner?: IRunner;
+  /** What runs its scripts, sealed as far as it is told, in place of a real one. */
+  scripts?: IRunner;
   isolated?: IWorktreeIsolation;
   tasks?: Task[];
   tokens?: () => number;
@@ -203,16 +205,17 @@ export function stoppablePlanner(turns: Turn[], { sessionless = false } = {}) {
   return { asked, requests, natives, service };
 }
 
-export function tree(turns: Turn[], { runner = fakeRunner({ a: ['a.txt'], b: ['b.txt'] }), isolated = isolation(), tasks = [delegated(), check()], tokens = () => 5_000_000, root = repo(), leaseHost = new LeaseHost(), plan, sessionId = 'session-root', rootTurns, notifications, parallel = 3, sessionless }: TreeOptions = {}) {
+export function tree(turns: Turn[], { runner = fakeRunner({ a: ['a.txt'], b: ['b.txt'] }), isolated = isolation(), tasks = [delegated(), check()], tokens = () => 5_000_000, root = repo(), leaseHost = new LeaseHost(), plan, sessionId = 'session-root', rootTurns, notifications, parallel = 3, sessionless, scripts }: TreeOptions = {}) {
   const planner = stoppablePlanner(turns, { sessionless });
   const parent = makeSession({
     runner, isolation: isolated, workspaceRoot: () => root, saveSession, openTaskLog, leaseHost, sessionId,
     ...(rootTurns ? { aiService: stoppablePlanner(rootTurns).service() } : {}),
     ...(notifications ? { notifications } : {}),
+    ...(scripts ? { scriptRunner: scripts } : {}),
     config: fakeConfig({ maxParallelSessions: parallel }),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: tokens() } }),
     delegationOffered: true,
-    childDeps: () => ({ aiService: planner.service(), fsAdapter: { ...fakeFs(), canSeal: async () => true, getWorkspaceRoot: () => root } }),
+    childDeps: () => ({ aiService: planner.service(), fsAdapter: { ...fakeFs(), canSeal: async () => true, getWorkspaceRoot: () => root, ...(scripts ? sealingFs() : {}) } }),
   });
   parent.loadPlan(plan ?? planOf(tasks), 'the root goal', root, { sessionId });
   return { root, parent, planner };

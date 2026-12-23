@@ -6,6 +6,7 @@ import type { IsolationPreview } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
 import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
+import { CopyCommandButton } from '../../design/agentReady';
 
 export interface SignedOutPlannerRow {
   /** The runner whose login the row's action runs; also the key of its pending and failure state. */
@@ -16,6 +17,8 @@ export interface SignedOutPlannerRow {
   onLogIn?: () => void;
   /** The login is the agent's setup for a key Ordewell reads, not a sign-in, and is named so. */
   setsUp?: boolean;
+  /** The agent's own sign-in command, for someone who would rather run it in a terminal of theirs. */
+  command?: string;
   pending?: boolean;
   failure?: string;
 }
@@ -30,6 +33,8 @@ interface EmptyStateProps {
    * login; the other two are its progress and the reason it did not finish.
    */
   signedOut?: SignedOutPlannerRow[];
+  /** No agent is ready, so signing in is the next step and leads the screen. */
+  signInFirst?: boolean;
   /** The repositories and branches the host found; see {@link IsolationNotice}. */
   isolationPreview?: IsolationPreview | null;
   /**
@@ -69,7 +74,40 @@ function afterLabel(row: SignedOutPlannerRow): string {
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ onLoadSession, runSettings, signedOut, isolationPreview, plannerNote }: EmptyStateProps) {
+export default function EmptyState({ onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote }: EmptyStateProps) {
+  const signIns = signedOut && signedOut.length > 0 && (
+    <div className="planner-auth-rows" role="status" aria-live="polite">
+      {signedOut.map((row) => (
+        <div className="planner-auth-row" data-runner={row.runner} key={row.runner}>
+          <span className="planner-auth-dot" aria-hidden="true" />
+          <div className="planner-auth-warning-body">
+            {/* One line per agent, always: the state before a login, the
+                last attempt's result after one. The retry is the same
+                button beside it. */}
+            {row.failure
+              ? <span className="planner-auth-failure" title={row.failure}>{row.failure}</span>
+              : (
+                <span className="planner-auth-warning-text">
+                  <span className="planner-auth-warning-agent">{row.label}</span>
+                  {afterLabel(row)}
+                </span>
+              )}
+            {row.command && <CopyCommandButton command={row.command} what={`${row.label} sign-in command`} label="Copy command" />}
+          </div>
+          {row.onLogIn && (
+            <PlannerLoginAction
+              className="planner-login-btn"
+              onLogIn={row.onLogIn}
+              pending={row.pending}
+              {...(row.setsUp
+                ? { label: 'Set up', pendingLabel: 'Setting up…', ariaLabel: row.pending ? `Setting up ${row.label}` : `Set up ${row.label} with a provider API key` }
+                : { ariaLabel: row.pending ? `Signing in to ${row.label}` : `Log in to ${row.label}` })}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div className="empty-state">
       <div className="empty-state-logo">
@@ -121,6 +159,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, isol
           Ordewell will research your codebase, generate a structured task plan, and execute it.
         </p>
       </div>
+      {signInFirst && signIns}
       <PlanApprovalNote runSettings={runSettings} />
       {/* The approval note's margin-note look: it explains a working state, it warns of nothing. */}
       {plannerNote && (
@@ -135,38 +174,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, isol
           <SetupRow label="Run" value={<RunValue run={runSettings.run} />} command="/settings" />
         </div>
       )}
-      {signedOut && signedOut.length > 0 && (
-        <div className="planner-auth-rows" role="status" aria-live="polite">
-          {signedOut.map((row) => (
-            <div className="planner-auth-row" data-runner={row.runner} key={row.runner}>
-              <span className="planner-auth-dot" aria-hidden="true" />
-              <div className="planner-auth-warning-body">
-                {/* One line per agent, always: the state before a login, the
-                    last attempt's result after one. The retry is the same
-                    button beside it. */}
-                {row.failure
-                  ? <span className="planner-auth-failure" title={row.failure}>{row.failure}</span>
-                  : (
-                    <span className="planner-auth-warning-text">
-                      <span className="planner-auth-warning-agent">{row.label}</span>
-                      {afterLabel(row)}
-                    </span>
-                  )}
-              </div>
-              {row.onLogIn && (
-                <PlannerLoginAction
-                  className="planner-login-btn"
-                  onLogIn={row.onLogIn}
-                  pending={row.pending}
-                  {...(row.setsUp
-                    ? { label: 'Set up', pendingLabel: 'Setting up…', ariaLabel: row.pending ? `Setting up ${row.label}` : `Set up ${row.label} with a provider API key` }
-                    : { ariaLabel: row.pending ? `Signing in to ${row.label}` : `Log in to ${row.label}` })}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {!signInFirst && signIns}
       {onLoadSession && (
         <button className="load-session-btn" onClick={onLoadSession}>
           Load Previous Session

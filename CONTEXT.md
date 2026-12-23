@@ -1348,9 +1348,12 @@ runners.
 **Resume run** (`resume_run`, `plans.resumeRun`, `resumePlan`; ADR-0081) — the
 user's one act for a session a host that came back restored: each owed
 landing lands with no model turn, the rest starts as Execute starts it, and
-each task the restart cut with a saved session is a *Continue* in it, told
-Ordewell restarted. A script or ops task the restart cut is never run again
-here: it is listed, with its reason, for the user to retry or mark complete.
+each task the restart cut with a saved session, or a child plan, is a
+*Continue* in it, told Ordewell restarted. A script or ops task the restart cut
+is never run again here: it is listed, with its reason, for the user to retry or
+mark complete. So is a task that waited on the user, and one they had stopped.
+A quit is a restart like a crash: the host leaves each session as it stands
+(`Session.leaveAsItStands`) before it stops what runs.
 Its answer (`ResumeRunResult`) names what was landed, continued, started and
 left. Loading the session does none of it, and a run under way starts nothing
 more, so asking twice does nothing twice. The terminal's words for it are

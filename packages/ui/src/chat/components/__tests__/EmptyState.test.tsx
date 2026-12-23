@@ -37,6 +37,21 @@ describe('EmptyState — signed-out planners', () => {
     expect(rows[1].querySelector('.planner-auth-dot')?.getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('leads with signing in while no agent is ready, and sits last once one is', () => {
+    const signedOut = [{ runner: 'codex', label: 'Codex' }];
+    const before = (container: HTMLElement) => {
+      const [rows, note] = [container.querySelector('.planner-auth-rows')!, container.querySelector('.plan-approval-note')!];
+      return Boolean(rows.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    expect(before(render(<EmptyState signedOut={signedOut} signInFirst runSettings={withAutorun(false)} />).container)).toBe(true);
+    expect(before(render(<EmptyState signedOut={signedOut} runSettings={withAutorun(false)} />).container)).toBe(false);
+  });
+
+  it('offers the agent\'s own command to copy, only where there is one', () => {
+    const { getAllByRole } = render(<EmptyState signedOut={[{ runner: 'codex', label: 'Codex', command: 'codex login' }, { runner: 'gemini-cli', label: 'Gemini CLI' }]} />);
+    expect(getAllByRole('button', { name: /^Copy the/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Copy the Codex sign-in command']);
+  });
+
   it('says nothing when every planner is signed in', () => {
     const { container } = render(<EmptyState />);
     expect(container.querySelector('.planner-auth-rows')).toBeNull();

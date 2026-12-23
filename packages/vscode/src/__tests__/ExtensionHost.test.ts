@@ -224,6 +224,7 @@ function fakeSession() {
     reset: vi.fn(),
     abortPlannerTurn: vi.fn(() => false),
     loadPlan: vi.fn(),
+    leaveAsItStands: vi.fn(),
     destroy: vi.fn(),
     heldElsewhere: vi.fn(() => null),
     execute: vi.fn(async () => ({ ok: true, message: 'done' })),
@@ -698,6 +699,32 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     }
   });
 
+  it('looks for an agent installed or signed in outside VS Code, and draws the planners only when one changed', async () => {
+    const installation = fakeRunnerInstallation(['claude-code']);
+    let auth: { state: 'signed-in' | 'signed-out' } = { state: 'signed-out' };
+    installation.plannerUsability.mockImplementation(async (runner?: string) => (runner === 'claude-code' ? { usable: true, auth } : { usable: false, reason: 'not installed' }));
+    const local = harness({ runnerInstallation: installation });
+    try {
+      await local.host.start();
+      await vi.waitFor(() => expect(local.chat.provider.setPlannerBackends).toHaveBeenCalled());
+      installation.refresh.mockClear();
+      installation.plannerUsability.mockClear();
+      local.chat.provider.setPlannerBackends.mockClear();
+
+      local.chat.messages.fire({ type: 'lookForAgents' });
+      await vi.waitFor(() => expect(installation.plannerUsability).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(installation.refresh).toHaveBeenCalled();
+      expect(local.chat.provider.setPlannerBackends).not.toHaveBeenCalled();
+
+      auth = { state: 'signed-in' };
+      local.chat.messages.fire({ type: 'lookForAgents' });
+      await vi.waitFor(() => expect(local.chat.provider.setPlannerBackends).toHaveBeenCalled());
+    } finally {
+      fs.rmSync(local.workspace, { recursive: true, force: true });
+    }
+  });
+
   it('opening a task\'s model dropdown asks no agent again, and a Retry or Refresh asks every one', async () => {
     await h.host.start();
     h.resolver.refreshRunnerModels.mockClear();
@@ -955,6 +982,8 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     expect(h.session.spies.abortPlannerTurn).toHaveBeenCalled();
     // Closed with the window, so another host may open it (ADR-0049).
     expect(h.session.spies.destroy).toHaveBeenCalled();
+    // Left as it stands before a runner is stopped, or what the close cut reads as stopped by the user (ADR-0081).
+    expect(h.session.spies.leaveAsItStands.mock.invocationCallOrder[0]).toBeLessThan(stopAll.mock.invocationCallOrder[0]!);
   });
 
   it('opens a task log tab on request, through the one registry', async () => {

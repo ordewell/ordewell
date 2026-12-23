@@ -793,7 +793,7 @@ export interface SessionParts {
   runnerApprovals: Pick<RunnerApprovals, 'shapeOf' | 'delegationChanged'>;
   approvalPolicy: ApprovalPolicy;
   /** Where the Session writes what it made of a task's event into that attempt's log. */
-  taskLogs: Pick<TaskLogRecorder, 'note'>;
+  taskLogs: Pick<TaskLogRecorder, 'note' | 'leave'>;
   fetcher: IWebFetcher;
   /** The planner's own reads per turn (ADR-0068): handed to its backend, and charged here for `run_command`. */
   readLimit: PlannerReadLimit;
@@ -804,7 +804,7 @@ export interface SessionParts {
   conversation: (host: PlannerConversationHost) => PlannerConversation;
   runnerConfig: () => TaskRunnerConfig | undefined;
   delegationOffered: boolean;
-  childPlans: Pick<ChildPlanRunner, 'stopEvery' | 'activeCount' | 'progressOf'>;
+  childPlans: Pick<ChildPlanRunner, 'stopEvery' | 'leaveEvery' | 'activeCount' | 'progressOf'>;
   childSession: (spec: ChildSpec) => Session;
 }
 
@@ -2018,6 +2018,7 @@ export class Session {
         takeReport: (report) => this.reading.report(report),
         notice: (level, message) => this.notice(level, message),
         stopSubtree: () => this.stopSubtree(),
+        leaveAsItStands: () => this.leaveAsItStands(),
         destroy: async () => {
           this.destroy();
           await this.departed;
@@ -3571,7 +3572,7 @@ export class Session {
     // The opening stopped here may still be awaiting a spawn; an Execute after
     // this Stop starts afresh instead of joining a run that no longer stands.
     this.runOpening = null;
-    this.saves.sync(() => this.orchestrator.stop());
+    this.saves.sync(() => this.orchestrator.stop(this.leaving ? 'leaving' : 'user'));
     this.approvals.clear((request) => request.kind === 'task_start');
     this.broadcast({ type: 'execution_stopped' });
   }
@@ -3813,6 +3814,27 @@ export class Session {
     this.events.status(plan);
     if (outcome === 'cleared') this.broadcast({ type: 'run_closed' });
   }
+
+  /**
+   * The host is going (an app that quits or updates, a daemon that is shut
+   * down, a window that closes): this plan, its task logs and every child
+   * plan's are saved as they stand, and nothing of them is written after.
+   * `destroy` follows, and the stop it makes is then the host's, not the
+   * user's: a load finds what ran as a crash leaves it, interrupted, so Resume
+   * run goes on with it, and never runs a script or an ops task twice
+   * (ADR-0081). A close the user asked for, which says it stops what runs,
+   * calls `destroy` alone.
+   */
+  leaveAsItStands(): void {
+    this.leaving = true;
+    // Ahead of the plan: a verdict in a log settles a task the plan still has running, never the reverse.
+    this.taskLogs.leave();
+    this.saves.leave();
+    this.childPlans.leaveEvery();
+  }
+
+  /** See {@link leaveAsItStands}. */
+  private leaving = false;
 
   destroy(): void {
     this.scopeLines.dispose();

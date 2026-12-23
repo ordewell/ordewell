@@ -115,6 +115,9 @@ holds the token.**
   the run's state and its *inbox* count in the tray menu. Quitting while a run is
   active asks first and says what happens to the run: with an owned daemon the
   runs it holds stop with it, and with an attached one they go on in that daemon.
+  A run it stops is saved as it stands, for Resume run to go on with, and is
+  sent no Stop of the user's
+  ([ADR-0081](../supervision/0081-saves-survive-a-host-crash-work-is-resumed-never-re-attached.md)).
   A run is live by the session list's run activity, not its saved plan status,
   which reads approved for as long as a run lasts. A run another host holds
   (H8) goes on either way, and the confirm lists it as going on; when it is the
@@ -691,3 +694,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-18 — a phone app is no longer out of scope: ADR-0088 reaches the daemon from a paired phone through the relay, and adds Settings > Phones and Open at login to this app.
 - 2026-12-23 — H7: checkpoint and escalation answers go through one `WebviewHandler` on both hosts, so VS Code also names what held a stopped Merge all and refuses a checkpoint nobody waits at in the daemon's words. It lives in `packages/ui/src/host` (`@ordewell/ui/host`): the extension host and the renderer both already bundle that entry, it has no React, and lint keeps core's Node code out of it, where core would have had to learn the webview protocol. The other verbs follow.
 - 2026-12-23 — H7: every webview message that acts on the session goes through `WebviewHandler`: approvals, task messages and edits, the run's isolated work, attachments, Stop, the pickers, the Run block and the child plans. The daemon's behaviour stands where the two had drifted, so in VS Code a declined risk keeps the whole Run block change. VS Code still does not check the plan revision an edit names: no other client edits its session.
+- 2026-12-23: H5: quitting sends its runs no Stop; the owned daemon's shutdown saves them as they stand, so Resume run goes on with them (ADR-0081).

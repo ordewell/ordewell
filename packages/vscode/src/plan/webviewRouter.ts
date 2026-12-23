@@ -11,7 +11,7 @@ import {
 
 /** What the extension itself answers: the catalog, the pickers and what only it can open, none of it a plan action. */
 export type ExtensionHandlers = Pick<ChatHostPort,
-  | 'ready' | 'refreshModels' | 'slashCommand' | 'loginPlanner'
+  | 'ready' | 'refreshModels' | 'lookForAgents' | 'slashCommand' | 'loginPlanner'
   | 'setPlanner' | 'setPlannerModel' | 'setRunnerEnabled' | 'runnerOn' | 'runnersSettled'
   | 'runBlock' | 'saveRunBlock' | 'showRunBlock'
   | 'openTaskLog' | 'openFile' | 'openLink' | 'setPlanDockHeight' | 'children'

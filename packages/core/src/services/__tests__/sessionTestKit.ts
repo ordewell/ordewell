@@ -144,6 +144,9 @@ export function saves(session: Session): Mock<SaveSession> {
 /** One planner turn: the tools it calls, as a harness planner would, and the text it opened with. */
 export type PlannerTurn = (tools: PlannerToolHandler, text: string) => Promise<unknown>;
 
+/** What a scripted turn returns to be played again at the next one: what it was to do could not be done yet. */
+export const NOT_YET = Symbol('not yet');
+
 /** A planner with no process: each of its turns calls the tools a harness planner would, in order. */
 /** A scripted turn may answer as a turn does: a failure a planner reports, say. */
 const isTurn = (said: unknown): said is ConversationTurn => typeof said === 'object' && said !== null && 'kind' in said;
@@ -156,6 +159,7 @@ export function scriptedPlanner(turns: PlannerTurn[]): { service: Partial<IAiSer
     asked.push(text);
     const turn = turns.shift();
     const said = turn && handler ? await turn(handler, text) : undefined;
+    if (turn && said === NOT_YET) turns.unshift(turn);
     return isTurn(said) ? said : { kind: 'message', text: 'Done with this turn.', researchLog: [] };
   };
   return {

@@ -16,6 +16,13 @@ const FILES: Readonly<Record<SessionListChange, string>> = { pins: 'pins.json', 
 
 /** One save is several events (the temp file, the rename): heard once they settle. */
 const SETTLE_MS = 50;
+/**
+ * When a new watch looks at the files without being told to, as the settings
+ * watch does (`WATCH_CATCH_UP_MS` in SettingsService): macOS arms a directory
+ * watch in the background, tens of milliseconds after `fs.watch` returns and
+ * past a second on a loaded machine, and never reports a save made before that.
+ */
+const CATCH_UP_MS = [500, 2_000, 10_000];
 /** How often a workspace with no state folder yet is looked at for one. */
 const FOLDER_POLL_MS = 1_000;
 
@@ -54,22 +61,25 @@ export function watchSessionList(workspace: string, listener: (change: SessionLi
   let looking: NodeJS.Timeout | undefined;
   let dead = false;
   let watcher: fs.FSWatcher | undefined;
+  let catchUps: NodeJS.Timeout[] = [];
 
+  const look = (): void => {
+    for (const change of changes) {
+      const now = stamp(path.join(dir, FILES[change]));
+      if (now === seen.get(change)) continue;
+      seen.set(change, now);
+      listener(change);
+    }
+  };
   const settle = (): void => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      for (const change of changes) {
-        const now = stamp(path.join(dir, FILES[change]));
-        if (now === seen.get(change)) continue;
-        seen.set(change, now);
-        listener(change);
-      }
-    }, SETTLE_MS);
+    timer = setTimeout(look, SETTLE_MS);
   };
   const stop = (): void => {
     if (dead) return;
     dead = true;
     clearTimeout(timer);
+    for (const catchUp of catchUps) clearTimeout(catchUp);
     clearInterval(looking);
     try {
       watcher?.close();
@@ -90,6 +100,9 @@ export function watchSessionList(workspace: string, listener: (change: SessionLi
     }
     // An 'error' with no listener takes the whole process down; a lost watch is not worth that.
     watcher.on('error', stop);
+    catchUps = CATCH_UP_MS.map((ms) => setTimeout(look, ms));
+    // A look at the files is no reason to keep a process alive.
+    for (const catchUp of catchUps) catchUp.unref();
     return true;
   };
 
