@@ -7,7 +7,9 @@
  * not marked as a phone's (`isPhoneOrigin`) never reaches either.
  */
 
-import { phoneAccessFor, phoneSettingsRefusal } from '@ordewell/core';
+import { statSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { globalDataDir, phoneAccessFor, phoneSettingsRefusal, realPathOf } from '@ordewell/core';
 
 export type PhoneDecision = { allow: true } | { allow: false; status: 403; reason: string };
 
@@ -36,6 +38,68 @@ export function decidePhoneRoute(method: string, path: string, body?: unknown): 
 /** The streams a phone follows a session by: its own, or a child plan's of it. The socket carries nothing from the client. */
 const PHONE_SOCKET_PATH = /^\/ws\/session\/[^/]+(?:\/child\/[^/]+)?$/;
 
-export function decidePhoneSocket(pathname: string): PhoneDecision {
-  return PHONE_SOCKET_PATH.test(pathname) ? ALLOW : refuse(`Refused: ${pathname} is not a stream a phone may open.`);
+export function decidePhoneSocket(pathname: string, workspaces: readonly string[] = []): PhoneDecision {
+  if (!PHONE_SOCKET_PATH.test(pathname)) return refuse(`Refused: ${pathname} is not a stream a phone may open.`);
+  return decideWorkspaces(workspaces);
+}
+
+export interface PhoneRequest {
+  method: string;
+  /** The path alone, as the router reads it. */
+  path: string;
+  /** Every `workspace` its query names. */
+  workspaces: readonly string[];
+  /** Its JSON body, parsed; undefined for none, or one that does not parse. */
+  body?: unknown;
+}
+
+/** Everything a phone's request is judged by: its route, then the folder it names. */
+export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequest): PhoneDecision {
+  const route = decidePhoneRoute(method, path, body);
+  if (!route.allow) return route;
+  const named = body && typeof body === 'object' ? (body as { workspace?: unknown }).workspace : undefined;
+  return decideWorkspaces(typeof named === 'string' ? [...workspaces, named] : workspaces);
+}
+
+/**
+ * Any folder is a workspace (ADR-0071), Ordewell's own among them, which holds
+ * the computer's keys, the list of paired phones and the relay's address. The
+ * file routes serve a workspace's files, so naming that folder would let a
+ * phone's own request read or write what the routes marked computer-only
+ * refuse it. A workspace above it needs no check: `.ordewell` is never served
+ * from one (`allowedPath`).
+ */
+function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
+  return workspaces.some(inOrdewellsFolder) ? refuse("Refused: Ordewell's own folder is not a workspace a phone may open.") : ALLOW;
+}
+
+function inOrdewellsFolder(workspace: string): boolean {
+  const own = fileId(globalDataDir());
+  if (own === undefined) return false;
+  // By what each folder is and not what it is called: macOS names one folder two
+  // ways with no link between them, and case and short names differ on others.
+  for (let at = existing(resolve(workspace)); ; at = dirname(at)) {
+    if (fileId(at) === own) return true;
+    if (dirname(at) === at) return false;
+  }
+}
+
+/** The real path of `path`, or of the nearest folder above it that is there. */
+function existing(path: string): string {
+  for (let at = path; ; at = dirname(at)) {
+    try {
+      return realPathOf(at);
+    } catch {
+      if (dirname(at) === at) return at;
+    }
+  }
+}
+
+function fileId(path: string): string | undefined {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
 }

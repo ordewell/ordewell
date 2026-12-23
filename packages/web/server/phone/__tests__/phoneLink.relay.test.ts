@@ -1,0 +1,243 @@
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { createServer as createNetServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bearerHeaderValue, type PairPhoneResponse, type PhonesResponse } from '@ordewell/core';
+import { patient, removeDir } from '@ordewell/core/testing';
+import { daemonBuild, daemonBuildFailure } from '../../__tests__/daemonBuild';
+import { TestPhone, until } from './testPhone';
+
+/*
+ * The whole way at once (ADR-0088, ADR-0090): the relay Worker of relay/ run
+ * by wrangler on this machine, two built daemons sharing one home, and a phone
+ * that is this file. The relay has its own lockfile outside the workspaces, so
+ * a checkout that did not install it (`npm ci` in relay/) skips this. CI's
+ * phone-e2e step installs it and sets ORDEWELL_REQUIRE_RELAY, where a skip
+ * fails instead.
+ */
+
+const RELAY_DIR = resolve(__dirname, '../../../../../relay');
+const WRANGLER = join(RELAY_DIR, 'node_modules/wrangler/bin/wrangler.js');
+const installed = existsSync(WRANGLER);
+if (!installed && process.env.ORDEWELL_REQUIRE_RELAY) {
+  throw new Error('the relay is not installed, and ORDEWELL_REQUIRE_RELAY requires it: run npm ci in relay/');
+}
+
+const built = resolve(__dirname, '../../../.scratch', `phone-e2e-${process.pid}`);
+const children: ChildProcess[] = [];
+
+/** Runs a child until `ready` reads what it wrote; its output is what a failure shows. */
+async function started(name: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, ready: (output: string) => boolean): Promise<{ child: ChildProcess; output: () => string }> {
+  // In a group of its own, since wrangler's runtime is a child of its own.
+  const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  children.push(child);
+  let output = '';
+  child.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  child.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  try {
+    await until(() => ready(output) || child.exitCode !== null, name, patient(60_000));
+  } catch (err) {
+    throw new Error(`${(err as Error).message}\n${output}`);
+  }
+  if (child.exitCode !== null) throw new Error(`${name} exited with ${child.exitCode}\n${output}`);
+  return { child, output: () => output };
+}
+
+async function ended(child: ChildProcess, signal: NodeJS.Signals): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
+  const gone = new Promise<void>((done) => { child.once('close', () => done()); });
+  try {
+    if (process.platform === 'win32') child.kill(signal);
+    else process.kill(-child.pid, signal);
+  } catch {
+    // Its group is gone already.
+  }
+  await gone;
+}
+
+const freePort = () => new Promise<number>((done) => {
+  const server = createNetServer();
+  server.listen(0, '127.0.0.1', () => {
+    const { port } = server.address() as AddressInfo;
+    server.close(() => done(port));
+  });
+});
+
+/** A planner that answers in prose, and runs `npm test` first when it is asked to test. */
+async function startProvider(): Promise<{ url: string; stop(): Promise<void> }> {
+  const event = (delta: unknown, finish: string | null = null) =>
+    `data: ${JSON.stringify({ id: 'p', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+    request.on('end', () => {
+      if (!request.url?.includes('/chat/completions')) return void response.writeHead(404).end();
+      const { messages } = JSON.parse(body) as { messages: Array<{ role: string; content?: unknown }> };
+      const asked = messages.map(({ role }) => role).lastIndexOf('user');
+      const ran = messages.slice(asked).find(({ role }) => role === 'tool');
+      const test = JSON.stringify(messages[asked]?.content ?? '').includes('run the tests');
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      if (test && !ran) {
+        response.write(event({ tool_calls: [{ index: 0, id: 'call_1', function: { name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) } }] }));
+        response.write(event({}, 'tool_calls'));
+      } else {
+        response.write(event({ content: ran ? `The tests ran: ${JSON.stringify(ran.content)}` : 'The project adds numbers.' }));
+        response.write(event({}, 'stop'));
+      }
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    stop: () => new Promise((done) => { server.close(() => done()); server.closeAllConnections(); }),
+  };
+}
+
+describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
+  let root: string;
+  let home: string;
+  let workspace: string;
+  let relay: string;
+  let provider: Awaited<ReturnType<typeof startProvider>>;
+  const ports: number[] = [];
+  const daemons: Array<Awaited<ReturnType<typeof started>>> = [];
+
+  const startDaemon = async () => {
+    const port = await freePort();
+    ports.push(port);
+    daemons.push(await started(`the daemon on ${port}`, [join(built, 'main.js'), '--port', String(port), '--desktop-app'], {
+      HOME: home, USERPROFILE: home, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ORDEWELL_DIRENV: '0', ORDEWELL_NO_VERSION_CHECK: '1', ORDEWELL_NO_MODELS_DEV: '1',
+      AI_PROVIDER: 'openrouter', ORCHESTRATOR_MODEL: 'mock/tester', OPENROUTER_API_KEY: 'sk-or-test', OPENROUTER_BASE_URL: provider.url,
+      ORDEWELL_RELAY_URL: relay,
+    }, root, (output) => output.includes('Ordewell API server')));
+  };
+  /** A call from this computer to one of its daemons, as the CLI or Desktop makes it. */
+  const local = async <T>(daemon: number, method: string, path: string, body?: unknown): Promise<T> => {
+    const token = readFileSync(join(home, '.ordewell', `server-${ports[daemon]}.token`), 'utf8').trim();
+    const response = await fetch(`http://127.0.0.1:${ports[daemon]}${path}`, {
+      method, headers: { authorization: bearerHeaderValue(token), 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+    return await response.json() as T;
+  };
+  const linkUp = async (daemon: number) => {
+    let last: PhonesResponse | undefined;
+    for (const deadline = Date.now() + patient(30_000); last?.link !== 'connected'; await new Promise((done) => setTimeout(done, 100))) {
+      if (Date.now() > deadline) throw new Error(`the link never came up: ${JSON.stringify(last)}`);
+      last = await local<PhonesResponse>(daemon, 'GET', '/api/phones');
+    }
+    return last;
+  };
+
+  beforeAll(async () => {
+    const build = daemonBuild();
+    try {
+      // To a folder of its own, inside the package for its imports to resolve:
+      // main.startup.test.ts rebuilds dist/ under whoever runs from it.
+      execFileSync(build.file, [...build.args, '--no-config', '--out-dir', built], { cwd: build.cwd, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+    } catch (error) {
+      throw daemonBuildFailure(error);
+    }
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-phone-e2e-')));
+    home = join(root, 'home');
+    workspace = join(root, 'project');
+    mkdirSync(home);
+    mkdirSync(workspace);
+    writeFileSync(join(workspace, 'package.json'), JSON.stringify({ name: 'adds', version: '1.0.0', scripts: { test: 'node -e "console.log(6 * 7)"' } }));
+    provider = await startProvider();
+    const wrangler = await started('the relay', [WRANGLER, 'dev', '--port', '0', '--ip', '127.0.0.1', '--persist-to', join(root, 'relay-state')], {
+      ...process.env, HOME: join(root, 'wrangler'), USERPROFILE: join(root, 'wrangler'), WRANGLER_SEND_METRICS: 'false', CI: '1',
+    }, RELAY_DIR, (output) => /Ready on http:\/\/127\.0\.0\.1:\d+/.test(output));
+    relay = `ws://127.0.0.1:${/Ready on http:\/\/127\.0\.0\.1:(\d+)/.exec(wrangler.output())?.[1]}`;
+    await startDaemon();
+  }, patient(180_000));
+
+  afterAll(async () => {
+    await Promise.all(children.map((child) => ended(child, 'SIGKILL')));
+    await provider?.stop();
+    await removeDir(built);
+    if (root) await removeDir(root);
+  }, patient(60_000));
+
+  it('pairs, lists sessions, follows one, answers an approval, sleeps, returns to another daemon, and is removed', async () => {
+    const at = `?workspace=${encodeURIComponent(workspace)}`;
+    await linkUp(0);
+    await local(0, 'POST', `/api/plans/s1/converse/start${at}`, { goal: 'What does this project do?', workspace });
+
+    // Pairs, with the code a person would scan.
+    const phone = new TestPhone();
+    await phone.pair((await local<PairPhoneResponse>(0, 'POST', '/api/phones/pair')).uri, 'Pocket');
+    await phone.connect();
+    const [listed] = (await local<PhonesResponse>(0, 'GET', '/api/phones')).phones;
+    expect(listed.name).toBe('Pocket');
+
+    // Lists the computer's sessions, and follows one.
+    const { body } = await phone.call('GET', `/api/sessions${at}`);
+    expect((body as unknown as Array<{ id: string }>).map(({ id }) => id)).toEqual(['s1']);
+    const stream = phone.follow(`/ws/session/s1${at}`);
+    await until(() => stream.frames.some(({ type }) => type === 'run_snapshot'), 'the snapshot');
+    expect(stream.frames[0]).toEqual({ type: 'connected', sessionId: 's1' });
+
+    // Sends a message whose turn asks before it runs a command, and allows it.
+    const turn = phone.call('POST', `/api/plans/s1/converse/message${at}`, { message: 'Please run the tests.' });
+    await until(() => stream.frames.some(({ type }) => type === 'approval_request'), 'the approval', patient(20_000));
+    const asked = stream.frames.find(({ type }) => type === 'approval_request') as unknown as { id: string };
+    expect((await phone.call('POST', `/api/approvals/s1/${encodeURIComponent(asked.id)}${at}`, { granted: true })).status).toBe(200);
+    const planned = await turn;
+    expect(planned.status).toBe(200);
+    // What only the command itself could have said: the answer let it run.
+    expect(JSON.stringify(planned.body)).toMatch(/The tests ran:.*42/);
+    expect(await phone.responds()).toBe(true);
+
+    // What only the computer's own user may do stays there.
+    for (const [method, path] of [['POST', '/api/phones/pair'], ['GET', '/api/phones'], ['POST', '/api/server/shutdown']] as const) {
+      expect((await phone.call(method, path)).status, path).toBe(403);
+    }
+    const own = encodeURIComponent(join(home, '.ordewell', 'e2e'));
+    expect((await phone.call('GET', `/api/files/content?workspace=${own}&repo=.&path=identity.json`)).status).toBe(403);
+
+    // A second daemon on the computer does not connect: it answers for the first, and reaches its sessions.
+    await startDaemon();
+    expect(await local<PhonesResponse>(1, 'GET', '/api/phones')).toMatchObject({ relay, link: 'connected', phones: [{ name: 'Pocket' }] });
+    expect(JSON.parse(readFileSync(join(home, '.ordewell', 'e2e', 'link.json'), 'utf8'))).toMatchObject({ pid: daemons[0].child.pid });
+    expect((await phone.call('GET', '/api/server')).body.port).toBe(ports[0]);
+    await local(1, 'POST', `/api/plans/s2/converse/start${at}`, { goal: 'And what is it for?', workspace });
+    const theirs = phone.follow(`/ws/session/s2${at}`);
+    await until(() => theirs.frames.some(({ type }) => type === 'run_snapshot'), "the other daemon's snapshot");
+    expect((await phone.call('POST', `/api/plans/s2/converse/message${at}`, { message: 'Say it again.' })).status).toBe(200);
+
+    // Sleeps; meanwhile the first daemon goes, and the second takes the link. Returns to that one.
+    phone.sleep();
+    await ended(daemons[0].child, 'SIGTERM');
+    await until(() => {
+      try {
+        return (JSON.parse(readFileSync(join(home, '.ordewell', 'e2e', 'link.json'), 'utf8')) as { pid: number }).pid === daemons[1].child.pid;
+      } catch {
+        return false;
+      }
+    }, 'the second daemon to take the link', patient(60_000));
+    await linkUp(1);
+    await phone.connect();
+    expect((await phone.call('GET', '/api/server')).body.port).toBe(ports[1]);
+    const read = await phone.call('GET', `/api/sessions/s1${at}`);
+    expect(JSON.stringify(read.body)).toMatch(/Allowed from Pocket: npm test.*The tests ran/);
+    const again = phone.follow(`/ws/session/s1${at}`);
+    await until(() => again.frames.length > 0, 'the stream again');
+
+    // Removed: cut off at once, and not let in again.
+    await local(1, 'DELETE', `/api/phones/${listed.id}`);
+    await until(() => phone.socket?.closed === 4003, 'the relay to close the phone');
+    await expect(phone.connect()).rejects.toThrow('refused with 403');
+    expect((await local<PhonesResponse>(1, 'GET', '/api/phones')).phones).toEqual([]);
+
+    // Neither daemon said a word of what passed.
+    const log = daemons.map(({ output }) => output()).join('\n');
+    for (const secret of [phone.invite.secret, phone.invite.pairing, phone.invite.noise, phone.invite.room, phone.key, 'Pocket', 'run the tests']) {
+      expect(log).not.toContain(secret);
+    }
+  }, patient(180_000));
+});

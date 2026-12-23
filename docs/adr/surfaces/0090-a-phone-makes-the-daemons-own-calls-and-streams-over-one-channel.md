@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0088"]
-note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json). Not built: the daemon's relay link and the app's session client, which each hold one end."
+note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json); the daemon's relay link, which holds the computer's end (packages/web/server/phone). Not built: the app's session client, which holds the phone's."
 ---
 
 # 0090 — A phone makes the daemon's own calls and follows its own streams over one channel
@@ -111,8 +111,8 @@ with `behind`. It never drops a frame from a stream that goes on. A single frame
 over 1 MiB, a large plan's snapshot, still goes whole.
 
 The daemon's own caps still apply below these, an attachment's larger one
-included. The link enforces them, since a request it hands the app in process
-does not pass `createRequestListener`.
+included. The link refuses a body over them before it parses it, and the
+daemon's own listener would again.
 
 ## Errors, close and cancel
 
@@ -264,3 +264,6 @@ stream at once.
 
 - 2026-12-23: accepted; the messages, the channel and their vectors built in
   core and OrdewellKit.
+- 2026-12-23: the computer's end built in `packages/web/server/phone`: a request
+  is handed to the daemon's own server over a connection in memory, and not to
+  the app past its listener. A phone that asks too often is answered 429.

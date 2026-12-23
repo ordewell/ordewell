@@ -4,7 +4,7 @@
  * learns. It never passes through the relay.
  */
 import {
-  type WireResult, RELAY_LIMITS, accept, encoded, isBase64urlOf, isKey, refuse,
+  type WireResult, RELAY_LIMITS, accept, encoded, isBase64urlOf, isDisplayName, isKey, refuse,
 } from './codec';
 
 export const PAIRING_URI_PREFIX = 'ordewell://pair?';
@@ -23,10 +23,12 @@ export interface PairingInvite {
   secret: string;
   /** Unix seconds; the invite is refused from this second on. */
   expires: number;
+  /** The computer's name, so the phone can ask which one it is about to pair with. */
+  name?: string;
 }
 
 /** The parameters in the order the computer writes them. */
-const PARAMS = ['v', 'relay', 'room', 'noise', 'id', 'secret', 'exp'] as const;
+const PARAMS = ['v', 'relay', 'room', 'noise', 'id', 'secret', 'exp', 'name'] as const;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function decodePairingUri(uri: string, nowSeconds: number): WireResult<PairingInvite> {
@@ -50,7 +52,7 @@ export function decodePairingUri(uri: string, nowSeconds: number): WireResult<Pa
     if (encodeURIComponent(value) !== raw) return refuse('malformed', `${name} is not percent-encoded as encodeURIComponent writes it`);
     params.set(name, value);
   }
-  const absent = PARAMS.find((name) => !params.has(name));
+  const absent = PARAMS.find((name) => name !== 'name' && !params.has(name));
   if (absent === 'v') return refuse('missing-field', 'no v');
   if (params.get('v') !== '1') return refuse('unsupported-version', `version ${params.get('v')}`);
   if (absent) return refuse('missing-field', `no ${absent}`);
@@ -64,19 +66,25 @@ export function decodePairingUri(uri: string, nowSeconds: number): WireResult<Pa
   if (!isBase64urlOf(get('secret'), 32)) return refuse('bad-field', 'secret is not 32 bytes');
   if (!/^(0|[1-9][0-9]*)$/.test(get('exp')) || !Number.isSafeInteger(Number(get('exp')))) return refuse('bad-field', 'exp is not unix seconds');
   const expires = Number(get('exp'));
+  const name = params.get('name');
+  if (name !== undefined && !isDisplayName(name)) return refuse('bad-field', 'name is not a display name');
   if (nowSeconds >= expires) return refuse('expired', `expired ${nowSeconds - expires} s ago`);
   // The computer makes an invite valid for the TTL. More than that past the
   // phone's clock, allowing for skew, is an invite no computer of ours made.
   if (expires - nowSeconds > RELAY_LIMITS.pairingTtlSeconds + RELAY_LIMITS.authWindowSeconds) {
     return refuse('expiry-too-far', `expires ${expires - nowSeconds} s from now`);
   }
-  return accept({ relay: get('relay'), room: get('room'), noise: get('noise'), pairing: get('id'), secret: get('secret'), expires });
+  return accept({
+    relay: get('relay'), room: get('room'), noise: get('noise'), pairing: get('id'), secret: get('secret'), expires,
+    ...(name === undefined ? {} : { name }),
+  });
 }
 
 /** The URI to put in the QR code. */
 export function encodePairingUri(invite: PairingInvite): string {
   const uri = `${PAIRING_URI_PREFIX}v=1&relay=${encodeURIComponent(invite.relay)}&room=${invite.room}&noise=${invite.noise}`
-    + `&id=${invite.pairing}&secret=${invite.secret}&exp=${invite.expires}`;
+    + `&id=${invite.pairing}&secret=${invite.secret}&exp=${invite.expires}`
+    + (invite.name === undefined ? '' : `&name=${encodeURIComponent(invite.name)}`);
   return encoded(uri, decodePairingUri(uri, invite.expires - 1));
 }
 

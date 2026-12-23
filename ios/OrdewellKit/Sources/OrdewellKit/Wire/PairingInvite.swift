@@ -18,8 +18,10 @@ public struct PairingInvite: Equatable, Sendable {
     public var secret: String
     /// Unix seconds; the invite is refused from this second on.
     public var expires: Int
+    /// The computer's name, so the app can ask which one it is about to pair with.
+    public var name: String?
 
-    private static let params = ["v", "relay", "room", "noise", "id", "secret", "exp"]
+    private static let params = ["v", "relay", "room", "noise", "id", "secret", "exp", "name"]
 
     /// Reads a scanned URI at `now` (Unix seconds, the phone's clock).
     public static func decode(_ uri: String, now: Int) -> WireResult<PairingInvite> {
@@ -41,7 +43,7 @@ public struct PairingInvite: Equatable, Sendable {
             }
             values[name] = value
         }
-        let absent = params.first { values[$0] == nil }
+        let absent = params.first { $0 != "name" && values[$0] == nil }
         if absent == "v" { return refuse(.missingField, "no v") }
         guard values["v"] == "1" else { return refuse(.unsupportedVersion, "version \(values["v"]!)") }
         if let absent { return refuse(.missingField, "no \(absent)") }
@@ -54,19 +56,22 @@ public struct PairingInvite: Equatable, Sendable {
         guard Base64URL.isEncoding(id, ofLength: 16) else { return refuse(.badField, "id is not 16 bytes") }
         guard Base64URL.isEncoding(secret, ofLength: 32) else { return refuse(.badField, "secret is not 32 bytes") }
         guard let expires = decimalSeconds(values["exp"]!) else { return refuse(.badField, "exp is not unix seconds") }
+        let name = values["name"]
+        if let name, !isDisplayName(name) { return refuse(.badField, "name is not a display name") }
         if now >= expires { return refuse(.expired, "expired \(now - expires) s ago") }
         // A computer makes an invite valid for the TTL. More than that past the
         // phone's clock, allowing for skew, is an invite no computer of ours made.
         if expires - now > RelayLimits.pairingTTLSeconds + RelayLimits.authWindowSeconds {
             return refuse(.expiryTooFar, "expires \(expires - now) s from now")
         }
-        return .success(PairingInvite(relay: relay, room: room, noise: noise, pairing: id, secret: secret, expires: expires))
+        return .success(PairingInvite(relay: relay, room: room, noise: noise, pairing: id, secret: secret, expires: expires, name: name))
     }
 
     /// The URI a computer puts in the QR code.
     public func encoded() throws -> String {
         let uri = "\(Self.prefix)v=1&relay=\(encodeURIComponent(relay))&room=\(room)&noise=\(noise)"
             + "&id=\(pairing)&secret=\(secret)&exp=\(expires)"
+            + (name.map { "&name=\(encodeURIComponent($0))" } ?? "")
         _ = try Self.decode(uri, now: expires - 1).get()
         return uri
     }
@@ -89,10 +94,12 @@ public struct PairingInvite: Equatable, Sendable {
     }
 
     public var jsonValue: JSONValue {
-        .object([
+        var members: [String: JSONValue] = [
             "relay": .string(relay), "room": .string(room), "noise": .string(noise), "pairing": .string(pairing),
             "secret": .string(secret), "expires": .number(Double(expires)),
-        ])
+        ]
+        if let name { members["name"] = .string(name) }
+        return .object(members)
     }
 
     /// Why `url` is not a relay base URL, or nil when it is one: `wss://`

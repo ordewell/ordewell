@@ -38,7 +38,9 @@ installing Ordewell does not install wrangler.
     frame the relay cannot read, or a control frame from a phone, with 4000.
   - Only protocol-level WebSocket pings keep a socket alive.
 
-The push endpoint, the daemon's relay link and the iOS app are other tasks.
+The push endpoint and the iOS app are other tasks. The daemon's end is
+`packages/web/server/phone/`, whose `phoneLink.relay.test.ts` runs this Worker
+with `wrangler dev`, two daemons and a phone.
 
 ## Layout
 
@@ -90,8 +92,8 @@ To serve it on your own domain, add a `routes` entry with `custom_domain: true`
 to a copy of `wrangler.jsonc`. The `production` environment is the official
 relay's (`relay.ordewell.ai`) and needs that zone in the deploying account.
 
-Point a daemon at it with `ORDEWELL_RELAY_URL` (the daemon's side comes with a
-later task). Pairing, the keys and the end-to-end encryption do not change.
+Point a daemon at it with `ORDEWELL_RELAY_URL=wss://<your relay>`, exported or in
+`~/.ordewell/.env`, and restart it. There is no default relay. Pairing, the keys and the end-to-end encryption do not change.
 A self-hosted relay stores only each room's allowed phone keys.
 
 The official push endpoint (APNs) is not part of this Worker yet, and a

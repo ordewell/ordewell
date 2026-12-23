@@ -36,6 +36,9 @@ describe('the daemon route table', () => {
       'accounts.rename',
       'accounts.remove',
       'accounts.login',
+      'phones.list',
+      'phones.pair',
+      'phones.remove',
       'settings.updateContainers',
     ]);
   });

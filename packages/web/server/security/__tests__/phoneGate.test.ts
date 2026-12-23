@@ -1,6 +1,9 @@
+import { mkdirSync, symlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { DAEMON_ROUTES, type RouteSpec } from '@ordewell/core';
-import { decidePhoneRoute, decidePhoneSocket } from '../phoneGate';
+import { decidePhoneRequest, decidePhoneRoute, decidePhoneSocket } from '../phoneGate';
 
 const rows: Array<[string, RouteSpec]> = Object.entries(DAEMON_ROUTES);
 /** A request for the row, each `:param` filled with one segment. */
@@ -14,7 +17,7 @@ describe('the phone gate over every daemon route', () => {
   });
 
   it('refuses a route the table lacks, and says so', () => {
-    const decision = decidePhoneRoute('POST', '/api/phones/pair');
+    const decision = decidePhoneRoute('PUT', '/api/phones/relay');
     expect(decision).toMatchObject({ allow: false, status: 403 });
     expect(!decision.allow && decision.reason).toMatch(/not a route a phone may call/);
   });
@@ -27,5 +30,33 @@ describe('the phone gate over the session socket', () => {
     expect(decidePhoneSocket('/ws/session/').allow).toBe(false);
     expect(decidePhoneSocket('/ws/session/s1/c1').allow).toBe(false);
     expect(decidePhoneSocket('/ws/other').allow).toBe(false);
+  });
+});
+
+// Any folder is a workspace (ADR-0071), and Ordewell's own holds the computer's keys, the list of phones and the relay's address.
+describe("the phone gate over Ordewell's own folder", () => {
+  const own = join(homedir(), '.ordewell');
+  const inside = join(own, 'e2e');
+
+  it('refuses it as a workspace, read or written, however it is spelled', () => {
+    mkdirSync(inside, { recursive: true });
+    const link = join(homedir(), 'looks-like-a-project');
+    symlinkSync(own, link, 'junction');
+    for (const workspace of [own, inside, join(own, 'not-made-yet'), `${homedir()}/x/../.ordewell`, link, join(link, 'e2e')]) {
+      expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [workspace] }).allow, workspace).toBe(false);
+      expect(decidePhoneRequest({ method: 'PUT', path: '/api/files/content', workspaces: [], body: { workspace, path: 'devices.json' } }).allow, workspace).toBe(false);
+      expect(decidePhoneSocket('/ws/session/s1', [workspace]).allow, workspace).toBe(false);
+    }
+  });
+
+  it('allows any other folder, and one that only begins with its name', () => {
+    expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [homedir()] }).allow).toBe(true);
+    expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [`${own}-notes`] }).allow).toBe(true);
+    expect(decidePhoneRequest({ method: 'PUT', path: '/api/files/content', workspaces: [], body: { workspace: homedir() } }).allow).toBe(true);
+  });
+
+  it('still judges the route first', () => {
+    expect(decidePhoneRequest({ method: 'POST', path: '/api/server/shutdown', workspaces: [] }).allow).toBe(false);
+    expect(decidePhoneRequest({ method: 'PATCH', path: '/api/settings', workspaces: [], body: { env: { OPENAI_API_KEY: 'x' } } }).allow).toBe(false);
   });
 });

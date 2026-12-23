@@ -2,11 +2,14 @@
 // signs each connect afresh (a new time and nonce, since the room refuses a
 // nonce it has seen), connects only while the app is in the foreground, keeps
 // the socket alive with WebSocket pings, and reconnects after a jittered
-// backoff. Nothing is buffered across a reconnect: the app reloads state.
+// backoff, unless the relay says this phone was removed. Nothing is buffered
+// across a reconnect: the app reloads state.
 import Foundation
 
 /// One relay WebSocket, binary frames only.
-public protocol RelaySocket: Sendable {
+public protocol RelaySocket: AnyObject, Sendable {
+    /// Returns once the relay has accepted the upgrade; throws its refusal.
+    func opened() async throws
     func send(_ frame: Data) async throws
     /// The next binary message; throws once the socket is closed or fails.
     func receive() async throws -> Data
@@ -22,6 +25,10 @@ public protocol RelaySocketFactory: Sendable {
 
 public enum RelayConnectionError: Error, Equatable, Sendable {
     case closed(code: Int)
+    /// The relay answered the upgrade with an HTTP status instead.
+    case refused(status: Int)
+    /// No answer in time.
+    case timedOut
     case notConnected
 }
 
@@ -48,6 +55,10 @@ public struct RelayEndpoint: Equatable, Sendable {
         request.setValue(header, forHTTPHeaderField: RelayAuth.header)
         return request
     }
+
+    static func freshNonce() -> Data {
+        Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+    }
 }
 
 /// Exponential backoff with equal jitter: half the ceiling, plus up to the other half at random.
@@ -71,30 +82,42 @@ public struct ReconnectBackoff: Sendable {
 }
 
 @MainActor
-public final class RelayConnection: ObservableObject {
+public final class RelayConnection {
     public enum State: Equatable, Sendable {
         case idle
         case connecting
+        /// The relay accepted the upgrade. Says nothing of the computer.
         case connected
         /// Waiting this many seconds before the next attempt.
-        case waiting(Double)
+        case waiting(Double, RelayFailure)
+        /// The computer removed this phone: no more attempts until `retry()`.
+        case stopped
     }
 
     public enum SleepReason: Sendable {
         case reconnect
         case ping
+        /// A deadline: for the upgrade, a pong or the computer's handshake.
+        case deadline
     }
 
     public typealias Sleep = @Sendable (Double, SleepReason) async throws -> Void
 
-    @Published public private(set) var state: State = .idle
+    public nonisolated static let realSleep: Sleep = { seconds, _ in try await Task.sleep(for: .seconds(seconds)) }
+
+    public private(set) var state: State = .idle {
+        didSet { if state != oldValue { onState?(state) } }
+    }
+    public var onState: ((State) -> Void)?
     /// Every frame the relay may send a phone: DATA from the room, and presence and errors.
     public var onFrame: ((RelayFrame) -> Void)?
 
-    public let endpoint: RelayEndpoint
+    /// Its `pairing` matters only until the computer has allowed this phone.
+    public var endpoint: RelayEndpoint
     private let signer: RelayKey
     private let sockets: RelaySocketFactory
     private let pingInterval: Double
+    private let deadline: Double
     private let backoff: ReconnectBackoff
     private let sleep: Sleep
     private var foreground = false
@@ -103,13 +126,14 @@ public final class RelayConnection: ObservableObject {
 
     public init(
         endpoint: RelayEndpoint, signer: RelayKey, sockets: RelaySocketFactory = URLSessionRelaySockets(),
-        pingInterval: Double = 20, backoff: ReconnectBackoff = ReconnectBackoff(),
-        sleep: @escaping Sleep = { seconds, _ in try await Task.sleep(for: .seconds(seconds)) }
+        pingInterval: Double = 20, deadline: Double = 15, backoff: ReconnectBackoff = ReconnectBackoff(),
+        sleep: @escaping Sleep = RelayConnection.realSleep
     ) {
         self.endpoint = endpoint
         self.signer = signer
         self.sockets = sockets
         self.pingInterval = pingInterval
+        self.deadline = deadline
         self.backoff = backoff
         self.sleep = sleep
     }
@@ -119,19 +143,47 @@ public final class RelayConnection: ObservableObject {
         guard active != foreground else { return }
         foreground = active
         if active {
-            loop = Task { await run() }
+            if state != .stopped { start() }
         } else {
-            loop?.cancel()
-            loop = nil
-            socket?.close(code: RelayClose.goingAway)
-            socket = nil
-            state = .idle
+            stop()
+            if state != .stopped { state = .idle }
         }
+    }
+
+    /// The network under the socket changed: a socket on the old one may hang
+    /// for minutes before it fails, and a wait is no longer worth finishing.
+    public func networkChanged() {
+        guard foreground, state != .stopped else { return }
+        stop()
+        start()
+    }
+
+    /// Tries again now, a phone the computer removed included.
+    public func retry() {
+        stop()
+        state = .idle
+        if foreground { start() }
+    }
+
+    /// Gives up this socket, for a fresh one after the usual backoff.
+    public func drop() {
+        socket?.close(code: RelayClose.goingAway)
     }
 
     public func send(_ frame: RelayFrame) async throws {
         guard let socket, state == .connected else { throw RelayConnectionError.notConnected }
         try await socket.send(try frame.encoded())
+    }
+
+    private func start() {
+        loop = Task { await run() }
+    }
+
+    private func stop() {
+        loop?.cancel()
+        loop = nil
+        socket?.close(code: RelayClose.goingAway)
+        socket = nil
     }
 
     private func run() async {
@@ -140,15 +192,17 @@ public final class RelayConnection: ObservableObject {
             state = .connecting
             let healthy = Healthy()
             var opened: RelaySocket?
+            var failure = RelayFailure.unreachable
             do {
-                let nonce = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
-                let request = try endpoint.connectRequest(signer: signer, now: Date(), nonce: nonce)
+                let request = try endpoint.connectRequest(signer: signer, now: Date(), nonce: RelayEndpoint.freshNonce())
                 let socket = sockets.open(request)
                 opened = socket
                 self.socket = socket
+                try await within(deadline, on: socket) { try await socket.opened() }
+                if Task.isCancelled { return }
                 state = .connected
                 try await withThrowingTaskGroup(of: Void.self) { group in
-                    group.addTask { try await self.receiveLoop(socket, healthy) }
+                    group.addTask { try await self.receiveLoop(socket) }
                     group.addTask { try await self.pingLoop(socket, healthy) }
                     do {
                         try await group.next()
@@ -159,7 +213,7 @@ public final class RelayConnection: ObservableObject {
                     }
                 }
             } catch {
-                // A dropped socket, a failed ping or a refused upgrade: retry after a backoff.
+                failure = RelayFailure(error)
             }
             // Only this loop's own socket. A loop cancelled by going to the
             // background can resume after a quick return to the foreground has
@@ -170,9 +224,14 @@ public final class RelayConnection: ObservableObject {
             attempt = await healthy.value ? 0 : attempt
             // Cancelled while it awaited: the next loop's state is not this one's to set.
             if Task.isCancelled { return }
-            let delay = backoff.delay(attempt: attempt)
+            if failure == .removed {
+                loop = nil
+                state = .stopped
+                return
+            }
+            let delay = max(backoff.delay(attempt: attempt), failure.minimumDelay)
             attempt += 1
-            state = .waiting(delay)
+            state = .waiting(delay, failure)
             do {
                 try await sleep(delay, .reconnect)
             } catch {
@@ -181,84 +240,57 @@ public final class RelayConnection: ObservableObject {
         }
     }
 
-    private nonisolated func receiveLoop(_ socket: RelaySocket, _ healthy: Healthy) async throws {
+    /// Runs `work`, closing the socket if it takes longer: that ends the wait
+    /// inside `work`, which cancelling its task alone would not.
+    private nonisolated func within(
+        _ seconds: Double, on socket: RelaySocket, _ work: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await work() }
+            group.addTask { [sleep] in
+                try await sleep(seconds, .deadline)
+                socket.close(code: RelayClose.goingAway)
+                throw RelayConnectionError.timedOut
+            }
+            defer { group.cancelAll() }
+            try await group.next()
+        }
+    }
+
+    private nonisolated func receiveLoop(_ socket: RelaySocket) async throws {
         while true {
             let bytes = try await socket.receive()
-            await healthy.mark()
             // A frame no relay sends a phone is dropped: it says nothing the app acts on.
             if case .success(let frame) = RelayFrame.decode(bytes, from: .relay) {
-                await deliver(frame)
+                await deliver(frame, from: socket)
             }
         }
     }
 
+    /// Only a pong counts as healthy. The relay's first frame comes with the
+    /// upgrade, so a relay that accepts and drops would otherwise be asked
+    /// again every second.
     private nonisolated func pingLoop(_ socket: RelaySocket, _ healthy: Healthy) async throws {
         while true {
             try await sleep(pingInterval, .ping)
-            try await socket.ping()
+            try await within(deadline, on: socket) { try await socket.ping() }
             await healthy.mark()
         }
     }
 
-    private func deliver(_ frame: RelayFrame) {
+    /// A frame read just before its socket was given up is not the next one's.
+    private func deliver(_ frame: RelayFrame, from source: RelaySocket) {
+        guard let socket, socket === source, state == .connected else { return }
         onFrame?(frame)
     }
 }
 
-/// Whether a socket ever answered, so a reconnect after a long healthy
+/// Whether a socket ever answered a ping, so a reconnect after a long healthy
 /// connection starts the backoff again from the first step.
 private actor Healthy {
     private(set) var value = false
 
     func mark() {
         value = true
-    }
-}
-
-/// Relay sockets on URLSessionWebSocketTask.
-public struct URLSessionRelaySockets: RelaySocketFactory {
-    private let session: URLSession
-
-    public init(session: URLSession = .shared) {
-        self.session = session
-    }
-
-    public func open(_ request: URLRequest) -> RelaySocket {
-        let task = session.webSocketTask(with: request)
-        // A frame is at most 1 + 32 + 65535 bytes; the relay closes with 1009 past it.
-        task.maximumMessageSize = RelayLimits.maxFrameBytes
-        task.resume()
-        return URLSessionRelaySocket(task: task)
-    }
-}
-
-private struct URLSessionRelaySocket: RelaySocket, @unchecked Sendable {
-    let task: URLSessionWebSocketTask
-
-    func send(_ frame: Data) async throws {
-        try await task.send(.data(frame))
-    }
-
-    func receive() async throws -> Data {
-        switch try await task.receive() {
-        case .data(let data):
-            return data
-        default:
-            // Every relay message is binary (ADR-0088, "Frames").
-            task.cancel(with: .unsupportedData, reason: nil)
-            throw RelayConnectionError.closed(code: RelayClose.badFrame)
-        }
-    }
-
-    func ping() async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            task.sendPing { error in
-                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-            }
-        }
-    }
-
-    func close(code: Int) {
-        task.cancel(with: URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .goingAway, reason: nil)
     }
 }

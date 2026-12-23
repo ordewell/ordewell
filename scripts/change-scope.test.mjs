@@ -1265,7 +1265,10 @@ describe('the repository-wide guards', () => {
       ['packages/ui/src/__tests__/webviewImports.lint.test.ts', '.eslintrc.js owes ui\'s suite'],
       // Its Docker legs run only in real-engine, which every fake it reads owes.
       ['packages/core/src/services/container/__tests__/dockerLease.e2e.test.ts', 'its fakes owe the engine'],
+      // Skipped where relay/ is not installed, as in every suite; it runs in the phone-e2e step.
+      ['packages/web/server/phone/__tests__/phoneLink.relay.test.ts', 'relay/ owes the phone e2e'],
     ]);
+    assert.ok(STEPS_BY_JOB['build-and-test'].relay.includes('phone-e2e') && selected('relay/src/room.ts').checks.relay);
     for (const fake of ['fake-claude/fake-claude.mjs', 'fake-opencode/fake-opencode.mjs', 'fake-provider/fake-provider.mjs']) {
       assert.equal(selected(`bench/pipeline/${fake}`).checks.engine, true, fake);
     }
