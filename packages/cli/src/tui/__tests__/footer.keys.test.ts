@@ -50,6 +50,7 @@ describe('plan footer — the keys that fit the selected task', () => {
       ['r resume now', 's skip', 'enter chat'],
     ],
     ['a failed task', { status: 'failed', attempted: true }, {}, ['/retry', 's skip', 'enter chat']],
+    ['a failed manual task, which has no runner to try again', { type: 'user', status: 'failed' }, {}, ['m done', 's skip']],
     ['a started task with no saved attempt ledger', { status: 'completed', attempted: true }, {}, ['m undone', 'enter chat']],
     ['a skipped task that ran', { status: 'skipped', attempted: true }, {}, ['m done', 'enter chat']],
     ['a skipped task that never ran', { status: 'skipped' }, {}, ['m done']],

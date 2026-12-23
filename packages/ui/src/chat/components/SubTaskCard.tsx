@@ -60,7 +60,7 @@ interface SubTaskCardProps {
 }
 
 const ACTION_LABELS: Record<TaskRowAction, string> = {
-  cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Force Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
+  retry: 'Retry', cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Force Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
 };
 
 const DEFAULT_MODES: RunnerMode[] = [
@@ -267,8 +267,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             {(isExecuting || pausedOnLimit(task) || failed) && (
               <TaskActions taskId={task.id} actions={row.actions}
                 labels={ACTION_LABELS}
-                handlers={{ cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
-                onRetry={failed && task.type !== 'user' ? onRetry : undefined}
+                handlers={{ retry: onRetry, cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
                 signIn={failed && task.assignedRunner ? runnerSignIn?.[task.assignedRunner] : undefined} />
             )}
 

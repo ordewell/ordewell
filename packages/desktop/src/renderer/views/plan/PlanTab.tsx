@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Workflow } from 'lucide-react';
-import { countsAsDone, taskStatusKind, walkPlan } from '@ordewell/core/plan-utils';
+import { planProgressCount, taskStatusKind, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import { statusOf, type StatusId } from '@ordewell/ui/design';
 import type { FrameApi, PlanProgress, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
@@ -33,21 +33,14 @@ export function PlanGraphTab({ host, api }: { host: DaemonHost; api: FrameApi })
 /** The plan panel's progress and its rail's counts, from the run's live status where a task has one. */
 export function planProgress(host: DaemonHost): PlanProgress | undefined {
   const { plan, run } = host.getSnapshot().state;
-  const tasks = plan?.tasks ?? [];
+  const tasks = withRunStatus(plan?.tasks ?? [], run.tasks);
   if (tasks.length === 0) return undefined;
-  const live = new Map([...walkPlan(run.tasks)].map((p) => [p.task.id, p.task]));
   const counts: Partial<Record<StatusId, number>> = {};
-  let total = 0;
-  let done = 0;
   for (const { task } of walkPlan(tasks)) {
-    const kind = taskStatusKind(live.get(task.id) ?? task);
-    const status = statusOf(kind).id;
+    const status = statusOf(taskStatusKind(task)).id;
     counts[status] = (counts[status] ?? 0) + 1;
-    total += 1;
-    // Core's own "done", so this header and another session's listed run count alike.
-    if (countsAsDone(kind)) done += 1;
   }
-  return { done, total, counts };
+  return { ...planProgressCount(tasks), counts };
 }
 
 /** Keeps the plan panel's header and rail, and the Sessions item's live dot, on the session. */

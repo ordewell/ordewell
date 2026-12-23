@@ -25,7 +25,7 @@ describe('what an awaiting task waits on (ADR-0018, W1)', () => {
 
   it('keeps the generic label for a wait with no saved reason', () => {
     render(<TaskCard task={makeTask()} models={[]} isExecuting />);
-    expect(screen.getByText('Awaiting User', { selector: '.task-status-badge' })).toBeTruthy();
+    expect(screen.getByText('Needs you', { selector: '.task-status-badge' })).toBeTruthy();
   });
 
   it('still offers Mark complete on a task waiting for input, once the run has stopped', () => {
@@ -51,7 +51,7 @@ describe('what an awaiting task waits on (ADR-0018, W1)', () => {
     fireEvent.click(screen.getByText('Waiting for approval', { selector: '.task-approval-badge' }));
     expect(opened).toEqual(['t1']);
     // The status itself is left alone: the turn is still running.
-    expect(screen.queryByText('Awaiting User')).toBeNull();
+    expect(screen.queryByText('Needs you')).toBeNull();
   });
 
   it('shows no approval badge when nothing waits', () => {

@@ -1,4 +1,5 @@
-import type { RunTask, SurfaceTask } from '@ordewell/core';
+import type { SurfaceTask } from '@ordewell/core';
+import { isTaskRunning, planProgressCount, walkPlan } from '@ordewell/core/plan-utils';
 
 /**
  * The plan dock: the plan is a live, editable artifact, not a chat message, so
@@ -64,18 +65,9 @@ export function nextDock(expanded: boolean, event: DockEvent): boolean {
   }
 }
 
-/**
- * The plan's tasks with the status the run view holds for each. A host sends
- * the whole plan when the plan changed, not on a status tick, so the plan's own
- * copy of a status is as old as that message and the run view is the live one.
- */
-export function withRunStatus(tasks: SurfaceTask[], run: readonly RunTask[]): SurfaceTask[] {
-  if (run.length === 0) return tasks;
-  const byId = new Map(run.map((t) => [t.id, t.status]));
-  return tasks.map((t) => {
-    const status = byId.get(t.id);
-    return status === undefined || status === t.status ? t : { ...t, status };
-  });
+/** Core's progress count, and how many of the same tasks run now. */
+export function planCounts(tasks: SurfaceTask[]): { done: number; total: number; running: number } {
+  return { ...planProgressCount(tasks), running: [...walkPlan(tasks)].filter(({ task }) => isTaskRunning(task)).length };
 }
 
 /**
@@ -86,9 +78,8 @@ export function withRunStatus(tasks: SurfaceTask[], run: readonly RunTask[]): Su
  */
 export function planSummaryLabel(tasks: SurfaceTask[]): string {
   if (tasks.length === 0) return '';
-  const done = tasks.filter((t) => t.status === 'completed').length;
-  const running = tasks.filter((t) => t.status === 'in_progress').length;
-  const segments = [`${tasks.length} task${tasks.length === 1 ? '' : 's'}`];
+  const { done, total, running } = planCounts(tasks);
+  const segments = [`${total} task${total === 1 ? '' : 's'}`];
   if (done > 0) segments.push(`${done} done`);
   if (running > 0) segments.push(`${running} running`);
   return segments.join(' · ');

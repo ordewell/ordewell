@@ -25,7 +25,8 @@ describe('taskTabActions', () => {
   });
 
   it('puts a failed task\'s retry ahead of everything, and its revert after the row\'s own', () => {
-    expect(labels({ ...ai, status: 'failed' }, { actions: ['skip'], revertible: true, status: 'failed' }, false))
+    const failed = { ...ai, status: 'failed' };
+    expect(labels(failed, { ...rowOf(failed), revertible: true }, false))
       .toEqual(['Retry', 'Skip', 'Revert…', 'Remove…']);
   });
 
@@ -33,15 +34,16 @@ describe('taskTabActions', () => {
     expect(labels({ ...ai, status: 'in_progress' }, { actions: ['cancel'], revertible: false, status: 'running' }, true)).toEqual(['Stop']);
   });
 
-  it('never runs a task of yours', () => {
-    expect(labels({ ...ai, type: 'user', status: 'failed' }, { actions: ['complete'], revertible: false, status: 'awaiting' }, false))
-      .toEqual(['Mark complete', 'Remove…']);
+  it('never runs or retries a task of yours', () => {
+    const manual = { ...ai, type: 'user', status: 'failed' };
+    expect(labels(manual, rowOf(manual), false)).toEqual(['Skip', 'Mark complete', 'Remove…']);
   });
 
   it('puts a signed-out agent\'s Log in before a same-failure Retry', () => {
     const signIn = { runner: 'codex', label: 'Codex', hint: 'Codex is not signed in.', action: 'login' as const };
-    const actions = taskTabActions({ ...ai, status: 'failed' }, { actions: ['skip'], revertible: false, status: 'failed' }, false, signIn);
+    const actions = taskTabActions({ ...ai, status: 'failed' }, rowOf({ ...ai, status: 'failed' }), false, signIn);
     expect(actions[0]).toEqual({ label: 'Log in', message: { type: 'loginPlanner', runner: 'codex' } });
+    expect(actions[1]!.label).toBe('Retry');
 
     const key = taskTabActions(
       { ...ai, status: 'failed' },

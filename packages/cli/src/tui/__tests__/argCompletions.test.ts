@@ -9,9 +9,9 @@ const ctx: ArgContext = {
     { id: 'opencode', name: 'OpenCode' },
   ],
   tasks: [
-    { id: 'aaa-111', order: 1, title: 'Scaffold', status: 'completed' },
-    { id: 'bbb-222', order: 2, title: 'Build API', status: 'failed', subtasks: [{ id: 'ccc-333', order: 1, title: 'Routes', status: 'pending' }] },
-    { id: 'ddd-444', order: 3, title: 'Deploy', status: 'awaiting_user', awaitingReason: 'checkpoint' },
+    { id: 'aaa-111', order: 1, title: 'Scaffold', type: 'ai', status: 'completed' },
+    { id: 'bbb-222', order: 2, title: 'Build API', type: 'ai', status: 'failed', subtasks: [{ id: 'ccc-333', order: 1, title: 'Routes', type: 'ai', status: 'pending' }] },
+    { id: 'ddd-444', order: 3, title: 'Deploy', type: 'ai', status: 'awaiting_user', awaitingReason: 'checkpoint' },
   ],
 };
 
@@ -132,6 +132,14 @@ describe('argCompletions: task ids', () => {
     expect(offered('/retry ')).toHaveLength(4);
     expect(offered('/uncomplete ')[0]).toBe('1');
     expect(offered('/checkpoint ')[0]).toBe('3');
+  });
+
+  it('puts no failed manual task first for /retry, since core offers it none', () => {
+    const tasks: ArgContext['tasks'] = [
+      { id: 'a', order: 1, title: 'Sign the contract', type: 'user', status: 'failed' },
+      { id: 'b', order: 2, title: 'Build', type: 'ai', status: 'failed' },
+    ];
+    expect(offered('/retry ', { tasks })).toEqual(['2', '1']);
   });
 
   it('every task-id command completes ids, and aliases are not needed', () => {
