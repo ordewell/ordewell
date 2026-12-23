@@ -2,6 +2,59 @@
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-23
+
+### Changed
+
+- **Long runs cost fewer tokens.**
+  - The planner is woken less often for a task that is only waiting. A script
+    that waits by design (one that works outside the checkout, or has a time limit
+    over ten minutes) is reported as quiet after two hours without output, not ten
+    minutes, and a long tool call, such as a `--watch` on CI or a merge queue,
+    stops counting towards a "running long" report for up to an hour. When a task
+    really hangs in one call, the planner is told which call and for how long
+    (#705, #710).
+  - Fixed text is no longer repeated into the same context. The header of a sealed
+    command and the planner's standing instructions about a plan are said whole
+    once and referred to after, and whole again after a compaction or `/clear`
+    (#698, #703, #710, #715).
+- **A script that only waits no longer takes one of your parallel tasks.** A
+  script task that works outside the checkout, such as one watching CI, no longer
+  counts, up to 16 of them at once, and the parallel limit's setting says what
+  does (#709).
+- **The same progress and the same words as the other apps.** A plan's n/m counts
+  subtasks, and skipped tasks as done, and a task reads **Passed**, **Needs you**
+  or **Not started** where some places said Done, Awaiting or To do (#697).
+- **The planner chat answers by the same rules as in the desktop app.** Declining
+  a risk question now keeps the whole Run settings change, and an approval that
+  nothing waits for any more says so (#692, #699).
+- goose, Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have a runner
+  badge in a colour of their own, where they were grey. The cost hover and the
+  native-shell notice call every agent by its name (#706).
+
+### Fixed
+
+- **A constraint the planner recorded in your words is closed only by a later
+  message of yours.** The message it came from, sent again after a usage limit or
+  a context pause, could close it. A correction that repeats the constraint's
+  words is now accepted, also after a turn that failed or was stopped (#696, #702,
+  #704).
+- A question from a subplanner no longer runs out of time before the planner above
+  it has had a turn to read it (#695).
+- **Deleting a session that another Ordewell window or process has open**, but is
+  not running, now closes it there too. Before, its task logs were lost and the
+  session came back in the list. A delete is also refused in the moment a single
+  task is starting or being retried (#693).
+- A session deleted from the terminal while its VS Code window was closed no
+  longer comes back when that window opens again (#700).
+- A failed manual task no longer offers **Retry** in the Needs you list: it has no
+  agent to run again. Mark it complete or skip it (#707).
+- In a subplanner's child plan, merge results and merge gates name its delegated
+  task's branch and worktree, not your branch and checkout (#694, #700, #707).
+- A comment after a value in `~/.ordewell/.env`, as in
+  `OPENROUTER_API_KEY=sk-or # work`, is no longer read as part of it (#701; thanks
+  @FayazNoor).
+
 ## [0.18.1] - 2026-12-23
 
 ### Changed
