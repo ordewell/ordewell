@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HUNG_TURN_GRACE_MS, WAKE_DEBOUNCE_MS, WAKE_UP_TURN_TIMEOUT_MS } from '../Supervisor';
-import { IDLE_TIMEOUT_MS } from '../VerdictEngine';
+import { OPEN_CALL_CEILING_MS } from '../RunningLong';
+import { IDLE_TIMEOUT_MS, SCRIPT_SILENCE_MS } from '../VerdictEngine';
 import { UNKNOWN_CACHE_TTL_MS } from '../WakePolicy';
 import { EMPTY_CONVERSATION, fromTranscript, reduceConversation } from '../../conversation';
 import { FakeWorktreeIsolation } from '../../testing';
@@ -167,6 +168,32 @@ describe('the supervisor at Watch: what wakes it', () => {
     // Quiet is advisory: the runner's own report still settles it.
     env.run.of('t1').reportComplete({ status: 'done', summary: 'done' });
     await until(() => taskOf(env.session, 't1')!.status === 'completed');
+  });
+
+  it('leaves a script that waits by design alone until it has been silent for two hours, then says how long (ADR-0057 R4)', async () => {
+    const env = await supervised([task('t1', 1, { type: 'script', prompt: '', commands: [['gh', 'pr', 'checks', '--watch']], outsideCheckout: true, timeoutMs: 6 * 60 * 60_000 })]);
+    await until(() => env.scripts.of('t1') !== undefined);
+
+    await vi.advanceTimersByTimeAsync(SCRIPT_SILENCE_MS - 1);
+    expect(env.planner.calls).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1 + HELD_MAX_AGE_MS);
+    await until(() => env.planner.calls.length === 1);
+    expect(env.planner.calls[0].message).toContain('- task #1 "Task t1" has gone quiet (no output for 2h 00m)');
+    expect(taskOf(env.session, 't1')!.status).toBe('in_progress');
+  });
+
+  it('wakes for an AI task stuck in one tool call once it has been open an hour, naming the call (ADR-0057 R4)', async () => {
+    const env = await supervised([task('t1', 1)]);
+
+    env.run.of('t1').emitEvent({ type: 'tool_call', id: 'c1', name: 'Bash', args: { command: 'npm test' } });
+    await vi.advanceTimersByTimeAsync(OPEN_CALL_CEILING_MS - 1);
+    expect(env.planner.calls).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1 + HELD_MAX_AGE_MS);
+    await until(() => env.planner.calls.length === 1);
+    expect(env.planner.calls[0].message).toContain('- task #1 "Task t1" may be stuck in one tool call: Bash (npm test) has been open for 1h 00m with no result, after 3m 00s running');
+    expect(env.run.of('t1').killed).toBe(false);
   });
 
   it('wakes at once when the run finishes, with the passes since the last wake-up', async () => {
