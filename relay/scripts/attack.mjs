@@ -1,0 +1,317 @@
+/**
+ * Attacks the relay as a stranger would, and says whether each attack stopped
+ * where src/limits.ts and wrangler.jsonc say. Beside them, honest traffic at
+ * its busiest, which must get through.
+ *
+ *   npm run attack      # a minute or so; exits 1 when a limit did not hold
+ *
+ * It starts relays of its own with `wrangler dev` and attacks nothing else. It
+ * says which address it comes from, which `wrangler dev` believes and Cloudflare
+ * does not.
+ */
+import { spawn } from 'node:child_process';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The relay under attack. */
+let relay;
+
+const wait = (ms) => new Promise((resume) => setTimeout(resume, ms));
+const freePort = () => new Promise((resolve) => {
+  const server = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address();
+    server.close(() => resolve(port));
+  });
+});
+
+/** Runs the attacks on a relay started for them. */
+async function against(attacks, ...args) {
+  const state = mkdtempSync(join(tmpdir(), 'relay-attack-'));
+  const port = await freePort();
+  const folder = fileURLToPath(new URL('..', import.meta.url));
+  const server = spawn(process.execPath, [join(folder, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(port), '--persist-to', state, ...args], {
+    cwd: folder, stdio: ['ignore', 'pipe', 'pipe'],
+    // Tracing every message, `wrangler dev` handles a tenth of what the relay itself does.
+    env: { ...process.env, X_LOCAL_OBSERVABILITY: 'false', WRANGLER_SEND_METRICS: 'false' },
+  });
+  let said = '';
+  for (const stream of [server.stdout, server.stderr]) stream.on('data', (data) => { said += data; });
+  const over = new Promise((resume) => server.once('exit', resume));
+  relay = new URL(`http://127.0.0.1:${port}`);
+  try {
+    for (const end = Date.now() + 30_000; !(await fetch(relay).then(() => true, () => false)); await wait(100)) {
+      if (Date.now() > end || server.exitCode !== null) throw new Error(`wrangler dev did not start:\n${said}`);
+    }
+    let failed = 0;
+    for (const [name, attack] of Object.entries(attacks)) {
+      // `wrangler dev` counts by the clock's minute: an attack that crossed into the next would get twice as much.
+      const left = 60_000 - (Date.now() % 60_000);
+      if (left < 10_000) await wait(left + 50);
+      const start = Date.now();
+      const [held, saw] = await attack().catch((error) => [false, error.message]);
+      if (!held) failed += 1;
+      console.log(`${held ? 'held  ' : 'FAILED'} ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)\n         ${JSON.stringify(saw)}`);
+    }
+    return failed;
+  } finally {
+    server.kill();
+    await over;
+    rmSync(state, { recursive: true, force: true });
+  }
+}
+
+const freshAddress = () => `10.${[...randomBytes(3)].join('.')}`;
+
+function identity() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  return { key: publicKey.export({ format: 'jwk' }).x, sign: (text) => sign(null, Buffer.from(text), privateKey).toString('base64url') };
+}
+
+function header(who, role, room) {
+  const fields = { action: 'connect', role, room, key: who.key, ts: Math.floor(Date.now() / 1000), nonce: randomBytes(16).toString('base64url') };
+  const signed = ['ordewell-relay-auth/1', relay.host, ...Object.values(fields), '-', '-'].join('\n');
+  return ['v=1', ...Object.entries(fields).map(([name, value]) => `${name}=${value}`), `sig=${who.sign(signed)}`].join('; ');
+}
+
+/** One upgrade, by hand: a WebSocket library would hide the status, and would answer a close. */
+function connect({ who = identity(), role = 'computer', room = who.key, from = freshAddress(), auth } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request({
+      hostname: relay.hostname, port: relay.port, path: '/v1/connect', agent: false,
+      headers: {
+        Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        'CF-Connecting-IP': from, 'Ordewell-Relay-Auth': auth ?? header(who, role, room),
+      },
+    });
+    request.on('response', (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, why: response.headers['ordewell-relay-refusal'], retryAfter: response.headers['retry-after'] });
+    });
+    request.on('upgrade', (_, socket, head) => resolve({ status: 101, who, room, line: new Line(socket, head) }));
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+/** A WebSocket that does as it likes: it notes a close and does not answer it. */
+class Line {
+  frames = 0;
+  bytes = 0;
+  code;
+  cut = false;
+  #left = Buffer.alloc(0);
+
+  constructor(socket, head) {
+    this.socket = socket;
+    socket.on('data', (data) => this.#read(data));
+    socket.on('close', () => { this.cut = true; });
+    socket.on('error', () => { this.cut = true; });
+    if (head.length > 0) this.#read(head);
+  }
+
+  #read(data) {
+    this.#left = this.#left.length > 0 ? Buffer.concat([this.#left, data]) : data;
+    for (;;) {
+      const buffer = this.#left;
+      if (buffer.length < 2) return;
+      const short = buffer[1] & 127;
+      const start = short === 126 ? 4 : short === 127 ? 10 : 2;
+      if (buffer.length < start) return;
+      const size = short === 126 ? buffer.readUInt16BE(2) : short === 127 ? Number(buffer.readBigUInt64BE(2)) : short;
+      if (buffer.length < start + size) return;
+      if ((buffer[0] & 15) === 8) this.code ??= buffer.readUInt16BE(start);
+      else {
+        this.frames += 1;
+        this.bytes += size;
+      }
+      this.#left = buffer.subarray(start + size);
+    }
+  }
+
+  /** Resolves once the socket took it. The mask is zeros, which is a mask. */
+  send(payload) {
+    const size = payload.length;
+    const head = size < 126 ? Buffer.from([0x82, 0x80 | size]) : size < 65536 ? Buffer.from([0x82, 0xfe, size >> 8, size & 255]) : Buffer.alloc(10);
+    if (size >= 65536) {
+      head.set([0x82, 0xff]);
+      head.writeBigUInt64BE(BigInt(size), 2);
+    }
+    return new Promise((resume) => {
+      if (this.cut || this.socket.destroyed) return resume();
+      this.socket.write(Buffer.concat([head, Buffer.alloc(4), payload]), () => resume());
+    });
+  }
+
+  control(message) {
+    return this.send(Buffer.concat([Buffer.from([2]), Buffer.from(JSON.stringify(message))]));
+  }
+
+  data(peer, size) {
+    return this.send(Buffer.concat([Buffer.from([1]), Buffer.from(peer, 'base64url'), Buffer.alloc(size, 7)]));
+  }
+
+  async until(ready, ms = 5000) {
+    for (const end = Date.now() + ms; !ready(this) && Date.now() < end;) await wait(10);
+    return ready(this);
+  }
+}
+
+/** How many of `total` connects made one after another got each answer. */
+async function tally(total, one) {
+  const seen = {};
+  for (let i = 0; i < total; i++) {
+    const { status, why, line } = await one(i);
+    line?.socket.destroy();
+    const answer = why ? `${status} ${why}` : String(status);
+    seen[answer] = (seen[answer] ?? 0) + 1;
+  }
+  return seen;
+}
+
+/**
+ * Sends to a phone that is not there until the relay closes the socket. It
+ * answers each message it took, so `frames` is how many it did.
+ */
+async function until4008(line, most, one) {
+  let sent = 0;
+  while (sent < most && line.code === undefined && !line.cut) {
+    await one(sent++);
+    if (sent % 128 === 0) await wait(0);
+  }
+  await line.until(() => line.code !== undefined, 20_000);
+  return sent;
+}
+
+async function pair() {
+  const computer = await connect();
+  const phone = identity();
+  await computer.line.control({ type: 'allowlist', phones: [phone.key] });
+  await wait(100);
+  const there = await connect({ who: phone, role: 'phone', room: computer.room });
+  if (there.status !== 101) throw new Error(`the phone was refused: ${there.status} ${there.why}`);
+  return { computer, phone, there };
+}
+
+const attacks = {
+  'one address with a new key each time gets 120 connects a minute': async () => {
+    const from = freshAddress();
+    const seen = await tally(200, () => connect({ from }));
+    return [seen['101'] === 120 && seen['429 address-limit'] === 80, seen];
+  },
+  'one IPv6 /64 is one address': async () => {
+    const seen = await tally(200, (i) => connect({ from: `2001:db8:1:1::${(i + 1).toString(16)}`, auth: 'nonsense' }));
+    return [seen['400 bad-header'] === 120 && seen['429 address-limit'] === 80, seen];
+  },
+  'one IPv6 /48 gets 480, whichever /64 it uses': async () => {
+    const seen = await tally(600, (i) => connect({ from: `2001:db8:2:${i.toString(16)}::1`, auth: 'nonsense' }));
+    return [seen['400 bad-header'] === 480 && seen['429 address-limit'] === 120, seen];
+  },
+  'one key gets 20 a minute in one room, whatever its address': async () => {
+    const who = identity();
+    const seen = await tally(40, () => connect({ who }));
+    return [seen['101'] === 20 && seen['429 key-limit'] === 20, seen];
+  },
+  'strangers who ask for rooms that do not exist are not told that they were removed': async () => {
+    const seen = await tally(50, () => connect({ role: 'phone', room: identity().key }));
+    return [seen['404 no-room'] === 50, seen];
+  },
+  'a flood of small messages is closed with 4008': async () => {
+    const { line, room } = await connect();
+    const start = Date.now();
+    await until4008(line, 60_000, () => line.data(room, 1));
+    const most = 4097 + 512 * ((Date.now() - start) / 1000);
+    return [line.code === 4008 && line.frames >= 4096 && line.frames <= most, { taken: line.frames, code: line.code }];
+  },
+  'a flood of the largest messages is closed with 4008': async () => {
+    const { line, room } = await connect();
+    const start = Date.now();
+    await until4008(line, 20_000, () => line.data(room, 65535));
+    const most = 4096 + 64 * ((Date.now() - start) / 1000);
+    return [line.code === 4008 && line.frames >= 4093 && line.frames <= most, { taken: line.frames, MiB: Math.round((line.frames * 65568) / 1048576), code: line.code }];
+  },
+  'a socket that ignores its close is cut': async () => {
+    const { line, room } = await connect();
+    let sent = 0;
+    for (; sent < 200_000 && !line.cut; sent++) {
+      await line.data(room, 1);
+      if (sent % 128 === 0) await wait(1);
+    }
+    await line.until(() => line.cut, 10_000);
+    return [line.cut && line.code === 4008, { sent, code: line.code, cut: line.cut }];
+  },
+  'a computer that allows and removes phones without end is closed with 4008': async () => {
+    const { line } = await connect();
+    const sent = await until4008(line, 200, async () => {
+      const phone = identity().key;
+      await line.control({ type: 'allow', phone });
+      await line.control({ type: 'revoke', phone });
+      await wait(5);
+    });
+    return [line.code === 4008 && sent >= 8, { phones: sent, code: line.code }];
+  },
+  'honest: two answers of 64 MiB at line speed': async () => {
+    const { computer, phone, there } = await pair();
+    for (let i = 0; i < 2 * 1025; i++) {
+      await computer.line.data(phone.key, 65535 - 17);
+      // The phone's credit for each 128 KiB it read.
+      if (i % 2 === 1) await there.line.data(computer.room, 26);
+    }
+    const all = await there.line.until((line) => line.frames >= 2 * 1025, 20_000);
+    return [all && computer.line.code === undefined && there.line.code === undefined, { MiB: Math.round(there.line.bytes / 1048576), computer: computer.line.code, phone: there.line.code }];
+  },
+  'honest: 480 streamed events a second for 20 seconds': async () => {
+    const { computer, phone, there } = await pair();
+    const start = Date.now();
+    let sent = 0;
+    while (Date.now() - start < 20_000) {
+      for (const due = Math.floor(((Date.now() - start) / 1000) * 480); sent < due; sent++) await computer.line.data(phone.key, 300);
+      await wait(20);
+    }
+    const all = await there.line.until((line) => line.frames > sent);
+    return [all && computer.line.code === undefined, { sent, read: there.line.frames, code: computer.line.code }];
+  },
+  'honest: a phone and a computer that come back 9 times in a minute': async () => {
+    const { computer, phone } = await pair();
+    const seen = await tally(8, () => connect({ who: phone, role: 'phone', room: computer.room }));
+    return [seen['101'] === 8, seen];
+  },
+};
+
+/** Against a relay that takes 60 lots of 512 a minute from an address and not 600, which this computer might not send in time. */
+const crowd = {
+  'one address that floods from 100 rooms at once is stopped by what they send together': async () => {
+    const from = freshAddress();
+    const sockets = [];
+    for (let i = 0; i < 100; i++) sockets.push(await connect({ from }));
+    // A thousand each is far under every room's own limit.
+    await Promise.all(sockets.map(async ({ line, room }) => {
+      for (let i = 0; i < 1000; i++) await line.data(room, 1);
+      await line.until(() => line.frames > 1000 || line.code !== undefined, 30_000);
+    }));
+    const closed = sockets.filter(({ line }) => line.code === 4008).length;
+    return [closed >= 30, { rooms: 100, closed }];
+  },
+};
+
+const stopped = {
+  'the stop switch refuses everyone, and says to stay away an hour': async () => {
+    const answer = await connect();
+    return [answer.status === 503 && answer.why === 'stopped' && answer.retryAfter === '3600', answer];
+  },
+};
+
+// Each attack comes from addresses and keys of its own, so none spends another's limits.
+const folder = fileURLToPath(new URL('..', import.meta.url));
+const scratch = mkdtempSync(join(tmpdir(), 'relay-attack-'));
+const small = join(scratch, 'wrangler.jsonc');
+writeFileSync(small, readFileSync(join(folder, 'wrangler.jsonc'), 'utf8')
+  .replace('"src/index.ts"', JSON.stringify(join(folder, 'src/index.ts'))).replaceAll('"limit": 600', '"limit": 60'));
+const failed = (await against(attacks)) + (await against(crowd, '--config', small)) + (await against(stopped, '--var', 'RELAY_STOP:1'));
+rmSync(scratch, { recursive: true, force: true });
+console.log(failed ? `${failed} FAILED` : 'all held');
+process.exit(failed ? 1 : 0);

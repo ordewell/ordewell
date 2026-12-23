@@ -1,0 +1,37 @@
+import type { Flow, Rate } from './limits';
+
+/**
+ * What is left of a {@link Rate} at a time in milliseconds. Plain data, so it
+ * goes into a socket's attachment and the room's record: a room that sleeps
+ * between two bursts must not wake with a full one.
+ */
+export interface Bucket {
+  left: number;
+  at: number;
+}
+
+export interface FlowBuckets {
+  frames: Bucket;
+  bytes: Bucket;
+}
+
+export const bucket = (left: number, now: number): Bucket => ({ left, at: now });
+
+export const flowBuckets = (flow: Flow, now: number): FlowBuckets => ({
+  frames: bucket(flow.frames.burst, now), bytes: bucket(flow.bytes.burst, now),
+});
+
+/** Takes `amount`, or nothing and says false when less than that is left. */
+export function take(from: Bucket, rate: Rate, amount: number, now: number): boolean {
+  from.left = Math.min(rate.burst, from.left + (Math.max(0, now - from.at) / 1000) * rate.perSecond);
+  from.at = now;
+  if (from.left < amount) return false;
+  from.left -= amount;
+  return true;
+}
+
+/** Takes one frame of `size` bytes. Says which ran out, if one did. */
+export function takeFrame(from: FlowBuckets, flow: Flow, size: number, now: number): 'frames' | 'bytes' | undefined {
+  if (!take(from.frames, flow.frames, 1, now)) return 'frames';
+  return take(from.bytes, flow.bytes, size, now) ? undefined : 'bytes';
+}
