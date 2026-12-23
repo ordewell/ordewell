@@ -1332,6 +1332,7 @@ export class ClaudeCodeAdapter extends StdioAgentAdapter implements TaskModeAgen
         // task's count. `/clear` also discards the context, so the meter must
         // not keep the size of the conversation it replaced.
         if (subagentId) return;
+        emit({ type: 'context_cleared' });
         this.restartCount();
         const resetModel = this.sessionModel ?? (this.plannerModel !== '<synthetic>' ? this.plannerModel : undefined);
         emit({ type: 'usage', record: this.usage.compacted({ model: resetModel }) });

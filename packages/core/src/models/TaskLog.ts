@@ -277,6 +277,9 @@ export function toTaskLogEvent(event: StructuredEvent): TaskLogEvent | null {
     // The call is in the log already; its receipt is the task's state, not an entry.
     case 'completion_received':
       return null;
+    // The user's own command is in the log, and says it.
+    case 'context_cleared':
+      return null;
     // Logged once the plan's write-back settles: see `TaskLogRecorder.note`.
     case 'model_switched':
     case 'model_drifted':

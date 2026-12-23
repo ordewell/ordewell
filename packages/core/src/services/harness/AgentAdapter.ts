@@ -149,6 +149,12 @@ export type AgentEvent =
   | { type: 'runner_loaded'; commands: RunnerCommand[]; mcpServers: RunnerMcpServer[] }
   /** The runner compacted its own context: asked to (`manual`) or on its own (`auto`). */
   | { type: 'compaction'; trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number }
+  /**
+   * The runner's main context was emptied at the user's word (`/clear`), so
+   * nothing Ordewell said in it is still heard. Not a `compaction`: it counts
+   * as none, flags nothing and gets the task no reminder of its brief.
+   */
+  | { type: 'context_cleared' }
   /** What a runner command that runs without the model printed, as the runner reported it. */
   | { type: 'command_output'; text: string }
   /**

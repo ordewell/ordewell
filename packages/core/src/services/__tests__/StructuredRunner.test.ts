@@ -653,6 +653,34 @@ describe('StructuredSession runner commands (#66)', () => {
     turn.session.kill();
   });
 
+  // Recorded on 2.1.303: `/clear` prints this line and its own result, and no compaction.
+  it("tells a read-only attempt's shell that a /clear emptied the context, which held the sealed header (ADR-0046)", async () => {
+    const cleared = [
+      { type: 'system', subtype: 'init', session_id: 'sess-1' },
+      { type: 'conversation_reset', new_conversation_id: 'conv-2', uuid: 'conv-2', trigger: 'clear', session_id: 'sess-1' },
+      { type: 'result', subtype: 'success', session_id: 'sess-2', total_cost_usd: 0, modelUsage: {} },
+    ].map((line) => `${JSON.stringify(line)}\n`).join('');
+    // A read-only task runs under `default`.
+    const work = fixture('claude-code', 'task-no-marker').replaceAll('"permissionMode":"acceptEdits"', '"permissionMode":"default"');
+    const { runner } = harness([work, cleared]);
+    let emptied = 0;
+    const shell: NonNullable<RunnerSpawnOptions['shell']> = {
+      run: async () => ({ success: true, output: 'ok', truncated: false }),
+      compacted: () => { emptied += 1; },
+      end: () => {},
+    };
+    const turn = observe(await runner.spawn(options({ shell })));
+    await turn.nextTurnEnd();
+    expect(emptied).toBe(0);
+
+    turn.session.invokeCommand('clear');
+    await turn.nextTurnEnd();
+    expect(emptied).toBe(1);
+    // Not a compaction: that would count as one and, unasked, send the task its brief again.
+    expect(turn.events.filter((e) => e.type === 'compaction')).toEqual([]);
+    turn.session.kill();
+  });
+
   it('queues a command sent while a turn runs without handing it to that turn, and runs it next', async () => {
     const spawned = fakeSpawn([() => {}, compact]);
     const runner = new StructuredRunner({

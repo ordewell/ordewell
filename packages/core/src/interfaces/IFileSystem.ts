@@ -146,7 +146,7 @@ export interface TaskShell {
    * runner may name the caller only after its request.
    */
   run(command: string, signal?: AbortSignal, opts?: { bySubagent?: () => boolean }): Promise<ToolOutcome>;
-  /** The runner compacted its context, which may have lost the sealed header: the next sealed result says it whole again. */
+  /** The runner compacted or cleared its context, which may have lost the sealed header: the next sealed result says it whole again. */
   compacted?(): void;
   /**
    * Hold the shell for Ordewell's own `work` (ADR-0050): no command of the

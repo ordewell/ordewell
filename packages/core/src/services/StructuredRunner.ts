@@ -1134,7 +1134,8 @@ export class StructuredSession extends AbstractRunnerSession {
         else this.text.line(toolLine(event.name, event.args));
         break;
       case 'tool_result': this.subagentCalls.delete(event.id); break;
-      case 'compaction': this.launch.tools.shell?.compacted?.(); break;
+      case 'compaction':
+      case 'context_cleared': this.launch.tools.shell?.compacted?.(); break;
       case 'error': this.text.failure(event.message); break;
       // The plan follows the switch (#106), so a restart after an interrupt
       // runs what the plan now says rather than what this attempt started on.

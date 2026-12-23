@@ -77,8 +77,9 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   it goes through the sealed run's checks, so S3 holds. The first sealed result
   of the attempt says once what sealed means and that every later command runs
   sealed; later ones start with the mark alone, `[Ran sealed]`. It is said again
-  once the runner has compacted, and in full to a subagent of the runner's own,
-  whose context is not the task's and which leaves the task's agent its own.
+  once the runner reports its context compacted or cleared, and in full to a
+  subagent of the runner's own, whose context is not the task's and which
+  leaves the task's agent its own.
   Codex says a subagent made a call; for Claude Code the call's id is looked up
   among those its transcript names under one, once the command has run. A call
   that cannot be told apart counts as the task's, and `run_command`'s
@@ -539,4 +540,4 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
 - 2026-11-21 — a plan change that brings a read-only AI task on a host with no sandbox says, in its answer, that the task can run no test, build or script.
 - 2026-11-28 — a read-only task's native reads also read its attempt's own sealed scratch directory, never write it.
 - 2026-12-23 — the sealed header is said once in an attempt, and the failure note only where the output shows a sandbox denial.
-- 2026-12-23 — from review: the header is said again after the runner compacts and in full to its subagents, and a refused connection or a silent curl's exit 6 or 7 is a sandbox denial.
+- 2026-12-23 — from review: the header is said again after the runner compacts or clears its context and in full to its subagents, and a refused connection or a silent curl's exit 6 or 7 is a sandbox denial.
