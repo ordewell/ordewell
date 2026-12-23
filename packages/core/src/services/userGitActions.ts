@@ -71,6 +71,13 @@ function list(files: readonly string[]): string {
   return files.length <= 3 ? files.join(', ') : `${files.slice(0, 3).join(', ')} and ${files.length - 3} more`;
 }
 
+/** Replaces an open file's content, whatever its size was. */
+function writeWhole(fd: number, bytes: Buffer): void {
+  fs.ftruncateSync(fd, 0);
+  let done = 0;
+  while (done < bytes.length) done += fs.writeSync(fd, bytes, done, bytes.length - done, done);
+}
+
 export function createUserGit(deps: UserGitDeps) {
   // The person's own git: their hooks run and their credentials answer (G5). `cleanEnv` keeps GIT_TERMINAL_PROMPT=0, so nothing waits on a prompt nobody sees.
   const invoker: GitInvoker = { exec: deps.exec ?? defaultExecFile, resolvePath: deps.resolvePath ?? (() => augmentedPath()) };
@@ -202,21 +209,23 @@ export function createUserGit(deps: UserGitDeps) {
     /** G10: a write of a file read at `baseHash`, or of one that must not exist yet. */
     async save(scope: UserGitScope, request: FileSaveRequest): Promise<GitActionResponse> {
       const checkout = await open(scope, { folder: true });
-      const file = reader.writable(checkout.root, request.path);
-      let now: string | null = null;
-      let marked = false;
-      if (fs.existsSync(file)) {
-        if (!fs.statSync(file).isFile()) refused(`"${request.path}" is not a file.`);
-        const bytes = fs.readFileSync(file);
-        now = createHash('sha256').update(bytes).digest('hex');
-        marked = bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM);
+      const file = reader.openToSave(scope, checkout, request.path);
+      let { fd } = file;
+      try {
+        const bytes = fd === null ? null : fs.readFileSync(fd);
+        const now = bytes && createHash('sha256').update(bytes).digest('hex');
+        if (now !== request.baseHash) throw new UserGitError('stale', `"${request.path}" ${now === null ? 'is gone' : request.baseHash === null ? 'exists now' : 'changed'} since you opened it: reopen it before saving.`);
+        const marked = bytes?.subarray(0, UTF8_BOM.length).equals(UTF8_BOM);
+        // A read decodes the byte-order mark away, so the text cannot say whether the file has one.
+        const text = request.text.replace(/^\uFEFF/, '');
+        writeWhole(fd ??= file.create(), Buffer.from(marked ? `\uFEFF${text}` : text, 'utf8'));
+      } finally {
+        if (fd !== null) fs.closeSync(fd);
       }
-      if (now !== request.baseHash) throw new UserGitError('stale', `"${request.path}" ${now === null ? 'is gone' : request.baseHash === null ? 'exists now' : 'changed'} since you opened it: reopen it before saving.`);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      // A read decodes the byte-order mark away, so the text cannot say whether the file has one.
-      const text = request.text.replace(/^\uFEFF/, '');
-      fs.writeFileSync(file, marked ? `\uFEFF${text}` : text);
-      record(scope, checkout, `saved ${request.path}`);
+      // A file of the workspace folder, or one a link leads to, may be another repository's: the save is on that one's branch.
+      const { owner } = file;
+      const landed = owner && owner.repo !== checkout.repo ? await reader.checkout({ workspace: scope.workspace, repo: owner.repo }) : checkout;
+      record(scope, landed, `saved ${owner?.path ?? request.path}`);
       return answer(checkout, scope.workspace);
     },
 
@@ -285,7 +294,7 @@ export function createUserGit(deps: UserGitDeps) {
       const fresh = now.filter((f) => added.has(f));
       if (fresh.length > 0) await run(checkout.root, ['rm', '-f', '-q', '--', ...fresh.map(literal)]);
       if (tracked.length > 0) await run(checkout.root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...tracked.map(literal)]);
-      for (const file of now.filter((f) => untracked.has(f))) fs.rmSync(reader.writable(checkout.root, file), { force: true });
+      for (const file of now.filter((f) => untracked.has(f))) fs.rmSync(reader.entryOf(checkout.root, file), { force: true });
       record(scope, checkout, `discarded changes to ${list(now)}`);
       return answer(checkout, scope.workspace);
     },

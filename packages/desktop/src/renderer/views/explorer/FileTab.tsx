@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { FileQuestion, FileText, FileWarning, FileX, FolderOpen, Save, SquareArrowOutUpRight } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton } from '@ordewell/ui/design';
-import { describeError, filesApi, FilesError, type FileContent, type ReadTarget } from '../../files/api';
+import { describeError, filesApi, FilesError, type FileContent, type FileLink, type ReadTarget } from '../../files/api';
 import type { FrameApi, Tab, Unregister, ViewScope } from '../../frame/api';
 import type { EditorHandle } from '../../monaco';
 import { daemonHost } from '../../session/DaemonHost';
@@ -9,13 +9,15 @@ import { scopeName } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
 import { clearDraft, getDraft, setDraft, stripDirtyMark, withDirtyMark } from './drafts';
 import { EditorPane } from './EditorPane';
-import { Banner, EditorSkeleton, FileHeader, formatSize, ScopeBadge } from './fileView';
-import { hasAnchor, hasLine, onAnchorRequest, onLineRequest, openFile, parseFileTabId, takeAnchor, takeLine } from './fileTabs';
+import { Banner, EditorSkeleton, FileHeader, formatSize, LinkNote, ScopeBadge } from './fileView';
+import { hasAnchor, hasLine, linkOfTab, onAnchorRequest, onLineRequest, openFile, parseFileTabId, takeAnchor, takeLine } from './fileTabs';
+import { placeName } from './links';
 import { hasPreviewToggle, previewFor } from './preview/registry';
 import { isBinaryDelimited } from './preview/sheet/delimited';
 import { PreviewSkeleton, PreviewTooLarge, ViewerHost, ViewToggle } from './preview/shell';
 import { onPreviewToggle, requestPreviewToggle, setViewOf, viewOf } from './preview/toggle';
 import type { PreviewEntry, PreviewFile, PreviewView } from './preview/types';
+import { revealInTree } from './reveal';
 import { editorLabel, revealLabel } from './shellLabels';
 import './explorer.css';
 
@@ -28,6 +30,22 @@ type Load =
 
 /** What the user is told when the file on disk is not the one the buffer was read from. */
 type Conflict = 'changed' | 'stale';
+
+/** The header's line on a link, for a tab on the link or one a link opened; undefined for any other file. */
+function useLinkNote(api: FrameApi, tab: Tab, link: FileLink | undefined, edits: boolean): JSX.Element | undefined {
+  const via = useSyncExternalStore(linkOfTab.subscribe, () => linkOfTab.get(tab.key));
+  const { repo, path } = parseFileTabId(tab.id);
+  const real = link?.to === 'file' ? link : via !== undefined ? { repo, path } : undefined;
+  if (!real) return undefined;
+  return (
+    <LinkNote
+      {...(link === undefined && via !== undefined ? { link: via } : {})}
+      place={placeName(real.repo, real.path)}
+      edits={edits}
+      onShow={() => revealInTree(api, real.repo, real.path, tab.scope ?? CHECKOUT)}
+    />
+  );
+}
 
 interface SourceTabProps {
   api: FrameApi;
@@ -65,6 +83,10 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
   // The buffer as last typed: the editor is already gone when the tab's own cleanup runs.
   const typed = useRef<string>();
   const baseTitle = stripDirtyMark(tab.title);
+
+  const content = load.status === 'ready' ? load.content : undefined;
+  const canEdit = editable && content?.kind === 'text';
+  const linkNote = useLinkNote(api, tab, content?.link, canEdit);
 
   const retitle = useCallback((marked: boolean): void => {
     api.openTab({ kind: tab.kind, id: tab.id, title: withDirtyMark(baseTitle, marked), ...(tab.scope ? { scope: tab.scope } : {}) }, { preview: false });
@@ -246,13 +268,13 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     );
   }
 
-  const { content } = load;
-  const canEdit = editable && content.kind === 'text';
+  const { content: shown } = load;
   return (
     <div className="ft">
       <FileHeader
         label={`${baseTitle}`}
         path={label}
+        note={linkNote}
         scope={<ScopeBadge name={scopeLabel} readOnly={!editable} />}
         meta={(
           <>
@@ -292,7 +314,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
         </Banner>
       )}
       {saveError && !conflict && <Banner tone="attention" role="alert">{saveError}</Banner>}
-      {content.kind === 'text' ? (
+      {shown.kind === 'text' ? (
         <EditorPane
           modelKey={tab.key}
           path={path}
@@ -309,7 +331,7 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
           }}
         />
       ) : (
-        <FileNotice content={content} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button> : undefined} />
+        <FileNotice content={shown} action={editable && openLabel ? <Button size="sm" icon={SquareArrowOutUpRight} onClick={() => void shell('openInEditor')}>{openLabel}</Button> : undefined} />
       )}
     </div>
   );
@@ -357,10 +379,10 @@ function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: st
 type PreviewLoad =
   | { status: 'loading' }
   | { status: 'error'; message: string; gone: boolean }
-  | { status: 'too-large'; size: number; limit: number }
+  | { status: 'too-large'; size: number; limit: number; link?: FileLink }
   /** The daemon sent no preview's worth: older than bytes reads, or a text kind that is not text. The tab shows the source. */
   | { status: 'source' }
-  | { status: 'ready'; file: PreviewFile };
+  | { status: 'ready'; file: PreviewFile; link?: FileLink };
 
 interface PreviewTabProps {
   api: FrameApi;
@@ -386,6 +408,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   const [load, setLoad] = useState<PreviewLoad>({ status: 'loading' });
   const focusViewer = useRef(focus);
   const baseTitle = stripDirtyMark(tab.title);
+  const linkNote = useLinkNote(api, tab, load.status === 'ready' || load.status === 'too-large' ? load.link : undefined, editable && toggle !== undefined);
   // One function for the tab's life, so a viewer may depend on it in an effect.
   const readBytes = useCallback((other: string, unlessHash?: string) => filesApi.bytes(targetRef.current, other, unlessHash), []);
   const openOther = useCallback((other: string) => openFile(api, repo, other, scope, { preview: false }), [api, repo, scope]);
@@ -400,7 +423,8 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
-    const settle = (next: PreviewLoad): void => { if (live) setLoad(next); };
+    let link: FileLink | undefined;
+    const settle = (next: PreviewLoad): void => { if (live) setLoad(link && (next.status === 'ready' || next.status === 'too-large') ? { ...next, link } : next); };
     const tooLarge = (size: number): PreviewLoad | undefined => (size > entry.maxBytes ? { status: 'too-large', size, limit: entry.maxBytes } : undefined);
     // Unsaved edits are what the source shows, so the preview draws them too (drafts.ts): as text, with no hash of the file on disk.
     const draft = entry.toggle && editable ? getDraft(tab.key)?.text : undefined;
@@ -408,6 +432,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
     const asBytes = async (refused: PreviewLoad): Promise<PreviewLoad> => {
       const read = await filesApi.bytes(targetRef.current, path);
       if (read.kind === 'unsupported' || read.kind === 'unchanged') return refused;
+      link = read.link;
       if (read.kind === 'too-large') return { status: 'too-large', size: read.size, limit: Math.min(read.limit, entry.maxBytes) };
       // A zip named .csv is binary, not text in some other encoding: the source's binary notice, as before previews.
       if (entry.bytesFallback && isBinaryDelimited(read.data)) return refused;
@@ -421,6 +446,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
           return;
         }
         const read = await filesApi.content(targetRef.current, path);
+        link = read.link;
         if (read.kind === 'binary') settle(entry.bytesFallback ? await asBytes({ status: 'source' }) : { status: 'source' });
         // Past the text read's cap, a text kind whose own cap is higher (delimited text) previews the bytes (types.ts, maxBytes).
         else if (read.kind === 'too-large') {
@@ -488,6 +514,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
       <FileHeader
         label={baseTitle}
         path={label}
+        note={linkNote}
         scope={<ScopeBadge name={scopeLabel} readOnly={!editable} />}
         actions={(
           <>

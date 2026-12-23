@@ -11,19 +11,27 @@ import type { ViewScope } from '../frame/layout';
 
 export type FileStatus = 'M' | 'A' | 'D' | '?' | 'U';
 
+/** Where a link leads, as the daemon follows it; `why` words one that is not followed (ADR-0064 R3). */
+export type FileLink =
+  | { to: 'file' | 'directory'; text: string; repo: string; path: string }
+  | { to: 'outside' | 'refused' | 'missing'; text: string; why: string };
+
 export interface TreeEntry {
   name: string;
   path: string;
   kind: 'file' | 'directory' | 'symlink' | 'repository';
+  /** On a `symlink`, unless the daemon is older than saying so. */
+  link?: FileLink;
   ignored: boolean;
   status?: FileStatus;
   taskId?: string;
 }
 
+/** `link` is set where the path is itself a link, whose file this then is. */
 export type FileContent =
-  | { kind: 'text'; text: string; hash: string; size: number }
-  | { kind: 'binary'; size: number }
-  | { kind: 'too-large'; size: number; limit: number };
+  | { kind: 'text'; text: string; hash: string; size: number; link?: FileLink }
+  | { kind: 'binary'; size: number; link?: FileLink }
+  | { kind: 'too-large'; size: number; limit: number; link?: FileLink };
 
 /**
  * A file's bytes for a preview (ADR-0064 R5). `unsupported`: the daemon sent
@@ -33,15 +41,16 @@ export type FileContent =
  * that named the hash the file still has.
  */
 export type FileBytes =
-  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string; size: number; hash?: string }
+  | { kind: 'bytes'; data: Uint8Array<ArrayBuffer>; contentType: string; size: number; hash?: string; link?: FileLink }
   | { kind: 'unchanged'; size: number }
-  | { kind: 'too-large'; size: number; limit: number }
+  | { kind: 'too-large'; size: number; limit: number; link?: FileLink }
   | { kind: 'unsupported'; content: FileContent };
 
 export interface FindMatch {
   path: string;
   line?: number;
   preview?: string;
+  link?: FileLink;
 }
 
 export interface FindResult {
@@ -59,7 +68,7 @@ export interface RepoInfo {
 export type FilesErrorCode = 'gone' | 'path_refused' | 'path_not_found' | 'stale' | 'not_checkout' | 'unreadable';
 
 export class FilesError extends Error {
-  constructor(message: string, readonly code?: FilesErrorCode, readonly status?: number) {
+  constructor(message: string, readonly code?: FilesErrorCode, readonly status?: number, /** The link the refused path is. */ readonly link?: FileLink) {
     super(message);
     this.name = 'FilesError';
   }
@@ -71,12 +80,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function parseLink(raw: unknown): FileLink | undefined {
+  if (!isRecord(raw) || typeof raw.text !== 'string') return undefined;
+  const { to, text } = raw;
+  if ((to === 'file' || to === 'directory') && typeof raw.repo === 'string' && typeof raw.path === 'string') return { to, text, repo: raw.repo, path: raw.path };
+  if ((to === 'outside' || to === 'refused' || to === 'missing') && typeof raw.why === 'string') return { to, text, why: raw.why };
+  return undefined;
+}
+
+/** An answer's `link` field, to spread into what is parsed from it. */
+function linked(raw: Record<string, unknown>): { link?: FileLink } {
+  const link = parseLink(raw.link);
+  return link ? { link } : {};
+}
+
 /** A failed call as a FilesError: the daemon's own code and message when it sent them. */
 function failure(result: Extract<DaemonCallResult, { ok: false }>): FilesError {
   const body = isRecord(result.data) ? result.data : {};
   const code = typeof body.code === 'string' && KNOWN.has(body.code) ? (body.code as FilesErrorCode) : undefined;
   const message = typeof body.error === 'string' ? body.error : result.error;
-  return new FilesError(message, code, result.status);
+  return new FilesError(message, code, result.status, parseLink(body.link));
 }
 
 async function call(route: RouteId, params: RouteParams, body?: unknown): Promise<unknown> {
@@ -116,6 +139,7 @@ export function parseTree(data: unknown): TreeEntry[] | undefined {
       path: raw.path,
       kind: raw.kind as TreeEntry['kind'],
       ignored: raw.ignored === true,
+      ...linked(raw),
       ...(typeof raw.status === 'string' && STATUSES.has(raw.status) ? { status: raw.status as FileStatus } : {}),
       ...(typeof raw.taskId === 'string' ? { taskId: raw.taskId } : {}),
     });
@@ -125,9 +149,9 @@ export function parseTree(data: unknown): TreeEntry[] | undefined {
 
 export function parseContent(data: unknown): FileContent | undefined {
   if (!isRecord(data) || typeof data.size !== 'number') return undefined;
-  if (data.kind === 'text' && typeof data.text === 'string' && typeof data.hash === 'string') return { kind: 'text', text: data.text, hash: data.hash, size: data.size };
-  if (data.kind === 'binary') return { kind: 'binary', size: data.size };
-  if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit };
+  if (data.kind === 'text' && typeof data.text === 'string' && typeof data.hash === 'string') return { kind: 'text', text: data.text, hash: data.hash, size: data.size, ...linked(data) };
+  if (data.kind === 'binary') return { kind: 'binary', size: data.size, ...linked(data) };
+  if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit, ...linked(data) };
   return undefined;
 }
 
@@ -152,10 +176,10 @@ export function parseBytes(data: unknown): FileBytes | undefined {
     const bytes = decodeBase64(data.base64);
     // A body that does not decode to the size it names is not the file.
     if (bytes === undefined || bytes.length !== data.size) return undefined;
-    return { kind: 'bytes', data: bytes, contentType: data.contentType, size: data.size, ...(typeof data.hash === 'string' ? { hash: data.hash } : {}) };
+    return { kind: 'bytes', data: bytes, contentType: data.contentType, size: data.size, ...(typeof data.hash === 'string' ? { hash: data.hash } : {}), ...linked(data) };
   }
   if (data.kind === 'unchanged') return { kind: 'unchanged', size: data.size };
-  if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit };
+  if (data.kind === 'too-large' && typeof data.limit === 'number') return { kind: 'too-large', size: data.size, limit: data.limit, ...linked(data) };
   const content = parseContent(data);
   return content ? { kind: 'unsupported', content } : undefined;
 }
@@ -169,6 +193,7 @@ export function parseFind(data: unknown): FindResult | undefined {
       path: raw.path,
       ...(typeof raw.line === 'number' ? { line: raw.line } : {}),
       ...(typeof raw.preview === 'string' ? { preview: raw.preview } : {}),
+      ...linked(raw),
     });
   }
   return { matches, truncated: data.truncated === true };
@@ -191,6 +216,17 @@ export const filesApi = {
   },
   async content(target: ReadTarget, path: string): Promise<FileContent> {
     return parseContent(await call('files.content', { ...readParams(target), path })) ?? fail('a file');
+  },
+  /** What git holds at `path`, for a diff: a link's own text, where `content` answers the file it leads to. */
+  async tracked(target: ReadTarget, path: string): Promise<FileContent> {
+    const own = (link: FileLink): FileContent => ({ kind: 'text', text: link.text, hash: '', size: link.text.length });
+    try {
+      const content = await this.content(target, path);
+      return content.link ? own(content.link) : content;
+    } catch (error) {
+      if (error instanceof FilesError && error.link) return own(error.link);
+      throw error;
+    }
   },
   /**
    * A file's bytes, text or not, for a preview; confined as `content` is, under the daemon's own cap.
@@ -223,6 +259,8 @@ function fail(what: string): never {
 /** How the Explorer words a refusal, naming the code where the user can act on it. */
 export function describeError(error: unknown): string {
   if (error instanceof FilesError) {
+    // The daemon's sentence says where the link leads, which no code does.
+    if (error.link) return error.message;
     switch (error.code) {
       case 'gone': return `${error.message} Showing your checkout instead.`;
       case 'path_refused': return 'Ordewell does not show that path.';

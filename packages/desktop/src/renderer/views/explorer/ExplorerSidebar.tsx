@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MutableRefObject } from 'react';
 import { ChevronDown, ChevronRight, File as FileIcon, FileSearch, Folder, FolderOpen, FolderGit2, FolderX, Link2, Lock, RefreshCw, Search, SquareArrowOutUpRight, TextSearch } from 'lucide-react';
 import { Badge, Button, EmptyState, Icon, IconButton } from '@ordewell/ui/design';
 import { describeError, filesApi, FilesError, type FindMatch, type ReadTarget, type TreeEntry } from '../../files/api';
@@ -8,6 +8,8 @@ import { openRun } from '../git/gitActions';
 import { folderIsView, scopeName, viewRepos, WORKSPACE, type ScopeSession } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
 import { openFile } from './fileTabs';
+import { linkTitle, openLink, placeName } from './links';
+import { revealRequests } from './reveal';
 import { editorLabel, revealLabel } from './shellLabels';
 import { flatten, isExpandable, windowOf, type Row } from './treeModel';
 import { useTree } from './useTree';
@@ -41,6 +43,11 @@ function taskChip(session: ScopeSession | undefined, taskId: string): string {
   return task ? `#${task.order}` : 'task';
 }
 
+/** Why a repository inside the one shown does not open: its files are its own workspace's, or a submodule's of a commit. */
+function notListed(path: string): string {
+  return `${path} is a repository of its own, so its files are not shown here. Open its folder as a workspace to see them.`;
+}
+
 function EntryIcon({ entry, expanded }: { entry: TreeEntry; expanded: boolean }): JSX.Element {
   if (entry.kind === 'directory') return <Icon icon={expanded ? FolderOpen : Folder} size={16} />;
   if (entry.kind === 'repository') return <Icon icon={FolderGit2} size={16} />;
@@ -53,13 +60,15 @@ interface TreeProps {
   target: ReadTarget;
   session: ScopeSession | undefined;
   onGone(message: string): void;
+  /** Says why a row did not open. */
+  onSay(message: string): void;
   /** Bumped by the header's refresh button. */
   reloadKey: number;
   /** In the workspace folder's view, a repository row opens that repository's own: its git and its scopes. */
   onRepository?(repo: string): void;
 }
 
-function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreeProps): JSX.Element {
+function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: TreeProps): JSX.Element {
   const scopeId = `${target.repo}|${JSON.stringify(target.scope)}`;
   const tree = useTree(target, scopeId, onGone);
   const rows = useMemo(() => flatten(tree.dirs, tree.expanded), [tree.dirs, tree.expanded]);
@@ -69,11 +78,14 @@ function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreePro
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
   const [focused, setFocused] = useState(0);
+  // The row the tree was asked to show: marked until another is used, as a click elsewhere leaves it no focus ring.
+  const [selected, setSelected] = useState<string>();
+  const wanted = useSyncExternalStore(revealRequests.subscribe, revealRequests.get);
   const checkout = target.scope.kind === 'checkout';
   const hasTree = !(rows.length === 1 && rows[0]?.type === 'note' && rows[0].depth === 0);
 
   // Another scope starts at its top: the row focused in the last one may not exist in this one.
-  useEffect(() => setFocused(0), [scopeId]);
+  useEffect(() => { setFocused(0); setSelected(undefined); }, [scopeId]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -107,10 +119,35 @@ function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreePro
     requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.focus());
   };
 
+  // Opens the way down to what was asked for, a folder per read, then selects it.
+  useEffect(() => {
+    if (!wanted || wanted.repo !== target.repo || tree.scopeId !== scopeId) return;
+    const give = (why?: string): void => { revealRequests.done(); if (why) onSay(why); };
+    const place = placeName(wanted.repo, wanted.path);
+    let dir = '';
+    for (const segment of wanted.path === '' ? [] : wanted.path.split('/')) {
+      const state = tree.dirs.get(dir);
+      if (!state?.entries) { if (state?.error) give(state.error); return; }
+      const path = dir ? `${dir}/${segment}` : segment;
+      const entry = state.entries.find((e) => e.path === path);
+      if (!entry) { if (!state.loading) give(`${place} is not in the tree as it was last read. Refresh the tree and try again.`); return; }
+      if (path !== wanted.path && !isExpandable(entry)) { give(entry.kind === 'repository' ? notListed(path) : `${place} is not in this tree.`); return; }
+      if (isExpandable(entry) && !tree.expanded.has(path)) { tree.expand(path); return; }
+      dir = path;
+    }
+    const index = wanted.path === '' ? 0 : rows.findIndex((row) => row.type === 'entry' && row.entry.path === wanted.path);
+    if (index < 0 || rows[index]?.type !== 'entry') { if (tree.dirs.get('')?.entries) give(); return; }
+    if (wanted.path !== '') setSelected(wanted.path);
+    focusRow(index);
+    give();
+  });
+
   const activate = (entry: TreeEntry, keep: boolean): void => {
+    setSelected(undefined);
     if (isExpandable(entry)) { tree.toggle(entry.path); return; }
-    if (entry.kind === 'repository' && onRepository) { onRepository(entry.path); return; }
-    if (entry.kind === 'file') openFile(api, target.repo, entry.path, target.scope, { preview: !keep });
+    if (entry.kind === 'repository') { if (onRepository) onRepository(entry.path); else onSay(notListed(entry.path)); return; }
+    if (entry.kind === 'symlink') { openLink(api, target, entry.path, entry.link, keep, onSay); return; }
+    openFile(api, target.repo, entry.path, target.scope, { preview: !keep });
   };
 
   const onKey = (event: KeyboardEvent): void => {
@@ -172,6 +209,7 @@ function Tree({ api, target, session, onGone, reloadKey, onRepository }: TreePro
               index={index}
               total={rows.length}
               focused={index === focused}
+              selected={row.type === 'entry' && row.entry.path === selected}
               checkout={checkout}
               platform={api.platform}
               session={session}
@@ -201,12 +239,13 @@ interface RowProps {
   index: number;
   total: number;
   focused: boolean;
+  selected: boolean;
   checkout: boolean;
   platform: string;
   session: ScopeSession | undefined;
   onFocus(): void;
   onActivate(entry: TreeEntry, keep: boolean): void;
-  /** Whether a repository row opens that repository, rather than sitting inert. */
+  /** Whether a repository row opens that repository, rather than saying why it does not. */
   opensRepository: boolean;
   onTask(taskId: string): void;
   /** The folder is on this machine, where Reveal acts (ADR-0084 M10). */
@@ -222,7 +261,7 @@ interface RowProps {
  * thing that shrinks and nothing can be drawn under an icon (design.md, Layout
  * rules that prevent overlap).
  */
-function TreeRow({ row, index, total, focused, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, local, editorLabel, onReveal, onEditor }: RowProps): JSX.Element {
+function TreeRow({ row, index, total, focused, selected, checkout, platform, session, onFocus, onActivate, opensRepository, onTask, local, editorLabel, onReveal, onEditor }: RowProps): JSX.Element {
   const top = index * ROW_HEIGHT;
   const guides = Array.from({ length: row.depth }, (_, level) => <span key={level} className="ex-guide" aria-hidden="true" />);
   if (row.type === 'note') {
@@ -236,6 +275,10 @@ function TreeRow({ row, index, total, focused, checkout, platform, session, onFo
   }
   const { entry } = row;
   const expandable = isExpandable(entry);
+  const isLink = entry.kind === 'symlink';
+  // What the row's own actions act on: a link's file or folder, and nothing for a link that leads to neither.
+  const real = isLink ? (entry.link && !('why' in entry.link) ? entry.link.to : undefined) : entry.kind;
+  const name = isLink ? linkTitle(entry.path, entry.link) : entry.path;
   const status = entry.status === '?' ? 'untracked' : entry.status;
   return (
     <div
@@ -246,10 +289,11 @@ function TreeRow({ row, index, total, focused, checkout, platform, session, onFo
       aria-setsize={total}
       aria-expanded={expandable ? row.expanded : undefined}
       aria-label={entry.name}
+      aria-selected={selected}
       tabIndex={focused ? 0 : -1}
-      className={`ex-row${entry.ignored ? ' ex-ignored' : ''}${(entry.kind === 'repository' && !opensRepository) || entry.kind === 'symlink' ? ' ex-inert' : ''}`}
+      className={`ex-row${entry.ignored ? ' ex-ignored' : ''}${selected ? ' ex-selected' : ''}`}
       style={{ top, height: ROW_HEIGHT }}
-      title={entry.ignored ? `${entry.path} (ignored by git)` : entry.kind === 'repository' && opensRepository ? `Open the repository ${entry.path}` : entry.path}
+      title={entry.ignored ? `${name} (ignored by git)` : entry.kind === 'repository' && opensRepository ? `Open the repository ${entry.path}` : name}
       onFocus={onFocus}
       onClick={() => onActivate(entry, false)}
       onDoubleClick={() => { if (!expandable) onActivate(entry, true); }}
@@ -280,14 +324,14 @@ function TreeRow({ row, index, total, focused, checkout, platform, session, onFo
             </span>
           )}
         </span>
-        {checkout && entry.kind !== 'symlink' && (local || (editorLabel !== undefined && entry.kind === 'file')) && (
+        {checkout && real !== undefined && (local || (editorLabel !== undefined && real === 'file')) && (
           <span className="ex-actions">
             {local && (
               <button type="button" tabIndex={-1} title={revealLabel(platform)} aria-label={`${revealLabel(platform)}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onReveal(entry); }}>
                 <Icon icon={FolderOpen} size={14} />
               </button>
             )}
-            {editorLabel !== undefined && entry.kind === 'file' && (
+            {editorLabel !== undefined && real === 'file' && (
               <button type="button" tabIndex={-1} title={editorLabel} aria-label={`${editorLabel}: ${entry.name}`} onClick={(event) => { event.stopPropagation(); onEditor(entry); }}>
                 <Icon icon={SquareArrowOutUpRight} size={14} />
               </button>
@@ -322,11 +366,13 @@ interface ResultsProps {
   query: string;
   mode: SearchMode;
   onError(error: unknown): void;
+  /** Says why a result did not open. */
+  onSay(message: string): void;
   /** The search box's keys, handled here because the list knows which result is chosen. */
   keys: MutableRefObject<((event: KeyboardEvent) => void) | undefined>;
 }
 
-function Results({ api, target, query, mode, onError, keys }: ResultsProps): JSX.Element {
+function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProps): JSX.Element {
   const [matches, setMatches] = useState<FindMatch[]>();
   const [truncated, setTruncated] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -347,7 +393,10 @@ function Results({ api, target, query, mode, onError, keys }: ResultsProps): JSX
     // `target` is rebuilt every render; its identity is the repo and scope.
   }, [scopeId, query, mode]);
 
-  const open = (match: FindMatch, keep: boolean): void => openFile(api, target.repo, match.path, target.scope, { preview: !keep, ...(match.line !== undefined ? { line: match.line } : {}) });
+  const open = (match: FindMatch, keep: boolean): void => {
+    if (match.link) openLink(api, target, match.path, match.link, keep, onSay);
+    else openFile(api, target.repo, match.path, target.scope, { preview: !keep, ...(match.line !== undefined ? { line: match.line } : {}) });
+  };
 
   keys.current = (event) => {
     const count = matches?.length ?? 0;
@@ -367,7 +416,7 @@ function Results({ api, target, query, mode, onError, keys }: ResultsProps): JSX
         const at = match.path.lastIndexOf('/');
         const base = match.path.slice(at + 1);
         const dir = at < 0 ? '' : match.path.slice(0, at);
-        const where = match.line !== undefined ? `${match.path}:${match.line}` : match.path;
+        const where = match.link ? linkTitle(match.path, match.link) : match.line !== undefined ? `${match.path}:${match.line}` : match.path;
         return (
         <li key={`${match.path}:${match.line ?? ''}`}>
           <button
@@ -378,6 +427,7 @@ function Results({ api, target, query, mode, onError, keys }: ResultsProps): JSX
           >
             <span className="ex-result-path" title={where}>
               <span className="ex-result-name">{base}</span>
+              {match.link && <Icon icon={Link2} size={12} />}
               {match.line !== undefined && <span className="ex-result-line">:{match.line}</span>}
               {dir && <span className="ex-result-dir">{dir}</span>}
             </span>
@@ -405,7 +455,7 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
   const multi = views.length > 1;
   const inFolder = state.repo === WORKSPACE && folderIsView(state);
   const openRepository = (repo: string): void => {
-    if (!state.repos.some((r) => r.repo === repo)) return;
+    if (!state.repos.some((r) => r.repo === repo)) { store.say(notListed(repo)); return; }
     store.setRepo(repo);
     api.announce(`Viewing the repository ${repo}.`);
   };
@@ -428,6 +478,14 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
     return () => { focusListeners.delete(focus); };
   }, []);
 
+  // What is asked to be shown is shown in the tree, which a search stands in for.
+  useEffect(() => {
+    const show = (): void => { if (revealRequests.get()) setQuery(''); };
+    show();
+    return revealRequests.subscribe(show);
+  }, []);
+
+  const onSay = (message: string): void => store.say(message);
   const onSearchError = (error: unknown): void => {
     if (error instanceof FilesError && error.code === 'gone') store.fallBack(state.repo, describeError(error));
   };
@@ -473,8 +531,8 @@ function ExplorerTree({ api }: { api: FrameApi }): JSX.Element {
         />
       </div>
       {query.trim()
-        ? <Results api={api} target={target} query={query.trim()} mode={mode} onError={onSearchError} keys={resultKeys} />
-        : <Tree api={api} target={target} session={state.session} onGone={(message) => store.fallBack(state.repo, message)} reloadKey={reloadKey} onRepository={inFolder ? openRepository : undefined} />}
+        ? <Results api={api} target={target} query={query.trim()} mode={mode} onError={onSearchError} onSay={onSay} keys={resultKeys} />
+        : <Tree api={api} target={target} session={state.session} onGone={(message) => store.fallBack(state.repo, message)} onSay={onSay} reloadKey={reloadKey} onRepository={inFolder ? openRepository : undefined} />}
     </div>
   );
 }

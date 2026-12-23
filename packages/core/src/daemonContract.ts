@@ -137,6 +137,8 @@ export interface ErrorBody {
   landingBranchHeld?: LandingBranchHeld;
   /** Set with `confirm_stale`: what the person was shown against what is there now (ADR-0062 G3). */
   confirmStale?: ConfirmDifference;
+  /** Set where the refused path is a link: where it leads, `error` being the sentence that says so. */
+  link?: FileLink;
 }
 
 /**
@@ -1038,12 +1040,23 @@ export interface ReadAt {
  */
 export type FileChangeStatus = 'M' | 'A' | 'D' | '?' | 'U';
 
+/**
+ * Where a symbolic link leads, as the daemon follows it (ADR-0064 R3): `text` is what the link holds. A place inside is
+ * named by the repository of the workspace that holds it, which may not be the one listed. A link that leads out of the
+ * scope, to a path never shown, or nowhere, says so in `why`, one sentence for the person.
+ */
+export type FileLink =
+  | { to: 'file' | 'directory'; text: string; repo: string; path: string }
+  | { to: 'outside' | 'refused' | 'missing'; text: string; why: string };
+
 export interface FileTreeEntry {
   name: string;
   /** From the repository's scope root, `/`-separated: what every other read takes. */
   path: string;
-  /** A link is listed as one and never followed (ADR-0064 R3); a nested repository is a `repository`. */
+  /** A link is listed as one, never opened in place, and says where it leads in `link`; a nested repository is a `repository`. */
   kind: 'file' | 'directory' | 'symlink' | 'repository';
+  /** Set on a `symlink`, by a daemon that says where one leads. */
+  link?: FileLink;
   ignored: boolean;
   /** A directory's is `M` when anything below it changed, or `?` when all of it is untracked. */
   status?: FileChangeStatus;
@@ -1064,11 +1077,13 @@ export interface FileTreeResponse {
  * a daemon older than the value ignores it and answers as without, which a client takes for "no bytes here".
  * With `unlessHash` too, `unchanged` when the file's sha256 is still that one, so a client that shows a file
  * asks whether it changed without the bytes crossing again.
+ * `link` is set where the path is itself a link, whose file this then is. A refusal of such a path carries it too, beside
+ * its `code`.
  */
 export type FileContentResponse =
-  | { at: ReadAt; path: string; kind: 'text'; text: string; hash: string; size: number }
-  | { at: ReadAt; path: string; kind: 'binary'; size: number }
-  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number }
+  | { at: ReadAt; path: string; kind: 'text'; text: string; hash: string; size: number; link?: FileLink }
+  | { at: ReadAt; path: string; kind: 'binary'; size: number; link?: FileLink }
+  | { at: ReadAt; path: string; kind: 'too-large'; size: number; limit: number; link?: FileLink }
   | FileBytesAnswer
   | FileUnchangedAnswer;
 
@@ -1076,7 +1091,7 @@ export type FileContentResponse =
  * `encoding=base64`'s answer: `base64` decodes to the file's `size` bytes; `contentType` is read from its extension
  * alone; `hash` is their sha256, as a text read's is.
  */
-export interface FileBytesAnswer { at: ReadAt; path: string; kind: 'bytes'; base64: string; contentType: string; hash: string; size: number }
+export interface FileBytesAnswer { at: ReadAt; path: string; kind: 'bytes'; base64: string; contentType: string; hash: string; size: number; link?: FileLink }
 
 /** `unlessHash`'s answer when the file is still the one with that hash: no bytes. */
 export interface FileUnchangedAnswer { at: ReadAt; path: string; kind: 'unchanged'; hash: string; size: number }
@@ -1089,6 +1104,8 @@ export interface FileFindMatch {
   /** Set on a text match: its 1-based line and the line itself, trimmed to a preview. */
   line?: number;
   preview?: string;
+  /** Set on a name match that is a link. */
+  link?: FileLink;
 }
 
 /** `GET /api/files/find`: paths whose name holds `query`, or lines holding it with `text`; `truncated` once the cap is hit. */

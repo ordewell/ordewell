@@ -539,7 +539,7 @@ describe.skipIf(!hasGit)('workspace reader on a run\'s scopes (ADR-0064 R2)', ()
     await expect(reader.tree({ workspace, scope: 'task', sessionId: 'sess-ro', taskId: 't9' }, '')).rejects.toMatchObject({ code: 'gone' });
   });
 
-  it('caps a file read from a commit and never follows a link in one', async () => {
+  it('caps a file read from a commit, and refuses what is no file of it', async () => {
     const small = createWorkspaceReader({ config: { workspaceRepos: [] }, maxFileBytes: 4 });
     const size = Number(git(workspace, 'cat-file', '-s', `${integration}:src/a.ts`).trim());
     expect(await small.content(at('integration'), 'src/a.ts')).toMatchObject({ kind: 'too-large', size, limit: 4 });

@@ -62,6 +62,8 @@ export function resolveTarget(workspace: string, target: unknown): Resolved {
     const real = realpathSync(join(root, named.repo, named.path ?? ''));
     const rel = relative(root, real);
     if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return { ok: false, message: 'That path leads out of the workspace.' };
+    // A link may lead to what a path may not name.
+    if (hiddenSegments(rel)) return { ok: false, message: 'That path is not one the Explorer shows.' };
     return { ok: true, path: real };
   } catch {
     return { ok: false, message: 'That file is gone from the checkout.' };

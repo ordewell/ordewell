@@ -169,8 +169,8 @@ describe.skipIf(!hasGit)('workspace reader bytes from a commit scope (ADR-0064 R
     expect(fs.existsSync(path.join(workspace, 'img/logo.png'))).toBe(false);
   });
 
-  it.skipIf(process.platform === 'win32')('never follows a link in a commit', async () => {
-    await expect(reader.bytes(at, 'img/link.png')).rejects.toMatchObject({ code: 'path_refused' });
+  it.skipIf(process.platform === 'win32')('follows a link in a commit to the commit\'s own file', async () => {
+    expect(await reader.bytes(at, 'img/link.png')).toMatchObject({ kind: 'bytes', base64: Buffer.from('# Run\n').toString('base64'), link: { to: 'file', path: 'README.md' } });
   });
 
   it('refuses traversal and caps a blob', async () => {

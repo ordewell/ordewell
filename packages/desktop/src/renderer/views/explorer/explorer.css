@@ -25,7 +25,7 @@
 .ex-row > .ow-icon { color: var(--ow-fg-secondary); }
 .ex-row:hover { background: var(--ow-bg-hover); }
 .ex-row:focus-visible { background: var(--ow-bg-hover); outline: var(--ow-focus-width) solid var(--ow-focus-ring, var(--ow-accent)); outline-offset: calc(var(--ow-focus-offset) * -1); }
-.ex-inert { cursor: default; }
+.ex-row.ex-selected { background: var(--ow-bg-selected); }
 .ex-ignored .ex-name { color: var(--ow-fg-placeholder); }
 /* One guide per level, 16 wide to line up under the parent's chevron box. */
 .ex-guide { flex: none; align-self: stretch; width: 16px; margin-right: calc(var(--ow-space-2) * -1); background: linear-gradient(var(--ow-border), var(--ow-border)) 7px 0 / 1px 100% no-repeat; }

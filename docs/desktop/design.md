@@ -944,6 +944,11 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     never are (ADR-0064 R3).
   - *A file* opens in Monaco as a file tab (indigo marker), editable only in
     the checkout.
+  - *A link* keeps its link icon, and its tooltip says where it leads. A link
+    to a file opens as that file, at one click, and a quiet line in the file's
+    header says "Link to guide/AGENTS.md. Edits change that file."; the path
+    there shows the real file selected in the tree. A link to a folder opens
+    and selects the real folder, never expanding in place.
   - *The sidebar header* names the scope, with a lock (⊡) when it is
     read-only.
 - **Actions.**
@@ -961,7 +966,12 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     checkout only.
   - A `gone` scope (its worktree and branch removed) says so and offers the
     checkout.
-  - A symlink out of the workspace is listed but not followed.
+  - A link that leads out of the scope, to a path never shown, or nowhere is
+    listed but not followed (ADR-0064 R8). A click or Enter shows the daemon's
+    sentence saying which in the sidebar's notice, and a tab opened on such a
+    path shows it as its body.
+  - No row is silent: a repository row that does not open here (a submodule,
+    or one the workspace does not list) says so in the same notice.
 
 ### W9. Changes review — a diff with a line comment
 

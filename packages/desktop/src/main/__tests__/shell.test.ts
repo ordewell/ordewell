@@ -67,6 +67,11 @@ describe('resolveTarget', () => {
     expect(resolveTarget(root, { repo: '.', path: '.ordewell/skills/s.md' }).ok).toBe(true);
   });
 
+  it('refuses a link that leads to git\'s own folder, which no path may name', () => {
+    symlinkSync(join(root, '.git'), join(root, 'gitdir'), 'junction');
+    expect(resolveTarget(root, { repo: '.', path: 'gitdir' })).toEqual({ ok: false, message: 'That path is not one the Explorer shows.' });
+  });
+
   it('refuses a link that leaves the workspace, and a file that is gone', () => {
     symlinkSync(outside, join(root, 'escape'));
     expect(resolveTarget(root, { repo: '.', path: 'escape/secret' }).ok).toBe(false);
