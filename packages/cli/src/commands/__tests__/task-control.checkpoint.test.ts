@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import http from 'http';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { ApiClient } from '../../apiClient';
+import { saveLastSession } from '../../utils/session';
 import { wireRoute } from '../../__tests__/wireRoute';
 
 function startServer(handler: (req: http.IncomingMessage, res: http.ServerResponse) => void): Promise<{ port: number; close: () => void }> {
@@ -127,6 +131,32 @@ describe('ordewell checkpoint', () => {
     const { srv, hits, api } = await daemon();
     const { handleCheckpoint } = await import('../task-control');
     const { stderr, exitCode } = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve', 'go', 'ahead'], api));
+    expect(stderr).toContain('Approving takes no note');
+    expect(exitCode).toBe(1);
+    expect(hits).toEqual([]);
+    srv.close();
+  });
+
+  it('takes every word after -- as the reason, the command\'s own options included', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'ordewell-checkpoint-'));
+    saveLastSession('session-1', 'test', ['claude-code'], workspace);
+    const { srv, hits, api } = await daemon();
+    const { handleCheckpoint } = await import('../task-control');
+    const typed = ['never', 'pass', '--session-id', 'other', '--raise=9', '--answer', 'y', '--', '--force'];
+    await capture(() => handleCheckpoint(['--workspace', workspace, '3', 'reject', '--', ...typed], api));
+    expect(hits).toEqual([`POST /api/plans/session-1/tasks/3/checkpoint/reject ${JSON.stringify({ reason: typed.join(' ') })}`]);
+    srv.close();
+    rmSync(workspace, { recursive: true, force: true });
+  });
+
+  it.each([
+    [['--only after the tests pass']],
+    [['--force']],
+    [['--', '--session-id', 'other']],
+  ])('refuses an approval whose note starts with an option: %j', async (note) => {
+    const { srv, hits, api } = await daemon();
+    const { handleCheckpoint } = await import('../task-control');
+    const { stderr, exitCode } = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve', ...note], api));
     expect(stderr).toContain('Approving takes no note');
     expect(exitCode).toBe(1);
     expect(hits).toEqual([]);

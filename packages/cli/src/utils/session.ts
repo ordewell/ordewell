@@ -1,6 +1,7 @@
 import { writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { getStateDir } from '@ordewell/core';
+import { optionArgs } from './args';
 
 const LAST_SESSION_FILENAME = 'last-session.json';
 
@@ -63,7 +64,7 @@ export function expandSessionId(id: string, workspace: string): string {
 /** Expand the first --session-id in place, preserving the spelling the command received. */
 export function expandSessionIdFlag(args: string[], workspace: string): void {
   const name = '--session-id';
-  const at = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+  const at = optionArgs(args).findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
   if (at < 0) return;
   const inline = args[at] !== name;
   const id = inline ? args[at].slice(name.length + 1) : args[at + 1];

@@ -10,7 +10,7 @@ import { ApiClient } from './apiClient';
 import { COMMANDS } from './commands/registry';
 import { cliVersion } from './version';
 import { startHeadlessVersionCheck } from './versionCheck';
-import { wantsHelp, workspaceOf } from './utils/args';
+import { optionArgs, wantsHelp, workspaceOf } from './utils/args';
 import { expandSessionIdFlag } from './utils/session';
 import { suggestForLongDash } from './utils/longDash';
 import { suggestCommand } from './utils/commandSuggestion';
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
   }
   // Resolved once, so a daemon that runs in another directory never resolves a
   // relative `--workspace` against its own cwd.
-  ApiClient.defaultWorkspace = workspaceOf(argv);
+  ApiClient.defaultWorkspace = workspaceOf(optionArgs(argv));
   expandSessionIdFlag(argv, ApiClient.defaultWorkspace);
   // hasOwn: `constructor` and `toString` are not commands, whatever the
   // object's prototype says.

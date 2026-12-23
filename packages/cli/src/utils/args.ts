@@ -79,21 +79,28 @@ export function positionals(args: string[]): string[] {
   return out;
 }
 
+/** `args` up to the first `--`, which ends the options: what follows is text. */
+export function optionArgs(args: string[]): string[] {
+  const end = args.indexOf('--');
+  return end < 0 ? args : args.slice(0, end);
+}
+
 /**
- * The free text a command takes after its first `leading` positionals. Only
- * the command's own `options`, each with a value, are taken out: any other
- * `--name` is a word of the text, since a reply without it ("do not use here")
- * says something else.
+ * The free text a command takes after its first `leading` positionals. Before
+ * a `--`, the command's own `options`, each with a value, are taken out and any
+ * other `--name` is a word of the text, since a reply without it ("do not use
+ * here") says something else. After it every word is text.
  */
 export function textAfter(args: string[], leading: number, options: readonly string[]): string {
   const words: string[] = [];
-  for (let i = 0; i < args.length; i++) {
+  const end = optionArgs(args).length;
+  for (let i = 0; i < end; i++) {
     const arg = args[i];
     if (options.includes(arg)) i++;
     else if (options.some((name) => inlineValue(arg, name) !== undefined)) continue;
-    else if (words.length >= leading ? arg !== '--' : !arg.startsWith('--')) words.push(arg);
+    else if (words.length >= leading || !arg.startsWith('--')) words.push(arg);
   }
-  return words.slice(leading).join(' ').trim();
+  return [...words, ...args.slice(end + 1)].slice(leading).join(' ').trim();
 }
 
 /**

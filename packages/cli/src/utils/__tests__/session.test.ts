@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { mkdtempSync, rmSync } from 'fs';
-import { saveLastSession, readLastSession } from '../session';
+import { saveLastSession, readLastSession, expandSessionIdFlag } from '../session';
 
 let workspace: string;
 let otherWorkspace: string;
@@ -46,5 +46,16 @@ describe('readLastSession', () => {
   it('never returns another workspace\'s last session', () => {
     saveLastSession('test-s3', 'goal3', ['opencode'], workspace);
     expect(readLastSession(otherWorkspace)).toBeNull();
+  });
+});
+
+describe('expandSessionIdFlag', () => {
+  it('leaves a --session-id written after -- as the text it is', () => {
+    const dir = path.join(workspace, '.ordewell', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'session-abc12345.json'), JSON.stringify({ meta: { id: 'session-abc12345' } }));
+    const args = ['continue', '3', '--', '--session-id', 'abc12345'];
+    expandSessionIdFlag(args, workspace);
+    expect(args[4]).toBe('abc12345');
   });
 });
