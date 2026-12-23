@@ -31,6 +31,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   (#667; thanks @MalcolmChen97).
 - Unpinning a session starts its log cleanup days again, so its logs are not
   removed the next time you open the project (#671; thanks @soubhagya-behera).
+- In a long planning conversation, compacting it, with `/compact` or by itself
+  with an API planner, now also tidies the planner's decision record: finished
+  work, answered questions and status notes are closed and related decisions are
+  merged, while your constraints keep your own words (#679).
 
 ### Fixed
 
