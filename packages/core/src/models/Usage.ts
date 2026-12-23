@@ -597,7 +597,7 @@ export function modelCostTitle(byModel: readonly ModelUsage[]): string | undefin
   const lines = byModel.flatMap((m) => {
     const cost = costParts(m.totals);
     const descriptions = [...new Set(Object.values(m.totals.costProvenance ?? {}).map((p) => {
-      const source = m.source === 'claude-code' ? 'Claude Code' : m.source === 'opencode' ? 'OpenCode' : m.source === 'openrouter' ? 'OpenRouter' : m.source;
+      const source = runnerName(m.source);
       const basis = p.basis === 'list' ? ' at list price' : p.basis === 'managed' ? ' at managed price' : '';
       const kind = p.kind === 'estimate' ? `${source}'s estimate${basis}` : p.kind === 'billed' ? `Amount billed by ${source}` : 'Reported cost';
       return `${kind}${p.billing === 'subscription' ? '; not billed on a subscription' : ''}`;
