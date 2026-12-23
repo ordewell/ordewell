@@ -27,7 +27,7 @@ export interface SessionHeld {
 }
 
 /** A host named in the user's words: what it is, and the pid to look for. */
-export function describeHolder(record: SessionLeaseRecord): string {
+export function describeHolder(record: Pick<SessionLeaseRecord, 'pid' | 'host'>): string {
   const host = record.host;
   if (host?.kind === 'daemon') {
     return host.ownerPid !== undefined

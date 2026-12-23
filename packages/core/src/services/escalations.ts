@@ -144,6 +144,8 @@ export interface EscalationRun {
    * Null (or absent) when no stopped merge is waited on.
    */
   mergeWait?: MergeWaiting | null;
+  /** This is a child plan's run, which merges into its delegated task's branch (ADR-0055 D12). */
+  inChildPlan?: boolean;
   /** What Merge all would merge now. */
   merge: RunMergeView | null;
   /** The checks that have not passed work Merge all would merge (ADR-0055 D9): the user's is not held, and its confirmation names them. */
@@ -694,8 +696,8 @@ function mergeWaitNote(run: EscalationRun): string {
   if (heldByOps(run)) return ` Automatic merging waits for ${andList(run.opsInCheckout)}, which ${run.opsInCheckout.length === 1 ? 'runs' : 'run'} in your checkout.`;
   const wait = run.mergeWait;
   if (!wait) return '';
-  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop)}. ${retriesWhen(wait.stop)}.`;
-  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
+  if (!wait.byItself) return ` Automatic merging stopped: ${stoppedForYou(wait.stop, run.inChildPlan)}. ${retriesWhen(wait.stop, run.inChildPlan)}.`;
+  return wait.blocked.length > 0 ? ` It is held back because ${blockNotices(wait.blocked, run.inChildPlan).join('; ')}; Ordewell looks again by itself and merges once that clears.` : '';
 }
 
 /** The blocks the user's checkout holds a merge back with, as an escalation's own field; nothing when none does. */

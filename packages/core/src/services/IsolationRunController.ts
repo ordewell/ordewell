@@ -1230,7 +1230,7 @@ export class IsolationRunController {
     const result = await this.isolation.mergeIntoCheckedOut(run);
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
-    const { level, message } = describeMergeResult(result, branch, group, repaired);
+    const { level, message } = describeMergeResult(result, branch, group, repaired, this.inChildPlan);
     if (says(result)) this.tell(level, message);
     if (result.outcome !== 'merged') return result;
     await this.refreshInHead();

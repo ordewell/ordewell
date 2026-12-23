@@ -1,4 +1,4 @@
-import { DISCONNECT_NOTE } from '@ordewell/core';
+import { DISCONNECT_NOTE, describeHolder } from '@ordewell/core';
 import { endpointUrlProblem, isApiProvider, noModelListMessage, overrideNeedsConfirmation, runnerHasNoModelList } from '@ordewell/core';
 import { bodyRows, explainScrollMax, helpScrollMax, recordScrollMax } from '../layout';
 import { findTask, refFor, visibleItems, type PickerItem, type PickerState, type TuiState } from '../state';
@@ -298,6 +298,9 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
     case 'rewind':
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session': {
+      // The daemon refuses to delete a run another process has at work (ADR-0049 L8), so there is nothing to ask.
+      const elsewhere = state.sessions.find((s) => s.id === item.id && s.run !== undefined)?.heldBy;
+      if (elsewhere) return step(say(state, 'error', `Session ${item.id.slice(-8)} is running in ${describeHolder(elsewhere)}. Stop it there first, then delete it.`));
       // Two sessions can share a goal, so the question names the short id that
       // `ordewell status` prints; a running one says deleting stops the run.
       const running = state.sessions.find((s) => s.id === item.id)?.run !== undefined;

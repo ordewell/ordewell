@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockNotice, blockNotices, describeMergeResult, mergeOutcome, repairedLanded, repairedNotice, stoppedForYou } from '../mergeResultNotice';
+import { blockNotice, blockNotices, describeMergeResult, mergeOutcome, repairedLanded, repairedNotice, retriesWhen, stoppedForYou } from '../mergeResultNotice';
 import type { IsolationLandedTask } from '../../interfaces/IWorktreeIsolation';
 
 const repairedTask = (order: number, files?: string[]): IsolationLandedTask => ({
@@ -239,5 +239,27 @@ describe('mergeOutcome — the next step every surface gives', () => {
     });
     expect(mergeOutcome({ outcome: 'failed', repo: '.' }, branch, false).message)
       .toBe(`Could not merge ${branch}: finish or abort the merge already in progress, then try again.`);
+  });
+});
+
+describe('a child plan\'s run, which merges into its delegated task\'s branch (ADR-0055 D12)', () => {
+  const branch = 'ordewell/r2/integration';
+  const said = (result: Parameters<typeof describeMergeResult>[0], group = false) => describeMergeResult(result, branch, group, [], true).message;
+
+  it('says where the work went, in one repository and in several', () => {
+    expect(said({ outcome: 'merged' })).toBe(`Merged ${branch} into its delegated task's branch.`);
+    expect(said({ outcome: 'merged' }, true)).toBe(`Merged ${branch} into its delegated task's branch in every repository.`);
+  });
+
+  it('tells nobody to press Merge all, which no surface offers on a child', () => {
+    expect(said({ outcome: 'blocked', blocked: [{ repo: '.', reason: 'wrong-branch', files: [], expected: 'ordewell/r1/d', actual: 'main' }] }))
+      .toBe('Merged nothing, so every tree is as it was: its delegated task\'s worktree is on main; this run started on ordewell/r1/d.');
+    expect(retriesWhen({ outcome: 'conflict', repo: 'web' }, true)).toBe('Ordewell tries again by itself once its delegated task\'s branch moves in web');
+  });
+
+  it('names that worktree and branch when git refuses', () => {
+    expect(said({ outcome: 'failed', repo: '.', error: 'hook said no' }))
+      .toBe(`Could not merge ${branch}: git said "hook said no". Its delegated task's worktree is as it was.`);
+    expect(stoppedForYou({ outcome: 'failed', repo: '.' }, true)).toBe('its delegated task\'s branch could not take the merge: look at it with git');
   });
 });
