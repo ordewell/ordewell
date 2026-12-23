@@ -238,8 +238,8 @@ describe('the Desktop chat\'s child plans over the real daemon', () => {
     }, WAIT);
 
     await host.answer({ answerId: 'a1', childId: child, taskId: 'a', question: QUESTION, answer: 'approve' });
+    await host.show(child);
 
-    expect(ofType('checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a1' }]);
     await expect(answer).resolves.toMatchObject({ kind: 'continue' });
     await vi.waitFor(() => expect(ofType('childView').at(-1)?.view.run.tasks.find((t) => t.id === 'a')?.checkpoint).toBeUndefined(), WAIT);
     release('a');
@@ -253,11 +253,7 @@ describe('the Desktop chat\'s child plans over the real daemon', () => {
     await host.open(child);
     await vi.waitFor(() => expect(ofType('childView').at(-1)?.view.run.tasks.find((t) => t.id === 'a')?.checkpoint).toBe(QUESTION), WAIT);
 
-    await host.answer({ answerId: 'a2', childId: child, taskId: 'a', question: 'A different question?', answer: 'approve' });
-
-    const result = ofType('checkpointResult').at(-1);
-    expect(result).toMatchObject({ answerId: 'a2', error: expect.any(String) });
-    expect(result?.error).not.toBe('');
+    await expect(host.answer({ answerId: 'a2', childId: child, taskId: 'a', question: 'A different question?', answer: 'approve' })).rejects.toThrow(/./);
   });
 
   it('speaks to the open subplanner, which hears the words', async () => {
@@ -266,9 +262,7 @@ describe('the Desktop chat\'s child plans over the real daemon', () => {
     await host.open(child);
     await vi.waitFor(() => expect(ofType('childView')).not.toHaveLength(0), WAIT);
 
-    await host.message(child, 'Please also add a test.');
-
-    expect(ofType('childMessageResult').at(-1)).toMatchObject({ childId: child, status: expect.stringMatching(/woken|queued/) });
+    expect(await host.message(child, 'Please also add a test.')).toMatch(/woken|queued/);
     await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('Please also add a test.'), WAIT);
   });
 
