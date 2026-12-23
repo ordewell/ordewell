@@ -506,7 +506,7 @@ describe('planner bar', () => {
     // How to install each, and the key route second (first-run audit F2).
     expect(started?.textContent).toContain('curl -fsSL https://claude.ai/install.sh | bash');
     expect(started?.textContent).toContain('curl -fsSL https://chatgpt.com/codex/install.sh | sh');
-    expect([...started!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Detect again', 'Add API key']);
+    expect([...started!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Copy', 'Copy', 'Detect again', 'Add API key']);
   });
 
   it('labels the two setup blocks, planner first', () => {

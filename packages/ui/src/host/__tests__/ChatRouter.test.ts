@@ -74,6 +74,7 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     post: (msg) => { posts.push(msg); },
     ready: record('ready'),
     refreshModels: record('refreshModels'),
+    lookForAgents: record('lookForAgents'),
     slashCommand: async (text) => {
       calls.push(['slashCommand', text]);
       if (state.slashFails) throw new Error(state.slashFails);
@@ -237,6 +238,7 @@ describe('ChatRouter: what the host answers', () => {
     ['ready', { type: 'ready' }, [['ready']]],
     ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
     ['refreshModels asked for by the user', { type: 'refreshModels', rediscover: true }, [['refreshModels', true]]],
+    ['lookForAgents', { type: 'lookForAgents' }, [['lookForAgents']]],
     ['loginPlanner', { type: 'loginPlanner', runner: 'codex' }, [['loginPlanner', 'codex']]],
     ['setPlanner', { type: 'setPlanner', provider: 'claude-code', requestId: 'p1' }, [['setPlanner', 'claude-code']]],
     ['setPlannerModel', { type: 'setPlannerModel', modelId: 'm', effort: 'high', provider: 'anthropic' }, [['setPlannerModel', { provider: 'anthropic', model: 'm', effort: 'high' }]]],

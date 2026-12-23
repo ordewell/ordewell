@@ -8,7 +8,7 @@ const BLOCK: RunBlock = { autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS }, m
 /** The extension's own answers, each recorded and none of them doing anything. */
 export function fakeExtensionHandlers() {
   return {
-    ready: vi.fn(), refreshModels: vi.fn(), slashCommand: vi.fn(async () => {}), loginPlanner: vi.fn(async () => {}),
+    ready: vi.fn(), refreshModels: vi.fn(), lookForAgents: vi.fn(), slashCommand: vi.fn(async () => {}), loginPlanner: vi.fn(async () => {}),
     setPlanner: vi.fn(async () => {}), setPlannerModel: vi.fn(async () => {}),
     setRunnerEnabled: vi.fn(async (_runnerId: string, enabled: boolean) => enabled), runnerOn: vi.fn(() => false), runnersSettled: vi.fn(),
     runBlock: vi.fn(async () => BLOCK), saveRunBlock: vi.fn(async () => BLOCK), showRunBlock: vi.fn(),

@@ -20,6 +20,10 @@ export interface PlannerSelectionDeps {
   log: (msg: string) => void;
 }
 
+function agentStates(backends: PlannerBackend[]): string {
+  return JSON.stringify(backends.map((backend) => [backend.id, backend.usable, backend.auth?.state]));
+}
+
 /**
  * Who plans, and with which model. The one owner of that transition, shared by
  * the webview pills and the `/planner` command, so neither can half-apply it.
@@ -41,6 +45,9 @@ export class PlannerSelection {
       ...(deps.refuseBlockedRunner ? { refuseBlockedRunner: deps.refuseBlockedRunner } : {}),
     };
   }
+
+  /** The planners last sent, as {@link changed} compares them. */
+  private sent: string | undefined;
 
   private inOrder<T>(work: () => Promise<T>): Promise<T> {
     const next = this.changes.then(work);
@@ -133,8 +140,14 @@ export class PlannerSelection {
     this.deps.log(logLine);
   }
 
+  /** Whether an agent was installed, removed, signed in or out since the webview was last sent the planners. */
+  async changed(): Promise<boolean> {
+    return agentStates(await this.backends()) !== this.sent;
+  }
+
   async sendState(): Promise<void> {
     const backends = await this.backends();
+    this.sent = agentStates(backends);
     // Read the choice only once readiness has answered: a refresh started
     // before a pick, unqueued, must not publish the planner it began with.
     const provider = this.deps.config.aiProvider;

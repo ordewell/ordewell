@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonStatus, OrdewellBridge } from '../../../shared/bridge';
 import { RunnerRow } from '../RunnerRow';
@@ -79,6 +79,52 @@ describe('the welcome runner row', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Set up Cline' }));
     expect(screen.getByRole('dialog', { name: 'Set up Cline' })).toBeInTheDocument();
+  });
+});
+
+/** An install and a sign-in done in a terminal end outside the window. */
+describe('the welcome row while no agent is ready', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('looks again by itself until one is, its buttons live meanwhile, then stops', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let runners: unknown[] = [];
+    const call = vi.fn(async () => ({ ok: true, status: 200, data: { runners } }));
+    Object.defineProperty(window, 'ordewell', {
+      configurable: true,
+      value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
+    });
+    const claude = (state: string) => [{ id: 'claude-code', enabled: true, auth: { state, signIn: { runner: 'claude-code', label: 'Claude Code', login: ['claude', 'auth', 'login'] } } }];
+    render(<RunnerRow status={CONNECTED} />);
+    expect(await screen.findByRole('link', { name: 'Watch the film' })).toBeInTheDocument();
+
+    runners = claude('signed-out');
+    act(() => { vi.advanceTimersByTime(5_000); });
+    expect(await screen.findByText('Signed out')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Watch the film' })).toBeNull();
+
+    runners = claude('signed-in');
+    act(() => { vi.advanceTimersByTime(5_000); });
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+    expect(await screen.findByText('Signed in')).toBeInTheDocument();
+
+    call.mockClear();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('keeps what it shows when a look fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const call = vi.fn(async () => (call.mock.calls.length > 1 ? { ok: false, error: 'away' } : { ok: true, status: 200, data: { runners: [] } }));
+    Object.defineProperty(window, 'ordewell', {
+      configurable: true,
+      value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
+    });
+    render(<RunnerRow status={CONNECTED} />);
+    await screen.findByRole('link', { name: 'Watch the film' });
+    act(() => { vi.advanceTimersByTime(5_000); });
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('link', { name: 'Watch the film' })).toBeInTheDocument();
   });
 });
 
