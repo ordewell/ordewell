@@ -1,5 +1,5 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
-import { iconFor, sessionGoalPreview } from '../utils/output';
+import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
@@ -207,12 +207,13 @@ const bare = (ref: string): string => ref.replace(/^#/, '');
  * `start` is the call that hands over the work, made only once the stream is
  * open: what it starts can answer before the call returns — a dirty tree's
  * block is broadcast from inside it — and a stream opened afterwards waited
- * for a run that never began.
+ * for a run that never began. What it prints goes through the `above` it is
+ * given, or the next redraw of the task lines would erase it.
  */
 export async function followExecution(
   api: ApiClient,
   sessionId: string,
-  start: () => Promise<unknown>,
+  start: (above: (print: () => void) => void) => Promise<unknown>,
   onBlocked?: 'stash' | 'shared',
   unattended = false,
 ): Promise<void> {
@@ -237,7 +238,7 @@ const blockedOf = (summary: ExecutionSummary): number => summary.blocked ?? (sum
 async function followRun(
   api: ApiClient,
   sessionId: string,
-  start: () => Promise<unknown>,
+  start: (above: (print: () => void) => void) => Promise<unknown>,
   onBlocked: 'stash' | 'shared' | undefined,
   startLevel: SupervisorLevel | null,
   unattended: boolean,
@@ -272,6 +273,33 @@ async function followRun(
   let dirtyRepos: string[] = [];
   const taskStates = new Map<string, TaskLine>();
   let lastPrinted = '';
+  /** The task lines while nothing is written below them on a terminal, so they can be redrawn in place. */
+  let live = '';
+
+  /**
+   * Take the task lines off the screen, to be drawn again. Measured now, since
+   * most terminals wrap them afresh when resized. Lines taller than the screen
+   * stay as they are: the cursor cannot reach the ones that scrolled away.
+   */
+  const lift = (): void => {
+    if (!live) return;
+    const { columns, rows } = process.stderr;
+    const height = live.split('\n').reduce((sum, line) => sum + screenRows(line, columns || Infinity), 0);
+    if (height >= (rows || Infinity)) live = '';
+    else process.stderr.write('\x1b[1A\x1b[2K'.repeat(height));
+  };
+  /** Print what stays on screen: above the task lines, which a redraw would otherwise erase it with. */
+  const above = (print: () => void): void => {
+    lift();
+    print();
+    if (live) process.stderr.write(live + '\n');
+  };
+  const note = (text: string): void => above(() => process.stderr.write(text));
+  /** Print how the run went, below the task lines, which then stay as they are. */
+  const say = (text: string): void => {
+    live = '';
+    console.log(text);
+  };
 
   function printStatus(tasks: SerializedTaskStatus[]): void {
     for (const t of tasks) {
@@ -297,12 +325,10 @@ async function followRun(
     }
     const output = lines.join('\n');
     if (output !== lastPrinted && output.trim()) {
-      if (lastPrinted) {
-        const prevLines = lastPrinted.split('\n').length;
-        for (let i = 0; i < prevLines; i++) process.stderr.write('\x1b[1A\x1b[2K');
-      }
+      lift();
       process.stderr.write(output + '\n');
       lastPrinted = output;
+      live = process.stderr.isTTY ? output : '';
     }
   }
 
@@ -360,10 +386,10 @@ async function followRun(
       level = levelOf(event.plan.runSettings) ?? level;
       // A supervisor that stood down leaves its waits to nobody.
       judgeWaits();
-      if (event.turnId && supervisorTurns.has(event.turnId)) process.stderr.write('· The supervisor edited the plan.\n');
+      if (event.turnId && supervisorTurns.has(event.turnId)) note('· The supervisor edited the plan.\n');
       // A wait on a person like any other: the turn on it, the closing turn at Act among them, goes on only on a Retry.
       const pause = event.plan.plannerContextPause;
-      if (pause && pause.at !== pauseSaid) process.stderr.write('· The planner is paused on its context, and its turn waits: `ordewell compact retry` carries it on. Nobody does that unattended: it waits until someone does.\n');
+      if (pause && pause.at !== pauseSaid) note('· The planner is paused on its context, and its turn waits: `ordewell compact retry` carries it on. Nobody does that unattended: it waits until someone does.\n');
       pauseSaid = pause?.at ?? null;
     }
     if (event.type === 'planner_turn_started') {
@@ -379,19 +405,19 @@ async function followRun(
       judgeWaits();
     }
     if (event.type === 'planner_message' && event.supervisor && event.content.trim()) {
-      process.stderr.write(`· Supervisor: ${event.content.trim().replace(/\n/g, '\n  ')}\n`);
+      note(`· Supervisor: ${event.content.trim().replace(/\n/g, '\n  ')}\n`);
     }
     if (event.type === 'execution_action' && event.record.actor === 'supervisor' && event.record.outcome === 'done') {
-      process.stderr.write(`· ${event.text}\n`);
+      note(`· ${event.text}\n`);
     }
     if (event.type === 'task_started') {
       // The closing turn continued the run: its next end starts the bound afresh.
       stopBound();
-      process.stderr.write(`· ${taskStartedNotice(event.title, event.runner)}\n`);
+      note(`· ${taskStartedNotice(event.title, event.runner)}\n`);
     }
     if (event.type === 'checkpoint') {
       const ref = refs.get(String(event.taskId)) ?? String(event.taskId);
-      process.stderr.write(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(event.summary)}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
+      note(`· Checkpoint: ${ref} ${event.taskTitle}: ${truncateCheckpointSummary(event.summary)}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
@@ -401,25 +427,25 @@ async function followRun(
         if (!wait.task || waitsSaid.has(wait.id)) continue;
         if (wait.kind === 'on-hold') {
           waitsSaid.add(wait.id);
-          process.stderr.write(`· On hold: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/^On hold: /, '').replace(/[.\s]+$/, '')}: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoReleases(level)}\n`);
+          note(`· On hold: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/^On hold: /, '').replace(/[.\s]+$/, '')}: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoReleases(level)}\n`);
           continue;
         }
         if (wait.kind === 'by-hand') {
           waitsSaid.add(wait.id);
-          process.stderr.write(`· Yours to do: ${wait.task.ref} ${wait.task.title}: a manual task: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it. Nobody does it unattended: it waits until you do.\n`);
+          note(`· Yours to do: ${wait.task.ref} ${wait.task.title}: a manual task: ${releasing(wait, bare(wait.task.ref))} releases it and what needs it. Nobody does it unattended: it waits until you do.\n`);
           continue;
         }
         const own = OWN_WAIT_LABEL[wait.kind];
         if (own) {
           waitsSaid.add(wait.id);
           // Only the inbox adds a resolver task; `ordewell continue` answers a refused landing and a pause as the inbox does.
-          process.stderr.write(`· ${own}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/inbox\`, answers it${continuing(wait, bare(wait.task.ref))} ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoAnswers(level)}\n`);
+          note(`· ${own}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/inbox\`, answers it${continuing(wait, bare(wait.task.ref))} ${releasing(wait, bare(wait.task.ref))} releases it and what needs it.${whoAnswers(level)}\n`);
           continue;
         }
         if (wait.kind !== 'input' && wait.kind !== 'approval') continue;
         waitsSaid.add(wait.id);
         const what = wait.kind === 'input' ? 'Waiting for input' : 'Waiting for approval';
-        process.stderr.write(`· ${what}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
+        note(`· ${what}: ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell tui\`, then \`/open ${bare(wait.task.ref)}\`, answers it.${whoAnswers(level)}\n`);
       }
       noteEscalations(event.escalations);
     }
@@ -427,20 +453,20 @@ async function followRun(
       printStatus(event.tasks);
       // Said once per pause: the run waits on a merge only the user makes (ADR-0020).
       const paused = event.runMerge?.paused === true;
-      if (paused && !pausedAtGate) process.stderr.write('· Paused for Merge all: `ordewell merge` merges what has landed, and the waiting tasks start.\n');
+      if (paused && !pausedAtGate) note('· Paused for Merge all: `ordewell merge` merges what has landed, and the waiting tasks start.\n');
       pausedAtGate = paused;
     }
     if (event.type === 'review_needed') {
-      console.log('\nPlan needs your sign-off: `ordewell run` to continue.');
+      say('\nPlan needs your sign-off: `ordewell run` to continue.');
     }
     if (event.type === 'execution_complete') {
       const summary = event.summary;
       const skipped = summary.skipped ? `, ${summary.skipped} skipped` : '';
-      console.log(
+      say(
         `\nDone. ${summary.completed || 0} completed, ${summary.failed || 0} failed, ${summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0))} blocked${skipped}.`,
       );
       // The stream goes on to `run_concluded`, which at Act follows the turn this waits for.
-      if (level === 'act') process.stderr.write('· The run ended: waiting for the supervisor\'s closing turn, which may continue it.\n');
+      if (level === 'act') note('· The run ended: waiting for the supervisor\'s closing turn, which may continue it.\n');
       ended = summary;
       awaitingClose = level === 'act';
       rearm();
@@ -448,13 +474,13 @@ async function followRun(
     if (event.type === 'run_concluded') {
       stopBound();
       concluded = event.summary;
-      if (event.supervisorHeld) process.stderr.write(`· The supervisor could not take its closing turn: ${event.supervisorHeld}.\n`);
+      if (event.supervisorHeld) note(`· The supervisor could not take its closing turn: ${event.supervisorHeld}.\n`);
     }
     if (event.type === 'execution_stopped') {
       stopBound();
-      console.log('\nExecution stopped.');
+      say('\nExecution stopped.');
     }
-    if (event.type === 'notice') console.error(`· ${headlessSignedOut(event.message)}`);
+    if (event.type === 'notice') above(() => console.error(`· ${headlessSignedOut(event.message)}`));
     if (event.type === 'isolation_blocked') {
       blocked = event.message;
       dirtyRepos = event.repos ?? [];
@@ -463,13 +489,13 @@ async function followRun(
     if (event.type === 'isolation_handoff') {
       const n = event.landed.length;
       const where = isRepoGroup(event) ? ` in ${event.repos.map((r) => r.path).join(', ')}` : '';
-      console.log(`\nRun finished on ${handoffBranchName(event)}${where}: ${n} task${n === 1 ? '' : 's'} landed.`);
-      if (isRepoGroup(event)) for (const line of repoResultLines(event)) console.log(`  ${line}`);
-      if (event.deferredTo === 'supervisor') console.log('  The supervisor may merge it.');
-      console.log('  `ordewell merge [review|discard|cleanup]` to land it.');
+      say(`\nRun finished on ${handoffBranchName(event)}${where}: ${n} task${n === 1 ? '' : 's'} landed.`);
+      if (isRepoGroup(event)) for (const line of repoResultLines(event)) say(`  ${line}`);
+      if (event.deferredTo === 'supervisor') say('  The supervisor may merge it.');
+      say('  `ordewell merge [review|discard|cleanup]` to land it.');
     }
     if (event.type === 'isolation_merge' && event.trigger?.kind === 'run_end' && event.result.outcome === 'merged') {
-      console.log('\nRun finished, and merged into your branch automatically.');
+      say('\nRun finished, and merged into your branch automatically.');
     }
   }, settleReady);
 
@@ -479,7 +505,7 @@ async function followRun(
   };
   void stream.catch(settleReady);
   await streamReady.catch(streamFailed);
-  await start();
+  await start(above);
   // The stream outlives a block, which has no completion coming; the choice
   // below opens the next one, and that ends this.
   const outcome = await Promise.race([stream, blockedSeen, overdue, waitsOnPerson]).catch(streamFailed);
@@ -545,10 +571,10 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
 
   console.error(`Executing plan...`);
   const onBlocked = hasFlag(subArgs, '--stash') ? 'stash' : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
-  await followExecution(api, sessionId, async () => {
+  await followExecution(api, sessionId, async (above) => {
     try {
       const started = await api.executePlan(sessionId);
-      if (started.message) console.error(started.message);
+      if (started.message) above(() => console.error(started.message));
     } catch (err) {
       console.error(`Failed to start execution: ${(err as Error).message}`);
       process.exit(1);

@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionOpening } from '@ordewell/core';
 import { expandSessionId, flag, hasFlag, positionals, workspaceOf } from '../utils';
+import { sessionGoalPreview } from '../utils/output';
 import { askYesNo } from './shared';
 
 export const RESTORE_USAGE = 'Usage: ordewell sessions restore [--list] [--json] | ordewell sessions restore <session file or id> [--from <copy>] [--dry-run] [--yes] [--workspace /path]';
@@ -39,14 +40,14 @@ function list(workspace: string, asJson: boolean): void {
   const width = Math.max(...sessions.map((s) => OPENS_AS[s.opens].length));
   console.log(`How each session file in ${path.join(workspace, '.ordewell', 'sessions')} will open:\n`);
   for (const s of sessions) {
-    console.log(`  ${OPENS_AS[s.opens].padEnd(width)}  ${s.file}  ${(s.goal ?? '').slice(0, 50)}`);
+    console.log(`  ${OPENS_AS[s.opens].padEnd(width)}  ${s.file}  ${sessionGoalPreview(s.goal ?? '', 50)}`);
     if (s.opens === 'stripped') console.log(`  ${''.padEnd(width)}  to put its conversation back: ${restoreCommand(s.file)}`);
   }
 }
 
 function showPreview(preview: RestorePreview): void {
   console.log(`Restore ${path.basename(preview.file)} from ${path.basename(preview.copy)}:`);
-  console.log(`  Goal:     ${preview.goal}`);
+  console.log(`  Goal:     ${sessionGoalPreview(preview.goal, 200)}`);
   console.log(`  Created:  ${preview.createdAt}`);
   console.log(`  Holds:    ${preview.messages} messages of conversation`);
   console.log('Its conversation and approvals will count as your own: the planner reads them as yours, and the tasks it approved can run.');
