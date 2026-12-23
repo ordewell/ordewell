@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConversationTurn, IAiService } from '../AiService';
 import type { DecisionRecordEntry, LegacyPlanState } from '../../models/Task';
 import { PlannerConversation, type PlannerConversationHost, type PlannerConversationOptions } from '../PlannerConversation';
-import type { RecordChange } from '../decisionRecord';
+import { live as standingRecord, type RecordChange } from '../decisionRecord';
 import { CLEANUP_LIMITS } from '../recordCleanup';
-import { fakePlanChanges } from './planChangesTestKit';
+import { fakePlanChanges, passed } from './planChangesTestKit';
 import { fakeSecret } from './fakeSecret';
 import type { TurnFailure } from '../runnerExit';
+import { PlannerContextExhaustedError } from '../plannerContextBudget';
 
 /** A plan three exchanges long, so a compaction has something to condense. */
 function longPlan(record?: DecisionRecordEntry[]): LegacyPlanState {
@@ -34,13 +35,15 @@ const entry = (id: string, kind: DecisionRecordEntry['kind'], text: string, at: 
 /** A planner whose every message is kept, and whose turns can call the record tool while they run. */
 function planner(plan: LegacyPlanState, options?: PlannerConversationOptions) {
   const sent: string[] = [];
-  const during: Array<(() => Promise<void>) | undefined> = [];
+  /** What each turn does while it runs, and how it ends where not with a plain answer. */
+  const during: Array<(() => Promise<ConversationTurn | void>) | undefined> = [];
   let compactions = 0;
   const ai = {
     startConversation: vi.fn(),
     continueConversation: vi.fn(async (message: string): Promise<ConversationTurn> => {
       sent.push(message);
-      await during.shift()?.();
+      const ended = await during.shift()?.();
+      if (ended) return ended;
       return /asked to condense this planning conversation/.test(message)
         ? { kind: 'message', text: '<conversation_summary>\nThe parser plan is half drafted; the planner waits on the user\'s pick of a streaming API.\n</conversation_summary>', researchLog: [] }
         : { kind: 'message', text: 'ok', researchLog: [] };
@@ -86,7 +89,7 @@ function planner(plan: LegacyPlanState, options?: PlannerConversationOptions) {
     during.push(async () => { answer.value = conversation.recordFromTool({ entries: inputs }, conversation.currentTurnId); });
     return answer;
   };
-  return { conversation, host, state, sent, during, ai, recordsDuring, compact: () => { compactions++; } };
+  return { conversation, host, state, sent, during, ai, checks, recordsDuring, compact: () => { compactions++; } };
 }
 
 describe('the planner records as it goes', () => {
@@ -385,6 +388,32 @@ describe('a checkpoint opens with a cleanup of the record', () => {
     expect(answers).toEqual([expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
   });
 
+  it('lets the message sent after a turn that threw replace what that turn recorded, though it lands in the same place', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T00:01:00Z') });
+    try {
+      const { conversation, state, during } = planner(longPlan());
+      const answers: unknown[] = [];
+      const record = (change: RecordChange) => { answers.push(conversation.recordFromTool(change, conversation.currentTurnId)); };
+      during.push(async () => {
+        vi.setSystemTime(new Date('2026-01-01T00:01:05Z'));
+        record({ entries: [{ kind: 'constraint', text: 'Write no YAML.' }] });
+        // The turn's own message, stamped as it opened, is no later one.
+        record({ entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] });
+        throw new Error('socket hang up');
+      });
+      await expect(conversation.reply('Write no YAML. Log nothing.')).rejects.toThrow('socket hang up');
+      expect(state.plan.conversationHistory).toHaveLength(6);
+
+      vi.setSystemTime(new Date('2026-01-01T00:02:00Z'));
+      during.push(async () => { record({ entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] }); });
+      await conversation.reply('Changed my mind. Write YAML as well.');
+
+      expect(answers).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: false }), expect.objectContaining({ ok: true })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is not asked for a record in which nothing stands', async () => {
     const { conversation, sent } = planner(longPlan());
     await conversation.compact();
@@ -442,5 +471,128 @@ describe('the record through a fork or a rewind', () => {
 
     expect(conversation.clone().decisionRecord).toEqual(record);
     expect(conversation.cloneBefore(4).dialogue.decisionRecord).toEqual([record[0]]);
+  });
+});
+
+describe('a constraint against the message it came from', () => {
+  const SOURCE = 'Keep it small. Log nothing.';
+  const says = (text: string, over: Partial<Extract<ConversationTurn, { kind: 'message' }>> = {}): ConversationTurn => ({ kind: 'message', text, researchLog: [], ...over });
+  type Planner = ReturnType<typeof planner>;
+
+  /** How the turn that recorded the constraint ended, and whether its message is in the transcript after it. */
+  const ENDS: Record<string, { lands: boolean; end: (p: Planner) => ConversationTurn | void }> = {
+    completed: { lands: true, end: () => says('Noted.') },
+    stopped: { lands: false, end: ({ conversation }) => { conversation.stopTurn(); throw Object.assign(new Error('Request was aborted.'), { name: 'AbortError' }); } },
+    'a provider error': { lands: false, end: () => { throw new Error('socket hang up'); } },
+    'a usage limit': { lands: false, end: () => says("You've hit your usage limit", { failed: true, usageLimit: {} }) },
+    'a context pause': { lands: false, end: () => { throw new PlannerContextExhaustedError('vendor/model', true); } },
+    // A harness planner hands back what it had said, which lands.
+    'a harness planner stopped': { lands: true, end: ({ conversation }) => { conversation.stopTurn(); return says('Noted, so'); } },
+  };
+
+  /** What came next, the words the planner then quotes against the constraint, and whether they close it. */
+  const NEXT: Record<string, { send: (p: Planner) => Promise<unknown>; quote: string; accepted: boolean }> = {
+    'the same message again': { send: ({ conversation }) => conversation.reply(SOURCE), quote: 'Log nothing.', accepted: false },
+    'a correction': { send: ({ conversation }) => conversation.reply('Changed my mind. It may grow.'), quote: 'It may grow.', accepted: true },
+    'a correction repeating the constraint': { send: ({ conversation }) => conversation.reply('I said "Keep it small." Changed my mind, it may grow.'), quote: 'Changed my mind, it may grow.', accepted: true },
+    'a correction with the constraint\'s message as a line of its own': { send: ({ conversation }) => conversation.reply(`${SOURCE}\nBut tests may be long.`), quote: `${SOURCE} But tests may be long.`, accepted: true },
+    'an unrelated message': { send: ({ conversation }) => conversation.reply('Which file holds the parser?'), quote: 'Log nothing.', accepted: false },
+    'a wake-up': { send: ({ conversation }) => conversation.reply('', { wakeUps: ['Task 1 finished.'], wakeUp: { readBudget: 1, refused: () => undefined } }), quote: 'Log nothing.', accepted: false },
+  };
+
+  const supersede = (quote: string): RecordChange => ({ entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] });
+  const replace = (quote: string): RecordChange => ({ retire: [{ id: 'C1', cause: 'replaced', reason: `they said "${quote}"` }] });
+  const CLOSES: Record<string, { change: (quote: string) => RecordChange; cleanup?: true }> = {
+    superseded: { change: supersede },
+    'retired as replaced': { change: replace },
+    'superseded in a cleanup': { change: supersede, cleanup: true },
+    'retired as replaced in a cleanup': { change: replace, cleanup: true },
+  };
+
+  const cases = Object.keys(ENDS).flatMap((ended) => Object.keys(NEXT).flatMap((next) => Object.keys(CLOSES).map((closed) => ({ ended, next, closed, outcome: NEXT[next].accepted ? 'accepted' : 'refused' }))));
+
+  it.each(cases)('recorded in a turn that ended: $ended; then $next; $closed: $outcome', async ({ ended, next, closed }) => {
+    const p = planner(longPlan());
+    const { conversation, state, during } = p;
+    during.push(async () => {
+      expect(conversation.recordFromTool({ entries: [{ kind: 'constraint', text: 'Keep it small.' }] }, conversation.currentTurnId)).toMatchObject({ ok: true });
+      return ENDS[ended].end(p);
+    });
+    await conversation.reply(SOURCE).catch(() => undefined);
+    expect(state.plan.conversationHistory!.some((m) => m.content === SOURCE)).toBe(ENDS[ended].lands);
+
+    const { send, quote, accepted } = NEXT[next];
+    const { change, cleanup } = CLOSES[closed];
+    let answer: unknown;
+    const close = async () => { answer = conversation.recordFromTool(change(quote), conversation.currentTurnId); };
+    during.push(cleanup ? undefined : close);
+    await send(p);
+    if (cleanup) {
+      during.push(close);
+      await conversation.compact();
+    }
+
+    expect(answer).toMatchObject({ ok: accepted });
+    expect(standingRecord(state.plan.decisionRecord!).some(({ id }) => id === 'C1')).toBe(!accepted);
+  });
+
+  it('knows each of several messages the turn joined, though a change landed them before the turn failed', async () => {
+    const { conversation, state, during, checks } = planner(longPlan());
+    checks.rules.mockReturnValueOnce(passed());
+    const answers: unknown[] = [];
+    during.push(async () => {
+      expect(await conversation.commitFromTool({ kind: 'task_ops', ops: [{ op: 'remove', taskId: '#9' }] }, conversation.currentTurnId)).toMatchObject({ ok: true });
+      answers.push(conversation.recordFromTool({ entries: [{ kind: 'constraint', text: 'Keep it small.' }] }, conversation.currentTurnId));
+      throw new Error('socket hang up');
+    });
+    await expect(conversation.reply({ text: 'Log nothing.\nKeep it small.', skills: [], messages: ['Log nothing.', 'Keep it small.'] })).rejects.toThrow('socket hang up');
+    expect(state.plan.conversationHistory!.some((m) => m.content === 'Log nothing.\nKeep it small.')).toBe(true);
+    during.push(async () => { answers.push(conversation.recordFromTool(supersede('Log nothing.'), conversation.currentTurnId)); });
+    await conversation.reply('Log nothing.');
+
+    expect(answers).toMatchObject([{ ok: true }, { ok: false }]);
+  });
+
+  it('stays known in a fork and after a rewind that brings the constraint back', async () => {
+    const { conversation, during } = planner(longPlan());
+    const does = (change: RecordChange) => async () => { expect(conversation.recordFromTool(change, conversation.currentTurnId)).toMatchObject({ ok: true }); };
+    during.push(does({ entries: [{ kind: 'constraint', text: 'Keep it small.' }] }), does(supersede('It may grow.')));
+    await conversation.reply(SOURCE);
+    await conversation.reply('It may grow.');
+    expect(conversation.clone().decisionRecord).toMatchObject([{ id: 'C1', source: { at: 6 } }, { id: 'C2', source: { at: 8 } }]);
+
+    const { dialogue } = conversation.cloneBefore(8);
+    const fork = planner({ ...longPlan(), ...dialogue });
+    let answer: unknown;
+    fork.during.push(async () => { answer = fork.conversation.recordFromTool(supersede('Log nothing.'), fork.conversation.currentTurnId); });
+    await fork.conversation.reply(SOURCE);
+
+    expect(answer).toMatchObject({ ok: false });
+    expect(standingRecord(fork.state.plan.decisionRecord!)).toMatchObject([{ id: 'C1' }]);
+  });
+
+  it.each(Object.keys(CLOSES))('recorded in a failed turn after a rewind to a message a wake-up rode with; then a correction, quoted a turn later; %s: accepted', async (closed) => {
+    const original = planner(longPlan());
+    await original.conversation.reply('Carry on.', { wakeUps: ['Task 1 finished.'] });
+    const { dialogue } = original.conversation.cloneBefore(7);
+    expect(dialogue.conversationHistory!.at(-1)).toMatchObject({ kind: 'wake_up' });
+    const { conversation, during } = planner({ ...longPlan(), ...dialogue });
+    const answers: unknown[] = [];
+    const { change, cleanup } = CLOSES[closed];
+    const does = (asked: RecordChange) => async () => { answers.push(conversation.recordFromTool(asked, conversation.currentTurnId)); };
+    during.push(async () => {
+      await does({ entries: [{ kind: 'constraint', text: 'Keep it small.' }] })();
+      throw new Error('socket hang up');
+    });
+    await expect(conversation.reply(SOURCE)).rejects.toThrow('socket hang up');
+    // Its own message sent again still closes nothing, in that place or the next.
+    during.push(does(change('Log nothing.')));
+    await conversation.reply('Changed my mind. It may grow.');
+    during.push(does(change('Log nothing.')), does(change('It may grow.')));
+    await conversation.reply(SOURCE);
+    if (cleanup) await conversation.compact();
+    else await conversation.reply('Please update the record.');
+
+    expect(answers).toMatchObject([{ ok: true }, { ok: false }, { ok: false }, { ok: true }]);
   });
 });

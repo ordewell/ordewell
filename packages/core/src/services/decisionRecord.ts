@@ -1,5 +1,6 @@
 import type { DecisionRecordEntry, DecisionRecordKind } from '../models/Task';
 import { estimateTokens } from '../utils/tokenEstimate';
+import { saidLater, sourceOf, squeeze, type UserWords } from './constraintSource';
 
 /**
  * The planner's decision record (ADR-0067): what it decided and why, the
@@ -40,13 +41,6 @@ export interface RecordChange {
   retire?: readonly DecisionRetirement[];
 }
 
-/** One of the user's messages. */
-export interface UserWords {
-  /** Where its turn starts in the transcript, as an entry recorded in that turn carries it. */
-  at: number;
-  text: string;
-}
-
 export interface RecordContext {
   /** The transcript index of the recording turn's user message. */
   at: number;
@@ -66,7 +60,6 @@ export type RecordResult =
 const LETTER: Record<DecisionRecordKind, string> = { decision: 'D', constraint: 'C', rejected: 'R', question: 'Q' };
 const NEEDS_WHY: Partial<Record<DecisionRecordKind, string>> = { decision: 'a decision', rejected: 'a rejection' };
 
-const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim();
 const unquoted = (text: string) => text.replace(/^["'“‘](.*)["'”’]$/s, '$1').trim();
 
 /** Every id an entry supersedes. */
@@ -82,11 +75,8 @@ function supersededBy(entry: DecisionRecordEntry): string[] {
 export function changeRecord(record: readonly DecisionRecordEntry[], change: RecordChange, context: RecordContext): RecordResult {
   const inputs = change.entries ?? [];
   const retirements = change.retire ?? [];
-  const heard = context.userWords.map(({ at, text }) => ({ at, words: squeeze(text) }));
-  const saidAfter = (constraint: DecisionRecordEntry) => {
-    const said = saidAt(constraint, context);
-    return heard.filter(({ at }) => at > said).map(({ words }) => words);
-  };
+  const heard = context.userWords.map(({ text }) => squeeze(text));
+  const saidAfter = (constraint: DecisionRecordEntry, quote: string) => saidLater(quote, constraint, context.userWords, context.redact);
   const next = [...record];
   const errors: string[] = [];
 
@@ -97,7 +87,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     if (!entry) return fail(`there is no live entry ${id} to retire.`);
     const why = squeeze(reason);
     if (!why) return fail(`retiring ${id} needs its reason.`);
-    if (entry.kind === 'constraint' && !(cause === 'ended' || (cause === 'replaced' && quotes(why).some((quote) => saidAfter(entry).some((words) => words.includes(quote)))))) {
+    if (entry.kind === 'constraint' && !(cause === 'ended' || (cause === 'replaced' && quotes(why).some((quote) => saidAfter(entry, quote))))) {
       return fail(`${id} is the user's own words. Retire it with cause "replaced", quoting in double quotes in the reason the later message of theirs that replaces it, or with cause "ended", naming the work it governed that has ended.`);
     }
     next[next.indexOf(entry)] = { ...entry, retired: { reason: context.redact(why), at: context.at, timestamp: context.timestamp } };
@@ -120,14 +110,15 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     const twice = targets.find((id, i) => targets.indexOf(id) !== i);
     if (twice !== undefined) return fail(`it names ${twice} twice.`);
     const quoted = squeeze(text);
-    if (input.kind === 'constraint' && !heard.some(({ words }) => words.includes(quoted))) {
+    if (input.kind === 'constraint' && !heard.some((words) => words.includes(quoted))) {
       return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. Quote them, or record a decision.`);
     }
     const constraint = standing.find((entry) => entry.kind === 'constraint' && targets.includes(entry.id));
-    if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint).some((words) => words.includes(quoted)))) {
+    if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint, quoted))) {
       return fail(`${constraint.id} is the user's own words: it is never reworded or merged. Only a constraint quoting a later message of theirs supersedes it, alone; otherwise retire it.`);
     }
     const [supersedes, ...alsoSupersedes] = targets;
+    const source = input.kind === 'constraint' ? sourceOf(text, context.userWords) : undefined;
     const entry: DecisionRecordEntry = {
       id: `${LETTER[input.kind]}${next.filter((kept) => kept.kind === input.kind).length + 1}`,
       kind: input.kind,
@@ -135,6 +126,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
       ...(why ? { why: context.redact(why) } : {}),
       ...(supersedes ? { supersedes } : {}),
       ...(alsoSupersedes.length > 0 ? { alsoSupersedes } : {}),
+      ...(source ? { source } : {}),
       at: context.at,
       timestamp: context.timestamp,
     };
@@ -147,17 +139,6 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     return { ok: false, errors: [`The record holds its limit of ${RECORD_LIMIT} live entries: supersede or retire what no longer stands rather than add to it.`] };
   }
   return { ok: true, record: next, added, retired };
-}
-
-/**
- * Where the user said a constraint, which only a message after it can replace:
- * the last that holds its words, as said or as redacted, by the turn that
- * recorded it, or that turn where none does any more.
- */
-function saidAt(constraint: DecisionRecordEntry, { userWords, redact }: RecordContext): number {
-  const kept = squeeze(constraint.text);
-  const from = userWords.filter(({ at, text }) => at <= constraint.at && (squeeze(text).includes(kept) || squeeze(redact(text)).includes(kept)));
-  return from.at(-1)?.at ?? constraint.at;
 }
 
 /** What a reason quotes, in straight or curly double quotes. */

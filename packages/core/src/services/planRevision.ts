@@ -26,7 +26,7 @@ function stable(value: unknown): string {
 }
 
 /** Two FNV-1a passes: no secret and no adversary, only "is this the same text". */
-function fingerprint(text: string): string {
+export function fingerprint(text: string): string {
   const pass = (seed: number): string => {
     let hash = seed;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
