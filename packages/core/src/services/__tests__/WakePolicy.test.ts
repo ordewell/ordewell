@@ -217,6 +217,16 @@ describe('createWakePolicy', () => {
       ]);
     });
 
+    it('keeps one model\'s limit apart from another\'s and from its runner\'s own (#402)', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
+      policy.push({ ...limit(0, 't1', 'opencode', null), model: 'opencode/a' });
+      policy.push({ ...limit(1, 't2', 'opencode', null), model: 'opencode/b' });
+      policy.push(limit(2, 't3', 'opencode', null));
+      policy.push({ ...limit(3, 't4', 'opencode', null), model: 'opencode/a' });
+
+      expect(policy.poll(DEBOUNCE)?.attention.map((e) => [e.model, e.taskIds])).toEqual([['opencode/a', ['t1', 't4']], ['opencode/b', ['t2']], [undefined, ['t3']]]);
+    });
+
     it('keeps a known resume time when a later pause on the same limit could not read one', () => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
       policy.push(limit(0, 't1', 'claude-code', '2026-10-11T20:10:00.000Z'));

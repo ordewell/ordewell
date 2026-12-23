@@ -370,14 +370,14 @@ describe('one pool across a tree (ADR-0055 D18)', () => {
     pool.join(child);
     expect(pool.heldSince(1_000_000)).toBe(0);
 
-    pool.limitFound(child, 'codex', new Date(1_060_000));
+    pool.limitFound(child, { runner: 'codex' }, new Date(1_060_000));
     expect(pool.heldSince(1_000_000)).toBe(60_000);
     vi.setSystemTime(1_030_000);
-    pool.limitFound(root, 'claude-code', new Date(1_090_000));
+    pool.limitFound(root, { runner: 'claude-code' }, new Date(1_090_000));
     expect(pool.heldSince(1_000_000)).toBe(90_000);
 
     vi.setSystemTime(2_000_000);
-    pool.limitFound(child, 'codex', new Date(2_010_000));
+    pool.limitFound(child, { runner: 'codex' }, new Date(2_010_000));
     expect(pool.heldSince(1_000_000)).toBe(100_000);
     expect(pool.heldSince(2_005_000)).toBe(5_000);
     vi.useRealTimers();
@@ -387,7 +387,7 @@ describe('one pool across a tree (ADR-0055 D18)', () => {
     const pool = new SlotPool(() => 3);
     const root = node();
     pool.join(root);
-    pool.limitFound(root, 'codex', new Date(Date.now() + 60_000));
+    pool.limitFound(root, { runner: 'codex' }, new Date(Date.now() + 60_000));
     expect(pool.heldSince(0)).toBe(0);
   });
 });
@@ -400,10 +400,10 @@ describe('a usage limit found by one node', () => {
       const { pool, root, nodes: [child] } = tree(3);
       const at = new Date(1_060_000);
 
-      expect(pool.limitFound(child, 'codex', at)).toEqual(at);
+      expect(pool.limitFound(child, { runner: 'codex' }, at)).toEqual(at);
 
       expect([...pool.limited()]).toEqual(['codex']);
-      expect(root.limitFound).toHaveBeenCalledWith('codex', at);
+      expect(root.limitFound).toHaveBeenCalledWith({ runner: 'codex' }, at);
       expect(child.limitFound).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(60_000);
@@ -416,15 +416,27 @@ describe('a usage limit found by one node', () => {
     it('resets only once every limit a runner hit has reset', () => {
       vi.useFakeTimers({ now: 1_000_000 });
       const { pool, root, nodes: [child] } = tree(3);
-      pool.limitFound(child, 'codex', new Date(1_120_000));
-      expect(pool.limitFound(root, 'codex', new Date(1_060_000))).toEqual(new Date(1_120_000));
+      pool.limitFound(child, { runner: 'codex' }, new Date(1_120_000));
+      expect(pool.limitFound(root, { runner: 'codex' }, new Date(1_060_000))).toEqual(new Date(1_120_000));
+    });
+
+    it('keeps one model\'s limit apart from its runner\'s own (#402)', () => {
+      const pool = new SlotPool(() => 4);
+      const root = node();
+      const child = node();
+      pool.join(root);
+      pool.join(child);
+      pool.limitFound(child, { runner: 'opencode', model: 'opencode/a' }, new Date(Date.now() + 120_000));
+
+      expect(pool.limited().has('opencode')).toBe(false);
+      expect(root.limitFound).toHaveBeenCalledWith({ runner: 'opencode', model: 'opencode/a' }, expect.any(Date));
     });
 
     it('keys its waits by runner', () => {
       vi.useFakeTimers({ now: 1_000_000 });
       const { pool, root, nodes: [child] } = tree(3);
-      pool.limitFound(child, 'codex', new Date(1_060_000));
-      pool.limitFound(root, 'claude-code', new Date(1_060_000));
+      pool.limitFound(child, { runner: 'codex' }, new Date(1_060_000));
+      pool.limitFound(root, { runner: 'claude-code' }, new Date(1_060_000));
       expect([...pool.limited()].sort()).toEqual(['claude-code', 'codex']);
     });
 
@@ -433,7 +445,7 @@ describe('a usage limit found by one node', () => {
       const root = node();
       pool.join(root);
       const at = new Date(Date.now() + 60_000);
-      expect(pool.limitFound(root, 'codex', at)).toEqual(at);
+      expect(pool.limitFound(root, { runner: 'codex' }, at)).toEqual(at);
       expect([...pool.limited()]).toEqual([]);
     });
   });

@@ -16,7 +16,7 @@ import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
 import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
-import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
+import { applySettings, foldRun, followSession, leaveSession, planLabel, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
 import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
@@ -862,9 +862,9 @@ function recordOf(plan: unknown): DecisionRecordEntry[] {
 
 /** What the plan says waits on the planner's usage limit; a hold with no time goes with the next message, so there is nothing to show. */
 function plannerResendOf(plan: unknown): TuiState['plannerResend'] {
-  const saved = (plan as { plannerResend?: { runner?: unknown; at?: unknown } } | null | undefined)?.plannerResend;
+  const saved = (plan as { plannerResend?: { runner?: unknown; model?: unknown; at?: unknown } } | null | undefined)?.plannerResend;
   if (typeof saved?.at !== 'string') return null;
-  return { ...(typeof saved.runner === 'string' ? { runner: saved.runner } : {}), at: saved.at };
+  return { ...(typeof saved.runner === 'string' ? { runner: saved.runner } : {}), ...(typeof saved.model === 'string' ? { model: planLabel(saved.model) } : {}), at: saved.at };
 }
 
 /** What the plan says of a planner paused on its context: why is in the transcript, so only the model is kept. */

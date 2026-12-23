@@ -49,6 +49,8 @@ export type RunEvent = {
   detail?: string;
   /** `usage_limit` only: the runner whose limit paused the task. */
   runner?: string;
+  /** `usage_limit` only: the one model the limit belongs to; absent when it is the runner's account's (#402). */
+  model?: string;
   /** `usage_limit`: when its tasks resume on their own (ISO time), null when they wait for a manual retry; `turn_retry`: the task's first try. */
   resumeAt?: string | null;
   /** `usage_limit` in a batch: every task the runner's limit paused in it, in arrival order. `auto_merge_held`: the tasks the gate's merge waits for. */
@@ -396,7 +398,7 @@ export function createWakePolicy(options: WakePolicyOptions): WakePolicy {
       if (event.kind === 'usage_limit') {
         // One limit is one fact however many of its runner's tasks it pauses:
         // they all resume, or wait, together.
-        const at = attention.findIndex((e) => e.kind === 'usage_limit' && e.runner === event.runner);
+        const at = attention.findIndex((e) => e.kind === 'usage_limit' && e.runner === event.runner && e.model === event.model);
         const taskIds = event.taskId === undefined ? [] : [event.taskId];
         if (at < 0) {
           attention.push({ ...event, taskIds });

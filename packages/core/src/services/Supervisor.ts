@@ -557,7 +557,7 @@ export class Supervisor {
     // inputs, and go again at the reset. With no reset to wait for, the run
     // carries on without its supervisor.
     if (err instanceof PlannerUsageLimitError) {
-      if (err.resendAt === null) this.giveUp(`the planner hit its usage limit and ${err.held ?? 'did not say when it resets'}`);
+      if (err.resendAt === null) this.giveUp(`the planner hit ${err.model === undefined ? 'its usage limit' : `the usage limit of ${err.model}`} and ${err.held ?? 'did not say when it resets'}`);
       return;
     }
     // Nor is a planner paused on its context: its wake-ups wait with the
@@ -1084,7 +1084,7 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
         ? `${many ? 'resume on their' : 'resumes on its'} own at ${event.resumeAt}`
         : `${many ? 'wait' : 'waits'} for a retry, as the reset time could not be read`;
       // What happened and when it ends come first: the list of tasks is the part that grows.
-      const paused = `${event.runner ?? 'its runner'}'s usage limit paused ${many ? `${ids.length} tasks` : 'a task'}, which ${resume}`;
+      const paused = `${event.model === undefined ? `${event.runner ?? 'its runner'}'s usage limit` : `the usage limit of ${event.model} on ${event.runner ?? 'its runner'}, which holds no other model,`} paused ${many ? `${ids.length} tasks` : 'a task'}, which ${resume}`;
       return ids.length === 0 ? paused : `${paused}: ${namedFirst(ids, describe)}`;
     }
   }

@@ -21,6 +21,7 @@ export interface TaskLogTask {
   awaitingReason?: AwaitingReason;
   skipReason?: string;
   resumeAt?: string | null;
+  limitedModel?: string;
   attemptUsage?: readonly AttemptUsage[];
 }
 
@@ -257,6 +258,7 @@ export class TaskLogViewHost {
         ...(task?.awaitingReason ? { awaitingReason: task.awaitingReason } : {}),
         ...(task?.skipReason !== undefined ? { skipReason: task.skipReason } : {}),
         resumeAt: task?.resumeAt ?? null,
+        ...(task?.limitedModel ? { limitedModel: task.limitedModel } : {}),
         idleSince,
         continuable,
         ...(repairWaits ? { repairWaits } : {}),

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { PlannerResendState } from '@ordewell/core';
-import { resumeTime } from '@ordewell/core/plan-utils';
+import { limitWords, resumeTime } from '@ordewell/core/plan-utils';
 import { useRunnerName } from '../../design/runners';
 
 /**
@@ -11,10 +11,12 @@ import { useRunnerName } from '../../design/runners';
 export default function PlannerResendBar({ resend, onCancel }: { resend?: PlannerResendState; onCancel: () => void }) {
   const nameOf = useRunnerName();
   if (!resend?.at) return null;
-  const whose = resend.runner ? `${nameOf(resend.runner)}'s` : 'the planner\'s';
+  const limit = resend.model
+    ? limitWords({ limitedModel: resend.model })
+    : `${resend.runner ? `${nameOf(resend.runner)}'s` : 'the planner\'s'} usage limit`;
   return (
     <div className="planner-resend" role="status">
-      <span className="planner-resend-text">Resending at {resumeTime(new Date(resend.at))}, once {whose} usage limit resets</span>
+      <span className="planner-resend-text">Resending at {resumeTime(new Date(resend.at))}, once {limit} resets</span>
       <button type="button" className="task-log-open-btn" onClick={onCancel}
         title="Keep it from going on its own: it goes with your next message">
         Don't resend

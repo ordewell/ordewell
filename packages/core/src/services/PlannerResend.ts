@@ -2,12 +2,14 @@ import type { LegacyPlanState, PlannerResendState, RunnerId } from '../models/Ta
 import { readUsageLimitReset, retryDelayMs, type TurnFailure } from './runnerExit';
 import { RELAPSE_MS, RESUME_MARGIN_MS, ResetWaits } from './LimitPauses';
 import { resumeTime } from '../taskRow/status';
-import { runnerLabel } from './RunnerAccounts';
+import { limitOwner } from './limitScope';
 
 export interface PlannerResendHost {
   plan(): LegacyPlanState | null;
   /** The runner the planner runs as now; null for a planner that is not a coding agent. */
   plannerRunner(): RunnerId | null;
+  /** The model the planner is set to; absent or undefined when it has none of its own. */
+  plannerModel?(): string | undefined;
   /** The wait ended at the reset: what waits may go now. */
   due(): void;
   /** The wait changed with no turn to say so: save and announce the plan. */
@@ -27,6 +29,8 @@ export interface PlannerLimit {
   text: string;
   /** When what the turn took goes again on its own; null when it waits for the user's next message. */
   resendAt: Date | null;
+  /** The one model the limit belongs to (#402); absent when it is the account's. */
+  model?: string;
   /** Why nothing goes again on its own, when nothing does: what the planner did, as in "the planner hit its usage limit and …". */
   held?: string;
   /** A planner tool's change in the turn took its inputs as answered (ADR-0022 P2): nothing of it waits to be sent again. */
@@ -48,7 +52,7 @@ const WAIT = 'planner';
  *
  * Without a time — the reset could not be read, the resend hit the limit
  * again at once, the user cancelled it, or the planner moved to another
- * runner, whose account the limit is not — what waits is held for the next
+ * runner or model, whose the limit is not — what waits is held for the next
  * input instead, the user's message or a wake-up: nothing is sent that no
  * one asked for since.
  */
@@ -74,28 +78,28 @@ export class PlannerResend {
     const relapsed = this.resentAt !== null && now.getTime() - this.resentAt < RELAPSE_MS;
     this.resentAt = null;
     this.waits.clear();
-    const name = runner ? runnerLabel(runner) : 'Planner';
+    const { name, scope } = this.whose(runner, said);
     // An API planner has no runner and no words to read, but its client's
     // error states the reset as a field, which `said` carries.
     const reset = relapsed ? null : readUsageLimitReset(runner ?? '', said, now);
     if (!reset && this.host.actsForUser?.()) {
       const at = new Date(now.getTime() + retryDelayMs(this.unknownTries++));
-      if (plan) plan.plannerResend = { runner, at: at.toISOString() };
+      if (plan) plan.plannerResend = { runner, ...scope, at: at.toISOString() };
       this.waits.arm(WAIT, at);
-      return { text: `${name} usage limit; it did not say when it resets. The run is at Act, so it is tried again at ${resumeTime(at, now)}, and later again if need be; anything you send meanwhile goes with it.`, resendAt: at };
+      return { text: `${name} usage limit; it did not say when it resets. The run is at Act, so it is tried again at ${resumeTime(at, now)}, and later again if need be; anything you send meanwhile goes with it.`, resendAt: at, ...scope };
     }
     if (!reset) {
-      if (plan) plan.plannerResend = runner ? { runner } : {};
+      if (plan) plan.plannerResend = withoutTime({ runner, ...scope });
       const held = relapsed ? 'hit it again right after the resend' : 'did not say when it resets';
       const text = relapsed
         ? `${name} usage limit again right after the resend, so nothing is resent on its own. ${HELD}`
         : `${name} usage limit; it did not say when it resets. ${HELD}`;
-      return { text, resendAt: null, held };
+      return { text, resendAt: null, held, ...scope };
     }
     const at = new Date(reset.getTime() + RESUME_MARGIN_MS);
-    if (plan) plan.plannerResend = { runner, at: at.toISOString() };
+    if (plan) plan.plannerResend = { runner, ...scope, at: at.toISOString() };
     this.waits.arm(WAIT, at);
-    return { text: `${name} usage limit, resets ${resumeTime(reset, now)}. Resending at ${resumeTime(at, now)}; anything you send meanwhile goes with it.`, resendAt: at };
+    return { text: `${name} usage limit, resets ${resumeTime(reset, now)}. Resending at ${resumeTime(at, now)}; anything you send meanwhile goes with it.`, resendAt: at, ...scope };
   }
 
   /**
@@ -114,14 +118,15 @@ export class PlannerResend {
     this.resentAt = null;
     this.waits.clear();
     const reset = readUsageLimitReset(runner ?? '', said, now);
-    const name = runner ? runnerLabel(runner) : 'Planner';
-    if (!reset) return { text: `${name} usage limit. What the planner changed before it stays, and nothing waits to be sent again.`, resendAt: null, held: 'had already made its change', answered: true };
+    const { name, scope } = this.whose(runner, said);
+    if (!reset) return { ...scope, text: `${name} usage limit. What the planner changed before it stays, and nothing waits to be sent again.`, resendAt: null, held: 'had already made its change', answered: true };
     const at = new Date(reset.getTime() + RESUME_MARGIN_MS);
-    if (plan) plan.plannerResend = { runner, at: at.toISOString() };
+    if (plan) plan.plannerResend = { runner, ...scope, at: at.toISOString() };
     this.waits.arm(WAIT, at);
     return {
       text: `${name} usage limit, resets ${resumeTime(reset, now)}. What the planner changed before it stays, and nothing waits to be sent again; what arrives meanwhile goes at ${resumeTime(at, now)}.`,
       resendAt: at,
+      ...scope,
       answered: true,
     };
   }
@@ -145,7 +150,7 @@ export class PlannerResend {
     const saved = plan?.plannerResend;
     if (!plan || saved?.at === undefined) return false;
     this.waits.clear();
-    plan.plannerResend = held(saved);
+    plan.plannerResend = withoutTime(saved);
     return true;
   }
 
@@ -173,9 +178,9 @@ export class PlannerResend {
     const saved = plan?.plannerResend;
     if (!plan || saved?.at === undefined) return;
     if (this.switched(saved)) {
-      plan.plannerResend = held(saved);
+      plan.plannerResend = withoutTime(saved);
       this.host.changed();
-      this.host.notice(`The planner no longer runs on ${runnerLabel(saved.runner ?? '')}, whose usage limit it waited on, so nothing was resent. ${HELD}`);
+      this.host.notice(`The planner no longer runs on ${limitOwner({ runner: saved.runner ?? '', model: saved.model })}, whose usage limit it waited on, so nothing was resent. ${HELD}`);
       return;
     }
     delete plan.plannerResend;
@@ -190,10 +195,19 @@ export class PlannerResend {
   }
 
   private switched(saved: PlannerResendState): boolean {
-    return saved.runner !== undefined && saved.runner !== (this.host.plannerRunner() ?? undefined);
+    if (saved.runner !== undefined && saved.runner !== (this.host.plannerRunner() ?? undefined)) return true;
+    const model = this.host.plannerModel?.();
+    return saved.model !== undefined && model !== undefined && saved.model !== model;
+  }
+
+  /** Whose limit it is, as a line opens with it and as the plan and its caller keep it. */
+  private whose(runner: RunnerId | undefined, said: TurnFailure): { name: string; scope: { model?: string } } {
+    const model = said.usageLimit ? said.usageLimit.model : undefined;
+    if (!runner) return { name: 'Planner', scope: {} };
+    return { name: limitOwner({ runner, model }), scope: model === undefined ? {} : { model } };
   }
 }
 
-function held({ runner }: PlannerResendState): PlannerResendState {
-  return runner ? { runner } : {};
+function withoutTime({ runner, model }: PlannerResendState): PlannerResendState {
+  return { ...(runner ? { runner } : {}), ...(model === undefined ? {} : { model }) };
 }

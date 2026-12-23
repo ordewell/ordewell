@@ -58,9 +58,15 @@ const AWAITING_LABELS: Record<AwaitingReason, string> = {
   'turn-failed': 'Its turn failed',
 };
 
-/** What an awaiting_user task waits on (ADR-0018, W1); null when no reason was saved. */
-export function awaitingLabel(task: { status: string; awaitingReason?: AwaitingReason }): string | null {
+/** What an awaiting_user task waits on (ADR-0018, W1); null when no reason was saved. A limit that is one model's names it (#402). */
+export function awaitingLabel(task: { status: string; awaitingReason?: AwaitingReason; limitedModel?: string }): string | null {
+  if (task.status === 'awaiting_user' && task.awaitingReason === 'usage-limit' && task.limitedModel) return `Paused on ${limitWords(task)}`;
   return task.status === 'awaiting_user' && task.awaitingReason ? AWAITING_LABELS[task.awaitingReason] : null;
+}
+
+/** The limit a paused task waits on, inside a sentence: "a usage limit", or "the usage limit of opencode/glm-5.3". */
+export function limitWords(task: { limitedModel?: string }, account = 'a usage limit'): string {
+  return task.limitedModel ? `the usage limit of ${task.limitedModel}` : account;
 }
 
 const REPAIR_WAIT_LABELS: Record<RepairWait, string> = {

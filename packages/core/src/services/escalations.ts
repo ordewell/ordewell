@@ -5,7 +5,7 @@ import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { flattenTasksWithParents, type Task, type TaskWithParent } from '../models/Task';
 import { taskRowActions } from '../taskRow/actions';
 import { manualOverrideConfirmation, pastGateConfirmation } from '../taskRow/texts';
-import { holdLabel } from '../taskRow/status';
+import { holdLabel, limitWords } from '../taskRow/status';
 import { canContinue } from './continuation';
 import { checkStart, type CheckStart } from './LoopRounds';
 import { waitOf, type StartWait, type StartWaitKind } from './readiness';
@@ -328,7 +328,7 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
   switch (task.awaitingReason) {
     case 'usage-limit': {
       if (task.resumeAt) return null;
-      const reason = 'Paused on its runner\'s usage limit, with no resume scheduled.';
+      const reason = `Paused on ${limitWords(task, 'its runner\'s usage limit')}, with no resume scheduled.${task.limitedModel ? ' Its runner\'s other models are not held.' : ''}`;
       // A resume goes on with the attempt the limit cut short, so what holds a new start does not hold it.
       if (canContinue(task)) return { kind: 'usage-limit', reason, options: [{ id: 'resume', label: 'Resume now', note: 'optional' }, SKIP, ...completeOption(row, input.run)] };
       return { kind: 'usage-limit', reason: naming(row, reason, input, rows), options: [...retry(row, input), SKIP, ...completeOption(row, input.run)] };
@@ -683,6 +683,7 @@ function withGuides(list: Escalation[], input: EscalationInput, rows: Rows): Esc
         ? { landingNeeds: row.task.verdict?.undeclaredWrites?.length ? 'undeclared-writes' as const : 'git' as const }
         : {}),
       ...(row ? { ref: row.ref, byHand: row.task.type === 'user' } : {}),
+      ...(row?.task.limitedModel ? { limitedModel: row.task.limitedModel } : {}),
       ...(escalation.resolver ? { resolver: refOf(escalation.resolver) } : {}),
     });
     return { ...escalation, guide };

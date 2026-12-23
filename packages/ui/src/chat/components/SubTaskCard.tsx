@@ -318,7 +318,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
 
         <AssignmentFlag row={row} />
 
-        <UsageLimitControls taskId={task.id} row={row} onResumeNow={onResumeNow} onCancelResume={onCancelResume} />
+        <UsageLimitControls taskId={task.id} row={row} limitedModel={task.limitedModel} onResumeNow={onResumeNow} onCancelResume={onCancelResume} />
       </div>
       {/* Descendants stay inside this card's subtree, so a status filter that
           matches a grandchild finds its data-status under the top-level row. */}

@@ -29,4 +29,19 @@ describe("PlannerResend: the planner's usage-limit line", () => {
       'Claude Code · Work usage limit. What the planner changed before it stays, and nothing waits to be sent again.',
     );
   });
+
+  it('names the model when the limit is that model\'s, and lets a planner moved to another model go (#402)', () => {
+    let model = 'opencode/a';
+    const plan = { tasks: [] } as unknown as LegacyPlanState;
+    const waits = new PlannerResend({ plan: () => plan, plannerRunner: () => 'opencode', plannerModel: () => model, due: () => {}, changed: () => {}, notice: () => {} });
+    const at = new Date(Date.now() + 3_600_000).toISOString();
+
+    const limit = waits.limited({ message: 'reached', usageLimit: { model: 'opencode/a', resetsAt: at } });
+    expect(limit.text).toMatch(/^opencode\/a on OpenCode usage limit, resets /);
+    expect(plan.plannerResend).toMatchObject({ runner: 'opencode', model: 'opencode/a' });
+    expect(waits.arrived()).toBe(false);
+    model = 'opencode/b';
+    expect(waits.arrived()).toBe(true);
+    expect(plan.plannerResend).toBeUndefined();
+  });
 });

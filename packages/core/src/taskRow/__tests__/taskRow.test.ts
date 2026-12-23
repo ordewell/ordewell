@@ -146,6 +146,7 @@ describe('a task paused on a usage limit', () => {
     expect(taskRowActions({ ...paused, resumeAt }, 'subtask')).toEqual(['cancel-resume', 'complete']);
     expect(taskRowActions(paused)).toEqual(['skip', 'complete']);
     expect(taskRowView(subject({ ...paused, resumeAt }), { now }).resumes).toBe('Resumes at 8:10pm');
+    expect(taskRowView(subject({ ...paused, resumeAt, limitedModel: 'opencode/a' }), { now }).awaiting).toBe('Paused on the usage limit of opencode/a');
     expect(taskRowView(subject(paused), { now }).resumes).toBeNull();
   });
 

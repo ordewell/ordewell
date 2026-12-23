@@ -557,6 +557,20 @@ and completion evidence.
   `onUsageLimitWait` announces each pause and
   each change to its resume, with the time or null, for a supervisor to wake on;
   a cancelled resume is marked as one, so it wakes nobody.
+  **A limit of one model (#402).** Where the runner says the limit is one
+  model's, not the account's (`UsageLimitSignal.model`), the pause is that
+  model's (`Task.limitedModel`): it has a wait of its own, it holds no run, and
+  the start rule keeps only the tasks assigned that model. The run stays open
+  for its reset, every surface names the model, and a task moved to another
+  model resumes at once in its saved session. Only a refusal that says so
+  counts. OpenCode 2.x has one, `provider.model-budget-limit`, a workspace
+  budget over chosen models, with its reset in `resetsAt`; the model is the one
+  of the step it refused. Its `provider.free-limit` stays the account's though
+  its words end "or switch models": in the last limiter OpenCode published most
+  free models shared one count per address and a few had their own, users see
+  every free model refused at once, and the refusal does not say which ran out. A
+  limit that does not say is the account's. Ordewell moves no task to another
+  model by itself.
 - **Provider errors (E1).** A turn that fails on its provider's error, not
   the account's or the task's, has not failed the task either: an HTTP 5xx,
   Claude Code's `API Error: 5xx`, an overload, OpenCode's `Provider returned
@@ -878,3 +892,4 @@ transport is retained for take-over.
 - 2026-12-22 — P1: the trim waits for the user's `logCleanupDays`, not a fixed 60 days, 0 turns it off, and unpinning a session starts its days again.
 - 2026-12-23 — W1: a long tool call pauses the running-long clock for at most an hour and is then flagged by name, and a script that waits by design is quiet after two hours, not ten minutes ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R4).
 - 2026-12-23 — W1: from review: those pauses add up to an hour at most between two flags, over all calls.
+- 2026-12-23 — U1: a limit OpenCode says is one model's holds only that model's tasks and names it; its free limit, which does not say whose count ran out, stays the account's (#402).

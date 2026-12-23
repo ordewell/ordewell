@@ -43,7 +43,7 @@ export function scopeChange(told: AssignmentScope, now: AssignmentScope): ScopeC
  * for the same reason holds a model the user picked off the allowlist (ADR-0003)
  * or one the planner was told of, and the planner is not asked to move it.
  */
-export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & Pick<Task, 'title' | 'awaitingReason' | 'resumeAt'> }[], scope: AssignmentScope, told?: AssignmentScope): (FlaggedTask & AssignmentStanding & { text: string })[] {
+export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & Pick<Task, 'title' | 'awaitingReason' | 'resumeAt' | 'limitedModel'> }[], scope: AssignmentScope, told?: AssignmentScope): (FlaggedTask & AssignmentStanding & { text: string })[] {
   // Read with what is known now, as scopeChange reads both.
   const before = told && { ...told, models: scope.models };
   return rows.flatMap(({ ref, task }) => {
@@ -56,7 +56,7 @@ export function flaggedTasks(rows: readonly { ref: string; task: AssignedTask & 
       ? { ...before, enabledRunners: [...before.enabledRunners, task.assignedRunner] }
       : before);
     if (was && assignmentIssueText(was) === text) return [];
-    return [{ ref, title: task.title, task, text, status: task.status, awaitingReason: task.awaitingReason, resumeAt: task.resumeAt }];
+    return [{ ref, title: task.title, task, text, status: task.status, awaitingReason: task.awaitingReason, resumeAt: task.resumeAt, ...(task.limitedModel ? { limitedModel: task.limitedModel } : {}) }];
   });
 }
 

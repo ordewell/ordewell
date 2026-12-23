@@ -1112,7 +1112,7 @@ export class Session {
       usageLimit: (said, answered) => {
         const limit = this.turns.usageLimit(said, answered);
         const runner = runnerForProvider(this.config.aiProvider);
-        if (this.position.turnsTakeTreeSlots && limit.resendAt && runner) this.orchestrator.plannerLimited(runner, limit.resendAt);
+        if (this.position.turnsTakeTreeSlots && limit.resendAt && runner) this.orchestrator.plannerLimited({ runner, ...(limit.model === undefined ? {} : { model: limit.model }) }, limit.resendAt);
         return limit;
       },
       contextPaused: (details, committed) => this.turns.contextPaused(details, committed),
@@ -1198,6 +1198,7 @@ export class Session {
       notice: (message) => this.notice('error', message),
       wakeUpsRefused: (err) => this.supervision.wakeUpsRefused(err),
       plannerRunner: () => runnerForProvider(this.config.aiProvider),
+      plannerModel: () => this.config.orchestratorModel?.trim() || undefined,
     });
 
     this.supervision = new RunSupervision({
@@ -2192,9 +2193,9 @@ export class Session {
         this.funds.woken(this.runs.childSession(data.taskId) ?? '');
         relay.onCheckpoint(data);
       },
-      onUsageLimitWait: ({ taskId, runner, resumeAt, cancelled, retried }) => {
+      onUsageLimitWait: ({ taskId, runner, model, resumeAt, cancelled, retried }) => {
         // A later try of a wait the supervisor heard of as it began is no news to it.
-        if (!cancelled && !retried) this.supervision.observe({ kind: 'usage_limit', taskId, runner, resumeAt });
+        if (!cancelled && !retried) this.supervision.observe({ kind: 'usage_limit', taskId, runner, ...(model === undefined ? {} : { model }), resumeAt });
       },
       onRetryWait: ({ taskId, kind, resumeAt, why }) => {
         // Nobody may be watching, so the notify command hears of the wait once, however many tries follow.

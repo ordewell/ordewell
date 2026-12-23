@@ -21,7 +21,7 @@ const planText = (value: unknown, fallback = ''): string => sanitize(String(valu
  * frame with it — the plan pane's meta rows are `truncate`d, not wrapped, so
  * nothing downstream would split it.
  */
-const planLabel = (value: unknown, fallback = ''): string => planText(value, fallback).replace(/\n+/g, ' ');
+export const planLabel = (value: unknown, fallback = ''): string => planText(value, fallback).replace(/\n+/g, ' ');
 
 /** A wire value as a record to read fields off, or an empty one when it is not an object at all. */
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -105,6 +105,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     isolation: t.isolation,
     awaitingReason: t.status === 'awaiting_user' && isAwaitingReason(t.awaitingReason) ? t.awaitingReason : undefined,
     ...(t.status === 'awaiting_user' && (t.awaitingReason === 'usage-limit' || t.awaitingReason === 'turn-failed') && typeof t.resumeAt === 'string' ? { resumeAt: t.resumeAt } : {}),
+    ...(t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit' && typeof t.limitedModel === 'string' ? { limitedModel: planLabel(t.limitedModel) } : {}),
     ...(t.status === 'skipped' && typeof t.skipReason === 'string' ? { skipReason: sanitize(t.skipReason) } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(Array.isArray(t.replaces) && t.replaces.length > 0 ? { replaces: t.replaces.map((id) => planLabel(id)) } : {}),

@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, limitWords, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -323,6 +323,7 @@ function logHeaderTask(task: TaskView | undefined): TaskLogHeaderTask {
     ...(task?.awaitingReason ? { awaitingReason: task.awaitingReason } : {}),
     ...(task?.skipReason !== undefined ? { skipReason: task.skipReason } : {}),
     resumeAt: task?.resumeAt ?? null,
+    ...(task?.limitedModel ? { limitedModel: task.limitedModel } : {}),
     idleSince: task?.idleSince ?? null,
     continuable: task?.continuable === true,
     ...(task?.isolation?.state === 'conflict' && task.isolation.repairWaits ? { repairWaits: task.isolation.repairWaits } : {}),
@@ -461,7 +462,7 @@ export function chatActivity(state: TuiState): ChatActivity | null {
   }
   const retrying = task.awaitingReason === 'turn-failed';
   const at = task.status === 'awaiting_user' && (task.awaitingReason === 'usage-limit' || retrying) && task.resumeAt ? new Date(task.resumeAt) : null;
-  if (at && !Number.isNaN(at.getTime())) return { label: retrying ? `turn failed · retrying ${resumeTime(at)}` : `paused · resumes ${resumeTime(at)}`, busy: false };
+  if (at && !Number.isNaN(at.getTime())) return { label: retrying ? `turn failed · retrying ${resumeTime(at)}` : `paused${task.limitedModel ? ` on ${task.limitedModel}` : ''} · resumes ${resumeTime(at)}`, busy: false };
   return null;
 }
 
@@ -806,7 +807,8 @@ function plannerResendRow(state: TuiState, cols: number): string[] {
   const at = plannerResend ? new Date(plannerResend.at) : null;
   if (!plannerResend || !at || Number.isNaN(at.getTime())) return [];
   const whose = plannerResend.runner ? `${plannerResend.runner}'s` : "the planner's";
-  return [style.yellow(truncate(`⏸ Resending at ${resumeTime(at)}, once ${whose} usage limit resets · /resend cancel keeps it for your next message`, cols))];
+  const limit = plannerResend.model ? limitWords({ limitedModel: plannerResend.model }) : `${whose} usage limit`;
+  return [style.yellow(truncate(`⏸ Resending at ${resumeTime(at)}, once ${limit} resets · /resend cancel keeps it for your next message`, cols))];
 }
 
 /** The planner paused on its context, pinned beside the usage rows; not while a turn runs, which a retry is. */
@@ -1791,10 +1793,10 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   }
   const resumable = row.actions.includes('resume-now');
   if (row.resumes) {
-    const until = task.awaitingReason === 'turn-failed' ? 'after a failed turn' : 'once the usage limit resets';
+    const until = task.awaitingReason === 'turn-failed' ? 'after a failed turn' : `once ${limitWords(task, 'the usage limit')} resets`;
     lines.push(...statusLines(style.yellow, '⏸', `${inRow(row.resumes)}, ${until}: ${resumable ? 'r resume now · ' : ''}c don't resume`, cols, bodyPad));
   } else if (resumable) {
-    lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? 'its turn failed, with no retry scheduled: r resume now' : 'waits for the usage limit to reset: r resume now', cols, bodyPad));
+    lines.push(...statusLines(style.yellow, '⏸', task.awaitingReason === 'turn-failed' ? 'its turn failed, with no retry scheduled: r resume now' : `waits for ${limitWords(task, 'the usage limit')} to reset: r resume now`, cols, bodyPad));
   }
   if (row.opsChangedFiles) {
     lines.push(...statusLines(style.yellow, '⚠', 'an ops task changed tracked files: check them, then m done or /retry', cols, bodyPad));

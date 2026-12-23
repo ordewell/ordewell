@@ -77,12 +77,12 @@ describe('reduceRun', () => {
 
   describe('task messages', () => {
     const waiting = play([
-      generated([planned('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit', resumeAt: '2026-10-13T10:00:00.000Z', subtasks: [planned('t1.1', 1)] })]),
-      { type: 'status_update', tasks: [{ id: 't1', status: 'awaiting_user', verdict: null, awaitingReason: 'usage-limit', resumeAt: '2026-10-13T10:00:00.000Z', idleSince: null }] },
+      generated([planned('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit', limitedModel: 'opencode/a', resumeAt: '2026-10-13T10:00:00.000Z', subtasks: [planned('t1.1', 1)] })]),
+      { type: 'status_update', tasks: [{ id: 't1', status: 'awaiting_user', verdict: null, awaitingReason: 'usage-limit', limitedModel: 'opencode/a', resumeAt: '2026-10-13T10:00:00.000Z', idleSince: null }] },
     ]);
 
     it.each<[string, RunInput, Partial<RunTask>]>([
-      ['task_started runs the task and ends its wait', { type: 'task_started', taskId: 't1', order: 1, title: 'Task t1', runner: 'claude-code' }, { status: 'in_progress', awaitingReason: undefined, resumeAt: undefined }],
+      ['task_started runs the task and ends its wait', { type: 'task_started', taskId: 't1', order: 1, title: 'Task t1', runner: 'claude-code' }, { status: 'in_progress', awaitingReason: undefined, limitedModel: undefined, resumeAt: undefined }],
       ['task_updated patches plan fields', { type: 'task_updated', taskId: 't1', changes: { title: 'Renamed', skills: ['tdd'], dependencies: ['t0'] } }, { title: 'Renamed', skills: ['tdd'], dependencies: ['t0'] }],
       ['task_updated leaves status-only fields to the stream', { type: 'task_updated', taskId: 't1', changes: { idleSince: 'x', verdict: null } }, {}],
     ])('%s', (_name, input, change) => {

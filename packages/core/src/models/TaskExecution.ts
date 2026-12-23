@@ -46,6 +46,7 @@ export const TASK_FIELDS = {
   // Moved by status changes and cleared at an attempt's start (ADR-0053), so a fresh attempt asked for leaves it.
   waitsEnded: 'execution',
   resumeAt: 'attempt',
+  limitedModel: 'attempt',
   carriedFrom: 'attempt',
   parked: 'attempt',
   retryNote: 'attempt',

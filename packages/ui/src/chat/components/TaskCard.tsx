@@ -271,16 +271,18 @@ const ACTION_LABELS: Record<TaskRowAction, string> = {
  * whether or not the plan reads as executing: the pause holds the run, so a
  * held run's card would otherwise hide them.
  */
-export function UsageLimitControls({ taskId, row, onResumeNow, onCancelResume }: {
+export function UsageLimitControls({ taskId, row, limitedModel, onResumeNow, onCancelResume }: {
   taskId: string;
   row: Pick<TaskRowView, 'resumes' | 'actions'>;
+  /** The one model whose limit paused it; absent when the limit is its runner's account's. */
+  limitedModel?: string;
   onResumeNow?: (taskId: string) => void;
   onCancelResume?: (taskId: string) => void;
 }) {
   return (
     <>
       {row.resumes && (
-        <span className="task-isolation-badge gate" title="Its runner hit its usage limit. The task resumes on its own once the limit resets.">
+        <span className="task-isolation-badge gate" title={`${limitedModel ? `${limitedModel} hit its usage limit; its runner's other models are not held.` : 'Its runner hit its usage limit.'} The task resumes on its own once the limit resets.`}>
           {row.resumes}
         </span>
       )}
@@ -924,7 +926,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
       </div>
       {(!asRow || expanded) && <div className="task-footer-controls">
         {/* As plain as a task that waits on the user (ADR-0020). */}
-        <UsageLimitControls taskId={task.id} row={row} onResumeNow={onResumeNow} onCancelResume={onCancelResume} />
+        <UsageLimitControls taskId={task.id} row={row} limitedModel={task.limitedModel} onResumeNow={onResumeNow} onCancelResume={onCancelResume} />
 
         {/* The scheduler leaves it for the user (ADR-0035): it must read as waiting on them, not as next in line. */}
         {row.waitsForApproval && (

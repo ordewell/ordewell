@@ -124,7 +124,7 @@ export class PlanStore {
   /** Every task's status and what it waits for, to tell cheaply whether one has changed since this was read. */
   statusMark(): string {
     if (this._statusMark?.revision !== this._revision) {
-      this._statusMark = { revision: this._revision, mark: this._allTasks.map((t) => `${t.status}:${t.awaitingReason ?? ''}:${t.resumeAt ?? ''}`).join() };
+      this._statusMark = { revision: this._revision, mark: this._allTasks.map((t) => `${t.status}:${t.awaitingReason ?? ''}:${t.resumeAt ?? ''}:${t.limitedModel ?? ''}`).join() };
     }
     return this._statusMark.mark;
   }
@@ -366,6 +366,7 @@ export class PlanStore {
     if (reason) task.awaitingReason = reason;
     else delete task.awaitingReason;
     delete task.resumeAt;
+    delete task.limitedModel;
     delete task.skipReason;
     delete task.skipOrigin;
     delete task.opsReverted;
@@ -383,6 +384,12 @@ export class PlanStore {
     if (!task || (task.awaitingReason !== 'usage-limit' && task.awaitingReason !== 'turn-failed')) return;
     if (resumeAt) task.resumeAt = resumeAt;
     else delete task.resumeAt;
+  }
+
+  /** Saved beside the `usage-limit` wait it explains: see {@link Task.limitedModel}. */
+  setLimitedModel(id: string, model: string): void {
+    const task = this.edit(id);
+    if (task?.awaitingReason === 'usage-limit') task.limitedModel = model;
   }
 
   markPending(id: string): void {
@@ -487,6 +494,7 @@ export class PlanStore {
     delete task.awaitingReason;
     delete task.parkedQuestion;
     delete task.resumeAt;
+    delete task.limitedModel;
     delete task.skipReason;
     delete task.skipOrigin;
     delete task.reverted;

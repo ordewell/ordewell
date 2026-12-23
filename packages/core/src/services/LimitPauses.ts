@@ -2,7 +2,7 @@ import { pausedOnLimit, waitsForReset, type Task } from '../models/Task';
 import { handoffKept, type AttemptKind } from './attemptKind';
 import type { PlanStore } from './PlanStore';
 import { summarizeOutput } from './promptAugment';
-import { runnerLabel } from './RunnerAccounts';
+import { limitKey, limitOfKey, limitOwner, movedOffLimit, type LimitScope } from './limitScope';
 import { readUsageLimitReset, type TurnFailure } from './runnerExit';
 import { resumeTime } from '../taskRow/status';
 import { quotedList } from '../utils/quotedList';
@@ -21,6 +21,8 @@ export const RELAPSE_MS = 5 * 60_000;
 export interface LimitWait {
   taskId: string;
   runner: string;
+  /** The one model the limit belongs to; absent when it is the runner's account's. */
+  model?: string;
   resumeAt: string | null;
   /** The resume was cancelled, which is no new pause. */
   cancelled?: true;
@@ -31,7 +33,7 @@ export interface LimitWait {
 /**
  * A resume the user, planner or supervisor asked for before the reset; see
  * {@link LimitPauses.resumeNow}. It sweeps along every other task waiting on
- * the same runner's reset.
+ * the same limit's reset.
  */
 export interface ResumeNow {
   taskId: string;
@@ -61,7 +63,7 @@ export interface HeldRun {
 }
 
 export interface LimitPausesHost {
-  readonly store: Pick<PlanStore, 'get' | 'allTasks' | 'resolveTaskRunner' | 'markAwaitingUser' | 'setTaskResumeAt' | 'setTaskOutputSummary'>;
+  readonly store: Pick<PlanStore, 'get' | 'allTasks' | 'resolveTaskRunner' | 'markAwaitingUser' | 'setLimitedModel' | 'setTaskResumeAt' | 'setTaskOutputSummary'>;
   readonly run: HeldRun;
   tell(level: 'info' | 'warn', message: string): void;
   waitChanged(wait: LimitWait): void;
@@ -73,8 +75,8 @@ export interface LimitPausesHost {
   settled(taskId: string): Promise<void>;
   /** Start the next attempt of a task its reset, or `now`, resumes, as a continue of its saved session. */
   resume(taskId: string, now?: ResumeNow): Promise<void>;
-  /** The reset of a limit this Session found, as its tree has it: a runner's limit is the account's, not one Session's (ADR-0055 D18). */
-  limitFound?(runner: string, at: Date): Date;
+  /** The reset of a limit this Session found, as its tree has it: a limit is the account's, or its model's, not one Session's (ADR-0055 D18). */
+  limitFound?(limit: LimitScope, at: Date): Date;
   /**
    * At Act, when to try a task whose reset could not be read, or that hit
    * the limit again right after its resume, counting the try (`first` for the
@@ -92,13 +94,15 @@ export interface LimitPausesHost {
  * since the attempt the limit cut short goes on at the resume, and a failure
  * would read as one everywhere it is shown. The task waits on the user with
  * reason `usage-limit`, and, when the runner said when its limit resets,
- * joins its runner's one wait and holds the run until then.
+ * joins that limit's one wait and holds the run until then. A limit the runner
+ * says is one model's (#402) has a wait of its own and holds no run: only that
+ * model's tasks would spend it, and the start rule keeps those.
  *
  * The tasks, and when each resumes, stay on the plan; this keeps the wait per
- * runner and the hold on the run, and ends both however the last wait goes.
+ * limit and the hold on the run, and ends both however the last wait goes.
  */
 export class LimitPauses {
-  private readonly waits = new ResetWaits((runner) => this.host.unawaited(this.resumeRunner(runner), `Could not resume the tasks paused on the usage limit of ${runnerLabel(runner)}`));
+  private readonly waits = new ResetWaits((key) => this.host.unawaited(this.resumeWaiting(limitOfKey(key)), `Could not resume the tasks paused on the usage limit of ${limitOwner(limitOfKey(key))}`));
 
   constructor(private readonly host: LimitPausesHost) {}
 
@@ -114,12 +118,15 @@ export class LimitPauses {
     const { store } = this.host;
     const task = store.get(taskId);
     if (!task) return;
+    const model = typeof said === 'object' && said.usageLimit ? said.usageLimit.model : undefined;
+    const limit: LimitScope = { runner: attempt.runner, ...(model === undefined ? {} : { model }) };
     store.markAwaitingUser(taskId, 'usage-limit');
+    if (model !== undefined) store.setLimitedModel(taskId, model);
     // A task an edit made manual has no resume to wait for: `settled` releases it (ADR-0053), so it holds nothing and promises nothing.
-    if (task.type === 'user') this.host.tell('info', `Task "${task.title}" stopped: ${runnerLabel(attempt.runner)} hit its usage limit. It is a manual task now, so it is yours to do.`);
-    else this.waitForReset(task, attempt, said);
+    if (task.type === 'user') this.host.tell('info', `Task "${task.title}" stopped: ${limitOwner(limit)} hit its usage limit. It is a manual task now, so it is yours to do.`);
+    else this.waitForReset(task, attempt, said, limit);
     // Words are the turn's whole output, too long to stand as the reason.
-    const reason = typeof said === 'string' ? `${runnerLabel(attempt.runner)} hit its usage limit` : said.message;
+    const reason = typeof said === 'string' ? `${limitOwner(limit)} hit its usage limit` : said.message;
     store.setTaskOutputSummary(taskId, summarizeOutput(reason, output), handoffKept(task, attempt.kind));
     // Only with one: an await with nothing to let go would let an edit reach the task before what follows the pause settles it.
     if (attempt.worktree) await this.host.leaveWorktree(taskId, attempt);
@@ -134,11 +141,11 @@ export class LimitPauses {
     const { store } = this.host;
     const task = store.get(taskId);
     if (!task || !waitsForReset(task)) return false;
-    const runner = store.resolveTaskRunner(task);
+    const limit = this.limitOf(task);
     store.setTaskResumeAt(taskId, undefined);
-    if (this.waitingOn(runner).length === 0) this.waits.disarm(runner);
+    if (this.waitingOn(limit).length === 0) this.waits.disarm(limitKey(limit));
     this.releaseHold();
-    this.host.waitChanged({ taskId, runner, resumeAt: null, cancelled: true });
+    this.host.waitChanged({ taskId, ...limit, resumeAt: null, cancelled: true });
     this.host.changed();
     return true;
   }
@@ -155,7 +162,7 @@ export class LimitPauses {
    * timer resumes a wait nothing owes, and the hold goes once nothing waits.
    */
   recount(): void {
-    for (const runner of this.waits.armed()) if (this.waitingOn(runner).length === 0) this.waits.disarm(runner);
+    for (const key of this.waits.armed()) if (this.waitingOn(limitOfKey(key)).length === 0) this.waits.disarm(key);
     this.releaseHold();
   }
 
@@ -183,27 +190,34 @@ export class LimitPauses {
     for (const t of store.allTasks.filter(waitsForReset)) {
       if (Number.isNaN(Date.parse(t.resumeAt ?? ''))) store.setTaskResumeAt(t.id, undefined);
     }
-    const runners = new Set(store.allTasks.filter(waitsForReset).map((t) => store.resolveTaskRunner(t)));
-    for (const runner of runners) this.arm(runner);
+    const keys = new Set(store.allTasks.filter(waitsForReset).map((t) => limitKey(this.limitOf(t))));
+    for (const key of keys) this.arm(limitOfKey(key));
   }
 
   /**
    * Resume a paused task now, the user having said its limit reset early. The
-   * limit is the runner's account's, so every task waiting on that runner's
-   * reset resumes with it, as at the reset itself. The caller refuses one that
-   * cannot start before calling this, so a refusal changes no resume.
+   * limit is the runner's account's, or one model's, so every task waiting on
+   * that reset resumes with it, as at the reset itself. One since moved to a
+   * model the limit does not hold resumes alone: that says nothing of the
+   * reset. The caller refuses one that cannot start before calling this, so a
+   * refusal changes no resume.
    */
   async resumeNow(now: ResumeNow): Promise<void> {
     const task = this.host.store.get(now.taskId);
     if (!task || !pausedOnLimit(task)) return;
-    const runner = this.host.store.resolveTaskRunner(task);
-    this.waits.disarm(runner);
+    const limit = this.limitOf(task);
+    if (movedOffLimit(task)) {
+      await this.host.resume(task.id, now);
+      this.recount();
+      return;
+    }
+    this.waits.disarm(limitKey(limit));
     try {
-      await this.resumeRunner(runner, now);
+      await this.resumeWaiting(limit, now);
     } finally {
       // What did not resume — refused once its run opened, or swept along
       // with no slot left — still resumes at its reset.
-      if (this.waitingOn(runner).length > 0) this.arm(runner);
+      if (this.waitingOn(limit).length > 0) this.arm(limit);
     }
   }
 
@@ -219,45 +233,52 @@ export class LimitPauses {
     return false;
   }
 
-  private waitForReset(task: Readonly<Task>, attempt: LimitedAttempt, said: string | TurnFailure): void {
+  private waitForReset(task: Readonly<Task>, attempt: LimitedAttempt, said: string | TurnFailure, limit: LimitScope): void {
     const kept = attempt.worktree ? ': its worktree is kept' : '';
     const reset = readUsageLimitReset(attempt.runner, said);
     const relapsed = attempt.autoResumed && Date.now() - Date.parse(attempt.startedAt) < RELAPSE_MS;
     // At Act a reset nobody knows is waited out on the retry delay instead, and never given up.
-    const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${runnerLabel(attempt.runner)} hit its usage limit, and no reset time could be read`) ?? null : null;
+    const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${limitOwner(limit)} hit its usage limit, and no reset time could be read`) ?? null : null;
     const resumes = retry?.at ?? (reset && !relapsed ? new Date(reset.getTime() + RESUME_MARGIN_MS) : null);
     if (!resumes) {
       const why = relapsed
         ? 'hit its usage limit again right after it was resumed, so it is not resumed on its own again'
         : 'hit its usage limit';
-      this.host.tell('warn', `Task "${task.title}" stopped before it reported completion: ${runnerLabel(attempt.runner)} ${why}. Retry it once the limit resets${kept}.`);
-      this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: null });
+      this.host.tell('warn', `Task "${task.title}" stopped before it reported completion: ${limitOwner(limit)} ${why}. Retry it once the limit resets${kept}.`);
+      this.host.waitChanged({ taskId: task.id, ...limit, resumeAt: null });
       return;
     }
     this.host.store.setTaskResumeAt(task.id, resumes.toISOString());
     // Spawning more would spend the same exhausted limit, and the run stays
     // open — neither handed over nor merged at its end — however it was
     // started. A pause no reset resumes holds nothing: it keeps only its own
-    // runner's tasks from starting (`readiness.usage-limit`).
-    this.host.run.hold();
-    const resumeAt = this.arm(attempt.runner);
+    // runner's tasks from starting (`readiness.usage-limit`). Nor does one
+    // model's: the other models' tasks spend another limit, and the run stays
+    // open on {@link keepsRunOpen}.
+    if (limit.model === undefined) this.host.run.hold();
+    const resumeAt = this.arm(limit);
     const when = retry ? `, and no reset time could be read. It tries again on its own at ${resumeTime(resumeAt)}` : `. It resumes on its own at ${resumeTime(resumeAt)}`;
-    this.host.tell('info', `Task "${task.title}" paused: ${runnerLabel(attempt.runner)} hit its usage limit${when}${kept}.`);
-    this.host.waitChanged({ taskId: task.id, runner: attempt.runner, resumeAt: resumeAt.toISOString(), ...(retry && !retry.first ? { retried: true as const } : {}) });
+    this.host.tell('info', `Task "${task.title}" paused: ${limitOwner(limit)} hit its usage limit${when}${kept}.`);
+    this.host.waitChanged({ taskId: task.id, ...limit, resumeAt: resumeAt.toISOString(), ...(retry && !retry.first ? { retried: true as const } : {}) });
   }
 
-  /** Another Session of the tree found `runner`'s limit: what waits on it here resumes at that reset too (ADR-0055 D18). */
-  foundElsewhere(runner: string, at: Date): void {
-    if (this.waitingOn(runner).length === 0) return;
-    const resets = this.waits.arm(runner, at);
-    for (const t of this.waitingOn(runner)) this.host.store.setTaskResumeAt(t.id, resets.toISOString());
+  /** A task waits on a model's reset, which holds no run: the run is not over before what that reset resumes. */
+  keepsRunOpen(): boolean {
+    return this.host.store.allTasks.some((t) => waitsForReset(t) && t.limitedModel !== undefined);
   }
 
-  private async resumeRunner(runner: string, now?: ResumeNow): Promise<void> {
+  /** Another Session of the tree found `limit`: what waits on it here resumes at that reset too (ADR-0055 D18). */
+  foundElsewhere(limit: LimitScope, at: Date): void {
+    if (this.waitingOn(limit).length === 0) return;
+    const resets = this.waits.arm(limitKey(limit), at);
+    for (const t of this.waitingOn(limit)) this.host.store.setTaskResumeAt(t.id, resets.toISOString());
+  }
+
+  private async resumeWaiting(limit: LimitScope, now?: ResumeNow): Promise<void> {
     const asked = now ? this.host.store.get(now.taskId) : undefined;
-    const due = [...(asked ? [asked] : []), ...this.waitingOn(runner).filter((t) => t.id !== asked?.id)];
+    const due = [...(asked ? [asked] : []), ...this.waitingOn(limit).filter((t) => t.id !== asked?.id)];
     if (due.length === 0) return;
-    this.host.tell('info', `The usage limit of ${runnerLabel(runner)} has reset: resuming ${quotedList(due.map((t) => t.title))}.`);
+    this.host.tell('info', `The usage limit of ${limitOwner(limit)} has reset: resuming ${quotedList(due.map((t) => t.title))}.`);
     await Promise.all(due.map((t) => this.host.resume(t.id, now)));
   }
 
@@ -266,32 +287,37 @@ export class LimitPauses {
     if (this.host.run.heldFrom() !== null && !this.anyWaiting()) this.host.run.release();
   }
 
+  /** A task waits on a reset that holds the run: a model's holds none. */
   private anyWaiting(): boolean {
-    return this.host.store.allTasks.some(waitsForReset);
+    return this.host.store.allTasks.some((t) => waitsForReset(t) && t.limitedModel === undefined);
   }
 
-  /** The tasks waiting on `runner`'s reset to resume on their own. */
-  private waitingOn(runner: string): Readonly<Task>[] {
-    const { store } = this.host;
-    return store.allTasks.filter((t) => waitsForReset(t) && store.resolveTaskRunner(t) === runner);
+  private limitOf(task: Readonly<Task>): LimitScope {
+    return { runner: this.host.store.resolveTaskRunner(task), ...(task.limitedModel === undefined ? {} : { model: task.limitedModel }) };
+  }
+
+  /** The tasks waiting on this limit's reset to resume on their own. */
+  private waitingOn(limit: LimitScope): Readonly<Task>[] {
+    const key = limitKey(limit);
+    return this.host.store.allTasks.filter((t) => waitsForReset(t) && limitKey(this.limitOf(t)) === key);
   }
 
   /**
-   * Arm `runner`'s one wait for the latest resume time among its tasks, and
+   * Arm the limit's one wait for the latest resume time among its tasks, and
    * put that time on each of them, so they resume together.
    */
-  private arm(runner: string): Date {
-    const latest = new Date(Math.max(...this.waitingOn(runner).map((t) => Date.parse(t.resumeAt ?? ''))));
-    const at = this.waits.arm(runner, this.host.limitFound?.(runner, latest) ?? latest);
-    for (const t of this.waitingOn(runner)) this.host.store.setTaskResumeAt(t.id, at.toISOString());
+  private arm(limit: LimitScope): Date {
+    const latest = new Date(Math.max(...this.waitingOn(limit).map((t) => Date.parse(t.resumeAt ?? ''))));
+    const at = this.waits.arm(limitKey(limit), this.host.limitFound?.(limit, latest) ?? latest);
+    for (const t of this.waitingOn(limit)) this.host.store.setTaskResumeAt(t.id, at.toISOString());
     return at;
   }
 }
 
 /**
- * Waits for usage limits to reset (#84): one per key, a runner for tasks or
- * the planner's one, however much work it paused, because a limit belongs to
- * the account a runner signs in with, not to one task. It only knows when to
+ * Waits for usage limits to reset (#84): one per key, a {@link limitKey} for
+ * tasks or the planner's one, however much work it paused, because a limit
+ * belongs to an account, or to one model on it, not to one task. It only knows when to
  * wake its owner; what waits, and until when, is on the plan.
  */
 export class ResetWaits {

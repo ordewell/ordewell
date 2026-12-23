@@ -3,6 +3,7 @@ import { effectiveAllowlist } from './ModelAllowlistResolver';
 import { providerRunnerLabel } from './providerRunners';
 import { accountRunnerLabel, splitRunnerId } from './runnerAccountIds';
 import { RUNNER_LABELS } from './runnerCatalog';
+import { limitWords } from '../taskRow/status';
 
 /**
  * What the user allows the plan to be built from right now: the enabled
@@ -83,6 +84,7 @@ export interface AssignmentStanding {
   status?: string;
   awaitingReason?: AwaitingReason;
   resumeAt?: string | null;
+  limitedModel?: string;
 }
 
 /**
@@ -91,10 +93,11 @@ export interface AssignmentStanding {
  * usage limit, work that did not land) has nothing running, whatever its
  * status says. The planner's note and every surface's flag read this one text.
  */
-export function assignmentConsequence({ status, awaitingReason, resumeAt }: AssignmentStanding): string {
+export function assignmentConsequence({ status, awaitingReason, resumeAt, limitedModel }: AssignmentStanding): string {
   if (status === 'failed') return 'failed; a retry would run it there unless moved';
   if (status === 'awaiting_user' && awaitingReason === 'usage-limit') {
-    return resumeAt ? 'paused on a usage limit; resumes there at the reset unless moved' : 'paused on a usage limit; a retry would run it there unless moved';
+    const paused = `paused on ${limitWords({ limitedModel })}`;
+    return resumeAt ? `${paused}; resumes there at the reset unless moved` : `${paused}; a retry would run it there unless moved`;
   }
   if (status === 'awaiting_user' && (awaitingReason === 'conflict' || awaitingReason === 'landing-failed' || awaitingReason === 'files-changed')) return 'waiting for the user; what runs next runs there unless moved';
   if (status === 'in_progress' || status === 'awaiting_user') return 'already running as assigned';

@@ -717,7 +717,7 @@ plan edit, and it cancels those tasks' scheduled auto-resume and makes them
 ready for the next scheduler slot. Direct user edits follow the same rule.
 Other tasks on the old runner keep their shared wait. Changing only the model
 on the same runner keeps the resume because the limit belongs to that runner's
-account. Moving a running task is refused like any edit to a running task.
+account, unless the limit is the old model's own (ADR-0018, U1). Moving a running task is refused like any edit to a running task.
 Once the user says the limit has reset early, it may resume the task in its
 saved session with `retry_task` from `session` (ADR-0018, U1). A pause is not
 a failure, so no prompt or model change is asked of it, but the resume counts

@@ -34,6 +34,12 @@ describe('a task paused on a usage limit (#84)', () => {
     expect(cancelled).toEqual(['t1']);
   });
 
+  it('names the model when only that model is limited (#402)', () => {
+    render(<TaskCard task={makeTask({ assignedRunner: 'opencode', limitedModel: 'opencode/a' })} models={[]} onCancelResume={() => {}} />);
+    expect(screen.getByText('Paused on the usage limit of opencode/a', { selector: '.task-status-badge' })).toBeTruthy();
+    expect(screen.getByText(/^Resumes at/).title).toContain("opencode/a hit its usage limit; its runner's other models are not held.");
+  });
+
   it('shows neither once it waits for a manual retry', () => {
     render(<TaskCard task={makeTask({ resumeAt: undefined })} models={[]} onCancelResume={() => {}} />);
     expect(screen.getByText('Paused on a usage limit', { selector: '.task-status-badge' })).toBeTruthy();

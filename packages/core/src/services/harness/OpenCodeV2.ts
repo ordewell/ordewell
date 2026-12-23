@@ -1,7 +1,7 @@
 import { readOnlyTaskPolicy, readOnlyTask } from './plannerPermissions';
 import { realpathSync } from 'fs';
 import type { ApprovalDecision } from '../../interfaces/IApproval';
-import type { AgentEvent, PlannerStartOptions, TaskStartOptions } from './AgentAdapter';
+import type { AgentEvent, PlannerStartOptions, TaskStartOptions, UsageLimitSignal } from './AgentAdapter';
 import { taskCompletionContract } from '../mcp';
 import { OPENCODE_ORDEWELL, OPENCODE_READ_TOOLS, plannerPermission, readOnlySessionRules, OPENCODE_SEARCH_OFF, type OpenCodeSessionRule as SessionRule } from './openCodeOrdewell';
 import { hunksOf } from './fileDiff';
@@ -10,7 +10,7 @@ import type { ProjectMcpServer } from './repoConfig';
 import type { RaisedRequest } from './permissionLedger';
 import {
   autoApproves, delay, EventStreamLostError, interruptAcknowledged, openCodePermissions, openCodePlannerAsk, plannerSystem, openEventStream, permissionReply, raiseOnce, settleTurn, splitModelId, streamTurn,
-  SESSION_TITLE, openCodeCall, turnLatch, v2ErrorText, type EventStream, type OpenCodeTokens, type StreamTurn, type V2Error, type TurnLatch,
+  SESSION_TITLE, openCodeCall, turnLatch, v2ErrorText, isModelLimit, modelLimitSignal, type EventStream, type OpenCodeTokens, type StreamTurn, type V2Error, type TurnLatch,
 } from './openCodeTransport';
 import { settleWithin } from './settleWithin';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
@@ -199,6 +199,9 @@ interface TurnState extends StreamTurn<V2Frame> {
 interface Turn extends TurnLatch {
   outcome: 'succeeded' | 'failed' | 'interrupted' | null;
   failure: string | null;
+  /** The model of the session's own step that its own limit refused, until the turn's end says that is what ended it. */
+  refusedModel?: string;
+  usageLimit?: UsageLimitSignal;
 }
 
 function newTurnState(): TurnState {
@@ -510,7 +513,7 @@ export class OpenCodeV2 {
           const failed = turn.outcome === 'failed' || turn.failure;
           return this.outcome.settle(
             turn.outcome === 'interrupted' ? 'interrupted' : 'completed',
-            failed ? { message: turn.failure ?? 'OpenCode reported that the turn failed.' } : undefined,
+            failed ? { message: turn.failure ?? 'OpenCode reported that the turn failed.', ...(turn.usageLimit ? { usageLimit: turn.usageLimit } : {}) } : undefined,
           );
         },
       }, onEvent);
@@ -701,7 +704,10 @@ export class OpenCodeV2 {
         if (!turn.live || turn.done) return;
         turn.outcome = frame.type === 'session.execution.succeeded' ? 'succeeded' : frame.type === 'session.execution.failed' ? 'failed' : 'interrupted';
         // A shell that escaped the launcher already named the failure (N2); OpenCode's own error must not replace it.
-        if (turn.outcome === 'failed') turn.failure ??= v2ErrorText(data.error) ?? null;
+        if (turn.outcome === 'failed' && turn.failure === null) {
+          turn.failure = v2ErrorText(data.error) ?? null;
+          if (isModelLimit(data.error) && turn.refusedModel) turn.usageLimit = modelLimitSignal(data.error, turn.refusedModel);
+        }
         turn.finish();
         return;
       }
@@ -811,6 +817,8 @@ export class OpenCodeV2 {
       case 'session.step.ended':
       case 'session.step.failed':
         state.openSteps.delete(message);
+        // The refusal does not name its model, and the turn's may not be the one the plan asked for: the step says.
+        if (!subagentId && isModelLimit(data.error)) turn.refusedModel = state.stepModels.get(message);
         this.countUsage(data, state, onEvent, subagentId);
         return;
       default:

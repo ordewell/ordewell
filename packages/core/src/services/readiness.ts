@@ -6,6 +6,7 @@ import { heldDependencies, planBlocks, type HeldDependency } from './blocking';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { betweenRounds, checksOfBodies, loopRoundOf } from '../models/Loop';
 import { MAX_WAITS_AT_ONCE } from './SlotPool';
+import { heldBy, limitKey } from './limitScope';
 
 /**
  * Why a task cannot start now: the one start rule (ADR-0034), which the
@@ -43,8 +44,8 @@ export type StartWait =
   | { kind: 'queued'; waiting: string[] }
   /** An ops task, a script task among them, and a Merge all is under way (ADR-0020). */
   | { kind: 'merging' }
-  /** Its runner hit its usage limit: nothing more starts on that runner until the reset. */
-  | { kind: 'usage-limit'; runner: string }
+  /** Its runner hit its usage limit: nothing more starts on that runner until the reset, or, with `model`, nothing more on that model of it (#402). */
+  | { kind: 'usage-limit'; runner: string; model?: string }
   /** A planner turn holds new starts until its reply ends (ADR-0029). */
   | { kind: 'start-hold' }
   /** A delegated task's check is running: its fresh attempt takes that check back, so it waits for it to end (ADR-0055 D8). */
@@ -91,7 +92,7 @@ export interface StartRuleInput {
   queued: Pick<ReadonlySet<string>, 'has'>;
   /** The task out to resolve this task's conflict, if one is; none when the caller knows of no conflicts. */
   conflictResolver?: (taskId: string) => string | undefined;
-  /** The runners whose usage limit another Session of the tree found (ADR-0055 D18). */
+  /** The usage limits another Session of the tree found, by {@link limitKey} (ADR-0055 D18). */
   treeLimited?: ReadonlySet<string>;
   /** A delegated task's check that is running now, if any (ADR-0055 D8). */
   liveCheck?: (task: Readonly<Task>) => string | undefined;
@@ -181,7 +182,7 @@ interface PlanJudgement {
   blocked(): ReadonlyMap<string, string[]>;
   /** The loops' checks between rounds whose loop goes on (ADR-0045 L3). */
   repeating(): ReadonlySet<string>;
-  /** The runners a task waits on the usage limit of. */
+  /** The usage limits a task waits on, by {@link limitKey}. */
   limited(): ReadonlySet<string>;
   /** The loop's check a body task answers to, by body task. */
   checks(): ReadonlyMap<string, Readonly<Task>>;
@@ -209,7 +210,7 @@ function judgeOnce(store: StartRuleInput['store']): PlanJudgement {
     repeating: () => judged().repeating,
     limited: () => (limited ??= new Set(store.allTasks
       .filter((t) => t.status === 'awaiting_user' && t.awaitingReason === 'usage-limit')
-      .map((t) => store.resolveTaskRunner(t)))),
+      .map((t) => limitKey({ runner: store.resolveTaskRunner(t), model: t.limitedModel })))),
     checks: () => (checks ??= checksOfBodies(store.allTasks)),
   };
 }
@@ -251,8 +252,8 @@ function waitsOf(task: Readonly<Task>, input: StartRuleInput, forced: ForcedStar
   if (input.merging && mergeExcludes(classifyAttempt(workOf(task, store)))) waits.push({ kind: 'merging' });
   // A script task runs on no runner, so no runner's limit holds it (ADR-0035).
   if (!forced && (task.type === 'ai' || task.type === 'delegated')) {
-    const runner = store.resolveTaskRunner(task);
-    if (plan.limited().has(runner) || input.treeLimited?.has(runner)) waits.push({ kind: 'usage-limit', runner });
+    const limit = heldBy(store.resolveTaskRunner(task), task.assignedModel?.modelId, plan.limited(), input.treeLimited);
+    if (limit) waits.push({ kind: 'usage-limit', ...limit });
   }
   const liveCheck = input.liveCheck?.(task);
   if (liveCheck) waits.push({ kind: 'check-running', check: liveCheck });

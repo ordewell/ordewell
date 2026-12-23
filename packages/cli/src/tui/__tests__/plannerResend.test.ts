@@ -48,7 +48,7 @@ describe('/resend', () => {
 
 describe('the resend that waits', () => {
   const AT = '2099-01-01T20:10:00.000Z';
-  const planWith = (plannerResend?: { runner?: string; at?: string }) => ({ tasks: [], ...(plannerResend ? { plannerResend } : {}) });
+  const planWith = (plannerResend?: { runner?: string; model?: string; at?: string }) => ({ tasks: [], ...(plannerResend ? { plannerResend } : {}) });
   const shown = (state: TuiState): string => stripAnsi(chatLayout(state, 12, 100).footer.join('\n'));
   const planUpdated = (state: TuiState, plan: unknown): TuiState => reduce(state, { type: 'planUpdated', plan, sessionId: 's1' }).state;
 
@@ -59,6 +59,11 @@ describe('the resend that waits', () => {
     expect(shown(waiting)).toMatch(/Resending at .+, once claude-code's usage limit resets/);
     expect(shown(waiting)).toContain('/resend cancel');
     expect(stripAnsi(render(waiting).join('\n'))).toContain('Resending at');
+  });
+
+  it('names the model when the limit is that one model\'s (#402)', () => {
+    const waiting = planUpdated(session(), planWith({ runner: 'opencode', model: 'opencode/a', at: AT }));
+    expect(shown(waiting)).toMatch(/Resending at .+, once the usage limit of opencode\/a resets/);
   });
 
   it('goes when a later plan no longer carries it, as it does once it was sent or cancelled', () => {

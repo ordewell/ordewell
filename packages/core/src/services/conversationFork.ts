@@ -24,6 +24,7 @@ function forkTask(task: Task): Task {
     delete copy.handoff;
     delete copy.awaitingReason;
     delete copy.resumeAt;
+    delete copy.limitedModel;
   }
   return copy;
 }

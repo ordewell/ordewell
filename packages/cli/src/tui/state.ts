@@ -71,6 +71,8 @@ export interface TaskView {
   awaitingReason?: AwaitingReason;
   /** When a task paused on a usage limit resumes on its own (ISO time); absent when it waits for a manual retry. */
   resumeAt?: string;
+  /** The one model whose usage limit paused the task; absent when the limit is its runner's account's (#402). */
+  limitedModel?: string;
   /** Why a `skipped` task was skipped; absent when no reason was given. */
   skipReason?: string;
   /** Who skipped a `skipped` task; read by the loop rules (ADR-0045 L7). */
@@ -772,7 +774,7 @@ export interface TuiState {
   /** Null once everything landed is merged into the user's branch. */
   runMerge: RunMergeView | null;
   /** A planner turn that hit the planner's usage limit goes again at this time (read off the plan); null when none waits. */
-  plannerResend: { runner?: string; at: string } | null;
+  plannerResend: { runner?: string; model?: string; at: string } | null;
   /** The planner paused on its context, waiting for `/compact retry` or `/stop` (read off the plan); null when it is not. */
   plannerPause: { model: string } | null;
   /** When the planner's open turn was last heard from, and its call in flight (see `plannerPulse.ts`). */

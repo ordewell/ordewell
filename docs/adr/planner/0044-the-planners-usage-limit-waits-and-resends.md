@@ -46,6 +46,8 @@ ended a turn Ordewell started.**
   the user cancelled, or the planner moved to another runner, whose account the
   limit is not. What waits is then **held** for the next input, the user's
   message or a wake-up.
+- **A limit that is one model's** (ADR-0018, U1) names that model on the plan and
+  in every line about it, and a planner moved to another model is not held by it.
 - The user cancels with `/resend cancel` in the terminal UI, `ordewell resend
   cancel`, or **Don't resend** above the VS Code composer.
 - **The supervisor's wake-ups wait with the rest** and go in the resend. The
@@ -107,3 +109,4 @@ ended a turn Ordewell started.**
 - 2026-11-14 — an API planner's turn ends on a usage-limit error from its `ModelClient` and waits for the reset that error states. Before it, an API planner's limit stated no reset to wait for.
 - 2026-11-22 — a limit after the turn's change, with its reset known, arms an empty wait, so what arrives meanwhile goes at the reset and supervision goes on (ADR-0029); before, the run went unsupervised.
 - 2026-12-02 — at Act a limit with no reset time is resent on a growing delay ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
+- 2026-12-23 — a limit OpenCode says is one model's names it, and a planner on another model is not held (#402).

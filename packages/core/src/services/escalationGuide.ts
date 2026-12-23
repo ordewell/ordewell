@@ -2,6 +2,7 @@ import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } 
 import { integrationBranchFor } from './isolationRecord';
 import { branchWords } from './mergeResultNotice';
 import { andList } from './modeRefusal';
+import { limitWords } from '../taskRow/status';
 
 /**
  * An escalation said in plain words for someone new to Ordewell (#505): why it
@@ -39,6 +40,8 @@ export interface GuideFacts {
   carried: boolean;
   /** Why a task not started waits for your Start: added since you ran the plan, or carried on by its loop or by the delegated task it follows. */
   startHeld?: StartHeld;
+  /** The one model whose usage limit paused it, when the limit is not its runner's account's (#402). */
+  limitedModel?: string;
   /** What has to be fixed before its kept work can land: what git refused, or repos it wrote and did not declare. Absent when landing it again is all it takes. */
   landingNeeds?: 'git' | 'undeclared-writes';
 }
@@ -117,7 +120,7 @@ function whyOf(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): string
     case 'files-changed':
       return `${who} changed files it was not asked to touch, so Ordewell stopped it.${held} It waits for you to decide what happens to that change.`;
     case 'usage-limit':
-      return `${who} hit its runner's usage limit, and no resume is scheduled.${held} It waits for you to go on, once the limit allows.`;
+      return `${who} hit ${limitWords(facts, "its runner's usage limit")}, and no resume is scheduled.${held} It waits for you to go on, once the limit allows.`;
     case 'failed':
       return `${who} did not pass, so the tasks that need it cannot start.${facts.byHand ? ' It waits for you to do it and mark it complete, or set it aside.' : ended}`;
     case 'out-of-rounds':

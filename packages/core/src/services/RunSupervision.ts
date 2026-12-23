@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
-import { flattenTasks, flattenTasksWithParents, type LegacyPlanState, type OpsReverted, type RunSettings, type SupervisionSnapshot, type Task, type TaskReportTo, type TurnAuthority } from '../models/Task';
+import { flattenTasks, flattenTasksWithParents, type LegacyPlanState, type OpsReverted, type PlannerResendState, type RunSettings, type SupervisionSnapshot, type Task, type TaskReportTo, type TurnAuthority } from '../models/Task';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type SupervisorLevel } from '../models/Execution';
 import type { IsolationHandoff } from '../interfaces/IWorktreeIsolation';
 import type { GlobalRunSettings } from './SettingsService';
@@ -981,8 +981,8 @@ export class RunSupervision {
   private plannerHeld(): string | undefined {
     const plan = this.host.plan();
     if (plan?.plannerContextPause) return 'the planner is paused on its context, and waits for you to retry its compaction or stop it';
-    if (plan?.plannerResend?.at) return 'the planner hit its usage limit, and its turn goes again once the limit resets';
-    if (plan?.plannerResend) return 'the planner hit its usage limit, and its turn waits for your next message';
+    if (plan?.plannerResend?.at) return `the planner hit ${plannerLimitWords(plan.plannerResend)}, and its turn goes again once the limit resets`;
+    if (plan?.plannerResend) return `the planner hit ${plannerLimitWords(plan.plannerResend)}, and its turn waits for your next message`;
     if (this.pausedUntil !== undefined) return `the supervisor paused on its wake-up rate guard, and its turn goes once the pause is over, at ${new Date(this.pausedUntil).toISOString()}`;
     const retryAt = this.supervisor.retryAt;
     if (retryAt !== undefined) return `the supervisor's wake-up turn keeps failing, and it tries again by itself at ${new Date(retryAt).toISOString()}`;
@@ -1077,4 +1077,8 @@ export class RunSupervision {
 export function opsRevertedNote(reverted: OpsReverted): string {
   const patch = [STATE_DIR, 'reverted', path.basename(reverted.patch)].join('/');
   return `changes outside its brief were put back, diff in ${patch}. In one edit_plan, add an AI change task for them and rearm this task with it as a dependency; retry_task if unneeded. Files: ${reverted.files.join(', ')}`;
+}
+
+function plannerLimitWords({ model }: PlannerResendState): string {
+  return model === undefined ? 'its usage limit' : `the usage limit of ${model}`;
 }

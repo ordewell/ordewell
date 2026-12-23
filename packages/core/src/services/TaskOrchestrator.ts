@@ -1,6 +1,6 @@
 import { actorAuthority } from '../models/Execution';
 import { baselineCopyFile } from './configBaselineCopy';
-import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
+import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, waitsForReset, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
 import type { IRunner } from '../interfaces/IRunner';
@@ -34,6 +34,7 @@ import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
 import { IsolationRunController, isRefused, type IsolationDecision, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
+import { limitKey, limitOwner, movedOffLimit, type LimitScope } from './limitScope';
 import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
 import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
@@ -292,7 +293,7 @@ export interface TaskOrchestratorDeps {
   /** The Session's id, as it saves under it. */
   sessionId: () => string;
   /** Tell the tree this Session found a runner's usage limit; the reset as the tree has it. */
-  limitFound: (runner: string, at: Date) => Date;
+  limitFound: (limit: LimitScope, at: Date) => Date;
   /** This Session is done with the tree. */
   leaveTree: () => void;
   /** What is ready cannot start, and nothing live will free room for it, so nothing ticks this again. */
@@ -487,6 +488,8 @@ export class TaskOrchestrator {
   private releasing = new Set<string>();
   /** Tasks paused on a usage limit, the run's hold on them, and each runner's wait for its reset (ADR-0018, U1). */
   private readonly limitPauses: LimitPauses;
+  /** Tasks an edit moved off the model whose limit paused them, which the tick after it resumes: see {@link resumeOffLimit}. */
+  private readonly offLimit = new Set<string>();
   /** Tasks whose failed turn retries from its saved session at Act, and each one's delay. */
   private readonly turnRetries: TurnRetries;
   /** What a close waits out past the runners: ticks, attempt ends, and work nothing awaits, a Stop's release of a worktree chiefly. */
@@ -587,7 +590,7 @@ export class TaskOrchestrator {
       leaveWorktree: (taskId, attempt) => this.ender.end(taskId, 'usage-limit', attempt).released,
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId, now) => this.resumeTask(taskId, now),
-      limitFound: (runner, at) => deps.limitFound(runner, at),
+      limitFound: (limit, at) => deps.limitFound(limit, at),
       retryAt: (taskId, why) => (this.retriesFailedTurns() ? this.turnRetries.nextTry(taskId, 'usage-limit', why) : null),
     });
 
@@ -651,7 +654,7 @@ export class TaskOrchestrator {
       tick: () => orchestrator.offered(),
       openTurn: () => options.openTurn?.(),
       waitsOnPlanner: (taskId) => orchestrator.waitsOnPlanner(taskId),
-      limitFound: (runner, at) => orchestrator.limitFoundElsewhere(runner, at),
+      limitFound: (limit, at) => orchestrator.limitFoundElsewhere(limit, at),
     };
     const orchestrator = new TaskOrchestrator({
       attempt: {
@@ -717,7 +720,7 @@ export class TaskOrchestrator {
       ...(options.landed ? { landed: options.landed } : {}),
       pool,
       sessionId: options.sessionId ?? (() => ''),
-      limitFound: (runner, at) => pool.limitFound(node, runner, at),
+      limitFound: (limit, at) => pool.limitFound(node, limit, at),
       leaveTree: pool.join(node),
       startRefused: options.startRefused ?? ((why) => options.budget?.stop(why)),
       ...(options.decided ? { decided: options.decided } : {}),
@@ -1341,6 +1344,7 @@ export class TaskOrchestrator {
     this.transition({ type: 'load' });
     this.reviewApproved = false;
     this.retryCounts.clear();
+    this.offLimit.clear();
     this.loops.planLoaded(edited);
     this.starts.planLoaded({ has: (id) => !!this.store.get(id) }, { keepsChosen: keepsHolds, edited });
     // Saved on the task, so another process does not run what the user took back (ADR-0054).
@@ -2768,14 +2772,35 @@ export class TaskOrchestrator {
     const next = { ...task, ...changes };
     // No next attempt to route around the limit: the edit's landing releases a task it made manual (ADR-0053).
     if (next.type === 'user') return changes;
-    // The limit belongs to the runner's account, so a model change on that
-    // same runner must keep waiting for its reset.
-    if ((next.assignedRunner ?? this.store.planRunners[0]) === this.store.resolveTaskRunner(task)) return changes;
+    if ((next.assignedRunner ?? this.store.planRunners[0]) === this.store.resolveTaskRunner(task)) {
+      // The limit belongs to the runner's account, so a model change on that
+      // same runner must keep waiting for its reset, unless the limit is the
+      // old model's own (#402): then the task goes on once the edit is written.
+      if (next.assignedModel?.modelId !== task.assignedModel?.modelId && movedOffLimit(next)) this.offLimit.add(taskId);
+      return changes;
+    }
+    // A model's limit held no run, so nothing says the task was started alone but that no scheduler drives it.
+    const alone = task.limitedModel !== undefined && waitsForReset(task) && !this.scheduledRun;
     const from = this.limitPauses.moved(taskId);
     this.starts.moved(taskId);
     // Started alone, it starts again alone: no scheduler would claim it.
-    if (from === 'idle' || from === 'endedOnFailure') this.starts.queue(taskId, { pastGate: [] });
-    return { ...changes, status: 'pending', awaitingReason: undefined, resumeAt: undefined, carriedFrom: this.store.resolveTaskRunner(task) };
+    if (alone || from === 'idle' || from === 'endedOnFailure') this.starts.queue(taskId, { pastGate: [] });
+    return { ...changes, status: 'pending', awaitingReason: undefined, resumeAt: undefined, limitedModel: undefined, carriedFrom: this.store.resolveTaskRunner(task) };
+  }
+
+  /**
+   * Resume each task an edit moved off the model whose limit paused it (#402),
+   * in its saved session, as a Resume now would. One that cannot start yet, for
+   * a slot, a planner's turn or another limit, is left for a later tick.
+   */
+  private async resumeOffLimit(): Promise<void> {
+    for (const id of [...this.offLimit]) {
+      const task = this.store.get(id);
+      if (!task || !pausedOnLimit(task)) { this.offLimit.delete(id); continue; }
+      if (!movedOffLimit(task) || this.startHolds > 0 || this.slotsFull() || this.onUsageLimit(task)) continue;
+      this.offLimit.delete(id);
+      await this.resumeNow(id).catch((err: unknown) => this.tell('warn', `Task "${task.title}" did not resume on its new model: ${err instanceof Error ? err.message : String(err)}`));
+    }
   }
 
   /**
@@ -2842,6 +2867,8 @@ export class TaskOrchestrator {
         return;
       }
       const failedTurn = waitsOnFailedTurn(task);
+      const offLimit = pausedOnLimit(task) && movedOffLimit(task);
+      const ofModel = task.limitedModel !== undefined;
       if (asked) this.refuseClaim(taskId, admission);
       else if (!this.mayResume(task, admission, now !== undefined)) return;
       const resumeSessionId = task.runnerSessionId;
@@ -2849,11 +2876,12 @@ export class TaskOrchestrator {
       // The attempt the limit cut short goes on, in the round it was in.
       this.store.retry(taskId, { sameRound: true });
       this.starts.retried(taskId);
-      const resumed = failedTurn ? FAILED_TURN_RETRY_MESSAGE : LIMIT_RESET_MESSAGE;
+      const resumed = failedTurn ? FAILED_TURN_RETRY_MESSAGE : offLimit ? OTHER_MODEL_MESSAGE : LIMIT_RESET_MESSAGE;
       const message = asked && now?.message ? `${resumed}\n\n${now.message}` : resumed;
       const continuation = resumeSessionId ? { message, resumeSessionId } : null;
       const started = this.claimed(taskId, admission, continuation, { autoResumed: true, decision: opened });
-      const restarted = !failedTurn && this.limitPauses.resumed() ? this.start(origin) : Promise.resolve();
+      // A model's limit held no run, so nothing restarts one: a tick starts what else waited on that model.
+      const restarted = !failedTurn && this.limitPauses.resumed() ? this.start(origin) : ofModel ? this.tick() : Promise.resolve();
       // No tick follows a task started alone, and what the limit held — a
       // repair, a start asked for under the rule — is owed its start now.
       const offered = this.starts.offer(admission);
@@ -3104,12 +3132,12 @@ export class TaskOrchestrator {
   }
 
   /** A subplanner's turn found its runner's limit, the account's and so the tree's (ADR-0055 D18). */
-  plannerLimited(runner: string, at: Date): void {
-    this.deps.limitFound(runner, at);
+  plannerLimited(limit: LimitScope, at: Date): void {
+    this.deps.limitFound(limit, at);
   }
 
-  limitFoundElsewhere(runner: string, at: Date): void {
-    this.limitPauses.foundElsewhere(runner, at);
+  limitFoundElsewhere(limit: LimitScope, at: Date): void {
+    this.limitPauses.foundElsewhere(limit, at);
     this.emit('onTaskChanged');
   }
 
@@ -3182,8 +3210,9 @@ export class TaskOrchestrator {
   /** A start asked for under the whole rule that the rule holds back, in words the user can act on; a turn's hold ends by itself. */
   private sayQueuedHeld(task: Readonly<Task>, queued: QueuedStart, waits: readonly StartWait[]): void {
     if (waitOf(waits, 'start-hold')) return;
-    const limited = this.runState.kind === 'held' || waitOf(waits, 'usage-limit');
-    this.sayOnce(queued, `Task "${task.title}" has not started: ${limited ? 'its runner is on a usage limit, so it starts after the reset' : 'the plan holds it back: see what it waits on, then start it'}.`);
+    const limitWait = waitOf(waits, 'usage-limit');
+    const limited = this.runState.kind === 'held' || limitWait;
+    this.sayOnce(queued, `Task "${task.title}" has not started: ${limited ? `${limitWait?.model === undefined ? 'its runner' : limitOwner(limitWait)} is on a usage limit, so it starts after the reset` : 'the plan holds it back: see what it waits on, then start it'}.`);
   }
 
   private sayOnce(queued: QueuedStart, notice: string): void {
@@ -3263,6 +3292,7 @@ export class TaskOrchestrator {
     // Every way a dependency finishes ticks — a verdict, Mark complete, a skip,
     // a failed spawn — so a queued force start waiting on it is started here.
     await this.starts.offer(admission);
+    if (this.offLimit.size > 0) await this.resumeOffLimit();
     if (this.mergeOwedAtClose) await this.mergeOwedAfterHold();
     if (!this.startsOnTick) {
       // Nothing schedules the run (a usage limit holds it, or its tasks were
@@ -3453,7 +3483,7 @@ export class TaskOrchestrator {
     // over or merged before the work the reset resumes.
     if (this.runState.kind === 'held') return;
     // So does a failed turn's try, which comes by itself; independent work has started before this.
-    if (this.turnRetries.waiting()) return;
+    if (this.turnRetries.waiting() || this.limitPauses.keepsRunOpen()) return;
     if (this.waitsOnTree()) return;
     if (this.runState.kind !== 'scheduling') {
       if (this.carriedOn().length > 0) return this.waitOnUser();
@@ -3507,7 +3537,7 @@ export class TaskOrchestrator {
     const limited = this.pool.limited();
     return limited.size > 0 && this.judgingOnce(() => this.store.allTasks.some((t) => {
       const wait = waitOf(this.startWaits(t), 'usage-limit');
-      return !!wait && limited.has(wait.runner);
+      return !!wait && limited.has(limitKey(wait));
     }));
   }
 
@@ -3758,6 +3788,9 @@ const NO_CHILD_PLANS: IRunner = {
   stopAll: () => undefined,
   activeCount: 0,
 };
+
+/** What a task moved off the model whose limit paused it is told, in the same session. */
+const OTHER_MODEL_MESSAGE = 'The model you ran on hit its usage limit, so this task was moved to another model. Carry on with the task from where you stopped.';
 
 const LIMIT_RESET_MESSAGE = 'Your usage limit has reset. Carry on with the task from where you stopped.';
 

@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import { partedPromptUsage } from '../../models/Usage';
 import type { ApprovalDecision } from '../../interfaces/IApproval';
-import { LineBuffer, type AgentEvent, type PlannerAsk, type PlannerStartOptions, type TaskStartOptions } from './AgentAdapter';
+import { LineBuffer, type AgentEvent, type PlannerAsk, type PlannerStartOptions, type TaskStartOptions, type UsageLimitSignal } from './AgentAdapter';
 import { OPENCODE_ORDEWELL, OPENCODE_READ_TOOLS, OPENCODE_SEARCH_PROVIDER } from './openCodeOrdewell';
 import { PermissionLedger, type LedgerStance, type RaisedRequest } from './permissionLedger';
 import { ReplyRuns } from './replyRuns';
@@ -128,7 +128,7 @@ export function delay(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /** An OpenCode 2.x error frame's `error`: its status and type travel beside the words. */
-export interface V2Error { type?: string; message?: string; status?: unknown }
+export interface V2Error { type?: string; message?: string; status?: unknown; response?: { body?: unknown } }
 
 /**
  * A 2.x error's words with what says whose it is: the provider's HTTP status
@@ -142,6 +142,25 @@ export function v2ErrorText(error: V2Error | undefined): string | undefined {
   if (!words) return undefined;
   if (typeof error?.status === 'number' && Number.isInteger(error.status)) return `${words} (HTTP ${error.status})`;
   return error?.type && error.type !== words && /\bprovider returned error\b/i.test(words) ? `${words} (${error.type})` : words;
+}
+
+/**
+ * Whether a 2.x error is the one limit OpenCode says is a model's own: a
+ * workspace budget that covers chosen models (its `to-session-error.ts` tells
+ * it from `provider.budget-limit`, all model use, by the refusal's
+ * `coverage`). Its other limits stay the account's. `provider.free-limit` says
+ * "or switch models", but OpenCode counts most free models together, and the
+ * refusal does not say which count ran out (#402).
+ */
+export function isModelLimit(error: V2Error | undefined): boolean {
+  return error?.type === 'provider.model-budget-limit';
+}
+
+/** The limit signal for a refusal of `model`'s own limit; its reset is read as OpenCode's `refusalReset` reads it, from either shape its console answers in. */
+export function modelLimitSignal(error: V2Error | undefined, model: string): UsageLimitSignal {
+  const body = error?.response?.body;
+  const at = typeof body === 'string' ? Date.parse(/"resetsAt"\s*:\s*"([^"]+)"/.exec(body)?.[1] ?? '') : Number.NaN;
+  return { model, ...(Number.isNaN(at) ? {} : { resetsAt: new Date(at).toISOString() }) };
 }
 
 /** One model call's token counts, as both versions report them. */

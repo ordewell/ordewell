@@ -1,4 +1,5 @@
 import { ResetWaits } from './LimitPauses';
+import { limitKey, type LimitScope } from './limitScope';
 
 /** What a Session hears from the pool of its tree. */
 export interface PoolNode {
@@ -8,8 +9,8 @@ export interface PoolNode {
   openTurn(): void;
   /** Whether this Session's attempt on `taskId` waits on its planner: a question it asked, or a turn that ended without a report. */
   waitsOnPlanner(taskId: string): boolean;
-  /** Another node found `runner`'s usage limit, which resets at `at`. */
-  limitFound(runner: string, at: Date): void;
+  /** Another node found this usage limit, which resets at `at`. */
+  limitFound(limit: LimitScope, at: Date): void;
 }
 
 /** What a node asks of the pool: only a role tells it what a claim takes. */
@@ -167,16 +168,16 @@ export class SlotPool {
   }
 
   /**
-   * `node` found `runner`'s limit (D18). Returns when it resets, the later of
-   * this and any limit a sibling found: a runner is usable only once every
-   * limit it hit has reset, and the account is the tree's. A flat run's waits
+   * `node` found `limit` (D18). Returns when it resets, the later of this and
+   * the same limit as a sibling found it: a runner, or one model of it, is
+   * usable only once every limit it hit has reset, and the account is the tree's. A flat run's waits
    * stay its own.
    */
-  limitFound(node: PoolNode, runner: string, at: Date): Date {
+  limitFound(node: PoolNode, limit: LimitScope, at: Date): Date {
     if (!this.shared) return at;
-    const resets = this.limits.arm(runner, at);
+    const resets = this.limits.arm(limitKey(limit), at);
     this.held(resets.getTime());
-    for (const other of this.nodes) if (other !== node) other.limitFound(runner, resets);
+    for (const other of this.nodes) if (other !== node) other.limitFound(limit, resets);
     return resets;
   }
 
@@ -197,7 +198,7 @@ export class SlotPool {
     else this.holds.push({ from, to });
   }
 
-  /** The runners a usage limit holds across the tree. */
+  /** The usage limits that hold across the tree, by {@link limitKey}. */
   limited(): ReadonlySet<string> {
     return new Set(this.limits.armed());
   }

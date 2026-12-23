@@ -2,7 +2,7 @@ import type { MachineLabel } from '../models/Machine';
 import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { pausedOnLimit, rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -59,6 +59,8 @@ export type SerializedTaskStatus = {
   awaitingReason?: AwaitingReason;
   /** When a task paused on a usage limit, or on a failed turn, resumes on its own (ISO time); absent when it waits for a manual retry. */
   resumeAt?: string;
+  /** The one model whose usage limit paused the task (#402); absent when the limit is the runner's account's. */
+  limitedModel?: string;
   /** Why a `skipped` task was skipped; absent when no reason was given, and on any other status. */
   skipReason?: string;
   /** Who skipped a `skipped` task (ADR-0045 L7), which a surface's loop rules read; absent on any other status and on a skip saved before origins, unless it was the loop's. */
@@ -139,6 +141,7 @@ export type SerializedTask = {
   /** As on {@link SerializedTaskStatus}: only while the task is `awaiting_user`. */
   awaitingReason?: AwaitingReason;
   resumeAt?: string;
+  limitedModel?: string;
   /** As on {@link SerializedTaskStatus}: only while the task is `skipped`. */
   skipReason?: string;
   skipOrigin?: SkipOrigin;
@@ -566,6 +569,7 @@ export function serializeTask(t: SurfaceTask): SerializedTask {
     userStoriesCovered: t.userStoriesCovered || undefined,
     ...(t.status === 'awaiting_user' && t.awaitingReason ? { awaitingReason: t.awaitingReason } : {}),
     ...(resumesOnItsOwn(t) && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
+    ...(pausedOnLimit(t) && t.limitedModel ? { limitedModel: t.limitedModel } : {}),
     ...(t.status === 'skipped' && t.skipReason ? { skipReason: t.skipReason } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),
     ...(t.ops ? { ops: true as const } : {}),
@@ -644,6 +648,7 @@ export function serializeTaskStatus(
     ...(isolation ? { isolation } : {}),
     ...(t.status === 'awaiting_user' && t.awaitingReason ? { awaitingReason: t.awaitingReason } : {}),
     ...(resumesOnItsOwn(t) && t.resumeAt ? { resumeAt: t.resumeAt } : {}),
+    ...(pausedOnLimit(t) && t.limitedModel ? { limitedModel: t.limitedModel } : {}),
     ...(t.status === 'awaiting_user' && t.awaitingReason === 'checkpoint' && checkpoint ? { checkpoint } : {}),
     ...(t.status === 'skipped' && t.skipReason ? { skipReason: t.skipReason } : {}),
     ...(t.status === 'skipped' && t.skipOrigin ? { skipOrigin: t.skipOrigin } : {}),

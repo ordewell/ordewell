@@ -20,6 +20,11 @@ describe('the planner turn waiting on the planner\'s usage limit', () => {
     expect(cancelled).toBe(1);
   });
 
+  it('names the model when only that model is limited (#402)', () => {
+    render(<PlannerResendBar resend={{ runner: 'opencode', model: 'opencode/a', at: soon() }} onCancel={() => {}} />);
+    expect(screen.getByText(/once the usage limit of opencode\/a resets$/)).toBeTruthy();
+  });
+
   it('shows nothing once nothing goes on its own', () => {
     const { container } = render(<PlannerResendBar resend={{ runner: 'claude-code' }} onCancel={() => {}} />);
     expect(container.textContent).toBe('');

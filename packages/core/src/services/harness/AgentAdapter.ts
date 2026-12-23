@@ -26,10 +26,13 @@ import type { TurnFile } from './turnFiles';
  * A runner's structured word that its account's usage limit ended the turn
  * (ADR-0018, U1). `resetsAt` (ISO) is when, where the runner's own limit state
  * says so; without it the reset is read from the error's words, as for a
- * runner that reports the limit in words alone.
+ * runner that reports the limit in words alone. `model` is set only where the
+ * runner says the limit is one model's, not the account's: its id as a plan
+ * assigns it. A limit that does not say is the account's.
  */
 export interface UsageLimitSignal {
   resetsAt?: string;
+  model?: string;
 }
 
 /** A runner's start in another mode than the task's, in the runner's own words for each. */

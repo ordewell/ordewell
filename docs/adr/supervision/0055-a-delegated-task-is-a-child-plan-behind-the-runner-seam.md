@@ -500,7 +500,7 @@ the child cannot reach follows it in the parent's plan.**
     it is the user's conversation, and the run does not depend on it. With no
     delegated task live, the Parallel limit is what ADR-0030 says, attempts alone.
   - A usage limit found by one node holds for the whole tree: `LimitPauses`' waits
-    are the tree's, keyed by runner. A sibling's work on that runner waits for the
+    are the tree's, keyed by runner, or by one model of it where the limit is that model's. A sibling's work on that runner waits for the
     reset, which ticks every node, and two nodes' limits on one runner end at the
     later of the two. A flat run's waits stay its own.
 

@@ -189,6 +189,7 @@ export function migrateLoadedTasks(tasks: readonly Task[]): void {
     // It goes back on the runner's command line, and the plan may have come with the repository.
     if (!isRunnerSessionId(task.runnerSessionId)) delete task.runnerSessionId;
     if (typeof task.carriedFrom !== 'string') delete task.carriedFrom;
+    if (typeof task.limitedModel !== 'string') delete task.limitedModel;
     if (!isParked(task.parked)) delete task.parked;
     if (typeof task.retryNote?.text !== 'string') delete task.retryNote;
     if (task.opsReverted && (!isIds(task.opsReverted.files) || typeof task.opsReverted.patch !== 'string')) delete task.opsReverted;
@@ -256,6 +257,7 @@ export function releaseMadeManual(tasks: readonly Task[], live: (taskId: string)
     task.status = 'pending';
     delete task.awaitingReason;
     delete task.resumeAt;
+    delete task.limitedModel;
   }
 }
 
@@ -456,6 +458,13 @@ export interface Task {
    * only with `awaitingReason` `usage-limit` or `turn-failed`.
    */
   resumeAt?: string;
+  /**
+   * The model whose own usage limit paused the task, by its id, where the
+   * runner said the limit was one model's (#402): it holds back only that
+   * model's tasks. Absent when the limit is the runner's account's. Set only
+   * with `awaitingReason` `usage-limit`.
+   */
+  limitedModel?: string;
   /**
    * The runner a task paused on its usage limit was moved off (ADR-0018, U1):
    * its next attempt is a carry-over, a fresh session that starts from that
@@ -1188,6 +1197,8 @@ export interface SupervisionSnapshot {
 export interface PlannerResendState {
   /** The runner whose account hit the limit; a planner on another one is not held by it. */
   runner?: RunnerId;
+  /** Set when the limit is this one model's (#402): a planner on another model is not held by it either. */
+  model?: string;
   at?: string;
 }
 
@@ -1704,7 +1715,7 @@ export function waitsMidAttempt(task: Pick<Task, 'status' | 'awaitingReason'>): 
 }
 
 /** A task paused on its runner's usage limit, whether it resumes on its own or waits for the user (#84). */
-export function pausedOnLimit(task: Readonly<Task>): boolean {
+export function pausedOnLimit(task: Readonly<Pick<Task, 'status' | 'awaitingReason'>>): boolean {
   return task.status === 'awaiting_user' && task.awaitingReason === 'usage-limit';
 }
 

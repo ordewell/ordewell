@@ -341,6 +341,8 @@ describe('a wake\'s size (ADR-0057 R5)', () => {
   });
 
   it('names the first few tasks a usage limit paused and counts the rest', () => {
+    expect(wakeUpDigest({ attention: [{ kind: 'usage_limit', taskId: 't1', taskIds: ['t1'], at: 0, runner: 'opencode', model: 'opencode/a', resumeAt: null }], sinceLast: [] }, describeTask))
+      .toContain('the usage limit of opencode/a on opencode, which holds no other model, paused a task');
     const digest = wakeUpDigest({ attention: [{ kind: 'usage_limit', taskId: 't1', taskIds: ids(50), at: 0, runner: 'codex', resumeAt: null }], sinceLast: [] }, describeTask);
 
     expect(digest).toContain('codex\'s usage limit paused 50 tasks');

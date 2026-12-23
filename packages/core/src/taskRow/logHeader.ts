@@ -17,6 +17,8 @@ export interface TaskLogHeaderTask {
   awaitingReason?: AwaitingReason;
   skipReason?: string;
   resumeAt?: string | null;
+  /** The one model whose usage limit paused it (#402). */
+  limitedModel?: string;
   /** A runner silent for a while leaves the store's `in_progress`; only the row knows. */
   idleSince?: string | null;
   /** Its last attempt left a runner session the task's composer can continue (ADR-0018, K1). */

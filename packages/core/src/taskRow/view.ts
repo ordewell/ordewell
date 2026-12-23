@@ -43,6 +43,8 @@ export interface TaskRowSubject {
   skipReason?: string;
   /** When a task paused on a usage limit resumes on its own (ISO time). */
   resumeAt?: string | null;
+  /** The one model whose usage limit paused it; absent when the limit is its runner's account's (#402). */
+  limitedModel?: string;
   /** Its last attempt left a runner session to continue (ADR-0018, K1). */
   continuable?: boolean;
   awaitingApproval?: number;

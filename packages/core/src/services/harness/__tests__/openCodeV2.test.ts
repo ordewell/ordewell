@@ -674,6 +674,66 @@ describe('OpenCode 2.x — a turn', () => {
     adapter.dispose();
   });
 
+  // The two bodies OpenCode Console answers a spent budget with, and the types and words 2.x gives them, as in its own
+  // `packages/core/test/session-error.test.ts` ("tells a budget on the requested model from one pausing all model use").
+  describe('a usage limit that belongs to one model (#402)', () => {
+    const RESETS = '2026-11-01T00:00:00.000Z';
+    const modelBudget = {
+      type: 'provider.model-budget-limit', status: 429,
+      message: "You've reached the spend limit for this model. Switch models to keep going.",
+      response: { body: JSON.stringify({ type: 'error', error: { type: 'BudgetLimitError', message: 'A budget policy for this model has been reached.' }, metadata: { coverage: 'models', resetsAt: RESETS } }) },
+    };
+    const refused = async (error: Record<string, unknown>, frames: (stream: { push(f: unknown): void }) => void) => {
+      const server = fakeServer();
+      const { adapter } = await start(server, taskStart());
+      const events: AgentEvent[] = [];
+      const turn = adapter.send('go', (e) => events.push(e));
+      const stream = await server.stream();
+      await until(() => server.requests.some((r) => r.path.endsWith('/prompt')));
+      stream.push(started());
+      frames(stream as { push(f: unknown): void });
+      stream.push(frame('session.execution.failed', { error }));
+      await turn;
+      adapter.dispose();
+      return events.filter((e) => e.type === 'error');
+    };
+    const step = (error: Record<string, unknown>) => (stream: { push(f: unknown): void }) => {
+      stream.push(frame('session.step.started', { assistantMessageID: 'msg_a', model: { providerID: 'opencode', id: 'glm-5.3' } }));
+      stream.push(frame('session.step.failed', { assistantMessageID: 'msg_a', error }));
+    };
+
+    it('names the model whose step was refused, and the reset the refusal carries', async () => {
+      expect(await refused(modelBudget, step(modelBudget))).toEqual([{
+        type: 'error',
+        message: "You've reached the spend limit for this model. Switch models to keep going. (HTTP 429)",
+        usageLimit: { model: 'opencode/glm-5.3', resetsAt: RESETS },
+      }]);
+    });
+
+    it('says no reset where the refusal carries none', async () => {
+      const bare = { ...modelBudget, response: undefined };
+      expect(await refused(bare, step(bare))).toMatchObject([{ usageLimit: { model: 'opencode/glm-5.3' } }]);
+      expect((await refused(bare, step(bare)))[0]).not.toHaveProperty('usageLimit.resetsAt');
+    });
+
+    it('claims no model when no step says which was refused', async () => {
+      expect((await refused(modelBudget, () => undefined))[0]).not.toHaveProperty('usageLimit');
+    });
+
+    // "Switch models" is in the free limit's words, but one count is shared by most free models, so it names none.
+    it.each([
+      ['the free limit', 'provider.free-limit', 'Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.'],
+      ['the Go limit', 'provider.go-limit', 'OpenCode Go 5 hour usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going.'],
+      ['the workspace budget', 'provider.budget-limit', 'Workspace usage limit reached. Model use is paused until the limit resets.'],
+    ])('leaves %s to its words, which read as the account\'s limit', async (_name, type, message) => {
+      const { classifyRunnerStop } = await import('../../runnerExit');
+      const error = { type, message, status: 429 };
+      const said = await refused(error, step(error));
+      expect(said).toEqual([{ type: 'error', message: `${message} (HTTP 429)` }]);
+      expect(classifyRunnerStop(said[0] as { message: string })).toBe('usage-limit');
+    });
+  });
+
   it('ends the turn from /api/session/active when the end frame never arrives', async () => {
     const server = fakeServer({
       [`GET /api/session/${SES}/message`]: () => ({ data: [{ id: 'msg_idle', type: 'idle', outcome: 'succeeded' }] }),

@@ -1390,6 +1390,11 @@ resume and makes it ready for the next scheduler slot on its new runner, as a
 *Carry-over*, and a run the pause held goes on.
 Other tasks on the old runner keep their shared wait; changing only the model
 keeps the resume because the limit belongs to the runner's account.
+A *model limit* (`Task.limitedModel`, `limitScope.ts`; #402) is one the runner
+says belongs to one model, today only OpenCode 2.x's budget on chosen models: it
+holds no run and only that model's tasks, is named by its model on every surface,
+and a task moved to another model resumes at once in its saved session. Any other
+limit is the account's, OpenCode's free limit among them.
 *Avoid:* "rate limit" for it — a provider's per-minute throttle is retried
 inside the runner and is not this; "paused" for any other wait.
 

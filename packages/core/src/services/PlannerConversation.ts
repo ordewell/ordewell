@@ -530,12 +530,15 @@ export class PlannerUsageLimitError extends PlannerTurnFailedError {
   readonly held?: string;
   /** A planner tool's change in the turn already answered its inputs: none waits to be sent again. */
   readonly answered: boolean;
+  /** The one model the limit belongs to; absent when it is the account's. */
+  readonly model?: string;
 
   constructor(limit: PlannerLimit) {
     super(limit.text);
     this.name = 'PlannerUsageLimitError';
     this.resendAt = limit.resendAt;
     if (limit.held) this.held = limit.held;
+    if (limit.model !== undefined) this.model = limit.model;
     this.answered = limit.answered === true;
   }
 }
@@ -2345,7 +2348,7 @@ function waitNote(waits: readonly StartWait[], refs: (ids: readonly string[]) =>
     case 'repeating': return ` waits:repeating(round ${wait.round} of ${wait.maxRounds})${wait.waiting.length > 0 ? refs(wait.waiting) : ''}`;
     case 'loop-check': return ` waits:loop-check${refs([wait.check])}`;
     case 'resolver': return ` waits:resolver${refs([wait.resolver])}`;
-    case 'usage-limit': return ` waits:usage-limit[${wait.runner}]`;
+    case 'usage-limit': return ` waits:usage-limit[${wait.runner}${wait.model === undefined ? '' : ` ${wait.model}`}]`;
     case 'on-hold': return ` waits:on-hold${wait.reason ? `(${wait.reason.replace(/\s+/g, ' ')})` : ''}`;
     default: return ` waits:${wait.kind}`;
   }

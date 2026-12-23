@@ -189,7 +189,7 @@ function flagsOf(task: RunTask, row: TaskRowView): NodeFlag[] {
   if (row.conflict) flags.push({ kind: 'conflict', label: 'Conflict', title: ['Merge conflict', row.conflict.files].filter(Boolean).join(': ') });
   if (row.repairing) flags.push({ kind: 'repair', label: 'Repairing', title: 'A conflict repair is running' });
   if (row.mergeGate) flags.push({ kind: 'merge-gate', label: 'Merge gate', title: `Not merged into your branch yet: ${row.mergeGate.join(', ')}` });
-  if (task.awaitingReason === 'usage-limit') flags.push({ kind: 'usage-limit', label: 'Usage limit', title: row.resumes ?? row.awaiting ?? 'Paused on a usage limit' });
+  if (task.awaitingReason === 'usage-limit') flags.push({ kind: 'usage-limit', label: 'Usage limit', title: (task.limitedModel && row.resumes ? `${row.awaiting}. ${row.resumes}` : row.resumes ?? row.awaiting) ?? 'Paused on a usage limit' });
   if (row.holdReason) flags.push({ kind: 'hold', label: 'On hold', title: holdLabel(row.holdReason) });
   return flags;
 }

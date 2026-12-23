@@ -150,3 +150,18 @@ describe('a task whose failed turn retries on its own in the TUI', () => {
     expect(shown).not.toContain('usage limit');
   });
 });
+
+describe('a task paused on one model\'s usage limit (#402)', () => {
+  const limited = { assignedRunner: 'opencode', limitedModel: 'opencode/a' };
+
+  it('names the model on the row, with a reset and without one', () => {
+    expect(frame([task(limited)])).toContain('once the usage limit of opencode/a resets');
+    expect(frame([task({ ...limited, resumeAt: undefined })])).toContain('waits for the usage limit of opencode/a to reset');
+  });
+
+  it('names it in the opened task and beside the planner\'s resend', () => {
+    expect(chatLayout(opened([task(limited)]), 60, 200).header.join('\n')).toContain('paused on the usage limit of opencode/a');
+    const resend = initialState({ sessionId: 's1', rows: 60, cols: 200, plannerResend: { runner: 'opencode', model: 'opencode/a', at: RESUME_AT } });
+    expect(chatLayout(resend, 60, 200).footer.join('\n')).toContain('once the usage limit of opencode/a resets');
+  });
+});

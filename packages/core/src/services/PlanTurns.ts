@@ -135,6 +135,8 @@ export interface PlanTurnsHost {
   wakeUpsRefused?(err: unknown): void;
   /** The runner the planner runs as now, whose account a usage limit belongs to; null when it is not a coding agent. */
   plannerRunner(): RunnerId | null;
+  /** The model the planner is set to; undefined when it has none of its own. */
+  plannerModel?(): string | undefined;
 }
 
 interface Waiter {
@@ -248,6 +250,7 @@ export class PlanTurns {
     this.resend = new PlannerResend({
       plan: () => host.plan(),
       plannerRunner: () => host.plannerRunner(),
+      plannerModel: () => host.plannerModel?.(),
       due: () => {
         host.announce();
         this.pump();

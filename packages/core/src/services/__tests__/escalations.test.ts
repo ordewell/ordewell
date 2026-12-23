@@ -240,6 +240,22 @@ describe('a wait whose Retry a dependency has taken away', () => {
   });
 });
 
+describe('a task paused on one model\'s usage limit (#402)', () => {
+  it('names the model, and that the runner\'s others go on', () => {
+    const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit', limitedModel: 'opencode/a' })], { attempts: { t1: 1 } });
+
+    expect(entry.reason).toBe("Paused on the usage limit of opencode/a, with no resume scheduled. Its runner's other models are not held.");
+    expect(entry.guide?.why).toContain('hit the usage limit of opencode/a, and no resume is scheduled.');
+  });
+
+  it('holds no task on another model of the runner', () => {
+    const a = { assignedRunner: 'opencode', assignedModel: { modelId: 'opencode/a', modelLabel: 'A' } };
+    const b = { assignedRunner: 'opencode', assignedModel: { modelId: 'opencode/b', modelLabel: 'B' } };
+    const listed = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'usage-limit', limitedModel: 'opencode/a', ...a }), task('t2', 2, a), task('t3', 3, b)], { attempts: { t1: 1 } });
+    expect(listed.map((e) => e.task?.id)).toEqual(['t1']);
+  });
+});
+
 describe('an ops task whose unrequested change was put back', () => {
   it('names the files and where their diff is kept', () => {
     const [entry] = listFor([task('t1', 1, { status: 'awaiting_user', awaitingReason: 'files-changed', ops: true, opsReverted: { files: ['src/v.ts', 'b.md'], patch: '/ws/.ordewell/reverted/t1-1.patch' } })], { attempts: { t1: 1 } });
