@@ -6,6 +6,7 @@ import type { ModelInfo } from './models';
 import type { CompactionEntry, LoadedTranscript, TranscriptStore } from './transcript';
 import { clampTaskCompactAt, type TaskCompactAt } from '../../taskCompactWindow';
 import { textHead, textTail } from '../../../utils/textCut';
+import { CHARS_PER_TOKEN, estimateTokens } from '../../../utils/tokenEstimate';
 
 /**
  * Context compaction for the built-in runner (ADR-0070): spend fewer tokens
@@ -33,8 +34,6 @@ export const TAIL_FRACTION = 0.25;
 /** The shares of the window an overflow retry shrinks the request to, tried in order (then it fails). */
 export const OVERFLOW_FRACTIONS: readonly number[] = [0.85, 0.7, 0.5, 0.35];
 
-/** A provider's tokens are about this many characters of English or code; counting high compacts early rather than overflowing. */
-const CHARS_PER_TOKEN = 4;
 const MESSAGE_OVERHEAD_CHARS = 12;
 
 /** The longest summary asked for, and the least a summary is assumed to take when sizing what is left. */
@@ -103,10 +102,6 @@ export function contextFillText(fill: number, window: number, compactAt?: number
 /** `376k of 1.05M tokens (36%)`. */
 export function fillOfWindow(fill: number, window: number): string {
   return `${formatTokens(fill)} of ${formatTokens(window)} tokens (${Math.round((fill / window) * 100)}%)`;
-}
-
-export function estimateTokens(chars: number): number {
-  return Math.ceil(chars / CHARS_PER_TOKEN);
 }
 
 export function messageChars(message: ModelMessage): number {

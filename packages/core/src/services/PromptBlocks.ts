@@ -1,5 +1,5 @@
 import type { DecisionRecordEntry, TaskStatus } from '../models/Task';
-import { recordBlock, recordChanges } from './decisionRecord';
+import { heldOf, recordBlock, recordChanges, type RecordHeld } from './decisionRecord';
 
 /** A task the plan block does not list, which it can still name by its reference. */
 export interface UnlistedRow {
@@ -43,8 +43,8 @@ export interface PromptBlocksSource {
   compactions(): number;
   /** The decision record as it stands (ADR-0067). */
   record(): readonly DecisionRecordEntry[];
-  /** How many of its entries the summary heading the model context restates: what a replayed context holds of it. */
-  seeded(): number;
+  /** What the summary heading the model context restates of it: what a replayed context holds. */
+  seeded(): RecordHeld;
 }
 
 /** One turn's blocks, and what makes them held. */
@@ -67,8 +67,8 @@ interface Held {
   plan: HeldPlan | null;
   /** The backend's count as the turn was built: a compaction since may have taken the blocks out. */
   compactions: number;
-  /** How many decision record entries the planner holds, told or written itself. */
-  record: number;
+  /** What the planner holds of the decision record, told or written itself. */
+  record: RecordHeld;
 }
 
 const NOT_RUNNING = 'Execution is not running.';
@@ -86,7 +86,7 @@ const NOT_RUNNING = 'Execution is not running.';
  * long turn. An emptied plan has no whole block to send, so it is stated
  * plainly, and again until a turn that carried that lands. The decision
  * record rides the same way (ADR-0067): whole into a context that holds none
- * of it, then only the entries the planner did not write itself.
+ * of it, then only what the planner did not write or retire itself.
  */
 export class PromptBlocks {
   private held: Held | null = null;
@@ -106,7 +106,7 @@ export class PromptBlocks {
     const compactions = this.source.compactions();
     const held = this.held?.compactions === compactions ? this.held : null;
     const record = this.source.record();
-    const recordTold = held ? held.record : this.recordBaseline(compactions, record.length);
+    const recordTold = held ? held.record : this.recordBaseline(compactions, heldOf(record));
     this.counted = compactions;
     // Taken, not read: only a turn that lands normally puts it back. One that
     // fails, is stopped or is sent again may have been cut off before the
@@ -120,17 +120,17 @@ export class PromptBlocks {
     const blocks = [
       catalog !== null && catalog !== held?.catalog ? catalog : null,
       plan ? planBlock(plan, held?.plan ?? null, this.mayHoldTasks) : null,
-      recordTold === 0 ? recordBlock(record) : recordChanges(record, recordTold),
+      recordTold.entries === 0 ? recordBlock(record) : recordChanges(record, recordTold),
     ].filter((block): block is string => block !== null);
     if (rows.length > 0) this.mayHoldTasks = true;
     // A plan with no tasks has no line to hold; re-adding one sends the whole
     // block, since the planner never held this plan's protocol.
-    const sent: Held = { catalog, plan: rows.length > 0 ? { rows: byId(rows), unlisted: byId(unlisted) } : null, compactions, record: record.length };
+    const sent: Held = { catalog, plan: rows.length > 0 ? { rows: byId(rows), unlisted: byId(unlisted) } : null, compactions, record: heldOf(record) };
     return {
       blocks,
       heard: () => {
         // What the planner recorded in the turn so far it was answered with.
-        this.held = { ...sent, record: Math.max(sent.record, this.source.record().length) };
+        this.held = { ...sent, record: heldOf(this.source.record()) };
         // Only a heard no-tasks turn proves the planner now holds the empty
         // plan: any other turn may have been cut off before it read one.
         if (rows.length === 0) this.mayHoldTasks = false;
@@ -144,15 +144,16 @@ export class PromptBlocks {
    * which no record change block followed; one the backend compacted itself
    * may hold neither, so it is told the record whole.
    */
-  private recordBaseline(compactions: number, length: number): number {
-    if (this.counted !== undefined && this.counted !== compactions) return 0;
+  private recordBaseline(compactions: number, now: RecordHeld): RecordHeld {
+    const none = { entries: 0, retired: 0 };
+    if (this.counted !== undefined && this.counted !== compactions) return none;
     const seeded = this.source.seeded();
-    return seeded <= length ? seeded : 0;
+    return seeded.entries <= now.entries && seeded.retired <= now.retired ? seeded : none;
   }
 
-  /** The planner recorded entries itself, answered with each: a context that holds the record holds them too. */
+  /** The planner changed the record itself, answered with what changed: a context that holds the record holds that too. */
   recorded(): void {
-    if (this.held) this.held = { ...this.held, record: this.source.record().length };
+    if (this.held) this.held = { ...this.held, record: heldOf(this.source.record()) };
   }
 
   /** The live context is gone or replaced: it holds none of the blocks. What it was told of a plan with tasks is kept: a replay may still carry that. */

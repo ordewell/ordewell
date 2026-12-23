@@ -7,6 +7,7 @@ import type { McpCaller } from './mcpCaller';
 import { HANDOFF_LIMITS, SUMMARY_TARGET_CHARS } from '../../models/Handoff';
 import { ONE_LINE } from '../../models/lineBreaks';
 import { DECISION_RECORD_KINDS, type TurnAuthority } from '../../models/Task';
+import { RECORD_LIMIT } from '../decisionRecord';
 import { BOARD_LIMITS, BOARD_REF, BOARD_TYPES, TASK_ENTRY_TYPES, type BoardEntryType } from '../../models/Board';
 
 /**
@@ -186,7 +187,8 @@ const taskQueryInput = z.object({
   tasks: z.array(taskRef).optional(),
   fields: z.array(z.enum(TASK_QUERY_TASK_FIELDS)).optional().describe('Omit to read every field. A task\'s output is read with task_output.'),
   catalog: z.boolean().optional().describe('Also return every runner with its models, thinking-effort variants and modes.'),
-}).refine((q) => (q.tasks?.length ?? 0) > 0 || q.catalog === true, { message: 'Name at least one task, or set catalog: true.' });
+  closedRecord: z.boolean().optional().describe('Also list the decision record\'s retired and superseded entries, and why.'),
+}).refine((q) => (q.tasks?.length ?? 0) > 0 || q.catalog === true || q.closedRecord === true, { message: 'Name at least one task, or set catalog or closedRecord: true.' });
 
 const taskOutputInput = z.object({
   attempt: z.number().int().min(1).optional().describe('Read this saved attempt; omit for the latest. Supplying attempt or kinds selects the structured log.'),
@@ -210,9 +212,14 @@ const recordInput = z.object({
     kind: z.enum(DECISION_RECORD_KINDS),
     text: z.string().max(600).describe('At most 600 characters. A constraint is the user\'s exact words, or an excerpt, with no speaker or date prefix.'),
     why: z.string().max(400).optional().describe('At most 400 characters.'),
-    supersedes: z.string().optional().describe('The id of the entry this one replaces, as Q1.'),
-  })).min(1).max(20).describe('One batch, whole or not at all.'),
-});
+    supersedes: z.union([z.string(), z.array(z.string()).min(1).max(50)]).optional().describe('The id this one replaces, as Q1, or several it merges.'),
+  })).min(1).max(20).optional(),
+  retire: z.array(z.object({
+    id: z.string(),
+    reason: z.string().max(300).describe('One line.'),
+    cause: z.enum(['replaced', 'ended']).optional().describe('Required for a constraint: replaced by the user\'s later words, quoted in reason, or the work it governed ended.'),
+  })).min(1).max(RECORD_LIMIT).optional().describe('Entries to close with no replacement.'),
+}).refine((change) => change.entries !== undefined || change.retire !== undefined, { message: 'Name entries to add, or entries to retire.' });
 
 const runPlanInput = z.object({});
 
@@ -750,7 +757,7 @@ export const PLANNER_EXECUTION_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
  * planner lists it beside its reads: it writes only Ordewell's plan.
  */
 export const PLANNER_RECORD = tool<PlannerToolHandler, typeof recordInput>('record',
-  'Add to the decision record, which outlives every compaction: a decision with its why, a constraint quoted verbatim from the user, a rejected option with its why, an open question. Record each as it is made; supersede an entry by its id once it no longer stands.',
+  'Add to the decision record, which outlives every compaction: a decision with its why, a constraint quoted verbatim from the user, a rejected option with its why, an open question. Record each as it is made. A decision says what constrains future choices and why, never status, statistics, release announcements or lists of task numbers: those belong in the summary. Close a question in the call that records its answer, by a decision superseding it. A call lands whole or not at all.',
   recordInput, (h) => h.record?.bind(h), PLANNER_READ_ONLY);
 
 export const PLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
