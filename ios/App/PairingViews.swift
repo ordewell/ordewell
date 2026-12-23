@@ -25,7 +25,7 @@ struct InviteView: View {
     var body: some View {
         Group {
             if pairing != nil {
-                ProgressView("Pairing").frame(maxWidth: .infinity, maxHeight: .infinity)
+                Waiting("Pairing")
             } else if let problem {
                 failed(problem)
             } else {
@@ -52,13 +52,11 @@ struct InviteView: View {
                         Image(systemName: "laptopcomputer").font(.system(size: 44)).foregroundStyle(.tint).accessibilityHidden(true)
                         Text(invite.name.map { "Pair with “\($0)”?" } ?? "Pair with this computer?")
                             .font(.title2.weight(.semibold))
-                            .multilineTextAlignment(.center)
-                        Text("Continue only if you just opened this code on your own computer.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        Text("Continue only if you just opened this code on your own computer.").foregroundStyle(.secondary)
                     }
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
                 }
                 Section {
                     if invite.name == nil {
@@ -69,21 +67,20 @@ struct InviteView: View {
                     LabeledContent("This phone") {
                         TextField("Name", text: $phoneName).multilineTextAlignment(.trailing)
                     }
-                    LabeledContent("Relay", value: invite.relayHost)
-                    LabeledContent("Code expires in", value: Self.remaining(invite.expires - now)).monospacedDigit()
+                    // Named when it is not Ordewell's own: someone set it up, and the person should know whose it is.
+                    if invite.relay != PairingInvite.officialRelay { LabeledContent("Relay", value: invite.relayHost) }
                 } footer: {
                     if computers.computers.contains(where: { $0.room == invite.room }) {
                         Text("This phone is already paired with it. Pairing again replaces that.")
                     }
                 }
-                Section {
-                    Button { pairing = invite } label: {
-                        Text("Pair").fontWeight(.semibold).frame(maxWidth: .infinity)
-                    }
-                    .listRowSeparator(.hidden)
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button { pairing = invite } label: { Text("Pair").frame(maxWidth: .infinity) }
+                    .mainAction()
                     .disabled(computerName(invite) == nil || PhonePairing.displayName(phoneName) == nil)
-                    Button("Cancel", role: .cancel) { path = [] }.frame(maxWidth: .infinity)
-                }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
             }
         case .failure(let failure):
             failed(Self.problem(failure.error))
@@ -91,16 +88,12 @@ struct InviteView: View {
     }
 
     private func failed(_ problem: Problem) -> some View {
-        ContentUnavailableView {
-            Label(problem.title, systemImage: "exclamationmark.circle")
-        } description: {
-            Text(problem.detail)
-        } actions: {
+        Notice(problem.title, symbol: "exclamationmark.circle", text: problem.detail) {
             if problem.canRetry {
-                Button("Try again") { self.problem = nil }.buttonStyle(.borderedProminent)
-                Button("Scan a new code") { path = [.scan] }
+                Button("Try again") { self.problem = nil }.mainAction()
+                Button("Scan a new code") { path = [.scan] }.buttonStyle(.borderless)
             } else {
-                Button("Scan a new code") { path = [.scan] }.buttonStyle(.borderedProminent)
+                Button("Scan a new code") { path = [.scan] }.mainAction()
             }
         }
     }
@@ -122,10 +115,6 @@ struct InviteView: View {
         }
     }
 
-    private static func remaining(_ seconds: Int) -> String {
-        String(format: "%d:%02d", max(seconds, 0) / 60, max(seconds, 0) % 60)
-    }
-
     private static func problem(_ error: Error) -> Problem {
         switch error {
         case PairingError.invite(let failure): return problem(failure.error)
@@ -145,11 +134,11 @@ struct InviteView: View {
                 detail: "It may have refused the code, or already pair with as many phones as it can. Show a new code and scan that.", canRetry: true
             )
         case PairingError.connection(.clock):
-            return Problem(title: "Check this phone’s clock", detail: "The relay refuses a phone whose clock is more than a minute off.", canRetry: true)
+            return Problem(title: "Check this phone’s clock", detail: "It is more than a minute off, so this phone cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
         case PairingError.connection(.rateLimited):
             return Problem(title: "Too many tries", detail: "Wait a minute, then try again.", canRetry: true)
         case PairingError.connection, PairingError.relay:
-            return Problem(title: "The relay cannot be reached", detail: "Check this phone’s internet connection, then try again.", canRetry: true)
+            return Problem(title: "No connection", detail: "Check this phone’s internet connection, then try again.", canRetry: true)
         case is KeyStoreError:
             return Problem(title: "This phone’s keys did not open", detail: "Go back to the list of computers to see what to do.", canRetry: false)
         default:
@@ -162,7 +151,7 @@ struct InviteView: View {
         case .expired:
             return Problem(title: "This code has expired", detail: "A pairing code lasts five minutes. Show a new one on your computer.", canRetry: false)
         case .expiryTooFar:
-            return Problem(title: "Check this phone’s clock", detail: "The code expires further ahead than any computer makes one.", canRetry: false)
+            return Problem(title: "Check this phone’s clock", detail: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: false)
         case .unsupportedVersion:
             return Problem(title: "This code is from a newer Ordewell", detail: "Update this app, then scan the code again.", canRetry: false)
         case .badRelayURL:
@@ -170,7 +159,7 @@ struct InviteView: View {
         default:
             return Problem(
                 title: "Not a pairing code",
-                detail: "Scan the code under Settings > Phones in Ordewell on your computer, or run “ordewell pair”.", canRetry: false
+                detail: "In Ordewell on your computer, open Settings > Phones to show one.", canRetry: false
             )
         }
     }

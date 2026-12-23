@@ -18,11 +18,6 @@ struct SessionScreen: View {
         _page = StateObject(wrappedValue: PageHolder(session: session, title: title, projects: projects, channel: channel))
     }
 
-    /// The page's own background (`--ow-bg` in the shared theme), so it does not end in a strip of another black.
-    private static let paper = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(red: 28 / 255, green: 31 / 255, blue: 35 / 255, alpha: 1) : .white
-    })
-
     var body: some View {
         let connection = Connection(link: links.state(of: computer), channel: channel.state)
         Group {
@@ -31,23 +26,28 @@ struct SessionScreen: View {
             } else if let web = page.web {
                 VStack(spacing: 0) {
                     ConnectionBanner(connection: connection)
-                    SessionPageView(web: web).overlay { if !page.isReady { ProgressView() } }
+                    // The page is clear until it has something to show, so there is one wait and no flash.
+                    SessionPageView(web: web).opacity(page.isShown ? 1 : 0).overlay { if !page.isShown { ProgressView() } }
                 }
-                .background(Self.paper.ignoresSafeArea())
+                .onGround()
             } else {
-                ContentUnavailableView(
-                    "The session screen is missing", systemImage: "exclamationmark.triangle",
-                    description: Text("This build was made without it: see ios/README.md.")
-                )
+                Notice("The session screen is missing", symbol: "exclamationmark.triangle", text: "This build was made without it: see ios/README.md.")
             }
         }
-        .navigationTitle(page.title)
+        .navigationTitle(page.inner?.title ?? page.title)
         .navigationBarTitleDisplayMode(.inline)
+        // One way back at a time: from a task or the settings to the session, and from there to the list.
+        .navigationBarBackButtonHidden(page.inner != nil && !connection.isFinal)
         .toolbar {
-            if page.web != nil, !page.isStarting, !connection.isFinal {
+            if page.inner != nil, !connection.isFinal {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { page.web?.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
+                }
+            }
+            if page.web != nil, page.inner == nil, !page.isStarting, !connection.isFinal {
                 ToolbarItem(placement: .primaryAction) {
                     Button { page.web?.showSettings() } label: { Label("Session settings", systemImage: "slider.horizontal.3") }
-                        .disabled(!page.isReady)
+                        .disabled(!page.isShown)
                 }
             }
         }
@@ -67,7 +67,10 @@ private final class PageHolder: ObservableObject {
     let web: SessionWebView?
     @Published var question: SessionWebView.Question?
     @Published var asks = false
-    @Published var isReady = false
+    /// The page has drawn something to look at.
+    @Published var isShown = false
+    /// The screen inside the session, while one is open.
+    @Published var inner: SessionWebView.Inner?
     /// The session's goal, once it has one.
     @Published var title: String
     @Published var isStarting: Bool
@@ -77,7 +80,10 @@ private final class PageHolder: ObservableObject {
         self.title = title
         isStarting = projects != nil
         web = SessionPage().map { SessionWebView(page: $0, session: session, channel: channel, projects: projects) }
-        web?.onReady = { [weak self] in self?.isReady = $0 }
+        web?.onScreen = { [weak self] shown, inner in
+            self?.isShown = shown
+            self?.inner = inner
+        }
         web?.onStarted = { [weak self] goal in
             self?.title = goal
             self?.isStarting = false
@@ -112,10 +118,10 @@ private struct SessionPageView: UIViewRepresentable {
     /// How much larger than the standard size the person reads body text.
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
-    /// ui's sizes are a desktop's: at this scale its 13 px body is a phone's, and phone.css's 36 px a 44 pt target.
-    private static let base = 1.23
+    /// ui's sizes are a desktop's: at this scale its 13 px body is the 17 pt of the app around it, and phone.css's 34 px a 44 pt target.
+    private static let base = 17.0 / 13.0
     /// Past this the screen is too narrow in the page's own pixels to lay a plan out.
-    private static let largest = 2.0
+    private static let largest = 1.9
 
     func makeUIView(context: Context) -> WKWebView { web.view }
 

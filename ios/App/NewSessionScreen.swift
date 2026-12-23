@@ -33,20 +33,13 @@ struct NewSessionScreen: View {
             ConnectionView(connection: connection, computer: computer, path: $path)
         } else {
             switch new.state {
-            case .reading: ProgressView("Reading projects")
+            case .reading: Waiting("Reading projects")
             case .refused(let why):
-                ContentUnavailableView {
-                    Label("Projects could not be read", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(why)
-                } actions: {
-                    Button("Try again") { Task { await new.read() } }.buttonStyle(.bordered)
+                Notice("Projects could not be read", symbol: "exclamationmark.triangle", text: why) {
+                    Button("Try again") { Task { await new.read() } }.otherAction()
                 }
             case .ready:
-                ContentUnavailableView(
-                    "No project yet", systemImage: "folder",
-                    description: Text("A phone starts sessions in the folders Ordewell already has one in. Start the first on \(computer.name).")
-                )
+                Notice("No project yet", symbol: "folder", text: "Start the first session on \(computer.name). After that, you can start more from here.")
             }
         }
     }

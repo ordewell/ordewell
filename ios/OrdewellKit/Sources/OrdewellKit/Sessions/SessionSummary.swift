@@ -15,6 +15,8 @@ public enum SessionStatus: Equatable, Sendable {
 
     public var waitsOnYou: Bool { self == .failed || self == .needsYou }
     public var isLive: Bool { rank < 3 }
+    /// Whether its word tells the person something. That a session was once started or saved does not.
+    public var says: Bool { self != .resting("Started") && self != .resting("Saved") }
 
     fileprivate var rank: Int {
         switch self {

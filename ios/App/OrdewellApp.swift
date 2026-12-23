@@ -105,7 +105,7 @@ struct RootView: View {
                     case .invite(let uri): InviteView(uri: uri, path: $path).id(uri)
                     case .demo: DemoSessionsView(path: $path)
                     case .demoSession(let id): DemoSessionView(sessionID: id)
-                    case .settings: SettingsView()
+                    case .settings: SettingsView(path: $path)
                     }
                 }
         }

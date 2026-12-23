@@ -1,10 +1,11 @@
 // One session in the shared web view, and the whole of its bridge. The page's
-// script may ask eight things (packages/ui/src/phone/bridge.ts): call a route
+// script may ask nine things (packages/ui/src/phone/bridge.ts): call a route
 // of this session, follow its stream or a child plan's, stop following, ask the
-// person a question, open a link outside, say it is ready, and for a session
-// still to be started, name another of the computer's projects for it and say
-// it has started. Each is checked here as something a stranger sent. Nothing tells the page where the
-// computer is or what key reaches it, and there is nothing here to ask.
+// person a question, open a link outside, say it is ready and which of its
+// screens it shows, and for a session still to be started, name another of the
+// computer's projects for it and say it has started. Each is checked here as
+// something a stranger sent. Nothing tells the page where the computer is or
+// what key reaches it, and there is nothing here to ask.
 import Combine
 import Foundation
 import WebKit
@@ -27,8 +28,13 @@ public final class SessionWebView: NSObject {
     public var openLink: ((URL) -> Void)?
     /// Asks the person; nil is no answer.
     public var ask: ((Question) async -> String?)?
-    /// The page is there and draws itself from now on; false while iOS makes a new one.
-    public var onReady: ((Bool) -> Void)?
+    /// A screen inside the session, such as a task or the settings: the app draws its title and the way back out of it.
+    public struct Inner: Equatable, Sendable {
+        public var title: String
+    }
+
+    /// Whether the page has drawn something, false again while iOS makes a new one, and the screen inside the session it shows, if any.
+    public var onScreen: ((Bool, Inner?) -> Void)?
     /// The new session is there, with its goal: the page is that session's from now on.
     public var onStarted: ((String) -> Void)?
 
@@ -44,7 +50,7 @@ public final class SessionWebView: NSObject {
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
     /// Counts pages, so an event of one never reaches the page that replaced it.
     private var page = 0
-    private var ready = false { didSet { if ready != oldValue { onReady?(ready) } } }
+    private var ready = false
     private var scale = 1.0
     /// Whether this class asked for the page and it has not begun to load.
     private var awaitsPage = false
@@ -79,6 +85,10 @@ public final class SessionWebView: NSObject {
         view.scrollView.isScrollEnabled = false
         view.scrollView.delegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        edge.edges = .left
+        edge.isEnabled = false
+        edge.addTarget(self, action: #selector(swiped))
+        view.addGestureRecognizer(edge)
         #endif
         watch = channel.$state.map { $0 == .open }.removeDuplicates().dropFirst().sink { [weak self] _ in Task { self?.tellConnection() } }
         Task { await load() }
@@ -95,6 +105,11 @@ public final class SessionWebView: NSObject {
     /// The app's own button: the page shows the session's settings.
     public func showSettings() {
         send("settings", [])
+    }
+
+    /// The way back out of a screen inside the session: its button, or a swipe from the edge.
+    public func goBack() {
+        send("back", [])
     }
 
     /// Lets go of every stream: the screen is gone.
@@ -114,6 +129,22 @@ public final class SessionWebView: NSObject {
         view.configuration.userContentController.add(rules)
         loadPage()
     }
+
+    private func showing(_ shown: Bool, _ inner: Inner?) {
+        #if os(iOS)
+        edge.isEnabled = inner != nil
+        #endif
+        onScreen?(shown, inner)
+    }
+
+    #if os(iOS)
+    /// The app's own swipe back would leave the session, so it is off while a screen inside it is open, and this stands in.
+    private let edge = UIScreenEdgePanGestureRecognizer()
+
+    @objc private func swiped() {
+        if edge.state == .recognized { goBack() }
+    }
+    #endif
 
     private func loadPage() {
         awaitsPage = true
@@ -184,6 +215,11 @@ public final class SessionWebView: NSObject {
         case "openLink":
             guard let text = message["url"] as? String, let url = Self.outsideLink(text) else { throw BridgeRefusal.malformed }
             openLink?(url)
+            return nil
+        case "screen":
+            let title = message["title"] as? String
+            guard title != nil || message["title"] == nil, (title?.utf8.count ?? 0) <= 200 else { throw BridgeRefusal.malformed }
+            showing(true, title.map(Inner.init))
             return nil
         case "project":
             // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
@@ -268,6 +304,7 @@ extension SessionWebView: WKNavigationDelegate, WKUIDelegate {
     /// iOS took the page's process while the app was away: a new page reads the session again, and sends nothing.
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
+        showing(false, nil)
         page += 1
         endStreams()
         loadPage()

@@ -47,20 +47,20 @@ struct ConnectionBanner: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 8)
-            .background(.bar)
+            .onGround()
             .accessibilityElement(children: .combine)
         }
     }
 
     private var text: String? {
-        let last = seen.map { " Last updated \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
+        let last = seen.map { " · Updated \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
         switch connection {
         case .open, .removed, .updateApp, .updateComputer: return nil
         case .connecting: return "Connecting"
-        case .offline: return "Computer offline.\(last) This phone connects when it is back."
-        case .unreachable: return "No connection.\(last) Trying again."
+        case .offline: return "Computer offline\(last)"
+        case .unreachable: return "No connection\(last)"
         }
     }
 }
@@ -74,39 +74,22 @@ struct ConnectionView: View {
 
     var body: some View {
         switch connection {
-        case .open, .connecting: ProgressView("Connecting to \(computer.name)")
+        case .open, .connecting: Waiting("Connecting to \(computer.name)")
         case .offline:
-            ContentUnavailableView(
-                "\(computer.name) is offline", systemImage: "laptopcomputer.slash",
-                description: Text("It is asleep, offline or not running Ordewell. This phone connects when it is back.")
-            )
+            Notice("\(computer.name) is offline", symbol: "laptopcomputer.slash", text: "It is asleep, offline or not running Ordewell. This phone connects when it is back.")
         case .unreachable:
-            ContentUnavailableView {
-                Label("No connection", systemImage: "wifi.slash")
-            } description: {
-                Text("This phone keeps trying.")
-            } actions: {
-                Button("Try now") { links.retry(computer) }.buttonStyle(.bordered)
+            Notice("No connection", symbol: "wifi.slash", text: "Check this phone’s internet connection. It keeps trying.") {
+                Button("Try now") { links.retry(computer) }.otherAction()
             }
         case .removed:
-            ContentUnavailableView {
-                Label("Removed by \(computer.name)", systemImage: "iphone.slash")
-            } description: {
-                Text("The computer no longer accepts this phone. Pair again to see its sessions.")
-            } actions: {
-                Button("Pair again") { path.append(.scan) }.buttonStyle(.borderedProminent)
-                Button("Check again") { links.retry(computer) }.buttonStyle(.bordered)
+            Notice("No longer paired", symbol: "iphone.slash", text: "This phone was removed on \(computer.name). Pair again to see its sessions.") {
+                Button("Pair again") { path.append(.scan) }.mainAction()
+                Button("Check again") { links.retry(computer) }.buttonStyle(.borderless)
             }
         case .updateApp:
-            ContentUnavailableView(
-                "Update this app", systemImage: "arrow.down.circle",
-                description: Text("\(computer.name) runs a newer Ordewell than this app can speak to.")
-            )
+            Notice("Update this app", symbol: "arrow.down.circle", text: "\(computer.name) runs a newer Ordewell than this app can talk to.")
         case .updateComputer:
-            ContentUnavailableView(
-                "Update Ordewell on \(computer.name)", systemImage: "arrow.down.circle",
-                description: Text("It runs an older Ordewell than this app can speak to.")
-            )
+            Notice("Update Ordewell on \(computer.name)", symbol: "arrow.down.circle", text: "It runs an older Ordewell than this app can talk to.")
         }
     }
 }

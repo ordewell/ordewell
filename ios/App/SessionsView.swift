@@ -28,41 +28,38 @@ struct SessionsView: View {
                     ConnectionBanner(connection: connection, seen: list.readAt)
                     rows(connection)
                 }
+                .onGround()
             }
         }
         .navigationTitle(computer.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                // Out of reach without the connection: the line over the list says why.
-                Button(action: startOne) { Label("New session", systemImage: "square.and.pencil") }.disabled(!connection.isOpen)
-            }
-            ToolbarItem(placement: .secondaryAction) {
                 Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
+            }
+            // A session starts in a folder that has one already, so with none there is nothing to offer.
+            if !list.sessions.isEmpty, !connection.isFinal {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Spacer()
+                    Button { path.append(.newSession(room: computer.room)) } label: { Label("New session", systemImage: "square.and.pencil") }
+                        .labelStyle(.titleAndIcon)
+                        .disabled(!connection.isOpen)
+                }
             }
         }
         .onAppear { list.setShowing(true) }
         .onDisappear { list.setShowing(false) }
     }
 
-    private func startOne() { path.append(.newSession(room: computer.room)) }
-
     @ViewBuilder private var empty: some View {
         if let problem = list.problem {
-            ContentUnavailableView {
-                Label("No sessions to show", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(problem)
-            } actions: {
-                Button("Try again") { Task { await list.refresh() } }.buttonStyle(.bordered)
+            Notice("No sessions to show", symbol: "exclamationmark.triangle", text: problem) {
+                Button("Try again") { Task { await list.refresh() } }.otherAction()
             }
         } else if list.readAt == nil {
-            ProgressView("Reading sessions")
+            Waiting("Reading sessions")
         } else {
-            ContentUnavailableView(
-                "No sessions yet", systemImage: "text.bubble",
-                description: Text("Start the first one in Ordewell on \(computer.name). After that, this phone can start more in the same folder.")
-            )
+            Notice("No sessions yet", symbol: "text.bubble", text: "Start the first one in Ordewell on \(computer.name). After that, you can start more from here.")
         }
     }
 
@@ -85,19 +82,21 @@ struct SessionsView: View {
     private func row(_ session: SessionSummary) -> some View {
         NavigationLink(value: Route.session(room: computer.room, session.ref, title: session.goal)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.goal).font(.body).lineLimit(3)
+                Text(session.goal).lineLimit(3)
                 // Side by side while it fits, one under the other at the largest text sizes.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
-                        StatusText(status: session.status)
-                        Text("· \(about(session))").font(.subheadline).foregroundStyle(.secondary)
+                        if session.status.says { StatusText(status: session.status) }
+                        Text(session.status.says ? "· \(about(session))" : about(session))
                     }
                     .lineLimit(1)
                     VStack(alignment: .leading, spacing: 2) {
-                        StatusText(status: session.status)
-                        Text(about(session)).font(.subheadline).foregroundStyle(.secondary)
+                        if session.status.says { StatusText(status: session.status) }
+                        Text(about(session))
                     }
                 }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             }
             .padding(.vertical, 2)
             .accessibilityElement(children: .combine)
@@ -115,20 +114,21 @@ private struct StatusText: View {
     let status: SessionStatus
 
     var body: some View {
-        Label(status.text, systemImage: symbol)
-            .labelStyle(.titleAndIcon)
-            .font(.subheadline)
-            .imageScale(.small)
-            .foregroundStyle(color)
+        HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).imageScale(.small).accessibilityHidden(true) }
+            Text(status.text)
+        }
+        .foregroundStyle(color)
     }
 
-    private var symbol: String {
+    /// None at rest: only what is happening, or waits, draws the eye.
+    private var symbol: String? {
         switch status {
         case .failed: return "xmark.circle.fill"
         case .needsYou: return "exclamationmark.circle.fill"
         case .running: return "play.circle.fill"
         case .planning: return "ellipsis.circle.fill"
-        case .resting: return "circle"
+        case .resting: return nil
         }
     }
 
