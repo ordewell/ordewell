@@ -6739,7 +6739,9 @@ body.vscode-high-contrast-light .task-card.expanded {
 .pending-message .chat-msg-attachments {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, max-content);
+  /* 18px is a chip's own padding and border: a narrower share would draw one
+     chip over the next, where the row's edge should cut them off. */
+  grid-auto-columns: minmax(18px, max-content);
   overflow: hidden;
 }
 

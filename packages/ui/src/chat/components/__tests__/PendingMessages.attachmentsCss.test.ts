@@ -14,7 +14,7 @@ describe('the attachments of a queued message in a narrow panel', () => {
     const row = declarations('.pending-message .chat-msg-attachments');
     expect(row).toContain('display: grid;');
     expect(row).toContain('grid-auto-flow: column;');
-    expect(row).toContain('grid-auto-columns: minmax(0, max-content);');
+    expect(row).toContain('grid-auto-columns: minmax(18px, max-content);');
     expect(row).toContain('overflow: hidden;');
   });
 
