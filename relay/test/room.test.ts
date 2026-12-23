@@ -83,17 +83,41 @@ describe('a computer in its room', () => {
 describe('a phone at the door', () => {
   it('is refused with 403 until the computer has allowed its key', async () => {
     const r = await room();
+    r.computer.sendControl({ type: 'allowlist', phones: [] });
+    await r.computer.quiet();
     const phone = await phoneKey();
     const refused = await joinAs(phone, r.key);
     expect('refused' in refused && refused.refused.status).toBe(403);
     expect(await r.computer.quiet()).toBe(true);
   });
 
-  it('is refused with 403 when the room has no computer and has allowed nobody', async () => {
+  it('is told 404 and not that it was removed when nothing is known of the room', async () => {
     const signer = await identity();
     const phone = await phoneKey();
     const refused = await joinAs(phone, signer.key);
-    expect('refused' in refused && refused.refused.status).toBe(403);
+    expect('refused' in refused && refused.refused.status).toBe(404);
+    // Nor when a computer has only just come: its list may be on its way.
+    const computer = await open({ signer, role: 'computer', room: signer.key });
+    const early = await joinAs(phone, signer.key);
+    expect('refused' in early && early.refused.status).toBe(404);
+    computer.sendControl({ type: 'allowlist', phones: [] });
+    await computer.quiet();
+    const told = await joinAs(phone, signer.key);
+    expect('refused' in told && told.refused.status).toBe(403);
+  });
+
+  it('is told 404 when it comes to pair and the computer is away, which says nothing of its code', async () => {
+    const signer = await identity();
+    const refused = await joinAs(await phoneKey(), signer.key, pairingId());
+    expect('refused' in refused && refused.refused.status).toBe(404);
+    // Nor when the computer is just back and has not announced its pairing yet.
+    const computer = await open({ signer, role: 'computer', room: signer.key });
+    const early = await joinAs(await phoneKey(), signer.key, pairingId());
+    expect('refused' in early && early.refused.status).toBe(404);
+    computer.sendControl({ type: 'allowlist', phones: [] });
+    await computer.quiet();
+    const used = await joinAs(await phoneKey(), signer.key, pairingId());
+    expect('refused' in used && used.refused.status).toBe(403);
   });
 
   it('is let in once its key is on the computer\'s allow list, and the computer hears of it', async () => {

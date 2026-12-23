@@ -165,10 +165,22 @@ computer connect would otherwise take the room's control channel and replace
 the real computer with 4001. The push endpoint may refuse a seen nonce too; a
 replayed push request repeats, within the minute, one the operator saw, and
 the phone drops a notice whose `id` it has seen. Before the upgrade, refusals
-are HTTP: 400 for a malformed header, 401 for a bad signature, a stale time or
-a seen nonce, 403 for a phone the room does not allow and no open pairing
-matches, 426 without an upgrade, 429 when rate-limited. The signed host keeps
-a signature for one relay from opening a room on another.
+are HTTP, and each names its reason in `Ordewell-Relay-Refusal`:
+
+| Status | Reasons |
+|---|---|
+| 400 | `bad-header` |
+| 401 | `stale`, `bad-signature`, `replayed` (a seen nonce) |
+| 403 | `not-allowed`: the computer has a list and this phone is not on it, or the pairing it names is not open |
+| 404 | `not-found` (another path); `no-room`: the relay knows no list for this room, or a phone came to pair and the computer is away |
+| 426 | `no-upgrade` |
+| 429 | `address-limit`, `key-limit`, `socket-limit`, with `Retry-After: 60` |
+| 503 | `stopped` and `limit-reached` with `Retry-After: 3600`; `unavailable` with 60 |
+
+Only `not-allowed` is a 403, because the app takes a 403 for its removal and
+never asks again. A limit, a stop or a forgotten room must not cost anybody
+their pairing. A 403 without the header is Cloudflare's own, not the relay's.
+The signed host keeps a signature for one relay from opening a room on another.
 
 ### Frames
 
@@ -205,6 +217,63 @@ reader does not know is ignored; an unknown type is refused.
 Close codes: 1000 normal, 1001 going away, 1009 too big, 4000 bad frame, 4001
 replaced, 4003 revoked, 4008 rate-limited, 4010 the pairing ended before the
 phone was allowed.
+
+### Limits
+
+Anyone can make a key, sign as its computer and open a room, so every limit is
+on what that costs the relay's owner. An honest computer or phone meets none of
+them. `relay/wrangler.jsonc` holds the connect limits and `relay/src/limits.ts`
+the rest, each with its arithmetic.
+
+| What | Limit | Why honest use stays under it |
+|---|---|---|
+| Connects from one address (an IPv4 address or an IPv6 /64), before the signature is checked or a room is touched | 120 a minute | A home or an office of 60 computers and phones that each come back twice in a minute. |
+| Connects from one IPv6 /48 | 480 a minute | A site of four such networks. Without it, whoever has a /48 has 65,536 addresses. |
+| Connects of one key to one room | 20 a minute | A side dropped each time it gets in asks 9 times in its first minute, waiting 0.5 or 1 second and doubling to 30. By room, since a phone has one key for all its computers. |
+| Sockets, those still closing included | 32 for a key, 128 for a room | One for each key is live. The rest are left by a phone whose network went away under it. |
+| Frames from a computer | 4,096 at once, 512 a second | One for each event a phone follows. Three phones watching four tasks that stream 40 events a second are 480. |
+| Bytes from a computer | 256 MiB at once, 4 MiB a second | Two of the largest answers (ADR-0090) at line speed are 128 MiB. |
+| Frames from a phone | 4,096 at once, 128 a second | A credit for each 128 KiB read is 2,048 for the computer's whole burst; the daemon takes 256 calls at once and 64 a second. |
+| Bytes from a phone | 64 MiB at once, 1 MiB a second | Request bodies are 32 MiB together. |
+| Everyone in a room together | 8,192 frames at once, 768 a second; 320 MiB at once, 5 MiB a second | The computer at full rate and a phone or two beside it. |
+| Frames from one address, over all its rooms | 307,200 a minute | Ten computers behind one address, each at its busiest, are 288,000. |
+| Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
+| Rooms from one address that may start a list | 30 a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
+
+A connect past its limit is a 429. A socket past its own, or that takes the room
+past the room's, is closed with 4008; both sides then wait a minute. What is left
+is kept with each socket, so neither a new connect nor the room's sleep makes a
+used allowance whole while a socket is open.
+
+A close does not stop a socket on Cloudflare: frames from a client that ignores
+it still reach the room, wake it and are billed. After 1,024 of them, more than
+an honest side can have on its way, the room resets itself, which cuts every
+socket it has. The honest ones dial again.
+
+The limit on an address's frames is there because sockets stay open: one computer
+could gather thousands of rooms, each within its own limit, and Cloudflare's
+spending limit does not stop an open socket. A room therefore keeps each client's
+address prefix beside its socket while it is connected. It never stores it.
+
+### What a room keeps
+
+A room writes nothing until its computer allows a phone. Until then who is
+connected, the open pairing and the seen nonces are only with its sockets, so a
+stranger's connect, or a phone's to a room that does not exist, leaves nothing. The
+pairing is never written: the daemon announces it again when it reconnects.
+
+From the first phone on a room keeps one record, its phones' relay keys, the last
+two minutes' nonces and what is left of its adds, and one alarm every 30 days. It
+is forgotten when its computer was away at two looks in a row, so 30 to 60 days
+after it left, or at the first look when it lists no phone. The computer sends its
+whole list on every connect, so a forgotten room is whole again as soon as it
+returns, and its phones are told `no-room` until then.
+
+### Stopping it
+
+`RELAY_STOP`, a setting of the Worker, refuses every connect with 503 before
+anything else is looked at, and a room that is spoken to closes its sockets with
+1001. It needs no change to the code.
 
 ### Noise inside DATA
 
@@ -315,6 +384,7 @@ a week old.
 | The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs the QR secret or a Noise private key, which never reach it. Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
+| A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"). With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
 | A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
@@ -362,6 +432,12 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - **Storing or buffering messages at the relay.** Rejected: ciphertext at rest,
   and per-message storage would be the relay's main cost. A phone reloads
   state on reconnect.
+- **A proof of work, or an account, before a room opens.** Rejected for now: it
+  makes rooms dearer for a stranger and also asks every honest phone and computer
+  for it, and the limits already bound what one address can cost.
+- **One ceiling on connects for the whole relay.** Rejected: whoever reaches it
+  shuts everyone else out. The owner's spending limit and the switch do that on
+  purpose.
 - **libsodium on both sides.** Rejected: `crypto_kx` gives no forward secrecy
   or authenticated handshake, a sealed box hides the sender from the phone, and
   sodium-native is a native addon the standalone binary
@@ -419,3 +495,7 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
   pairing code gained an optional `name`, so the phone can ask which computer it
   is about to pair with.
+- 2026-12-24: the relay made ready for the open internet: limits by address, key,
+  socket and room, 4008 in use, refusals that name their reason, a phone of an
+  unknown room told 404 and not 403, nothing stored before the first phone, unused
+  rooms forgotten, a stop switch, and counts that hold no key or address.

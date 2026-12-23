@@ -1,0 +1,96 @@
+/**
+ * What the relay allows, and why each number is what it is (ADR-0088, "Limits").
+ *
+ * An honest computer or phone never meets one of these. They bound what a
+ * stranger can make the relay's owner pay for, since anyone can make a key.
+ * The connect limits are in wrangler.jsonc, where a rate limit has to be.
+ */
+
+/** Holds at most `burst`, and gets `perSecond` back. */
+export interface Rate {
+  burst: number;
+  perSecond: number;
+}
+
+/** What a socket or a room may send: messages, and the bytes in them. */
+export interface Flow {
+  frames: Rate;
+  bytes: Rate;
+}
+
+const MiB = 1024 * 1024;
+
+/**
+ * The computer sends one frame for each event of a session a phone follows,
+ * and a streamed reply is some 20 to 40 events a second. Three phones that
+ * watch a run of four tasks at once are 3 x 4 x 40 = 480 frames a second.
+ * The largest answer is 64 MiB, 1,025 frames of 64 KiB; a phone may be sent two
+ * at once (`MAX_UNREAD_BYTES`), so 128 MiB may go at line speed, and twice that
+ * is let through before 4 MiB a second is the rule: 4,096 full frames.
+ */
+export const COMPUTER_FLOW: Flow = {
+  frames: { burst: 4096, perSecond: 512 },
+  bytes: { burst: 256 * MiB, perSecond: 4 * MiB },
+};
+
+/**
+ * A phone sends calls (the daemon takes 256 at once, then 64 a second), one
+ * credit for each 128 KiB it reads (2,048 for the computer's whole burst), and
+ * at most 32 MiB of request bodies at once, 513 frames.
+ */
+export const PHONE_FLOW: Flow = {
+  frames: { burst: 4096, perSecond: 128 },
+  bytes: { burst: 64 * MiB, perSecond: 1 * MiB },
+};
+
+/** Everyone in the room together: its computer at full rate and a phone or two beside it. */
+export const ROOM_FLOW: Flow = {
+  frames: { burst: 8192, perSecond: 768 },
+  bytes: { burst: 320 * MiB, perSecond: 5 * MiB },
+};
+
+/**
+ * How many frames of a socket go by before its address is asked about
+ * (`FRAME_LIMITER`, in wrangler.jsonc: 600 such lots a minute, 5,120 frames a
+ * second). A room's own limit does not bound a stranger who holds a thousand
+ * rooms open, and Cloudflare's spending limit does not stop an open socket. Ten
+ * computers behind one address, each at its busiest, are 4,800 a second.
+ */
+export const FRAMES_PER_LOT = 512;
+
+/**
+ * Phones added to a room's list. Each is a write to storage, the dearest thing
+ * a frame can cause. A room starts with one for each phone it can hold.
+ * Removing one is never refused, and there are never more removals than adds.
+ */
+export const NEW_PHONES: Rate & { start: number } = { burst: 16, perSecond: 1 / 300, start: 8 };
+
+/**
+ * Sockets a room or one key holds, those still closing included. One at a time
+ * is live for each key; the rest are of a phone whose network went away under
+ * it, which stay until Cloudflare finds them dead.
+ */
+export const MAX_SOCKETS = { room: 128, key: 32 } as const;
+
+/**
+ * Frames read from a socket after the relay closed it. An honest one has at
+ * most what was on the way, a second or two of it. Past this the sender ignores
+ * the close, and each frame would still wake the room and be billed.
+ */
+export const MAX_FRAMES_AFTER_CLOSE = 1024;
+
+/**
+ * How often a room that keeps a list wakes to see whether it is still used. It
+ * is forgotten when its computer was away at two looks in a row: 30 to 60 days.
+ */
+export const LOOK_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Seconds a refused client is asked to wait. */
+export const RETRY_AFTER = {
+  /** A rate limit counts by the minute. */
+  limited: 60,
+  /** Cloudflare could not run the room this time. */
+  unavailable: 60,
+  /** The owner turned the relay off, or a daily or spending limit is used up. */
+  closed: 3600,
+} as const;

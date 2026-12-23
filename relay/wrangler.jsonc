@@ -1,8 +1,9 @@
 {
   // The Ordewell relay (ADR-0088): a plain Worker, no Node compatibility layer.
-  // `wrangler dev` runs it locally; `wrangler deploy` puts it in your own
-  // Cloudflare account (relay/README.md). The official relay deploys the
-  // `production` environment below, from Workers Builds.
+  // `wrangler dev` runs it locally; `wrangler deploy --env=""` puts it in your
+  // own Cloudflare account. The official relay is the `production` environment
+  // below, which its owner deploys by hand (relay/README.md, "The official
+  // relay"). Nothing in CI deploys either.
   "name": "ordewell-relay",
   "main": "src/index.ts",
   // Not older than ordewell-brand's, which is the owner's convention.
@@ -11,26 +12,65 @@
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }]
   },
-  // SQLite-backed, because a room keeps its allowed phones and the nonces it
-  // saw there. v1 is the first and only migration; add v2 beside it, never
-  // edit it.
+  // SQLite-backed, the only kind the free plan has. v1 is the first and only
+  // migration; add v2 beside it, never edit it.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
-  // Per signing key, before any Durable Object is touched. `period` is 10 or 60.
+  // Off, and said so because Cloudflare turns it on for a new Worker: its log
+  // keeps each request's headers, and so its address and its key, for days.
+  "observability": { "enabled": false },
+  // What was set by hand, the stop switch above all, outlives a deploy.
+  "keep_vars": true,
+  // Counted before a room is touched, in each Cloudflare location on its own.
+  // `period` is 10 or 60. A namespace_id is the account's, so these are not
+  // numbers another Worker is likely to have taken.
   "ratelimits": [
-    { "name": "CONNECT_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+    // An IPv4 address or an IPv6 /64. A home or an office is one address:
+    // 60 computers and phones that all come back twice in a minute.
+    { "name": "ADDRESS_LIMITER", "namespace_id": "7101", "simple": { "limit": 120, "period": 60 } },
+    // An IPv6 /48, since whoever has one has 65,536 of the /64s above.
+    { "name": "SITE_LIMITER", "namespace_id": "7102", "simple": { "limit": 480, "period": 60 } },
+    // A signing key in one room. A phone or a computer that is dropped each
+    // time it gets in asks 9 times in its first minute, and then twice a minute.
+    { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } },
+    // Computers with no phone yet, per address, that may start to keep a
+    // list: a room full of people pairing in the same minute.
+    { "name": "ROOM_LIMITER", "namespace_id": "7104", "simple": { "limit": 30, "period": 60 } },
+    // 512 frames each, per address over all its rooms: 5,120 frames a second.
+    { "name": "FRAME_LIMITER", "namespace_id": "7105", "simple": { "limit": 600, "period": 60 } }
   ],
   "env": {
     "production": {
-      // The same Worker name as above: this is the official relay's deploy.
-      "name": "ordewell-relay",
+      // A name of its own, so that a deploy of the config above into the same
+      // account cannot replace the official relay.
+      "name": "ordewell-relay-official",
       "routes": [{ "pattern": "relay.ordewell.ai", "custom_domain": true }],
-      // Bindings and the migration are not inherited by an environment.
+      // Its domain only. A workers.dev address would be a way in past the
+      // zone's own rate limiting rule.
+      "workers_dev": false,
+      "preview_urls": false,
+      // Nothing below is inherited by an environment. test/config.test.ts holds
+      // it to the config above.
       "durable_objects": {
         "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }]
       },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+      "observability": { "enabled": false },
+      // The relay's own counts: what happened and why, never who (src/counts.ts).
+      "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "ordewell_relay" }],
       "ratelimits": [
-        { "name": "CONNECT_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+        // An IPv4 address or an IPv6 /64. A home or an office is one address:
+        // 60 computers and phones that all come back twice in a minute.
+        { "name": "ADDRESS_LIMITER", "namespace_id": "7101", "simple": { "limit": 120, "period": 60 } },
+        // An IPv6 /48, since whoever has one has 65,536 of the /64s above.
+        { "name": "SITE_LIMITER", "namespace_id": "7102", "simple": { "limit": 480, "period": 60 } },
+        // A signing key in one room. A phone or a computer that is dropped each
+        // time it gets in asks 9 times in its first minute, and then twice a minute.
+        { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } },
+        // Computers with no phone yet, per address, that may start to keep a
+        // list: a room full of people pairing in the same minute.
+        { "name": "ROOM_LIMITER", "namespace_id": "7104", "simple": { "limit": 30, "period": 60 } },
+        // 512 frames each, per address over all its rooms: 5,120 frames a second.
+        { "name": "FRAME_LIMITER", "namespace_id": "7105", "simple": { "limit": 600, "period": 60 } }
       ]
     }
   }
