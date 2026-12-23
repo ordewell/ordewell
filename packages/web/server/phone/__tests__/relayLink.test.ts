@@ -48,6 +48,20 @@ describe('pairing', () => {
     expect(order).toEqual(['allowlist', ...Array.from({ length: 3 }, () => ['pairing.open', 'allow', 'pairing.close']).flat()]);
   });
 
+  it('says when a paired phone was last here, and nothing of one that has not come back', async () => {
+    const before = Date.now();
+    await computer.pairedPhone('Mine');
+    const other = new TestPhone();
+    await other.pair(computer.phones.pair().uri, 'Other');
+    await until(() => computer.store.phones().length === 2, 'the second phone');
+    computer.link.look();
+
+    const [mine, idle] = ['Mine', 'Other'].map((name) => computer.phones.list().phones.find((phone) => phone.name === name));
+    expect(Date.parse(mine?.lastSeen ?? '')).toBeGreaterThanOrEqual(before);
+    expect(idle).toBeDefined();
+    expect(idle).not.toHaveProperty('lastSeen');
+  });
+
   it('pairs one phone with one code', async () => {
     relay.dishonest = true;
     const { uri } = computer.phones.pair();

@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts). Not built: the push endpoint, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -269,6 +269,13 @@ only it lists the phone. What else travels inside the session is
 4. After the phone's first transport message, the computer adds it to
    `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
 
+The terminal and Desktop show the same code. Desktop draws it and nothing more;
+`ordewell pair` also prints the URI, to paste where there is no camera. Both draw
+it dark on light whatever the theme, and watch `phones.list` for a phone that was
+not there before. Closing either leaves the code good until it is used, replaced
+or five minutes old. A window on another machine pairs and lists that machine's
+phones (ADR-0084 M10).
+
 ### Removing a phone
 
 *Remove* deletes the phone from `devices.json`. The daemon holding the room's
@@ -342,6 +349,10 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   line of at most 64 UTF-8 bytes, with no control or direction characters;
   `push` is the phone's credential once it has sent one.
 - `pairing/<id>.json`: `{ v: 1, id, secret, expires }`.
+- `seen.json`: `{ v: 1, phones: { <id>: <ISO time> } }`, when each phone was last
+  connected, written once a minute while it is, by the daemon that holds the link.
+  Only the lists of phones read it. It is not in `devices.json`, which says who may
+  come in and is rewritten only when that changes.
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
   daemon that holds the relay link. It holds no secret.
 
@@ -477,3 +488,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
   pairing code gained an optional `name`, so the phone can ask which computer it
   is about to pair with.
+- 2026-12-23: `ordewell pair` and Desktop's *Settings > Phones*; the daemon
+  writes down when each phone was last connected (`seen.json`), and
+  `DAEMON_CONTRACT` is 12.

@@ -6,6 +6,7 @@ import {
 } from '@ordewell/core';
 import { Allowance } from './allowance';
 import type { Doors } from './doors';
+import { LastSeen } from './lastSeen';
 import { LINK_BEAT_MS, LinkLease } from './linkLease';
 import { PhoneList } from './phoneList';
 import { PhoneSession } from './phoneSession';
@@ -57,6 +58,7 @@ export interface RelayLinkDeps {
 export class RelayLink {
   private readonly lease: LinkLease;
   private readonly list: PhoneList;
+  private readonly seen: LastSeen;
   private connection: RelayConnection | undefined;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
@@ -78,6 +80,7 @@ export class RelayLink {
   constructor(private readonly deps: RelayLinkDeps) {
     this.lease = deps.lease ?? new LinkLease(deps.store.dir, deps.relay);
     this.list = new PhoneList(deps.store);
+    this.seen = new LastSeen(deps.store.dir);
   }
 
   start(): void {
@@ -116,6 +119,14 @@ export class RelayLink {
       if (this.connection?.isOpen) this.sync();
       this.pump();
     });
+    // Apart: a time that cannot be written down holds up no phone.
+    this.quietly(() => this.noteSeen(now));
+  }
+
+  /** Only a phone that proved itself was here: a greeting may be a replay of its last. */
+  private noteSeen(now: number): void {
+    const here = [...this.sessions.values()].filter((session) => session.proved).map((session) => session.phone.id);
+    if (here.length > 0) this.seen.note(here, this.list.now()?.map((phone) => phone.id) ?? here, now);
   }
 
   // ---- the connection ----------------------------------------------------------

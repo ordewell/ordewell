@@ -505,6 +505,8 @@ export interface PairedPhoneEntry {
   name: string;
   /** ISO time. */
   pairedAt: string;
+  /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
+  lastSeen?: string;
 }
 
 export interface PhonesResponse {

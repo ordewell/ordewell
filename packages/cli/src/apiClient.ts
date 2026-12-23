@@ -82,6 +82,8 @@ import type {
   MergeGateEntry,
   ModelsResponse,
   OkResponse,
+  PairPhoneResponse,
+  PhonesResponse,
   GlobalRunSettings,
   PlanResponse,
   SurfacePlan,
@@ -533,6 +535,20 @@ export class ApiClient {
 
   removeAccount(runnerId: string): Promise<AccountChangeResponse> {
     return this.call('accounts.remove', `Failed to remove ${runnerId}`, { params: { id: runnerId }, query: { workspace: this.workspace } });
+  }
+
+  /** The phones paired with this computer (ADR-0088), and whether it can reach the relay they come through. */
+  listPhones(): Promise<PhonesResponse> {
+    return this.call('phones.list', 'Failed to list phones', {});
+  }
+
+  /** An invite for one phone. Its `uri` is a secret: it is shown, and never logged or kept. */
+  pairPhone(): Promise<PairPhoneResponse> {
+    return this.call('phones.pair', 'Failed to make a pairing code', {});
+  }
+
+  removePhone(id: string): Promise<OkResponse> {
+    return this.call('phones.remove', 'Failed to remove the phone', { params: { id } });
   }
 
   /** The agent's own login for an account, for this client to run where the person can type. */

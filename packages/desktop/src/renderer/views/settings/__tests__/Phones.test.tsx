@@ -1,0 +1,148 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PairedPhoneEntry, PhonesResponse } from '@ordewell/core';
+import { qrCode } from '@ordewell/core/plan-utils';
+import type { DaemonCallResult } from '../../../../shared/bridge';
+import { fakeDaemon, ok } from '../../../session/__tests__/fakeDaemon';
+import { Phones } from '../Phones';
+
+const NOON = Date.parse('2026-12-23T12:00:00.000Z');
+const URI = `ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example&room=${'r'.repeat(43)}&noise=${'n'.repeat(43)}&id=${'i'.repeat(22)}&secret=${'s'.repeat(43)}&exp=1797500300`;
+const MINE: PairedPhoneEntry = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: "Ada's iPhone", pairedAt: '2026-12-01T10:00:00.000Z', lastSeen: '2026-12-23T11:55:00.000Z' };
+const NEW: PairedPhoneEntry = { id: 'BBBBBBBBBBBBBBBBBBBBBB', name: 'New iPhone', pairedAt: '2026-12-23T12:00:05.000Z' };
+
+/** The daemon's phones, as a test changes them. */
+let state: PhonesResponse;
+let pairs: () => DaemonCallResult;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON });
+  state = { relay: 'wss://relay.example', link: 'connected', phones: [MINE] };
+  // By another machine's clock, an hour behind: the dialog must not go by it.
+  pairs = () => ok({ uri: URI, expires: NOON / 1000 + 300 - 3600, link: 'connected' });
+});
+afterEach(() => { vi.useRealTimers(); });
+
+const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+async function mount(host?: string) {
+  const daemon = fakeDaemon({
+    'phones.list': () => ok(structuredClone(state)),
+    'phones.pair': () => pairs(),
+    'phones.remove': (params) => { state = { ...state, phones: state.phones.filter((phone) => phone.id !== params?.id) }; return ok({ ok: true }); },
+  });
+  const view = render(<Phones host={host} />);
+  await pass(0);
+  return { daemon, ...view };
+}
+
+async function openDialog(): Promise<HTMLElement> {
+  fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }));
+  await pass(0);
+  return screen.getByRole('dialog');
+}
+
+describe("Settings' Phones", () => {
+  it('is not there while no relay is set, and asks no more', async () => {
+    state = { relay: null, link: 'off', phones: [MINE] };
+    const { container, daemon } = await mount();
+    await pass(60_000);
+    expect(container).toBeEmptyDOMElement();
+    expect(daemon.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what is wrong with a relay that cannot be used, and offers no pairing', async () => {
+    state = { relay: null, link: 'off', problem: "ORDEWELL_RELAY_URL is not a relay's address: not a WebSocket URL.", phones: [] };
+    await mount();
+    expect(screen.getByRole('status')).toHaveTextContent("ORDEWELL_RELAY_URL is not a relay's address");
+    expect(screen.queryByRole('button', { name: 'Pair a phone' })).not.toBeInTheDocument();
+  });
+
+  it('lists each phone with its name and when it was last seen, and keeps that current', async () => {
+    await mount();
+    const row = within(screen.getByRole('list', { name: 'Paired phones' })).getByRole('listitem');
+    expect(row).toHaveTextContent("Ada's iPhone");
+    expect(row).toHaveTextContent('Last seen 5 minutes ago');
+    state = { ...state, phones: [{ ...MINE, lastSeen: new Date(NOON).toISOString() }] };
+    await pass(10_000);
+    expect(row).toHaveTextContent('Last seen just now');
+  });
+
+  it('removes a phone once that is confirmed', async () => {
+    const { daemon } = await mount();
+    fireEvent.click(screen.getByRole('button', { name: "Remove Ada's iPhone" }));
+    await pass(0);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await pass(0);
+    expect(daemon.call).not.toHaveBeenCalledWith('phones.remove', expect.anything(), undefined);
+
+    fireEvent.click(screen.getByRole('button', { name: "Remove Ada's iPhone" }));
+    await pass(0);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await pass(0);
+    expect(daemon.call).toHaveBeenCalledWith('phones.remove', { id: MINE.id }, undefined);
+    expect(screen.getByText('No phones are paired with this computer.')).toBeInTheDocument();
+  });
+
+  it("draws the daemon's code dark on white, and keeps its text out of the page", async () => {
+    await mount();
+    const dialog = await openDialog();
+    const svg = within(dialog).getByRole('img', { name: 'Pairing code' });
+    const dark = qrCode(URI).flatMap((row, y) => row.flatMap((on, x) => (on ? [`${x + 4} ${y + 4}`] : [])));
+    expect([...svg.querySelector('path')!.getAttribute('d')!.matchAll(/M(\d+ \d+)h1v1h-1z/g)].map((match) => match[1])).toEqual(dark);
+    expect(svg.querySelector('rect')).toHaveAttribute('fill', '#fff');
+    expect(document.documentElement.outerHTML).not.toContain('ssssssss');
+    expect(document.documentElement.outerHTML).not.toContain('ordewell://');
+  });
+
+  it('counts down by its own clock, and names the phone that took the code', async () => {
+    await mount();
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('Works once, for 5:00 more');
+    await pass(61_000);
+    expect(dialog).toHaveTextContent('for 3:59 more');
+    state = { ...state, phones: [MINE, NEW] };
+    await pass(1_000);
+    expect(dialog).toHaveTextContent('Paired New iPhone');
+    expect(within(dialog).queryByRole('img')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says the code expired, takes it down, and makes a new one', async () => {
+    const { daemon } = await mount();
+    const dialog = await openDialog();
+    await pass(301_000);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The code expired');
+    expect(within(dialog).queryByRole('img')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New code' }));
+    await pass(0);
+    expect(within(dialog).getByRole('img', { name: 'Pairing code' })).toBeInTheDocument();
+    expect(daemon.call.mock.calls.filter(([route]) => route === 'phones.pair')).toHaveLength(2);
+  });
+
+  it('says why no code could be made, and that a lost relay holds a phone up', async () => {
+    pairs = () => ({ ok: false, status: 500, error: 'Could not pair a phone.' });
+    await mount();
+    const dialog = await openDialog();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Could not pair a phone.');
+    pairs = () => ok({ uri: URI, expires: 0, link: 'connecting' });
+    state = { ...state, link: 'connecting', problem: 'The relay could not be reached.' };
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New code' }));
+    await pass(1_000);
+    expect(dialog).toHaveTextContent('The relay could not be reached. No phone can pair until the relay is connected.');
+  });
+
+  it('closes on Escape and gives focus back', async () => {
+    await mount();
+    const dialog = await openDialog();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pair a phone' })).toHaveFocus();
+  });
+
+  it('names the other machine in a window on one', async () => {
+    await mount('devbox');
+    expect(screen.getByText('Preview. A paired iPhone has full control of the sessions on devbox.')).toBeInTheDocument();
+  });
+});

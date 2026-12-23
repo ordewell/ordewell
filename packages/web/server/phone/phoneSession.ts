@@ -83,6 +83,11 @@ export class PhoneSession {
     return this.over || this.channel.ended;
   }
 
+  /** Its phone sent a frame only it could: the greeting was no replay. */
+  get proved(): boolean {
+    return this.session.peerConfirmed;
+  }
+
   /** Ends a phone that never proved itself, or has gone silent without the relay saying it left. */
   expire(now: number): void {
     const silent = now - this.heardAt;
