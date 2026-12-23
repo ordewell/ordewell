@@ -70,6 +70,10 @@ describe('readEnvFile', () => {
     ['first in the value', '#abc', '#abc'],
     ['inside double quotes', '"notify # done"', 'notify # done'],
     ['inside single quotes, before a comment', "'notify # done' # mine", 'notify # done'],
+    ['inside quotes later in the value', '["notify-send","Ordewell","Run #1 is waiting"]', '["notify-send","Ordewell","Run #1 is waiting"]'],
+    ['after an escaped quote inside quotes', '["sh","-c","notify-send \\"Ordewell #1\\""] # mine', '["sh","-c","notify-send \\"Ordewell #1\\""]'],
+    ['inside quotes that start mid-word', 'x" # y"', 'x" # y"'],
+    ['after a quote that is never closed', "it's # done", "it's # done"],
   ])('keeps a # %s', (_label, value, read) => {
     written(`A=${value}\n`);
     expect(readEnvFile(file)).toEqual({ A: read });
@@ -119,7 +123,9 @@ describe('writeEnvFileVars', () => {
     expect(content()).toBe('OPENROUTER_API_KEY=new\nOTHER=kept\n');
   });
 
-  it.each([['notify # done'], ['say "hi" #1'], ['a#b'], ["it's"]])('writes %j so that it is read back whole', (value) => {
+  it.each([
+    ['notify # done'], ['say "hi" #1'], ['a#b'], ["it's"], [`a' #b "c"`], [`a" #b' #c`], [`"a" #b 'c'`], ['["notify-send","Run #1"]'],
+  ])('writes %j so that it is read back whole', (value) => {
     written('A=old\n');
     writeEnvFileVars(file, { A: value, B: value });
     expect(readEnvFile(file)).toEqual({ A: value, B: value });
@@ -162,6 +168,16 @@ describe('writeEnvFileVars', () => {
   ])('refuses a value with %s, writing nothing of any variable', (_label, value) => {
     written('KEEP=1\n');
     expect(() => writeEnvFileVars(file, { GEMINI_API_KEY: 'fine', OPENROUTER_API_KEY: value })).toThrow(/line break/);
+    expect(content()).toBe('KEEP=1\n');
+  });
+
+  it('refuses a value no line reads back whole, without repeating it, writing nothing', () => {
+    written('KEEP=1\n');
+    const value = `'' #" #'`;
+    let message = '';
+    try { writeEnvFileVars(file, { GEMINI_API_KEY: 'fine', OPENROUTER_API_KEY: value }); } catch (err) { message = String(err); }
+    expect(message).toMatch(/OPENROUTER_API_KEY.*cannot hold/);
+    expect(message).not.toContain(value);
     expect(content()).toBe('KEEP=1\n');
   });
 

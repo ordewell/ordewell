@@ -25,24 +25,42 @@ function unquote(value: string): string {
 }
 
 /**
- * What `raw`, the text after a line's `=`, sets: a comment at its end, the
- * space around it and its quotes dropped. A `#` starts a comment only after a
- * space and outside quotes, as in a shell and in `.ordewell/env`, so a `#`
- * inside a key or a URL stays.
+ * Where the comment at the end of `raw` starts, or -1. As in a shell, only a
+ * `#` after a space and outside quotes starts one, wherever in the value the
+ * quotes are: `["notify-send","Run #1"]` holds none. After a quote that is
+ * never closed nothing can be told apart, so all of it stays.
  */
-export function envFileValue(raw: string): string {
-  const value = raw.trim();
-  const closing = value[0] === '"' || value[0] === "'" ? value.indexOf(value[0], 1) : -1;
-  if (closing > 0) return /^\s+#/.test(value.slice(closing + 1)) ? value.slice(1, closing) : unquote(value);
-  const comment = raw.search(/\s#/);
-  return comment === -1 ? value : raw.slice(0, comment).trim();
+function commentStart(raw: string): number {
+  let quote = '';
+  let afterSpace = false;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i];
+    if (char === '#' && afterSpace) return i;
+    afterSpace = !quote && /\s/.test(char);
+    if (char === '\\' && quote !== "'") i++;
+    else if (quote) quote = char === quote ? '' : quote;
+    else if (char === '"' || char === "'") quote = char;
+  }
+  return -1;
 }
 
-/** `value` as a line holds it: in quotes where a `#` in it would otherwise be read as a comment. */
-function lineValue(value: string): string {
-  if (envFileValue(value) === unquote(value.trim())) return value;
-  const quote = value.includes('"') ? "'" : '"';
-  return `${quote}${value}${quote}`;
+/**
+ * What `raw`, the text after a line's `=`, sets: a comment at its end, the
+ * space around it and its quotes dropped. A `#` inside a key, a URL or quotes
+ * stays.
+ */
+export function envFileValue(raw: string): string {
+  const comment = commentStart(raw);
+  return unquote((comment === -1 ? raw : raw.slice(0, comment)).trim());
+}
+
+/**
+ * `value` as a line holds it: in the quotes that read back whole where a `#`
+ * in it would otherwise start a comment, undefined where none do.
+ */
+function lineValue(value: string): string | undefined {
+  const read = unquote(value.trim());
+  return [value, `"${read}"`, `'${read}'`].find((line) => envFileValue(line) === read);
 }
 
 /**
@@ -101,13 +119,15 @@ export function loadEnvFileInto(env: NodeJS.ProcessEnv, file: string, admit: (ke
  * first line that sets it, any later one taken out so no stale copy outlives
  * the write, and appended where none does. An undefined value takes every
  * line of it out. The file's line endings and an `export ` are kept. Refuses,
- * writing nothing, a name that is no shell variable or a value with a line
- * break, which would write a second variable of the value's choosing.
+ * writing nothing, a name that is no shell variable, a value with a line
+ * break, which would write a second variable of the value's choosing, and one
+ * whose quotes and `#` no line reads back whole.
  */
 export function writeEnvFileVars(file: string, vars: Readonly<Record<string, string | undefined>>): void {
   for (const [key, value] of Object.entries(vars)) {
     if (!ENV_NAME.test(key)) throw new Error(`"${key}" is not a valid environment variable name.`);
     if (value !== undefined && /[\r\n]/.test(value)) throw new Error(`Refusing to write ${key}: the value contains a line break.`);
+    if (value !== undefined && lineValue(value) === undefined) throw new Error(`Refusing to write ${key}: the value mixes quotes and # in a way the file cannot hold.`);
   }
   const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
   if (text === '' && Object.values(vars).every((value) => value === undefined)) return;
