@@ -256,11 +256,10 @@ describe('script and manual tasks, and long goals', () => {
       status: 'approved',
       tasks: [
         task({ id: 'task-dddd4444', order: 1, title: 'Write the greeting file', type: 'script', script: 'echo hi > hello.txt', status: 'pending', assignedRunner: 'claude-code' }),
+        task({ id: 'task-eeee5555', order: 2, title: 'Publish it', type: 'script', commands: [['git', 'add', 'hello.txt'], ['git', 'push']], timeoutMs: 90_000, status: 'pending', assignedRunner: 'claude-code', dependencies: ['task-dddd4444'] }),
         task({
-          id: 'task-eeee5555', order: 2, title: 'Read it by eye', type: 'user', status: 'pending', assignedRunner: 'claude-code', taskMode: 'build', dependencies: ['task-dddd4444'],
-          subtasks: [
-            task({ id: 'task-ffff6666', order: 1, title: 'Verify checksum', type: 'script', script: 'sha256sum hello.txt', status: 'pending', assignedRunner: 'claude-code' }),
-          ],
+          id: 'task-ffff6666', order: 3, title: 'Tidy the greeting', status: 'pending', assignedRunner: 'codex',
+          subtasks: [task({ id: 'task-9999aaaa', order: 1, title: 'Read it by eye', type: 'user', status: 'pending', assignedRunner: 'codex', taskMode: 'build' })],
         }),
       ],
     } as unknown as SessionResponse['plan'],
@@ -269,12 +268,19 @@ describe('script and manual tasks, and long goals', () => {
   it('does not give a script or manual task a runner or model, and shows the commands', async () => {
     const api = { ...fakeApi(), getSession: vi.fn(async () => session) };
     const { text } = await call('plan_result', { workspace: WS, session: SESSION }, api);
-    expect(text).toContain('#1 Write the greeting file. Script task: Ordewell runs it, with no runner or model.');
-    expect(text).toContain('\n    echo hi > hello.txt');
-    expect(text).toContain('#2 Read it by eye. Manual task: a person does it. After #1.');
-    expect(text).toContain('  #2.1 Verify checksum. Script task: Ordewell runs it, with no runner or model.');
-    expect(text).toContain('\n      sha256sum hello.txt');
-    expect(text).not.toMatch(/Runner |default model/);
+    expect(text.split('\n').slice(4)).toEqual([
+      '#1 Write the greeting file. Script task: Ordewell runs it, with no runner or model.',
+      '    echo hi > hello.txt',
+      '',
+      '    Time limit: 10 minutes.',
+      '#2 Publish it. Script task: Ordewell runs it, with no runner or model. After #1.',
+      '    git add hello.txt',
+      '    git push',
+      '',
+      '    Time limit: 90 seconds.',
+      "#3 Tidy the greeting. Runner codex, the runner's default model, mode default.",
+      '  #3.1 Read it by eye. Manual task: a person does it.',
+    ]);
   });
 
   it('lists a multi-line goal on one line', async () => {
@@ -285,10 +291,14 @@ describe('script and manual tasks, and long goals', () => {
   });
 
   it('redacts secrets before truncating a long goal in list_sessions', async () => {
-    const longGoal = `Check token ${'a'.repeat(190)} GITHUB_TOKEN=${TOKEN} trailing text`;
-    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal: longGoal }]) };
+    // The token starts 20 characters before the preview's cut: cutting first
+    // would leave a fragment too short to be recognised as a token.
+    const goal = `${'word '.repeat(40).slice(0, 178)} ${TOKEN} trailing text`;
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], goal }]) };
     const { text } = await call('list_sessions', { workspace: WS }, api);
-    expect(text).not.toContain(TOKEN);
+    expect(text).not.toContain('ghp_');
+    expect(text).toContain('[REDACTED');
+    expect(text).toMatch(/…$/);
     expect(text.split('\n')).toHaveLength(3);
   });
 });
