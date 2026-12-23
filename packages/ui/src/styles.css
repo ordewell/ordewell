@@ -6737,12 +6737,13 @@ body.vscode-high-contrast-light .task-card.expanded {
 }
 
 .pending-message .chat-msg-attachments {
-  flex-wrap: nowrap;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, max-content);
   overflow: hidden;
 }
 
 .pending-message .chat-msg-attachment {
-  flex-shrink: 1;
   min-width: 0;
 }
 
