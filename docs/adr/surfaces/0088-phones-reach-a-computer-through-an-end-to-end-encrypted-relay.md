@@ -331,7 +331,9 @@ leave open, it settles so:
   `~/.ordewell` named as one would have let a phone's own file requests read
   `identity.json` or write `devices.json`. A request that names it, or a folder in
   it, is refused, by what the folder is and not how it is spelled; so is a folder
-  that is there and whose real path cannot be read. A body the link cannot read as
+  that is there and whose real path cannot be read. A name that is not absolute, or
+  has a `..` in it, is refused too: the system follows a link before it goes up from
+  it, so such a name does not say which folder it opens. A body the link cannot read as
   a JSON object is answered 400, since what it cannot read it cannot judge.
 - **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
   once the holder proves to be that process and speaks the same contract.
@@ -343,7 +345,8 @@ leave open, it settles so:
   open channel after 90 of silence. One that sent its REKEY and has no channel yet
   is kept for as long as its socket. The relay may send 8192 frames that belong to
   no phone's live session and 512 a second after, its own CONTROL and pings
-  included; past that the computer hangs up and waits a minute.
+  included, each in at most 64 WebSocket fragments; past that the computer hangs up
+  and waits a minute.
 - **Reconnecting** waits half a second, doubling to 30 seconds, spread by a
   quarter either way, and starts again after a connection that lasted 30 seconds.
   A 429 or a 4008 waits a minute. A computer that slept dials again at once.
@@ -506,3 +509,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: a security review of the link and the pairing: closing the dialog or
   the command ends its code, Desktop announces every phone the user has not been
   told of, and the relay's flood and a phone's unread answers are limited.
+- 2026-12-23: its second round: a phone names a workspace by an absolute path with no
+  `..`, and a relay's message comes in at most 64 fragments.

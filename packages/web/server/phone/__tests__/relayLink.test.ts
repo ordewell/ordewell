@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { encodePairedPhones, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
+import { encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -596,6 +596,33 @@ describe('a relay that lies', () => {
       await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
       expect(computer.phones.list().problem).toBe('The relay sent far more than any phone would. Trying again in a minute.');
       // Any other loss is dialled again within a second.
+      await settled(1_500);
+      expect(relay.computers).toHaveLength(connected);
+    });
+  });
+
+  // The pieces of one message are read and never told of, so no count of messages holds them.
+  describe('and cuts a message into pieces', () => {
+    const cut = (bytes: Uint8Array, size: number, empty = 0) => {
+      for (let at = 0; at < bytes.length; at += size) relay.computer?.send(bytes.subarray(at, at + size), { fin: false });
+      for (let i = 0; i < empty; i += 1) relay.computer?.send(Buffer.alloc(0), { fin: false });
+      relay.computer?.send(Buffer.alloc(0), { fin: true });
+    };
+    const frame = (bytes: number) => encodeRelayFrame({ kind: 'data', peer: toBase64url(randomBytes(32)), payload: randomBytes(bytes) });
+
+    it('is heard when they are what a proxy could make of the largest one', async () => {
+      const connected = relay.computers.length;
+      const phone = await computer.pairedPhone();
+      for (let i = 0; i < 20; i += 1) cut(frame(65_535), 4_096);
+      expect((await phone.call('GET', '/api/server')).status).toBe(200);
+      expect(relay.computers).toHaveLength(connected);
+    });
+
+    it('is hung up on for a minute when they are far more', async () => {
+      const connected = relay.computers.length;
+      cut(frame(128), 1_024, 200);
+      await until(() => computer.phones.list().link === 'connecting', 'the link to be dropped');
+      expect(computer.phones.list().problem).toBe('The relay sent far more than any phone would. Trying again in a minute.');
       await settled(1_500);
       expect(relay.computers).toHaveLength(connected);
     });

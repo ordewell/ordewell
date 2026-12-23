@@ -22,6 +22,12 @@ const HANDSHAKE_MS = 10_000;
  * hung up on. Far past what eight phones leave behind.
  */
 const UNASKED = { burst: 8_192, perSecond: 512 };
+/**
+ * The most pieces one of its messages may come in. `ws` tells of a message only
+ * once it is whole, so the pieces are in no allowance. The relay sends a message
+ * whole, and a proxy that cuts the largest into 4 KiB makes 17 of it.
+ */
+const MAX_PIECES = 64;
 /** For a close frame to go out before the socket is cut. */
 const GOODBYE_MS = 500;
 
@@ -100,10 +106,12 @@ export class RelayConnection {
   }
 
   private dial(): void {
-    const socket = new WebSocket(`${this.relay}${RELAY_PATHS.connect}`, {
+    // `@types/ws` does not know `maxFragments` yet.
+    const options: WebSocket.ClientOptions & { maxFragments: number } = {
       headers: { [RELAY_AUTH_HEADER]: connectHeader(this.relay, this.key) },
-      perMessageDeflate: false, followRedirects: false, handshakeTimeout: HANDSHAKE_MS, maxPayload: RELAY_LIMITS.maxFrameBytes,
-    });
+      perMessageDeflate: false, followRedirects: false, handshakeTimeout: HANDSHAKE_MS, maxPayload: RELAY_LIMITS.maxFrameBytes, maxFragments: MAX_PIECES,
+    };
+    const socket = new WebSocket(`${this.relay}${RELAY_PATHS.connect}`, options);
     this.socket = socket;
     const current = (): boolean => this.socket === socket;
     let problem = 'The relay could not be reached.';
@@ -120,8 +128,9 @@ export class RelayConnection {
       setTimeout(() => socket.terminate(), GOODBYE_MS).unref();
       this.lost(problem, after);
     };
+    const flooded = (): void => hangUp('The relay sent far more than any phone would. Trying again in a minute.', RELAY_CLOSE.rateLimited, RATE_LIMITED_MS);
     const count = (): void => {
-      if (current() && !unasked.take()) hangUp('The relay sent far more than any phone would. Trying again in a minute.', RELAY_CLOSE.rateLimited, RATE_LIMITED_MS);
+      if (current() && !unasked.take()) flooded();
     };
 
     socket.on('open', () => {
@@ -157,7 +166,9 @@ export class RelayConnection {
       if (current()) this.lost(problem, wait);
     });
     // What it was is the network's word or the relay's, never shown or logged; the close that follows is what is acted on.
-    socket.on('error', () => undefined);
+    socket.on('error', (error: NodeJS.ErrnoException) => {
+      if (current() && error.code === 'WS_ERR_TOO_MANY_BUFFERED_PARTS') flooded();
+    });
     socket.on('close', (code) => {
       clearInterval(ping);
       if (!current()) return;
