@@ -13,6 +13,7 @@ export class PathSwappedError extends Error {
  * since: a link put in its place is not followed, and a folder above it
  * swapped for a link is caught because the open file is then not the one the
  * real path names. The caller reads and writes through the descriptor alone.
+ * A file this made (`O_EXCL`) where such a folder leads is removed again.
  */
 export function openConfined(real: string, flags: number): number {
   let fd: number;
@@ -31,7 +32,18 @@ export function openConfined(real: string, flags: number): number {
     if (!same || !opened.isFile() || fs.realpathSync(real) !== real) throw new PathSwappedError(real);
     return fd;
   } catch (error) {
+    if (flags & fs.constants.O_EXCL) removeMade(fd, real);
     fs.closeSync(fd);
     throw error;
+  }
+}
+
+/** Removes the file `fd` made, by the path it is really at, which the swapped folder is no part of; never another file. */
+function removeMade(fd: number, asked: string): void {
+  try {
+    const at = fs.realpathSync(asked);
+    if (at !== asked && fs.lstatSync(at, { bigint: true }).ino === fs.fstatSync(fd, { bigint: true }).ino) fs.unlinkSync(at);
+  } catch {
+    // Swapped again since: the empty file cannot be found, and the refusal stands.
   }
 }

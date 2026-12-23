@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { realPathOf } from '@ordewell/core';
 import { isWindowsPath, remoteJoin } from '@ordewell/core/daemon-client';
 import type { ActionResult, RemoteEditorName, ShellTarget } from '../shared/bridge';
 import { editorArgs } from './editors/catalog';
@@ -35,9 +36,9 @@ function plainRelative(value: string): boolean {
   return value.split(/[\\/]/).every((segment) => segment !== '..');
 }
 
-/** git's own directory and the daemon's state are never the user's files; its skills are (ADR-0024). */
+/** git's own directory and the daemon's state, in any case, are never the user's files; its skills are (ADR-0024). */
 function hiddenSegments(path: string): boolean {
-  const segments = path.split(/[\\/]/).filter((segment) => segment !== '' && segment !== '.');
+  const segments = path.split(/[\\/]/).filter((segment) => segment !== '' && segment !== '.').map((segment) => segment.toLowerCase());
   if (segments.includes('.git')) return true;
   const state = segments.indexOf('.ordewell');
   return state !== -1 && segments[state + 1] !== 'skills';
@@ -60,9 +61,9 @@ export function resolveTarget(workspace: string, target: unknown): Resolved {
   const named = namedBy(target);
   if (!named.ok) return named;
   try {
-    const root = realpathSync(workspace);
-    const real = realpathSync(join(root, named.repo, named.path ?? ''));
-    const rel = relative(root, real);
+    const real = realpathSync(join(workspace, named.repo, named.path ?? ''));
+    // Judged as the disk spells it: a link's own text may be in another case, or a Windows short name.
+    const rel = relative(realPathOf(workspace), realPathOf(real));
     if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return { ok: false, message: 'That path leads out of the workspace.' };
     // A link may lead to what a path may not name.
     if (hiddenSegments(rel)) return { ok: false, message: 'That path is not one the Explorer shows.' };
@@ -98,7 +99,8 @@ export function editorInvocation(command: string, file: string, line: number | u
   const [program, ...rest] = tokens(command);
   if (!program) return undefined;
   const placed = rest.some((token) => token.includes('{file}'));
-  const args = rest.map((token) => token.split('{file}').join(file).split('{line}').join(String(line ?? 1)));
+  // In one pass, so that a placeholder in the file's own name stays part of it.
+  const args = rest.map((token) => token.replace(/\{(file|line)\}/g, (_, name) => (name === 'file' ? file : String(line ?? 1))));
   if (!placed) args.push(file);
   return { program, args };
 }
@@ -173,8 +175,8 @@ export class Shell {
   }
 
   /**
-   * The chosen editor when it is VS Code or Cursor. Any other has no remote
-   * mode: a program chosen in Settings leaves it to whichever of the two is
+   * The chosen editor when it is VS Code or Cursor and still here. Any other
+   * program chosen in Settings, or one gone, leaves it to whichever of the two is
    * installed, as the system default does, and the action names it; a command
    * of the user's own says what to run, so it offers none.
    */
@@ -186,7 +188,8 @@ export class Shell {
       return REMOTE_EDITORS.find((editor) => editor.command === command);
     }
     const chosen = choice.kind === 'program' && choice.id !== undefined ? REMOTE_EDITORS.find((editor) => editor.id === choice.id) : undefined;
-    return chosen ?? REMOTE_EDITORS.find((editor) => this.actions.handlesScheme(editor.scheme));
+    const here = choice.kind === 'program' && chosen && (choice.start !== undefined || this.actions.handlesScheme(chosen.scheme));
+    return here ? chosen : REMOTE_EDITORS.find((editor) => this.actions.handlesScheme(editor.scheme));
   }
 
   async openInRemoteEditor(host: string, workspace: string, target: unknown): Promise<ActionResult> {

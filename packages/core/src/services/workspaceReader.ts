@@ -418,17 +418,21 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     return by;
   }
 
-  /** The real path of `file` on a disk scope, refused when it leaves the scope root or resolves onto a refused path. */
+  /**
+   * The real path of `file` on a disk scope, refused when it leaves the scope
+   * root or resolves onto a refused path. It is judged as the disk spells it,
+   * so a name in another case is not taken for another file.
+   */
   function onDisk(scope: { root: string }, file: string, allowed: (rel: string) => boolean = userPath): string {
-    const full = path.join(scope.root, file);
+    const root = realPathOf(scope.root);
     let real: string;
     try {
-      real = fs.realpathSync(full);
+      real = realPathOf(path.join(root, file));
     } catch {
       throw new WorkspaceReadError('path_not_found', `No file "${file}" in this scope.`);
     }
-    const rel = path.relative(scope.root, real).split(path.sep).join('/');
-    if (!inside(scope.root, real) || (rel !== '' && !allowed(rel))) refusePath(file);
+    const rel = path.relative(root, real).split(path.sep).join('/');
+    if (!inside(root, real) || (rel !== '' && !allowed(rel))) refusePath(file);
     return real;
   }
 
@@ -505,7 +509,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
 
   /** The workspace's repositories by their real folders, spelled as `onDisk` spells the paths they are compared with. */
   function repoRoots(workspace: string): Array<{ repo: string; root: string }> {
-    return workspaceRepoGroup(workspace, deps.config.workspaceRepos).map((repo) => ({ repo, root: fs.realpathSync(repoRootOf(workspace, repo)) }));
+    return workspaceRepoGroup(workspace, deps.config.workspaceRepos).map((repo) => ({ repo, root: realPathOf(repoRootOf(workspace, repo)) }));
   }
 
   /**
@@ -514,9 +518,9 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    * so none shows the user's checkout as if it were the task's version.
    */
   function linksOf(target: ReadTarget, scope: Scope): (file: string) => Promise<FileLink | undefined> {
-    const { root } = scope;
-    if (root !== null) {
-      const workspace = scope.at.scope === 'checkout' ? { root: fs.realpathSync(target.workspace), repos: repoRoots(target.workspace) } : undefined;
+    if (scope.root !== null) {
+      const root = realPathOf(scope.root);
+      const workspace = scope.at.scope === 'checkout' ? { root: realPathOf(target.workspace), repos: repoRoots(target.workspace) } : undefined;
       const where = workspace ? 'the workspace' : 'the task\'s worktree';
       return async (file) => linkOnDisk({ repo: scope.at.repo, root, where, workspace }, file, userPath);
     }
@@ -1087,12 +1091,13 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    * the file may not exist yet, so the nearest directory that does is what
    * must resolve inside the checkout (ADR-0062 G10).
    */
-  function writable(root: string, file: string): string {
+  function writable(checkoutRoot: string, file: string): string {
+    const root = realPathOf(checkoutRoot);
     const rel = checked(file);
     if (fs.existsSync(path.join(root, rel))) return onDisk({ root }, rel);
     let existing = path.dirname(path.join(root, rel));
     while (!fs.existsSync(existing)) existing = path.dirname(existing);
-    const real = path.join(fs.realpathSync(existing), path.relative(existing, path.join(root, rel)));
+    const real = path.join(realPathOf(existing), path.relative(existing, path.join(root, rel)));
     const relReal = path.relative(root, real).split(path.sep).join('/');
     if (!inside(root, real) || relReal === '' || !userPath(relReal)) refusePath(file);
     return real;
@@ -1112,7 +1117,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
   function openToSave(target: Pick<ReadTarget, 'workspace'>, checkout: CheckoutScope, file: string): { fd: number | null; create(): number; owner: { repo: string; path: string } | undefined } {
     const rel = checked(file);
     const repos = repoRoots(target.workspace);
-    const link = linkOnDisk({ repo: checkout.repo, root: checkout.root, where: 'the workspace', workspace: { root: fs.realpathSync(target.workspace), repos } }, rel, userPath);
+    const link = linkOnDisk({ repo: checkout.repo, root: realPathOf(checkout.root), where: 'the workspace', workspace: { root: realPathOf(target.workspace), repos } }, rel, userPath);
     // Made here, the file of a link to nowhere would be wherever that link says, which nothing checked.
     if (link && link.to === 'missing') throw new WorkspaceReadError('path_refused', link.why, link);
     let real: string;

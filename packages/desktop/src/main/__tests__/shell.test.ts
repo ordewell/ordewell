@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -76,6 +76,17 @@ describe('resolveTarget', () => {
     expect(resolveTarget(root, { repo: '.', path: 'gitdir' })).toEqual({ ok: false, message: 'That path is not one the Explorer shows.' });
   });
 
+  it('refuses git and the daemon state in any case, by name or through a link', () => {
+    for (const path of ['.GIT/config', '.ORDEWELL/state.json']) {
+      expect(resolveTarget(root, { repo: '.', path }), path).toEqual({ ok: false, message: 'That path is not one the Explorer shows.' });
+      expect(resolveRemoteTarget('/srv/app', { repo: '.', path }).ok, path).toBe(false);
+    }
+    // Only a disk that finds names in any case follows this link at all.
+    if (!existsSync(join(root, '.GIT'))) return;
+    symlinkSync(join(root, '.GIT'), join(root, 'gitdir'), 'junction');
+    expect(resolveTarget(root, { repo: '.', path: 'gitdir' })).toEqual({ ok: false, message: 'That path is not one the Explorer shows.' });
+  });
+
   it('refuses a link that leaves the workspace, and a file that is gone', () => {
     symlinkSync(outside, join(root, 'escape'));
     expect(resolveTarget(root, { repo: '.', path: 'escape/secret' }).ok).toBe(false);
@@ -91,6 +102,10 @@ describe('editorInvocation', () => {
   it('fills {file} and {line}, and keeps a quoted run whole', () => {
     expect(editorInvocation('code --goto "{file}:{line}"', '/w/my dir/a.ts', 12)).toEqual({ program: 'code', args: ['--goto', '/w/my dir/a.ts:12'] });
     expect(editorInvocation('subl {file}:{line}', '/w/a.ts', undefined)).toEqual({ program: 'subl', args: ['/w/a.ts:1'] });
+  });
+
+  it('leaves a file whose own name holds a placeholder as it is', () => {
+    expect(editorInvocation('ed {file}:{line}', '/w/a {line} {file}.ts', 3)).toEqual({ program: 'ed', args: ['/w/a {line} {file}.ts:3'] });
   });
 
   it('has nothing to run for an empty command', () => {
@@ -185,12 +200,19 @@ describe('Open in editor for a folder on another machine (ADR-0084 M10)', () => 
 
   it.each([
     ['cursor', ['vscode', 'cursor'], 'Cursor'],
-    ['vscode', ['cursor'], 'VS Code'],
+    // Gone from this computer: what is installed is used, as for a program with no remote mode.
+    ['vscode', ['cursor'], 'Cursor'],
+    ['vscode', [], undefined],
     // Zed has no remote mode: what is installed that has one is used there, and named.
     ['zed', ['cursor'], 'Cursor'],
     ['zed', [], undefined],
   ])('offers, with %s chosen in Settings and %j installed, %s', (id, installed, name) => {
     expect(new Shell(actions(installed), () => ({ kind: 'program', id, name: id })).remoteEditor()).toBe(name);
+  });
+
+  it('keeps the chosen editor that was found, though no app is registered for its links', () => {
+    const found: EditorChoice = { kind: 'program', id: 'vscode', name: 'VS Code', start: { program: '/apps/code', before: [], lines: 'suffix' } };
+    expect(new Shell(actions(['cursor']), () => found).remoteEditor()).toBe('VS Code');
   });
 
   it.each([['subl', ['vscode']], ['zed {file}', ['cursor']], ['', []]])('offers none for %j with %j installed: nothing else has a remote mode', async (command, installed) => {

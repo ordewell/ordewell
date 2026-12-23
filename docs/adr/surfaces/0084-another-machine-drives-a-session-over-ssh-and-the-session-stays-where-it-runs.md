@@ -360,8 +360,8 @@ The decisions above left these open.
     `code-insiders` or `cursor` is used; with none configured, VS Code or else
     Cursor, whichever is installed. Any other command hides the action. A
     program chosen in Settings' *Open files with* is used when it is VS Code or
-    Cursor; any other leaves it to whichever of the two is installed, which the
-    action and Settings name.
+    Cursor and is still installed; any other leaves it to whichever of the two
+    is, which the action and Settings name.
 14. **The terminal on the remote.** `ssh -t` into a login shell in the window's
     folder, or in a stopped task's worktree as the remote's daemon names it; on a
     Windows remote, sshd's `DefaultShell`, else `cmd`. A sign-in runs under the

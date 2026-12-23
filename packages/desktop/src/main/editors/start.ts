@@ -35,9 +35,10 @@ export function launchDetached(program: string, args: string[], { watch = true }
       child.unref();
       if (!watch) { resolve(); return; }
       const settled = setTimeout(resolve, WATCH_MS);
-      child.once('exit', (code) => {
+      child.once('exit', (code, signal) => {
         clearTimeout(settled);
         if (code) reject(new Error(`it stopped at once with exit code ${code}`));
+        else if (signal) reject(new Error(`it stopped at once with signal ${signal}`));
         else resolve();
       });
     });

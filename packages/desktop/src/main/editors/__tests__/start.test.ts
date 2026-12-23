@@ -29,6 +29,12 @@ describe('launchDetached', () => {
     await expect(launchDetached(process.execPath, ['-e', 'process.exit(3)'])).rejects.toThrow('it stopped at once with exit code 3');
   });
 
+  it('rejects a program a signal ends at once, as a crash does', async () => {
+    // Windows has no signals: there it ends with an exit code.
+    const how = process.platform === 'win32' ? /^it stopped at once/ : 'it stopped at once with signal SIGKILL';
+    await expect(launchDetached(process.execPath, ['-e', "process.kill(process.pid, 'SIGKILL')"])).rejects.toThrow(how);
+  });
+
   it('takes a custom command as started once it runs, whatever it exits with', async () => {
     await expect(launchDetached(process.execPath, ['-e', 'process.exit(3)'], { watch: false })).resolves.toBeUndefined();
   });
