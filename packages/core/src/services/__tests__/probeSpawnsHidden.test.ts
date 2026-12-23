@@ -4,6 +4,7 @@ import { defaultExec as discoveryExec } from '../ModelDiscovery';
 import { defaultExec as installationExec } from '../RunnerInstallation';
 import { defaultExec as authExec } from '../runnerAuth';
 import { defaultDeps as workspaceEnvDeps } from '../workspaceEnv';
+import { windowsRegistryPath } from '../../utils/shellPath';
 import { setEnv } from '../../testing';
 
 /**
@@ -77,6 +78,12 @@ function expectHiddenSupervisor(call: (typeof calls)[number]): void {
 }
 
 describe('the agent probes spawn with no console window', () => {
+  it('the PATH Windows holds, read on every detection', async () => {
+    await windowsRegistryPath();
+    expect(last()).toMatchObject({ fn: 'exec', options: { windowsHide: true } });
+    expect(last().command).toContain('reg.exe');
+  });
+
   it('model discovery', async () => {
     const platform = process.platform;
     Object.defineProperty(process, 'platform', { value: 'win32' });

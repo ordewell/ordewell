@@ -90,7 +90,9 @@ conversation, and attach task skills as chips on a task's card. See
 [Writing skills](https://github.com/ordewell/ordewell/blob/main/docs/skills.md).
 
 The Command Palette offers **Ordewell: Rewind Conversation**, **Fork
-Conversation** and **Compact Conversation**. Isolation can be configured under
+Conversation** and **Compact Conversation**, and **Resume Run** when a reload or
+a stopped Ordewell left work owed; the window also offers it as it reopens.
+Isolation can be configured under
 `ordewell.worktreeIsolation` and related settings. `ordewell.worktreeIsolation`
 and `ordewell.worktreeSetupCommand` are read from your user settings only; a
 folder's `.vscode/settings.json` does not set them. The same holds for the

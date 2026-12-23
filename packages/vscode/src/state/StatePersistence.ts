@@ -1,4 +1,4 @@
-import { LegacyPlanState, Session, SessionHeldError, describeHeld, saveState, loadState, saveSession, loadSession, savedSessionGone, isUserMessage } from '@ordewell/core';
+import { LegacyPlanState, Session, SessionHeldError, describeHeld, flattenTasks, saveState, loadState, saveSession, loadSession, savedSessionGone, isUserMessage, type Task } from '@ordewell/core';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { workspaceFolderRoot } from '../adapters/workspaceFolder';
 
@@ -38,6 +38,34 @@ export function saveCurrentSession(deps: PersistenceDeps): string | null {
   }
 }
 
+/** Whether `saved` is stopped on the attempt `was` has: a script keeps no ledger, only the number saved with its claim. */
+function stoppedSameAttempt(saved: Task, was: Task): boolean {
+  if (saved.type === 'script') return saved.scriptAttempt === was.scriptAttempt;
+  const last = saved.attemptUsage?.at(-1);
+  return last?.outcome === 'stopped' && last.attempt === was.attemptUsage?.at(-1)?.attempt;
+}
+
+/**
+ * Closing the window stops its run, and the session saves that stop after the
+ * restore snapshot was written. A task the snapshot caught running, and the
+ * session holds only as stopped on that attempt, was cut by the close: it
+ * reads as after a crash, so Resume run continues it, lands work that had
+ * passed without running it again, and never runs a script or an ops task
+ * again by itself (ADR-0081).
+ */
+function undoStopOfClose(saved: LegacyPlanState, snapshot: LegacyPlanState): void {
+  const atClose = new Map(flattenTasks(snapshot.tasks).map((task) => [task.id, task]));
+  for (const task of flattenTasks(saved.tasks)) {
+    const was = atClose.get(task.id);
+    if (task.status !== 'pending' || !was || !stoppedSameAttempt(task, was)) continue;
+    // What `loadState` makes of a task caught running: interrupted, or settled by the verdict its log holds.
+    if (was.status !== 'failed' && was.status !== 'completed' && was.awaitingReason !== 'landing-failed') continue;
+    task.status = was.status;
+    task.verdict = was.verdict;
+    task.awaitingReason = was.awaitingReason;
+  }
+}
+
 export function restoreState(deps: PersistenceDeps): void {
   // A window with no folder has no project to resume, and is not told so
   // until it asks for one (task #47).
@@ -62,6 +90,7 @@ export function restoreState(deps: PersistenceDeps): void {
   const saved = latest && restored && Date.parse(latest.meta.updatedAt) >= Date.parse(restored.plan.lastUpdated)
     ? latest.plan
     : restored?.plan;
+  if (restored && saved && saved !== restored.plan) undoStopOfClose(saved, restored.plan);
   const hasDialogue = (saved?.conversationHistory?.length ?? 0) > 0;
   // A planning conversation that hasn't produced tasks yet is still a session
   // worth restoring — otherwise a window reload mid-dialogue loses the chat.

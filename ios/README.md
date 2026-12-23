@@ -47,8 +47,9 @@ OrdewellKit holds:
   app is in front and unlocked.
 - `Channel/`: the phone's end of
   [ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md).
-  `PhoneChannel` is its messages and state. `ComputerChannel` is what a screen
-  holds: it calls and follows over whichever link the computer has now, keeps
+  `PhoneChannel` is its messages and state, a port of
+  `packages/core/src/remote/channel` held to `protocol/vectors/channel.json`.
+  `ComputerChannel` is what a screen holds: it calls and follows over whichever link the computer has now, keeps
   the clocks, and says what is known of a call the connection cut off. It never
   sends one again.
 - `Sessions/`: the sessions list, and `SessionRoutes`, the one place a daemon

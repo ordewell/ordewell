@@ -1,6 +1,6 @@
 import { walkPlan } from '@ordewell/core/plan-utils';
 import type { RunTask, RunView, TaskDiffCause } from '@ordewell/core';
-import type { ChangedFile, ChangeLetter } from '@ordewell/ui/protocol';
+import type { ChangeLetter } from '@ordewell/ui/protocol';
 
 /*
  * What the Changes view reads, as plain data: the daemon's task diff text and
