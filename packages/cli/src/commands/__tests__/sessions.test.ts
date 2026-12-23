@@ -257,3 +257,17 @@ describe('handleSessions', () => {
     srv.close();
   });
 });
+
+describe('ordewell sessions load', () => {
+  it('echoes a multi-line goal on one line, with the list\'s status word', async () => {
+    const meta = { ...META, goal: 'Add login\n\n- email and password', status: 'approved' };
+    const api = {
+      getSession: async () => ({ meta, plan: { tasks: [] } }),
+      getSessions: async () => [meta],
+      adoptSession: async () => ({ ok: true }),
+    } as unknown as ApiClient;
+    const { handleSessions } = await import('../sessions');
+    const { stdout } = await capture(() => handleSessions(['load', meta.id, '--workspace', WS], api));
+    expect(stdout).toContain('("Add login - email and password"): 4 tasks, status started.');
+  });
+});
