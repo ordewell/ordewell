@@ -299,8 +299,11 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session': {
       // Two sessions can share a goal, so the question names the short id that
-      // `ordewell status` prints; a running one says deleting stops the run.
-      const running = state.sessions.find((s) => s.id === item.id)?.run !== undefined;
+      // `ordewell status` prints; a running one or an answering planner says
+      // deleting stops it.
+      const session = state.sessions.find((s) => s.id === item.id);
+      const running = session?.run !== undefined;
+      const planning = session?.planner !== undefined;
       return step({
         ...state,
         overlay: {
@@ -308,7 +311,9 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
           title: `Delete session ${item.id.slice(-8)}?`,
           message: running
             ? 'It is running now. Deleting stops the run and removes its plan and conversation for good.'
-            : 'Its plan and conversation are removed for good.',
+            : planning
+              ? 'The planner is answering now. Deleting stops it and removes its plan and conversation for good.'
+              : 'Its plan and conversation are removed for good.',
           quote: item.label,
           action: { kind: 'delete-session', sessionId: item.id },
         },
