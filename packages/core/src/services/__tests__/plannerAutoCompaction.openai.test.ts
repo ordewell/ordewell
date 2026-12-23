@@ -306,6 +306,45 @@ describe('an API planner that cannot prune enough room condenses the history tha
     expect(checkpoint.checkpoint).toMatchObject({ trigger: 'auto', record: 3 });
   });
 
+  /** A turn of several calls in which every summary fails, after a cleanup that retired D2. */
+  async function unsummarised() {
+    const provider = new FakeProvider([
+      callsTool('rec_0', 'record', recorded), callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make test' }), callsTool('rec_1', 'record', { entries: [{ kind: 'question', text: 'Which eviction size?' }] }),
+      callsTool('bash_2', 'bash', { command: 'a' }), callsTool('bash_3', 'bash', { command: 'b' }), says('Tested.'), says('Next.'), says('Last.'),
+    ], Array.from({ length: 40 }, () => () => { throw Object.assign(new Error('401 no'), { status: 401 }); }));
+    provider.cleanupReplies = [callsTool('fix_0', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }] })];
+    let builds = 0;
+    const kit = plannerSession(provider, fakeFileSystem({ bash: vi.fn(async () => out(builds++ < 2 ? 45_000 : 20, 'b')) }));
+    await kit.session.continueConversation('run the build. Never add a runtime dependency.');
+    kit.catalog.windows['vendor/model'] = Math.ceil(provider.requests.at(-1)!.promptTokens * 1.6);
+    kit.catalog.maxOutput = 4_096;
+    await kit.session.continueConversation('run the tests');
+    return { ...kit, provider };
+  }
+
+  it('cleans the record up once in a turn, however often its summary fails', async () => {
+    const { provider, compactions } = await unsummarised();
+
+    expect(compactions().filter((c) => c.phase === 'ended' && c.outcome === 'failed').length).toBeGreaterThan(1);
+    expect(provider.cleanups).toHaveLength(1);
+  });
+
+  it('tells the planner what the cleanup closed when its live context outlives the failed summary, once', async () => {
+    const { session, provider, catalog } = await unsummarised();
+    catalog.windows['vendor/model'] = 1_000_000;
+
+    await session.continueConversation('what next?');
+    const next = provider.requests.at(-1)!.messages;
+    await session.continueConversation('and then?');
+    const after = provider.requests.at(-1)!.messages;
+
+    expect(history(session).some((m) => m.kind === 'compaction')).toBe(false);
+    expect(JSON.stringify(next)).toContain('Released v1');
+    expect(next.at(-1)!.content).toContain('- retired D2: the release is out');
+    expect(after.at(-1)!.content).not.toContain('<decision_record_changes>');
+  });
+
   it('cleans up for /compact too, outside the live context', async () => {
     const provider = new FakeProvider([callsTool('rec_0', 'record', recorded), says('Noted.'), says('Two.'), says('Three.')]);
     provider.cleanupReplies = [callsTool('fix_0', 'record', { retire: [{ id: 'D2', reason: 'the release is out' }] })];
