@@ -157,7 +157,8 @@ describe('the delegation setting (ADR-0055 D21)', () => {
 
   it('is summarised on or off', () => {
     expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS })).toBe('Delegation: off');
-    expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationTokens: 1000 })).toBe('Delegation: on, 1000 tokens for a tree');
+    expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationTokens: 200_000_000 })).toBe('Delegation: on, 200 million tokens for a tree');
+    expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationTokens: 1000 })).toBe('Delegation: on, 1,000 tokens for a tree');
   });
 
   it('words the tree\'s shape, read only, as the user set it', () => {
@@ -166,7 +167,7 @@ describe('the delegation setting (ADR-0055 D21)', () => {
   });
 
   it('names the budget it keeps while off, and turns on at it only when there is one', () => {
-    expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationBudget: 2000 })).toBe('Delegation: off, 2000 tokens kept for a tree');
+    expect(delegationSummary({ ...RUN_SETTINGS_DEFAULTS, delegationBudget: 2000 })).toBe('Delegation: off, 2,000 tokens kept for a tree');
     expect(keptDelegationBudget({ ...RUN_SETTINGS_DEFAULTS, delegationBudget: 2000 })).toBe(2000);
     expect(keptDelegationBudget({ ...RUN_SETTINGS_DEFAULTS })).toBeNull();
   });
@@ -182,17 +183,17 @@ describe('the delegation setting (ADR-0055 D21)', () => {
   });
 
   it('says what a tree budget lets a tree spend, its warning after anything a surface adds', () => {
-    expect(treeBudgetHint(100_000_000)).toBe('A tree of plans may spend up to 100,000,000 tokens.');
-    expect(treeBudgetHint(100_000_000, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 100,000,000 tokens. Shared by every plan in the tree.');
-    expect(treeBudgetHint(1, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 1 token. Shared by every plan in the tree. Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
+    expect(treeBudgetHint(100_000_000)).toBe('A tree of plans may spend up to 100 million tokens.');
+    expect(treeBudgetHint(100_000_000, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 100 million tokens. Shared by every plan in the tree.');
+    expect(treeBudgetHint(1, 'Shared by every plan in the tree.')).toBe('A tree of plans may spend up to 1 token. Shared by every plan in the tree. Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
   });
 
   // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
   it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
-    expect(SUGGESTED_TREE_BUDGET).toBe(100_000_000);
-    expect(TREE_BUDGET_SUGGESTION).toBe('A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: 100,000,000 is a reasonable first budget for a tree.');
-    expect(treeBudgetWarning(9_999_999)).toBe('Under 10,000,000 tokens a tree may spend it all planning and stop blocked: each delegated task needs at least 3,000,000.');
-    expect(treeBudgetWarning(10_000_000)).toBeNull();
+    expect(SUGGESTED_TREE_BUDGET).toBe(200_000_000);
+    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget for a tree. A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.');
+    expect(treeBudgetWarning(29_999_999)).toBe('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
+    expect(treeBudgetWarning(30_000_000)).toBeNull();
     expect(treeBudgetWarning(0)).toBeNull();
     expect(`${TREE_BUDGET_SUGGESTION}${treeBudgetWarning(1)}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
   });

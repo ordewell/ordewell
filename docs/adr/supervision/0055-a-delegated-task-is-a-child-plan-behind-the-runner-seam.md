@@ -537,8 +537,16 @@ the child cannot reach follows it in the parent's plan.**
   refused below that as it is written, and one an edit leaves as it stood is not that
   edit's to answer for: every call is charged its whole context, so a
   subplanner's planning alone takes much of that, and a smaller budget ended blocked
-  having run nothing. A surface first offers 100,000,000 for the tree, and warns below
-  10,000,000. A subplanner is told its own limits, runner and paths last, beside its
+  having run nothing. A surface first offers 200,000,000 for the tree, and warns below
+  30,000,000, since seven real tasks of one feature used 124 million tokens before any
+  planning, 10 to 33 million each, where a median task attempt uses about 4 million; it
+  says so where the budget is chosen, and that most of these are cached context read
+  again. A budget somebody saved is never raised for them: a low one is warned of, with
+  the suggestion one click or key away. Every surface takes and shows the tree's budget
+  in millions of tokens (`parseTreeBudget`, `treeTokens`), and settings, the API and
+  `--json` keep plain counts. A field reads a number from 100,000 up as a full count, so
+  200000000 is never 200 trillion; on the command line a plain number is always a count
+  and an `M` makes it millions. A subplanner is told its own limits, runner and paths last, beside its
   goal, so siblings' prompts share everything before them as a cached prefix.
 - **Surfaces (D20).** The root shows a delegated task as one row, of `kind`
   `delegated`. Its status carries a `delegation` row, derived each time one goes out and
@@ -889,3 +897,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-23 — D11: with `discardUnmerged` too, a run at work in another live host refuses the delete (ADR-0049 L8).
 - 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).
 - 2026-12-24: D21: a change of Subplanners reaches an open planner with the user's next message, on or off, where it had waited for a restart, a compaction or a change of model; the daemon says while it waits (`delegationPending`). A change made in another session or from the command line still reaches no open one (ADR-0030).
+- 2026-12-24: D19: the suggested tree budget is 200,000,000 and the warning is below 30,000,000, from what real tasks used; the surfaces take and show a tree's budget in millions of tokens, stored as before.

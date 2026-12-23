@@ -733,9 +733,9 @@ function renderStepper(state: TuiState, stepper: StepperState, rows: number, col
   const cancel = ['esc', 'closes'] as const;
   const switchStep = trail.length > 1 ? [['←/→', 'switch step'] as const] : [];
   if (active.number) {
-    const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}`;
+    const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}${active.number.as ? style.grey(` ${active.number.as.unit}`) : ''}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`), '', footer], rows, cols);
+    return frame(definition.title, [...top, '', input, style.grey(active.number.as?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`)), '', footer], rows, cols);
   }
   const head = [
     ...top,

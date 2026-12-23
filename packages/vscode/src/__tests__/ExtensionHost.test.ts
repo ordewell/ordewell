@@ -1177,7 +1177,7 @@ describe("the Settings panel's Run block", () => {
     const [title, options, confirm] = warning.mock.calls[0] as [string, { detail: string }, string];
     expect(title).toBe('Turn Subplanners on?');
     expect(confirm).toBe('Turn Subplanners on');
-    expect(options.detail).toContain('5000000 tokens');
+    expect(options.detail).toContain('5 million tokens');
     expect(options.detail).toContain(SUBPLANNER_ACCOUNTING);
     expect(options.detail).toContain(SUBPLANNER_CHILD);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();

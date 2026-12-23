@@ -634,19 +634,20 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
 
     const on = await capture(() => handleDelegation(['5000000'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 5000000 } });
-    expect(on.stdout).toContain('Delegation: on, 5000000 tokens for a tree');
+    expect(on.stdout).toContain('Delegation: on, 5 million tokens for a tree');
     expect(on.stdout).toContain('Sessions already open keep their own setting: change it in each, with /settings or its Settings.');
-    expect(on.stdout).toContain('Under 10,000,000 tokens a tree may spend it all planning and stop blocked');
+    expect(on.stdout).toContain('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked');
     expect(on.stdout).toMatch(/a plan nobody read/);
 
     const off = await capture(() => handleDelegation(['off'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 0 } });
     expect(off.stdout).toContain('Delegation: off');
-    expect(off.stdout).not.toMatch(/a plan nobody read|Under 10,000,000/);
+    expect(off.stdout).not.toMatch(/a plan nobody read|Under 30 million/);
 
-    const enough = await capture(() => handleDelegation(['10000000'], new ApiClient(d.port)));
-    expect(enough.stdout).toContain('Delegation: on, 10000000 tokens for a tree');
-    expect(enough.stdout).not.toContain('Under 10,000,000');
+    const enough = await capture(() => handleDelegation(['30M'], new ApiClient(d.port)));
+    expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 30_000_000 } });
+    expect(enough.stdout).toContain('Delegation: on, 30 million tokens for a tree');
+    expect(enough.stdout).not.toContain('Under 30 million');
     d.close();
   });
 
@@ -655,7 +656,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(kept.port)));
-    expect(shown.stdout).toContain('Delegation: off, 750000 tokens kept for a tree');
+    expect(shown.stdout).toContain('Delegation: off, 0.75 million tokens kept for a tree');
 
     const on = await capture(() => handleDelegation(['on'], new ApiClient(kept.port)));
     expect(kept.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 750000 } });
@@ -666,7 +667,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     const refused = await capture(() => handleDelegation(['on'], new ApiClient(none.port)));
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain('ordewell delegation <tokens>');
-    expect(refused.stderr).toContain('100,000,000 is a reasonable first budget for a tree');
+    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget for a tree');
     expect(none.sent).toEqual([]);
     none.close();
   });

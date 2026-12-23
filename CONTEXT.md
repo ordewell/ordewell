@@ -4271,9 +4271,9 @@ run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
 switch with the budget as a row only while it is on. `delegationBudget` is the budget
 the user last entered, kept while off and across restarts; it turns nothing on, and
 the mandate reads `delegationTokens` only. The first time there is no kept budget, so
-turning on asks the user for one, offering 100,000,000 for them to keep or change; it
+turning on asks the user for one, offering 200 million tokens for them to keep or change; it
 is never saved until they confirm it, and cancelling saves nothing. A surface warns of
-a budget under 10,000,000, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
+a budget under 30,000,000, takes and shows it in millions of tokens, and a delegated task's own budget is at least 3,000,000. Turning on always asks for a confirmation that says a subplanner plans in Act
 with autorun and no person reads its plan, and that the budget is counted
 approximately. A tree's shape is three more run settings beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, `delegatedTasksPerPlan` and

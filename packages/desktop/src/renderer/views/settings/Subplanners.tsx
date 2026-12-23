@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Badge, Button } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetHint } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
+import TreeBudgetField, { TreeBudgetInput, UseSuggestedBudget } from './TreeBudgetField';
 
 /**
  * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
@@ -38,7 +39,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
         <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
         {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
         {!on && keptDelegationBudget(run) !== null && (
-          <span className="settings-hint">Your {run.delegationBudget.toLocaleString('en-US')} token budget is kept. Turning Subplanners on asks first.</span>
+          <span className="settings-hint">Your budget of {treeTokens(run.delegationBudget)} is kept. Turning Subplanners on asks first.</span>
         )}
       </label>
       {asking && !on && (
@@ -50,14 +51,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
       )}
       {on && (
         <div className="settings-subplanners">
-          <NumberField
-            label="Tree budget"
-            value={run.delegationTokens}
-            min={1}
-            busy={busy}
-            hint={(n) => treeBudgetHint(n, 'Shared by every plan in the tree.')}
-            onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }}
-          />
+          <TreeBudgetField value={run.delegationTokens} busy={busy} onCommit={(delegationTokens) => { void onChange({ delegationTokens }); }} />
           <NumberField
             label="Maximum depth"
             value={run.delegationDepth}
@@ -93,35 +87,21 @@ export function Subplanners({ run, pending, busy, onChange }: {
 
 /** The confirmation CONTEXT.md's Delegation entry asks for: what a subplanner may do unread, and how the budget is counted. */
 function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel(): void; onTurnOn(tokens: number): void }): JSX.Element {
-  const [typed, setTyped] = useState(String(SUGGESTED_TREE_BUDGET));
-  const tokens = kept ?? Number(typed);
+  const [typed, setTyped] = useState(treeBudgetField(SUGGESTED_TREE_BUDGET));
+  const [held, setHeld] = useState(kept);
+  const tokens = held ?? parseTreeBudget(typed);
   return (
     <div className="settings-confirm settings-subplanners-confirm" role="group" aria-label="Turn Subplanners on">
       <span className="settings-confirm-text">Turn Subplanners on?</span>
       <p className="settings-hint">{SUBPLANNER_CHILD} {DELEGATION_NETWORK_RISK}</p>
       <p className="settings-hint">{SUBPLANNER_ACCOUNTING}</p>
-      {kept === null && <p className="settings-hint">{TREE_BUDGET_SUGGESTION}</p>}
-      {kept === null ? (
-        <label className="settings-field">
-          <span className="settings-label">Tree budget</span>
-          <span className="settings-number">
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              placeholder="Tokens"
-              onChange={(event) => setTyped(event.target.value.replace(/\D/g, '').slice(0, 15))}
-            />
-            <span className="settings-hint">{tokens > 0 ? treeBudgetHint(tokens) : 'How many tokens the whole tree of plans may spend.'}</span>
-          </span>
-        </label>
-      ) : (
-        <p className="settings-hint">{treeBudgetHint(kept)}</p>
-      )}
+      <p className="settings-hint">{held === null ? TREE_BUDGET_SUGGESTION : TREE_BUDGET_BUYS}</p>
+      {held === null
+        ? <TreeBudgetInput text={typed} hint={tokens === null ? NOT_A_TREE_BUDGET : treeBudgetHint(tokens)} onText={setTyped} />
+        : <p className="settings-hint">{treeBudgetHint(held)}</p>}
+      <UseSuggestedBudget budget={tokens ?? 0} onUse={(suggested) => { if (held === null) setTyped(treeBudgetField(suggested)); else setHeld(suggested); }} />
       <div className="settings-confirm-actions">
-        <Button size="sm" variant="primary" disabled={!(tokens > 0)} onClick={() => onTurnOn(tokens)}>Turn on</Button>
+        <Button size="sm" variant="primary" disabled={tokens === null} onClick={() => { if (tokens !== null) onTurnOn(tokens); }}>Turn on</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
