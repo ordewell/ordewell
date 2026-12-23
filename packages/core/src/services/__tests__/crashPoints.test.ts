@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeRunnerSession, makeSession, taskOf } from './sessionTestKit';
-import { FakeWorktreeIsolation } from '../../testing';
-import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
+import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
+import { createTask, flattenTasks, type LegacyPlanState, type Task } from '../../models/Task';
+import { resumeOwed, resumePlan } from '../resumeRun';
+import { INTERRUPTED_REASON } from '../VerdictEngine';
 import { loadSession, saveSession } from '../../utils/sessionStore';
 import { openTaskLog, type TaskLogFile } from '../../utils/taskLogStore';
 import { UNCHECKED_REASON } from '../../models/settleFromLog';
@@ -69,6 +71,7 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { fail
     sessionId,
     workspaceRoot: () => workspace,
     runner: runner('s'),
+    config: fakeConfig({ maxParallelSessions: 8 }),
     scriptRunner: runner('x'),
     saveSession: (saved, goal, stateRoot, id) => { if (!dead) saveSession(saved, goal, stateRoot, id); },
     openTaskLog: (location, taskId, attempt): TaskLogFile => {
@@ -94,6 +97,8 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { fail
     start: () => session.execute({ command: 'run_plan' }, { kind: 'user' }),
     /** The process is gone: nothing more reaches the disk, whatever the session goes on doing in memory. */
     crash: () => { dead = true; },
+    /** The host is closed, as an app quits and a daemon is shut down: what the close goes on doing may still write, and must not. */
+    quit: () => { session.leaveAsItStands(); session.destroy(); },
   };
 }
 
@@ -137,6 +142,8 @@ describe('a crash right after the runner reports its session', () => {
     after.session.destroy();
   });
 });
+
+const resume = (env: ReturnType<typeof host>) => env.session.execute({ command: 'resume_run' }, { kind: 'user' });
 
 const DONE = { status: 'done' as const, summary: 'Added the parser', commit: { subject: 'Add the parser' } };
 
@@ -376,7 +383,6 @@ describe('a crash after a script task finished', () => {
  * the commands each wait already has.
  */
 describe('Resume run after a crash', () => {
-  const resume = (env: ReturnType<typeof host>) => env.session.execute({ command: 'resume_run' }, { kind: 'user' });
 
   it('lands a landing the crash cut short once, and only once however often it is asked, then starts what waited on it', async () => {
     const isolation = new Isolation();
@@ -723,6 +729,194 @@ describe('Resume run after a crash', () => {
     expect(after.spawned()).toEqual([]);
     expect(taskOf(after.session, 's1')?.status).toBe('failed');
     expect(taskOf(after.session, 'o1')?.status).toBe('failed');
+    after.session.destroy();
+  });
+});
+
+/**
+ * A quit saves the plan as it stands and then stops what runs. That stop is not
+ * the user's: whatever it changes must not reach the disk, or the work it cut
+ * reads as never started, and a script or an ops task runs twice (ADR-0081).
+ */
+describe('a host that is quit', () => {
+  const script = (id: string, order: number) => task(id, order, { type: 'script', prompt: undefined, taskMode: undefined, commands: [['make', 'release']] });
+  const statusesOf = (env: ReturnType<typeof host>) => Object.fromEntries(flattenTasks(env.session.planTasks as Task[]).map((t) => [t.id, t.awaitingReason ? `${t.status}/${t.awaitingReason}` : t.status]));
+
+  /** Everything a quit can find: at work, asked, stopped by the user, and not started. */
+  async function atWork() {
+    const isolation = new FakeWorktreeIsolation();
+    const env = host(isolation);
+    env.session.loadPlan(plan([task('ai', 1), script('script', 2), task('ops', 3, { ops: true }), task('stopped', 4), task('waits', 5, { dependencies: ['ai'] })]), 'goal', workspace, { persist: true });
+    await env.start();
+    await vi.waitFor(() => expect([...env.spawned()].sort()).toEqual(['ai', 'ops', 'script', 'stopped']));
+    for (const id of ['ai', 'ops', 'stopped']) {
+      env.latest(id).sessionId = `native-${id}`;
+      env.latest(id).emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Working' });
+    }
+    await env.session.execute({ command: 'stop_task', task: 'stopped' }, { kind: 'user' });
+    return env;
+  }
+
+  it('leaves the plan as a crash does: what it cut is interrupted, and what the user stopped stays stopped', async () => {
+    const ends = { crash: await atWork(), quit: await atWork() };
+    // The one thing a crash may lose and a quit does not: what the last second had yet to save.
+    await vi.waitFor(() => expect(savedSessionId(ends.crash, 'ai')).toBe('native-ai'), { timeout: 1500 });
+    ends.crash.crash();
+    ends.quit.quit();
+
+    const after = { crash: restarted(ends.crash, new FakeWorktreeIsolation()), quit: restarted(ends.quit, new FakeWorktreeIsolation()) };
+
+    expect(statusesOf(after.quit)).toEqual({ ai: 'failed', script: 'failed', ops: 'failed', stopped: 'pending', waits: 'approved' });
+    expect(statusesOf(after.quit)).toEqual(statusesOf(after.crash));
+    expect(taskOf(after.quit.session, 'ai')).toMatchObject({ runnerSessionId: 'native-ai', verdict: { reason: INTERRUPTED_REASON } });
+    expect(after.quit.spawned()).toEqual([]);
+    for (const env of Object.values(after)) env.session.destroy();
+  });
+
+  it('answers with a script the quit cut listed and not run again, though the close killed its step', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    before.session.loadPlan(plan([script('script', 1)]), 'goal', workspace, { persist: true });
+    await before.start();
+    await vi.waitFor(() => expect(before.spawned()).toEqual(['script']));
+    before.latest('script').emitEvent({ type: 'script_run', argv: ['make', 'release'] });
+    before.session.leaveAsItStands();
+    // What the kill of a close reports, had it come before the stop let the log go.
+    before.latest('script').emitEvent({ type: 'script_exit', durationMs: 5, code: null, signal: 'SIGTERM' });
+    const after = restarted(before, new FakeWorktreeIsolation());
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { started: [], left: [{ id: 'script', kind: 'script' }] } } });
+    expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
+  it('lands no verdict reached once it has saved the plan: the work is owed, and landed once', async () => {
+    const isolation = new Isolation();
+    const before = await running([task('t1', 1)], isolation);
+    before.session.leaveAsItStands();
+    before.latest('t1').reportComplete(DONE);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(isolation.taskIdsFor('integrate')).toEqual([]);
+    const after = restarted(before, new Isolation());
+    expect(taskOf(after.session, 't1')).toMatchObject({ status: 'failed', verdict: { reason: INTERRUPTED_REASON } });
+    after.session.destroy();
+  });
+
+  it('keeps the plan of a quit that is itself cut short, at any save it made', async () => {
+    const before = await atWork();
+    before.session.leaveAsItStands();
+    const saved = statusesOf(restarted(before, new FakeWorktreeIsolation()));
+
+    expect(saved).toEqual({ ai: 'failed', script: 'failed', ops: 'failed', stopped: 'pending', waits: 'approved' });
+  });
+});
+
+/** What Resume run may start again by itself, and what stays with the user (ADR-0081). */
+describe('Resume run and what waited on the user, or was stopped by them', () => {
+  /** The task's runner names the session it can be continued in. */
+  const talks = (env: ReturnType<typeof host>, id: string) => {
+    env.latest(id).sessionId = `native-${id}`;
+    env.latest(id).emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Working' });
+  };
+
+  it('leaves a task that waited on the user waiting, an ops task included, and says nothing started that needs it', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    before.session.loadPlan(plan([task('asks', 1), task('input', 2), task('ops', 3, { ops: true }), task('next', 4, { dependencies: ['asks'] }), task('free', 5)]), 'goal', workspace, { persist: true });
+    await before.start();
+    await vi.waitFor(() => expect([...before.spawned()].sort()).toEqual(['asks', 'free', 'input', 'ops']));
+    void before.latest('asks').callCheckpoint('Which region?').catch(() => undefined);
+    for (const id of ['input', 'ops']) before.latest(id).waitForInput();
+    talks(before, 'free');
+    await vi.waitFor(() => expect(['asks', 'input', 'ops'].map((id) => taskOf(before.session, id)?.status)).toEqual(['awaiting_user', 'awaiting_user', 'awaiting_user']));
+    before.quit();
+    const after = restarted(before, new FakeWorktreeIsolation());
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: {
+      continued: [{ id: 'free' }],
+      started: [],
+      left: [
+        { id: 'asks', kind: 'waiting', reason: expect.stringContaining('waiting for you') },
+        { id: 'input', kind: 'waiting' },
+        { id: 'ops', kind: 'ops', reason: expect.stringContaining('waiting for you') },
+      ],
+    } } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual(['free']);
+    expect(taskOf(after.session, 'asks')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'checkpoint' });
+    expect(taskOf(after.session, 'ops')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'input' });
+    after.session.destroy();
+  });
+
+  it('leaves what the user stopped as it is, a script included, while the rest goes on', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    before.session.loadPlan(plan([task('ai', 1), task('s1', 2, { type: 'script', prompt: undefined, taskMode: undefined, commands: [['make', 'release']] }), task('next', 3, { dependencies: ['ai'] }), task('free', 4)]), 'goal', workspace, { persist: true });
+    await before.start();
+    await vi.waitFor(() => expect([...before.spawned()].sort()).toEqual(['ai', 'free', 's1']));
+    talks(before, 'free');
+    for (const id of ['ai', 's1']) await before.session.execute({ command: 'stop_task', task: id }, { kind: 'user' });
+    before.quit();
+    const after = restarted(before, new FakeWorktreeIsolation());
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { continued: [{ id: 'free' }], started: [], left: [{ id: 'ai', kind: 'stopped' }, { id: 's1', kind: 'stopped', reason: expect.stringContaining('never run again by itself') }] } } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual(['free']);
+    // The user's own retry is the word it waits for.
+    await after.session.execute({ command: 'retry_task', task: 'ai', from: 'fresh' }, { kind: 'user' });
+    await vi.waitFor(() => expect(after.spawned()).toEqual(['free', 'ai']));
+    after.session.destroy();
+  });
+
+  it('starts a cut task that saved no session over, and counts it as work to resume', async () => {
+    const before = await running([task('t1', 1)], new FakeWorktreeIsolation());
+    before.quit();
+    const after = restarted(before, new FakeWorktreeIsolation());
+    expect(resumeOwed(after.session.planTasks)).toBe(true);
+
+    expect(await resume(after)).toMatchObject({ ok: true, payload: { result: { continued: [], started: [{ id: 't1' }], left: [] } } });
+
+    await vi.waitFor(() => expect(after.spawned()).toEqual(['t1']));
+    after.session.destroy();
+  });
+
+  it('goes on with a task paused on its usage limit in its saved session, rather than from its start', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    const paused = { ...task('t1', 1), status: 'awaiting_user' as const, awaitingReason: 'usage-limit' as const, runnerSessionId: 'native-t1', runnerSessionOwner: 'claude-code' };
+    const ops = { ...task('o1', 2, { ops: true }), status: 'awaiting_user' as const, awaitingReason: 'usage-limit' as const, runnerSessionId: 'native-o1', runnerSessionOwner: 'claude-code' };
+    before.session.loadPlan(plan([paused, ops]), 'goal', workspace, { persist: true });
+    before.quit();
+    const after = restarted(before, new FakeWorktreeIsolation());
+    expect(resumeOwed(after.session.planTasks)).toBe(true);
+
+    const outcome = await resume(after);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { continued: [{ id: 't1' }], started: [], left: [{ id: 'o1', kind: 'ops', reason: expect.stringContaining('paused part-way') }] } } });
+    await vi.waitFor(() => expect(after.spawns).toMatchObject([{ taskId: 't1', resumeSessionId: 'native-t1' }]));
+    after.session.destroy();
+  });
+
+  it('leaves a pause that ends by itself to its reset, in a run still open', () => {
+    const at = new Date(Date.now() + 60_000).toISOString();
+    const paused = { ...task('t1', 1), status: 'awaiting_user' as const, awaitingReason: 'usage-limit' as const, resumeAt: at, runnerSessionId: 'native-t1' };
+
+    expect(resumePlan([paused], () => false)).toEqual({ land: [], resume: [], restart: [], left: [], theirs: [] });
+  });
+
+  it('reads a run the user closed, told that it stops, as stopped', async () => {
+    const before = await running([task('t1', 1)], new FakeWorktreeIsolation());
+    before.latest('t1').sessionId = 'native-t1';
+
+    // As the TUI's new session closes the one it leaves.
+    before.session.destroy();
+    const after = restarted(before, new FakeWorktreeIsolation());
+
+    expect(taskOf(after.session, 't1')?.status).toBe('pending');
+    expect(resumeOwed(after.session.planTasks)).toBe(false);
     after.session.destroy();
   });
 });

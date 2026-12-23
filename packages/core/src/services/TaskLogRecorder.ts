@@ -40,6 +40,8 @@ export class TaskLogRecorder {
   private readonly logger: ILogger;
   /** Each task's latest attempt, by the session it records: its log takes a {@link note} until the next attempt starts. */
   private readonly latest = new Map<string, { sessionId: string; note: (entries: TaskLogEvent[]) => boolean }>();
+  /** The host is going: nothing more reaches a file; see {@link leave}. */
+  private left = false;
 
   constructor(private readonly deps: TaskLogRecorderDeps) {
     this.open = deps.open ?? openTaskLog;
@@ -78,14 +80,26 @@ export class TaskLogRecorder {
     return attempt?.sessionId === sessionId ? attempt.note(entries) : false;
   }
 
+  /**
+   * The host is going: what each log still held back is written, and nothing
+   * after it, as the plan's own save is (ADR-0081). A step the close itself
+   * killed would otherwise settle its script, on reload, as one that failed.
+   */
+  leave(): void {
+    for (const { note } of this.latest.values()) note([]);
+    this.left = true;
+  }
+
   /** Several entries noted together are appended in one write: a host that dies cannot keep some and lose the rest. */
   private writeAlone(taskId: string, entries: TaskLogEvent[]): boolean {
     let file: TaskLogFile | null = null;
     let saved = false;
     try {
-      file = this.open(this.deps.location(), taskId, undefined);
-      file.append(entries);
-      saved = true;
+      if (!this.left) {
+        file = this.open(this.deps.location(), taskId, undefined);
+        file.append(entries);
+        saved = true;
+      }
     } catch (err: unknown) {
       this.logger.warn('taskLog', `could not write the log of task ${taskId}; the entry is sent but not saved`, err);
     }
@@ -102,7 +116,7 @@ export class TaskLogRecorder {
   record(taskId: string, session: IRunnerSession, skills: readonly TaskSkillSnapshot[] = [], attemptNumber?: number, first?: { prompt: string; parts: readonly PromptPart[] }): void {
     let file: TaskLogFile | null;
     try {
-      file = this.open(this.deps.location(), taskId, attemptNumber);
+      file = this.left ? null : this.open(this.deps.location(), taskId, attemptNumber);
     } catch (err: unknown) {
       this.logger.warn('taskLog', `could not create the log of task ${taskId}; it streams but is not saved`, err);
       file = null;
@@ -117,10 +131,11 @@ export class TaskLogRecorder {
     /** Whether what was pending reached the file; once a write failed, the log has a gap and nothing after it counts as saved. */
     const flush = (): boolean => {
       if (timer) { clearTimeout(timer); timer = null; }
-      if (pending.length === 0) return file !== null && !writeFailed;
+      const writes = file !== null && !writeFailed && !this.left;
+      if (pending.length === 0) return writes;
       const events = coalesceTaskLog(pending);
       pending = [];
-      if (file && !writeFailed) {
+      if (file && writes) {
         try {
           file.append(events);
         } catch (err: unknown) {
@@ -130,7 +145,7 @@ export class TaskLogRecorder {
         }
       }
       this.deps.broadcast({ type: 'task_log', taskId, attempt, events: taskLogForSurface(events) });
-      return file !== null && !writeFailed;
+      return writes && !writeFailed;
     };
 
     // Past the session's exit too: a note can settle after the process ended.

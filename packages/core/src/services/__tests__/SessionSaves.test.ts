@@ -378,4 +378,43 @@ describe('SessionSaves', () => {
       expect(write).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('saves what is owed as its host leaves, and nothing after', () => {
+    const { saves, write, statusMoved } = harness();
+    saves.after();
+    statusMoved();
+    saves.owed('status');
+    write.mockClear();
+
+    saves.leave();
+    expect(write).toHaveBeenCalledTimes(1);
+
+    statusMoved();
+    saves.after();
+    saves.owed('status');
+    saves.once(() => {});
+    saves.settle();
+    vi.advanceTimersByTime(60_000);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing as its host leaves when the disk already holds the plan, so an idle session keeps its date', () => {
+    const { saves, write } = harness();
+
+    saves.leave();
+
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('tries once more, as its host leaves, a change the disk refused', () => {
+    const { saves, write, refuse, statusMoved } = harness();
+    refuse();
+    statusMoved();
+    saves.after();
+    write.mockReset();
+
+    saves.leave();
+
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 });

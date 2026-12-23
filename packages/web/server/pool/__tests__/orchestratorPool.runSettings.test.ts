@@ -87,7 +87,7 @@ describe('OrchestratorPool run settings', () => {
 
   it('reports the globally saved log cleanup days for an open session', () => {
     const run = { ...RUN_SETTINGS_DEFAULTS, logCleanupDays: 30 };
-    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, destroy: vi.fn(), plannerChoice: () => undefined });
+    (pool as unknown as { sessions: Map<string, unknown> }).sessions.set('s1', { runSettings: () => run, leaveAsItStands: vi.fn(), destroy: vi.fn(), plannerChoice: () => undefined });
     new SettingsService().updateRunSettings({ logCleanupDays: 90 });
 
     expect(pool.getSettings('s1').run.logCleanupDays).toBe(90);

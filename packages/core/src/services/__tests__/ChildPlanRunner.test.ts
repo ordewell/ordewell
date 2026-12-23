@@ -20,6 +20,7 @@ function child(wallClockMs: number) {
     state: () => state,
     halt: vi.fn(async () => { state.live = false; }),
     close: vi.fn(async () => undefined),
+    leaveAsItStands: vi.fn(),
     heldSince: () => held.ms,
     takeReport: (report) => ({ ok: true, handoff: report }),
   };

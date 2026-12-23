@@ -2429,7 +2429,9 @@ export class OrchestratorPool {
     return reclaimContainers(sessionId, this.settingsService.getAll().containers);
   }
 
+  /** The daemon is going. Every session is saved as it stands before any is stopped, so work this cuts is resumed, not lost or repeated (ADR-0081). */
   destroyAll(): void {
+    for (const session of this.sessions.values()) session.leaveAsItStands();
     for (const id of this.sessions.keys()) this.destroy(id);
     this.stopWatchingSettings();
     for (const watch of this.sessionListWatches.values()) watch.dispose();

@@ -7,7 +7,7 @@ import { reportEnded, scriptResultOf, taskReport } from './taskReport';
 import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces/IApproval';
 import type { RunnerRequestVerdict } from './runnerRequestShapes';
 import type { IsolationMergeResult, IsolationRevertResult } from '../interfaces/IWorktreeIsolation';
-import { continuability } from './continuation';
+import { continuability, reopenMessage } from './continuation';
 import { heldBehind, RESUME_MESSAGE, resumePlan, type ResumedTask, type ResumeRunResult } from './resumeRun';
 import { SELF_REPO } from './repoPath';
 import { quotedList } from '../utils/quotedList';
@@ -194,7 +194,7 @@ export interface WaitingRequest {
 export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
-  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves'>;
+  | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -1318,8 +1318,10 @@ export class ExecutionCommands {
     const tasks = this.host.tasks() ?? [];
     // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
     const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
-    const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id));
-    const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left] };
+    const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id) || this.orchestrator.startQueued(id));
+    const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left, ...owed.theirs] };
+    // A run starts what is not started, so what the user stopped is held as their Stop held it, before anything here can begin one.
+    this.orchestrator.holdStopped(owed.theirs.filter((t) => t.kind === 'stopped').map((t) => t.id));
     for (const task of owed.land) {
       if (stopped()) break;
       // While this act landed the ones before it, another may have landed this one, or begun to, or had git refuse it: that act reports it.
@@ -1357,7 +1359,8 @@ export class ExecutionCommands {
       // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
       if (stopped() || this.host.runBlocked()) break;
       try {
-        await this.controls.continueTask(task.id, RESUME_MESSAGE, runOrigin(actor));
+        const cut = this.located(task.id)?.task;
+        await this.controls.continueTask(task.id, cut ? reopenMessage(cut, RESUME_MESSAGE) : RESUME_MESSAGE, runOrigin(actor));
         result.continued.push(task);
       } catch (err) {
         result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
