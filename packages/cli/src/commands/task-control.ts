@@ -1,8 +1,11 @@
-import { flag, hasFlag, positionals, readLastSession, resolveTaskId, workspaceOf } from '../utils';
+import { flag, hasFlag, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
 import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
+
+/** The options of every command that names a task. */
+const TASK_OPTIONS = ['--session-id', '--workspace', '--port'];
 
 type Action = Extract<TaskAction, 'run' | 'force-start' | 'retry' | 'cancel'>;
 
@@ -16,8 +19,9 @@ async function sessionAndRef(
   usage: string,
   injectedApi: ApiClient | undefined,
 ): Promise<{ api: ApiClient; sessionId: string; ref: string; workspace: string }> {
-  const workspace = workspaceOf(subArgs);
-  let sessionId = flag(subArgs, '--session-id');
+  const options = optionArgs(subArgs);
+  const workspace = workspaceOf(options);
+  let sessionId = flag(options, '--session-id');
   if (!sessionId) {
     const last = readLastSession(workspace);
     if (!last) {
@@ -33,7 +37,7 @@ async function sessionAndRef(
     process.exit(1);
   }
 
-  const api = injectedApi || new ApiClient(await ensureDaemon(resolvePort(subArgs)), workspaceOf(subArgs));
+  const api = injectedApi || new ApiClient(await ensureDaemon(resolvePort(options)), workspace);
   return { api, sessionId, ref, workspace };
 }
 
@@ -130,7 +134,7 @@ function makeHandler(action: Action, command: string = action) {
  */
 export async function handleContinue(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--session-id <id>] [--workspace /path]';
-  const message = positionals(subArgs).slice(1).join(' ').trim();
+  const message = textAfter(subArgs, 1, TASK_OPTIONS);
   if (!message) {
     console.error(usage);
     process.exit(1);
@@ -153,14 +157,14 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
-  const [, answer, ...words] = positionals(subArgs);
-  const reason = words.join(' ').trim();
+  const answer = positionals(subArgs)[1];
+  const reason = textAfter(subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
   if (answer !== 'approve' && answer !== 'reject') {
     console.error(usage);
     process.exit(1);
   }
-  const said = flag(subArgs, '--answer')?.trim();
-  const raiseText = flag(subArgs, '--raise');
+  const said = flag(optionArgs(subArgs), '--answer')?.trim();
+  const raiseText = flag(optionArgs(subArgs), '--raise');
   const raiseTokens = raiseText === undefined ? undefined : parseCount(raiseText, 1);
   if (raiseTokens === null || (answer === 'reject' && (raiseTokens !== undefined || said !== undefined))) {
     console.error(`A raise is a whole number of tokens, and it and --answer go with approve.\n${usage}`);

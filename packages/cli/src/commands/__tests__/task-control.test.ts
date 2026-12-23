@@ -152,10 +152,10 @@ describe('task control commands', () => {
     });
     const { handleContinue } = await import('../task-control');
     const { stdout } = await capture(() =>
-      handleContinue(['--session-id', 'session-1', '3', 'also', 'handle', 'arrays'], new ApiClient(srv.port)),
+      handleContinue(['--session-id', 'session-1', '3', 'also', 'handle', '--json', 'arrays'], new ApiClient(srv.port)),
     );
     expect(hits).toEqual(['POST /api/plans/session-1/execute-command']);
-    expect(JSON.parse(body)).toEqual({ command: 'retry_task', task: '3', from: 'session', message: 'also handle arrays' });
+    expect(JSON.parse(body)).toEqual({ command: 'retry_task', task: '3', from: 'session', message: 'also handle --json arrays' });
     expect(stdout).toBe('Continuing task #3 "Third" in its saved session with your message.');
     srv.close();
   });
