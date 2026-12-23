@@ -1,9 +1,7 @@
-import { accountRunnerLabel, isProviderRunner, RUNNER_LABELS, splitRunnerId, VENDORS } from '@ordewell/core/plan-utils';
+import { accountRunnerLabel, isProviderRunner, RUNNER_CATALOG, splitRunnerId, VENDORS } from '@ordewell/core/plan-utils';
 
 // No React here: the session host (`@ordewell/ui/host`) names runners too, and runs where there is none.
 
-/** The shortest a name may get in a narrow row: shortened, never dropped. */
-const SHORT_NAMES: Readonly<Record<string, string>> = { 'claude-code': 'Claude' };
 
 /** The account's own name, from the list's `Claude Code · Work`. */
 function accountPart(listed: string): string | undefined {
@@ -22,8 +20,9 @@ export function runnerName(id: string, options: { short?: boolean; listed?: stri
   // A task that runs no agent, such as a script, has no id to name.
   if (!id) return id;
   const { runner, account } = splitRunnerId(id);
-  if (Object.hasOwn(RUNNER_LABELS, runner)) {
-    const agent = (options.short ? SHORT_NAMES[runner] : undefined) ?? RUNNER_LABELS[runner];
+  const entry = RUNNER_CATALOG.find((candidate) => candidate.id === runner);
+  if (entry) {
+    const agent = (options.short ? entry.shortLabel : undefined) ?? entry.label;
     if (account === undefined) return agent;
     return accountRunnerLabel(agent, (options.listed && accountPart(options.listed)) || account);
   }

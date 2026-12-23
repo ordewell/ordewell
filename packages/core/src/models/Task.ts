@@ -917,9 +917,22 @@ export interface DecisionRecordEntry {
   alsoSupersedes?: string[];
   /** Set where the entry was closed with nothing in its place; `at` is the retiring turn's, as the entry's own is. */
   retired?: { reason: string; at: number; timestamp: string };
+  /** A constraint's: the message it came from, which never closes it. Absent on one saved before it was kept, and on every wire. */
+  source?: ConstraintSource;
   /** The transcript index of the user message whose turn recorded it, so a rewind before it drops it. */
   at: number;
   timestamp: string;
+}
+
+/**
+ * The mark of the user's message a constraint came from (ADR-0067), to know it
+ * by when it is sent again or joined with others: how long each message in it
+ * is, whitespace aside, and its fingerprint, never its words.
+ */
+export interface ConstraintSource {
+  /** Where its turn starts in the transcript, or would have where that turn landed nothing. */
+  at: number;
+  messages: { chars: number; hash: string }[];
 }
 
 /**
@@ -1124,6 +1137,8 @@ export interface PendingPlanTurn {
    * the run. While the user has stopped all of them it opens no turn (ADR-0029).
    */
   tasks?: string[];
+  /** The tasks whose waiting question a supervisor input carries: until a turn takes it, the planner has not read them (ADR-0056 M8). */
+  asks?: string[];
   /** It goes with the next turn and opens none (ADR-0057 R6). */
   rides?: true;
   /** Who a message comes from where the conversation cannot tell (ADR-0055 D20): it stands or falls with its message, and a turn says it once. */
@@ -1563,8 +1578,8 @@ export function runsAsOps(task: Pick<Task, 'ops' | 'type' | 'readOnly'>): boolea
  * script task marked so, unless it is read-only, which runs sealed in a
  * worktree of its own whatever it is marked (ADR-0055 D8). It is still an ops
  * task ({@link runsAsOps}); what the mark changes is where it runs and that it
- * neither holds a merge nor waits at a merge gate. Only a literal `true`
- * counts: the planner's JSON and a saved plan are untyped.
+ * neither holds a merge, waits at a merge gate nor takes a slot (ADR-0059 L1).
+ * Only a literal `true` counts: the planner's JSON and a saved plan are untyped.
  */
 export function worksOutsideCheckout(task: Pick<Task, 'type' | 'readOnly' | 'outsideCheckout'>): boolean {
   return task.type === 'script' && !task.readOnly && task.outsideCheckout === true;

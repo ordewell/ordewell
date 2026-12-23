@@ -402,10 +402,11 @@ docs/adr/    Architecture decisions by area, including the ones that were reject
 
 ## Adding a runner
 
-A built-in runner is declared in two places, and every surface — the runner
-and planner pickers, `ordewell runners`, help text, model discovery, the VS Code
-setting check — reads them. If a runner is missing from a surface, the fix is
-not an edit to that surface.
+A built-in runner is declared by its manifest and its connector, with one row in
+the catalog browser code reads, and every surface — the runner and planner
+pickers, `ordewell runners`, help text, model discovery, the VS Code setting
+check — reads them. If a runner is missing from a surface, the fix is not an
+edit to that surface.
 
 1. **The manifest.** Add `packages/core/src/plugins/builtin/<id>.manifest.ts`
    and list it in `BUILTIN_MANIFESTS` (`plugins/builtin/index.ts`). It names
@@ -419,11 +420,26 @@ not an edit to that surface.
    programmatic protocol, how it is handed the Ordewell MCP server (ADR-0022),
    and what it would load from a repository (ADR-0028). Having a connector is
    what lets a runner run tasks (ADR-0018), and its `plans` what lets it plan
-   (ADR-0009). A usage-limit reader is optional: add `usageLimitReset` only if the runner prints a time.
-3. **The tests.**
+   (ADR-0009). It also says which agents a planner explores with
+   (`plannerAgents`), whether that planner may be offered its own shell
+   (`nativeShell`), how its account's limits are read (`accountLimits`) and what
+   a container needs to run it (`container`); the last three are `unchecked` or
+   null until you have shown otherwise. `acpConnector` answers all four for an
+   ACP profile. A usage-limit reader is optional: add `usageLimitReset` only if the runner prints a time.
+   A new question about a runner is a new connector field, never an id check or
+   a table elsewhere (ADR-0060 R1).
+3. **The catalog row.** Add the runner to `RUNNER_CATALOG`
+   (`services/runnerCatalog.ts`), which a renderer reads because it cannot load
+   the other two: its label, its install page, and `taskOnly` if its connector
+   does not plan. `installDocs.test.ts` fails if the row is missing or disagrees.
+   Its badge takes a colour from `--ow-runner-<id>` and its tint, in ui's
+   `tokens.css` and `design.css`, desktop's `theme.css`, vscode's
+   `vscode-tokens.css` and the table in `docs/desktop/design.md`; the badge and
+   contrast tests fail until it has one.
+4. **The tests.**
    - Copy `plugins/__tests__/declaringABuiltinRunner.test.ts` to see the
-     contract: a fake runner declared at those two places must show up
-     everywhere with nothing else edited. If your runner needs an edit
+     contract: a fake runner declared by its manifest and connector must show up
+     everywhere core serves with nothing else edited. If your runner needs an edit
      elsewhere to appear, that is a bug in the seam; raise it in the issue.
    - Run the connector contract tests
      (`services/__tests__/runnerConnectors.contract.test.ts`) against your
@@ -453,7 +469,8 @@ The contract tests that start a fake binary (`spawnedConnectors()` in
 scripted `ModelClient` instead (`ordewell/__tests__/loopKit.ts`). The static UI
 runner catalogs do not list it; the manifest registry does.
 
-There is no list to extend in `cli`, `vscode` or `web`. Two runner ids appear
+There is no list to extend in `cli`, `vscode` or `web`, but for the badge colour
+of step 3. Two runner ids appear
 there on purpose and are not a place to add yours: the default runner
 (`DEFAULT_RUNNERS`, a product choice), and the legacy per-runner VS Code and
 environment toggles, which are migration code for three settings that were

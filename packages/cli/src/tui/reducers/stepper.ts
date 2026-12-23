@@ -12,6 +12,8 @@ interface StepBase {
   /** The step's name in the header. */
   label: string;
   hint?: string;
+  /** In place of `hint`, where its words depend on what the daemon offers. */
+  hintFor?(state: TuiState): string;
   /** Whether the step applies, given the steps before it; a skipped step is neither asked nor shown. */
   skip?(state: TuiState, choices: StepChoices): boolean;
   /**

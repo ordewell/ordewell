@@ -3,12 +3,12 @@ import type { DecisionRecordEntry } from '../../models/Task';
 import { LONG_RECORD_CLEANUP, LONG_RECORD_WORDS, longDecisionRecord } from './longDecisionRecord';
 import { changeRecord, closedEntries, live, overBudget, recordBefore, recordBlock, recordChanges, recordTokens, RECORD_BUDGET_TOKENS, RECORD_LIMIT, type RecordChange, type RecordContext } from '../decisionRecord';
 
-/** A context whose `userWords` are the transcript from its start, a message each. */
+/** A context whose `userWords` are the transcript from its start, a message each, all sent before it records. */
 type Said = Partial<Omit<RecordContext, 'userWords'>> & { userWords?: readonly string[] };
 const context = ({ userWords = ['Ship it by Friday.\nNever touch   the billing schema.'], ...over }: Said = {}): RecordContext => ({
   at: 3,
   timestamp: '2026-11-10T10:00:00.000Z',
-  userWords: userWords.map((text, at) => ({ at, text })),
+  userWords: userWords.map((text, at) => ({ at, text, timestamp: '2026-11-10T09:00:00.000Z' })),
   redact: (text) => text,
   ...over,
 });
@@ -330,6 +330,63 @@ describe('a constraint is closed only by the user', () => {
     const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'Never send key [gone] to staging', at: 1, timestamp: 't' };
     expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'never log request bodies.', supersedes: 'C1' }] }, { userWords: said })).toHaveLength(1);
     expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'Staging may have the key.', supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
+  });
+
+  it('is closed by a message sent after it was recorded, though that one took the place of the message it came from', () => {
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'Write no YAML.', at: 1, timestamp: '2026-11-10T10:00:00.000Z' };
+    const sent = (timestamp: string) => ({ ...context(), userWords: [{ at: 1, text: 'Changed my mind. Write YAML as well.', timestamp }] });
+    const changes: RecordChange[] = [
+      { entries: [{ kind: 'constraint', text: 'Write YAML as well.', supersedes: 'C1' }] },
+      { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "Write YAML as well."' }] },
+    ];
+    for (const change of changes) {
+      expect(changeRecord([kept], change, sent('2026-11-10T10:00:01.000Z')).ok).toBe(true);
+      expect(changeRecord([kept], change, sent('2026-11-10T09:59:59.000Z')).ok).toBe(false);
+    }
+  });
+
+  it('is not closed by the message it came from sent again after its turn failed', () => {
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'JSON only.', at: 1, timestamp: '2026-11-10T10:00:00.000Z' };
+    const again = { ...context(), userWords: [{ at: 1, text: 'JSON only. Log nothing.', timestamp: '2026-11-10T10:00:01.000Z' }] };
+    expect(changeRecord([kept], { entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] }, again).ok).toBe(false);
+  });
+
+  it('comes from the last message that held its words when it was recorded, which every message after replaces', () => {
+    const said = ['Keep it small. Log nothing.', 'It may grow.', 'Go on, and log errors.'];
+    const [kept] = added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: said, at: 2 });
+    expect(kept).toMatchObject({ at: 2, source: { at: 0 } });
+    const supersede = (text: string) => refusal([kept], { entries: [{ kind: 'constraint', text, supersedes: 'C1' }] }, { userWords: said });
+    expect(supersede('Log nothing.')).toHaveLength(1);
+    expect(supersede('It may grow.')).toEqual([]);
+    expect(supersede('log errors.')).toEqual([]);
+  });
+
+  it('is not closed by its message joined with others, however the lines are broken, but by the words around it', () => {
+    const [kept] = added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: ['Keep it small.\n\nLog nothing.'], at: 0 });
+    const later = (text: string, quote: string) => refusal([kept], { entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] }, { userWords: ['unrelated', text] });
+    const joined = 'First of all:\nKeep  it small.\nLog nothing.\n\nIt may\ngrow.';
+    expect(later(joined, 'Log nothing.')).toHaveLength(1);
+    expect(later(joined, 'Keep it small. Log nothing.')).toHaveLength(1);
+    // With words that are new, the quote is of what the user said now.
+    expect(later(joined, 'First of all: Keep it small.')).toEqual([]);
+    expect(later(joined, 'It may grow.')).toEqual([]);
+    expect(later(joined, 'First of all:')).toEqual([]);
+    // Another message, though it holds the first one's words within a line.
+    expect(later('Not "Keep it small. Log nothing." but log errors.', 'but log errors.')).toEqual([]);
+  });
+
+  it('is not closed by a quote across several messages of its turn, sent again together', () => {
+    const joined = { at: 0, text: 'Log nothing.\nKeep it small.', timestamp: 't', messages: ['Log nothing.', 'Keep it small.'] };
+    const result = changeRecord([], { entries: [{ kind: 'constraint', text: 'Keep it small.' }] }, { ...context(), userWords: [joined] });
+    const kept = result.ok ? result.record : [];
+    const later = (text: string, quote: string) => refusal(kept, { entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] }, { userWords: ['unrelated', text] });
+    expect(later('Log nothing.\n\nKeep it small.', 'Log nothing. Keep it small.')).toHaveLength(1);
+    expect(later('Keep it small.\nLog nothing.\nGo on.', 'Keep it small. Log nothing.')).toHaveLength(1);
+    expect(later('Keep it small.\nBut log errors.\nLog nothing.', 'Keep it small. But log errors.')).toEqual([]);
+  });
+
+  it('keeps no mark on an entry of another kind', () => {
+    expect(added([], [{ kind: 'question', text: 'Ship it by Friday.' }])[0]).not.toHaveProperty('source');
   });
 
   it('is retired only with its cause, a replacing message quoted', () => {

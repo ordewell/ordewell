@@ -31,13 +31,13 @@ function recording() {
 
 const env: WorkspaceEnv = { env: { ORDEWELL_TEST: 'workspace' }, blockedEnvrc: null, refused: [], trackedEnvFile: null };
 
-function setup(isolation = new FakeWorktreeIsolation(), { mergesAtGates = false } = {}) {
+function setup(isolation = new FakeWorktreeIsolation(), { mergesAtGates = false, maxParallelSessions = 3 } = {}) {
   const agents = recording();
   const scripts = recording();
   const notifications = fakeNotification();
   const handoffs: Array<{ sessionId: string | undefined; taskId: string; handoff: StoredHandoff }> = [];
   const orchestrator = TaskOrchestrator.compose({
-    config: fakeConfig(),
+    config: fakeConfig({ maxParallelSessions }),
     notifications,
     runner: agents.runner,
     scriptRunner: scripts.runner,
@@ -395,6 +395,61 @@ describe('TaskOrchestrator: script tasks (ADR-0035)', () => {
         expect(e.isolation.calls.map((c) => c.op)).not.toContain('mergeIntoCheckedOut');
         e.end('s4', PASSED);
         await vi.waitFor(() => expect(e.isolation.calls.filter((c) => c.op === 'mergeIntoCheckedOut')).toHaveLength(1));
+      });
+    });
+
+    describe('and the Parallel limit (ADR-0059 L1)', () => {
+      const watching = (id: string, order: number, over: Partial<Task> = {}) =>
+        script(id, order, { commands: [['gh', 'run', 'watch', '--exit-status']], outsideCheckout: true, ...over });
+      const atLimit = (maxParallelSessions: number) => setup(new FakeWorktreeIsolation(), { maxParallelSessions });
+      const startedOf = (e: ReturnType<typeof setup>, ids: readonly string[]) => ids.filter((id) => e.spawned(id).length > 0);
+
+      it('starts one marked outside the checkout in a run at its limit', async () => {
+        const e = atLimit(2);
+        e.orchestrator.loadPlan([change('t1', 1), change('t2', 2), change('t3', 3), watching('ci', 4)]);
+        await e.orchestrator.approveReview();
+        await flushMicrotasks();
+
+        expect(startedOf(e, ['t1', 't2', 't3', 'ci'])).toEqual(['t1', 't2', 'ci']);
+      });
+
+      it('gives its place to an AI task: one that only waits blocks no start', async () => {
+        const e = atLimit(2);
+        e.orchestrator.loadPlan([watching('ci', 1), change('t1', 2), change('t2', 3), change('t3', 4)]);
+        await e.orchestrator.approveReview();
+        await flushMicrotasks();
+        expect(startedOf(e, ['ci', 't1', 't2', 't3'])).toEqual(['ci', 't1', 't2']);
+
+        e.latest('t1').reportComplete({ status: 'done', summary: '' });
+
+        await vi.waitFor(() => expect(e.spawned('t3')).toHaveLength(1));
+        expect(e.status('ci')).toBe('in_progress');
+      });
+
+      it('still counts a plain script', async () => {
+        const e = atLimit(2);
+        e.orchestrator.loadPlan([script('build', 1), change('t1', 2), change('t2', 3)]);
+        await e.orchestrator.approveReview();
+        await flushMicrotasks();
+        expect(startedOf(e, ['build', 't1', 't2'])).toEqual(['build', 't1']);
+
+        e.end('build', PASSED);
+
+        await vi.waitFor(() => expect(e.spawned('t2')).toHaveLength(1));
+      });
+
+      it('runs 16 that only wait at once, and the next as one ends', async () => {
+        const e = atLimit(1);
+        const ids = Array.from({ length: 17 }, (_, i) => `w${i + 1}`);
+        e.orchestrator.loadPlan([...ids.map((id, i) => watching(id, i + 1)), change('t1', 18)]);
+        await e.orchestrator.approveReview();
+        await flushMicrotasks();
+        expect(startedOf(e, [...ids, 't1'])).toEqual([...ids.slice(0, 16), 't1']);
+        await expect(e.orchestrator.forceStartTask('w17')).rejects.toThrow('16 scripts that only wait outside the checkout are already running, the most at once.');
+
+        e.end('w1', PASSED);
+
+        await vi.waitFor(() => expect(e.spawned('w17')).toHaveLength(1));
       });
     });
 

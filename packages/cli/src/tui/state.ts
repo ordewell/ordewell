@@ -679,7 +679,7 @@ export interface TuiState {
   pickedPlanner: (PickedPlanner & { before: PickedPlanner | null }) | null;
   /** Runners toggled with no session yet, which the first message opens with (ADR-0086). */
   pickedRunners: PickedRunners | null;
-  /** How many AI tasks run at once, as the daemon reports it. */
+  /** How many tasks run at once in a run, as the daemon reports it. */
   maxParallel: number;
   configuredProviders: AiProvider[];
   /**

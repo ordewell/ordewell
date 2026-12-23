@@ -11,7 +11,8 @@ import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './Se
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
-import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange, type UserWords } from './decisionRecord';
+import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
+import type { UserWords } from './constraintSource';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -247,6 +248,8 @@ function bySupervisor(wakeUp: WakeUpTurn | undefined): boolean {
 
 /** One user turn, from the message to its settled outcome: every backend call it makes streams through `stream`. */
 interface UserTurn {
+  /** What the user sent it, empty in a wake-up turn. */
+  message: SentMessage;
   stream: TurnStream;
   planner: PlannerTurn;
   signal: AbortSignal;
@@ -309,6 +312,14 @@ interface TurnWrites {
   entries: { at: number; entry: ConversationMessage }[];
   research: ResearchLogEntry[];
   subagents: SubagentRuns;
+}
+
+/** The transcript with a turn's held entries landed in it. */
+function landing(transcript: readonly ConversationMessage[], held: TurnWrites['entries']): ConversationMessage[] {
+  const landed = [...transcript];
+  // Past the held entries already placed, which all belong at or before it.
+  held.forEach(({ at, entry }, placed) => landed.splice(Math.min(at + placed, landed.length), 0, entry));
+  return landed;
 }
 
 /**
@@ -633,7 +644,12 @@ export interface ConversationCompaction {
 }
 
 /** A message as it was sent to the conversation: its words, its skills, the files sent with it, and the machine it came from (ADR-0084 M9). */
-export type SentMessage = SkillInvocation & { from?: MachineLabel; attachments?: readonly Attachment[] };
+export type SentMessage = SkillInvocation & {
+  from?: MachineLabel;
+  attachments?: readonly Attachment[];
+  /** The messages it joins, where it is several that waited: each may be sent again without the others. */
+  messages?: readonly string[];
+};
 
 export interface ReplyOptions {
   signal?: AbortSignal;
@@ -969,14 +985,20 @@ export class PlannerConversation {
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
   private userWords(): UserWords[] {
+    const open = this.openTurn;
     let at = 0;
-    const landed = this.transcript.map((entry, index) => {
-      // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
-      if (this.transcript[index - 1]?.kind !== 'wake_up') at = index;
-      return { at, entry };
-    });
-    return [...landed, ...(this.openTurn?.writes.entries ?? [])]
-      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({ at, text: entry.content }));
+    // Placed as they will land, so a message has one place before and after its turn does.
+    return landing(this.transcript, open?.writes.entries ?? [])
+      .map((entry, index, transcript) => {
+        // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
+        if (transcript[index - 1]?.kind !== 'wake_up') at = index;
+        return { at, entry };
+      })
+      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({
+        at, text: entry.content, timestamp: entry.timestamp,
+        // Read by its text: a planner tool's change lands the open turn's message before the turn is over.
+        ...(open?.message.messages && open.message.text === entry.content ? { messages: open.message.messages } : {}),
+      }));
   }
 
   /**
@@ -1705,7 +1727,7 @@ export class PlannerConversation {
       throw new ConversationEditError(retry.refused);
     }
     const turn: UserTurn = {
-      stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
+      message: prompt, stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
       writes: { entries: [], research: [], subagents },
       ...(wakeUp ? { wakeUp } : {}), ...(forced ? { forced } : {}),
       ...(recovery && retry ? { recovery: { pause: recovery, live: retry.live } } : {}),
@@ -1832,12 +1854,10 @@ export class PlannerConversation {
   private writeHeld(userTurn: UserTurn, researchLog: ResearchLogEntry[], settles: boolean): void {
     const plan = this.requirePlan();
     const { entries, research, subagents } = userTurn.writes;
-    const history = [...(plan.conversationHistory ?? [])];
+    const history = plan.conversationHistory ?? [];
     // A checkpoint written while the turn ran cut at or before its inputs (see commitCheckpoint), so none lands behind it.
     if (entries.some(({ at }) => at < contextFloor(history))) throw new Error('A held input would land behind the conversation\'s last summary.');
-    // Past the held entries already placed, which all belong at or before it.
-    entries.forEach(({ at, entry }, placed) => history.splice(Math.min(at + placed, history.length), 0, entry));
-    plan.conversationHistory = history;
+    plan.conversationHistory = landing(history, entries);
     this.recordResearch([...research, ...researchLog]);
     userTurn.writes.entries = [];
     userTurn.writes.research = [];

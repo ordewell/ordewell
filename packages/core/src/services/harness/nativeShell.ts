@@ -1,37 +1,36 @@
 import { baseRunnerOf } from '../runnerAccountIds';
+import { RUNNER_LABELS } from '../runnerCatalog';
 import { compareVersions } from '../../utils/version';
+import { connectorFor } from './connectors';
 
 /**
  * Whether a harness planner may be offered its own shell (ADR-0036 N2, N4), and
- * why not when it cannot. The table below is the live checks and nothing more:
- * a harness or version it does not name has not been checked, so it keeps
- * `run_command` alone. A new harness release is not handed an older release's
- * checks; it waits for its own.
+ * why not when it cannot. Each connector's {@link NativeShellSupport} is the
+ * live checks and nothing more: a harness or version none names has not been
+ * checked, so it keeps `run_command` alone. A new harness release is not handed
+ * an older release's checks; it waits for its own.
  */
 export type NativeShellOffer =
   | { offered: true }
   /** A whole sentence, shown once per session and in the setting's description. */
   | { offered: false; reason: string };
 
-interface CheckedRange {
-  /** The version the checks ran on; earlier versions were not checked. */
-  since: string;
-  /** The first version after the checked line; nothing at or above it was checked. */
-  before: string;
-  /** Where the checks ran. A platform not named here was not checked. */
-  platforms: readonly NodeJS.Platform[];
-}
-
-/** Checked live on 2026-10-21 on macOS 26, through Ordewell's sandbox around the harness's shell (ADR-0036, Live checks). */
-const CHECKED: Readonly<Record<string, CheckedRange>> = {
-  'claude-code': { since: '2.1.304', before: '2.2.0', platforms: ['darwin'] },
-  opencode: { since: '2.0.32', before: '2.1.0', platforms: ['darwin'] },
-};
-
-const LABELS: Readonly<Record<string, string>> = {
-  'claude-code': 'Claude Code',
-  opencode: 'OpenCode',
-};
+/** What the live checks say of one runner's own shell under Ordewell's sandbox (ADR-0036, Live checks). */
+export type NativeShellSupport =
+  /** Its planner is settled without the opt-in, which changes nothing for it: `why`, as a whole sentence. */
+  | { kind: 'settled'; why(platform: NodeJS.Platform): string }
+  | {
+    kind: 'checked';
+    /** The version the checks ran on; earlier versions were not checked. */
+    since: string;
+    /** The first version after the checked line; nothing at or above it was checked. */
+    before: string;
+    /** Where the checks ran. A platform not named here was not checked. */
+    platforms: readonly NodeJS.Platform[];
+    /** The versions that report none, where the harness has such, as the refusal names them. */
+    unreported?: string;
+  }
+  | { kind: 'unchecked' };
 
 const PLATFORM_LABELS: Partial<Record<NodeJS.Platform, string>> = {
   darwin: 'macOS',
@@ -56,18 +55,10 @@ export function nativeShellOffer(input: {
 }): NativeShellOffer {
   const platform = input.platform ?? process.platform;
   // An account's runner is its agent's binary (ADR-0082): what was checked of one holds for the other.
-  const runner = baseRunnerOf(input.runner);
-  const label = LABELS[runner] ?? input.runner;
-  if (runner === 'codex') {
-    return {
-      offered: false,
-      reason: platform === 'win32'
-        ? "On Windows Codex plans with its own shell off, since its sandbox there cannot keep a command off the network, and runs every command through Ordewell's (ADR-0010)."
-        : 'Codex already runs its own shell, read-only and without the network (ADR-0026), so this setting changes nothing for it.',
-    };
-  }
-  const checked = CHECKED[runner];
-  if (!checked) {
+  const label = RUNNER_LABELS[baseRunnerOf(input.runner)] ?? input.runner;
+  const checked = connectorFor(input.runner)?.nativeShell;
+  if (checked?.kind === 'settled') return { offered: false, reason: checked.why(platform) };
+  if (checked?.kind !== 'checked') {
     return { offered: false, reason: `${label} has not been checked live, so its own shell is not offered.` };
   }
   if (!checked.platforms.includes(platform)) {
@@ -78,10 +69,10 @@ export function nativeShellOffer(input: {
     };
   }
   if (input.version === null) {
-    if (runner === 'opencode') {
+    if (checked.unreported) {
       return {
         offered: false,
-        reason: `OpenCode 1.x does not report a version and was not checked; the opt-in was checked on OpenCode ${checked.since}.`,
+        reason: `${checked.unreported} does not report a version and was not checked; the opt-in was checked on ${label} ${checked.since}.`,
       };
     }
     return { offered: false, reason: `${label} has not reported its version, so it has not been checked.` };

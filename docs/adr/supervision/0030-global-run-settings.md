@@ -158,6 +158,10 @@ Parallel is the exception to the one store: the TUI keeps it in `.env` and
 VS Code in `ordewell.maxParallelSessions`, not in `settings.json`. It counts a
 session's attempts, and across a tree every attempt and subplanner turn against
 the root's limit ([ADR-0055](0055-a-delegated-task-is-a-child-plan-behind-the-runner-seam.md) D18).
+A script marked `outsideCheckout` only waits, so it does not count
+([ADR-0059](../isolation/0059-an-execution-lease-reserves-in-the-claim-and-opens-after-it.md) L1).
+Every surface says so in the same words (`parallelScope`), and that each open run
+has its own limit.
 
 Choosing Act or turning autorun on asks to confirm and says what it allows,
 ops tasks on real systems included. Turning delegation on asks too, and says
@@ -664,3 +668,4 @@ the daemon reads it from there at generation.
 - 2026-12-22 — `ordewell delegation` names the suggested budget where none is kept, and warns of one under 10,000,000, as the other surfaces do.
 - 2026-12-23 — unused-session log cleanup (`logCleanupDays`) is a global run setting, 60 days by default, 7 to 3650 days, or 0 to turn it off (ADR-0018 P1). Unlike the per-session copies, each sweep reads it from the file and every surface shows the file's value; the desktop's Settings > Advanced is its only panel, with no `/settings` row or headless command. A session unpinned starts its interval again.
 - 2026-12-23 — whether tasks use the claude.ai connectors is a user setting, off by default (ADR-0028).
+- 2026-12-23 — Parallel does not count a script marked `outsideCheckout`, which only waits (ADR-0059 L1), and every surface says what it counts; they had said "AI tasks", which left out scripts and subplanners' turns.

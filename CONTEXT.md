@@ -276,7 +276,8 @@ host, and this moves a writing one off it), "push" for anything but the gate.
 runner whose change tasks have been proven in a container: its id, the binary its
 image must carry, and its **sign-in**: the volume a person signs in to, where a helper
 mounts it, the copy a task gets, what tells the runner to read that copy, and the
-hosts its own login talks to. Claude Code, Codex and OpenCode are the three; a task on
+hosts its own login talks to. It is the runner's connector that says so (`container`,
+null for the rest). Claude Code, Codex and OpenCode are the three; a task on
 another runner refuses rather than running with a login or a home it was not given.
 *Avoid:* "supported runner" (every runner is supported; this is the narrower fact that
 it has been proven in a container).
@@ -309,7 +310,9 @@ one replaced only by a new sign-in, and it has no default.
 **Slot pool** (`services/SlotPool.ts`, ADR-0055 D18) — the Parallel limit across a
 tree, the root's and shared by every Session under it. It counts every attempt and
 every running subplanner turn, and the root's planner turn once the tree has a
-child, which it never holds. A delegated task and a merge hold no slot. A flat run
+child, which it never holds. A delegated task, a merge and a script that
+works outside the checkout hold no slot; a tree runs at most 16 such scripts at
+once (`MAX_WAITS_AT_ONCE`). A flat run
 has a pool of its own with one node, which is the Parallel limit over attempts
 alone. Refused, a Session is kept and ticked when a slot frees in another, and a
 subplanner's turn goes ahead of attempts; if everything that holds a slot waits on
@@ -782,7 +785,8 @@ thing is said: decisions with their why (D1, …), the user's constraints in the
 own words (C1, …), rejected options with their why (R1, …) and open questions
 (Q1, …). Entries are only added; one that no longer stands is superseded by a
 later entry, which may merge several, or retired with a reason, and stays on the
-plan as closed. A batch lands whole or not at all. A constraint must quote a user message, and
+plan as closed. A batch lands whole or not at all. A constraint must quote a user message and
+keeps a mark of that message (`source`), which never closes it, sent again or not, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
 did not record itself; a **Context checkpoint** opens with a cleanup turn that
@@ -1067,8 +1071,13 @@ The planner pickers show the same details through `ModelCatalog`.
 Ordewell holds for a runner it drives, over the runner's own protocol or, for the
 built-in runner, in process: the
 adapter that serves it as a harness planner (ADR-0009) and as a structured
-task's runner (ADR-0018), its *Ordewell tool binding*, and optionally how it
-words a usage-limit reset. Its `plans` says whether the runner can also be the
+task's runner (ADR-0018), its *Ordewell tool binding*, and the answer to every
+other question core asks about a runner: the agents its planner explores with
+(`plannerAgents`), whether it may be offered its own shell (`nativeShell`), how
+its account's limits are read (`accountLimits`), what a container needs to run
+it (`container`), and optionally how it words a usage-limit reset. A renderer,
+which cannot load it, reads the runner catalog (`runnerCatalog.ts`), checked
+against it by a test. Its `plans` says whether the runner can also be the
 planner: a runner may be task-only, as an ACP agent whose profile claims no
 planner role is. The registry is
 keyed by runner id; a runner without a connector cannot run. A runner id shares
@@ -2119,7 +2128,8 @@ repair its conflict is owed claims under it. The scheduler also judges each
 task by the *Start rule* again right before claiming it, because a start it
 awaited, a user control or a concurrent tick may have changed it, so it never
 starts held, finished or newly blocked work, nor more than
-`maxParallelSessions` at once.
+`maxParallelSessions` at once, a script that works outside the checkout not
+counted.
 The working directory is decided in one place (`attemptKind.attemptWorkspace`): the
 workspace root for an attempt that acts from the checkout, else what the
 `IsolationRunController` gives it — the workspace root when the run does not
@@ -2725,7 +2735,7 @@ runs at the workspace root with the workspace's environment, and is an ops task
 in everything else: the merge gate, the Merge-all exclusion and the tracked-file
 check. One marked `outsideCheckout` (a script that only sleeps, waits or polls
 something elsewhere; ADR-0020) runs from a scratch folder instead, with none of
-those three. Its verdict is its exit status, handed to `VerdictEngine` as the
+those three, and holds no slot of the Parallel limit. Its verdict is its exit status, handed to `VerdictEngine` as the
 attempt's evidence in place of a `task_complete` call: every step exiting 0
 passes. The planner adds one with `edit_plan` or `submit_plan`, or adds it and
 starts it at once with `run_script`; the user consents to the body as written,

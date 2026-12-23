@@ -3,7 +3,7 @@ import { CONTAINER_RUNNERS, signInRemedy, type ContainerRunner } from './contain
 import type { CredentialBroker } from './credentialBroker';
 import type { DockerCli, DockerResult } from './dockerCli';
 
-export { LOGIN_VOLUME } from './containerRunners';
+export { LOGIN_VOLUME } from '../harness/claudeContainer';
 
 /** Why a container cannot be had yet, and what a person does about it. */
 export interface ContainerProblem {

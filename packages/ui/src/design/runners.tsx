@@ -1,16 +1,9 @@
 import { createContext, useCallback, useContext } from 'react';
-import { baseRunnerOf } from '@ordewell/core/plan-utils';
+import { baseRunnerOf, RUNNER_LABELS } from '@ordewell/core/plan-utils';
 import { runnerName } from './runnerName';
 
 export { runnerName };
 
-/**
- * The runners that wear a colour of their own. A runner's colour appears on
- * its badge and nowhere else, and always beside its name
- * (docs/desktop/design.md, Visual language, rule 3; checklist C2); any other
- * built-in runner is drawn neutral, by the name core's catalog gives it.
- */
-export const RUNNER_COLOURS: readonly string[] = ['claude-code', 'codex', 'opencode', 'copilot-cli', 'qwen-code', 'gemini-cli', 'cursor-agent', 'cline', 'pi'];
 
 /**
  * What the host's runner list calls each runner (`displayName`, by id): the one
@@ -33,14 +26,16 @@ export interface RunnerBadgeProps {
 
 /**
  * The runner's colour as text on its own tint, with its name; an account's
- * runner wears its agent's. A runner with no colour of its own (a provider
- * runner, or one a later release adds) is drawn neutral rather than borrowing
- * another's.
+ * runner wears its agent's. The colour appears here and nowhere else
+ * (docs/desktop/design.md, Visual language, rule 3; checklist C2). Every agent
+ * of core's catalog has one, in the stylesheets; a runner that is not in it (a
+ * provider runner, or one a later release adds) is drawn neutral rather than
+ * borrowing another's.
  */
 export function RunnerBadge({ runner, short, className }: RunnerBadgeProps): JSX.Element {
   const nameOf = useRunnerName();
   const agent = baseRunnerOf(runner);
-  const known = RUNNER_COLOURS.includes(agent);
+  const known = Object.hasOwn(RUNNER_LABELS, agent);
   const classes = ['ow-badge', 'ow-runner-badge', known ? `ow-runner-${agent}` : 'ow-runner-other', className].filter(Boolean).join(' ');
   return (
     <span className={classes} data-runner={runner} title={nameOf(runner)}>

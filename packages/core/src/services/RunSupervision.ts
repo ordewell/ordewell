@@ -218,10 +218,10 @@ export class RunSupervision {
         const settings = this.settings();
         return settings ? { level: settings.supervisorLevel ?? 'off', ...(settings.unsupervised ? { unsupervised: settings.unsupervised } : {}) } : null;
       },
-      deliver: (digest, report, idle, tasks) => {
+      deliver: (digest, report, idle, tasks, asks) => {
         // A turn on the run as it stands idle has seen its holds, whatever woke it.
         if (!idle) this.holdsSeen = this.idleHolds()?.key ?? this.holdsSeen;
-        return host.deliver(digest, report, idle, tasks);
+        return host.deliver(digest, report, idle, tasks, ...(asks ? [asks] : []));
       },
       pump: () => host.pump(),
       saveState: () => host.save(),
@@ -759,6 +759,11 @@ export class RunSupervision {
   /** Whether a wake-up will open a planner turn by itself. */
   get wakeOwed(): boolean {
     return this.supervisor.wakeOwed;
+  }
+
+  /** See {@link Supervisor.questionGathered}. */
+  questionGathered(taskId: string): boolean {
+    return this.supervisor.questionGathered(taskId);
   }
 
   /** Whether wake-ups alone may open a planner turn now. */

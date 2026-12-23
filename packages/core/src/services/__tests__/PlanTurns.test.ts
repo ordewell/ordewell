@@ -471,7 +471,7 @@ describe('turnPrompt', () => {
       { id: '1', source: 'user', text: '/tdd one', timestamp: 't', skills: [skill] },
       { id: '2', source: 'user', text: 'two', timestamp: 't' },
     ]);
-    expect(prompt).toEqual({ source: 'user', text: '/tdd one\n\ntwo', skills: [skill], wakeUps: [] });
+    expect(prompt).toEqual({ source: 'user', text: '/tdd one\n\ntwo', messages: ['/tdd one', 'two'], skills: [skill], wakeUps: [] });
   });
 });
 
@@ -870,5 +870,68 @@ describe('the slot of the tree', () => {
       expect(turns).toHaveLength(0);
       expect(host.turnSettled).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('a question waiting for the turn that reads it (ADR-0056 M8)', () => {
+  const MINUTE = 60_000;
+  const question = { source: 'supervisor' as const, text: 'Run update:\n- #1 asks', tasks: ['t1'], asks: ['t1'] };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is unread while the tree has no slot, and read from when its turn begins', async () => {
+    vi.useFakeTimers();
+    const { host, turns } = fakeHost();
+    host.tryAdmit.mockReturnValue({ kind: 'full', why: 'no slot' });
+    const runner = new PlanTurns(host);
+    void runner.enqueue(question);
+    await vi.advanceTimersByTimeAsync(25 * MINUTE);
+    expect(runner.questionUnread('t1')).toBe(true);
+    expect(runner.questionUnread('t2')).toBe(false);
+    expect(runner.questionTakenAt('t1')).toBeUndefined();
+
+    host.tryAdmit.mockReturnValue({ kind: 'admitted' });
+    const began = Date.now();
+    runner.pump();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(runner.questionUnread('t1')).toBe(false);
+    expect(runner.questionTakenAt('t1')).toBe(began);
+
+    turns[0].land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runner.questionUnread('t1')).toBe(false);
+    expect(runner.questionTakenAt('t1')).toBe(began);
+  });
+
+  it('waits behind another turn, but not for ever behind one that hangs', async () => {
+    vi.useFakeTimers();
+    const { host } = fakeHost();
+    const runner = new PlanTurns(host);
+    void runner.enqueue({ source: 'user', text: 'Go on.' });
+    void runner.enqueue(question);
+    await vi.advanceTimersByTimeAsync(29 * MINUTE);
+    expect(runner.questionUnread('t1')).toBe(true);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(runner.questionUnread('t1')).toBe(false);
+  });
+
+  it('waits for no turn the planner was refused, even one that had waited for a slot', async () => {
+    const { host } = fakeHost();
+    host.tryAdmit.mockReturnValue({ kind: 'full', why: 'no slot' });
+    const runner = new PlanTurns(host);
+    runner.enqueue(question).catch(() => undefined);
+    expect(runner.questionUnread('t1')).toBe(true);
+    host.tryAdmit.mockImplementation(() => { throw new Error('signed out'); });
+    runner.pump();
+    expect(runner.questionUnread('t1')).toBe(false);
+  });
+
+  it('waits for a usage limit only while its turn goes again by itself', () => {
+    const { host, current } = fakeHost();
+    current.plan!.plannerResend = { runner: 'claude-code', at: new Date(Date.now() + 60 * MINUTE).toISOString() };
+    const runner = new PlanTurns(host);
+    void runner.enqueue(question);
+    expect(runner.questionUnread('t1')).toBe(true);
+    runner.cancelResend();
+    expect(runner.questionUnread('t1')).toBe(false);
   });
 });

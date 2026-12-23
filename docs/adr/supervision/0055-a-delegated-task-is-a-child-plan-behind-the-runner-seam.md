@@ -470,7 +470,8 @@ the child cannot reach follows it in the parent's plan.**
 - **Slots (D18).** A delegated task holds no runner slot: a parent at its limit
   would otherwise deadlock on children that hold them. The `child-plan` lease role
   reserves a node and no slot (ADR-0059 L1). One pool counts every attempt in the
-  tree and every running subplanner turn against the root's Parallel limit.
+  tree except a script that only waits outside the checkout, and every running
+  subplanner turn, against the root's Parallel limit.
   - The pool refuses at the claim, and readiness stays each Session's own: it counts
     that Session's attempts that hold a slot, so a task the pool refused stays ready
     and its run is not settled, and no child parks on `waitOnUser` for a slot.
@@ -864,3 +865,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-21 — D19: a delegated task's budget is at least 3,000,000 tokens, and the planner is taught what calls and change tasks cost; the surfaces suggest a tree budget and warn below 10,000,000. D4: a subplanner's prompt leaves out in place what does not exist below the root (ops and manual tasks, the outline, a push), and tells it its own limits last, beside its goal.
 - 2026-12-22 — D19: from review: a planner whose conversation opens with less left than the 3,000,000 a delegated task takes is not offered delegation, as every one it wrote would be refused; the least is held where a budget is written, not at every edit of its task. D4: a child that holds `effect` keeps the push and the CI wait in its examples.
 - 2026-12-23 — D11: with `discardUnmerged` too, a run at work in another live host refuses the delete (ADR-0049 L8).
+- 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).

@@ -120,7 +120,7 @@ export function builtinPlannerBackends(
   accounts: readonly RunnerAccountRef[] = [],
 ): PlannerBackendEntry[] {
   return plannerBackendEntriesFor(
-    withAccountPlanners(RUNNER_CATALOG.filter((runner) => runner.plans).map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })), accounts),
+    withAccountPlanners(RUNNER_CATALOG.filter((runner) => !runner.taskOnly).map((runner) => ({ id: runner.id, label: runner.label, runner: runner.id })), accounts),
     usability,
     configured,
   );

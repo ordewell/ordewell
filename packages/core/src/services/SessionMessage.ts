@@ -2,7 +2,7 @@ import type { MachineLabel } from '../models/Machine';
 import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -679,10 +679,16 @@ export function surfaceTask<T extends Task>({ attemptSkills, subtasks, runnerSes
   };
 }
 
+/** The decision record without the mark of the message each constraint came from, which only the session judges by (ADR-0067). */
+function surfaceRecord(record: readonly DecisionRecordEntry[]): DecisionRecordEntry[] {
+  return record.map(({ source: _source, ...entry }) => entry);
+}
+
 /** The one place a plan's skill bodies come off before it leaves the session: every wire path that carries plan state goes through here. */
 export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, ...plan }: LegacyPlanState): SurfacePlan {
   return {
     ...plan,
+    ...(plan.decisionRecord ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),
     tasks: plan.tasks.map(surfaceTask),
     revision: planRevision(plan.tasks),
     conversationHistory: surfaceConversation(plan.conversationHistory),
@@ -826,7 +832,7 @@ export function serializePlan(plan: LegacyPlanState): SerializedPlan {
     ...(plan.plannerContextPause ? { plannerContextPause: plan.plannerContextPause } : {}),
     conversationHistory: surfaceConversation(plan.conversationHistory),
     prdMarkdown: plan.prdMarkdown,
-    ...(plan.decisionRecord?.length ? { decisionRecord: plan.decisionRecord } : {}),
+    ...(plan.decisionRecord?.length ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),
   };
 }
 

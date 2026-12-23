@@ -8,7 +8,7 @@ import { join } from 'path';
 import { CredentialBroker } from '../credentialBroker';
 import { DockerExecutionBackend, PLACE_FILE_SCRIPT, whereItRuns } from '../dockerLease';
 import { LOGIN_VOLUME } from '../containerPreflight';
-import { CODEX_LOGIN_VOLUME } from '../containerRunners';
+import { CODEX_LOGIN_VOLUME } from '../../harness/codexContainer';
 import { parseContainerSettings } from '../containerSettings';
 import { EGRESS_ENTRY, type EgressRoute } from '../egressSidecar';
 import { RELAY_ENTRY } from '../leaseRelay';
@@ -342,6 +342,10 @@ describe('what runs in a container (ADR-0059 L5)', () => {
 
   it('runs a script there: what it runs over is what containers wrote', () => {
     expect(whereItRuns({ ...taskRequest, role: 'script' }, changeSpec)).toBe('container');
+  });
+
+  it('runs a script that only waits there too: holding no slot changes nothing about where it runs', () => {
+    expect(whereItRuns({ ...taskRequest, role: 'wait' }, checkoutSpec)).toBe('container');
   });
 
   it('runs a read-only script there too: a check runs what landed', () => {
