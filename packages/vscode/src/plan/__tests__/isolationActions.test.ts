@@ -1,49 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
-import { handleIsolationAction as handle, handleIsolationBlocked, mergePort, type IsolationActionKind } from '../isolation';
+import { handleIsolationBlocked, mergePort } from '../isolation';
 import { isolationBlockedConfirmation, MergeAll } from '@ordewell/ui/host';
 import type { PlanManagerDeps } from '../PlanManager';
 
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
-const openTextDocument = (vscode.workspace as unknown as { openTextDocument: ReturnType<typeof vi.fn> }).openTextDocument;
-const showTextDocument = vscode.window.showTextDocument as unknown as ReturnType<typeof vi.fn>;
 
 function deps() {
-  const plan = { status: 'draft', tasks: [] };
   const session = {
     continueWithStash: vi.fn().mockResolvedValue(undefined),
     continueWithoutIsolation: vi.fn().mockResolvedValue(undefined),
-    reviewRunDiff: vi.fn().mockResolvedValue('diff --git a/x b/x'),
     execute: vi.fn().mockResolvedValue({ ok: true, message: 'Merged the run\'s landed work into your branch. Tasks waiting at a merge gate for it can start.', payload: { kind: 'merge', result: { outcome: 'merged' } } }),
-    discardRun: vi.fn().mockResolvedValue(undefined),
-    cleanupRun: vi.fn().mockResolvedValue(undefined),
-    resolveConflictAsTask: vi.fn().mockResolvedValue({ status: 'draft', tasks: [] }),
     planState: null,
     isExecuting: false,
     isolationView: vi.fn().mockReturnValue(null),
   };
-  const chatProvider = {
-    showError: vi.fn(),
-    showPlan: vi.fn(),
-    clearIsolationHandoff: vi.fn(),
-  };
-  const d = {
-    session,
-    chatProvider,
-    getCurrentPlan: () => plan,
-    setCurrentPlan: vi.fn(),
-    persistState: vi.fn(),
-    log: vi.fn(),
-  } as unknown as PlanManagerDeps;
-  return { d, session, chatProvider };
+  const d = { session, chatProvider: { showError: vi.fn() } } as unknown as PlanManagerDeps;
+  return { d, session };
 }
 
-/**
- * The chat's Merge all as the router builds it: the shared loop over this host's
- * port, so what the user sees in a modal is decided where the desktop's is.
- */
-function handleIsolationAction(action: IsolationActionKind, taskId: string | undefined, d: PlanManagerDeps): Promise<void> {
-  return handle(action, taskId, d, { mergeAll: () => new MergeAll(mergePort(d)).run() });
+/** The chat's Merge all over this host's port, so what the user sees in a modal is decided where the desktop's is. */
+function mergeAll(d: PlanManagerDeps): Promise<boolean> {
+  return new MergeAll(mergePort(d)).run();
 }
 
 describe('isolation_blocked host modal (ADR-0013)', () => {
@@ -100,26 +78,13 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
   });
 });
 
-describe('handoff actions (ADR-0013)', () => {
-  beforeEach(() => {
-    showWarningMessage.mockReset();
-    openTextDocument.mockReset();
-    showTextDocument.mockReset();
-  });
-
-  it('opens the run diff in an editor', async () => {
-    const { d, session } = deps();
-    await handleIsolationAction('reviewDiff', undefined, d);
-
-    expect(session.reviewRunDiff).toHaveBeenCalledTimes(1);
-    expect(openTextDocument).toHaveBeenCalledWith({ content: 'diff --git a/x b/x', language: 'diff' });
-    expect(showTextDocument).toHaveBeenCalledTimes(1);
-  });
+describe('Merge all over this window\'s Session (ADR-0013)', () => {
+  beforeEach(() => showWarningMessage.mockReset());
 
   it('does not merge without an explicit confirmation', async () => {
     showWarningMessage.mockResolvedValue(undefined);
     const { d, session } = deps();
-    await handleIsolationAction('merge', undefined, d);
+    await mergeAll(d);
 
     expect(showWarningMessage).toHaveBeenCalledTimes(1);
     expect(session.execute).not.toHaveBeenCalled();
@@ -128,7 +93,7 @@ describe('handoff actions (ADR-0013)', () => {
   it('merges only after the host confirms', async () => {
     showWarningMessage.mockResolvedValue('Merge');
     const { d, session } = deps();
-    await handleIsolationAction('merge', undefined, d);
+    await mergeAll(d);
 
     expect(session.execute).toHaveBeenCalledTimes(1);
     expect(session.execute).toHaveBeenCalledWith({ command: 'merge_all' }, { kind: 'user' });
@@ -143,7 +108,7 @@ describe('handoff actions (ADR-0013)', () => {
       showWarningMessage.mockResolvedValueOnce('Merge').mockResolvedValueOnce('Merge anyway');
       const { d, session } = deps();
       session.execute.mockResolvedValueOnce(held).mockResolvedValueOnce(merged);
-      await handleIsolationAction('merge', undefined, d);
+      await mergeAll(d);
 
       expect(showWarningMessage).toHaveBeenCalledTimes(2);
       const [message, options, choice] = showWarningMessage.mock.calls[1] as unknown as [string, { modal?: boolean }, string];
@@ -158,12 +123,11 @@ describe('handoff actions (ADR-0013)', () => {
 
     it('merges nothing when the second question is dismissed, and shows no error', async () => {
       showWarningMessage.mockResolvedValueOnce('Merge').mockResolvedValueOnce(undefined);
-      const { d, session, chatProvider } = deps();
+      const { d, session } = deps();
       session.execute.mockResolvedValueOnce(held);
-      await handleIsolationAction('merge', undefined, d);
+      await mergeAll(d);
 
       expect(session.execute).toHaveBeenCalledTimes(1);
-      expect(chatProvider.showError).not.toHaveBeenCalled();
     });
   });
 
@@ -178,7 +142,7 @@ describe('handoff actions (ADR-0013)', () => {
       showWarningMessage.mockResolvedValueOnce('Merge').mockResolvedValueOnce('Merge anyway').mockResolvedValueOnce('Merge anyway');
       const { d, session } = deps();
       session.execute.mockResolvedValueOnce(pastHeld).mockResolvedValueOnce(opsHeld).mockResolvedValueOnce(merged);
-      await handleIsolationAction('merge', undefined, d);
+      await mergeAll(d);
 
       const [message, options] = showWarningMessage.mock.calls[2] as unknown as [string, { modal?: boolean }];
       expect(message).toContain(BESIDE);
@@ -192,61 +156,42 @@ describe('handoff actions (ADR-0013)', () => {
 
     it('merges nothing when the question is dismissed', async () => {
       showWarningMessage.mockResolvedValueOnce('Merge').mockResolvedValueOnce(undefined);
-      const { d, session, chatProvider } = deps();
+      const { d, session } = deps();
       session.execute.mockResolvedValueOnce(opsHeld);
-      await handleIsolationAction('merge', undefined, d);
+      await mergeAll(d);
 
       expect(session.execute).toHaveBeenCalledTimes(1);
-      expect(chatProvider.showError).not.toHaveBeenCalled();
     });
   });
 
   describe('what the seam answers that is not a merge', () => {
     it('shows a refusal in the seam\'s words, as an isolation action that failed', async () => {
       showWarningMessage.mockResolvedValue('Merge');
-      const { d, session, chatProvider } = deps();
+      const { d, session } = deps();
       session.execute.mockResolvedValue({ ok: false, outcome: 'refused', message: 'Merge all needs main checked out.' });
-      await handleIsolationAction('merge', undefined, d);
-
-      expect(chatProvider.showError).toHaveBeenCalledWith('Isolation action failed: Merge all needs main checked out.');
-      expect(chatProvider.showPlan).not.toHaveBeenCalled();
+      await expect(mergeAll(d)).rejects.toThrow('Merge all needs main checked out.');
     });
 
     it('does not ask a question twice: a hold it already has a yes for is the seam\'s refusal', async () => {
       showWarningMessage.mockResolvedValueOnce('Merge').mockResolvedValue('Merge anyway');
-      const { d, session, chatProvider } = deps();
+      const { d, session } = deps();
       const held = { ok: false, outcome: 'refused', message: 'Still held.', payload: { kind: 'merge_hold', checks: ['#2'] } };
       session.execute.mockResolvedValue(held);
-      await handleIsolationAction('merge', undefined, d);
+      await expect(mergeAll(d)).rejects.toThrow('Still held.');
 
       expect(showWarningMessage).toHaveBeenCalledTimes(2);
       expect(session.execute).toHaveBeenCalledTimes(2);
-      expect(chatProvider.showError).toHaveBeenCalledWith('Isolation action failed: Still held.');
     });
 
     it('shows an ok answer with no result, a run already merged, as information and not an error', async () => {
       showWarningMessage.mockResolvedValue('Merge');
-      const { d, session, chatProvider } = deps();
+      const { d, session } = deps();
       session.execute.mockResolvedValue({ ok: true, message: 'Nothing to merge: the run is closed.' });
-      await handleIsolationAction('merge', undefined, d);
+      await mergeAll(d);
 
       expect(vscode.window.showInformationMessage).toHaveBeenCalledWith('Nothing to merge: the run is closed.');
-      expect(chatProvider.showError).not.toHaveBeenCalled();
     });
 
-    it('re-shows and saves the plan after a merge, and leaves it alone after a no', async () => {
-      showWarningMessage.mockResolvedValue('Merge');
-      const merged = deps();
-      await handleIsolationAction('merge', undefined, merged.d);
-      expect(merged.chatProvider.showPlan).toHaveBeenCalledTimes(1);
-      expect(merged.d.persistState).toHaveBeenCalledTimes(1);
-
-      showWarningMessage.mockResolvedValue(undefined);
-      const declined = deps();
-      await handleIsolationAction('merge', undefined, declined.d);
-      expect(declined.chatProvider.showPlan).not.toHaveBeenCalled();
-      expect(declined.d.persistState).not.toHaveBeenCalled();
-    });
   });
 
   const handoffOn = (...repos: [string, string | undefined][]) => ({
@@ -261,7 +206,7 @@ describe('handoff actions (ADR-0013)', () => {
     showWarningMessage.mockResolvedValue(undefined);
     const { d, session } = deps();
     session.isolationView.mockReturnValue(handoffOn(['.', 'main']));
-    await handleIsolationAction('merge', undefined, d);
+    await mergeAll(d);
 
     const [message] = showWarningMessage.mock.calls[0] as unknown as [string];
     expect(message).toContain('into main.');
@@ -273,7 +218,7 @@ describe('handoff actions (ADR-0013)', () => {
     const { d, session } = deps();
     session.isolationView.mockReturnValue(handoffOn(['api', 'main'], ['web', 'develop']));
     session.isExecuting = true;
-    await handleIsolationAction('merge', undefined, d);
+    await mergeAll(d);
 
     const [message] = showWarningMessage.mock.calls[0] as unknown as [string];
     expect(message).toContain('into each of api (main), web (develop).');
@@ -283,41 +228,9 @@ describe('handoff actions (ADR-0013)', () => {
   it('keeps saying the checked-out branch when the run holds no handoff to read it from', async () => {
     showWarningMessage.mockResolvedValue(undefined);
     const { d } = deps();
-    await handleIsolationAction('merge', undefined, d);
+    await mergeAll(d);
 
     const [message] = showWarningMessage.mock.calls[0] as unknown as [string];
     expect(message).toContain('into the branch you have checked out.');
-  });
-
-  it('does not discard without an explicit confirmation', async () => {
-    showWarningMessage.mockResolvedValue(undefined);
-    const { d, session } = deps();
-    await handleIsolationAction('discard', undefined, d);
-
-    expect(session.discardRun).not.toHaveBeenCalled();
-  });
-
-  it('discards after confirmation, and leaves the handoff to the run_closed the Session sends', async () => {
-    showWarningMessage.mockResolvedValue('Discard');
-    const { d, session, chatProvider } = deps();
-    await handleIsolationAction('discard', undefined, d);
-
-    expect(session.discardRun).toHaveBeenCalledTimes(1);
-    expect(chatProvider.clearIsolationHandoff).not.toHaveBeenCalled();
-  });
-
-  it('cleans up the run worktrees while keeping the integration branch', async () => {
-    const { d, session } = deps();
-    await handleIsolationAction('cleanup', undefined, d);
-
-    expect(session.cleanupRun).toHaveBeenCalledTimes(1);
-  });
-
-  it('resolves a conflict as an opt-in task and re-shows the plan', async () => {
-    const { d, session, chatProvider } = deps();
-    await handleIsolationAction('resolveConflict', 't1', d);
-
-    expect(session.resolveConflictAsTask).toHaveBeenCalledWith('t1');
-    expect(chatProvider.showPlan).toHaveBeenCalled();
   });
 });

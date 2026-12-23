@@ -6,18 +6,18 @@ import {
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
 import { handleSlashCommand, type SlashDeps } from './commands/SlashParser';
-import { confirmRisks } from './commands/runSettings';
-import { handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
+import { handleNewSession, handleSessionMessage, handleStartPlanning, type PlanManagerDeps } from './plan/PlanManager';
 import { ChildViewHost } from './providers/ChildViewHost';
 import { ChildTaskLogs } from './providers/ChildTaskLogs';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from './plan/webviewRouter';
 import { loginPlanner } from './plan/PlannerLogin';
-import { refuseBlockedRunner, showPickRefusal } from './runnerPick';
+import { refuseBlockedRunner } from './runnerPick';
 import { saveCurrentSession, restoreState, persistState, type PersistenceDeps } from './state/StatePersistence';
 import { ModelDiscovery, sendModelConfig } from './ModelDiscovery';
 import { PlannerSelection } from './PlannerSelection';
 import { recallPlannerModel } from './plan/PlannerModelSwitch';
 import type { ChatViewProvider } from './providers/ChatViewProvider';
+import type { RunBlock } from '@ordewell/ui/host';
 import type { SettingsChange } from '@ordewell/ui/protocol';
 import { TaskLogRegistry } from './providers/TaskLogRegistry';
 import { SecretStore } from './adapters/SecretStore';
@@ -251,6 +251,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     },
     modelResolver: services.modelResolver,
     settings: () => sessionRuntimeSettings(services.settingsService.getAll()),
+    // The restore snapshot goes with it, or the next window would save the session back (ADR-0049 L9).
+    onDeletedElsewhere: () => handleNewSession(managerDeps),
   });
 
   childViews.start();
@@ -384,69 +386,55 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         if (rediscover) refreshAgentsAndModels();
         else discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
       },
-      runSlashCommand: (text) => handleSlashCommand(text, slashDeps()),
-      setPlanner: async (provider, requestId) => {
-        try {
-          await planner.apply(provider);
-        } catch (err) {
-          // A refused new pick says why, with that agent's Sign in; the pill
-          // settles on the planner held, which `apply` has re-sent.
-          if (!showPickRefusal(err, services.chatProvider)) throw err;
-        } finally {
-          // The chat keeps the model picker closed until this request is
-          // answered; a refused switch has already re-sent the planner held.
-          services.chatProvider.acknowledgePlannerChoice(requestId);
-        }
-      },
-      setPlannerModel: (modelId, effort, provider) => planner.setModel(modelId, effort, provider),
+      slashCommand: (text) => handleSlashCommand(text, slashDeps()),
+      setPlanner: (provider) => planner.apply(provider),
+      setPlannerModel: ({ model, effort, provider }) => planner.setModel(model ?? '', effort, provider),
       openTaskLog: (taskId) => taskLogs.open(taskId),
-      openChild: (childId) => childViews.open(childId),
-      refreshChildren: () => childViews.refresh(),
-      closeChild: () => childViews.close(),
-      messageChild: (childId, text) => childViews.message(childId, text),
-      answerChildCheckpoint: (answer) => childViews.answer(answer),
-      openChildTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {
-        services.chatProvider.postMessage({ type: 'childNotice', childId, message: error instanceof Error ? error.message : String(error) });
-      }),
+      children: {
+        refresh: () => childViews.refresh(),
+        open: (childId) => childViews.open(childId),
+        close: () => childViews.close(),
+        message: (childId, text) => childViews.message(childId, text),
+        answer: (answer) => childViews.answer(answer),
+        show: (childId) => childViews.show(childId),
+        openTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {
+          services.chatProvider.postMessage({ type: 'childNotice', childId, message: error instanceof Error ? error.message : String(error) });
+        }),
+      },
       openFile: (path) => { void openWorkspaceFile(path); },
       // Only a web page: the webview is not trusted to name a local file or a command URI.
       openLink: (url) => { if (url.startsWith('https://')) void vscodeApi.env.openExternal(vscodeApi.Uri.parse(url)); },
       setPlanDockHeight: (height) => { void services.context.globalState.update(PLAN_DOCK_HEIGHT_KEY, height); },
-      changeSettings,
+      runBlock: async () => shownRunBlock(),
+      saveRunBlock,
+      showRunBlock: () => sendRunSettings(),
+      // Awaited by the router: the flow waits on the user's own terminal, and a poll that throws must still reach the user.
       loginPlanner: runPlannerLogin,
-      setRunnerEnabled: async (runnerId, enabled, requestId) => {
-        try {
-          // Switching on is a new pick (ADR-0052); one already on stays on, and off is never refused.
-          if (enabled && !enabledHere().includes(runnerId)) await refuseRunner(runnerId);
-          const saved = await setRunnerEnabled(
-            {
-              runnerRegistry: services.runnerRegistry,
-              session: requireSession(),
-              settingsService: services.settingsService,
-              config: services.config,
-              // Not awaited: the pill waits on the answer sent below, and a cold
-              // runner CLI can hold discovery up for tens of seconds.
-              sendRunnerAndModels: async () => {
-                discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
-              },
+      setRunnerEnabled: async (runnerId, enabled) => {
+        // Switching on is a new pick (ADR-0052); one already on stays on, and off is never refused.
+        if (enabled && !enabledHere().includes(runnerId)) await refuseRunner(runnerId);
+        const saved = await setRunnerEnabled(
+          {
+            runnerRegistry: services.runnerRegistry,
+            session: requireSession(),
+            settingsService: services.settingsService,
+            config: services.config,
+            // Not awaited: the pill waits on the answer, and a cold runner
+            // CLI can hold discovery up for tens of seconds.
+            sendRunnerAndModels: async () => {
+              discovery.show().catch((err) => log(`Model discovery refresh failed: ${err instanceof Error ? err.message : String(err)}`));
             },
-            runnerId,
-            enabled,
-          );
-          // An id nothing names is a stale click or a hand-made message: no
-          // manifest owns it, so there is nothing to save.
-          if (!saved) log(`Ignored a request to switch the unknown runner "${runnerId}" ${enabled ? 'on' : 'off'}.`);
-        } catch (err) {
-          if (!showPickRefusal(err, services.chatProvider)) throw err;
-        } finally {
-          // The pill shows the click until this request is answered, so the
-          // answer goes out whatever happened: the runner as this window holds
-          // it now, which after a refused or failed save puts the pill back.
-          const held = enabledHere();
-          services.chatProvider.acknowledgeRunnerChoice(requestId, runnerId, held.includes(runnerId));
-          services.chatProvider.setEnabledRunnerIds(held);
-        }
+          },
+          runnerId,
+          enabled,
+        );
+        // An id nothing names is a stale click or a hand-made message: no
+        // manifest owns it, so there is nothing to save.
+        if (!saved) log(`Ignored a request to switch the unknown runner "${runnerId}" ${enabled ? 'on' : 'off'}.`);
+        return enabledHere().includes(runnerId);
       },
+      runnerOn: (runnerId) => enabledHere().includes(runnerId),
+      runnersSettled: () => services.chatProvider.setEnabledRunnerIds(enabledHere()),
     },
     getPendingRunners: () => state.pendingRunners,
     setPendingRunners: (runners) => { state.pendingRunners = runners; },
@@ -510,36 +498,22 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions);
   }
 
-  function saveAutonomy(enabled: boolean): void {
-    services.settingsService.setAutonomousMode(enabled);
-    sendRunSettings();
+  function shownRunBlock(): RunBlock {
+    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, delegationOffered: delegationOffered() };
   }
 
-  function changeRunSettings(changes: Partial<GlobalRunSettings>): void {
-    services.settingsService.updateRunSettings(changes);
-    managerDeps.session.applyRunSettings(changes);
-    sendRunSettings();
-    const plan = managerDeps.session.planState;
-    if (plan) services.chatProvider.showPlan(plan);
-  }
-
-  /**
-   * A click in the Settings panel's Run block. Pushed back whatever happens, so
-   * a declined Act, autorun or Subplanners, or a refused number, shows its old
-   * value again.
-   */
-  async function changeSettings(change: SettingsChange): Promise<void> {
-    if (change.autonomous !== undefined) saveAutonomy(change.autonomous);
-    // The panel shows no delegation row where it is not offered (ADR-0056 M9),
-    // so a change that carries one did not come from it. It never sets the
-    // kept budget either: that follows the budget it turns Subplanners on at.
-    const run = change.run && { ...change.run };
-    if (run && !delegationOffered()) delete run.delegationTokens;
-    if (run) delete run.delegationBudget;
-    if (run && await confirmRisks(run, shownRunSettings().delegationTokens)) changeRunSettings(run);
-    const limit = change.maxParallel === undefined ? null : parseMaxParallel(change.maxParallel);
+  /** A click in the Settings panel's Run block, its risks accepted. A limit that is no whole number from 1 up is not saved. */
+  async function saveRunBlock({ autonomous, run, maxParallel }: SettingsChange): Promise<RunBlock> {
+    if (autonomous !== undefined) services.settingsService.setAutonomousMode(autonomous);
+    if (run) {
+      services.settingsService.updateRunSettings(run);
+      managerDeps.session.applyRunSettings(run);
+      const plan = managerDeps.session.planState;
+      if (plan) services.chatProvider.showPlan(plan);
+    }
+    const limit = maxParallel === undefined ? null : parseMaxParallel(maxParallel);
     if (limit !== null) await services.config.update('maxParallelSessions', limit);
-    sendRunSettings();
+    return shownRunBlock();
   }
 
   // The startup view's repositories, read in the background: a newer read

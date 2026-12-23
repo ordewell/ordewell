@@ -19,8 +19,7 @@ export function nodeCommands(node: GraphNode, expanded: boolean): NodeCommand[] 
   if (node.signIn) commands.push({ id: 'login', label: node.signIn.action === 'key' ? 'Set API key…' : 'Log in' });
   if (node.row.chatAvailable) commands.push({ id: 'message', label: 'Message' });
   if (node.actions.includes('cancel')) commands.push({ id: 'stop', label: 'Stop' });
-  // Core refuses Run on a failed task, so a fresh retry is its way back (as in the List card).
-  if (node.task.status === 'failed' && node.task.type !== 'user') commands.push({ id: 'retry', label: 'Retry' });
+  if (node.actions.includes('retry')) commands.push({ id: 'retry', label: 'Retry' });
   if (node.actions.includes('skip')) commands.push({ id: 'skip', label: 'Skip' });
   if (node.task.isolation && node.task.isolation.state !== 'none') commands.push({ id: 'diff', label: 'Open diff' });
   if (node.fold) commands.push({ id: 'fold', label: expanded ? 'Fold subtasks' : 'Expand subtasks' });

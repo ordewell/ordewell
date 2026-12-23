@@ -231,7 +231,8 @@ nothing of its isolation run. Another host is refused the session
 the holder lives; it takes the lease over once the holder's pid is gone or its
 heartbeat is stale, and none of the holder's runner groups is still running. A
 holder that finds its lease taken has *lost* the session: it stops its run and
-never claims it back on its own.
+never claims it back on its own. One that finds its session deleted elsewhere
+closes it, saving nothing back.
 *Avoid:* "session lock" (the lease outlives no holder, and is taken over
 rather than waited for), "owner" for anything but the holder.
 
@@ -3879,10 +3880,18 @@ every message the planner chat sends goes, for VS Code and the desktop app
 alike (ADR-0017 Q2). Prompts, holds, Send now and system commands go through
 `ChatSessionHost`; a built-in slash command (`isBuiltinSlashCommand`) is the
 host's to run, never held or drawn as the user's; any other `/word`, typed or
-a button's, is a skill the planner resolves. The rest is the `ChatHostPort`:
-what each host answers itself (the extension's handlers in-process, the
-daemon's routes on the desktop), its child plans if it shows them, and how it
-says a failure.
+a button's, is a skill the planner resolves. What only a host can do (open a
+file or a log, detect agents, sign one in, start a blank session) is its
+`ChatHostPort`'s. A message that acts on the session goes to the
+**Webview handler** (`WebviewHandler`, `WebviewSession`, ui's
+`host/WebviewHandler.ts`), which decides once what is sent, what is refused and
+what the webview is told (ADR-0063 H7). `WebviewSession` is the Session as it
+needs it, with two adapters: `inProcessWebviewSession` over VS Code's own
+Session and `daemonWebviewSession` over the daemon's routes. Each speaks for
+one session, so an act goes to the session it was asked of though the window
+has moved on. What a host keeps itself (the pickers' held choices, the Run
+block's store, its child plans) is the handler's `WebviewHandlerPort`.
+*Avoid:* a refusal's words or a reply's payload built in a host's adapter;
 *Avoid:* a host with its own switch over the chat's messages; that is how
 the desktop came to refuse a button's slash command VS Code sent on.
 

@@ -11,8 +11,10 @@ import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from '
 import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
 import { getSessionsDir, idSegment } from './sessionDir';
+import { leaseFile, readLeaseRecord } from './leaseRecord';
 import { sessionTrimmedAt } from './sessionTrim';
 import { distrustPlan, holdsConversation, keepUnsealedCopy, savedOnThisMachine, sealJson, withoutSeal } from './sessionSeal';
+import { leaseParts } from './leaseRecord';
 
 export { idSegment };
 
@@ -434,6 +436,36 @@ export function hasSavedSession(sessionId: string, baseDir?: string): boolean {
   });
 }
 
+/**
+ * Whether a session that was saved is gone as a delete leaves it: its file
+ * and what is kept beside it. Anything less certain answers false, since a
+ * caller gives up a copy of the session on a yes: a folder or a file that
+ * cannot be read, a file of its name that does not parse or was moved aside
+ * as corrupt, or logs of its own still there, which a delete takes too.
+ */
+export function savedSessionGone(sessionId: string, baseDir?: string): boolean {
+  const sessionsDir = getSessionsDir(baseDir);
+  const endings = filenameEndings(sessionId);
+  try {
+    const files = fs.readdirSync(sessionsDir);
+    if (files.some((file) => file.endsWith('.corrupt') && endings.some((ending) => file.includes(`${ending}.`)))) return false;
+    const mayHoldIt = (file: string): boolean => {
+      const text = fs.readFileSync(path.join(sessionsDir, file), 'utf-8');
+      try {
+        return (JSON.parse(text) as SessionData | null)?.meta?.id === sessionId;
+      } catch {
+        return endings.some((ending) => file.endsWith(ending));
+      }
+    };
+    if (files.some((file) => file.endsWith('.json') && mayHoldIt(file))) return false;
+    // A lease is no work of the session's: a host that died leaves one, and a delete may leave one for a live holder to read.
+    return !files.includes(idSegment(sessionId))
+      || fs.readdirSync(sessionDataDir(sessionId, baseDir)).every((name) => name === leaseParts(sessionId).at(-1));
+  } catch {
+    return false;
+  }
+}
+
 function findSessionFile(sessionsDir: string, sessionId: string, logger: ILogger): SessionFile | null {
   return sessionFiles(sessionsDir, sessionId, logger)[0] ?? null;
 }
@@ -596,11 +628,24 @@ export function getLatestSession(baseDir?: string, logger: ILogger = defaultLogg
   return loadSession(sessions[0].id, baseDir, logger);
 }
 
+/** A record that tells the session's holder of this delete stays for it to read, and to remove (ADR-0049 L9). */
+function removeSessionData(sessionId: string, baseDir?: string): void {
+  const dir = sessionDataDir(sessionId, baseDir);
+  const lease = leaseFile(sessionId, baseDir);
+  if (!readLeaseRecord(lease)?.deleted) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return;
+  }
+  for (const name of fs.readdirSync(dir)) {
+    if (name !== path.basename(lease)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
 export function deleteSession(sessionId: string, baseDir?: string, logger: ILogger = defaultLogger): boolean {
   const sessionsDir = getSessionsDir(baseDir);
   if (!fs.existsSync(sessionsDir)) return false;
   try {
-    fs.rmSync(sessionDataDir(sessionId, baseDir), { recursive: true, force: true });
+    removeSessionData(sessionId, baseDir);
   } catch (err: unknown) {
     logger.warn('sessionStore', `failed to remove the task logs of ${sessionId}`, err);
   }

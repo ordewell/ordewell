@@ -1650,6 +1650,7 @@ async function loadSessions(deps: EffectDeps): Promise<void> {
     ...(s.planner?.live ? { planner: s.planner } : {}),
     ...(s.connected ? { connected: s.connected } : {}),
     ...(typeof s.dataBytes === 'number' ? { dataBytes: s.dataBytes } : {}),
+    ...(s.heldBy ? { heldBy: s.heldBy } : {}),
   }));
   deps.dispatch({ type: 'sessionsLoaded', sessions: list, ...(pins ? { pins } : {}) });
   // After the read, so a daemon that cannot answer is not asked again on a timer.

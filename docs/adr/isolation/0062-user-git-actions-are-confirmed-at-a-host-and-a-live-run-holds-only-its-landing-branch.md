@@ -108,7 +108,8 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   every directory above the checkout count wherever they land in that same
   working tree. A start pending and a Merge all live only in their
   host's memory, so a holder says in its lease record whether its run is live,
-  as the run starts or merges and at each heartbeat (ADR-0049). It cannot hold
+  as the run, or a single task, starts, as it merges and at each heartbeat
+  (ADR-0049). It cannot hold
   against a terminal or another git client, which ADR-0042 still catches at
   Merge all.
 - **A preflight before Merge all (G8).** Before Merge all a surface asks for the

@@ -4,7 +4,7 @@ import { bodyRows, chatBodyLines, helpLayout } from '../layout';
 import { stripAnsi, style, width } from '../ansi';
 import { initialState, type TaskView, type TuiState } from '../state';
 import { reduce, type Action } from '../reducer';
-import { EMPTY_TASK_LOG, type ResearchStepOutcome, type SessionMessage } from '@ordewell/core';
+import { EMPTY_RUN, EMPTY_TASK_LOG, type EscalationKind, type ResearchStepOutcome, type RunView, type SessionMessage } from '@ordewell/core';
 import { chatOf } from './chat';
 import { registerSkillCommands } from '../slash';
 import cliPackage from '../../../package.json';
@@ -707,15 +707,15 @@ describe('status line', () => {
 });
 
 describe('plan pane run hints', () => {
-  const waiting = [{ ...tasks[0] }, { ...tasks[1], status: 'awaiting_user' }, { ...tasks[2] }];
+  const waits = (...kinds: EscalationKind[]) => ({ ...EMPTY_RUN, escalations: kinds.map((kind, i) => ({ id: `w${i}`, kind, reason: 'It waits.', options: [] })) });
   const mergePaused = { waitingAtGate: true, paused: true, handoff: { repos: [], landed: [] } };
   const taskChat: Partial<TuiState> = {
     taskView: { taskId: 'a', view: EMPTY_TASK_LOG, attempts: [1], attempt: 1, pending: [], loaded: true, followLatest: true, queuedIndex: 0 },
   };
 
-  it('carries the waiting-tasks hint in its title, in either chat', () => {
-    expect(text({ tasks: waiting })).toContain('Plan 1/3 · 1 task waits for you');
-    expect(text({ tasks: waiting, ...taskChat })).toContain('Plan 1/3 · 1 task waits for you');
+  it('carries how much needs the user in its title, in either chat', () => {
+    expect(text({ tasks, run: waits('failed', 'planner') })).toContain('Plan 1/3 · 2 need you');
+    expect(text({ tasks, run: waits('failed', 'planner'), ...taskChat })).toContain('Plan 1/3 · 2 need you');
   });
 
   it('says a start is starting in the plan title and the status row', () => {
@@ -729,14 +729,25 @@ describe('plan pane run hints', () => {
     expect(text({ cols: 140, tasks, status: 'executing', runMerge: mergePaused, ...taskChat })).toContain('paused for Merge all: /merge');
   });
 
+  it('says the Merge all pause while only a merge waits, and the count once anything else does', () => {
+    const paused = (run: RunView) => text({ cols: 140, tasks, status: 'executing', run, runMerge: mergePaused });
+    expect(paused(waits('merge-gate', 'merge-all'))).toContain('paused for Merge all: /merge');
+    expect(paused(waits('merge-gate', 'input'))).toContain('Plan 1/3 · 2 need you');
+  });
+
+  it('counts the plan as core does: subtasks included, and a skipped task as done', () => {
+    const sub: TaskView = { ...tasks[0], id: 'a1', title: 'Its route test', dependencies: [] };
+    expect(text({ tasks: [{ ...tasks[0], subtasks: [sub] }, tasks[1], { ...tasks[2], status: 'skipped' }] })).toContain('Plan 3/4');
+  });
+
   it('shortens the Merge all pause to what the pane is wide enough for, keeping the command', () => {
     expect(text({ tasks, status: 'executing', runMerge: mergePaused })).toContain('Plan 1/3 · paused · /merge');
   });
 
   it('carries the hint in the stacked plan\'s title where a narrow terminal puts the plan under the chat', () => {
-    const out = text({ cols: 60, tasks: waiting });
-    expect(out).toContain('Plan 1/3 · 1 task waits for you');
-    expect(out.match(/1 task waits for you/g)).toHaveLength(1);
+    const out = text({ cols: 60, tasks, run: waits('input') });
+    expect(out).toContain('Plan 1/3 · 1 needs you');
+    expect(out.match(/1 needs you/g)).toHaveLength(1);
   });
 });
 

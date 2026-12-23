@@ -134,7 +134,12 @@ holds the token.**
   `HostBridge`. The view assembly that `RunViewHost` and `ConversationViewHost`
   do inside the VS Code extension today moves behind a host-neutral layer fed
   either by in-process `SessionMessage`s (VS Code) or by the daemon's frames
-  (`run_snapshot`, then stamped `SessionMessage`s folded by `reduceRun`). A
+  (`run_snapshot`, then stamped `SessionMessage`s folded by `reduceRun`). The
+  way back is one layer too: a webview message that acts on the session goes
+  through `WebviewHandler` over a Session-shaped port, `WebviewSession`, with an
+  in-process adapter (VS Code) and one over the daemon's routes. What is sent,
+  why an answer is refused and what the webview is told are the handler's, and
+  the adapters only carry. A
   component never knows which host it runs in. A confirm that VS Code draws
   with `vscode.window` is asked through the bridge, so each host draws its own
   modal.
@@ -684,3 +689,5 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-14 — H8: a joined session's settings write sends its machine-wide part (keys, Parallel tasks) to the app's own daemon too.
 - 2026-12-14 — H8: the runner list and a runner toggle naming a joined session go to its holder, whose enabled-runner list it is (ADR-0086).
 - 2026-12-18 — a phone app is no longer out of scope: ADR-0088 reaches the daemon from a paired phone through the relay, and adds Settings > Phones and Open at login to this app.
+- 2026-12-23 — H7: checkpoint and escalation answers go through one `WebviewHandler` on both hosts, so VS Code also names what held a stopped Merge all and refuses a checkpoint nobody waits at in the daemon's words. It lives in `packages/ui/src/host` (`@ordewell/ui/host`): the extension host and the renderer both already bundle that entry, it has no React, and lint keeps core's Node code out of it, where core would have had to learn the webview protocol. The other verbs follow.
+- 2026-12-23 — H7: every webview message that acts on the session goes through `WebviewHandler`: approvals, task messages and edits, the run's isolated work, attachments, Stop, the pickers, the Run block and the child plans. The daemon's behaviour stands where the two had drifted, so in VS Code a declined risk keeps the whole Run block change. VS Code still does not check the plan revision an edit names: no other client edits its session.

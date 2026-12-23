@@ -9,6 +9,7 @@ export interface TaskTabAction {
 }
 
 const ROW_ACTIONS: Record<TaskRowAction, { label: string; command: SystemCommand }> = {
+  retry: { label: 'Retry', command: 'retry' },
   cancel: { label: 'Stop', command: 'cancel' },
   'resume-now': { label: 'Resume now', command: 'resumeNow' },
   'cancel-resume': { label: 'Don’t resume', command: 'cancelResume' },
@@ -21,9 +22,8 @@ const ROW_ACTIONS: Record<TaskRowAction, { label: string; command: SystemCommand
 /**
  * What the task tab's header offers (docs/desktop/design.md, W6), most
  * pressing first: the first is the header's button and the rest go under ⋯.
- * The same rules as the plan panel's card: core's row actions, a failed
- * task's fresh retry ahead of them (core refuses Run on a failed task), Run
- * only while nothing executes, and Remove only then too.
+ * The same rules as the plan panel's card: core's row actions, Run only while
+ * nothing executes, and Remove only then too.
  */
 export function taskTabActions(
   task: { id: string; type: string; status: string },
@@ -38,7 +38,6 @@ export function taskTabActions(
   if (task.status === 'failed' && signIn) {
     actions.push({ label: signIn.action === 'key' ? 'Set API key…' : 'Log in', message: signInMessage(signIn) });
   }
-  if (task.status === 'failed' && task.type !== 'user') actions.push(system('Retry', 'retry'));
   const runnable = task.type === 'ai' && task.status !== 'failed' && !['running', 'quiet', 'done', 'skipped'].includes(row.status);
   const run = runnable && !executing;
   if (run) actions.push(system('Run', 'runTask'));

@@ -16,7 +16,7 @@ import { checkLabel, verdictSummary } from '../checkLabel';
 import { useFollowOutput } from '../followOutput';
 import { usePlanFilterActive } from '../planFilter';
 import { PlanRevisionContext } from '../planRevision';
-import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
+import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
 export interface RunnerMode {
@@ -152,20 +152,14 @@ interface TaskCardProps {
   status?: StatusLook;
 }
 
-const STATUS_BADGE: Record<TaskStatusKind, { label: string; cls: string }> = {
-  done: { label: 'Done', cls: 'status-completed' },
-  failed: { label: 'Failed', cls: 'status-failed' },
-  running: { label: 'Running', cls: 'status-running' },
-  quiet: { label: 'Stalled', cls: 'status-stalled' },
-  blocked: { label: 'Blocked', cls: 'status-blocked' },
-  skipped: { label: 'Skipped', cls: 'status-skipped' },
-  todo: { label: 'To do', cls: 'status-pending' },
-  awaiting: { label: 'Awaiting User', cls: 'status-blocked' },
+const STATUS_CLASS: Record<TaskStatusKind, string> = {
+  done: 'status-completed', failed: 'status-failed', running: 'status-running', quiet: 'status-stalled',
+  blocked: 'status-blocked', skipped: 'status-skipped', todo: 'status-pending', awaiting: 'status-blocked',
 };
 
 /** The status badge: the task redoing it, what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
 export function statusBadge(row: Pick<TaskRowView, 'status' | 'awaiting' | 'receipt' | 'attaching' | 'runningLong' | 'blockedBy' | 'skipReason' | 'holdReason'> & Partial<Pick<TaskRowView, 'redoneBy'>>): { label: string; cls: string } {
-  const badge = STATUS_BADGE[row.status];
+  const badge = { label: taskStatusLabel(row.status), cls: STATUS_CLASS[row.status] };
   if (row.status === 'skipped') return { ...badge, label: skippedLabel(row.skipReason) };
   if (row.redoneBy) return { ...badge, label: redoneByLabel(row.redoneBy) };
   if (row.awaiting) return { ...badge, label: row.awaiting };
@@ -265,11 +259,11 @@ export function TaskRevertControl({ taskId, title, row, onRevert }: {
 }
 
 const ACTION_CLASS: Record<TaskRowAction, string> = {
-  cancel: 'cancel', 'resume-now': 'start', 'cancel-resume': 'cancel', skip: 'skip', 'force-start': 'start', complete: 'start', uncomplete: 'skip',
+  retry: 'start', cancel: 'cancel', 'resume-now': 'start', 'cancel-resume': 'cancel', skip: 'skip', 'force-start': 'start', complete: 'start', uncomplete: 'skip',
 };
 
 const ACTION_LABELS: Record<TaskRowAction, string> = {
-  cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
+  retry: 'Retry', cancel: 'Cancel', 'resume-now': 'Resume Now', 'cancel-resume': 'Don\'t Resume', skip: 'Skip', 'force-start': 'Start', complete: 'Mark Complete', uncomplete: 'Mark Not Done',
 };
 
 /**
@@ -308,17 +302,12 @@ export function UsageLimitControls({ taskId, row, onResumeNow, onCancelResume }:
   );
 }
 
-/**
- * The buttons a running plan offers on a card, in the order core lays them out.
- * `onRetry` is a failed task's fresh retry, first as in the TUI: core refuses
- * Run Task on a failed task, so it is the task's own way back.
- */
-export function TaskActions({ taskId, actions, labels, handlers, onRetry, signIn }: {
+/** The buttons a running plan offers on a card, in the order core lays them out. */
+export function TaskActions({ taskId, actions, labels, handlers, signIn }: {
   taskId: string;
   actions: TaskRowAction[];
   labels: Record<TaskRowAction, string>;
   handlers: Partial<Record<TaskRowAction, (taskId: string) => void>>;
-  onRetry?: (taskId: string) => void;
   /** The way into the signed-out agent a failed task ran on: a retry before it would fail the same way. */
   signIn?: RunnerSignInView;
 }) {
@@ -329,11 +318,6 @@ export function TaskActions({ taskId, actions, labels, handlers, onRetry, signIn
         <button className="task-action-btn start" aria-label={`Log in to ${signIn.label}`} title={signIn.hint}
           onClick={(e) => { e.stopPropagation(); logIn(); }}>
           Log in
-        </button>
-      )}
-      {onRetry && (
-        <button className="task-action-btn start" onClick={(e) => { e.stopPropagation(); onRetry(taskId); }}>
-          Retry
         </button>
       )}
       {actions.filter((action) => action !== 'complete' && action !== 'uncomplete').map((action) => {
@@ -919,8 +903,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
                 still needs its Retry and Skip. */}
             {(isExecuting || paused || failed) && (
               <TaskActions taskId={task.id} actions={row.actions} labels={ACTION_LABELS}
-                handlers={{ cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
-                onRetry={failed && task.type !== 'user' ? onRetry : undefined}
+                handlers={{ retry: onRetry, cancel: onCancel, 'resume-now': onResumeNow, 'cancel-resume': onCancelResume, skip: onSkip, 'force-start': onForceStart }}
                 signIn={failed && task.assignedRunner ? runnerSignIn?.[task.assignedRunner] : undefined} />
             )}
 

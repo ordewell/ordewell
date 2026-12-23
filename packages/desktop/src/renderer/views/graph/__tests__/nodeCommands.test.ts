@@ -11,25 +11,13 @@ function commandsOf(task: RunTask, expanded = false): string[] {
 }
 
 describe('nodeCommands', () => {
-  it('offers a running task Message and Stop', () => {
-    const ids = commandsOf(runTask({ id: 'a', order: 1, type: 'ai', assignedRunner: 'claude-code', status: 'in_progress', attempted: true }));
-    expect(ids).toContain('stop');
-    expect(ids).not.toContain('retry');
-  });
-
-  it('offers a failed AI task Retry and Skip', () => {
-    const ids = commandsOf(runTask({ id: 'a', order: 1, type: 'ai', assignedRunner: 'claude-code', status: 'failed', attempted: true }));
-    expect(ids).toContain('retry');
-    expect(ids).toContain('skip');
-    expect(ids).not.toContain('stop');
-  });
-
-  it('offers a task that has not started Skip, but neither Stop nor Retry', () => {
-    const ids = commandsOf(runTask({ id: 'a', order: 1, type: 'ai', assignedRunner: 'claude-code' }));
-    expect(ids).toContain('skip');
-    expect(ids).not.toContain('stop');
-    expect(ids).not.toContain('retry');
-    expect(commandsOf(runTask({ id: 'a', order: 1, type: 'user' }))).toContain('skip');
+  /** Which task gets which action is core's rule, tested there: the menu only words what the row offers. */
+  it.each([
+    ['running', { status: 'in_progress', attempted: true }, ['message', 'stop']],
+    ['failed', { status: 'failed', attempted: true }, ['message', 'retry', 'skip']],
+    ['not started', {}, ['skip']],
+  ] as const)('offers a %s task the actions its row has', (_name, over, expected) => {
+    expect(commandsOf(runTask({ id: 'a', order: 1, type: 'ai', assignedRunner: 'claude-code', ...over }))).toEqual(expected);
   });
 
   it('offers no Skip on a parent whose subtask would still run, nor on a loop\'s check', () => {

@@ -4,7 +4,7 @@ import type { RunnerCommand } from '../models/RunnerCommand';
 import type { AwaitingReason } from '../models/Task';
 import type { RepairWait } from '../interfaces/IWorktreeIsolation';
 import { attemptContextFill, taskUsageSummary, usageText, type AttemptUsage, type ContextFill } from '../models/Usage';
-import { approvalLabel, awaitingLabel, repairWaitLabel, resumeLabel, skippedLabel, STALLED_LABEL, taskStatusKind, type TaskStatusKind } from './status';
+import { approvalLabel, awaitingLabel, repairWaitLabel, resumeLabel, skippedLabel, taskStatusKind, taskStatusLabel, type TaskStatusKind } from './status';
 
 /**
  * A task as an opened log's header reads it. Structural: the TUI projects its
@@ -58,17 +58,6 @@ export interface TaskLogHeaderView {
   commands: readonly RunnerCommand[];
 }
 
-const STATE_LABEL: Record<TaskStatusKind, string> = {
-  done: 'Done',
-  failed: 'Failed',
-  running: 'Running',
-  quiet: STALLED_LABEL,
-  awaiting: 'Waiting for your input',
-  blocked: 'Blocked',
-  skipped: 'Skipped',
-  todo: 'To do',
-};
-
 /**
  * A settled task wins over anything its log still shows, then a runner request
  * waiting for an answer, then a checkpoint, then a live turn, then what an `awaiting_user` task
@@ -77,23 +66,23 @@ const STATE_LABEL: Record<TaskStatusKind, string> = {
  * `in_progress` is what the reader needs, not "Running".
  */
 function stateOf(task: TaskLogHeaderTask, follow: TaskLogFollow, approvals: number): TaskLogHeaderView['state'] {
-  if (task.status === 'completed') return { kind: 'done', label: STATE_LABEL.done };
-  if (task.status === 'failed') return { kind: 'failed', label: STATE_LABEL.failed };
+  if (task.status === 'completed') return { kind: 'done', label: taskStatusLabel('done') };
+  if (task.status === 'failed') return { kind: 'failed', label: taskStatusLabel('failed') };
   if (task.status === 'skipped') return { kind: 'skipped', label: skippedLabel(task.skipReason ?? null) };
   const approval = approvalLabel(approvals);
   if (approval) return { kind: 'approval', label: approval };
   // A checkpoint stops the run on the user while the runner's turn may still read as live.
   const checkpoint = task.awaitingReason === 'checkpoint';
   if (task.status === 'awaiting_user' && (checkpoint || !follow.view.working)) {
-    return { kind: checkpoint ? 'checkpoint' : 'awaiting', label: awaitingLabel(task) ?? STATE_LABEL.awaiting };
+    return { kind: checkpoint ? 'checkpoint' : 'awaiting', label: awaitingLabel(task) ?? taskStatusLabel('awaiting') };
   }
   if (follow.view.working) return { kind: 'running', label: 'Working' };
-  if (task.status === 'blocked') return { kind: 'blocked', label: STATE_LABEL.blocked };
+  if (task.status === 'blocked') return { kind: 'blocked', label: taskStatusLabel('blocked') };
   if (task.repairWaits) return { kind: 'todo', label: repairWaitLabel(task.repairWaits) };
   if (follow.view.lastTurnEnd === 'failed') return { kind: 'failed', label: 'Turn failed' };
   if (follow.view.lastTurnEnd === 'interrupted') return { kind: 'todo', label: 'Interrupted' };
   const kind = taskStatusKind(task);
-  return { kind, label: STATE_LABEL[kind] };
+  return { kind, label: taskStatusLabel(kind) };
 }
 
 /** The last usage block of a log saved before attempt ledgers carried their own numbers. */

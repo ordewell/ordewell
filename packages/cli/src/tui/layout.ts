@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -311,18 +311,6 @@ function queuedTaskBubble(message: QueuedTaskMessage, i: number, target: boolean
     : truncate(`  ${line}`, cols));
 }
 
-/** Every status kind's word in a plan row, sentence case. */
-const STATUS_WORD: Record<TaskStatusKind, string> = {
-  done: 'Done',
-  failed: 'Failed',
-  running: 'Running',
-  quiet: 'Stalled',
-  awaiting: 'Awaiting',
-  blocked: 'Blocked',
-  skipped: 'Skipped',
-  todo: 'To do',
-};
-
 /**
  * The task as the opened log's header reads it: the store's facts plus the
  * silence only this surface tracks. The daemon's count of runner requests
@@ -477,24 +465,31 @@ export function chatActivity(state: TuiState): ChatActivity | null {
   return null;
 }
 
+/** What holds the whole run, longest wording first: it is starting, or it waits on a merge alone (ADR-0020). */
+function runHold(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>): string[] {
+  if (state.status === 'starting') return ['starting…', 'starting'];
+  const onMerge = (state.run.escalations ?? []).every((wait) => wait.kind === 'merge-gate' || wait.kind === 'merge-all');
+  return state.runMerge?.paused && !state.child && onMerge ? ['paused for Merge all: /merge', 'paused · /merge', 'merge paused'] : [];
+}
+
 /**
  * What the run as a whole is waiting on, longest wording first: the run is not
  * the selected chat's business, but it must stay visible whichever chat is. The
  * plan pane's title takes the longest one that fits its width.
  */
-export function runHints(state: Pick<TuiState, 'status' | 'tasks' | 'runMerge' | 'child'>): string[] {
-  if (state.status === 'starting') return ['starting…', 'starting'];
-  const waiting = state.tasks.filter((t) => t.status === 'awaiting_user').length;
-  if (waiting > 0) return [waiting === 1 ? '1 task waits for you' : `${waiting} tasks wait for you`, `${waiting} waiting`];
-  // As plain as a task that waits on the user: the run waits on a merge (ADR-0020).
-  return state.runMerge?.paused && !state.child ? ['paused for Merge all: /merge', 'paused · /merge', 'merge paused'] : [];
+export function runHints(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>): string[] {
+  const hold = runHold(state);
+  const waiting = needsYou(state.run.escalations)?.count ?? 0;
+  if (hold.length > 0 || waiting === 0) return hold;
+  return [`${waiting} ${waiting === 1 ? 'needs' : 'need'} you`, `${waiting} waiting`];
 }
 
-export const runHint = (state: TuiState): string => runHints(state)[0] ?? '';
+/** What holds the run, for the status row where no plan pane says it. The count is {@link inboxHint}'s, which stands beside it. */
+export const runHint = (state: TuiState): string => runHold(state)[0] ?? '';
 
 /** The status row's count of what waits on the person (ADR-0053); nothing while the list is empty. */
 export function inboxHint(state: TuiState): string {
-  const waiting = state.run.escalations?.length ?? 0;
+  const waiting = needsYou(state.run.escalations)?.count ?? 0;
   return waiting > 0 ? `${waiting} waiting: /inbox` : '';
 }
 
@@ -1408,7 +1403,7 @@ export interface PlanLayout {
  */
 const PLAN_INPUTS = [
   'tasks', 'expandedTaskId', 'selectedTask', 'focus', 'spinnerFrame', 'taskEditor', 'runners', 'allowlist', 'models',
-  'modesByRunner', 'childTree', 'sessionId', 'status', 'runMerge', 'child', 'delegationOffered',
+  'modesByRunner', 'childTree', 'sessionId', 'status', 'run', 'runMerge', 'child', 'delegationOffered',
 ] as const;
 type PlanInputs = Pick<TuiState, (typeof PLAN_INPUTS)[number]>;
 
@@ -1487,10 +1482,10 @@ function planBody(state: PlanInputs, cols: number): PlanBody {
 }
 
 function layPlanBody(state: PlanInputs, cols: number): PlanBody {
-  const done = state.tasks.filter((t) => t.status === 'completed').length;
+  const { done, total } = planProgressCount(state.tasks);
   const totalUsage = tasksTotalText(state.tasks);
   const unmerged = state.runMerge?.handoff.landed.length ?? 0;
-  const count = `${done}/${state.tasks.length}`;
+  const count = `${done}/${total}`;
   const hints = runHints(state);
   const hint = hints.find((h) => width(`Plan ${count} · ${h}`) <= cols) ?? hints.at(-1);
   const lines = [
@@ -1816,7 +1811,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
     }
     if (skills) lines.push(style.grey(truncate(`${bodyPad}skills: ${skills}`, cols)));
     if (effort || mode) lines.push(style.grey(truncate(`${bodyPad}${[effort, mode].filter(Boolean).join(' · ')}`, cols)));
-    lines.push(style.grey(`${bodyPad}${STATUS_WORD[taskStatusKind(task)]}`));
+    lines.push(style.grey(`${bodyPad}${taskStatusLabel(taskStatusKind(task))}`));
     if (task.isolation && task.isolation.state !== 'none' && task.isolation.branch) {
       lines.push(...taskText('Branch', task.isolation.branch, cols, bodyPad));
       if (row.repos.length > 0) lines.push(...taskText('Repos', row.repos.join(', '), cols, bodyPad));

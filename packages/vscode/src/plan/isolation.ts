@@ -1,11 +1,7 @@
 import * as vscode from 'vscode';
-import {
-  discardRunConfirmation, type ChatSessionHost, type ConfirmationRequest, type IsolationBlockedChoice, type MergePort,
-} from '@ordewell/ui/host';
+import type { ConfirmationRequest, IsolationBlockedChoice, MergePort } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import type { PlanManagerDeps } from './PlanManager';
-
-export type IsolationActionKind = 'reviewDiff' | 'merge' | 'discard' | 'cleanup' | 'resolveConflict';
 
 /**
  * A dirty tree blocked an isolated run. The choice is the host's to offer: the
@@ -53,60 +49,8 @@ export function mergePort(deps: Pick<PlanManagerDeps, 'session'>): MergePort {
   };
 }
 
-/**
- * The handoff and conflict actions the webview cannot perform itself: opening a
- * diff, and the irreversible merge or discard. Merge and discard are confirmed
- * here rather than in the webview for the same reason removal is — a sandboxed
- * webview's `confirm()` is inert, and only the host can name what changes. The
- * chat is the one Merge all goes through, so what it asks is not this file's.
- */
-export async function handleIsolationAction(
-  action: IsolationActionKind,
-  taskId: string | undefined,
-  deps: PlanManagerDeps,
-  chat: Pick<ChatSessionHost, 'mergeAll'>,
-): Promise<void> {
-  try {
-    switch (action) {
-      case 'reviewDiff':
-        await openDiff(await deps.session.reviewRunDiff());
-        return;
-      case 'merge':
-        // Mid-run, Merge all opens the merge gates and the run goes on (ADR-0020).
-        if (!(await chat.mergeAll())) return;
-        break;
-      case 'discard': {
-        if (!(await confirm(discardRunConfirmation()))) return;
-        await deps.session.discardRun();
-        break;
-      }
-      case 'cleanup':
-        await deps.session.cleanupRun();
-        break;
-      case 'resolveConflict': {
-        if (!taskId) return;
-        const plan = await deps.session.resolveConflictAsTask(taskId);
-        if (plan) {
-          deps.setCurrentPlan(plan);
-          deps.chatProvider.showPlan(plan);
-          deps.persistState();
-        }
-        return;
-      }
-    }
-    // The cards follow the Session's broadcasts through the run view; the
-    // plan is re-shown and saved for what the action changed in it, such as a
-    // task's status, without waiting for the next tick.
-    if (deps.session.planState) deps.setCurrentPlan(deps.session.planState);
-    deps.chatProvider.showPlan(deps.getCurrentPlan());
-    deps.persistState();
-  } catch (err) {
-    deps.chatProvider.showError(`Isolation action failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 /** Open the run's unified diff in a read-only editor tab rather than a temp file. */
-async function openDiff(diff: string): Promise<void> {
+export async function openDiff(diff: string): Promise<void> {
   if (!diff.trim()) {
     void vscode.window.showInformationMessage('The isolated run has no changes against its base ref.');
     return;

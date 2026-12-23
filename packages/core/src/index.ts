@@ -251,6 +251,8 @@ export type { TaskEditOptions } from './services/PlanEditor';
 export { cardEditPatch, isCardEdit, type CardEdit } from './services/CardEdit';
 export type { RevertPreviewTask, RevertRefusal, RevertRefusalReason, RevertScope, TaskRevertPreview } from './services/taskRevert';
 export { ExecutionCommands } from './services/ExecutionCommands';
+export { checkpointCommand, checkpointNotWaiting, type CheckpointCommand } from './services/checkpointAnswer';
+export { approvalCommand, APPROVAL_NOT_OUTSTANDING, type ApprovalCommand } from './services/approvalAnswer';
 export type { ExecutionCommand, CommandOutcome, CommandPayload, Consent, LoopGuard, ExecutionHost } from './services/ExecutionCommands';
 export { FLOOR_GRANTS, GRANTS, SHAPE_LIMITS, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
 export { parseExecutionCommand, type ParsedCommand } from './services/executionCommandShape';
@@ -314,6 +316,7 @@ export type {
   ChildControlOutcome,
 } from './services/SessionMessage';
 export { EMPTY_RUN, reduceRun } from './services/runView';
+export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';
 export { IDLE_ACTIVITY } from './services/SessionMessage';
 export { beforeOpenTurn, serializeTask, serializeTaskStatus, serializePlan, surfacePlan, surfacePlanState, executionSummary, everyTaskPassed, truncateCheckpointSummary, CHECKPOINT_TRUNCATE_LENGTH, type ExecutionSummary } from './services/SessionMessage';

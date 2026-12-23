@@ -27,6 +27,6 @@ export async function readRemoteHolder(
   if (answer.kind === 'unreadable') return { ok: false, message: sshProblem(parsed.target, run).message };
   if (answer.kind === 'none') return { ok: true, record: null };
   const record = parseLeaseRecord(answer.lease);
-  if (!record || !holderLives(record, answer.now * 1000, () => answer.alive)) return { ok: true, record: null };
+  if (!record || record.deleted || !holderLives(record, answer.now * 1000, () => answer.alive)) return { ok: true, record: null };
   return { ok: true, record, ...(answer.token !== undefined ? { token: answer.token } : {}) };
 }

@@ -72,12 +72,11 @@ describe('planSummaryLabel', () => {
     expect(planSummaryLabel([task(), task({ id: 't2', order: 2 })])).toBe('2 tasks');
   });
 
-  it('reports done and running alongside the total', () => {
+  it('reports core\'s done and total, and how many of the same tasks run', () => {
     const tasks = [
-      task({ id: 't1', order: 1, status: 'completed' }),
-      task({ id: 't2', order: 2, status: 'completed' }),
-      task({ id: 't3', order: 3, status: 'in_progress' }),
-      task({ id: 't4', order: 4 }),
+      task({ id: 't1', order: 1, status: 'completed', subtasks: [task({ id: 's1', order: 1, status: 'in_progress' })] }),
+      task({ id: 't2', order: 2, status: 'skipped' }),
+      task({ id: 't3', order: 3 }),
     ];
     expect(planSummaryLabel(tasks)).toBe('4 tasks · 2 done · 1 running');
   });

@@ -34,7 +34,7 @@ function harness() {
   };
   const write = vi.fn<(saved: LegacyPlanState) => void>(() => sent.push('save'));
   const notice = vi.fn<(message: string) => void>();
-  const deps = { plan: (): LegacyPlanState | null => plan, write, heldElsewhere: (): SessionHeld | null => null, store, status, notice };
+  const deps = { plan: (): LegacyPlanState | null => plan, write, heldElsewhere: (): SessionHeld | null => null, store, status, notice, publishRun: () => {} };
   const saves = new SessionSaves(deps);
   saves.load(() => {}, () => {}, false);
   const refuse = () => write.mockImplementation(() => { throw new Error('disk full'); });

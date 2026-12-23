@@ -7,7 +7,7 @@
 // Part of childNavigation.e2e: split by describe so CI's shards (vitest splits by file) balance. Helpers: childNavigationKit.ts
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { readdirSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { LeaseHost } from '../sessionLease';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
@@ -76,6 +76,24 @@ describe('selecting a child plan', () => {
     expect(view.child).toMatchObject({ sessionId: entry.sessionId, title: 'Delegated subtree', state: 'ended' });
     expect(view.goal).toContain('Write a');
     expect(view.run.tasks.map((task) => [task.id, task.status])).toEqual([['a', 'completed']]);
+    parent.destroy();
+  });
+
+  it('tells whoever watches it as its run ends that its work is on the delegated task\'s branch, not the user\'s (ADR-0055 D12)', async () => {
+    const { runner, release } = heldTasks(['a']);
+    const { parent, root } = tree({ d: [SUBMIT([childTask('a', 1)]), DONE] }, { runner });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
+    const [entry] = await parent.children.list();
+    const said: string[] = [];
+    (await parent.children.find(entry.sessionId))!.watch((frame) => { if (frame.type === 'notice') said.push(frame.message); });
+
+    release('a');
+    await vi.waitFor(() => expect(parent.planTasks[0].status).toBe('completed'), WAIT);
+
+    expect(said).toContain('Everything this run landed is merged into its delegated task\'s branch already.');
+    expect(said).not.toContain('Everything this run landed is merged into your branch already.');
+    expect(existsSync(join(root, 'a.txt'))).toBe(false);
     parent.destroy();
   });
 

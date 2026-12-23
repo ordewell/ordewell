@@ -9,6 +9,7 @@ import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview, WebviewToHost } from '@ordewell/ui/protocol';
 import { routeWebviewMessage, sendNextHeldPrompt, type WebviewRouterDeps } from '../webviewRouter';
+import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 
@@ -80,20 +81,7 @@ function harness(aiService: Partial<IAiService> = { hasActiveConversation: () =>
     sendRunners: vi.fn(),
     settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
     log: () => {},
-    extension: {
-      ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
-      refreshModels: vi.fn(),
-      runSlashCommand: vi.fn(async () => {}),
-      setPlanner: vi.fn(async () => {}),
-      setPlannerModel: vi.fn(async () => {}),
-      openTaskLog: vi.fn(),
-      openFile: vi.fn(),
-      openLink: vi.fn(),
-      setPlanDockHeight: vi.fn(),
-      changeSettings: vi.fn(async () => {}),
-      setRunnerEnabled: vi.fn(async () => {}),
-      loginPlanner: vi.fn(async () => {}),
-    },
+    extension: fakeExtensionHandlers(),
     getPendingRunners: () => pending,
     setPendingRunners: (r) => { pending = r; },
   };
@@ -170,12 +158,6 @@ describe('webview messages reach the session through one entry point each', () =
       expect(taskOf(h.session, 't1')?.taskMode).toBe('plan');
     });
 
-    it('hand-set skills land in the session, trimmed and deduplicated', async () => {
-      await h.route({ type: 'editTask', taskId: 't1', edit: { kind: 'skills', skills: [' tdd', 'tdd'] } });
-
-      expect(taskOf(h.session, 't1')?.skills).toEqual(['tdd']);
-    });
-
     it('a prompt edit lands in the session and is shown', async () => {
       await h.route({ type: 'editTask', taskId: 't2', edit: { kind: 'prompt', prompt: 'stream it in chunks' } });
 
@@ -183,12 +165,6 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.lastPlan()?.tasks.find((t) => t.id === 't2')?.prompt).toBe('stream it in chunks');
     });
 
-    it('clearing every dependency is an edit, not a removal', async () => {
-      await h.route({ type: 'editTask', taskId: 't2', edit: { kind: 'dependencies', dependencies: [] } });
-
-      expect(taskOf(h.session, 't2')?.dependencies).toEqual([]);
-      expect(h.session.planTasks).toHaveLength(2);
-    });
   });
 
   describe('task actions', () => {
@@ -312,6 +288,13 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.session.planTasks.map((t) => t.id)).toEqual(['t2']);
     });
 
+    it('goes back to the welcome once the last task is removed', async () => {
+      showWarningMessage.mockResolvedValue('Remove');
+      await h.route({ type: 'removeTask', taskId: 't1' });
+      await h.route({ type: 'removeTask', taskId: 't2' });
+      expect(h.posts.filter((m) => m.type === 'setState').at(-1)).toEqual({ type: 'setState', state: 'empty' });
+    });
+
     it('adds a drafted task, and ignores a draft with no title', async () => {
       await h.route({ type: 'addTask', draft: { title: '   ', dependencies: [] } });
       expect(h.session.planTasks).toHaveLength(2);
@@ -320,105 +303,41 @@ describe('webview messages reach the session through one entry point each', () =
       expect(h.session.planTasks.at(-1)).toMatchObject({ title: 'Docs', prompt: 'Docs', dependencies: ['t2'] });
     });
 
-    it('answers a checkpoint either way through the seam, a rejection carrying its reason', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
+    // What an answer sends and says is the shared handler's (ui's WebviewHandler.test.ts); these are the Session under it, and this window's toast.
+    it('answers a waiting checkpoint through the seam as the user, and shows a refusal as a warning beside the card', async () => {
+      vi.spyOn(h.session, 'awaitsCheckpoint').mockReturnValue(true);
+      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The budget is spent.' });
 
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true });
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t2', taskId: 't2', approved: false, reason: 'wrong approach' });
+      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.', raiseTokens: 700_000 });
 
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'answer_checkpoint', task: 't1', answer: 'approve' }, { kind: 'user' }],
-        [{ command: 'answer_checkpoint', task: 't2', answer: 'reject', reason: 'wrong approach' }, { kind: 'user' }],
-      ]);
-    });
-
-    it('tells the webview when the seam refuses a checkpoint answer, so the question is its to show again', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The budget is spent.' });
-
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.' });
-
+      expect(execute.mock.calls).toEqual([[{ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Round half up.', raiseTokens: 700_000 }, { kind: 'user' }]]);
       expect(showWarningMessage).toHaveBeenCalledWith('The budget is spent.');
-      // The answer's id travels back, so a refusal that comes after the question moved on still finds its words.
       expect(h.posts).toContainEqual({ type: 'checkpointResult', answerId: 'a-t1', error: 'The budget is spent.' });
     });
 
-    it('tells the webview when the answer was taken, as no refusal', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
+    it('refuses the checkpoint of a task that waits at none in the daemon\'s words, before the seam', async () => {
+      const execute = vi.spyOn(h.session, 'execute');
 
       await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true });
 
-      expect(h.posts.filter((m) => m.type === 'checkpointResult')).toEqual([{ type: 'checkpointResult', answerId: 'a-t1' }]);
-    });
-
-    it('approves a delegated task\'s question with words and a raise, as the TUI and the daemon do', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
-
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t1', taskId: 't1', approved: true, reason: 'Round half up.', raiseTokens: 700_000 });
-      await h.route({ type: 'answerCheckpoint', answerId: 'a-t2', taskId: 't2', approved: true, raiseTokens: 5 });
-
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Round half up.', raiseTokens: 700_000 }, { kind: 'user' }],
-        [{ command: 'answer_checkpoint', task: 't2', answer: 'approve', raiseTokens: 5 }, { kind: 'user' }],
+      expect(execute).not.toHaveBeenCalled();
+      expect(h.posts.filter((m) => m.type === 'checkpointResult')).toEqual([
+        { type: 'checkpointResult', answerId: 'a-t1', error: 'The task is not waiting at a checkpoint: it was answered already, withdrawn, or has no runner left to hear it.' },
       ]);
     });
 
-    it('answers an escalation through the session and tells the webview what it said, a refusal in its own words', async () => {
+    it('answers an escalation through the session, and says what held a Merge all it stopped, with no toast', async () => {
+      const blocked = [{ repo: '.', reason: 'uncommitted-changes' as const, files: ['src/login.tsx'] }];
       const answer = vi.spyOn(h.session, 'answerEscalation')
-        .mockResolvedValueOnce({ ok: true, message: 'Retried.' })
-        .mockResolvedValueOnce({ ok: false, outcome: 'refused', message: 'That is no longer waiting on you.' });
+        .mockResolvedValueOnce({ ok: false, outcome: 'refused', message: 'Merge all stopped.', payload: { kind: 'merge', result: { outcome: 'blocked', blocked } } });
 
-      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'failed:t1:2', option: 'retry' });
-      await h.route({ type: 'answerEscalation', requestId: 'r2', id: 'failed:t1:1', option: 'complete', note: 'by hand', confirmed: true });
+      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'merge-gate:t2', option: 'merge', note: 'go', confirmed: true });
 
-      expect(answer.mock.calls).toEqual([
-        ['failed:t1:2', 'retry', undefined, undefined],
-        ['failed:t1:1', 'complete', 'by hand', true],
-      ]);
+      expect(answer.mock.calls).toEqual([['merge-gate:t2', 'merge', 'go', true]]);
       expect(h.posts.filter((m) => m.type === 'escalationAnswered')).toEqual([
-        { type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: true },
-        { type: 'escalationAnswered', requestId: 'r2', id: 'failed:t1:1', ok: false, message: 'That is no longer waiting on you.' },
+        { type: 'escalationAnswered', requestId: 'r1', id: 'merge-gate:t2', ok: false, message: 'Merge all stopped.', heldBy: blocked },
       ]);
-    });
-
-    it('tells the webview an escalation answer threw, so its entry does not stay sending', async () => {
-      vi.spyOn(h.session, 'answerEscalation').mockRejectedValue(new Error('git said no'));
-
-      await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'failed:t1:2', option: 'retry' });
-
-      expect(h.posts.filter((m) => m.type === 'escalationAnswered')).toEqual([
-        { type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: false, message: 'git said no' },
-      ]);
-    });
-
-    it('sends a message, a removal, an interrupt and a force send through the command seam as the user', async () => {
-      const execute = vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: true, message: 'done' });
-
-      await h.route({ type: 'sendTaskMessage', taskId: 't1', text: 'use Postgres' });
-      await h.route({ type: 'removeQueuedTaskMessage', taskId: 't1', id: 'msg-1' });
-      await h.route({ type: 'interruptTask', taskId: 't1' });
-      await h.route({ type: 'sendTaskMessageNow', taskId: 't1', text: 'stop now' });
-      await h.route({ type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'msg-1' });
-
-      expect(execute.mock.calls).toEqual([
-        [{ command: 'message_task', task: 't1', text: 'use Postgres' }, { kind: 'user' }],
-        [{ command: 'remove_queued', task: 't1', id: 'msg-1' }, { kind: 'user' }],
-        [{ command: 'interrupt_task', task: 't1' }, { kind: 'user' }],
-        [{ command: 'message_task', task: 't1', text: 'stop now', force: true }, { kind: 'user' }],
-        [{ command: 'force_send_queued', task: 't1', id: 'msg-1' }, { kind: 'user' }],
-      ]);
-    });
-
-    it('tells the user when a queued message could not be taken back or sent now', async () => {
-      vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'The runner has already read that message.' });
-      showWarningMessage.mockClear();
-
-      await h.route({ type: 'removeQueuedTaskMessage', taskId: 't1', id: 'msg-1' });
-      await h.route({ type: 'sendQueuedTaskMessageNow', taskId: 't1', id: 'msg-1' });
-
-      expect(showWarningMessage.mock.calls.map((c) => String(c[0]))).toEqual([
-        'The runner has already read that message.',
-        'The runner has already read that message.',
-      ]);
+      expect(showWarningMessage).not.toHaveBeenCalled();
     });
 
     describe('a runner request\'s card', () => {
@@ -438,16 +357,6 @@ describe('webview messages reach the session through one entry point each', () =
         expect(resolve).not.toHaveBeenCalled();
       });
 
-      it('shows a refused answer instead of dropping it', async () => {
-        vi.spyOn(h.session, 'outstandingApprovals').mockReturnValue([runnerRequest]);
-        vi.spyOn(h.session, 'execute').mockResolvedValue({ ok: false, outcome: 'refused', message: 'Task #1 "Parse JSON" has no request waiting for an answer.' });
-        showWarningMessage.mockClear();
-
-        await h.route({ type: 'resolveApproval', id: 'ap-1', granted: false });
-
-        expect(showWarningMessage).toHaveBeenCalledWith('Task #1 "Parse JSON" has no request waiting for an answer.');
-      });
-
       it('leaves a request that is not a runner\'s to the approval path', async () => {
         vi.spyOn(h.session, 'outstandingApprovals').mockReturnValue([{ id: 'ap-2', createdAt: '', request: { kind: 'task_start', subject: 'Start #1', scope: 'task_start' } }]);
         const execute = vi.spyOn(h.session, 'execute');
@@ -457,6 +366,12 @@ describe('webview messages reach the session through one entry point each', () =
 
         expect(resolve).toHaveBeenCalledWith('ap-2', true);
         expect(execute).not.toHaveBeenCalled();
+      });
+
+      it('says so when nothing waits for the answer any more', async () => {
+        await h.route({ type: 'resolveApproval', id: 'gone', granted: true });
+
+        expect(showWarningMessage.mock.calls.map((c) => c[0])).toEqual(['Approval is no longer outstanding: it timed out or was already answered.']);
       });
     });
 
@@ -473,12 +388,32 @@ describe('webview messages reach the session through one entry point each', () =
     });
   });
 
+  describe('the run\'s isolated work', () => {
+    it('opens the run\'s diff in an editor, and says when there is none', async () => {
+      vi.spyOn(h.session, 'reviewRunDiff').mockResolvedValueOnce('diff --git a/x b/x').mockResolvedValueOnce('');
+      await h.route({ type: 'isolationAction', action: 'reviewDiff' });
+      expect(vscode.workspace.openTextDocument).toHaveBeenCalledWith({ content: 'diff --git a/x b/x', language: 'diff' });
+
+      await h.route({ type: 'isolationAction', action: 'reviewDiff' });
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith('The isolated run has no changes against its base ref.');
+    });
+
+    it('re-shows and saves the plan after an act on it', async () => {
+      const resolve = vi.spyOn(h.session, 'resolveConflictAsTask').mockResolvedValue(h.session.planState!);
+      await h.route({ type: 'isolationAction', action: 'resolveConflict', taskId: 't1' });
+      expect(resolve).toHaveBeenCalledWith('t1');
+      expect(h.lastPlan()?.tasks).toHaveLength(2);
+      expect(h.deps.persistState).toHaveBeenCalled();
+    });
+  });
+
   describe('a handler that rejects', () => {
     it.each([
       ['setPlanner', { type: 'setPlanner', provider: 'openrouter', requestId: 'req-1' }],
       ['setPlannerModel', { type: 'setPlannerModel', modelId: 'some/model' }],
-      ['changeSettings', { type: 'changeSettings', change: { key: 'maxParallelSessions', value: 2 } }],
-    ] as unknown as Array<[keyof WebviewRouterDeps['extension'], WebviewToHost]>)(
+      ['saveRunBlock', { type: 'changeSettings', change: { maxParallel: 2 } }],
+      ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'req-1' }],
+    ] as Array<[keyof WebviewRouterDeps['extension'], WebviewToHost]>)(
       'tells the user instead of leaving %s an unhandled rejection',
       async (handler, msg) => {
         vi.mocked(h.deps.extension[handler] as (...args: unknown[]) => unknown).mockRejectedValueOnce(new Error('config write refused'));
@@ -492,13 +427,13 @@ describe('webview messages reach the session through one entry point each', () =
     it.each<['addTask' | 'removeTask', WebviewToHost]>([
       ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }],
       ['removeTask', { type: 'removeTask', taskId: 't2' }],
-    ])('tells the user when the session refuses a %s', async (method, msg) => {
+    ])('tells the user when the session refuses a %s, as it does for an edit', async (method, msg) => {
       showWarningMessage.mockResolvedValue('Remove');
       vi.spyOn(h.session, method).mockRejectedValue(new Error('plan is locked'));
 
       await expect(h.route(msg)).resolves.toBeUndefined();
 
-      expect(h.deps.notifications.error).toHaveBeenCalledWith(expect.stringContaining('plan is locked'));
+      expect(showWarningMessage).toHaveBeenLastCalledWith('plan is locked');
     });
   });
 
@@ -550,7 +485,7 @@ describe('webview messages reach the session through one entry point each', () =
       await h.route({ type: 'sendMessage', text: '/refresh', typed: true });
       await h.route({ type: 'sendMessage', text: '/my-skill do it', typed: true });
 
-      expect(h.deps.extension.runSlashCommand).toHaveBeenCalledWith('/refresh');
+      expect(h.deps.extension.slashCommand).toHaveBeenCalledWith('/refresh');
       expect(converse).toHaveBeenCalledWith('/my-skill do it', { surface: 'vscode' });
     });
 
@@ -715,13 +650,13 @@ describe('webview messages reach the session through one entry point each', () =
     [{ type: 'ready' }, 'ready', []],
     [{ type: 'refreshModels' }, 'refreshModels', [false]],
     [{ type: 'refreshModels', rediscover: true }, 'refreshModels', [true]],
-    [{ type: 'setPlanner', provider: 'codex', requestId: 'req-2' }, 'setPlanner', ['codex', 'req-2']],
-    [{ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' }, 'setPlannerModel', ['gpt-5', 'high', 'openai']],
+    [{ type: 'setPlanner', provider: 'codex', requestId: 'req-2' }, 'setPlanner', ['codex']],
+    [{ type: 'setPlannerModel', modelId: 'gpt-5', effort: 'high', provider: 'openai' }, 'setPlannerModel', [{ provider: 'openai', model: 'gpt-5', effort: 'high' }]],
     [{ type: 'openTaskLog', taskId: 't1' }, 'openTaskLog', ['t1']],
     [{ type: 'openFile', path: '.ordewell/sessions/s1/tasks/t1/1.patch' }, 'openFile', ['.ordewell/sessions/s1/tasks/t1/1.patch']],
     [{ type: 'setPlanDockHeight', height: 320 }, 'setPlanDockHeight', [320]],
-    [{ type: 'changeSettings', change: { run: { autorun: true } } }, 'changeSettings', [{ run: { autorun: true } }]],
-    [{ type: 'setRunnerEnabled', runnerId: 'codex', enabled: false, requestId: 'req-1' }, 'setRunnerEnabled', ['codex', false, 'req-1']],
+    [{ type: 'changeSettings', change: { run: { wakeUpReadBudget: 20 } } }, 'saveRunBlock', [{ run: { wakeUpReadBudget: 20 } }, expect.any(String)]],
+    [{ type: 'setRunnerEnabled', runnerId: 'codex', enabled: false, requestId: 'req-1' }, 'setRunnerEnabled', ['codex', false]],
     [{ type: 'loginPlanner', runner: 'codex' }, 'loginPlanner', ['codex']],
     // No runner is the active planner's login, which the host resolves.
     [{ type: 'loginPlanner' }, 'loginPlanner', [undefined]],

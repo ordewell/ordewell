@@ -175,7 +175,7 @@ describe('who may write one (ADR-0056 M2, M4, ADR-0055 D2, D19)', () => {
     tasks: () => before,
     runners: () => runners,
     catalog: () => ({ modelsByRunner: {}, runnerModes: modes }),
-    ...(mandate ? { node: () => ({ mandate, level, ...(budget ? { budget } : {}) }) } : {}),
+    ...(mandate ? { node: () => ({ mandate, level, offered: true, ...(budget ? { budget } : {}) }) } : {}),
     ...(asChild && mandate ? { child: () => ({ depth: level, mandate: () => mandate }) } : {}),
   });
 

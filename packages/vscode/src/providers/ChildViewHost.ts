@@ -1,8 +1,6 @@
-import type { ChildDirectory, ChildPlanHandle } from '@ordewell/core';
-import { ChildView } from '@ordewell/ui/host';
+import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, type ChildDirectory, type ChildPlanHandle } from '@ordewell/core';
+import { ChildView, messageOf, type ChildPlanPort } from '@ordewell/ui/host';
 import type { ChildCheckpointAnswer, HostToWebview } from '@ordewell/ui/protocol';
-
-const NOT_OPEN = 'The child plan is no longer open.';
 
 /**
  * What a surface says for a refusal. An ended child's own text offers a
@@ -10,13 +8,11 @@ const NOT_OPEN = 'The child plan is no longer open.';
  * certain.
  */
 export function refusalText(outcome: { code: string; message: string }): string {
-  return outcome.code === 'view_only' ? 'This child plan has ended, so it only reads.' : outcome.message;
+  return outcome.code === 'view_only' ? CHILD_PLAN_ENDED : outcome.message;
 }
 
-function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error); }
-
 /** Keeps a selected child behind the root directory's tree membership check. */
-export class ChildViewHost {
+export class ChildViewHost implements Omit<ChildPlanPort, 'openTaskLog'> {
   private selected: { id: string; handle: ChildPlanHandle; unwatch: () => void; view: ChildView } | undefined;
   private generation = 0;
   private unlisten: (() => void) | undefined;
@@ -82,43 +78,29 @@ export class ChildViewHost {
     view.open();
   }
 
-  async message(id: string, text: string): Promise<void> {
-    const report = (result: { status?: 'woken' | 'queued'; error?: string }) => this.post({ type: 'childMessageResult', childId: id, ...result });
-    let handle: ChildPlanHandle;
-    try {
-      if (!text.trim()) throw new Error(NOT_OPEN);
-      handle = await this.reach(id);
-      const outcome = handle.message(text);
-      report(outcome.ok ? { status: outcome.status } : { error: refusalText(outcome) });
-    } catch (error) {
-      report({ error: errorText(error) });
-      return;
-    }
-    this.showViewAfter(id, handle);
+  async message(id: string, text: string): Promise<'woken' | 'queued'> {
+    const outcome = (await this.reach(id)).message(text);
+    if (!outcome.ok) throw new Error(refusalText(outcome));
+    return outcome.status;
   }
 
-  /** The person's answer on this child's own task (ADR-0055 D20), so a depth-2 question never reaches the root. */
-  async answer(answer: ChildCheckpointAnswer): Promise<void> {
-    const { answerId, childId, taskId, question, answer: decision, reason } = answer;
-    const report = (error?: string) => this.post({ type: 'checkpointResult', answerId, ...(error !== undefined ? { error } : {}) });
-    let handle: ChildPlanHandle;
-    try {
-      handle = await this.reach(childId);
-      const outcome = await handle.control(taskId, { kind: 'checkpoint', answer: decision, question, ...(reason ? { reason } : {}) });
-      report(outcome.ok ? undefined : refusalText(outcome));
-    } catch (error) {
-      report(errorText(error));
-      return;
-    }
-    // Not waiting any more: what is shown next is the question that is.
-    this.showViewAfter(childId, handle);
+  async answer({ childId, taskId, question, answer, reason }: ChildCheckpointAnswer): Promise<void> {
+    const handle = await this.reach(childId);
+    const outcome = await handle.control(taskId, { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) });
+    if (!outcome.ok) throw new Error(refusalText(outcome));
+  }
+
+  async show(id: string): Promise<void> {
+    if (this.selected?.id !== id) return;
+    const handle = await this.directory().find(id);
+    if (handle && this.selected?.id === id) this.post({ type: 'childView', view: handle.view() });
   }
 
   /** A handle speaks for the tree it was found in, so every action finds it again. */
   private async reach(id: string): Promise<ChildPlanHandle> {
-    if (this.selected?.id !== id) throw new Error(NOT_OPEN);
+    if (this.selected?.id !== id) throw new Error(CHILD_PLAN_NOT_OPEN);
     const handle = await this.directory().find(id);
-    if (!handle || this.selected?.id !== id) throw new Error(NOT_OPEN);
+    if (!handle || this.selected?.id !== id) throw new Error(CHILD_PLAN_NOT_OPEN);
     return handle;
   }
 
@@ -131,21 +113,11 @@ export class ChildViewHost {
     if (handle) { this.post({ type: 'childView', view: handle.view() }); return; }
     this.close();
     this.post({ type: 'childClosed' });
-    this.post({ type: 'childNotice', childId: selected.id, message: NOT_OPEN });
-  }
-
-  private showView(id: string, handle: ChildPlanHandle): void {
-    if (this.selected?.id === id) this.post({ type: 'childView', view: handle.view() });
-  }
-
-  /** The result is told by now, and a view that cannot be read is no second word on it: a person told "refused" of what landed would send it again. */
-  private showViewAfter(id: string, handle: ChildPlanHandle): void {
-    try { this.showView(id, handle); }
-    catch (error) { this.post({ type: 'childNotice', childId: id, message: errorText(error) }); }
+    this.post({ type: 'childNotice', childId: selected.id, message: CHILD_PLAN_NOT_OPEN });
   }
 
   close(): void { ++this.generation; this.closeSelection(); }
   dispose(): void { this.close(); ++this.refreshSequence; this.unlisten?.(); this.unlisten = undefined; }
   private closeSelection(): void { this.selected?.unwatch(); this.selected = undefined; }
-  private report(error: unknown): void { this.post({ type: 'childNotice', childId: this.selected?.id ?? '', message: errorText(error) }); }
+  private report(error: unknown): void { this.post({ type: 'childNotice', childId: this.selected?.id ?? '', message: messageOf(error) }); }
 }

@@ -1,4 +1,4 @@
-import { LegacyPlanState, Session, SessionHeldError, describeHeld, saveState, loadState, saveSession, loadSession, isUserMessage } from '@ordewell/core';
+import { LegacyPlanState, Session, SessionHeldError, describeHeld, saveState, loadState, saveSession, loadSession, savedSessionGone, isUserMessage } from '@ordewell/core';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { workspaceFolderRoot } from '../adapters/workspaceFolder';
 
@@ -54,6 +54,11 @@ export function restoreState(deps: PersistenceDeps): void {
   // written. After a crash, reopening that older snapshot under the same id
   // would overwrite completed work on the next save.
   const latest = restored?.sessionId ? loadSession(restored.sessionId, deps.workspaceRoot()) : null;
+  // Deleted from another surface while no window was open: restoring its snapshot would save it back.
+  if (restored?.sessionId && restored.sessionSaved && !latest && savedSessionGone(restored.sessionId, deps.workspaceRoot())) {
+    deps.log(`Session ${restored.sessionId} was deleted since this window last had it open: not restored.`);
+    return;
+  }
   const saved = latest && restored && Date.parse(latest.meta.updatedAt) >= Date.parse(restored.plan.lastUpdated)
     ? latest.plan
     : restored?.plan;

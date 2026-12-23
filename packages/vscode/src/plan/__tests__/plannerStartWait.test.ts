@@ -10,8 +10,9 @@ import {
 import { fakeConfig, fakeFileSystem } from '@ordewell/core/testing';
 import { ChatViewProvider } from '../../providers/ChatViewProvider';
 import type { HostToWebview } from '@ordewell/ui/protocol';
-import { handleNewSession, handleStartPlanning, handleStopPlanning, type PlanManagerDeps } from '../PlanManager';
+import { handleNewSession, handleStartPlanning } from '../PlanManager';
 import { routeWebviewMessage, type WebviewRouterDeps } from '../webviewRouter';
+import { fakeExtensionHandlers } from '../../test/extensionHandlers';
 
 /** No AI_PROVIDER and no key: the planner is whatever the probe records, openrouter until it answers. */
 function keylessConfig() {
@@ -101,20 +102,7 @@ describe('a first goal waiting for the installed-agent probe', () => {
       sendRunners: vi.fn(),
       settingsService: { getEnabledRunners: () => undefined, updateEnabledRunners: vi.fn() },
       log: () => {},
-      extension: {
-        ready: vi.fn(), refreshChildren: vi.fn(async () => {}), openChild: vi.fn(async () => {}), closeChild: vi.fn(), messageChild: vi.fn(async () => {}), answerChildCheckpoint: vi.fn(async () => {}), openChildTaskLog: vi.fn(async () => {}),
-        refreshModels: vi.fn(),
-        runSlashCommand: vi.fn(async () => {}),
-        setPlanner: vi.fn(async () => {}),
-        setPlannerModel: vi.fn(async () => {}),
-        openTaskLog: vi.fn(),
-        openFile: vi.fn(),
-        openLink: vi.fn(),
-        setPlanDockHeight: vi.fn(),
-        changeSettings: vi.fn(async () => {}),
-        setRunnerEnabled: vi.fn(async () => {}),
-        loginPlanner: vi.fn(async () => {}),
-      },
+      extension: fakeExtensionHandlers(),
       getPendingRunners: () => pending,
       setPendingRunners: (r) => { pending = r; },
     };
@@ -152,7 +140,7 @@ describe('a first goal waiting for the installed-agent probe', () => {
     const start = h.route({ type: 'sendMessage', typed: true, text: 'Build an inventory service', runners: ['claude-code'] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     await h.route({ type: 'holdPrompt', text: 'Use Postgres' });
-    handleStopPlanning(h.deps);
+    await h.route({ type: 'stopResearch' });
     await start;
     expect(h.session.isPlannerBusy).toBe(false);
 
@@ -241,14 +229,11 @@ describe('a restored message waiting for the installed-agent probe', () => {
       pendingTurns: [{ id: 'turn-1', source: 'user', text: 'Postgres', timestamp: now }],
     };
     session.loadPlan(saved, 'ship it', '/nonexistent-ordewell-test-root');
-    const log = vi.fn();
-    const deps = { session, chatProvider: { conversation: { stop: vi.fn() } }, log } as unknown as PlanManagerDeps;
 
-    handleStopPlanning(deps);
+    session.abortPlannerTurn();
     answer({ usable: true });
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    expect(log).toHaveBeenCalledWith('Research stopped');
     expect(planner.startConversation).not.toHaveBeenCalled();
     expect(planner.continueConversation).not.toHaveBeenCalled();
     expect(runner.spawn).not.toHaveBeenCalled();

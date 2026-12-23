@@ -8,6 +8,7 @@ import {
   OUTPUT_LINES_DEFAULT, OUTPUT_LINES_MAX, OUTPUT_TAIL_MAX_CHARS, TASK_QUERY_TASK_FIELDS, TASK_READ_ANSWER_OR_EDIT,
   type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog, type TaskQueryField,
 } from './TaskQuery';
+import { checkpointCommand } from './checkpointAnswer';
 import type { TaskOp } from './TaskOps';
 import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
@@ -154,11 +155,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       ...(approval !== undefined ? { approval } : {}),
       ...(note !== undefined ? { note } : {}),
     }),
-    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }) => execute({
-      command: 'answer_checkpoint', task: String(task), answer: reply,
-      ...(reason !== undefined ? { reason } : {}),
-      ...(raiseTokens !== undefined ? { raiseTokens } : {}),
-    }),
+    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }) => execute(checkpointCommand(String(task), reply, { reason, raiseTokens })),
     mergeAll: () => execute({ command: 'merge_all' }),
     runScript: ({ title, commands, script, timeoutMs, outsideCheckout, dependencies }, { signal }) => execute({
       command: 'run_script', title,

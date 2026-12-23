@@ -225,6 +225,44 @@ describe('what each option does, in its own facts', () => {
   });
 });
 
+describe('in a child plan, whose run merges into its delegated task\'s branch (ADR-0055 D12)', () => {
+  const CHILD: Partial<EscalationRun> = { inChildPlan: true };
+  const USERS = /your (branch|checkout)|branch you have checked out/;
+
+  // A child's run starts over a dirty tree from its committed HEAD, so none is ever turned away.
+  it.each(KINDS.filter((kind) => kind !== 'blocked-run'))('never calls a branch or a tree the user\'s on a %s wait', (kind) => {
+    for (const merging of [{}, { autoMerges: true }, { mergesAtClose: true }]) {
+      const found = listFor(EVERY_KIND[kind][0], { ...EVERY_KIND[kind][1], run: { ...EVERY_KIND[kind][1].run, ...CHILD, ...merging } }).find((e) => e.kind === kind);
+      if (!found) continue;
+      expect(JSON.stringify(found.guide)).not.toMatch(USERS);
+    }
+  });
+
+  it('says Merge all lands the work in the delegated task\'s branch', () => {
+    const { guide } = entryOf('merge-all', CHILD);
+    expect(guide?.why).toBe('The run\'s work has landed on the run\'s integration branch ordewell/r1/integration, not yet in its delegated task\'s branch. It waits for you to merge it.');
+    expect(guide?.effects['merge-all']).toBe('Lands the run\'s work on its delegated task\'s branch, not on the run\'s integration branch ordewell/r1/integration: all of it, or nothing if any part cannot merge.');
+    expect(guide?.recommended.reason).toBe('It brings the run\'s work into its delegated task\'s branch. Look over the changes first.');
+    expect(guide?.afterwards.text).toBe('Merging starts nothing new: once it is done, the run\'s work is in its delegated task\'s branch.');
+  });
+
+  it('names that branch at a merge gate', () => {
+    const entry = entryOf('merge-gate', CHILD);
+    expect(entry.reason).toBe('Waits for Merge all: the work of #1 is not merged into its delegated task\'s branch yet.');
+    expect(entry.guide?.why).toBe('#2 "Publish" cannot start yet: it needs the work of #1 in its delegated task\'s branch, and that work is still on the run\'s integration branch ordewell/r1/integration. It waits for Merge all.');
+    expect(entry.guide?.effects['force-start']).toBe('Starts it now, without the work of #1 in its delegated task\'s branch.');
+  });
+
+  it('says automatic merging goes into that branch', () => {
+    expect(entryOf('failed', { ...CHILD, autoMerges: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself. Ordewell merges each approved task\'s work into its delegated task\'s branch by itself.');
+    expect(entryOf('failed', { ...CHILD, mergesAtClose: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself. When the run ends, it merges what landed into its delegated task\'s branch by itself.');
+  });
+
+  it('says a script running in the delegated task\'s worktree holds automatic merging', () => {
+    expect(entryOf('merge-gate', { ...CHILD, autoMerges: true, opsInCheckout: ['#3'] }).reason).toBe('Waits for Merge all: the work of #1 is not merged into its delegated task\'s branch yet. Automatic merging waits for #3, which runs in its delegated task\'s worktree.');
+  });
+});
+
 describe('whether the run carries on by itself', () => {
   it.each<[string, EscalationKind, Partial<EscalationRun>, boolean]>([
     ['a scheduling run, after a failed task', 'failed', { open: true }, true],

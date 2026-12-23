@@ -1024,7 +1024,8 @@ export class IsolationRunController {
     if (mode !== 'isolated' || !run) return;
     await this.refreshInHead();
     if (this.allMerged(run)) {
-      this.tell('info', 'Everything this run landed is merged into your branch already.');
+      // A child's landed work goes into its delegated task's branch, never the user's (ADR-0055 D12).
+      this.tell('info', `Everything this run landed is merged into ${this.inChildPlan ? 'its delegated task\'s branch' : 'your branch'} already.`);
       await this.clearMerged(run);
       return;
     }
@@ -1230,7 +1231,7 @@ export class IsolationRunController {
     const result = await this.isolation.mergeIntoCheckedOut(run);
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
-    const { level, message } = describeMergeResult(result, branch, group, repaired);
+    const { level, message } = describeMergeResult(result, branch, group, repaired, this.inChildPlan);
     if (says(result)) this.tell(level, message);
     if (result.outcome !== 'merged') return result;
     await this.refreshInHead();
