@@ -132,6 +132,8 @@ export class SessionSaves {
   private savedAt = 0;
   private due = 0;
   private held = false;
+  /** The host is going: nothing more is written; see {@link leave}. */
+  private left = false;
   /** The user was told the disk is refusing this session's saves, and none has landed since. */
   private failureSaid = false;
   /** Status updates held by {@link hold}: whoever holds them saves as it ends. */
@@ -145,7 +147,7 @@ export class SessionSaves {
    * write: a turn holds what it writes until the mutation that lands it.
    */
   first(): void {
-    if (this.held) return;
+    if (this.held || this.left) return;
     // A save that settles after destroy would claim the lease again, and hold
     // the session from every other host until this process exits (ADR-0049 L7).
     const plan = this.deps.plan();
@@ -271,6 +273,19 @@ export class SessionSaves {
   }
 
   /**
+   * The host is going: what the disk still lacks is saved, and nothing after
+   * it. What a close goes on to do (stopping what runs above all) is not the
+   * user's, and saved it would read as their Stop, so the file is left as a
+   * crash at this moment leaves it (ADR-0081).
+   */
+  leave(): void {
+    if (this.timer || this.deps.store.revision !== this.savedRevision) this.after();
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.left = true;
+  }
+
+  /**
    * A plan adopted from outside, its status held until it is saved: `put`
    * loads it into the store, which then holds what the disk does, and `adopt`
    * adds what taking it over owes. Whether a load saves is its caller's to say
@@ -367,7 +382,7 @@ export class SessionSaves {
 
   /** Owe a save, made once, by the soonest it was asked for, however often this is called before it comes. */
   private soon(within = SAVE_INTERVAL_MS): void {
-    if (!this.deps.plan()) return;
+    if (this.left || !this.deps.plan()) return;
     const due = Date.now() + within;
     if (this.timer && this.due <= due) return;
     clearTimeout(this.timer);

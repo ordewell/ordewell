@@ -53,6 +53,7 @@ import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
 import { resolveWorkspaceEnv, type WorkspaceEnv } from './workspaceEnv';
 import { continuability, reopenMessage, sessionOwner } from './continuation';
+import { resumePlan } from './resumeRun';
 import { declaredWrites } from './plannerModes';
 import { quotedList } from '../utils/quotedList';
 import { namedInBriefs } from './taskStartConfig';
@@ -1450,9 +1451,19 @@ export class TaskOrchestrator {
   async beginRun(origin: RunOrigin, keepFailed?: ReadonlySet<string>): Promise<void> {
     this.stop('restart');
     this.store.clearLog();
-    this.store.resetForRun({ keepFailed: new Set([...(keepFailed ?? []), ...this.starts.keptChildren]) });
+    this.store.resetForRun({ keepFailed: new Set([...(keepFailed ?? []), ...this.starts.keptBack]) });
     this.load(this.store.planTasks, [...this.store.planRunners], { edited: false, keepsHolds: true });
     await this.approveReview(origin);
+  }
+
+  /** Whether the task's start was asked for and waits, behind its dependencies say. */
+  startQueued(taskId: string): boolean {
+    return this.starts.queued.has(taskId);
+  }
+
+  /** Hold what the user stopped before a restart, which took the Stop's own hold with it: only their retry, continue or force start releases one. */
+  holdStopped(taskIds: readonly string[]): void {
+    for (const id of taskIds) if (!this.starts.holdReason(id)) this.starts.hold(id, CANCELLED_HOLD, 'chosen');
   }
 
   /**
@@ -1461,6 +1472,8 @@ export class TaskOrchestrator {
    * each delegated task with a child to reopen is claimed as a continue when
    * the scheduler reaches it, its dependencies and approval as for any task,
    * and one whose child cannot be reopened is held rather than started fresh.
+   * So is a script or an ops task a restart cut or left waiting, since running
+   * one again could repeat what it did outside its worktree (ADR-0081).
    * Answers what was held and why, for its subplanner to decide.
    */
   owesChildren(message: string): string[] {
@@ -1470,9 +1483,15 @@ export class TaskOrchestrator {
       const reopens = continuability(task);
       if (reopens.ok) this.starts.oweReopen(task.id, { message: reopenMessage(task, message), resumeSessionId: reopens.sessionId });
       else if (task.runnerSessionId) {
-        this.starts.keepChild(task.id, reopens.reason);
+        this.starts.keepBack(task.id, reopens.reason);
         held.push(reopens.reason);
       }
+    }
+    const { left, theirs } = resumePlan(this.store.planTasks, (id) => this.attempts.has(id));
+    for (const { id, ref, title, kind, reason } of [...left, ...theirs]) {
+      if (kind !== 'script' && kind !== 'ops') continue;
+      this.starts.keepBack(id, reason);
+      held.push(`Task ${ref} "${title}" was not run again. ${reason}`);
     }
     return held;
   }
@@ -1536,10 +1555,12 @@ export class TaskOrchestrator {
    * Stop the run. The user's Stop also withdraws every start admitted before
    * it and not yet claimed (ADR-0029); a `restart` only disarms an idle
    * scheduler for the run about to start, which must not undo starts asked
-   * for meanwhile.
+   * for meanwhile. A host that is `leaving` stops all the user's Stop does,
+   * says nothing of tasks put back, which the saved plan has as they were, and
+   * keeps on disk what the run it cut still goes by (ADR-0081).
    */
-  stop(reason: 'user' | 'restart' = 'user'): void {
-    if (reason === 'user') this.stopAsked();
+  stop(reason: 'user' | 'restart' | 'leaving' = 'user'): void {
+    if (reason !== 'restart') this.stopAsked();
     this.transition({ type: 'stop' });
     // Interrupted work is kept like a failed attempt's: inspectable, and off
     // `active` so a crash-recovery prune does not sweep it away. A stopped
@@ -1553,17 +1574,17 @@ export class TaskOrchestrator {
       this.unawaited(this.ender.end(a.taskId, 'stopped', a).released, `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     }
     this.runs.interrupt();
-    // A restart keeps the run's configuration baseline on disk for the run it resumes; the user's Stop ends the run (ADR-0028).
+    // A restart, of the run or of its host, keeps the run's configuration baseline on disk for the run it resumes; the user's Stop ends the run (ADR-0028).
     if (reason === 'user') this.attempts.runEnded();
-    this.starts.stopped(reason);
+    this.starts.stopped(reason === 'restart' ? 'restart' : 'user');
     this.loops.runEnded();
     this.withdrawRepairs();
     this.loopNotice = '';
-    if (reason === 'user') this.reholdReverted();
+    if (reason !== 'restart') this.reholdReverted();
     this.limitPauses.cancelAll();
     this.turnRetries.cancelAll();
     this.mergeBlockWait.end();
-    this.sayStopped(stopped);
+    if (reason !== 'leaving') this.sayStopped(stopped);
     this.recoverOrphans();
     this.emit('onTaskChanged');
   }

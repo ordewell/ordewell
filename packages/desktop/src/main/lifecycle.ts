@@ -73,25 +73,12 @@ export function guardClose(
 }
 
 /**
- * The runs quitting stops through the daemon before it goes, so each records
- * a stop rather than a crash: an owned daemon's own. An attached daemon's go
+ * The runs quitting cuts: an owned daemon's own, which its shutdown saves as
+ * they stand for Resume run to go on with (ADR-0081). An attached daemon's go
  * on, and so does a run another host holds, whoever owns this daemon (H5).
  */
 export function runsQuitStops(liveRuns: readonly LiveRun[] | undefined, owned: boolean): LiveRun[] {
   return owned && liveRuns ? liveRuns.filter((run) => !run.elsewhere) : [];
-}
-
-/**
- * Asks the daemon to stop each run quitting stops, waiting on each at most
- * `boundMs`: the proxy waits up to 15 minutes on a write (#504), and quitting
- * must not wait that long. The daemon's own shutdown follows.
- */
-export async function stopRunsForQuit(runs: readonly LiveRun[], stop: (run: LiveRun) => Promise<unknown>, boundMs = 30_000): Promise<void> {
-  for (const run of runs) {
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([stop(run), new Promise<void>((resolve) => { timer = setTimeout(resolve, boundMs); })]);
-    clearTimeout(timer);
-  }
 }
 
 const inProgress = (count: number): string => (count === 1 ? 'A run is' : count > 1 ? `${count} runs are` : 'A run may be');

@@ -762,6 +762,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     childTaskLogs.dispose();
     accountLimits.dispose();
     persistState(persistenceDeps());
+    // Before anything of the run is stopped: the user did not stop it, so what this cuts is resumed (ADR-0081).
+    sessionCell.current?.leaveAsItStands();
     services.runner.stopAll();
     // The session closes with the window, and with it its lease (ADR-0049).
     sessionCell.current?.destroy();

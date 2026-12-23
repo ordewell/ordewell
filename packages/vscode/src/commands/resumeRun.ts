@@ -1,5 +1,5 @@
 import type * as vscode from 'vscode';
-import { resumePlan, type CommandOutcome, type Session } from '@ordewell/core';
+import { resumeOwed, type CommandOutcome, type Session } from '@ordewell/core';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { admitWorkspaceFolder } from '../adapters/workspaceFolder';
 
@@ -16,8 +16,7 @@ export interface ResumeRunDeps {
 
 /** Whether Resume run has anything owed to land, continue or list, by the rule the other surfaces use (ADR-0081). */
 export function runToResume(session: Pick<Session, 'planTasks'>): boolean {
-  const owed = resumePlan(session.planTasks, () => false);
-  return owed.land.length + owed.resume.length + owed.left.length > 0;
+  return resumeOwed(session.planTasks);
 }
 
 /** Sets the key the palette's `when` clause reads, each time what the session owes changes. */

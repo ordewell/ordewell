@@ -224,6 +224,7 @@ function fakeSession() {
     reset: vi.fn(),
     abortPlannerTurn: vi.fn(() => false),
     loadPlan: vi.fn(),
+    leaveAsItStands: vi.fn(),
     destroy: vi.fn(),
     heldElsewhere: vi.fn(() => null),
     execute: vi.fn(async () => ({ ok: true, message: 'done' })),
@@ -981,6 +982,8 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
     expect(h.session.spies.abortPlannerTurn).toHaveBeenCalled();
     // Closed with the window, so another host may open it (ADR-0049).
     expect(h.session.spies.destroy).toHaveBeenCalled();
+    // Left as it stands before a runner is stopped, or what the close cut reads as stopped by the user (ADR-0081).
+    expect(h.session.spies.leaveAsItStands.mock.invocationCallOrder[0]).toBeLessThan(stopAll.mock.invocationCallOrder[0]!);
   });
 
   it('opens a task log tab on request, through the one registry', async () => {
