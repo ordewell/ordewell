@@ -27,7 +27,7 @@ import { fakeConfig, fakeFileSystem } from '../../testing';
 import { flagFile, respondingSpawn, planJson, type FakeAgentProcess, type FakeSpawnResult } from './harnessTestKit';
 import { plannerToolHandler, PLANNER_TURN_ENDED, type PlannerToolsHost } from '../plannerTools';
 import { EMPTY_CONVERSATION, fromTranscript, reduceConversation, type ConversationView } from '../../conversation';
-import type { SubmitPlanArgs } from '../mcp/tools';
+import { PLANNER_RECORD, type SubmitPlanArgs } from '../mcp/tools';
 import { TASK_QUERY_ANSWER_MAX_CHARS, TASK_READ_TOOLS_PROTOCOL } from '../TaskQuery';
 
 /**
@@ -2483,6 +2483,48 @@ describe('record (ADR-0067)', () => {
     ]);
     const shown = planner.broadcast.mock.calls.filter(([m]) => m.type === 'plan_generated').at(-1)?.[0] as { plan: { decisionRecord?: unknown[] } };
     expect(shown.plan.decisionRecord).toHaveLength(2);
+  });
+
+  it('retires and merges, and lists what it closed only when asked', async () => {
+    const answers: { isError: boolean; body: unknown }[] = [];
+    const planner = plannerSession(fakeClaude({ turn: async (mcp) => {
+      const record = async (args: Record<string, unknown>) => { answers.push(await call(mcp!, 'record', args)); };
+      await record({ entries: [{ kind: 'question', text: 'Which store?' }, { kind: 'question', text: 'Which port?' }, { kind: 'decision', text: 'Released v1', why: 'ready' }] });
+      await record({ entries: [{ kind: 'decision', text: 'Redis on 6380', why: 'it is deployed there', supersedes: ['Q1', 'Q2'] }], retire: [{ id: 'D1', reason: 'the release is out' }] });
+      answers.push(await call(mcp!, 'task_query', { closedRecord: true }));
+      return 'Done.';
+    } }));
+
+    await planner.session.startPlanning('add a cache', ['claude-code']);
+
+    expect(answers[1]).toEqual({ isError: false, body: { ok: true, added: [{ id: 'D2', kind: 'decision' }], retired: ['D1'] } });
+    expect(answers[2].body).toMatchObject({ closedRecord: [
+      '- Q1: Which store? (superseded by D2)',
+      '- Q2: Which port? (superseded by D2)',
+      expect.stringMatching(/^- D1: Released v1\. Why: ready \(retired \d{4}-\d\d-\d\d: the release is out\)$/),
+    ] });
+  });
+
+  it('refuses a call that names nothing to add or retire', async () => {
+    const record = vi.fn();
+    const reply = await PLANNER_RECORD.call({ record }, {}, { signal: new AbortController().signal });
+    expect(reply).toMatchObject({ isError: true, text: expect.stringContaining('Name entries to add, or entries to retire.') });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('says once that the record is over its budget, refusing nothing', async () => {
+    const notes: unknown[] = [];
+    const planner = plannerSession(fakeClaude({ turn: async (mcp) => {
+      for (let i = 0; i < 3; i++) {
+        const { isError, body } = await call(mcp!, 'record', { entries: Array.from({ length: 20 }, (_, n) => ({ kind: 'question', text: `${i}-${n} ${'x'.repeat(590)}` })) });
+        notes.push(isError ? 'refused' : (body as { note?: string }).note);
+      }
+      return 'Done.';
+    } }));
+
+    await planner.session.startPlanning('add a cache', ['claude-code']);
+
+    expect(notes).toEqual([undefined, expect.stringMatching(/over its budget of about 4000 tokens.*tidied at the next compaction/), undefined]);
   });
 });
 

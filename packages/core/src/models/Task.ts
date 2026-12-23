@@ -889,6 +889,8 @@ export interface ContextCheckpoint {
   trigger: 'manual' | 'auto';
   /** How many decision record entries the checkpoint's seed restates (ADR-0067); absent when it restated none. */
   record?: number;
+  /** How many of the record's entries were retired by then, which its seed leaves out; absent when none was. */
+  retired?: number;
 }
 
 /** What a decision record entry holds (ADR-0067): a choice, the user's own limit, a dropped option, or something still to settle. */
@@ -898,7 +900,8 @@ export type DecisionRecordKind = typeof DECISION_RECORD_KINDS[number];
 /**
  * One entry in the planner's decision record (ADR-0067). The record is only
  * appended to: an entry that no longer stands is superseded by a later one
- * naming it, so the record as it was at any transcript point is a prefix.
+ * naming it, or marked retired where nothing replaces it, so the record as it
+ * was at any transcript point is a prefix, less what was retired since.
  */
 export interface DecisionRecordEntry {
   /** The kind's letter and its count within the kind: D1, C2, R1, Q3. */
@@ -910,6 +913,10 @@ export interface DecisionRecordEntry {
   why?: string;
   /** The id of the entry this one replaces; a decision superseding a question answers it. */
   supersedes?: string;
+  /** The rest of what this one merges, after {@link supersedes}: apart, so a client older than merging still reads the first. */
+  alsoSupersedes?: string[];
+  /** Set where the entry was closed with nothing in its place; `at` is the retiring turn's, as the entry's own is. */
+  retired?: { reason: string; at: number; timestamp: string };
   /** The transcript index of the user message whose turn recorded it, so a rewind before it drops it. */
   at: number;
   timestamp: string;
@@ -1256,6 +1263,8 @@ export interface LegacyPlanState {
   plannerSession?: PlannerNativeSession & { heard: number };
   /** What the planner recorded as decided, required, rejected and open, resent like the plan and seeding every checkpoint (ADR-0067). */
   decisionRecord?: DecisionRecordEntry[];
+  /** The record passed its size budget and the planner was told once: the next checkpoint, which tidies it, clears this (ADR-0067). */
+  decisionRecordOverBudget?: true;
   /** Full markdown PRD once written by the planner (PRD mode), also saved to .scratch/<slug>/PRD.md. */
   prdMarkdown?: string;
   /** Planner turn inputs no turn has answered yet (ADR-0029); a reload replays them. */

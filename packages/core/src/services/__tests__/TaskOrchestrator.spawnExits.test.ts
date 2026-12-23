@@ -222,7 +222,7 @@ function setup(exit: Exit, window: Window, how: End, releases: Releases = {}) {
     return removal;
   });
 
-  const attempts = (orchestrator as unknown as { attempts: { unspawned: ReadonlyMap<string, unknown>; phaseOf(taskId: string): string | undefined; startConfig: { check: (run: unknown, taskId: string, opts: unknown) => Promise<string[]> } } }).attempts;
+  const attempts = (orchestrator as unknown as { attempts: { unspawned: ReadonlyMap<string, unknown>; liveAttempt(taskId: string): { phase: string } | undefined; startConfig: { check: (run: unknown, taskId: string, opts: unknown) => Promise<string[]> } } }).attempts;
   let t1Checks = 0;
   vi.spyOn(attempts.startConfig, 'check').mockImplementation(async (_run, taskId) => {
     // Only the first attempt's: a newer start's own comes once its prepare has.
@@ -307,7 +307,7 @@ describe('every exit of an attempt\'s spawn, against every end in its window', (
     await orchestrator.forceStartTask('t2');
     const first = orchestrator.forceStartTask('t1').then(() => 'ok', (err: unknown) => String(err));
     if (window === 'running') {
-      await vi.waitFor(() => expect(env.attempts.phaseOf('t1')).toBe('running'));
+      await vi.waitFor(() => expect(env.attempts.liveAttempt('t1')?.phase).toBe('running'));
       env.facts.exit = 'spawned';
     } else {
       await env.entered;

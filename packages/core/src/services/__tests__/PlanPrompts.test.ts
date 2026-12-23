@@ -566,7 +566,7 @@ describe('who explores: three tiers, search (ADR-0037 R5)', () => {
     expect(rule).toMatch(/when you replan, say explicitly what the new plan replaces/);
     expect(rule).toMatch(/before a major decision, restate the current goal, the decisions agreed with the user and the plan/);
     expect(rule).toMatch(/CONTEXT AND BUDGETS shows how full your context is and what remains of your reads/);
-    expect(rule).toMatch(/Note with record, as each is made, every decision and its why, constraint verbatim, rejected option and why, and open question\./);
+    expect(rule).toMatch(/Note with record, as each is made, every decision that constrains future choices and its why, constraint verbatim, rejected option and why, and open question; never status, statistics, release announcements or lists of task numbers\./);
     expect(rule).toMatch(/At a phase boundary, or once it shows your context past 40-50% of its window, suggest compacting with no task report pending, using the control your SURFACE AND SETTINGS facts list/);
     expect(rule).not.toMatch(/\/compact|\/clear/);
   });
@@ -695,25 +695,26 @@ describe('the coordinator role and its defaults (#5)', () => {
   // ADR-0029's narrow allow took 21 more: who may allow a request, and what goes in a script task because a runner would ask.
   // 22 more to say a running script or ops task holds automatic merging: a sleep and a poll script kept two merge gates closed for over a day.
   // 95 more for the "outsideCheckout" mark that lets such a script hold no merge (ADR-0020): its rule, its PLAN FORMAT line and example.
+  // 14 more for what a recorded decision is and is not (ADR-0067): a long session's record filled with releases, star counts and task numbers, and every fresh context was told all of it.
   it('keeps the harness prompt within its word budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'claude-code', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5483);
+    expect(words(p)).toBeLessThanOrEqual(5497);
   });
 
   it('keeps a Codex planner, named its spawn_agent tool, within the same budget', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'codex', autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5483);
+    expect(words(p)).toBeLessThanOrEqual(5497);
   });
 
   it('keeps an OpenCode planner with the research agent within the same budget (ADR-0066)', () => {
     const p = buildConversationSystemPrompt('goal', '', {}, ['claude-code'], undefined, {
       harness: true, runner: 'opencode', researchAgent: true, autorun: true, execution: true, isolatedExecution: { repos: ['.'], shared: [] },
     });
-    expect(words(p)).toBeLessThanOrEqual(5483);
+    expect(words(p)).toBeLessThanOrEqual(5497);
   });
 });
 

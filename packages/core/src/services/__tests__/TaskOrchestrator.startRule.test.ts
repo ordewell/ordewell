@@ -142,7 +142,7 @@ describe('Mark complete while the task\'s spawn is under way', () => {
     land();
     await marked;
     expect(env.status('t1')).toBe('completed');
-    expect(env.orchestrator.getAttempt('t1')).toBeUndefined();
+    expect(env.orchestrator.attemptReads.liveAttempt('t1')).toBeUndefined();
   });
 
   it('keeps the worktree being landed when the attempt ended while it was made', async () => {

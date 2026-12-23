@@ -108,7 +108,7 @@ describe('a turn its provider failed', () => {
     failTurn(sessions[0]);
     await until(() => task('t1').status === 'awaiting_user');
     expect(task('t1').awaitingReason).toBe('input');
-    expect(orchestrator.getTurnFailure('t1')).toBe(BAD_GATEWAY);
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.turnFailure).toBe(BAD_GATEWAY);
     await vi.advanceTimersByTimeAsync(600_000);
     expect(sessions[0].fromOrdewell).toHaveLength(3);
   });
@@ -153,7 +153,7 @@ describe('a turn its provider failed', () => {
     failTurn(sessions[0], 'Invalid tool input: missing file_path');
     await until(() => task('t1').status === 'awaiting_user');
     expect(task('t1').awaitingReason).toBe('input');
-    expect(orchestrator.getTurnFailure('t1')).toBe('Invalid tool input: missing file_path');
+    expect(orchestrator.attemptReads.liveAttempt('t1')?.turnFailure).toBe('Invalid tool input: missing file_path');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(sessions[0].fromOrdewell).toEqual([]);
   });

@@ -104,7 +104,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
       await orchestrator.forceStartTask('t1');
 
       await vi.waitFor(() => expect(started('t1')).toBe(2));
-      expect(orchestrator.getAttempt('t1')).toMatchObject({ attempt: 2 });
+      expect(orchestrator.attemptReads.liveAttempt('t1')).toMatchObject({ attempt: 2 });
     });
 
     it('is not run again by the scheduler, a tick or a new Execute', async () => {
@@ -200,7 +200,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
         await vi.waitFor(() => expect(env.orchestrator.runs.isOpen).toBe(false));
         await env.orchestrator.retryTask('t2');
         await env.orchestrator.forceStartTask('t2');
-        await vi.waitFor(() => expect(env.orchestrator.getAttempt('t2')?.phase).toBe('running'));
+        await vi.waitFor(() => expect(env.orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
         return env;
       }
 
@@ -251,7 +251,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('is refused while one is live, naming it, and touches nothing', async () => {
       const { orchestrator, isolation, status } = await landed(chain(), ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
 
       const scope = orchestrator.revertScope('t1');
       const result = await orchestrator.revertTask('t1');
@@ -265,7 +265,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('goes ahead once the live dependent has been stopped', async () => {
       const { orchestrator, status } = await landed(chain(), ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
       await orchestrator.cancelTask('t2');
 
       expect(await orchestrator.revertTask('t1')).toMatchObject({ outcome: 'reverted' });
@@ -275,17 +275,17 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('lets tasks that do not depend on it keep running', async () => {
       const { orchestrator, status } = await landed([task('t1', 1), task('other', 2)], ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('other')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('other')?.phase).toBe('running'));
 
       expect(await orchestrator.revertTask('t1')).toMatchObject({ outcome: 'reverted' });
 
       expect(status('other')).toBe('in_progress');
-      expect(orchestrator.getAttempt('other')?.phase).toBe('running');
+      expect(orchestrator.attemptReads.liveAttempt('other')?.phase).toBe('running');
     });
 
     it('refuses a dependent paused on a usage limit: its reset would resume it on the work', async () => {
       const { orchestrator, latest } = await landed(chain(), ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
       hitLimit(latest('t2'));
       await vi.waitFor(() => expect(orchestrator.storeInstance.get('t2')).toMatchObject({ status: 'awaiting_user', awaitingReason: 'usage-limit' }));
 
@@ -297,7 +297,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
     it('starts nothing, so no dependent is cut from a tip about to lose its work', async () => {
       const tasks = [task('t1', 1), task('busy', 2), task('later', 3, { dependencies: ['t1'] })];
       const { orchestrator, isolation, started, pass } = await landed(tasks, ['t1'], { config: { maxParallelSessions: 1 } });
-      await vi.waitFor(() => expect(orchestrator.getAttempt('busy')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('busy')?.phase).toBe('running'));
       const open = isolation.holdRevert();
 
       const reverting = orchestrator.revertTask('t1');
@@ -313,7 +313,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('refuses in its turn a dependent Mark complete began landing meanwhile', async () => {
       const { orchestrator, isolation, status } = await landed([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
       await orchestrator.cancelTask('t2');
       const open = isolation.holdRevert();
       const land = isolation.holdIntegration('t2');
@@ -330,7 +330,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('refuses the start of a dependent, and goes ahead', async () => {
       const { orchestrator, isolation, status, started } = await landed([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
       await orchestrator.cancelTask('t2');
       const before = started('t2');
       const open = isolation.holdRevert();
@@ -346,7 +346,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('lets the start of a task that does not depend on the work through', async () => {
       const { orchestrator, isolation, started } = await landed([task('t1', 1), task('other', 2)], ['t1']);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('other')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('other')?.phase).toBe('running'));
       await orchestrator.cancelTask('other');
       const before = started('other');
       const open = isolation.holdRevert();
@@ -443,9 +443,9 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
 
     it('refuses a task in a loop that has not ended, and says so plainly', async () => {
       const { orchestrator, latest, status } = await landed(looped(), []);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('check')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('check')?.phase).toBe('running'));
       latest('check').reportComplete({ status: 'failed', summary: 'wanting' });
-      await vi.waitFor(() => expect(orchestrator.getAttempt('fix')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('fix')?.phase).toBe('running'));
       await latest('fix').reportComplete({ status: 'done', summary: '' });
       await vi.waitFor(() => expect(orchestrator.runs.planIsolation?.run.tasks.fix?.status).toBe('merged'));
 
@@ -574,7 +574,7 @@ describe('TaskOrchestrator: reverting a landed task (ADR-0054)', () => {
       const { orchestrator, isolation } = await landed([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], ['t1']);
       const command = { task: { taskId: 't1', order: 1, title: 'Task t1' }, repo: '.', commit: 'abc', command: 'git revert -m 1 abc', heldBy: ['main'], merged: true };
       isolation.inBranch.set('t1', [command]);
-      await vi.waitFor(() => expect(orchestrator.getAttempt('t2')?.phase).toBe('running'));
+      await vi.waitFor(() => expect(orchestrator.attemptReads.liveAttempt('t2')?.phase).toBe('running'));
 
       expect(await orchestrator.revertPreview('t1')).toEqual({
         revertible: false,

@@ -4,7 +4,7 @@
 // the full run; the wire and Noise vectors it reads under protocol/ owe it too.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -15,6 +15,17 @@ import {
 
 const workspaces = readWorkspaces();
 const onChecks = (scope) => Object.entries(scope.checks).filter(([, on]) => on).map(([check]) => check).sort();
+const offChecks = (scope) => CHECKS.filter((check) => !scope.checks[check]);
+
+// `git diff --name-only v0.17.11^1 v0.17.11`, the pull request that released
+// 0.17.11: version numbers in the manifests, the lockfile and the prose.
+const AUTHORS = ['AUTHORS.md', ...['cli-alias', 'cli', 'core', 'desktop', 'ui', 'vscode', 'web'].map((dir) => `packages/${dir}/AUTHORS.md`)];
+const RELEASE = [
+  'CHANGELOG.md', 'README.ja.md', 'README.ko.md', 'README.md', 'README.zh-CN.md', 'SECURITY.md', 'package-lock.json', 'package.json',
+  'packages/cli-alias/package.json', 'packages/cli/README.md', 'packages/cli/package.json', 'packages/core/package.json',
+  'packages/desktop/package.json', 'packages/ui/package.json', 'packages/vscode/README.md', 'packages/vscode/package.json',
+  'packages/web/package.json',
+];
 
 describe('ios/', () => {
   it('is a check of its own', () => {
@@ -96,6 +107,84 @@ describe('ios/', () => {
   });
 });
 
+// A release changes no file the ios job has: it must not wait for a macOS runner.
+describe('the ios job on a release', () => {
+  it('is left out, and nothing else is, of the release of 0.17.11', () => {
+    const scope = selectScope(RELEASE, workspaces);
+    assert.equal(scope.mode, 'full');
+    assert.deepEqual(offChecks(scope), ['ios']);
+    const everything = fullScope('', workspaces);
+    assert.deepEqual({ ...scope, reason: '' }, { ...everything, checks: { ...everything.checks, ios: false } });
+  });
+
+  it('is left out of a release that also lists new authors, as 0.18.0 does', () => {
+    assert.deepEqual(offChecks(selectScope([...RELEASE, ...AUTHORS, 'README.id.md', 'packages/vscode/CHANGELOG.md'], workspaces)), ['ios']);
+  });
+
+  for (const path of [
+    'ios/project.yml', 'ios/App/OrdewellApp.swift', 'protocol/vectors/wire.json', 'protocol/vectors/noise/ordewell.json',
+    '.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/actions/setup/action.yml',
+    'scripts/change-scope.mjs', 'scripts/ci-scope.mjs', 'scripts/npm.mjs', 'tsconfig.json', '.nvmrc', '.npmrc', 'NOTICE',
+    'packages/cli-alias/bin.js', 'a-root-file-no-one-judged',
+  ]) {
+    it(`runs for the release's files plus ${path}`, () => {
+      // Either side of the release's own files, so the order they are read in decides nothing.
+      for (const paths of [[...RELEASE, path], [path, ...RELEASE]]) assert.ok(selectScope(paths, workspaces).checks.ios, paths[0]);
+    });
+  }
+
+  // The job's confirm step loads ci-scope.mjs and whatever that imports, so
+  // each is a file it reads, whichever other job owns it.
+  it('runs for the release\'s files plus any script its confirm step loads', () => {
+    const loaded = new Set();
+    const load = (path) => {
+      if (loaded.has(path)) return;
+      loaded.add(path);
+      for (const [, name] of readFileSync(path, 'utf8').matchAll(/^(?:import|export)\b[^\n]*?from '\.\/([^']+)';$/gm)) load(`scripts/${name}`);
+    };
+    load('scripts/ci-scope.mjs');
+    assert.ok(loaded.has('scripts/change-scope.mjs'), [...loaded].join(' '));
+    for (const path of loaded) assert.ok(selectScope([...RELEASE, path], workspaces).checks.ios, path);
+  });
+
+  // A dependency upgrade changes the same two files a version bump does, and the
+  // job installs nothing: no version of anything in the lockfile reaches it.
+  it('is left out of a dependency upgrade: the job installs nothing from the lockfile', () => {
+    for (const paths of [['package-lock.json'], ['package.json', 'package-lock.json'], ['packages/web/package.json', 'package-lock.json']]) {
+      assert.deepEqual(offChecks(selectScope(paths, workspaces)), ['ios'], paths.join(' '));
+    }
+  });
+
+  // Why it may be left out: the job's checkout does not hold those files, so
+  // nothing it runs can read one, now or after a change under ios/.
+  it('checks out ios/, protocol/ and scripts/ alone, so it never has a file the release changes', () => {
+    const { jobs } = load(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const { with: checkout } = jobs.ios.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    // Cone mode would check out every file at the root, package.json among them.
+    assert.equal(checkout['sparse-checkout-cone-mode'], false);
+    assert.deepEqual(checkout['sparse-checkout'].trim().split('\n'), ['/ios/', '/protocol/', '/scripts/']);
+    assert.doesNotMatch(JSON.stringify(jobs.ios.steps), /uses":"\.\/|\bnpm\b/);
+  });
+
+  it('confirms its steps with scripts/ alone, no package file beside it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ordewell-ios-checkout-'));
+    try {
+      cpSync('scripts', join(root, 'scripts'), { recursive: true });
+      const output = join(root, 'output');
+      writeFileSync(output, '');
+      const ran = Object.fromEntries(['ios-project', 'ios-kit-tests', 'ios-app-build'].map((id) => [id, { outcome: 'success' }]));
+      const { status, stderr } = spawnSync(process.execPath, [join(root, 'scripts/ci-scope.mjs'), 'confirm'], {
+        cwd: root, encoding: 'utf8',
+        env: { ...process.env, JOB: 'ios', SCOPE: JSON.stringify(fullScope('', workspaces)), STEPS: JSON.stringify(ran), GITHUB_OUTPUT: output },
+      });
+      assert.equal(status, 0, stderr);
+      assert.equal(readFileSync(output, 'utf8'), 'confirmed=true\n');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 // macOS runners are few, so a merge-queue entry waits for one only when the
 // commit it would land differs from main in something the ios job reads.
 describe('the ios job in the merge queue', () => {
@@ -162,6 +251,13 @@ describe('the ios job in the merge queue', () => {
     });
   }
 
+  it('is skipped for a release, and runs for one that also changes ios/ or protocol/', () => {
+    assert.deepEqual(off(queued(group(RELEASE).root)), ['ios']);
+    for (const path of ['ios/App/OrdewellApp.swift', 'protocol/vectors/wire.json']) {
+      assert.deepEqual(off(queued(group([...RELEASE, path]).root)), [], path);
+    }
+  });
+
   // The queue's grouping is HEADGREEN: entries land together on the last one's
   // run alone, so that run must answer for what the ones ahead of it changed.
   it('runs for a core-only entry queued behind one that changes ios/, which its run alone may land', () => {
@@ -210,6 +306,15 @@ describe('the ios job in the merge queue', () => {
     });
     const ios = (result) => ({ ios: { result, outputs: {} } });
 
+    // The run a release reuses concludes a success only if this status does.
+    it('passes a release without ios, on its pull request and in the queue, and still fails one cancelled', () => {
+      const { root } = group(RELEASE);
+      for (const [event, scope] of [['merge_group', queued(root)], ['pull_request', selectScope(RELEASE, workspaces)]]) {
+        assert.deepEqual(gateFailures(event, needs(scope, ios('skipped'))), [], event);
+        assert.deepEqual(gateFailures(event, needs(scope, ios('cancelled'))), ['ios: cancelled'], event);
+      }
+    });
+
     it('passes a group that owed no ios without it', () => {
       assert.deepEqual(gateFailures('merge_group', needs(coreOnly(), ios('skipped'))), []);
     });
@@ -243,6 +348,15 @@ describe('the ios job in the merge queue', () => {
 
   // GitHub concludes a run with skipped jobs a success, and lists it with no
   // word of them, so what a release and a push to main read is what it was.
+  // release.yml calls ci.yml on the tag: with no proof to reuse it runs
+  // everything, ios included, whatever the release changed.
+  it('runs on a release that finds no run to reuse', () => {
+    const { root } = group(RELEASE);
+    const none = () => JSON.stringify({ workflow_runs: [] });
+    const scope = scopeForEvent('push', root, workspaces, { reuseMainProof: true, sha: 'a'.repeat(40), findMainRuns: () => '[]', findQueueRuns: none });
+    assert.deepEqual(off(scope), []);
+  });
+
   it('leaves the run a proof that a push to main and a release reuse', () => {
     const SHA = 'c193a94861597281b4910417928016bf9baf95ba';
     const findQueueRuns = () => JSON.stringify({ workflow_runs: [{

@@ -35,25 +35,45 @@ kind and number:
 | `rejected` | R1, … | The option ruled out, and its `why` (required) |
 | `question` | Q1, … | What is still open |
 
-An entry may name an earlier one it `supersedes`. Nothing is edited or deleted.
-A superseded entry stays on the plan and drops out of what the planner is told.
+An entry may name the earlier ones it `supersedes`, one or several, so related
+entries merge into one. A question is closed in the call that records its
+answer, by a decision superseding it. The same tool also retires an entry that
+needs no replacement, by its id and a one-line reason. Nothing is reworded or
+deleted: a superseded or retired entry stays on the plan, a retired one with its
+reason and the time, and drops out of what a fresh context is told. The planner
+reads the closed entries on demand with `task_query`'s `closedRecord`.
+
+A decision records what constrains future choices, and why. Status, statistics,
+release announcements and lists of task numbers belong in the summary. The tool
+description and the planner's prompt say so.
 
 The planner is told the record the way it is told the plan block (ADR-0012
 T10). It sees the standing entries whole once per live context, in a
-`<decision_record>` block grouped by kind. After that it sees only entries it
-did not write itself in that context, in a `<decision_record_changes>` block.
-What it recorded itself it was answered with. A checkpoint's notice restates the
-record whole, so the context the checkpoint starts already holds the record. The
-checkpoint stores how many entries the notice restated (`checkpoint.record`).
-The next turn tells only what came after those entries.
+`<decision_record>` block grouped by kind. After that it sees only the entries
+and retirements it did not make itself in that context, in a
+`<decision_record_changes>` block. What it recorded itself it was answered with. A
+checkpoint's notice restates the standing record whole, so the context the
+checkpoint starts already holds the record. The checkpoint stores how many
+entries the record had and how many of them were retired (`checkpoint.record`,
+`checkpoint.retired`). The next turn tells only what came after those.
 
-At a checkpoint the summary turn is given the record and told it is restated
-whole beside the summary, so the summary covers where things stand and what
-the record does not hold. The checkpoint's notice is the record, then
-`Where we are:` and the summary. The same notice is written by every checkpoint:
+**Every checkpoint opens with a cleanup of the record**, in one turn with no
+other job. It is shown the standing record with its ids, its size and the budget,
+and is asked to retire what no longer shapes a future choice and to merge
+related entries, aiming under the budget. It may add an entry only to supersede
+others. An API planner's cleanup is a turn outside its live context, offered the
+`record` tool alone and shown the current plan and the newest of the user's
+messages. A harness planner's is a hidden turn of its agent, whose tool list was
+fixed when its session opened, so Ordewell refuses each of its other tools for
+that turn. The summary then follows of what the cleanup left.
+
+Then the summary turn is given the record and told it is restated whole beside
+the summary, which repeats nothing the record holds and covers where things
+stand and what the record lacks. The checkpoint's notice is the record, then
+`Where we are:` and the summary. The same steps make every checkpoint:
 the user's `/compact` on any backend, and an API planner's automatic compaction
-at 90% of the window. With an empty record the notice is the summary alone, as
-before.
+at 90% of the window. When nothing in the record stands there is no cleanup, and the notice is
+the summary alone.
 
 ## Key properties
 
@@ -71,25 +91,47 @@ before.
   redaction (`redactSummaryText`, ADR-0061 P1) after R1's check has read the
   raw words.
 - **The record is bounded (R5).** It holds at most 150 live entries. Past that,
-  an addition is refused and the planner is told to supersede what no longer
-  stands: a superseding entry replaces a live one, so it is never refused, and
-  superseded entries, which no fresh context is told, do not count.
+  an addition is refused and the planner is told to supersede or retire what no
+  longer stands: a superseding entry replaces a live one, so it is never refused,
+  and closed entries, which no fresh context is told, do not count. This is the
+  last backstop behind the budget.
 - **The record writes nothing but the plan's own notes (R6).** It changes no
   task and needs no consent, so every planner is offered it: harness planners
   as an Ordewell MCP tool with the read-only hint the other planner tools
   carry, API planners beside the task-read tools. A wake-up turn at Watch
   may record too.
+- **Only the user's words or the end of the work close a constraint.** A
+  constraint is never merged, nor superseded by anything but another constraint
+  quoting a later message of the user's. It is retired only with a cause:
+  `replaced`, whose reason must quote a later message of theirs, or `ended`,
+  whose reason names the work it governed. The quote is checked; that the work
+  ended is the planner's judgement, kept with its reason.
+- **The budget is soft.** `RECORD_BUDGET_TOKENS` (4,000, by core's estimate of
+  four characters to a token) measures the record as it is told. Passing it
+  refuses nothing. The `record` answer says so once and marks the plan
+  (`decisionRecordOverBudget`), and the next checkpoint clears the mark.
+- **No upkeep during a run.** Nothing in a normal turn asks the planner to review
+  or tidy the record. That is the cleanup's job alone.
+- **A cleanup never stands in a checkpoint's way.** It is bounded to one turn and
+  to `CLEANUP_LIMITS`. If it fails, runs out of time or changes nothing, the
+  checkpoint is written of the record as it stands. A stop during it stops the
+  compaction, and what the cleanup had recorded by then is kept.
+- **Closing is additive on the wire.** `retired` and `alsoSupersedes` are optional
+  fields of an entry, and `supersedes` stays one id, so an older client or daemon
+  still reads the record. It shows an entry it does not know to be closed as
+  standing.
 
 ## Testing decisions
 
-- `decisionRecord.ts` is a pure module (add, live, before, render) tested
-  through its functions. `PlannerConversation` is tested with a fake AI service
+- `decisionRecord.ts` is a pure module (change, live, before, render, measure)
+  tested through its functions, and on a synthetic record of 100 entries as a
+  long session leaves one, before and after a scripted cleanup. `PlannerConversation` is tested with a fake AI service
   whose turns call `recordFromTool` while they run, as a real tool call does.
 - Each backend's restart is driven end to end with only the agent's binary
   faked: `bench/pipeline/fake-claude` for Claude Code and `fake-acp` for Copilot
-  CLI over ACP. The planner records, the user compacts, and the first prompt of
-  the fresh agent session must carry the record, the constraint quoted and
-  `Where we are:`. The API planner's automatic compaction is driven at 90% of
+  CLI over ACP. The planner records, the user compacts, the cleanup retires and
+  merges, and the first prompt of the fresh agent session must carry what stands,
+  the constraint quoted and `Where we are:`, and nothing that was closed. The API planner's automatic compaction is driven at 90% of
   the window by the SDK-level fake provider of `plannerAutoCompaction`'s tests.
 - Codex and OpenCode have no planner fake. They replay through the same
   harness opening message (`CliAgentAiService.openingMessage`) the Claude Code
@@ -101,7 +143,8 @@ before.
   `decisionRecord` on the serialized plan (`SerializedPlan`), on
   `plan_generated` and every plan broadcast.
 - Letting the user edit the record directly. They correct it by telling the
-  planner, which supersedes the entry.
+  planner, which supersedes or retires the entry.
+- Showing on a surface why an entry was retired.
 
 ## Considered options
 
@@ -120,6 +163,16 @@ before.
 - **Resending the whole record every turn.** Rejected: it grows with the
   conversation, and an unchanged record tells nothing. It follows the plan
   block's rule instead.
+- **Asking the planner to keep the record tidy as it goes.** Rejected: it spends
+  attention in every turn on a chore that matters only at the cut, and a record
+  that depended on that discipline kept growing.
+- **Entries that expire by age or count.** Rejected: age says nothing of whether
+  a decision still binds, and dropping one silently is the loss the record exists
+  to prevent.
+- **Refusing entries past the budget.** Rejected: it stops the planner in the
+  middle of its work, and what it would have recorded is lost to the next cut.
+- **A tool of its own for the closed entries.** Rejected: they are rarely needed,
+  and a parameter of a read every planner has costs its prompt less.
 - **Telling the planner its own entries back.** Rejected: the tool's answer
   already carries them, ids included.
 
@@ -132,9 +185,14 @@ before.
   resets the plan block's count, so the next call is told the record twice.
   This is redundant but correct, and it happens once per compaction.
 - Every planner's tool set grows by one tool, which counts against the tool
-  definition sizes `toolSetSize.sent.test.ts` holds.
+  definition sizes `toolSetSize.sent.test.ts` holds. Retiring, merging, the rule
+  for a constraint, what a decision never holds and `closedRecord` add 720
+  characters to it. They are what lets a record shrink, and a record that cannot
+  is restated in every fresh context at many times that size.
+- Each checkpoint makes one more turn, and `/compact` takes that much longer.
 
 ## History
 
 - 2026-11-10 — accepted and implemented: the `record` tool, the record on the plan, and the seeded checkpoint for `/compact` and automatic compaction.
 - 2026-11-13 — R5 counts live entries only, so a superseding entry is accepted at the limit; counting superseded ones froze a full record for good.
+- 2026-12-23 — entries can be retired and merged, every checkpoint opens with a cleanup under a soft size budget, a constraint is closed only by the user's later words or the end of its work, and closed entries are read with `task_query`.

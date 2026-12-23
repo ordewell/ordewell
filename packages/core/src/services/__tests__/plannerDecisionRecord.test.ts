@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConversationTurn, IAiService } from '../AiService';
 import type { DecisionRecordEntry, LegacyPlanState } from '../../models/Task';
 import { PlannerConversation, type PlannerConversationHost, type PlannerConversationOptions } from '../PlannerConversation';
+import type { RecordChange } from '../decisionRecord';
+import { CLEANUP_LIMITS } from '../recordCleanup';
 import { fakePlanChanges } from './planChangesTestKit';
 import { fakeSecret } from './fakeSecret';
 import type { TurnFailure } from '../runnerExit';
@@ -79,12 +81,12 @@ function planner(plan: LegacyPlanState, options?: PlannerConversationOptions) {
   };
   const conversation = new PlannerConversation(host, options);
   /** The next turn records `inputs` while it runs, keeping what the call answered. */
-  const recordsDuring = (inputs: Parameters<PlannerConversation['recordFromTool']>[0]) => {
+  const recordsDuring = (inputs: RecordChange['entries']) => {
     const answer: { value?: Awaited<ReturnType<PlannerConversation['recordFromTool']>> } = {};
-    during.push(async () => { answer.value = conversation.recordFromTool(inputs, conversation.currentTurnId); });
+    during.push(async () => { answer.value = conversation.recordFromTool({ entries: inputs }, conversation.currentTurnId); });
     return answer;
   };
-  return { conversation, host, state, sent, recordsDuring, compact: () => { compactions++; } };
+  return { conversation, host, state, sent, during, ai, recordsDuring, compact: () => { compactions++; } };
 }
 
 describe('the planner records as it goes', () => {
@@ -119,7 +121,7 @@ describe('the planner records as it goes', () => {
   it('records nothing for a turn that is not open', () => {
     const { conversation, state } = planner(longPlan());
 
-    expect(conversation.recordFromTool([{ kind: 'question', text: 'Which API?' }], 'turn-gone')).toEqual({ ok: false, errors: [expect.stringMatching(/turn/i)] });
+    expect(conversation.recordFromTool({ entries: [{ kind: 'question', text: 'Which API?' }] }, 'turn-gone')).toEqual({ ok: false, errors: [expect.stringMatching(/turn/i)] });
     expect(state.plan.decisionRecord).toBeUndefined();
   });
 
@@ -212,8 +214,9 @@ describe('a checkpoint seeds the next context with the record', () => {
       'The parser plan is half drafted; the planner waits on the user\'s pick of a streaming API.',
     ].join('\n'));
     // The summary is asked for beside the record, so it need not restate it.
-    expect(sent[0]).toContain('- C1: "Never add a runtime dependency."');
-    expect(sent[0]).toMatch(/restated whole beside your summary/);
+    const asked = sent.find((message) => /asked to condense/.test(message));
+    expect(asked).toContain('- C1: "Never add a runtime dependency."');
+    expect(asked).toMatch(/restated whole beside your summary\. Repeat, reword or list nothing it holds/);
   });
 
   it('is what the next context holds of the record: only what came after is told', async () => {
@@ -227,7 +230,8 @@ describe('a checkpoint seeds the next context with the record', () => {
     await conversation.compact();
     await conversation.reply('after the second');
 
-    expect(sent[1]).not.toMatch(/<decision_record/);
+    // The cleanup and the summary came first.
+    expect(sent[2]).not.toMatch(/<decision_record/);
     const second = state.plan.conversationHistory!.at(-3)!;
     expect(second.checkpoint).toMatchObject({ record: 5 });
     expect(second.content).toContain('- D2: Use the pull parser from the standard library. Why: no new dependency');
@@ -243,6 +247,144 @@ describe('a checkpoint seeds the next context with the record', () => {
     const checkpoint = state.plan.conversationHistory!.at(-1)!;
     expect(checkpoint.content).not.toContain('Where we are:');
     expect(checkpoint.checkpoint).not.toHaveProperty('record');
+  });
+});
+
+describe('a checkpoint opens with a cleanup of the record', () => {
+  const saved = [
+    entry('Q1', 'question', 'Which streaming API?', 2),
+    entry('C1', 'constraint', 'Never add a runtime dependency.', 2),
+    entry('D1', 'decision', 'Stream with a pull parser', 4, 'the user asked for streaming'),
+    entry('D2', 'decision', 'Pull parser from the standard library', 4, 'no new dependency'),
+    entry('D3', 'decision', 'Released v1', 4, 'it was ready'),
+  ];
+  const cleanupTurn = /This turn has one job, before the summary: clean up the decision record/;
+  const NOTICE = [
+    '<decision_record>',
+    'Decisions:',
+    '- D1: Stream with a pull parser. Why: the user asked for streaming',
+    '- D2: Pull parser from the standard library. Why: no new dependency',
+    '- D3: Released v1. Why: it was ready',
+    'Constraints, in the user\'s words:',
+    '- C1: "Never add a runtime dependency."',
+    'Open questions:',
+    '- Q1: Which streaming API?',
+    '</decision_record>',
+    '',
+    'Where we are:',
+    'The parser plan is half drafted',
+  ].join('\n');
+  const checkpointOf = (state: { plan: LegacyPlanState }) => state.plan.conversationHistory!.filter((m) => m.kind === 'compaction').at(-1)!;
+
+  it('shows the live record with its size and budget, then summarises what is left', async () => {
+    const { conversation, state, sent, during } = planner(longPlan(saved));
+    let answer: unknown;
+    during.push(async () => {
+      expect(conversation.cleaningRecord).toBe(true);
+      answer = conversation.recordFromTool({
+        entries: [{ kind: 'decision', text: 'Stream with the standard library\'s pull parser', why: 'streaming, and no new dependency', supersedes: ['D1', 'D2', 'Q1'] }],
+        retire: [{ id: 'D3', reason: 'the release is out' }],
+      }, undefined);
+    });
+
+    await conversation.compact();
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatch(cleanupTurn);
+    expect(sent[0]).toMatch(/holds 5 live entries, about \d+ tokens as told; its budget is 4000/);
+    expect(sent[0]).toContain('- D3: Released v1. Why: it was ready');
+    expect(answer).toMatchObject({ ok: true, added: [{ id: 'D4' }], retired: ['D3'] });
+    expect(conversation.cleaningRecord).toBe(false);
+    for (const later of [sent[1], checkpointOf(state).content]) {
+      expect(later).toContain('- D4: Stream with the standard library\'s pull parser. Why: streaming, and no new dependency');
+      expect(later).toContain('- C1: "Never add a runtime dependency."');
+      expect(later).not.toMatch(/Released v1|Which streaming API\?|- D1:|- D2:/);
+    }
+    expect(checkpointOf(state).checkpoint).toMatchObject({ record: 6, retired: 1 });
+  });
+
+  it('writes today\'s notice when the cleanup throws, fails, or changes nothing', async () => {
+    const outcomes: Array<() => Promise<ConversationTurn>> = [
+      async () => { throw new Error('the agent died'); },
+      async () => ({ kind: 'message', text: 'usage limit reached', failed: true, researchLog: [] } as ConversationTurn),
+      async () => ({ kind: 'message', text: 'nothing to do', researchLog: [] }),
+    ];
+    for (const outcome of outcomes) {
+      const { conversation, state, sent, ai } = planner(longPlan(structuredClone(saved)));
+      vi.mocked(ai.continueConversation).mockImplementationOnce(async (message) => { sent.push(message); return outcome(); });
+
+      await conversation.compact();
+
+      expect(sent[0]).toMatch(cleanupTurn);
+      expect(checkpointOf(state).content).toContain(NOTICE);
+      expect(state.plan.decisionRecord).toEqual(saved);
+      expect(checkpointOf(state).checkpoint).not.toHaveProperty('retired');
+    }
+  });
+
+  it('gives up on a cleanup past its time, whose late call changes nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      const { conversation, state, ai, sent } = planner(longPlan(structuredClone(saved)));
+      vi.mocked(ai.continueConversation).mockImplementationOnce((message) => { sent.push(message); return new Promise(() => undefined); });
+      // The live context the hung turn may still hold is dropped, so the summary replays the transcript.
+      vi.mocked(ai.startConversation).mockImplementation(async () => { throw new Error('not replayed in this fake'); });
+
+      const compacted = conversation.compact();
+      await vi.advanceTimersByTimeAsync(CLEANUP_LIMITS.timeoutMs);
+      await compacted;
+
+      expect(ai.reset).toHaveBeenCalled();
+      expect(conversation.recordFromTool({ retire: [{ id: 'D3', reason: 'late' }] }, undefined)).toMatchObject({ ok: false });
+      expect(checkpointOf(state).content).toContain(NOTICE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops with the compaction, leaving the conversation as it was', async () => {
+    const { conversation, state, during } = planner(longPlan(structuredClone(saved)));
+    during.push(async () => { conversation.stopTurn(); });
+
+    await expect(conversation.compact()).rejects.toThrow('The planner turn was stopped.');
+
+    expect(state.plan.conversationHistory).toHaveLength(6);
+    expect(state.plan.decisionRecord).toEqual(saved);
+  });
+
+  it('is not asked for a record in which nothing stands', async () => {
+    const { conversation, sent } = planner(longPlan());
+    await conversation.compact();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/asked to condense/);
+  });
+
+  it('tells a replay from an older checkpoint what was retired since', async () => {
+    const { conversation, sent, during } = planner(longPlan(structuredClone(saved)));
+    await conversation.compact();
+    during.push(async () => { conversation.recordFromTool({ retire: [{ id: 'D3', reason: 'the release is out' }] }, conversation.currentTurnId); });
+    await conversation.reply('It shipped.');
+    conversation.reset();
+    await conversation.reply('Next?');
+
+    expect(sent.at(-1)).toContain('<decision_record_changes>\n- retired D3: the release is out\n</decision_record_changes>');
+  });
+});
+
+describe('a record past its budget', () => {
+  const big = (from: number) => Array.from({ length: 20 }, (_, i) => ({ kind: 'question' as const, text: `${from + i} ${'x'.repeat(590)}` }));
+
+  it('refuses nothing, says so once, and is due again after the next checkpoint', async () => {
+    const { conversation, state, recordsDuring } = planner(longPlan());
+    const answers = [big(0), big(20), big(40)].map((entries) => recordsDuring(entries));
+
+    for (let turn = 0; turn < answers.length; turn++) await conversation.reply('go on');
+
+    expect(answers.map(({ value }) => value?.ok && value.overBudget === true)).toEqual([false, true, false]);
+    expect(state.plan.decisionRecord).toHaveLength(60);
+    expect(state.plan.decisionRecordOverBudget).toBe(true);
+    await conversation.compact();
+    expect(state.plan).not.toHaveProperty('decisionRecordOverBudget');
   });
 });
 

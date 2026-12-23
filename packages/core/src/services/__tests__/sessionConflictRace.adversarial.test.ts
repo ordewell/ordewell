@@ -83,7 +83,7 @@ describe('adversarial: one worker per conflict', () => {
     // still read the isolation record as `conflict`, so the resolve action is
     // offered. Adding a resolver here gives the conflict two workers.
     try {
-      expect(env.orchestrator.getAttempt('t1')).toBeDefined();
+      expect(env.orchestrator.attemptReads.liveAttempt('t1')).toBeDefined();
       expect(taskOf(env.session, 't1')?.status).toBe('in_progress');
       await expect(env.session.resolveConflictAsTask('t1')).rejects.toThrow(/is repairing its conflict/);
       expect(env.session.planTasks).toHaveLength(1);
