@@ -7,7 +7,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan,
+  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
 import type { ChatBridge } from '../bridge';
@@ -136,19 +136,6 @@ const LOGIN_NO_TERMINAL = 'The login terminal could not be opened.';
 
 /** Where the chat's dragged plan-dock height is kept between sessions, as VS Code keeps it in its global state. */
 const PLAN_DOCK_HEIGHT_KEY = 'ordewell.planDockHeight';
-
-/** The tasks with the status the run holds for each, subtasks included; a task the run does not know keeps its own. */
-function withRunStatus(tasks: Task[], run: readonly RunTask[]): Task[] {
-  const byId = new Map<string, RunTask>();
-  const index = (entries: readonly RunTask[]): void => entries.forEach((t) => { byId.set(t.id, t); index(t.subtasks); });
-  index(run);
-  const apply = (list: Task[]): Task[] => list.map((t) => {
-    const live = byId.get(t.id);
-    const subtasks = t.subtasks ? apply(t.subtasks) : t.subtasks;
-    return live || subtasks !== t.subtasks ? { ...t, ...(live ? { status: live.status } : {}), subtasks } : t;
-  });
-  return apply(tasks);
-}
 
 /** A saved session as its parts, each serialized so the next read tells which of them the holder changed. */
 interface SavedParts { goal: string; conversation: string; plan: string; run: string }
