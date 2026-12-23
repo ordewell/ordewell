@@ -698,7 +698,7 @@ export default function ChatInput({
               className={`send-btn${stops ? ' processing' : ''}`}
               onClick={stops && onStop ? onStop : handleSubmit}
               disabled={!canSubmit}
-              title={stops ? 'Stop (Esc Esc)' : disabled && disabledReason ? disabledReason : queues ? QUEUE_TITLE : 'Send (Enter)'}
+              title={disabled && disabledReason && !stops ? disabledReason : touch ? (stops ? 'Stop' : queues ? 'Queue' : 'Send') : stops ? 'Stop (Esc Esc)' : queues ? QUEUE_TITLE : 'Send (Enter)'}
               type="button"
             >
               {stops ? (

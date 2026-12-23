@@ -30,8 +30,6 @@ export default defineConfig({
   }],
   esbuildOptions(options) {
     options.jsx = 'automatic';
-    // The app loads it as text: no byte of it may depend on a charset.
-    options.charset = 'ascii';
     options.legalComments = 'none';
   },
 });

@@ -384,7 +384,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
               <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
                 disabled={!stops && !canSend}
-                title={stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
+                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
                 onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
                 {stops ? (
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
