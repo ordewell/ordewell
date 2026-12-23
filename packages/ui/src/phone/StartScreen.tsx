@@ -22,7 +22,8 @@ export function StartScreen({ host, transport, projects, onProject, goal, onGoal
   host: PhoneSessionHost;
   transport: PhoneTransport;
   projects: readonly string[];
-  onProject: (workspace: string) => void;
+  /** False when the app keeps the project it has: a start sent there may still stand. */
+  onProject: (workspace: string) => Promise<boolean>;
   goal: string;
   onGoal: (goal: string) => void;
 }): JSX.Element {
@@ -69,7 +70,10 @@ export function StartScreen({ host, transport, projects, onProject, goal, onGoal
   return (
     <main className="phone phone-start">
       <div className="phone-scroll phone-details">
-        <SelectField label="Project" value={host.workspace} disabled={starting} onPick={onProject}>
+        <SelectField label="Project" value={host.workspace} disabled={starting} onPick={(workspace) => {
+          setProblem('');
+          void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
+        }}>
           {projects.map((path, at) => <option key={path} value={path}>{names[at]}</option>)}
         </SelectField>
         <p className="phone-hint phone-path" id={pathId}>{host.workspace}</p>

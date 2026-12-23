@@ -1,8 +1,9 @@
 // One session in the shared web view, and the whole of its bridge. The page's
-// script may ask six things (packages/ui/src/phone/bridge.ts): call a route of
-// this session, follow its stream or a child plan's, stop following, ask the
-// person a question, open a link outside, and say it is ready. Each is
-// checked here as something a stranger sent. Nothing tells the page where the
+// script may ask eight things (packages/ui/src/phone/bridge.ts): call a route
+// of this session, follow its stream or a child plan's, stop following, ask the
+// person a question, open a link outside, say it is ready, and for a session
+// still to be started, name another of the computer's projects for it and say
+// it has started. Each is checked here as something a stranger sent. Nothing tells the page where the
 // computer is or what key reaches it, and there is nothing here to ask.
 import Combine
 import Foundation
@@ -28,11 +29,15 @@ public final class SessionWebView: NSObject {
     public var ask: ((Question) async -> String?)?
     /// The page is there and draws itself from now on; false while iOS makes a new one.
     public var onReady: ((Bool) -> Void)?
+    /// The new session is there, with its goal: the page is that session's from now on.
+    public var onStarted: ((String) -> Void)?
 
     static let world = WKContentWorld.world(name: "ordewell")
     static let bridge = "ordewell"
 
-    private let session: SessionRef
+    private var session: SessionRef
+    /// Set until the session is known to have started: where it may, and whether a start was sent that may stand.
+    private var starting: (projects: [String], begun: Bool)?
     private let channel: ComputerChannel
     private let routes = SessionRoutes.bundled
     /// The page's own number for each stream it follows.
@@ -45,8 +50,10 @@ public final class SessionWebView: NSObject {
     private var awaitsPage = false
     private var watch: AnyCancellable?
 
-    public init(page: SessionPage, session: SessionRef, channel: ComputerChannel) {
+    /// `projects` for a session still to be started, in one of them.
+    public init(page: SessionPage, session: SessionRef, channel: ComputerChannel, projects: [String]? = nil) {
         self.session = session
+        starting = projects.map { ($0, false) }
         self.channel = channel
         let configuration = WKWebViewConfiguration()
         // Nothing of a session is kept: no cookie, no storage, no cache.
@@ -83,6 +90,11 @@ public final class SessionWebView: NSObject {
         guard scale != self.scale else { return }
         self.scale = scale
         send("scale", [scale])
+    }
+
+    /// The app's own button: the page shows the session's settings.
+    public func showSettings() {
+        send("settings", [])
     }
 
     /// Lets go of every stream: the screen is gone.
@@ -138,7 +150,9 @@ public final class SessionWebView: NSObject {
             endStreams()
             page += 1
             ready = true
-            return ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
+            var start: [String: Any] = ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
+            if let starting { start["start"] = ["projects": starting.projects, "begun": starting.begun] as [String: Any] }
+            return start
         case "call": return try await call(message)
         case "follow":
             guard let stream = message["stream"] as? Int, streams[stream] == nil, streams.count < 16 else { throw BridgeRefusal.malformed }
@@ -171,6 +185,17 @@ public final class SessionWebView: NSObject {
             guard let text = message["url"] as? String, let url = Self.outsideLink(text) else { throw BridgeRefusal.malformed }
             openLink?(url)
             return nil
+        case "project":
+            // One the computer listed, and none once a start may stand: its session is in the folder it was sent for.
+            guard let folder = message["workspace"] as? String, let starting, !starting.begun, starting.projects.contains(folder) else { throw BridgeRefusal.malformed }
+            endStreams()
+            session.workspace = folder
+            return nil
+        case "started":
+            guard starting != nil, let goal = message["goal"] as? String else { throw BridgeRefusal.malformed }
+            starting = nil
+            onStarted?(goal)
+            return nil
         default: throw BridgeRefusal.malformed
         }
     }
@@ -178,10 +203,28 @@ public final class SessionWebView: NSObject {
     private func call(_ message: [String: Any]) async throws -> [String: Any] {
         guard let id = message["route"] as? String, let params = message["params"] as? [String: String]? else { throw BridgeRefusal.malformed }
         let request = try routes.request(id, params ?? [:], body: message["body"] as? String, for: session)
-        switch await channel.call(request.method, request.path, body: request.body) {
+        let starts = id == Self.startRoute
+        if starts {
+            guard starting != nil else { throw BridgeRefusal.malformed }
+            starting?.begun = true
+        }
+        let outcome = await channel.call(request.method, request.path, body: request.body)
+        if starts, !Self.mayStand(outcome) { starting?.begun = false }
+        switch outcome {
         case .answer(let status, let body): return ["status": status, "body": String(decoding: body, as: UTF8.self)]
         case .notMade(let why): return ["lost": "not-made", "error": why]
         case .unanswered(let why): return ["lost": "unanswered", "error": why]
+        }
+    }
+
+    private static let startRoute = "plans.converseStart"
+
+    /// Whether a start came to a session as far as this phone knows: only a refusal says it did not, and 409 may be that it is there.
+    private static func mayStand(_ outcome: ComputerChannel.Outcome) -> Bool {
+        switch outcome {
+        case .answer(let status, _): return !(400..<500).contains(status) || status == 409
+        case .notMade: return false
+        case .unanswered: return true
         }
     }
 

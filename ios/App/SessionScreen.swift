@@ -2,22 +2,20 @@ import OrdewellKit
 import SwiftUI
 import WebKit
 
-/// One session, in the shared view that ships inside the app.
+/// One session, in the shared view that ships inside the app: one the computer has, or one still to be started there.
 struct SessionScreen: View {
     let computer: PairedComputer
-    let title: String
     @Binding var path: [Route]
     @EnvironmentObject private var links: ComputerLinks
     @Environment(\.openURL) private var openURL
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
 
-    init(computer: PairedComputer, session: SessionRef, title: String, channel: ComputerChannel, path: Binding<[Route]>) {
+    init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, path: Binding<[Route]>) {
         self.computer = computer
-        self.title = title
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
-        _page = StateObject(wrappedValue: PageHolder(session: session, channel: channel))
+        _page = StateObject(wrappedValue: PageHolder(session: session, title: title, projects: projects, channel: channel))
     }
 
     /// The page's own background (`--ow-bg` in the shared theme), so it does not end in a strip of another black.
@@ -43,8 +41,16 @@ struct SessionScreen: View {
                 )
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if page.web != nil, !page.isStarting, !connection.isFinal {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { page.web?.showSettings() } label: { Label("Session settings", systemImage: "slider.horizontal.3") }
+                        .disabled(!page.isReady)
+                }
+            }
+        }
         .onAppear { page.web?.openLink = { openURL($0) } }
         .alert(page.question?.message ?? "", isPresented: $page.asks, presenting: page.question) { question in
             ForEach(question.choices, id: \.id) { choice in Button(choice.label) { page.answer(choice.id) } }
@@ -62,11 +68,20 @@ private final class PageHolder: ObservableObject {
     @Published var question: SessionWebView.Question?
     @Published var asks = false
     @Published var isReady = false
+    /// The session's goal, once it has one.
+    @Published var title: String
+    @Published var isStarting: Bool
     private var answered: CheckedContinuation<String?, Never>?
 
-    init(session: SessionRef, channel: ComputerChannel) {
-        web = SessionPage().map { SessionWebView(page: $0, session: session, channel: channel) }
+    init(session: SessionRef, title: String, projects: [String]?, channel: ComputerChannel) {
+        self.title = title
+        isStarting = projects != nil
+        web = SessionPage().map { SessionWebView(page: $0, session: session, channel: channel, projects: projects) }
         web?.onReady = { [weak self] in self?.isReady = $0 }
+        web?.onStarted = { [weak self] goal in
+            self?.title = goal
+            self?.isStarting = false
+        }
         web?.ask = { [weak self] in await self?.ask($0) }
     }
 

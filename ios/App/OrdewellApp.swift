@@ -35,6 +35,7 @@ enum Route: Hashable {
     case computer(room: String)
     case computerDetails(room: String)
     case session(room: String, SessionRef, title: String)
+    case newSession(room: String)
     case scan
     case invite(String)
     case demo
@@ -97,6 +98,8 @@ struct RootView: View {
                         if let computer = paired(room) {
                             SessionScreen(computer: computer, session: session, title: title, channel: links.channel(to: computer), path: $path).id(session)
                         }
+                    case .newSession(let room):
+                        if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), path: $path) }
                     case .scan: ScannerView(path: $path)
                     // A second link is a new question, not the first one's answer.
                     case .invite(let uri): InviteView(uri: uri, path: $path).id(uri)

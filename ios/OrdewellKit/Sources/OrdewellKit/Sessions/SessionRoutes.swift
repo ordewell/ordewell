@@ -23,6 +23,8 @@ public struct SessionRoutes: Decodable, Sendable {
         var query: [String]?
         /// The name in `path` that is the session's id.
         var session: String?
+        /// The body must name the session: without it the change would be the computer's default.
+        var sessionInBody: Bool?
         var screen: Screen
     }
 
@@ -84,7 +86,7 @@ public struct SessionRoutes: Decodable, Sendable {
             }
         }
         if let extra = left.keys.min() { throw Refusal.badParameter(extra) }
-        return Request(method: method, path: path + (query.isEmpty ? "" : "?\(query.joined(separator: "&"))"), body: try Self.checked(body, method, session))
+        return Request(method: method, path: path + (query.isEmpty ? "" : "?\(query.joined(separator: "&"))"), body: try Self.checked(body, method, session, named: route.sessionInBody == true))
     }
 
     public static func streamPath(_ session: SessionRef, child: String?) throws -> String {
@@ -96,11 +98,14 @@ public struct SessionRoutes: Decodable, Sendable {
         return "\(path)?workspace=\(escaped(session.workspace))"
     }
 
-    private static func checked(_ body: String?, _ method: ChannelMethod, _ session: SessionRef) throws -> Data {
-        guard let body else { return Data() }
+    private static func checked(_ body: String?, _ method: ChannelMethod, _ session: SessionRef, named: Bool) throws -> Data {
+        guard let body else {
+            if named { throw Refusal.badBody }
+            return Data()
+        }
         guard method != .get, case .success(.object(let fields)) = JSONReader.parse(body) else { throw Refusal.badBody }
-        if let named = fields["workspace"], named != .string(session.workspace) { throw Refusal.anotherSession }
-        if let named = fields["sessionId"], named != .string(session.id) { throw Refusal.anotherSession }
+        if let folder = fields["workspace"], folder != .string(session.workspace) { throw Refusal.anotherSession }
+        if named || fields["sessionId"] != nil, fields["sessionId"] != .string(session.id) { throw Refusal.anotherSession }
         return Data(body.utf8)
     }
 

@@ -45,7 +45,7 @@ struct SessionWebViewTests {
     private static let script = """
     globalThis.heard = [];
     globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
-    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
     post({ type: 'ready' }).then((start) => { globalThis.start = start; });
     """
 
@@ -54,12 +54,19 @@ struct SessionWebViewTests {
 
     init() async throws {
         phone = try await PairedPhone()
-        web = SessionWebView(
-            page: SessionPage(script: Self.script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"), channel: phone.channel
+        web = try await Self.page(on: phone)
+    }
+
+    /// The page of session s1 in /work, ready; `projects` for one still to be started.
+    private static func page(on phone: PairedPhone, projects: [String]? = nil) async throws -> SessionWebView {
+        let web = SessionWebView(
+            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"),
+            channel: phone.channel, projects: projects
         )
-        let web = web, channel = phone.channel
+        let channel = phone.channel
         #expect(await waitUntil { channel.state == .open })
-        #expect(await waitUntil { (try? await Self.run("return String(globalThis.start !== undefined)", in: web)) == "true" })
+        #expect(await waitUntil { (try? await run("return String(globalThis.start !== undefined)", in: web)) == "true" })
+        return web
     }
 
     private static func run(_ script: String, _ arguments: [String: Any] = [:], in web: SessionWebView, world: WKContentWorld = SessionWebView.world) async throws -> String? {
@@ -67,8 +74,8 @@ struct SessionWebViewTests {
     }
 
     /// What the bridge answers `message`, as JSON, or "refused".
-    private func post(_ message: String) async throws -> String? {
-        try await Self.run("try { return JSON.stringify(await post(\(message))) } catch { return 'refused' }", in: web)
+    private func post(_ message: String, in page: SessionWebView? = nil) async throws -> String? {
+        try await Self.run("try { return JSON.stringify(await post(\(message))) } catch { return 'refused' }", in: page ?? web)
     }
 
     // MARK: - What a session's content can do
@@ -140,6 +147,9 @@ struct SessionWebViewTests {
         "{ type: 'follow', stream: 1, child: '..' }", "{ type: 'follow', stream: 'one' }", "{ type: 'ask', message: 'Sure?', choices: [] }",
         "{ type: 'openLink', url: 'http://example.com' }", "{ type: 'openLink', url: 'javascript:alert(1)' }", "{ type: 'openLink', url: 'file:///etc/hosts' }",
         "{ type: 'openLink', url: 'ordewell://pair' }", "{ type: 'openLink', url: 'tel:123' }", "{ type: 'openLink', url: 'https://good.example@bad.example' }",
+        // Only a page whose session is still to be started may start one, or say so.
+        "{ type: 'project', workspace: '/work' }", "{ type: 'started', goal: 'x' }",
+        "{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's1' }, body: '{}' }",
         "{ type: 'keys' }", "'ready'", "null", "[]",
     ])
     func aMessageThatIsNotOneOfItsOwnIsRefused(message: String) async throws {
@@ -164,6 +174,64 @@ struct SessionWebViewTests {
         let web = web
         #expect(await waitUntil { (try? await Self.run("return String(heard.length)", in: web)) == "1" })
         #expect(try await Self.run("return heard[0][2]", in: web) == frame)
+    }
+
+    // MARK: - A session still to be started
+
+    private static let start = "{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's1' }, body: '{\"goal\":\"Ship it\"}' }"
+    private func begun(_ web: SessionWebView) async throws -> String? { try await Self.run("return JSON.stringify((await post({ type: 'ready' })).start)", in: web) }
+
+    @Test func aNewSessionStartsInOneOfTheComputersProjectsAndNoOther() async throws {
+        let web = try await Self.page(on: phone, projects: ["/work", "/code/b c"])
+        for folder in ["'/etc'", "'/work/'", "'/code/b c/../..'", "''", "null", "['/work']"] {
+            #expect(try await post("{ type: 'project', workspace: \(folder) }", in: web) == "refused")
+        }
+        #expect(try await post("{ type: 'project', workspace: '/code/b c' }", in: web) == "null")
+        #expect(try await post("{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's2' }, body: '{}' }", in: web) == "refused")
+        #expect(try await post(Self.start, in: web)?.contains("200") == true)
+        #expect(phone.daemon.calls == [.init(method: .post, path: "/api/plans/s1/converse/start?workspace=%2Fcode%2Fb%20c", body: #"{"goal":"Ship it"}"#)])
+    }
+
+    @Test func aStartedSessionKeepsItsFolderAndIsNotStartedAgain() async throws {
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        var goals: [String] = []
+        web.onStarted = { goals.append($0) }
+        _ = try await post(Self.start, in: web)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+        #expect(try await post("{ type: 'started', goal: 'Ship it' }", in: web) == "null")
+        #expect(goals == ["Ship it"])
+        #expect(try await post("{ type: 'started', goal: 'Again' }", in: web) == "refused")
+        #expect(try await post(Self.start, in: web) == "refused")
+        #expect(try await begun(web) == nil)
+        #expect(phone.daemon.calls.count == 1)
+    }
+
+    /// Only what the computer refused is known not to stand, and a page made anew is told.
+    @Test(arguments: [(403, false), (409, true), (500, true), (200, true)])
+    func aStartThatMayStandHoldsItsProject(status: Int, stands: Bool) async throws {
+        phone.daemon.answers = { _ in (status, "{}") }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+let told = try await begun(web) ?? ""
+        #expect(told.contains(#""begun":false"#) && told.contains(#""projects":["/work","/other"]"#))
+        _ = try await post(Self.start, in: web)
+        #expect(try await begun(web)?.contains(#""begun":\#(stands)"#) == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == (stands ? "refused" : "null"))
+    }
+
+    @Test func aStartTheConnectionCutOffMayStand() async throws {
+        phone.daemon.answers = { _ in nil }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        async let answer = post(Self.start, in: web)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await answer?.contains("unanswered") == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+    }
+
+    @Test func theAppsButtonShowsTheSettings() async throws {
+        web.showSettings()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "settings" })
     }
 
     // MARK: - Coming and going

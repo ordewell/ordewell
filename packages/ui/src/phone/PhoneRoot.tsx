@@ -29,23 +29,26 @@ export function PhoneRoot({ start, bridge, transport, onSettings }: { start: Pho
   useEffect(() => { void host.show(); }, [host]);
 
   const moving = useRef(false);
-  const choose = async (workspace: string): Promise<void> => {
-    if (moving.current || workspace === host.workspace) return;
+  /** Whether the page is in that project now. */
+  const choose = async (workspace: string): Promise<boolean> => {
+    if (moving.current || workspace === host.workspace) return true;
     moving.current = true;
     try {
       // The app takes the page to the folder first: until then every call is still the last one's.
       await bridge.project(workspace);
       host.release();
       setHost(new PhoneSessionHost({ ...start, workspace }, transport, bridge));
+      return true;
     } catch {
       // Refused: the folder shown is still the one the session would start in.
+      return false;
     } finally {
       moving.current = false;
     }
   };
 
   if (start.start && !started) {
-    return <StartScreen host={host} transport={transport} projects={start.start.projects} onProject={(workspace) => { void choose(workspace); }} goal={goal} onGoal={setGoal} />;
+    return <StartScreen host={host} transport={transport} projects={start.start.projects} onProject={choose} goal={goal} onGoal={setGoal} />;
   }
   return <PhoneApp host={host} transport={transport} onSettings={onSettings} />;
 }

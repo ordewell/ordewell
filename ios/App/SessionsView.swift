@@ -34,12 +34,18 @@ struct SessionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                // Out of reach without the connection: the line over the list says why.
+                Button(action: startOne) { Label("New session", systemImage: "square.and.pencil") }.disabled(!connection.isOpen)
+            }
+            ToolbarItem(placement: .secondaryAction) {
                 Button { path.append(.computerDetails(room: computer.room)) } label: { Label("About this computer", systemImage: "info.circle") }
             }
         }
         .onAppear { list.setShowing(true) }
         .onDisappear { list.setShowing(false) }
     }
+
+    private func startOne() { path.append(.newSession(room: computer.room)) }
 
     @ViewBuilder private var empty: some View {
         if let problem = list.problem {
@@ -55,7 +61,7 @@ struct SessionsView: View {
         } else {
             ContentUnavailableView(
                 "No sessions yet", systemImage: "text.bubble",
-                description: Text("Start one in Ordewell on \(computer.name), and it shows here.")
+                description: Text("Start the first one in Ordewell on \(computer.name). After that, this phone can start more in the same folder.")
             )
         }
     }

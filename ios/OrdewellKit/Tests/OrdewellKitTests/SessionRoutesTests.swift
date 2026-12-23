@@ -17,7 +17,7 @@ struct SessionRoutesTests {
         #expect(try path("sessions.load", ["id": "s 1", "workspace": "/etc"]) == "/api/sessions/s%201/load?workspace=%2FUsers%2Fa%20b%2Frepo")
     }
 
-    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "", "../sessions.load"])
+    @Test(arguments: ["sessions.list", "sessions.remove", "settings.write", "phones.pair", "accounts.list", "settings.updateContainers", "workspaces.projects", "", "../sessions.load"])
     func aRouteThatIsNotTheScreensIsRefused(id: String) {
         #expect(throws: SessionRoutes.Refusal.unknownRoute) { try path(id, ["id": "s 1"]) }
     }
@@ -30,6 +30,23 @@ struct SessionRoutesTests {
         #expect(throws: SessionRoutes.Refusal.anotherSession) {
             try path("plans.converseMessage", ["sessionId": "s 1"], body: #"{"message":"hi","workspace":"/etc"}"#)
         }
+    }
+
+    @Test func aSettingIsChangedForTheSessionOnScreenAndNeverForTheComputer() throws {
+        #expect(try path("settings.update", body: #"{"run":{"autorun":true},"sessionId":"s 1","workspace":"/Users/a b/repo"}"#) == "/api/settings")
+        #expect(try path("runners.setEnabled", ["id": "claude-code:work"], body: #"{"enabled":true,"sessionId":"s 1"}"#).hasPrefix("/api/runners/claude-code%3Awork?workspace="))
+        for id in ["settings.update", "runners.setEnabled"] {
+            let params = id == "settings.update" ? [:] : ["id": "codex"]
+            #expect(throws: SessionRoutes.Refusal.badBody) { try path(id, params) }
+            for body in ["{}", #"{"sessionId":"s2"}"#, #"{"sessionId":null}"#, #"{"sessionId":["s 1"]}"#, #"{"sessionId":"s 1","workspace":"/etc"}"#] {
+                #expect(throws: SessionRoutes.Refusal.anotherSession) { try path(id, params, body: body) }
+            }
+        }
+    }
+
+    @Test func aTaskIsEditedOnThePlanItWasSeenIn() throws {
+        #expect(try path("plans.cardEdit", ["sessionId": "s 1", "taskId": "t/1", "revision": "r&2"], body: #"{"kind":"runner","runner":"codex"}"#)
+            == "/api/plans/s%201/tasks/t%2F1/card-edit?workspace=%2FUsers%2Fa%20b%2Frepo&revision=r%262")
     }
 
     @Test func aParameterCannotLeaveItsPlaceInThePath() throws {
