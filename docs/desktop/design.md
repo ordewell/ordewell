@@ -2697,7 +2697,9 @@ table; the renderer never gives a URL, a header or a method.
 | `daemon.join(sessionId)` / `daemon.leave(sessionId)` | Joins the daemon the session's lease names, or says why not; until `leave`, that session's live routes and socket go there (ADR-0063 H8) |
 | `daemon.subscribeChild(rootId, childId, cb)` → `unsubscribe` | Frames of a child plan's socket |
 | `dialog.confirm(spec)` | A native confirm for quit and other app-level asks; in-app confirms are drawn by the UI |
-| `shell.openInEditor(workspace, repo, path, line?)` | Hands a checkout file to the user's editor (G10) |
+| `editors.state()` / `editors.onChange(cb)` | The programs Settings' *Open files with* offers, by id and name, and the one in use |
+| `editors.choose(id)` / `editors.pickOther()` | Takes an id of that list, or opens the system's file picker from main; a page never names a program |
+| `shell.openInEditor(workspace, repo, path, line?)` | Hands a checkout file to the program chosen in Settings (G10) |
 | `shell.reveal(workspace, repo, path?)` | Reveal in Finder or Explorer |
 | `shell.openExternal(url)` | `https:` only; the runner cards' *Docs* links |
 | `terminal.open({ repo, scope, cols, rows }, onEvent)` → `{ id, shell, cwd }` | Starts a PTY ([terminal rule](#the-terminal-rule)). The window's workspace is implied, and `onEvent` receives the PTY's output and exit |

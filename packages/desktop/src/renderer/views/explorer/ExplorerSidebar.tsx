@@ -7,9 +7,11 @@ import { all } from '../Stub';
 import { openRun } from '../git/gitActions';
 import { folderIsView, scopeName, viewRepos, WORKSPACE, type ScopeSession } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
+import { useEditors } from '../../editors';
 import { openFile } from './fileTabs';
 import { linkTitle, openLink, placeName } from './links';
 import { revealRequests } from './reveal';
+import { openInEditor } from './openInEditor';
 import { editorLabel, revealLabel } from './shellLabels';
 import { flatten, isExpandable, windowOf, type Row } from './treeModel';
 import { useTree } from './useTree';
@@ -82,6 +84,7 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
   const [selected, setSelected] = useState<string>();
   const wanted = useSyncExternalStore(revealRequests.subscribe, revealRequests.get);
   const checkout = target.scope.kind === 'checkout';
+  const openLabel = editorLabel(api, useEditors());
   const hasTree = !(rows.length === 1 && rows[0]?.type === 'note' && rows[0].depth === 0);
 
   // Another scope starts at its top: the row focused in the last one may not exist in this one.
@@ -218,9 +221,9 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
               opensRepository={onRepository !== undefined}
               onTask={openTask}
               local={api.host === undefined}
-              editorLabel={editorLabel(api)}
-              onReveal={(entry) => void shellAction(api, 'reveal', target.repo, entry.path)}
-              onEditor={(entry) => void shellAction(api, 'openInEditor', target.repo, entry.path)}
+              editorLabel={openLabel}
+              onReveal={(entry) => void revealFile(api, target.repo, entry.path)}
+              onEditor={(entry) => void openInEditor(api, { repo: target.repo, path: entry.path })}
             />
           );
         })}
@@ -229,8 +232,8 @@ function Tree({ api, target, session, onGone, onSay, reloadKey, onRepository }: 
   );
 }
 
-async function shellAction(api: FrameApi, action: 'reveal' | 'openInEditor', repo: string, path: string): Promise<void> {
-  const result = await window.ordewell.shell[action]({ repo, path });
+async function revealFile(api: FrameApi, repo: string, path: string): Promise<void> {
+  const result = await window.ordewell.shell.reveal({ repo, path });
   if (!result.ok) api.announce(result.message ?? 'That did not work.');
 }
 

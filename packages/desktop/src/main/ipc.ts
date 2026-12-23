@@ -1,8 +1,7 @@
-import { spawn } from 'node:child_process';
 import { hostname, userInfo } from 'node:os';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type WebContents } from 'electron';
 import { parseSshTarget, REMOTE_DAEMON_PORT } from '@ordewell/core/daemon-client';
-import { CHANNELS, EVENTS, type AppInfo, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type RemoteInstallOutput, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
+import { CHANNELS, EVENTS, type ActionResult, type AppInfo, type EditorsView, type DaemonStatus, type RemoteConnectView, type RemoteHost, type RemoteImageResult, type RemoteInstallOutput, type ConfirmSpec, type NotificationClick, type NotificationRequest, type StreamDelivery, type StreamEvent, type TerminalDelivery } from '../shared/bridge';
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, machineSettingsOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
@@ -12,6 +11,8 @@ import type { AttentionNotifier } from './notifications';
 import { validPref, type PrefsStore } from './prefs';
 import { readClipboard, writeClipboard } from './clipboard';
 import { droppedFolder } from './droppedFolder';
+import { EditorChoices } from './editors/EditorChoices';
+import { launchDetached } from './editors/start';
 import { claimForWindow, claimShareHintForWindow } from './firstRunFeedback';
 import type { ProjectOpener } from './projectOpener';
 import type { RecentsStore } from './recents';
@@ -102,6 +103,16 @@ function userName(): string {
   } catch {
     return '';
   }
+}
+
+/** The system's file picker for "Other program…", opened where programs are kept. */
+function pickerOptions(platform: NodeJS.Platform): OpenDialogOptions {
+  const common: OpenDialogOptions = { title: 'Choose a program to open files with', buttonLabel: 'Choose', properties: ['openFile'] };
+  if (platform === 'darwin') return { ...common, message: 'Choose a program to open files with', defaultPath: '/Applications' };
+  if (platform === 'win32') {
+    return { ...common, ...(process.env.ProgramFiles ? { defaultPath: process.env.ProgramFiles } : {}), filters: [{ name: 'Programs', extensions: ['exe', 'com', 'cmd', 'bat'] }] };
+  }
+  return { ...common, defaultPath: '/usr/bin' };
 }
 
 export function currentTheme(): AppInfo['theme'] {
@@ -356,20 +367,36 @@ export function registerIpc(deps: IpcDeps): void {
     deps.notifications.setBadge(typeof count === 'number' ? count : 0);
   });
 
+  const editors = new EditorChoices(prefs);
   const files = new Shell(
     {
       openPath: (path) => shell.openPath(path),
       showItemInFolder: (path) => { shell.showItemInFolder(path); },
-      launch: (program, args) => new Promise((resolve, reject) => {
-        const child = spawn(program, args, { detached: true, stdio: 'ignore' });
-        child.once('error', reject);
-        child.once('spawn', () => { child.unref(); resolve(); });
-      }),
+      launch: launchDetached,
       openExternal: (url) => shell.openExternal(url),
       handlesScheme: (scheme) => app.getApplicationNameForProtocol(`${scheme}://`) !== '',
     },
-    () => prefs.get().editorCommand,
+    () => editors.choice(),
   );
+  const editorsView = (): EditorsView => {
+    const remoteEditor = files.remoteEditor();
+    return { ...editors.view(), ...(remoteEditor !== undefined ? { remoteEditor } : {}) };
+  };
+  /** Every window's label and list follow a choice made in one. */
+  const chosen = (result: ActionResult): ActionResult => {
+    if (result.ok) windows.broadcast(EVENTS.editorsChange, editorsView());
+    return result;
+  };
+  handle(CHANNELS.editorsState, () => editorsView());
+  handle(CHANNELS.editorsChoose, (_event, id) => chosen(editors.choose(id)));
+  // The page asks for the picker and hears only whether it worked: the path is the user's answer to main.
+  handle(CHANNELS.editorsPickOther, async (event) => {
+    const options = pickerOptions(process.platform);
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const picked = await (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
+    const location = picked.canceled ? undefined : picked.filePaths[0];
+    return location === undefined ? { ok: true } : chosen(editors.pick(location));
+  });
   // The workspace is the window's own, never one the page names (ADR-0063 H6).
   // A remote window's folder is not on this machine: its path is only ever sent to that one.
   const workspaceOfCaller = (event: IpcMainInvokeEvent): string => {

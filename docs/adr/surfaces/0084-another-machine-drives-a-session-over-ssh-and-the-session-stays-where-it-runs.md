@@ -358,7 +358,10 @@ The decisions above left these open.
     gives.
 13. **Open in editor with a custom editor.** A configured `code`,
     `code-insiders` or `cursor` is used; with none configured, VS Code or else
-    Cursor, whichever is installed. Any other editor hides the action.
+    Cursor, whichever is installed. Any other command hides the action. A
+    program chosen in Settings' *Open files with* is used when it is VS Code or
+    Cursor; any other leaves it to whichever of the two is installed, which the
+    action and Settings name.
 14. **The terminal on the remote.** `ssh -t` into a login shell in the window's
     folder, or in a stopped task's worktree as the remote's daemon names it; on a
     Windows remote, sshd's `DefaultShell`, else `cmd`. A sign-in runs under the
@@ -451,3 +454,5 @@ Later steps, each to get its own GitHub issue:
 - 2026-12-21 — the desktop connect dialog and `ordewell tui --ssh` offer that
   install or update after the person confirms (#374, second part); a Windows
   host's confirm says it may need checking.
+- 2026-12-23 — *Open files with* in the desktop's Settings, and what it means in
+  a window on another machine (answer 13 of the questions the code answered).

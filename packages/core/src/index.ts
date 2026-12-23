@@ -354,6 +354,8 @@ export {
   WINDOWS_MAX_COMMAND_LINE,
 } from './utils/launch';
 export type { LaunchPlan, LaunchDeps } from './utils/launch';
+export { planOpenLaunch } from './utils/openLaunch';
+export type { OpenLaunchHost, OpenLaunchPlan } from './utils/openLaunch';
 export { assertWorkspaceExists, WorkspaceNotFoundError } from './utils/workspace';
 export type { WorkspaceCheckDeps } from './utils/workspace';
 export {

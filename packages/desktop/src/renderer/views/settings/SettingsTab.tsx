@@ -21,6 +21,7 @@ import { AgentAccounts } from './Accounts';
 import NumberField from './NumberField';
 import { atRunDefaults, runDefaultsChange } from './runDefaults';
 import { ModelAllowlist } from './ModelAllowlist';
+import { OpenFilesWith } from './OpenFilesWith';
 import { Subplanners } from './Subplanners';
 import { runnerRowsFor, useSettings, type RunnerRow } from './useSettings';
 import './settings.css';
@@ -475,6 +476,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
 
       <section className="settings-section" aria-labelledby="settings-desktop">
         <h3 id="settings-desktop">This app</h3>
+        <OpenFilesWith />
         <Toggle
           label="Desktop notifications"
           checked={prefs?.notifications ?? true}
