@@ -52,9 +52,9 @@ describe('ordewell sessions restore', () => {
   const args = (...rest: string[]): string[] => ['restore', ...rest, '--workspace', workspace];
 
   /** A session file that arrived from elsewhere with its conversation, opened and saved here: stripped, its copy beside it. */
-  function strippedSession(): string {
+  function strippedSession(goal = 'Stripped'): string {
     fs.mkdirSync(sessionsDir(), { recursive: true });
-    const meta = { id: ID, goal: 'Stripped', runners: ['claude-code'], taskCount: 1, status: 'executing', createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z' };
+    const meta = { id: ID, goal, runners: ['claude-code'], taskCount: 1, status: 'executing', createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z' };
     const plan = {
       ...createEmptyPlan(),
       runners: ['claude-code'],
@@ -70,7 +70,7 @@ describe('ordewell sessions restore', () => {
     };
     fs.writeFileSync(path.join(sessionsDir(), FILE), JSON.stringify({ meta, plan }));
     const opened = loadSession(ID, workspace)!;
-    saveSession(opened.plan, 'Stripped', workspace, ID);
+    saveSession(opened.plan, goal, workspace, ID);
     return path.join(sessionsDir(), FILE);
   }
 
@@ -110,6 +110,20 @@ describe('ordewell sessions restore', () => {
     expect(out.stdout).toContain(copies()[0]);
     expect(fs.readFileSync(file, 'utf-8')).toBe(before);
     expect(asides()).toEqual([]);
+  });
+
+  it('prints the goal as plain text, in the list and beside the prompt', async () => {
+    strippedSession('Add a \x1b[2K\x1b[1A\x1b]0;title\x07\x1b[31mlogin\r page\x9b');
+
+    const listed = await capture(() => handleSessions(args('--list')));
+    const shown = await capture(() => handleSessionsRestore(args(ID), { interactive: true, confirm: async () => false }));
+
+    expect(listed.stdout).toContain('.json  Add a login page\n');
+    expect(shown.stdout).toContain('  Goal:     Add a login page\n');
+    for (const out of [listed.stdout, shown.stdout]) {
+      // eslint-disable-next-line no-control-regex
+      expect(out).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+    }
   });
 
   it('refuses with no terminal to confirm on and no --yes', async () => {
