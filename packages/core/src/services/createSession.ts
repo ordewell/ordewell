@@ -1322,6 +1322,7 @@ export class Session {
         autoMerges: this.orchestrator.gatesMergeByThemselves,
         mergesAtClose: this.orchestrator.mergesAtClose,
         mergeWait: this.orchestrator.autoMergeWait,
+        inChildPlan: this.runs.inChildPlan,
         merge: this.runMergeView(),
         mergeHold: this.mergeHold(),
         opsInCheckout: this.opsInCheckout(),

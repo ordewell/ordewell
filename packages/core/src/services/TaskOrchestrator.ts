@@ -1071,9 +1071,11 @@ export class TaskOrchestrator {
     this.emit('onAutoMerge', { trigger, result, ...(byItself ? { waitedOut: true as const } : {}) });
     if (threw !== undefined) this.tell('error', `Automatic Merge all could not finish: ${threw instanceof Error ? threw.message : String(threw)}`);
     const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
-    const after = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
-    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself).join('; ')}. Ordewell looks again by itself, changing nothing in your checkout, and merges once that clears.`);
-    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result)}. ${after}; ${retriesWhen(result)}.`);
+    const { inChildPlan } = this.runs;
+    const yours = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
+    const after = inChildPlan ? 'What landed stays on the run\'s integration branch' : yours;
+    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.`);
+    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}. ${after}; ${retriesWhen(result, inChildPlan)}.`);
     else this.tell('warn', `${what} stopped. ${after}.`);
   }
 
