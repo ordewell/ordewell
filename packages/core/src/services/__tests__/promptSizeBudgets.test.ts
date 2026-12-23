@@ -11,8 +11,9 @@ import { composeCompactionNudge, composeContinuationPrompt, composePromptParts, 
 import { PromptBlocks, type PlanView } from '../PromptBlocks';
 import { plannerToolDefinitions } from '../researchTools';
 import { sealedRunHeader } from '../sandbox/plannerSandbox';
-import { adviceOnce, LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../wakeAdvice';
+import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../Supervisor';
 import { PROMPT_SCENARIOS } from './fixtures/promptScenarios';
+import { adviceOnce } from '../wakeAdvice';
 
 /**
  * What Ordewell's own words cost a model, in characters, one row for each text
