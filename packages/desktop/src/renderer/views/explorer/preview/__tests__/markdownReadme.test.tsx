@@ -18,7 +18,7 @@ vi.mock('../../../../monaco', () => ({ loadMonaco: () => new Promise(() => undef
 
 // The page's URL is jsdom's here, so the path is worked out from the string.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../../../..');
-const READMES = ['README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md', 'README.id.md'];
+const READMES = ['README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md', 'README.id.md', 'README.bn.md', 'README.hi.md'];
 
 const text = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 
