@@ -420,7 +420,8 @@ task blocked, and says in its reply what was asked. A checkpoint nobody answers
 within ten minutes at Act is rejected the same way; while the supervisor is
 paused or waiting to retry its own turn, the ten minutes run from its return.
 They do not run while the planner that must answer has asked the plan above it a
-question of its own (ADR-0056 M8). A retried task's checkpoint has ten minutes of
+question of its own, and a subplanner's question has them from when the turn that
+reads it runs (ADR-0056 M8). A retried task's checkpoint has ten minutes of
 its own, whatever its last attempt left.
 This is the escalation rule the mandate (#23) will enforce; until then it is
 the Act brief's guidance, and Act is the user's statement that they accept the

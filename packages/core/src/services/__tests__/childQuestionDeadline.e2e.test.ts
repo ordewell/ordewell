@@ -80,6 +80,25 @@ const FAR: Turn[] = [ASK('Which rate for uk?')];
 /** The far end once it knows: it writes the file and reports. */
 const FINISHES: Turn[] = [SUBMIT([childTask('a', 1)]), DONE];
 
+/** Holds the only slot from the moment it starts until it is let go. */
+function slotTaker(): { runner: IRunner; busy: () => boolean; release: () => void } {
+  const inner = writingRunner({ a: ['a.txt'] });
+  let end: (() => void) | undefined;
+  const runner: IRunner = {
+    ...inner,
+    spawn: vi.fn(async (opts) => {
+      if (opts.taskId !== 'long') return inner.spawn(opts);
+      const session = new FakeRunnerSession('s-long', opts.taskId);
+      end = () => session.reportComplete({ status: 'done', summary: 'Done.' });
+      return session;
+    }),
+  };
+  return { runner, busy: () => end !== undefined, release: () => end?.() };
+}
+const BUSY_PLAN = () => planOf([delegated({ title: TITLES.d, budget: { tokens: 20_000_000 } }), check(), createTask({ id: 'long', order: 3, title: 'Long', prompt: 'long', readOnly: true })]);
+/** A usage limit that resets in an hour. */
+const LIMITED: Turn = async () => ({ kind: 'message', text: `You've hit your usage limit`, researchLog: [], failed: true, usageLimit: { resetsAt: new Date(Date.now() + 60 * MINUTE).toISOString() } });
+
 describe('a question passed up to a person', () => {
   it.each([12.5, 45])('waits for them: an answer after %s minutes reaches the one that asked, which finishes', async (after) => {
     const { parent, planners } = treeOf({
@@ -157,28 +176,12 @@ describe('a question passed up to a person', () => {
 });
 
 describe('a person\'s answer on its way down', () => {
-  /** Holds the only slot from the moment it starts until it is let go. */
-  function slotTaker(): { runner: IRunner; busy: () => boolean; release: () => void } {
-    const inner = writingRunner({ a: ['a.txt'] });
-    let end: (() => void) | undefined;
-    const runner: IRunner = {
-      ...inner,
-      spawn: vi.fn(async (opts) => {
-        if (opts.taskId !== 'long') return inner.spawn(opts);
-        const session = new FakeRunnerSession('s-long', opts.taskId);
-        end = () => session.reportComplete({ status: 'done', summary: 'Done.' });
-        return session;
-      }),
-    };
-    return { runner, busy: () => end !== undefined, release: () => end?.() };
-  }
-
   it('is not lost to a busy tree: the question below waits until the plan above gets its turn', async () => {
     const taker = slotTaker();
     const { parent, planners } = treeOf({
       d: [HANDS_TO('e'), ASK('Level two asks: which rate for uk?'), PASSES_DOWN('e'), DONE],
       e: [...FAR, ...FINISHES],
-    }, { runner: taker.runner, parallel: 1, plan: planOf([delegated({ title: TITLES.d, budget: { tokens: 20_000_000 } }), check(), createTask({ id: 'long', order: 3, title: 'Long', prompt: 'long', readOnly: true })]) });
+    }, { runner: taker.runner, parallel: 1, plan: BUSY_PLAN() });
     await run(parent);
     await rootAsks(parent, 'Level two asks: which rate for uk?');
     await vi.waitFor(() => expect(taker.busy()).toBe(true), WAIT);
@@ -192,9 +195,8 @@ describe('a person\'s answer on its way down', () => {
   }, patient(90_000));
 
   it('is not lost to a usage limit the plan above meets as it reads it', async () => {
-    const limited: Turn = async () => ({ kind: 'message', text: `You've hit your usage limit`, researchLog: [], failed: true, usageLimit: { resetsAt: new Date(Date.now() + 60 * MINUTE).toISOString() } });
     const { parent, planners } = treeOf({
-      d: [HANDS_TO('e'), ASK('Level two asks: which rate for uk?'), limited, PASSES_DOWN('e'), DONE],
+      d: [HANDS_TO('e'), ASK('Level two asks: which rate for uk?'), LIMITED, PASSES_DOWN('e'), DONE],
       e: [...FAR, ...FINISHES],
     });
     await run(parent);
@@ -252,6 +254,78 @@ describe('a question the plan above leaves', () => {
     await minutes(1.5);
     await reaches(planners.e, UNANSWERED);
     expect(heard(planners.e)).not.toContain('The plan above answered');
+  }, patient(60_000));
+});
+
+describe('a question the plan above has had no turn to read', () => {
+  const ANSWERS: Turn = async (tools) => {
+    const reply = await tools.answerCheckpoint!({ task: 'e', answer: 'approve', reason: 'The rate is 0.2', raiseTokens: undefined }, quiet());
+    if (reply.isError) throw new Error(reply.text);
+  };
+  /** The question goes up, and the only slot goes to the long task before the plan above has woken to it. */
+  async function busyTree(d: Turn[], e: Turn[]) {
+    const taker = slotTaker();
+    const tree = treeOf({ d: [HANDS_TO('e'), ...d], e: [...FAR, ...e] }, { runner: taker.runner, parallel: 1, plan: BUSY_PLAN() });
+    await run(tree.parent);
+    await vi.waitFor(() => expect(tree.planners.e.asked).toHaveLength(1), WAIT);
+    await vi.waitFor(async () => expect(await tree.parent.execute({ command: 'run_task', task: 'long' }, { kind: 'user' })).toMatchObject({ ok: true }), { timeout: 5_000, interval: 10 });
+    await vi.waitFor(() => expect(taker.busy()).toBe(true), { timeout: 5_000 });
+    expect(tree.planners.d.asked).toHaveLength(1);
+    return { ...tree, taker };
+  }
+
+  it('waits while the only slot is taken, and is answered in the turn that comes', async () => {
+    const { parent, planners, taker } = await busyTree([ANSWERS, DONE], [...FINISHES]);
+    await minutes(25);
+    expect(planners.d.asked).toHaveLength(1);
+    expect(heard(planners.e)).not.toContain(UNANSWERED);
+    taker.release();
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), WAIT);
+    expect(heard(planners.e)).toContain('approved, so go on. The rate is 0.2');
+  }, patient(90_000));
+
+  it('has ten minutes from when that turn runs, and then expires if it says nothing', async () => {
+    const { planners, taker } = await busyTree([NOTHING], [CALL_BLOCKED]);
+    await minutes(25);
+    taker.release();
+    await reaches(planners.d, 'Which rate for uk?');
+    await minutes(9);
+    expect(planners.e.asked).toHaveLength(1);
+    await minutes(1.5);
+    await reaches(planners.e, UNANSWERED);
+  }, patient(90_000));
+
+  it('waits out a usage limit the plan above meets as it reads it', async () => {
+    const { parent, planners } = treeOf({ d: [HANDS_TO('e'), LIMITED, ANSWERS, DONE], e: [...FAR, ...FINISHES] });
+    await run(parent);
+    await reaches(planners.d, 'Which rate for uk?');
+    await minutes(55);
+    expect(heard(planners.e)).not.toContain(UNANSWERED);
+    await minutes(10);
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), WAIT);
+    expect(heard(planners.e)).toContain('The rate is 0.2');
+  }, patient(90_000));
+
+  it('expires ten minutes into a turn that hangs', async () => {
+    let unhang = () => undefined as void;
+    const taker = slotTaker();
+    const { parent, planners } = treeOf({ d: [HANDS_TO('e'), () => new Promise<void>((resolve) => { unhang = resolve; })], e: [...FAR, CALL_BLOCKED] }, { runner: taker.runner, parallel: 2, plan: BUSY_PLAN() });
+    await run(parent);
+    await reaches(planners.d, 'Which rate for uk?');
+    await minutes(10.2);
+    await reaches(planners.e, UNANSWERED);
+    unhang();
+  }, patient(60_000));
+
+  it('goes with the plan above when that one is stopped before its turn comes', async () => {
+    const { parent, planners, taker } = await busyTree([], []);
+    await minutes(15);
+    expect(await parent.execute({ command: 'stop_task', task: 'd' }, { kind: 'user' })).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(parent.runSnapshot().tasks.find((t) => t.id === 'd')?.status).not.toBe('in_progress'), WAIT);
+    taker.release();
+    await minutes(30);
+    expect(planners.d.asked).toHaveLength(1);
+    expect(planners.e.asked).toHaveLength(1);
   }, patient(60_000));
 });
 

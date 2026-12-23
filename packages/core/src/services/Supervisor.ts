@@ -89,9 +89,9 @@ export interface SupervisorHost {
    * (ADR-0037, R2, R3). `idle` marks what a load gave back: it asks for no
    * turn, and waits with the saved inputs while the session stays as loaded
    * (ADR-0029). `tasks` are the tasks it is wholly about, absent when any of it
-   * is about the run.
+   * is about the run. `asks` are those whose waiting question it carries.
    */
-  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[]): Promise<unknown>;
+  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[], asks?: readonly string[]): Promise<unknown>;
   /** Start whatever planner turn is now due. */
   pump(): void;
   /** Save what the supervisor gathered: a restart must still deliver a debounced batch (ADR-0029). */
@@ -295,6 +295,11 @@ export class Supervisor {
   /** Something is gathered that a wake-up will deliver by itself, with a turn behind it. */
   get wakeOwed(): boolean {
     return this.watching && this.policy.snapshot().attention.length > 0;
+  }
+
+  /** The task's question is gathered and not yet delivered: a wake-up will carry it. */
+  questionGathered(taskId: string): boolean {
+    return this.watching && this.policy.snapshot().attention.some((e) => e.kind === 'waiting_input' && e.taskId === taskId);
   }
 
   /**
@@ -754,8 +759,9 @@ export class Supervisor {
       const asked = own.some((e) => e.kind === 'task_report') ? 'supervisor' : undefined;
       const text = digest({ attention: own, sinceLast: batch.sinceLast });
       const tasks = tasksOf(own);
+      const asks = own.flatMap((e) => (e.kind === 'waiting_input' && e.taskId !== undefined ? [e.taskId] : []));
       if (this.idle(own)) void this.host.deliver(text, undefined, true, tasks).catch(() => {});
-      else void this.host.deliver(text, asked, undefined, tasks).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
+      else void this.host.deliver(text, asked, undefined, tasks, ...(asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
         if (runEnd) this.runEndPending = false;
         this.host.wakeUpEnded(tasks, runEnd, stopped);
       });
