@@ -2303,8 +2303,9 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   `SHAPE_LIMITS`.
   The whole group shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
-  the hint, a second line says a change applies the next time a planner
-  conversation opens (a new session, or one reopened), and, while it is off with a
+  the hint, a second line says a change applies to this session with the
+  next message, is the default for new ones and reaches no other open session; until
+  that message, one more line says the change still waits for it; and, while it is off with a
   budget kept, a third says the budget is kept and turning it on asks first.
 
 ### Radii, elevation and motion

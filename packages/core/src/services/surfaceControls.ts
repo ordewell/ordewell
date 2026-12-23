@@ -220,6 +220,8 @@ export interface SurfaceSettings {
   /** When the pause the wake-up rate guard began ends, in epoch milliseconds; absent while none is under way. */
   supervisorPausedUntil?: number;
   parallelLimit: number;
+  /** Set where the user turned Subplanners off and the plan still holds a delegated task; a flat plan is told nothing of them (ADR-0055 D21). */
+  subplannersOff?: true;
 }
 
 function supervisorLine({ supervisorLevel, supervisorStopped, supervisorPausedUntil }: SurfaceSettings): string {
@@ -251,6 +253,7 @@ export function surfaceSettingsBlock(settings: SurfaceSettings): string {
     `- Autorun: ${settings.autorun ? 'on' : 'off'}.`,
     `- ${supervisorLine(settings)}`,
     `- Parallel limit: ${settings.parallelLimit} ${settings.parallelLimit === 1 ? 'task' : 'tasks'} at once.`,
+    ...(settings.subplannersOff ? ['- Subplanners: off. Add no delegated task. The ones already in the plan stay: change the plan with edits, never with a whole new one.'] : []),
     '- The user\'s own controls here, which you name when you suggest one and never take yourself:',
     ...USER_ACTIONS.map((action) => `  - ${ACTION_LABEL[action]}: ${controls[action]}`),
   ].join('\n');

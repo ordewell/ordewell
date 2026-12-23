@@ -527,6 +527,7 @@ export class AgentDetection {
             run: data.run,
             maxParallel: data.maxParallel,
             delegationOffered: data.delegationOffered === true,
+            delegationPending: data.delegationPending === true,
           });
         }
         publish();

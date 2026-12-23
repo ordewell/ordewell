@@ -197,11 +197,10 @@ describe('run settings in the Settings panel', () => {
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationTokens: 0 } } });
     });
 
-    it('says a change applies the next time a planner conversation opens, not to this session', () => {
+    it('says a change reaches this session with the next message, and no other open one', () => {
       const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent('Subplanners apply the next time a planner conversation opens: a new session, or one you reopen.');
+      expect(block).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
-      expect(block).not.toHaveTextContent('autorun and subplanners apply to this session');
     });
 
     it('shows the tree\'s shape beside the budget while on, each with its hard cap, and sends one change at a time', () => {

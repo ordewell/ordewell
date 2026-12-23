@@ -1474,10 +1474,17 @@ describe('the Settings view', () => {
       expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
     });
 
-    it('says that a change applies the next time a planner conversation opens', async () => {
+    it('says that a change reaches this session with the next message, and no other open one', async () => {
       await mount('dark', { advancedOpen: true });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle().closest('label')).toHaveTextContent('A change applies the next time a planner conversation opens: a new session, or one you reopen.');
+      expect(toggle().closest('label')).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
+      expect(toggle().closest('label')).not.toHaveTextContent('Your change applies with your next message.');
+    });
+
+    it('says so again of a change that has not reached the planner yet', async () => {
+      await mount('dark', { advancedOpen: true, settings: { ...kept({ delegationTokens: 500000 }), delegationPending: true } });
+      await screen.findByRole('checkbox', { name: /Subplanners/ });
+      expect(toggle().closest('label')).toHaveTextContent('Your change applies with your next message.');
     });
 
     it('says a kept budget waits for the next turn on, which asks again', async () => {

@@ -4280,7 +4280,9 @@ approximately. A tree's shape is three more run settings beside it (ADR-0055 D19
 `tasksPerChildPlan`, each at least 1 and at most its hard cap, and kept, like the
 budget, while delegation is off. The desktop's Settings puts **Subplanners** in
 Advanced's Experimental group, with the budget and the shape beside it while it is
-on, and says that a change applies the next time a planner conversation opens. The
+on, and says that a change applies to that session with the user's next message, which opens
+its planner's conversation again (`Session.delegationPending` while it waits), and to no
+other open session. The
 TUI's `/settings` and `ordewell delegation` (`depth`, `tasks`, `child-tasks`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each

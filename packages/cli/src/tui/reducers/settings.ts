@@ -1,6 +1,6 @@
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION,
   autonomyLevelLabel, codexSandboxNotice, keptDelegationBudget, parallelScope, parseCount, rememberDelegationBudget, treeBudgetWarning,
 } from '@ordewell/core';
 import type { ConfirmAction, PickerItem, TuiState } from '../state';
@@ -118,7 +118,7 @@ export const SETTINGS: StepperDefinition = {
     {
       id: 'subplanners',
       label: 'Subplanners',
-      hint: `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD} Turning it on asks you to confirm. A change applies the next time a planner conversation opens: a new session, or one you reopen.`,
+      hintFor: (state) => [...(state.delegationPending ? [SUBPLANNER_PENDING_HINT] : []), SUBPLANNER_SCOPE, SUBPLANNER_CHILD, 'Turning it on asks you to confirm.', SUBPLANNER_APPLIES].join(' '),
       skip: (state) => !state.delegationOffered,
       items: (state) => switchItems(
         state.runSettings.delegationTokens > 0,
@@ -215,8 +215,8 @@ function saveChoices(state: TuiState, choices: StepChoices): Step {
   const tooSmall = delegationOn ? treeBudgetWarning(run.delegationTokens ?? 0) : null;
   const risks = [...(run.supervisorLevel === 'act' ? [ACT_RISK] : []), ...(run.autorun ? [AUTORUN_RISK] : []), ...(delegationOn ? [DELEGATION_RISK] : []), ...(tooSmall ? [tooSmall] : [])];
   if (risks.length === 0) return saveSettings(state, effect);
-  // Turning subplanners on is a save of its own, and no planner already open is taught to delegate (ADR-0055 D21).
-  const applies = delegationOn ? 'the next time a planner conversation opens' : "to this session's run now";
+  // Turning subplanners on is a save of its own, which an open planner takes with the user's next message (ADR-0055 D21).
+  const applies = delegationOn ? 'to this session with your next message' : "to this session's run now";
   // The same warning the headless `ordewell supervisor act` and
   // `ordewell autorun on` ask behind; picking the row in a list is no more
   // considered than typing the command.

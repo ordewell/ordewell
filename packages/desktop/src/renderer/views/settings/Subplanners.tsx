@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetHint } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, keptDelegationBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetHint } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
 
 /**
@@ -11,8 +11,10 @@ import NumberField from './NumberField';
  * user's to confirm: the box offers core's suggestion, and nothing is saved
  * until Turn on.
  */
-export function Subplanners({ run, busy, onChange }: {
+export function Subplanners({ run, pending, busy, onChange }: {
   run: GlobalRunSettings;
+  /** Whether a change still waits for the user's next message to reach the open session's planner. */
+  pending: boolean;
   busy: boolean;
   onChange(change: Partial<GlobalRunSettings>): Promise<void>;
 }): JSX.Element {
@@ -33,7 +35,8 @@ export function Subplanners({ run, busy, onChange }: {
         />
         <span className="settings-toggle-label">Subplanners <Badge tone="neutral">Experimental</Badge></span>
         <span className="settings-hint">A plan&apos;s task may be handed to a subplanner, which plans and runs a child plan of its own.</span>
-        <span className="settings-hint">A change applies the next time a planner conversation opens: a new session, or one you reopen.</span>
+        <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
+        {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
         {!on && keptDelegationBudget(run) !== null && (
           <span className="settings-hint">Your {run.delegationBudget.toLocaleString('en-US')} token budget is kept. Turning Subplanners on asks first.</span>
         )}

@@ -114,6 +114,8 @@ export interface Options {
   execution?: SessionDeps['execution'];
   /** Whether a planner may delegate here (ADR-0055 D21); the build's own unless set. */
   delegationOffered?: boolean;
+  /** Told once a change of the Subplanners setting has reached the planner. */
+  onDelegationTold?: SessionDeps['onDelegationTold'];
   /** Its file system, where a test needs more of one than a fake. */
   fsAdapter?: SessionDeps['fsAdapter'];
 }
@@ -136,6 +138,7 @@ export async function supervised(tasks: Task[] = [task('t1', 1), task('t2', 2)],
     child: options.child,
     execution: options.execution,
     delegationOffered: options.delegationOffered,
+    onDelegationTold: options.onDelegationTold,
     fsAdapter: options.fsAdapter,
     broadcast: (m) => messages.push(m),
     onNotice: (n) => notices.push(n),

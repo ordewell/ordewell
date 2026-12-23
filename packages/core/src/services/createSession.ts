@@ -378,6 +378,8 @@ export interface SessionDeps {
   brief?: SubplannerBrief;
   /** Whether a planner may write a delegated task here at all: every build's, unless its kill switch is set (ADR-0055 D21), or a test's. The budget then grants it. */
   delegationOffered?: boolean;
+  /** Told once a change of the Subplanners setting no longer waits to reach the open planner, for a host that shows {@link Session.delegationPending}. */
+  onDelegationTold?: () => void;
   /** What a test puts in a child's deps, in place of what a real child is built with. */
   childDeps?: (task: Task) => Partial<SessionDeps>;
   /**
@@ -728,6 +730,7 @@ export function createSession(deps: SessionDeps): Session {
     })),
     runnerConfig: () => deps.settings().taskRunnerConfig,
     delegationOffered: deps.delegationOffered ?? delegationOffered(),
+    onDelegationTold: deps.onDelegationTold,
     childPlans,
     childSession: (spec) => createSession(childSessionDeps({ ...deps, ...(execution ? { execution } : {}), settings }, spec)),
   });
@@ -804,6 +807,7 @@ export interface SessionParts {
   conversation: (host: PlannerConversationHost) => PlannerConversation;
   runnerConfig: () => TaskRunnerConfig | undefined;
   delegationOffered: boolean;
+  onDelegationTold: (() => void) | undefined;
   childPlans: Pick<ChildPlanRunner, 'stopEvery' | 'leaveEvery' | 'activeCount' | 'progressOf'>;
   childSession: (spec: ChildSpec) => Session;
 }
@@ -1073,6 +1077,8 @@ export class Session {
         const facts = this.surfaceSettings();
         return facts ? surfaceSettingsBlock(facts) : null;
       },
+      delegationSetting: () => this.delegationSetting(),
+      delegationTold: parts.onDelegationTold,
       tasks: () => this.store.planTasks,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
       startWaits: (task) => (this.record.planApproved || task.research ? this.orchestrator.startWaits(task) : []),
@@ -1641,11 +1647,42 @@ export class Session {
    * not delegate, or with less left as it opens than a delegated task takes, is
    * neither: every one it wrote would be refused (ADR-0055 D19). One whose plan
    * holds a delegated task still has it to run. Read as a conversation opens, so
-   * its tools never change under it, and a raise is seen at the next opening.
+   * its tools never change under it: a raise is seen at the next opening, and a
+   * change of the user's setting opens it again ({@link delegationSetting}).
    */
   private get delegates(): boolean {
     if (!this.stance.taught) return false;
-    return this.tokensLeft() >= MIN_DELEGATED_TOKENS || this.store.planTasks.some((task) => task.type === 'delegated');
+    return this.tokensLeft() >= MIN_DELEGATED_TOKENS || this.holdsDelegated;
+  }
+
+  private get holdsDelegated(): boolean {
+    return this.store.planTasks.some((task) => task.type === 'delegated');
+  }
+
+  /**
+   * Turned off with a delegated task in the plan: its planner is taught no more
+   * of them, and keeps the tools that read, answer and raise the one it has.
+   */
+  private get delegatesNoMore(): boolean {
+    return this.delegationOffered && this.authority.depth === 0 && this.userRunSettings().delegationTokens === 0 && this.holdsDelegated;
+  }
+
+  /**
+   * The user's Subplanners setting as a planner is told it when its
+   * conversation opens (ADR-0055 D21): the switch, and while it is on the
+   * budget and shape its prompt states. What the tree has spent is left out,
+   * since that opens nothing again. A child's mandate was narrowed as it was
+   * carved, so no change of the setting reaches its planner.
+   */
+  private delegationSetting(): string {
+    const { delegationTokens, delegationDepth, delegatedTasksPerPlan, tasksPerChildPlan } = this.userRunSettings();
+    if (!this.delegationOffered || this.authority.depth > 0 || delegationTokens === 0) return 'off';
+    return [delegationTokens, delegationDepth, delegatedTasksPerPlan, tasksPerChildPlan].join('/');
+  }
+
+  /** Whether a change of the Subplanners setting waits for the user's next message to reach the open planner. */
+  get delegationPending(): boolean {
+    return this.conversation.delegationPending;
   }
 
   /** What a carve could take now, which a child's limit overstates by what it keeps for its own turns. */
@@ -1737,6 +1774,7 @@ export class Session {
         : { supervisorLevel: this.userRunSettings().supervisorLevel, supervisorStopped: stopped }),
       ...(pausedUntil === undefined ? {} : { supervisorPausedUntil: pausedUntil }),
       parallelLimit: this.config.maxParallelSessions,
+      ...(this.delegatesNoMore ? { subplannersOff: true } : {}),
     };
   }
 
@@ -3110,7 +3148,7 @@ export class Session {
       plannerTools: {
         sessionId: this.sessionId,
         handler: recordAloneWhile(() => this.conversation.cleaningRecord, this.position.offeredTools(this.plannerTools)),
-        ...(this.delegates ? { delegates: true } : {}),
+        ...(this.delegates || this.delegatesNoMore ? { delegates: true } : {}),
         ...this.position.plannerTools(this.runnerConfig()),
       },
       ...(this.delegates ? { delegation: this.delegationBrief() } : {}),

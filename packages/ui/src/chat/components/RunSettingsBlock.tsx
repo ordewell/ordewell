@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
+import { SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_SUGGESTION, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, treeBudgetWarning } from '@ordewell/core/plan-utils';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -10,6 +10,8 @@ export interface RunSettingsValue {
   maxParallel: number;
   /** Whether the host's daemon offers delegation (ADR-0056 M9); a webview cannot read it itself. */
   delegationOffered?: boolean;
+  /** Whether a change of Subplanners still waits for the user's next message to reach the planner. */
+  delegationPending?: boolean;
 }
 
 interface PillOption<T> {
@@ -243,7 +245,8 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
       {/* Offered where the daemon says so (ADR-0056 M9); its budget is the user's to set. */}
       {offered && (
         <>
-          <div className="setup-block-hint run-settings-scope-note">Subplanners apply the next time a planner conversation opens: a new session, or one you reopen.</div>
+          <div className="setup-block-hint run-settings-scope-note">{SUBPLANNER_APPLIES}</div>
+          {value.delegationPending && <div className="setup-block-hint" role="status">{SUBPLANNER_PENDING_HINT}</div>}
           <PillRow
             label="Subplanners" options={SUBPLANNERS} current={firstBudget || on}
             onPick={(turnOn) => {

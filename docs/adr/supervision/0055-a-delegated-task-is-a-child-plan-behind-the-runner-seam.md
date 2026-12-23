@@ -530,7 +530,8 @@ the child cannot reach follows it in the parent's plan.**
   no depth left is neither offered delegation nor taught it, and a delegated task it
   writes is refused by its depth (ADR-0056 M2). Nor is one whose conversation opens with
   less left than a delegated task takes, unless its plan already holds one; a raise that
-  makes room is seen at its next opening. Every subplanner is told how many
+  makes room is seen at its next opening, which only a change of the user's setting
+  brings forward (D21). Every subplanner is told how many
   tasks its own plan may hold, one with no depth left included, since it is held to
   that limit all the same. A delegated task's budget is at least 3,000,000 tokens,
   refused below that as it is written, and one an edit leaves as it stood is not that
@@ -620,15 +621,34 @@ the child cannot reach follows it in the parent's plan.**
   planner delegation until the user turns it on again and confirms. Every surface
   shows the setting and a tree's views from its daemon's word, not from a constant of
   its own: the desktop shows **Subplanners** in Advanced's Experimental group, with
-  the tree budget and D19's limits beside it and the note that a change applies the
-  next time a planner conversation opens; the TUI's `/settings` and
+  the tree budget and D19's limits beside it and the note of when a change
+  applies; the TUI's `/settings` and
   `ordewell delegation` set the same fields; the chat's Run block in the desktop and
   in VS Code does too. A daemon that does not say reads as not offering it. Only
   `ordewell --help` and the usage lines of `ordewell checkpoint` and
   `ordewell merge`, printed with no daemon asked, read the shell's own
   `ORDEWELL_DELEGATION` to leave delegation's words out: `ordewell delegation`
   itself runs anywhere and asks its daemon. A saved plan that holds a delegated task under the kill switch
-  ends it `blocked`. The planner is taught delegation only where its mandate holds
+  ends it `blocked`.
+
+  A change of the setting reaches a planner that is already open with the user's next
+  message in that session: its prompt and tools are fixed as its conversation opens,
+  so that message opens it again from the transcript, as a change of the planner's
+  model does. The switch is what is compared, and while it is on the tree's budget and
+  shape too, since the prompt states them. A turn under way ends as it began, a wake-up
+  goes on as the planner was told, and a change taken back before the message opens
+  nothing. Until it has reached the planner the session says so (`delegationPending` in
+  the daemon's settings), and every surface shows that it applies with the next
+  message, the plan bar included. A change made elsewhere, in another session or with
+  `ordewell delegation`, does not reach an open session, in either direction: that is
+  ADR-0030's rule, and turning it on in a session the user did not confirm it for would
+  let that session's tree spend what nobody there agreed to. Every surface says so in
+  one sentence. Turned off with a delegated task in the plan, a root's planner is
+  taught delegation no more but keeps the tools that read, answer and raise that task,
+  and is told in the SURFACE AND SETTINGS block to add no other and to change the plan
+  with edits.
+
+  The planner is taught delegation only where its mandate holds
   `delegate`: anywhere else its prompts and its tools do not change by a byte, and
   a flat root's change is refused in the words a build without delegation used. A flat plan
   stays the default even so: the prompt teaches delegating only a separable
@@ -868,3 +888,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-22 — D19: from review: a planner whose conversation opens with less left than the 3,000,000 a delegated task takes is not offered delegation, as every one it wrote would be refused; the least is held where a budget is written, not at every edit of its task. D4: a child that holds `effect` keeps the push and the CI wait in its examples.
 - 2026-12-23 — D11: with `discardUnmerged` too, a run at work in another live host refuses the delete (ADR-0049 L8).
 - 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).
+- 2026-12-24: D21: a change of Subplanners reaches an open planner with the user's next message, on or off, where it had waited for a restart, a compaction or a change of model; the daemon says while it waits (`delegationPending`). A change made in another session or from the command line still reaches no open one (ADR-0030).

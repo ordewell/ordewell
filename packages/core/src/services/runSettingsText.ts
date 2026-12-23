@@ -126,6 +126,11 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner working on its own branch. A subplanner stays inside the mandate it is given and cannot widen it; this setting grants nothing else.';
+/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
+export const SUBPLANNER_APPLIES = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+/** What a surface says while a change of it waits for that message (`delegationPending`). */
+export const SUBPLANNER_PENDING = 'applies with your next message';
+export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
 export const SUBPLANNER_ACCOUNTING = 'The budget is one allowance of tokens for the whole tree, counted approximately from what runners report: usage arrives after a call, so a tree can pass it a little.';
 export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it. You confirm once, when you turn Subplanners on.';
 

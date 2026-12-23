@@ -635,6 +635,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     const on = await capture(() => handleDelegation(['5000000'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 5000000 } });
     expect(on.stdout).toContain('Delegation: on, 5000000 tokens for a tree');
+    expect(on.stdout).toContain('Sessions already open keep their own setting: change it in each, with /settings or its Settings.');
     expect(on.stdout).toContain('Under 10,000,000 tokens a tree may spend it all planning and stop blocked');
     expect(on.stdout).toMatch(/a plan nobody read/);
 

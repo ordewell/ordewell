@@ -119,6 +119,9 @@ export async function handleAutorun(subArgs: string[], injectedApi?: ApiClient):
   if (enabled) console.log(AUTORUN_RISK);
 }
 
+/** The command names no session, so it reaches none that is open (ADR-0030). */
+const OPEN_SESSIONS_KEEP = 'Sessions already open keep their own setting: change it in each, with /settings or its Settings.';
+
 export async function handleDelegation(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [arg, value] = positionals(subArgs);
   const shape = arg !== undefined && Object.hasOwn(SHAPE_WORDS, arg) ? SHAPE_WORDS[arg as keyof typeof SHAPE_WORDS] : null;
@@ -151,11 +154,11 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
     console.log(treeShapeSummary(settings.run));
     console.log(`  ${DELEGATION_USAGE}`);
     console.log(shapeUsage());
-    console.log('  A change applies to new sessions.');
+    console.log(`  A change applies to new sessions. ${OPEN_SESSIONS_KEEP}`);
     return;
   }
   await save(api, { delegationTokens: tokens });
-  console.log(`${delegationSummary((await api.getSettings()).run)}, for new sessions.`);
+  console.log(`${delegationSummary((await api.getSettings()).run)}, for new sessions. ${OPEN_SESSIONS_KEEP}`);
   const tooSmall = treeBudgetWarning(tokens);
   if (tooSmall) console.log(tooSmall);
   if (tokens > 0) {

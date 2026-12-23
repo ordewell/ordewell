@@ -18,7 +18,7 @@ import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
 import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
-import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
+import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
 
 /**
@@ -232,7 +232,9 @@ function runSettingsBadge(state: TuiState): string {
     paint(level, supervisorLevel === 'act'),
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
-    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation')] : []),
+    ...(state.delegationOffered && (delegationTokens > 0 || state.delegationPending)
+      ? [paint(`${delegationTokens > 0 ? 'delegation' : 'delegation off'}${state.delegationPending ? ` ${SUBPLANNER_PENDING}` : ''}`, delegationTokens > 0)]
+      : []),
   ].join(style.grey(' · '));
 }
 

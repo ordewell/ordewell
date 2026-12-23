@@ -272,6 +272,10 @@ describe('/settings', () => {
   describe('Subplanners', () => {
     const atSubplanners = (state: TuiState = base()) => walk(typed(state, '/settings').state, ...Array<string>(7).fill('tab'));
     const withBudget = (over: Partial<typeof RUN_SETTINGS_DEFAULTS>) => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', ...over } });
+    const hint = (state: TuiState): string => {
+      const at = stepper(state).definition.steps[stepper(state).current];
+      return at.hintFor?.(state) ?? at.hint ?? '';
+    };
     const note = (state: TuiState): string => (state.overlay?.kind === 'confirm' ? state.overlay.note ?? '' : '');
 
     it('is no step at all where the daemon does not offer it, whatever budget is stored', () => {
@@ -309,13 +313,16 @@ describe('/settings', () => {
       expect(walk(atSubplanners(), 'right')).toSatisfy((s: TuiState) => onScreen(s).step === 'Subplanners');
     });
 
-    it('says a change applies the next time a planner conversation opens', () => {
-      const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
-      expect(hint(atSubplanners())).toContain('applies the next time a planner conversation opens');
+    it('says a change reaches this session with the next message, and that one not there yet still waits', () => {
+      const apply = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+      expect(hint(atSubplanners())).toContain(apply);
+      expect(hint(atSubplanners())).not.toContain('Your change applies');
+      const loaded = (delegationPending?: boolean) => reduce(base(), { type: 'settingsLoaded', sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true, ...(delegationPending ? { delegationPending } : {}) } }).state;
+      expect(hint(atSubplanners(loaded(true)))).toContain('Your change applies with your next message.');
+      expect(loaded().delegationPending).toBe(false);
     });
 
     it('says where delegated work stops, how it is counted and what runs unread', () => {
-      const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
       expect(hint(atSubplanners())).toContain(SUBPLANNER_SCOPE);
       expect(hint(atSubplanners())).toContain(SUBPLANNER_CHILD);
       const budget = walk(atSubplanners(withBudget({ delegationTokens: 100, delegationBudget: 100 })), 'right');
@@ -360,9 +367,9 @@ describe('/settings', () => {
     });
 
     // ADR-0055 D21: a planner already open was not taught to delegate, so "this session's run now" would not be true of it.
-    it('confirms turning on as applying the next time a planner conversation opens, not to the run now', () => {
+    it('confirms turning on as applying with the next message, not to the run now', () => {
       const asked = press(walk(atSubplanners(withBudget({ delegationBudget: 750000 })), 'up'), 'enter');
-      expect(note(asked.state)).toContain('It applies the next time a planner conversation opens, and is the default for new ones.');
+      expect(note(asked.state)).toContain('It applies to this session with your next message, and is the default for new ones.');
       expect(note(asked.state)).not.toContain('run now');
     });
 

@@ -94,7 +94,8 @@ There is no per-plan value and no per-workspace override.
   It is what the run actually used, the record behind the timeline, and the
   value a guard or a failure lowers. Autorun and delegation are not in it: each is
   read from the session's copy at the check that needs it, so turning either off
-  holds at once.
+  holds at once. What the planner was told of delegation follows with the user's next
+  message in that session (ADR-0055 D21).
 - **Full/Guarded moves too.** On first start, a value in `~/.ordewell/.env` or
   a non-default `ordewell.autonomousMode` is copied into `settings.json` once,
   so nobody's level flips; the VS Code setting is removed from the extension.
@@ -669,3 +670,4 @@ the daemon reads it from there at generation.
 - 2026-12-23 — unused-session log cleanup (`logCleanupDays`) is a global run setting, 60 days by default, 7 to 3650 days, or 0 to turn it off (ADR-0018 P1). Unlike the per-session copies, each sweep reads it from the file and every surface shows the file's value; the desktop's Settings > Advanced is its only panel, with no `/settings` row or headless command. A session unpinned starts its interval again.
 - 2026-12-23 — whether tasks use the claude.ai connectors is a user setting, off by default (ADR-0028).
 - 2026-12-23 — Parallel does not count a script marked `outsideCheckout`, which only waits (ADR-0059 L1), and every surface says what it counts; they had said "AI tasks", which left out scripts and subplanners' turns.
+- 2026-12-24: a change of Subplanners reaches that session's open planner with the user's next message (ADR-0055 D21); every other open session keeps its own, as before, and each surface now says so.
