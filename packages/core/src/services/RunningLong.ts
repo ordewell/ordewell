@@ -1,5 +1,7 @@
 import { flattenTasks, type Task } from '../models/Task';
 import { addPlannerUsage, type AttemptOutcome, type PlannerUsage, type UsageRecord } from '../models/Usage';
+import { toolHeadline } from '../conversation/format';
+import { textHead } from '../utils/textCut';
 
 /**
  * An attempt that has run this long is worth a look whatever its plan's
@@ -24,6 +26,24 @@ export const RUNNING_LONG_MEDIAN_AFTER = 5;
  */
 export const RUNNING_LONG_MEDIAN_FLOOR_MS = 19 * 60_000;
 export const RUNNING_LONG_MEDIAN_FACTOR = 3;
+
+/**
+ * How much of each tool call counts as running before the clock pauses for it
+ * (ADR-0057 R4). A task that watches CI or a merge queue sits in one call that
+ * returns when there is news, and its running time says nothing of how the
+ * task goes. The first minutes count for every call, so ordinary ones pause
+ * nothing, and a task that polls without end in back-to-back calls is flagged
+ * later, never not at all.
+ */
+export const OPEN_CALL_COUNTED_MS = 3 * 60_000;
+/**
+ * How long one call may be open before it is itself what is flagged, and the
+ * longest the clock pauses without a moment free of calls. A judgement, not a
+ * measurement: past an hour a call is worth a look whatever it waits for.
+ */
+export const OPEN_CALL_CEILING_MS = 60 * 60_000;
+/** The most of a call's argument a flag names it by. */
+const OPEN_CALL_DETAIL_CHARS = 120;
 
 /** How long an attempt may run before it is flagged, and what set it, when the floor did not. */
 export interface RunningLongThreshold {
@@ -108,9 +128,12 @@ function endedWithout(task: Task): RunningLongRetry | undefined {
  * stops and fails nothing.
  */
 export interface RunningLongFacts {
-  /** Its running time passed the threshold, its runner's session compacted on its own, or its context passed {@link contextThresholdOf}. */
-  reason: 'duration' | 'compaction' | 'context';
-  /** Time the attempt has spent running, waits on a person left out. */
+  /**
+   * Its running time passed the threshold, its runner's session compacted on its own, its context passed
+   * {@link contextThresholdOf}, or one tool call has been open for {@link OPEN_CALL_CEILING_MS}.
+   */
+  reason: 'duration' | 'compaction' | 'context' | 'open_call';
+  /** Time the attempt has spent running, waits on a person and the pauses for a long tool call left out. */
   elapsedMs: number;
   /** The running time this flag was due at: the threshold, doubled for each duration flag before it, or twice {@link previousMs}. */
   thresholdMs: number;
@@ -135,6 +158,17 @@ export interface RunningLongFacts {
   peakContextTokens?: number;
   /** Automatic compactions of the attempt's own runner session so far. */
   compactions: number;
+  /** The tool call open for {@link OPEN_CALL_CEILING_MS} or more, the longest open where several are. */
+  openCall?: OpenCallFacts;
+}
+
+/** A tool call that has not returned, as its flag names it. */
+export interface OpenCallFacts {
+  name: string;
+  /** What the call is about, on one line: a command, a path. */
+  detail?: string;
+  /** How long it has been open, waits on a person left out. */
+  openMs: number;
 }
 
 /** A flag as the supervisor and the surfaces read it: the facts, of the attempt they were counted for. */
@@ -184,15 +218,50 @@ export function contextThresholdOf(modelWindow: number | undefined, compactWindo
  */
 const RECHECK_MS = 60_000;
 
+class Stopwatch {
+  private accrued = 0;
+  private since: number | null = null;
+
+  get going(): boolean {
+    return this.since !== null;
+  }
+
+  get ms(): number {
+    return this.accrued + (this.since === null ? 0 : Date.now() - this.since);
+  }
+
+  go(on: boolean): void {
+    if (on === this.going) return;
+    this.accrued = this.ms;
+    this.since = on ? Date.now() : null;
+  }
+}
+
+interface OpenCall {
+  name: string;
+  args: Record<string, unknown>;
+  /** The attended time it opened at. */
+  at: number;
+  flagged: boolean;
+}
+
 /**
  * One attempt's running time, and the flags it raises. Time counts only while
  * the attempt runs: {@link hold} while it waits on a person (input, a
- * checkpoint, an approval), {@link run} once it goes on. Each duration flag
- * doubles the running time the next needs, as a quiet task's flag does.
+ * checkpoint, an approval), {@link run} once it goes on. A long tool call
+ * pauses it too, up to a ceiling where the call itself is flagged. Each
+ * duration flag doubles the running time the next needs, as a quiet task's
+ * flag does.
  */
 export class RunningLongClock {
-  private accrued = 0;
-  private since: number | null = null;
+  /** Time no person was waited on, which an open call is measured by. */
+  private readonly attended = new Stopwatch();
+  /** The part of it that counts: a long call's pauses left out. */
+  private readonly running = new Stopwatch();
+  /** The calls with no result yet, longest open first. */
+  private readonly calls = new Map<string, OpenCall>();
+  /** The attended time since when some call has been open without a break. */
+  private callsSince = 0;
   private timer: NodeJS.Timeout | null = null;
   private flags = 0;
   /** The running time the last duration flag was due at: the next is due at twice it at least. */
@@ -219,16 +288,47 @@ export class RunningLongClock {
   }
 
   run(): void {
-    if (this.stopped || this.since !== null) return;
-    this.since = Date.now();
-    this.arm();
+    if (this.stopped || this.attended.going) return;
+    this.attended.go(true);
+    this.sync();
   }
 
   hold(): void {
-    if (this.since === null) return;
-    this.accrued = this.runningMs();
-    this.since = null;
-    this.disarm();
+    this.attended.go(false);
+    this.sync();
+  }
+
+  callOpened(id: string, name: string, args: Record<string, unknown>): void {
+    if (this.stopped || this.calls.has(id)) return;
+    if (this.calls.size === 0) this.callsSince = this.attended.ms;
+    this.calls.set(id, { name, args, at: this.attended.ms, flagged: false });
+    this.sync();
+  }
+
+  callClosed(id: string): void {
+    if (this.calls.delete(id)) this.sync();
+  }
+
+  /** The turn they were made in has ended: none is in flight past it. */
+  callsEnded(): void {
+    this.calls.clear();
+    this.sync();
+  }
+
+  private longestOpen(): OpenCall | undefined {
+    return this.calls.values().next().value;
+  }
+
+  /** Whether a long call pauses the clock now; past the ceiling none does, however the calls overlap. */
+  private pausedByCall(): boolean {
+    const call = this.longestOpen();
+    const now = this.attended.ms;
+    return call !== undefined && now - call.at >= OPEN_CALL_COUNTED_MS && now - this.callsSince < OPEN_CALL_CEILING_MS;
+  }
+
+  private sync(): void {
+    this.running.go(this.attended.going && !this.pausedByCall());
+    this.arm();
   }
 
   stop(): void {
@@ -298,9 +398,9 @@ export class RunningLongClock {
     if (tokens !== undefined) this.peak = Math.max(this.peak ?? 0, tokens);
   }
 
-  /** Time spent running so far, waits on a person left out. */
+  /** Time spent running so far, waits on a person and the pauses for a long tool call left out. */
   runningMs(): number {
-    return this.accrued + (this.since === null ? 0 : Date.now() - this.since);
+    return this.running.ms;
   }
 
   /**
@@ -315,8 +415,23 @@ export class RunningLongClock {
 
   private arm(): void {
     this.disarm();
+    if (this.stopped || !this.attended.going) return;
+    const waits = this.untilCallNews();
+    if (this.running.going) waits.push(this.due() - this.runningMs());
     // A flag further off wakes early, and ripe() reads the threshold and arms again.
-    this.timer = setTimeout(() => this.ripe(), Math.min(RECHECK_MS, Math.max(0, this.due() - this.runningMs())));
+    this.timer = setTimeout(() => this.ripe(), Math.min(RECHECK_MS, ...waits.map((ms) => Math.max(0, ms))));
+  }
+
+  /** How long until an open call starts or ends a pause, or is due its flag. */
+  private untilCallNews(): number[] {
+    const longest = this.longestOpen();
+    if (!longest) return [];
+    const now = this.attended.ms;
+    return [
+      longest.at + OPEN_CALL_COUNTED_MS - now,
+      this.callsSince + OPEN_CALL_CEILING_MS - now,
+      ...[...this.calls.values()].filter((call) => !call.flagged).map((call) => call.at + OPEN_CALL_CEILING_MS - now),
+    ].filter((ms) => ms > 0);
   }
 
   private disarm(): void {
@@ -327,20 +442,41 @@ export class RunningLongClock {
   /** Read again when the timer fires: a task that passed in the meantime may have moved the threshold. */
   private ripe(): void {
     this.timer = null;
+    if (this.running.going) this.flagDuration();
+    this.flagOpenCall();
+    this.sync();
+  }
+
+  /** One flag per call, and one for several that reach the ceiling together, naming the longest open. */
+  private flagOpenCall(): void {
+    const now = this.attended.ms;
+    const hung = [...this.calls.values()].filter((call) => !call.flagged && now - call.at >= OPEN_CALL_CEILING_MS);
+    if (hung.length === 0) return;
+    for (const call of hung) call.flagged = true;
+    this.flag(this.facts('open_call', this.due()));
+  }
+
+  private flagDuration(): void {
     const due = this.due();
-    if (this.runningMs() < due) {
-      this.arm();
-      return;
-    }
+    if (this.runningMs() < due) return;
     const previous = this.flags > 0 ? this.flaggedAt : undefined;
     this.flags += 1;
     this.flaggedAt = due;
     this.flag({ ...this.facts('duration', due), ...(previous !== undefined ? { previousMs: previous } : {}) });
-    if (!this.stopped && this.since !== null) this.arm();
+  }
+
+  private openCallFacts(): OpenCallFacts | undefined {
+    const call = this.longestOpen();
+    if (!call) return undefined;
+    const openMs = this.attended.ms - call.at;
+    if (openMs < OPEN_CALL_CEILING_MS) return undefined;
+    const detail = toolHeadline(call.name, JSON.stringify(call.args)).keyArg;
+    return { name: call.name, ...(detail ? { detail: detail.length > OPEN_CALL_DETAIL_CHARS ? `${textHead(detail, OPEN_CALL_DETAIL_CHARS - 1)}…` : detail } : {}), openMs };
   }
 
   private facts(reason: RunningLongFacts['reason'], thresholdMs: number): RunningLongFacts {
     const { basis, median, retryOf } = this.threshold();
+    const openCall = this.openCallFacts();
     return {
       reason,
       elapsedMs: this.runningMs(),
@@ -354,6 +490,7 @@ export class RunningLongClock {
       ...(this.compactWindow() !== undefined ? { compactionWindow: this.compactWindow() } : {}),
       ...(this.peak !== undefined ? { peakContextTokens: this.peak } : {}),
       compactions: this.compactions,
+      ...(openCall ? { openCall } : {}),
     };
   }
 }

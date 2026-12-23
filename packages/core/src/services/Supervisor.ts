@@ -1128,9 +1128,15 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
     : facts.peakContextTokens !== undefined ? `; context unknown${facts.compactions > 0 ? ' since compacting' : ''}, peak ${tokens(facts.peakContextTokens)}${window}${unit}` : '';
   const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
   const compacted = facts.compactions > 0 ? `; compacted ${times(facts.compactions)}` : '';
-  if (facts.reason === 'context') return `${task}'s context reached its threshold: ${contextLine(facts)}, after ${formatElapsed(facts.elapsedMs)} running${compacted}`;
+  const { openCall } = facts;
+  if (facts.reason === 'open_call' && openCall) {
+    return `${task} may be stuck in one tool call: ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result, after ${formatElapsed(facts.elapsedMs)} running${context}${compacted}`;
+  }
+  // A later flag replaces a held one, so each names a call that still hangs (ADR-0057 R4).
+  const hung = openCall ? `; its tool call ${openCall.name}${openCall.detail ? ` (${openCall.detail})` : ''} has been open for ${formatElapsed(openCall.openMs)} with no result` : '';
+  if (facts.reason === 'context') return `${task}'s context reached its threshold: ${contextLine(facts)}, after ${formatElapsed(facts.elapsedMs)} running${compacted}${hung}`;
   if (facts.reason === 'compaction') {
-    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${context}`;
+    return `${task}'s runner compacted its context on its own, ${times(facts.compactions)} this attempt, after ${formatElapsed(facts.elapsedMs)} running${context}${hung}`;
   }
   const { basis, median, retryOf } = facts;
   const from = retryOf
@@ -1144,7 +1150,7 @@ function runningLongLine(task: string, facts: RunningLongEvent | undefined, desc
   const why = facts.previousMs !== undefined
     ? `twice the ${formatElapsed(facts.previousMs)} its last flag was due at`
     : from;
-  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${context}${compacted}`;
+  return `${task} has run long: ${formatElapsed(facts.elapsedMs)} running, past its ${formatElapsed(facts.thresholdMs)} threshold (${why})${context}${compacted}${hung}`;
 }
 
 /** A context flag's size against the window it was measured by: a compaction window in force where it is the smaller, else the model's. */

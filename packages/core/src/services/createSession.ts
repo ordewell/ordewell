@@ -128,6 +128,7 @@ import { TurnEffects } from './TurnEffects';
 import { actsForUser } from './delegation';
 import { verifyRunnerSignIn, type RunnerSignInCheck } from './runnerReadiness';
 import type { RunnerInstallation } from './RunnerInstallation';
+import { silenceDetail } from './VerdictEngine';
 
 /**
  * Options for plan generation. Progress is not overridable: every planner
@@ -2190,8 +2191,8 @@ export class Session {
         if (kind !== 'usage-limit') this.supervision.observe({ kind: 'turn_retry', taskId, resumeAt, detail: why });
       },
       onModelSwitched: (switched) => { void this.followRunnerModel(switched); },
-      onTaskIdle: ({ taskId, idleSince }) => {
-        this.supervision.observe({ kind: 'task_idle', taskId, detail: `no output since ${idleSince}` });
+      onTaskIdle: ({ taskId, idleSince, longSilenceMs }) => {
+        this.supervision.observe({ kind: 'task_idle', taskId, detail: silenceDetail(idleSince, longSilenceMs) });
       },
       // Advisory, as a quiet task's flag is (ADR-0018 W1): the supervisor weighs it, nothing stops.
       onTaskRunningLong: ({ taskId, runningLong }) => {

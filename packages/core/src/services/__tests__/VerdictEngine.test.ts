@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { VerdictEngine, IDLE_TIMEOUT_MS } from '../VerdictEngine';
+import { VerdictEngine, IDLE_TIMEOUT_MS, SCRIPT_SILENCE_MS } from '../VerdictEngine';
 import { createTask, type Task, type Verdict } from '../../models/Task';
 import { FakeRunnerSession, flushMicrotasks } from '../../testing';
 
@@ -509,6 +509,75 @@ describe('VerdictEngine', () => {
 
       expect(engine.getIdleSince('t1')).toBeNull();
       expect(idleEvents).toHaveLength(0);
+    });
+  });
+
+  describe('a script that waits by design (ADR-0057 R4)', () => {
+    const HOUR = 60 * 60_000;
+    const script = (extra: Partial<Task>): Task => buildTask({ type: 'script', commands: [['gh', 'pr', 'checks', '--watch']], ...extra });
+    const quiet = (task: Task) => {
+      const engine = new VerdictEngine();
+      const flags: Array<number | undefined> = [];
+      engine.onIdleChange((_id, idleSince, silentMs) => { if (idleSince) flags.push(silentMs); });
+      const session = new FakeRunnerSession();
+      engine.watch(task, session);
+      return { engine, session, flags };
+    };
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('has two hours of silence, not ten minutes', () => {
+      expect(SCRIPT_SILENCE_MS).toBe(2 * HOUR);
+    });
+
+    it.each([
+      ['works outside the checkout', { outsideCheckout: true, timeoutMs: 6 * HOUR }],
+      ['works outside the checkout and names no limit', { outsideCheckout: true }],
+      ['may run longer than the ten-minute watch', { timeoutMs: 6 * HOUR }],
+    ])('that %s is flagged once it has printed nothing for two hours, once, saying how long', (_why, extra) => {
+      const { engine, flags } = quiet(script(extra));
+
+      vi.advanceTimersByTime(2 * HOUR - 1);
+      expect(flags).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(flags).toEqual([2 * HOUR]);
+      expect(engine.getIdleSince('t1')).not.toBeNull();
+
+      vi.advanceTimersByTime(20 * HOUR);
+      expect(flags).toEqual([2 * HOUR]);
+    });
+
+    it('counts its silence from the last line it printed, and is watched again after a flag, for twice as long', () => {
+      const { session, flags } = quiet(script({ outsideCheckout: true }));
+
+      vi.advanceTimersByTime(HOUR);
+      session.emitOutput('still pending\n');
+      vi.advanceTimersByTime(2 * HOUR - 1);
+      expect(flags).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(flags).toEqual([2 * HOUR]);
+
+      session.emitOutput('still pending\n');
+      vi.advanceTimersByTime(4 * HOUR);
+      expect(flags).toEqual([2 * HOUR, 4 * HOUR]);
+    });
+
+    it('leaves a script that sets no longer limit on the ten-minute watch, and an AI task too', () => {
+      for (const task of [script({}), script({ timeoutMs: IDLE_TIMEOUT_MS }), buildTask()]) {
+        const { flags } = quiet(task);
+        vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+        expect(flags).toHaveLength(1);
+      }
+    });
+
+    it('still flags one stuck before its script started after ten minutes', () => {
+      const engine = new VerdictEngine();
+      engine.starting('t1');
+
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+
+      expect(engine.getIdleSince('t1')).not.toBeNull();
     });
   });
 

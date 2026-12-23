@@ -142,6 +142,19 @@ describe('createWakePolicy', () => {
       ]);
     });
 
+    it('holds a flag for a call open too long as any other of its kind, and keeps the latest', () => {
+      const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => QUIET });
+      const openCall = { name: 'Bash', detail: 'npm test', openMs: 60 };
+      const flag = (at: number, reason: 'open_call' | 'duration'): RunEvent => ({
+        kind: 'running_long', taskId: 't1', at, runningLong: { reason, elapsedMs: 8, thresholdMs: 30, compactions: 0, attempt: 1, openCall },
+      });
+      policy.push(flag(0, 'open_call'));
+      expect(policy.poll(DEBOUNCE)).toBeNull();
+      policy.push(flag(200, 'duration'));
+
+      expect(policy.snapshot().attention).toEqual([{ ...flag(200, 'duration'), at: 0 }]);
+    });
+
     it('collapses only silence: two waiting_input events from one task both reach the supervisor', () => {
       const policy = createWakePolicy({ debounceMs: DEBOUNCE, facts: () => DUE });
       policy.push({ kind: 'waiting_input', taskId: 't1', at: 0, detail: 'Which database?' });

@@ -170,6 +170,28 @@ describe('wakeUpDigest', () => {
         .toBe('- task #4 "Task t4" has run long: 42m 00s running, past its 42m 00s threshold (the 42m 00s attempt 1 ran before it failed)');
     });
 
+    it('names the one tool call that has been open too long, and for how long, before anything else', () => {
+      const event = runningLong('t4', {
+        reason: 'open_call', elapsedMs: 8 * MINUTE, thresholdMs: 30 * MINUTE, contextTokens: 90_000, contextWindow: 200_000,
+        openCall: { name: 'Bash', detail: 'gh pr checks 12 --watch', openMs: 60 * MINUTE },
+      });
+
+      expect(wakeUpDigest({ attention: [event], sinceLast: [] }, describeTask, () => ['t7']).split('\n').slice(1)).toEqual([
+        '- task #4 "Task t4" may be stuck in one tool call: Bash (gh pr checks 12 --watch) has been open for 1h 00m with no result, after 8m 00s running; context 90k of 200k tokens; it blocks task #7 "Task t7"',
+        ADVICE,
+      ]);
+    });
+
+    it('names a call still open on a later flag, whatever raised it, and a call with nothing to say by its name alone', () => {
+      const openCall = { name: 'mcp__ci__wait', openMs: 90 * MINUTE };
+      const line = (facts: Parameters<typeof runningLong>[1]) => wakeUpDigest({ attention: [runningLong('t4', { ...facts, openCall })], sinceLast: [] }, describeTask).split('\n')[1];
+
+      expect(line({ reason: 'duration', elapsedMs: 30 * MINUTE, thresholdMs: 30 * MINUTE }))
+        .toBe('- task #4 "Task t4" has run long: 30m 00s running, past its 30m 00s threshold (the 30m 00s floor); its tool call mcp__ci__wait has been open for 1h 30m with no result');
+      expect(line({ reason: 'context', contextThreshold: 150_000, contextTokens: 160_000, contextWindow: 200_000 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result$/);
+      expect(line({ reason: 'compaction', compactions: 1 })).toMatch(/; its tool call mcp__ci__wait has been open for 1h 30m with no result$/);
+    });
+
     it('names an automatic compaction of its runner\'s session, whatever the time', () => {
       const event = runningLong('t4', { reason: 'compaction', elapsedMs: 12 * MINUTE, thresholdMs: 30 * MINUTE, contextTokens: 30_000, contextWindow: 200_000, peakContextTokens: 190_000, compactions: 2 });
 
