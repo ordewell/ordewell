@@ -11,7 +11,8 @@ import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './Se
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
-import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange, type UserWords } from './decisionRecord';
+import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
+import type { UserWords } from './constraintSource';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -247,6 +248,8 @@ function bySupervisor(wakeUp: WakeUpTurn | undefined): boolean {
 
 /** One user turn, from the message to its settled outcome: every backend call it makes streams through `stream`. */
 interface UserTurn {
+  /** What the user sent it, empty in a wake-up turn. */
+  message: SentMessage;
   stream: TurnStream;
   planner: PlannerTurn;
   signal: AbortSignal;
@@ -633,7 +636,12 @@ export interface ConversationCompaction {
 }
 
 /** A message as it was sent to the conversation: its words, its skills, the files sent with it, and the machine it came from (ADR-0084 M9). */
-export type SentMessage = SkillInvocation & { from?: MachineLabel; attachments?: readonly Attachment[] };
+export type SentMessage = SkillInvocation & {
+  from?: MachineLabel;
+  attachments?: readonly Attachment[];
+  /** The messages it joins, where it is several that waited: each may be sent again without the others. */
+  messages?: readonly string[];
+};
 
 export interface ReplyOptions {
   signal?: AbortSignal;
@@ -975,8 +983,13 @@ export class PlannerConversation {
       if (this.transcript[index - 1]?.kind !== 'wake_up') at = index;
       return { at, entry };
     });
-    return [...landed, ...(this.openTurn?.writes.entries ?? [])]
-      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({ at, text: entry.content, timestamp: entry.timestamp }));
+    const open = this.openTurn;
+    return [...landed, ...(open?.writes.entries ?? [])]
+      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({
+        at, text: entry.content, timestamp: entry.timestamp,
+        // Read by its text: a planner tool's change lands the open turn's message before the turn is over.
+        ...(open?.message.messages && open.message.text === entry.content ? { messages: open.message.messages } : {}),
+      }));
   }
 
   /**
@@ -1705,7 +1718,7 @@ export class PlannerConversation {
       throw new ConversationEditError(retry.refused);
     }
     const turn: UserTurn = {
-      stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
+      message: prompt, stream, planner, signal: planner.signal, plan: this.host.plan(), reads: freshReadBudget(wakeUp), narration: [], handles: new Map(),
       writes: { entries: [], research: [], subagents },
       ...(wakeUp ? { wakeUp } : {}), ...(forced ? { forced } : {}),
       ...(recovery && retry ? { recovery: { pause: recovery, live: retry.live } } : {}),

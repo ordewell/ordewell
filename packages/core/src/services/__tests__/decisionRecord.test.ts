@@ -351,6 +351,32 @@ describe('a constraint is closed only by the user', () => {
     expect(changeRecord([kept], { entries: [{ kind: 'constraint', text: 'Log nothing.', supersedes: 'C1' }] }, again).ok).toBe(false);
   });
 
+  it('comes from the last message that held its words when it was recorded, which every message after replaces', () => {
+    const said = ['Keep it small. Log nothing.', 'It may grow.', 'Go on, and log errors.'];
+    const [kept] = added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: said, at: 2 });
+    expect(kept).toMatchObject({ at: 2, source: { at: 0 } });
+    const supersede = (text: string) => refusal([kept], { entries: [{ kind: 'constraint', text, supersedes: 'C1' }] }, { userWords: said });
+    expect(supersede('Log nothing.')).toHaveLength(1);
+    expect(supersede('It may grow.')).toEqual([]);
+    expect(supersede('log errors.')).toEqual([]);
+  });
+
+  it('is not closed by its message joined with others, however the lines are broken, but by the words around it', () => {
+    const [kept] = added([], [{ kind: 'constraint', text: 'Keep it small.' }], { userWords: ['Keep it small.\n\nLog nothing.'], at: 0 });
+    const later = (text: string, quote: string) => refusal([kept], { entries: [{ kind: 'constraint', text: quote, supersedes: 'C1' }] }, { userWords: ['unrelated', text] });
+    const joined = 'First of all:\nKeep  it small.\nLog nothing.\n\nIt may\ngrow.';
+    expect(later(joined, 'Log nothing.')).toHaveLength(1);
+    expect(later(joined, 'First of all: Keep it small.')).toHaveLength(1);
+    expect(later(joined, 'It may grow.')).toEqual([]);
+    expect(later(joined, 'First of all:')).toEqual([]);
+    // Another message, though it holds the first one's words within a line.
+    expect(later('Not "Keep it small. Log nothing." but log errors.', 'but log errors.')).toEqual([]);
+  });
+
+  it('keeps no mark on an entry of another kind', () => {
+    expect(added([], [{ kind: 'question', text: 'Ship it by Friday.' }])[0]).not.toHaveProperty('source');
+  });
+
   it('is retired only with its cause, a replacing message quoted', () => {
     const rule = 'Retirement 1: C1 is the user\'s own words. Retire it with cause "replaced", quoting in double quotes in the reason the later message of theirs that replaces it, or with cause "ended", naming the work it governed that has ended.';
     const retire = (reason: string, cause?: 'replaced' | 'ended') => ({ retire: [{ id: 'C1', reason, ...(cause ? { cause } : {}) }] });

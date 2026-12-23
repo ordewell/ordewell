@@ -53,6 +53,8 @@ export interface TurnPrompt extends SkillInvocation {
   from?: MachineLabel;
   /** The files the user's messages were sent with, in the order the messages came. */
   attachments?: Attachment[];
+  /** The user's messages one by one, where `text` joins several. */
+  messages?: string[];
   wakeUps: string[];
   /** Which of `wakeUps` are asides, not run updates: nothing may bound them away from the words they explain. */
   asides?: string[];
@@ -158,6 +160,7 @@ export function turnPrompt(batch: readonly PendingPlanTurn[]): TurnPrompt {
     text: fromUser.reduce((all, t, i) => (i === 0 ? t.text : `${all}${t.queued && fromUser[i - 1].queued ? '\n' : '\n\n'}${t.text}`), ''),
     skills: fromUser.flatMap((t) => t.skills ?? []),
     ...(attachments.length > 0 ? { attachments } : {}),
+    ...(fromUser.length > 1 ? { messages: fromUser.map((t) => t.text) } : {}),
     wakeUps: [...asides, ...batch.filter((t) => t.source === 'supervisor').map((t) => t.text)],
     ...(asides.length > 0 ? { asides } : {}),
     ...(fromUser.length === 0 ? { authority: authorityOf(batch[0]) } : {}),
