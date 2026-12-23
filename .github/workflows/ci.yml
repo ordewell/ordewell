@@ -850,7 +850,8 @@ jobs:
       - name: Build the app for the simulator
         id: ios-app-build
         working-directory: ios
-        run: xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+        # Without the session page, which npm builds and packages/ui's suite proves (ios/README.md).
+        run: xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ORDEWELL_WITHOUT_WEB=YES -quiet
 
       - name: Confirm every step this change owed ran
         id: confirm

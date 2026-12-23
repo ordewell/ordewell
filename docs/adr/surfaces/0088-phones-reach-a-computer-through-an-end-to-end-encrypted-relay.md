@@ -2,14 +2,10 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts). Not built: the push endpoint, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts). Not built: the push endpoint, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
-
-*Pending:* [ADR-0090](0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)
-says what travels inside the Noise session; the daemon's relay link is built on
-it and the app's session client is not.
 
 ## Problem
 
@@ -477,3 +473,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
   pairing code gained an optional `name`, so the phone can ask which computer it
   is about to pair with.
+- 2026-12-23: the iOS app lists a computer's sessions, and follows and controls
+  one (ADR-0090).

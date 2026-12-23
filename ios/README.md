@@ -3,15 +3,16 @@
 The Ordewell iOS app (#376): a phone that reaches a computer's sessions through
 the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
-It pairs with a computer, remembers it and stays connected to it, and opens in
-demo mode (a recorded sample session, no computer needed). It shows no real
-session yet, and no released version of Ordewell shows a pairing code yet.
+It pairs with a computer, remembers it and stays connected to it, lists the
+computer's sessions, and follows and controls each one. Demo mode shows a
+recorded sample session with no computer needed. No released version of Ordewell
+shows a pairing code yet.
 
 | Path | What |
 |---|---|
 | `Signing.xcconfig` | The team and bundle id the app is signed with, and where your own go (below). |
 | `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, `App/Info.plist` and `App/Ordewell.entitlements` are generated from it and never committed. |
-| `App/` | The SwiftUI app: the computers list, one computer, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
+| `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
 OrdewellKit holds:
@@ -44,6 +45,17 @@ OrdewellKit holds:
   answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
   session. `ComputerLinks` holds them all, and the phone's keys, only while the
   app is in front and unlocked.
+- `Channel/`: the phone's end of
+  [ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md).
+  `PhoneChannel` is its messages and state. `ComputerChannel` is what a screen
+  holds: it calls and follows over whichever link the computer has now, keeps
+  the clocks, and says what is known of a call the connection cut off. It never
+  sends one again.
+- `Sessions/`: the sessions list, and `SessionRoutes`, the one place a daemon
+  route becomes a request. Its table, `Resources/session-routes.json`, is
+  written from `packages/ui/src/phone/routes.ts` (`npx vitest run src/phone -u`
+  in `packages/ui`).
+- `Web/`: the session screen's web view and the walls around it (below).
 - `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
 - `Security/AppLock.swift`: the optional Face ID lock.
 
@@ -84,13 +96,36 @@ cd ios/OrdewellKit
 xcodebuild test -scheme OrdewellKit -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
+## The session screen
+
+One session is drawn by `packages/ui`, the view Desktop and the editor use, in a
+web view. Its phone half is `packages/ui/src/phone`: the layout, the few
+messages of the bridge (`bridge.ts`), and the session's logic over them. The
+rest is native: the list, the title, the connection's state, questions to
+confirm, and every key and socket.
+
+`npm run build:phone` writes the page's script and stylesheet into `App/Web/`,
+which git ignores, and the app ships them. Nothing of the page comes from the
+network or the computer. Everything a session says is untrusted, so the walls
+are these, and `SessionWebViewTests.swift` attacks each:
+
+- The page allows no script. The app's own runs in a content world of its own,
+  which alone has the bridge.
+- A content policy and a content rule list block every load but the page's own
+  two files, and no navigation but the app's own is let through.
+- The bridge takes six messages. A call names a route by its id, and
+  `SessionRoutes` holds it to the session on screen and to the table.
+- A link opens outside the app, after a tap, when it is `https`.
+
 ## Build and run the app
 
 You need Xcode 26 and XcodeGen (`brew install xcodegen`, or the release CI
 pins in `.github/workflows/ci.yml`, unpacked into `ios/.tools/`, which git
-ignores).
+ignores). The session screen comes from the repository's npm packages, so build
+it first, and again after a change under `packages/ui`:
 
 ```sh
+npm ci && npm run build:core && npm run build:phone   # in the repository's root
 cd ios
 xcodegen generate
 open Ordewell.xcodeproj
@@ -105,8 +140,11 @@ From the command line, as CI builds it:
 
 ```sh
 xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ORDEWELL_WITHOUT_WEB=YES
 ```
+
+`ORDEWELL_WITHOUT_WEB=YES` leaves the session page out, for a build with no npm
+packages: such an app says the page is missing when a session is opened.
 
 ## Run it on your own iPhone
 
@@ -143,7 +181,9 @@ on iOS 18 and iOS 26.
 The `ios` job in `.github/workflows/ci.yml` runs on `macos-26`. It generates
 the project, runs OrdewellKit's tests on a simulator, and builds the app for
 the simulator. It checks out `ios/`, `protocol/` and `scripts/` alone, so
-nothing here can read a file from the rest of the repository.
+nothing here can read a file from the rest of the repository, and the app is
+built there without its session page. `packages/ui`'s suite proves that page
+builds and loads nothing else, and OrdewellKit's proves the web view around it.
 `scripts/change-scope.mjs` runs it for a change under `ios/` or `protocol/`, and
 for one it cannot judge, such as to the workflow or the scope scripts; a change
 to this README runs nothing.
@@ -152,6 +192,5 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-The daemon's side of pairing and the relay link, sessions, the shared web views
-and their phone-width styles, push and the Notification Service Extension, and App
-Store and TestFlight builds are later tasks.
+Showing a pairing code from `ordewell pair` and Desktop, push and the Notification
+Service Extension, and App Store and TestFlight builds are later tasks.

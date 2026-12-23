@@ -46,6 +46,12 @@ describe('ios/', () => {
     });
   }
 
+  it('owes ui\'s suite too for the routes file, which a test there writes and compares', () => {
+    const scope = selectScope(['ios/OrdewellKit/Sources/OrdewellKit/Resources/session-routes.json'], workspaces);
+    assert.deepEqual(scope.suites, { 'packages/ui': 'full' });
+    assert.deepEqual(onChecks(scope).filter((check) => check !== 'suites'), ['ios']);
+  });
+
   it('owes nothing for its README, which no test reads', () => {
     const scope = selectScope(['ios/README.md'], workspaces);
     assert.equal(scope.mode, 'docs');
