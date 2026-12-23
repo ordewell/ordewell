@@ -1,0 +1,142 @@
+import { describe, it, expect } from 'vitest';
+import { createTask, type DiscoveredModel, type RunnerId, type TaskStatus } from '../../models/Task';
+import type { PromptPartKind } from '../../models/PromptPart';
+import { composeAttemptPrompt } from '../attemptKind';
+import { taskCompletionContract, plannerToolSet, taskToolSet, toolListing, PLANNER_TOOLS, READ_ONLY_TASK_TOOLS, TASK_TOOLS, TASK_COMPLETE_TOOL, type McpTool } from '../mcp/tools';
+import { buildConversationSystemPrompt, buildPlanWithResults, buildResearchToolsPrompt, CORE_PLANNER_PROMPT, type ConversationVariant } from '../PlanPrompts';
+import { DEFAULT_PLANNER_MODES, type IsolatedExecution } from '../plannerModes';
+import { PlannerConversation } from '../PlannerConversation';
+import { composeCompactionNudge, composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
+import { PromptBlocks, type PlanView } from '../PromptBlocks';
+import { plannerToolDefinitions } from '../researchTools';
+import { sealedRunHeader } from '../sandbox/plannerSandbox';
+import { LANDED_BLOCKER_ADVICE, RUNNING_LONG_ADVICE } from '../Supervisor';
+import { PROMPT_SCENARIOS } from './fixtures/promptScenarios';
+
+/**
+ * What Ordewell's own words cost a model, in characters, one row for each text
+ * it is sent: the planner's system prompt and tools, what a later turn repeats,
+ * the supervisor's advice, a runner's first message and tools, and a sealed
+ * run's header. Each budget sits just above today's size, so a text that grows
+ * fails here and has to be argued for: raise its budget in the same change and
+ * say what the words buy. A change that saves lowers the budget, so the saving
+ * stays.
+ *
+ * The inputs are fixed, so only Ordewell's words move a size. The tool lists
+ * also have their own ceilings in `mcp/__tests__/toolSetSize.sent.test.ts`.
+ */
+
+const RUNNERS: RunnerId[] = ['claude-code'];
+const MODELS: Partial<Record<RunnerId, DiscoveredModel[]>> = {
+  'claude-code': [{ modelId: 'a-model', modelLabel: 'A model', variants: [] }],
+};
+const ISOLATED: IsolatedExecution = { repos: ['.'], shared: [] };
+
+const HARNESS: ConversationVariant = { harness: true, runner: 'claude-code', isolatedExecution: ISOLATED, execution: true, autorun: false };
+const DELEGATION = { tokens: 1_000_000, depth: 2, delegatedTasks: 3, tasksPerPlan: 8, grantable: [] };
+const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8 };
+
+const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
+
+const listing = <H>(tools: readonly McpTool<H>[]): string => JSON.stringify(toolListing(tools));
+
+/** The block a later turn repeats when the plan has not changed, as `PromptBlocks` sends it over `PlannerConversation`'s own view. */
+function planTrailer({ running, tools }: { running: boolean; tools: boolean }): string {
+  const status: TaskStatus = running ? 'in_progress' : 'pending';
+  const tasks = [1, 2].map((n) => createTask({ id: `t${n}`, order: n, title: `T${n}`, prompt: 'x', status }));
+  const host = {
+    plan: () => ({ tasks }),
+    tasks: () => tasks,
+    catalog: () => ({ modes: { 'claude-code': ['build'] }, models: {}, runners: RUNNERS }),
+    startWaits: () => [],
+    isExecuting: () => running,
+    aiService: () => ({ plannerToolsAttached: () => tools }),
+  };
+  const conversation = new PlannerConversation(host as unknown as ConstructorParameters<typeof PlannerConversation>[0]);
+  const view = () => (conversation as unknown as { planView(): PlanView }).planView();
+  const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => 0 });
+  blocks.next().heard();
+  return blocks.next().blocks.join('\n');
+}
+
+/** One part of a first message, from the scenario in `promptScenarios` that carries it. */
+function part(scenario: string, kind: PromptPartKind): string {
+  const found = PROMPT_SCENARIOS.find((s) => s.name === scenario);
+  const text = found && composeAttemptPrompt(found.kind, found.src).parts?.find((p) => p.kind === kind)?.text;
+  if (!text) throw new Error(`the "${scenario}" scenario carries no ${kind} part`);
+  return text;
+}
+
+const BRIEF_TASK = createTask({ id: 'use', order: 1, title: 'Use the parser', prompt: 'Wire the parser in.' });
+
+function composedPart(kind: PromptPartKind, opts: ComposeOptions): string {
+  const text = composePromptParts(BRIEF_TASK, [BRIEF_TASK], opts).find((p) => p.kind === kind)?.text;
+  if (!text) throw new Error(`no ${kind} part was composed`);
+  return text;
+}
+
+const sealedTask = (worktree: boolean, first: boolean) => sealedRunHeader('asked', { worktree, first });
+
+const SIZES: [text: string, render: () => string, budget: number][] = [
+  ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_200],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_170],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_000],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 36_660],
+  ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_080],
+  ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
+  ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
+
+  ['planner tools: flat', () => listing(PLANNER_TOOLS), 25_890],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 29_430],
+  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 34_410],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 35_800],
+  ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 26_990],
+  ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 21_980],
+  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_160],
+
+  ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 300],
+  ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 600],
+  ['turn trailer: plan unchanged, running, API', () => planTrailer({ running: true, tools: false }), 610],
+
+  ['supervisor advice: running long', () => RUNNING_LONG_ADVICE, 370],
+  ['supervisor advice: landed blocker', () => LANDED_BLOCKER_ADVICE, 530],
+
+  ['task message: unattended', () => part('change, beside and retried', 'unattended'), 640],
+  ['task message: unattended at Act', () => composedPart('unattended', { actsForUser: true }), 1_210],
+  ['task message: since your last round', () => part('loop check, next round', 'sinceLastRound'), 490],
+  ['task message: prior task outputs', () => part('change, beside and retried', 'priorOutputs'), 320],
+  ['task message: previous attempt', () => part('ops', 'previousAttempt'), 310],
+  ['task message: work carried over', () => part('carried over', 'carriedOver'), 280],
+  ['task message: task skills', () => part('change, beside and retried', 'skills'), 140],
+  ['task message: read-only', () => part('read-only', 'readOnly'), 530],
+  ['task message: installs, worktree', () => composedPart('installs', { installs: { in: 'worktree', checkouts: ['/repo'], links: ['node_modules'] } }), 1_090],
+  ['task message: installs, checkout', () => composedPart('installs', { installs: { in: 'checkout', installs: ['node_modules'] } }), 660],
+  ['task message: work landing beside', () => part('change, beside and retried', 'landingBeside'), 1_630],
+  ['task message: retry note', () => part('change, beside and retried', 'retryNote'), 300],
+  ['task message: checkpoints', () => part('attended change', 'checkpoint'), 700],
+  ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],
+  ['task message: completion contract', () => taskCompletionContract({}), 2_440],
+  ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 3_050],
+  ['task message: compaction nudge', () => composeCompactionNudge(BRIEF_TASK, { lands: true }), 360],
+  ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
+
+  ['task tools: change task', () => listing(TASK_TOOLS), 9_600],
+  ['task tools: read-only task', () => listing(READ_ONLY_TASK_TOOLS), 11_360],
+  ['task tools: change task on a board', () => listing(taskToolSet({ board: true })), 10_710],
+  ['task tools: read-only task on a board', () => listing(taskToolSet({ readOnly: true, board: true })), 12_460],
+  ['task tools: task_complete alone', () => listing(TASK_TOOLS.filter((t) => t.name === TASK_COMPLETE_TOOL)), 5_440],
+
+  ['sealed header: planner, as asked', () => sealedRunHeader('asked'), 250],
+  ['sealed header: planner, instead of a refusal', () => sealedRunHeader('refused'), 270],
+  ['sealed header: planner, after its first sealed run', () => sealedRunHeader('after'), 300],
+  ['sealed header: task, first run in its worktree', () => sealedTask(true, true), 470],
+  ['sealed header: task, later run in its worktree', () => sealedTask(true, false), 350],
+  ['sealed header: task without a worktree', () => sealedTask(false, true), 350],
+];
+
+describe('the size of what Ordewell sends a model', () => {
+  it.each(SIZES)('keeps "%s" within its budget', (text, render, budget) => {
+    const size = render().length;
+    expect(size, `"${text}" is ${size} characters, over its budget of ${budget}`).toBeLessThanOrEqual(budget);
+  });
+});
