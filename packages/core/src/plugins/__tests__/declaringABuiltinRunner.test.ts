@@ -9,6 +9,10 @@ import { ModelResolver } from '../../services/ModelResolver';
 import { runnerPlans, supportsTaskMode, type RunnerConnector } from '../../services/harness/connectors';
 import { readUsageLimitReset } from '../../services/runnerExit';
 import { RunnerInstallation } from '../../services/RunnerInstallation';
+import { inTurnAgents } from '../../services/PlanPrompts';
+import { nativeShellOffer } from '../../services/harness/nativeShell';
+import { runnerAccountLimitCollectors } from '../../services/harness/runnerAccountLimits';
+import { containerRunner } from '../../services/container/containerRunners';
 import { PROVIDER_PRIORITY, VENDORS } from '../../services/apiProviders';
 import { PROVIDER_RUNNER_IDS } from '../../services/providerRunners';
 import { setEnv } from '../../testEnv';
@@ -60,6 +64,10 @@ vi.mock('../../services/harness/connectors', async (importOriginal) => {
   const acme: RunnerConnector = {
     ...borrowed,
     usageLimitReset: (tail) => (tail.includes('acme quota, back at noon') ? new Date('2026-10-14T12:00:00Z') : null),
+    plannerAgents: { kind: 'own', name: 'your Scout tool' },
+    nativeShell: { kind: 'settled', why: () => 'Acme always runs its own shell.' },
+    accountLimits: () => ({ harness: 'acme', label: 'Acme Agent', scope: () => 'acme', acquire: async () => ({ kind: 'unsupported' }) }),
+    container: { ...actual.CONNECTORS['claude-code'].container!, binary: 'acme' },
   };
   const tasker: RunnerConnector = { ...borrowed, plans: false };
   const inhouse: RunnerConnector = { ...actual.CONNECTORS.google };
@@ -105,6 +113,13 @@ describe('a built-in runner declared by manifest and connector only', () => {
   it('reads its own usage-limit reset through its connector', () => {
     const now = new Date('2026-10-14T09:00:00Z');
     expect(readUsageLimitReset('acme', 'usage limit: acme quota, back at noon', now)?.toISOString()).toBe('2026-10-14T12:00:00.000Z');
+  });
+
+  it('answers the rest through its connector: its in-turn agents, its own shell, its account limits and its container', () => {
+    expect(inTurnAgents(true, 'acme')).toBe('your Scout tool');
+    expect(nativeShellOffer({ runner: 'acme', version: '1.0.0' })).toEqual({ offered: false, reason: 'Acme always runs its own shell.' });
+    expect(runnerAccountLimitCollectors({ isInstalled: async () => true, workspaceRoot: () => undefined }).map((collector) => collector.harness)).toContain('acme');
+    expect(containerRunner('acme')?.binary).toBe('acme');
   });
 
   it('runs tasks without planning when its connector does not plan', () => {
