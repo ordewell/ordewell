@@ -19,6 +19,12 @@ describe.each(runners)('the %s connector answers', (runner) => {
   it('whether its planner may be offered its own shell', () => {
     expect(['settled', 'checked', 'unchecked']).toContain(CONNECTORS[runner].nativeShell.kind);
   });
+
+  it('how the limits of the account it is signed in to are read, or that they are not', () => {
+    const { accountLimits } = CONNECTORS[runner];
+    if (accountLimits === null) return;
+    expect(accountLimits({ workspaceRoot: () => undefined, isInstalled: async () => false })?.harness).toBe(runner);
+  });
 });
 
 it.each(planners)('a %s planner is told of its agents by its connector, never by the words for an unknown harness', (runner) => {

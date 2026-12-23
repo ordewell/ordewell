@@ -38,9 +38,7 @@ import {
   type AddAccountRequest,
   type RunnerAccount,
   type RunnerAccountEntry,
-  claudeAccountLimitCollector,
-  codexAccountLimitCollector,
-  openCodeGoAccountLimitCollector,
+  runnerAccountLimitCollectors,
   assignedRunnerOf,
   flattenTasks,
   type AccountLimitCollector,
@@ -410,23 +408,11 @@ export class OrchestratorPool {
     // the sessions plan with: the daemon's own environment, not a guess from
     // the workspace a request happens to name.
     this.isolationPreview = deps.isolationPreview ?? createIsolationPreview({ config: new WebConfig() });
-    this.accountLimitCollectors = deps.accountLimitCollectors ?? ((workspace) => {
-      const workspaceRoot = () => workspace;
-      const isInstalled = (runner: string) => async () => (await this.runnerInstallation.filterInstalled([runner])).includes(runner);
-      const server = this.registry.getManifest('codex')?.modelDiscovery.appServer;
-      return [
-        claudeAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('claude-code') }),
-        codexAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('codex'), command: server?.command, args: server?.args }),
-        openCodeGoAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('opencode') }),
-        // Each runner account's own limits, read under its own folder (ADR-0082).
-        ...listRunnerAccounts().flatMap((account): AccountLimitCollector[] => {
-          const limits = { runnerId: account.runnerId, label: accountRunnerLabel(RUNNER_LABELS[account.runner] ?? account.runner, account.label), env: accountEnv(account.runnerId) };
-          if (account.runner === 'claude-code') return [claudeAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('claude-code'), account: limits })];
-          if (account.runner === 'codex') return [codexAccountLimitCollector({ workspaceRoot, isInstalled: isInstalled('codex'), command: server?.command, args: server?.args, account: limits })];
-          return [];
-        }),
-      ];
-    });
+    this.accountLimitCollectors = deps.accountLimitCollectors ?? ((workspace) => runnerAccountLimitCollectors({
+      workspaceRoot: () => workspace,
+      isInstalled: async (runner) => (await this.runnerInstallation.filterInstalled([runner])).includes(runner),
+      accounts: listRunnerAccounts(),
+    }));
   }
 
   /**

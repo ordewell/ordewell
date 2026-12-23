@@ -579,6 +579,7 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     // No ACP planner's own subagents are confirmed inside the envelope, so each start withholds them (ADR-0026).
     plannerAgents: { kind: 'none' },
     nativeShell: { kind: 'unchecked' },
+    accountLimits: null,
     ordewellTools: acpOrdewellBinding(profile),
     repoConfig: profile.repoConfig ?? NO_REPO_CONFIG,
     ...(profile.attach === 'firstTurn' ? { attachesOnFirstTurn: true } : {}),

@@ -36,6 +36,11 @@ import { accountEnv, runnerLabel } from '../RunnerAccounts';
 import { baseRunnerOf } from '../runnerAccountIds';
 import { workspaceEnvOf } from '../workspaceEnv';
 import type { NativeShellSupport } from './nativeShell';
+import type { AccountLimitAccount, AccountLimitCollector } from '../AccountLimitMonitor';
+import { CODEX_MANIFEST } from '../../plugins/builtin/codex.manifest';
+import { claudeAccountLimitCollector } from './claudeAccountLimits';
+import { codexAccountLimitCollector } from './codexAccountLimits';
+import { openCodeGoAccountLimitCollector } from './openCodeGoLimits';
 
 /**
  * How, if ever, a key saved in Ordewell reaches a runner (ADR-0060, R9).
@@ -60,6 +65,16 @@ export type KeyGrant =
  * it delegates to research tasks.
  */
 export type PlannerAgents = { kind: 'own'; name: string } | { kind: 'ordewell' } | { kind: 'none' };
+
+/** Where an account-limit read runs, and whose account it reads. */
+export interface AccountLimitSource {
+  /** Installed, not enabled: an account's limits are worth showing before its agent is given a task. */
+  isInstalled(): Promise<boolean>;
+  /** The workspace whose environment picks the account (ADR-0016). */
+  workspaceRoot(): string | undefined;
+  /** A runner account to read instead of the agent's default sign-in (ADR-0082). */
+  account?: AccountLimitAccount;
+}
 
 /**
  * One runner's connector: the adapter that drives it over its programmatic
@@ -104,6 +119,12 @@ export interface RunnerConnector {
    * on a provider Ordewell cannot see.
    */
   promptCacheTtlMs?: number;
+  /**
+   * The collector that reads its account's plan limits (ADR-0051); null for a
+   * runner Ordewell reads none for. The collector is null for an account of a
+   * runner whose reader knows only the default sign-in.
+   */
+  accountLimits: ((source: AccountLimitSource) => AccountLimitCollector | null) | null;
   /** A key in Ordewell that signs the runner in, besides its own login. */
   signInRoute?: KeySignInRoute;
   /**
@@ -147,6 +168,7 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     nativeShell: { kind: 'unchecked' },
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
+    accountLimits: null,
   };
 }
 
@@ -183,6 +205,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     repoConfig: CLAUDE_REPO_CONFIG,
     usageLimitReset: claudeUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
+    accountLimits: claudeAccountLimitCollector,
   },
   codex: {
     create: (deps) => new CodexAdapter(deps),
@@ -200,6 +223,11 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     repoConfig: CODEX_REPO_CONFIG,
     usageLimitReset: codexUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
+    // Over the same app-server its model discovery uses (ADR-0004).
+    accountLimits: (source) => {
+      const server = CODEX_MANIFEST.modelDiscovery.appServer;
+      return codexAccountLimitCollector({ ...source, command: server?.command, args: server?.args });
+    },
   },
   opencode: {
     create: (deps) => new OpenCodeAdapter(deps),
@@ -209,6 +237,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     nativeShell: { kind: 'checked', since: '2.0.32', before: '2.1.0', platforms: ['darwin'], unreported: 'OpenCode 1.x' },
     ordewellTools: OPENCODE_ORDEWELL,
     repoConfig: OPENCODE_REPO_CONFIG,
+    accountLimits: ({ account, ...source }) => (account ? null : openCodeGoAccountLimitCollector(source)),
   },
   pi: {
     create: (deps) => new PiAdapter(deps),
@@ -219,6 +248,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     nativeShell: { kind: 'unchecked' },
     ordewellTools: PI_ORDEWELL,
     repoConfig: PI_REPO_CONFIG,
+    accountLimits: null,
     // The version its recordings were made with (#78).
     minVersion: '1.5.2',
   },
