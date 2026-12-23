@@ -11,7 +11,11 @@ export type PhoneRequest =
   | { type: 'follow'; stream: number; child?: string }
   | { type: 'unfollow'; stream: number }
   | { type: 'ask'; message: string; detail?: string; choices: { id: string; label: string }[] }
-  | { type: 'openLink'; url: string };
+  | { type: 'openLink'; url: string }
+  /** A new session is to start in another of the projects the app was given; refused once it has begun. */
+  | { type: 'project'; workspace: string }
+  /** The new session is there: the page is that session's from now on. */
+  | { type: 'started'; goal: string };
 
 /** What `ready` answers: the one session this page shows. */
 export interface PhoneSessionStart {
@@ -20,6 +24,12 @@ export interface PhoneSessionStart {
   connected: boolean;
   /** How much larger than ui's own sizes everything is drawn. */
   scale: number;
+  /**
+   * Set while the session is still to be started, under the id the app made
+   * for it: the computer's projects, the last used first, and whether a start
+   * was already sent, by a page iOS ended since.
+   */
+  start?: { projects: string[]; begun: boolean };
 }
 
 /** What `call` answers. `lost`: no answer came, and what is known of it. */
@@ -29,6 +39,8 @@ export type PhoneCallAnswer = { status: number; body: string } | { lost: 'not-ma
 export interface PhoneEvents {
   status(connected: boolean): void;
   scale(scale: number): void;
+  /** The app's own button for the session's settings. */
+  settings(): void;
   frame(stream: number, text: string): void;
   closed(stream: number, code: number, reason: string): void;
 }
@@ -40,6 +52,8 @@ export interface PhoneBridge {
   unfollow(stream: number): Promise<void>;
   ask(message: string, detail: string | undefined, choices: { id: string; label: string }[]): Promise<string | null>;
   openLink(url: string): Promise<void>;
+  project(workspace: string): Promise<void>;
+  started(goal: string): Promise<void>;
 }
 
 /** Posts a message to the app and resolves with its answer; rejected for one it refuses. */
@@ -55,5 +69,7 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     unfollow: async (stream) => { await post({ type: 'unfollow', stream }); },
     ask: async (message, detail, choices) => await post({ type: 'ask', message, ...(detail !== undefined ? { detail } : {}), choices }) as string | null,
     openLink: async (url) => { await post({ type: 'openLink', url }); },
+    project: async (workspace) => { await post({ type: 'project', workspace }); },
+    started: async (goal) => { await post({ type: 'started', goal }); },
   };
 }

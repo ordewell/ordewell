@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SurfaceTask, TaskType } from '@ordewell/core';
-import { scriptTaskText, taskRowView, titledTaskRefOf, walkPlan } from '@ordewell/core/plan-utils';
+import type { SurfaceTask, Task, TaskModelAssignment, TaskType } from '@ordewell/core';
+import { cardEditable, scriptTaskText, taskRowView, titledTaskRefOf, walkPlan } from '@ordewell/core/plan-utils';
 import { ChevronLeft } from 'lucide-react';
 import { TaskLogBridgeContext } from '../bridge';
 import { checkLabel, verdictSummary } from '../chat/checkLabel';
 import TaskHandoff from '../chat/components/TaskHandoff';
 import { OpenLinkContext } from '../chat/openLink';
 import { taskScreenActions } from '../chat/taskActions';
+import { TaskAssignmentReadout } from '../chat/components/TaskAssignment';
+import { runnerOptionsFor, RunnerOptionItem } from '../chat/components/TaskCard';
+import { runnerChoicesOf, taskRunnerOptionsOf } from '../chat/plannerView';
+import { DEFAULT_MODEL_LABEL } from '../design/assignment';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { useRunnerName } from '../design/runners';
@@ -15,8 +19,11 @@ import type { DaemonTransport } from '../host/daemonTransport';
 import type { ChangedFile } from '../shared/taskDiff';
 import TaskLogApp from '../tasklog/TaskLogApp';
 import { readFilePatch, readTaskFiles, type FilePatchLines, type TaskFiles } from './changes';
-import { useSession } from './PhoneApp';
+import { ModelFields, SelectField } from './fields';
+import { useConnected } from './SettingsScreen';
+import { useSession } from './useSession';
 import type { PhoneSessionHost } from './phoneSessionHost';
+import type { PhoneTransport } from './phoneTransport';
 
 type View = 'log' | 'changes' | 'details';
 
@@ -26,7 +33,7 @@ const VIEWS: readonly { id: View; label: string }[] = [{ id: 'log', label: 'Log'
 export function TaskScreen({ taskId, host, transport, onBack, onAnswer }: {
   taskId: string;
   host: PhoneSessionHost;
-  transport: DaemonTransport;
+  transport: PhoneTransport;
   onBack: () => void;
   /** Show the list its question is answered in. */
   onAnswer: () => void;
@@ -82,7 +89,7 @@ export function TaskScreen({ taskId, host, transport, onBack, onAnswer }: {
           </TaskLogBridgeContext.Provider>
         )}
         {view === 'changes' && <Changes transport={transport} sessionId={sessionId} taskId={taskId} settled={(live ?? task).status} />}
-        {view === 'details' && <Details task={task} tasks={tasks} onReadFull={() => setView('log')} />}
+        {view === 'details' && <Details assignment={task.type === 'ai' && <Assignment host={host} transport={transport} task={task as Task} />} task={task} tasks={tasks} onReadFull={() => setView('log')} />}
       </div>
     </div>
   );
@@ -143,9 +150,49 @@ function FileChange({ file, read }: { file: ChangedFile; read: () => Promise<Fil
   );
 }
 
-function Details({ task, tasks, onReadFull }: { task: SurfaceTask; tasks: readonly SurfaceTask[]; onReadFull: () => void }): JSX.Element {
+/** Which runner and model a task has, changed here for as long as Desktop's card allows it: until the task has started. */
+function Assignment({ host, transport, task }: { host: PhoneSessionHost; transport: PhoneTransport; task: Task }): JSX.Element {
+  const { state, readOnly } = useSession(host);
+  const connected = useConnected(transport);
+  const run = [...walkPlan(state.run.tasks)].find((placed) => placed.task.id === task.id)?.task;
+  const holds = state.isExecuting || state.starting || state.activity.advancesOnItsOwn;
+  const editable = !readOnly && cardEditable(holds, { status: run?.status ?? task.status }, run);
+  // What was asked for stands until the plan is read again, which every answer brings.
+  const [asked, setAsked] = useState<{ runner: string } | { model: TaskModelAssignment }>();
+  useEffect(() => { setAsked(undefined); }, [task]);
+  const send = (edit: { kind: 'runner'; runner: string } | { kind: 'model'; assignment: TaskModelAssignment }): void => {
+    setAsked(edit.kind === 'runner' ? { runner: edit.runner } : { model: edit.assignment });
+    void host.handle({ type: 'editTask', taskId: task.id, edit, ...(state.planRevision !== undefined ? { revision: state.planRevision } : {}) });
+  };
+  const runner = asked && 'runner' in asked ? asked.runner : task.assignedRunner;
+  const model = asked && 'model' in asked ? asked.model : asked ? undefined : task.assignedModel;
+  const options = runnerOptionsFor(taskRunnerOptionsOf(state.runnerList, runnerChoicesOf(state)), task.assignedRunner);
+  const disabled = !connected || asked !== undefined;
+  return (
+    <section aria-label="Runner and model" aria-busy={asked !== undefined}>
+      <h3>Runner and model</h3>
+      {!editable ? <TaskAssignmentReadout task={task} /> : (
+        <>
+          {options.length > 0 && (
+            <SelectField label="Runner" value={runner} disabled={disabled} onPick={(next) => send({ kind: 'runner', runner: next })}>
+              {options.map((option) => <RunnerOptionItem key={option.id} runner={option} assigned={task.assignedRunner} />)}
+            </SelectField>
+          )}
+          <ModelFields
+            label="Model" models={state.modelsByRunner[runner] ?? []} current={model} unassigned={DEFAULT_MODEL_LABEL} disabled={disabled}
+            hint={!connected ? 'This can be changed once the computer is connected.' : state.runnerDiscoveryErrors[runner]}
+            onPick={(assignment) => send({ kind: 'model', assignment })}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+function Details({ assignment, task, tasks, onReadFull }: { assignment: React.ReactNode; task: SurfaceTask; tasks: readonly SurfaceTask[]; onReadFull: () => void }): JSX.Element {
   return (
     <div className="phone-scroll phone-details">
+      {assignment}
       {task.handoff && (
         <section aria-label="Handoff">
           <h3>Handoff</h3>

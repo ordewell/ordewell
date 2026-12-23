@@ -157,12 +157,29 @@ export interface DaemonSessionHostOptions {
    * session it has not loaded.
    */
   rereadOnRejoin?: boolean;
+  /** The id of the new session the host opens on; minted here without one. */
+  newSessionId?: string;
+  /**
+   * A new session's first message is never sent twice (the phone): one whose
+   * answer was lost, or that the computer says it has already, is looked for
+   * once the computer is there, and followed when it is.
+   */
+  startOnce?: boolean;
   detectionTimeoutMs?: number;
   watchMs?: number;
   pollMs?: number;
   loginTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+}
+
+/** How often, and how far apart, a new session that may have started is looked for before it is said not to have. */
+const START_LOOKS = 5;
+const START_LOOK_MS = 1000;
+
+/** A first message the computer may have: its answer never came, or the answer is that the session is there. */
+function mayHaveStarted(error: unknown): boolean {
+  return (error instanceof LostCall && error.lost === 'unanswered') || (error instanceof DaemonRefusal && error.code === 'session_exists');
 }
 
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
@@ -457,6 +474,8 @@ export class DaemonSessionHost {
   private heldPicks: Promise<unknown> = Promise.resolve();
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
+  /** Told that the host is let go, while something waits for the daemon. */
+  private readonly letGo = new Set<(there: boolean) => void>();
   /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
   private queuedTurns = 0;
 
@@ -522,7 +541,7 @@ export class DaemonSessionHost {
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => this.agents.windowFocused());
-    const sessionId = mintSessionId();
+    const sessionId = options.newSessionId ?? mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
   }
@@ -1197,6 +1216,7 @@ export class DaemonSessionHost {
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
   release(): void {
+    for (const gone of [...this.letGo]) gone(false);
     this.dispose();
     this.offFocus();
     this.agents.dispose();
@@ -1333,7 +1353,10 @@ export class DaemonSessionHost {
             ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}), ...attachments,
           });
         } catch (error) {
-          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
+          if (this.options.startOnce && mayHaveStarted(error)) {
+            if (await this.startStands(sessionId, planner)) return;
+            heldRunners.unsend();
+          } else if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
           this.unsent(sessionId, heldPlanner, heldRunners);
@@ -1404,13 +1427,51 @@ export class DaemonSessionHost {
   }
 
   /**
+   * Whether the session of a first message that may have arrived is there:
+   * followed from now on if so. One the computer is only just opening is not
+   * saved yet, so it is asked for more than once.
+   */
+  protected async startStands(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<boolean> {
+    const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+    for (let looked = 0; looked < START_LOOKS;) {
+      if (!await this.reachable()) return true;
+      try {
+        await this.continueKept(sessionId, sent);
+        if (sessionId !== this.sessionId) return true;
+        if (!this.fresh) {
+          // Drawn first: only then is it known whether its turn still runs, which what is typed next waits for.
+          await new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); });
+          return true;
+        }
+        looked += 1;
+        if (looked < START_LOOKS) await sleep(START_LOOK_MS);
+      } catch (error) {
+        // The connection went again: that look said nothing.
+        if (!(error instanceof LostCall)) throw error;
+        await sleep(START_LOOK_MS);
+      }
+    }
+    return false;
+  }
+
+  /** Settles once the daemon is there: false when the host was let go first. */
+  private reachable(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const done = (there: boolean): void => { off(); this.letGo.delete(done); resolve(there); };
+      const off = this.transport.onStatus(({ state }) => { if (state === 'connected') done(true); });
+      this.letGo.add(done);
+      void this.transport.status().then(({ state }) => { if (state === 'connected') done(true); }, () => undefined);
+    });
+  }
+
+  /**
    * Before the next send after a first turn the daemon could not be asked
    * about: a session it kept is loaded and continued, its goal still waiting
    * in it for the planner, so a start can never plan anew over it. None kept
    * leaves the session fresh, for the send to start; a daemon still away
    * fails the send, and the one after asks again.
    */
-  private async continueKept(sessionId: string): Promise<void> {
+  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<void> {
     let adopted: AdoptSessionResponse;
     try {
       adopted = await this.call('sessions.load', { id: sessionId, workspace: this.workspace });
@@ -1422,7 +1483,7 @@ export class DaemonSessionHost {
     if (sessionId !== this.sessionId) return;
     this.unconfirmed = null;
     this.fresh = false;
-    this.releaseHeldPlanner(sessionId, this.heldPlanner, null);
+    this.releaseHeldPlanner(sessionId, this.heldPlanner, sent);
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal });
     this.showLoaded(adopted);

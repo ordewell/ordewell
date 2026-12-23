@@ -15,17 +15,24 @@ export class PhoneTransport implements DaemonTransport {
   private readonly streams = new Map<number, (event: StreamEvent) => void>();
   private readonly statusListeners = new Set<(status: { state: string }) => void>();
   private lastStream = 0;
-  private connected: boolean;
+  private there: boolean;
 
   constructor(private readonly bridge: PhoneBridge, private readonly session: PhoneSessionStart) {
-    this.connected = session.connected;
+    this.there = session.connected;
   }
 
+  /** Whether the computer can be asked now. */
+  get connected(): boolean {
+    return this.there;
+  }
+
+  readonly onConnected = (changed: () => void): (() => void) => this.onStatus(changed);
+
   /** What the app calls. */
-  readonly events: Omit<PhoneEvents, 'scale'> = {
+  readonly events: Pick<PhoneEvents, 'status' | 'frame' | 'closed'> = {
     status: (connected) => {
       if (connected === this.connected) return;
-      this.connected = connected;
+      this.there = connected;
       for (const listener of [...this.statusListeners]) listener({ state: connected ? 'connected' : 'away' });
     },
     frame: (stream, text) => {

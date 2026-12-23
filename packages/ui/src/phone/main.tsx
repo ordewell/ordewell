@@ -5,8 +5,7 @@ import '../styles.css';
 import '../design.css';
 import './phone.css';
 import { phoneBridge, type PhoneEvents, type PostToApp } from './bridge';
-import { PhoneApp } from './PhoneApp';
-import { PhoneSessionHost } from './phoneSessionHost';
+import { PhoneRoot } from './PhoneRoot';
 import { PhoneTransport } from './phoneTransport';
 
 /*
@@ -20,12 +19,15 @@ declare global {
   }
 }
 
-let events: Omit<PhoneEvents, 'scale'> | undefined;
+let events: PhoneTransport['events'] | undefined;
+const settingsListeners = new Set<() => void>();
 
 /** What the app calls, by name; before the page is ready there is nothing to tell. */
 export const status: PhoneEvents['status'] = (connected) => events?.status(connected);
 export const frame: PhoneEvents['frame'] = (stream, text) => events?.frame(stream, text);
 export const closed: PhoneEvents['closed'] = (stream, code, reason) => events?.closed(stream, code, reason);
+
+export const settings: PhoneEvents['settings'] = () => { for (const listener of [...settingsListeners]) listener(); };
 
 /**
  * Everything larger, wrapped to the screen: the viewport is as many of ui's
@@ -61,9 +63,12 @@ async function begin(): Promise<void> {
   window.addEventListener('resize', fit);
   const transport = new PhoneTransport(bridge, start);
   events = transport.events;
-  const host = new PhoneSessionHost(start, transport, bridge);
-  createRoot(root).render(<PhoneApp host={host} transport={transport} />);
-  void host.show();
+  createRoot(root).render(
+    <PhoneRoot start={start} bridge={bridge} transport={transport} onSettings={(listener) => {
+      settingsListeners.add(listener);
+      return () => { settingsListeners.delete(listener); };
+    }} />,
+  );
 }
 
 void begin();

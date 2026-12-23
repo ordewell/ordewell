@@ -1,10 +1,15 @@
 {
-  "contract": 11,
-  "since": 11,
+  "contract": 13,
+  "since": 13,
   "routes": {
     "workspaces.list": {
       "method": "GET",
       "path": "/api/workspaces",
+      "screen": "list"
+    },
+    "workspaces.projects": {
+      "method": "GET",
+      "path": "/api/workspaces/projects",
       "screen": "list"
     },
     "sessions.list": {
@@ -139,6 +144,25 @@
         "workspace"
       ],
       "session": "id",
+      "screen": "session"
+    },
+    "plans.converseStart": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/start",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.cardEdit": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/card-edit",
+      "query": [
+        "workspace",
+        "revision"
+      ],
+      "session": "sessionId",
       "screen": "session"
     },
     "plans.execute": {
@@ -369,6 +393,12 @@
       ],
       "screen": "session"
     },
+    "settings.update": {
+      "method": "PATCH",
+      "path": "/api/settings",
+      "sessionInBody": true,
+      "screen": "session"
+    },
     "models.list": {
       "method": "GET",
       "path": "/api/models",
@@ -390,6 +420,23 @@
         "cached",
         "partial",
         "sessionId"
+      ],
+      "screen": "session"
+    },
+    "runners.setEnabled": {
+      "method": "PUT",
+      "path": "/api/runners/:id",
+      "query": [
+        "workspace"
+      ],
+      "sessionInBody": true,
+      "screen": "session"
+    },
+    "runners.judgePick": {
+      "method": "GET",
+      "path": "/api/runners/:id/pick",
+      "query": [
+        "workspace"
       ],
       "screen": "session"
     },

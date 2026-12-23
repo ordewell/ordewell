@@ -12,7 +12,7 @@ describe('what the iOS app asks of a computer', () => {
   });
 
   it('is only what a phone may call', () => {
-    for (const id of Object.keys(phoneRouteTable().routes)) expect(DAEMON_ROUTES[id as DaemonRouteId].phone, id).toBe('allowed');
+    for (const id of Object.keys(phoneRouteTable().routes)) expect(DAEMON_ROUTES[id as DaemonRouteId].phone, id).not.toBe('computer-only');
   });
 
   it('names the session of every route that is one session\'s', () => {

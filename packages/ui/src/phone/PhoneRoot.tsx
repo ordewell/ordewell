@@ -1,0 +1,51 @@
+import { useEffect, useRef, useState } from 'react';
+import type { PhoneBridge, PhoneSessionStart } from './bridge';
+import { PhoneApp } from './PhoneApp';
+import { PhoneSessionHost } from './phoneSessionHost';
+import type { PhoneTransport } from './phoneTransport';
+import { StartScreen } from './StartScreen';
+import { useSession } from './useSession';
+
+/** The app's button for the settings, as a page hears it; returns the undo. */
+export type OnSettings = (listener: () => void) => () => void;
+
+/**
+ * The page: one session, or the one still to be started that it then becomes.
+ * Until then its project may change, each with a host of its own, since
+ * what plans and runs there is that folder's.
+ */
+export function PhoneRoot({ start, bridge, transport, onSettings }: { start: PhoneSessionStart; bridge: PhoneBridge; transport: PhoneTransport; onSettings?: OnSettings }): JSX.Element {
+  const [host, setHost] = useState(() => new PhoneSessionHost(start, transport, bridge));
+  const [goal, setGoal] = useState('');
+  useSession(host);
+  const { started } = host;
+  const told = useRef(start.start === undefined);
+  useEffect(() => {
+    if (started && !told.current) {
+      told.current = true;
+      host.tellStarted();
+    }
+  }, [host, started]);
+  useEffect(() => { void host.show(); }, [host]);
+
+  const moving = useRef(false);
+  const choose = async (workspace: string): Promise<void> => {
+    if (moving.current || workspace === host.workspace) return;
+    moving.current = true;
+    try {
+      // The app takes the page to the folder first: until then every call is still the last one's.
+      await bridge.project(workspace);
+      host.release();
+      setHost(new PhoneSessionHost({ ...start, workspace }, transport, bridge));
+    } catch {
+      // Refused: the folder shown is still the one the session would start in.
+    } finally {
+      moving.current = false;
+    }
+  };
+
+  if (start.start && !started) {
+    return <StartScreen host={host} transport={transport} projects={start.start.projects} onProject={(workspace) => { void choose(workspace); }} goal={goal} onGoal={setGoal} />;
+  }
+  return <PhoneApp host={host} transport={transport} onSettings={onSettings} />;
+}

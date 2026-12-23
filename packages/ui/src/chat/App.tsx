@@ -27,8 +27,9 @@ import CheckpointPanel from './components/CheckpointPanel';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
-import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -81,9 +82,6 @@ function runSettingsSummary(run: GlobalRunSettings | undefined, runSettings: Run
     </>
   );
 }
-
-/** A row with nothing to say: choosable, no status. */
-const READY_CHOICE: RunnerChoice = runnerChoice({ kind: 'ready' });
 
 /** The chat's planner picker, as the desktop app and VS Code both spell it. */
 const CHAT_PICK_PLANNER = '/planner';
@@ -885,66 +883,14 @@ export default function App({ layout = 'chat', selection, goal }: {
       : undefined;
   };
 
-  /**
-   * The planner's own models alone (ADR-0009): a coding agent's are its own
-   * catalog's, carrying the variants that make the effort dropdown appear, and
-   * a vendor's are its own options, never another configured vendor's, which
-   * a pick would pair with this one.
-   */
-  const plannerOwn = useMemo(
-    () => plannerCandidates(planner.provider, { modelsByRunner, vendorOptions: modelOptions }),
-    [planner.provider, modelsByRunner, modelOptions],
+  const plannerModels = useMemo(
+    () => plannerModelsOf({ planner, modelsByRunner, modelOptions, modelConfig }),
+    [planner, modelsByRunner, modelOptions, modelConfig],
   );
-  const listedPlannerModels = useMemo<DiscoveredModel[]>(() => {
-    if (plannerOwn.kind === 'agent') return plannerOwn.listed;
-    // The vendor named beside each model, so the trigger reads "Opus · Anthropic" rather than guessing from the id.
-    return plannerOwn.listed.map((opt) => ({
-      modelId: opt.id,
-      modelLabel: opt.label,
-      runnerProvider: opt.apiProvider,
-      runnerProviderLabel: opt.apiProvider ? API_PROVIDER_LABELS[opt.apiProvider] : undefined,
-      variants: [],
-      ...(opt.readsImages !== undefined ? { readsImages: opt.readsImages } : {}),
-    }));
-  }, [plannerOwn]);
-  // Of those the runner lists, only what its planner can start: its tasks keep the rest.
-  // The model saved for this planner that its list does not hold, one the user typed, is a row of its own again.
-  const savedUnlisted = modelConfig?.orchestrator
-    && !(planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner))
-    ? unlistedPicks(listedPlannerModels.map((m) => m.modelId), [modelConfig.orchestrator])
-    : [];
-  const offeredPlannerModels = plannerOwn.kind === 'agent' ? plannerOwn.offered : listedPlannerModels;
-  const orchestratorModels = useMemo<DiscoveredModel[]>(() => {
-    const offered = offeredPlannerModels;
-    return [...savedUnlisted.map((id): DiscoveredModel => ({
-      modelId: id,
-      modelLabel: plannerModelName(planner.provider, id),
-      variants: [],
-    })), ...offered];
-  }, [offeredPlannerModels, savedUnlisted.join('\n'), planner.provider]);
   const typedPlannerModel = useCallback((typed: string) => typedPlannerModelId(planner.provider, typed), [planner.provider]);
 
-  const orchestratorCurrentModel = useMemo<TaskModelAssignment | undefined>(() => {
-    if (!modelConfig?.orchestrator) return undefined;
-    // A saved model the planner cannot start stays shown, marked, rather than read as unset or another.
-    const discovered = listedPlannerModels.find((m) => m.modelId === modelConfig.orchestrator);
-    const label = discovered?.modelLabel ?? modelConfig.orchestrator;
-    const refused = planner.runner && plannerModelRefusal(listedPlannerModels, modelConfig.orchestrator, planner.runner);
-    return {
-      modelId: modelConfig.orchestrator,
-      modelLabel: refused ? `${label} (cannot plan)` : label,
-      thinkingEffort: planner.effort as TaskModelAssignment['thinkingEffort'],
-    };
-  }, [modelConfig, listedPlannerModels, planner.runner, planner.effort]);
-
   // Unknown (a runner's own catalog, or one that lists no inputs) keeps the composer's note up.
-  const plannerReadsImages = listedPlannerModels.find((m) => m.modelId === modelConfig?.orchestrator)?.readsImages;
-
-  const refusedPlannerModel = useMemo(() => {
-    const saved = modelConfig?.orchestrator;
-    const refusal = planner.runner && saved ? plannerModelRefusal(listedPlannerModels, saved, planner.runner) : undefined;
-    return saved && refusal ? describeRefusedPlannerModel(saved, refusal) : null;
-  }, [planner.runner, modelConfig, listedPlannerModels]);
+  const plannerReadsImages = plannerModels.listed.find((m) => m.modelId === modelConfig?.orchestrator)?.readsImages;
 
   // The planner the list was drawn for goes with the pick, so a host never pairs one vendor with another's model.
   const handleOrchestratorModelChange = useCallback((assignment: TaskModelAssignment) => {
@@ -1085,27 +1031,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     return rows.sort((a, b) => Number(b.id === activePlanner) - Number(a.id === activePlanner));
   }, [planner.backends, activePlanner, pendingLogin, loginFailure, signInByRunner]);
 
-  /**
-   * Each coding agent as every picker offers it (ADR-0052), from core's one
-   * readiness-to-choice rule, keyed by runner id. The planner list is the one
-   * a host sends again after a login, a key or a refresh, so its word wins; a
-   * runner with neither a readiness nor a sign-in verdict has nothing to say.
-   */
-  const choiceByRunner = useMemo<Record<string, RunnerChoice>>(() => {
-    const byRunner: Record<string, RunnerChoice> = {};
-    for (const r of runnerList) {
-      if (r.readiness) byRunner[r.id] = runnerEntryChoice({ id: r.id, name: r.displayName, readiness: r.readiness });
-    }
-    for (const b of planner.backends) {
-      if (b.kind !== 'harness') continue;
-      const runner = b.runner ?? b.id;
-      byRunner[runner] = runnerEntryChoice({
-        id: runner, name: b.label, usable: b.usable,
-        ...(b.reason ? { reason: b.reason } : {}), ...(b.auth ? { auth: b.auth } : {}), ...(b.readiness ? { readiness: b.readiness } : {}),
-      });
-    }
-    return byRunner;
-  }, [runnerList, planner.backends]);
+  const choiceByRunner = useMemo(() => runnerChoicesOf({ runnerList, planner }), [runnerList, planner]);
 
   /** A planner row's choice: a vendor has no sign-in of its own, so it is always choosable. */
   const plannerChoice = useCallback(
@@ -1189,18 +1115,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     }
   }, [planner.runner, planner.provider, planner.backends, configuredProviders, modelDiscoveryErrors, activeBackend, choiceByRunner, runnerDiscoveryErrors, plannerDiscoveryErrors, handleModelsRefresh]);
 
-  /**
-   * A task card's Runner options: the choosable first, and a blocked runner
-   * named with its status. Only a blocker is said there: the dropdown has no
-   * room for a way back, which the Runners pills beside it carry.
-   */
-  const taskRunnerOptions = useMemo(
-    () => orderByChoice(runnerList, (r) => choiceByRunner[r.id] ?? READY_CHOICE).map((r) => {
-      const choice = choiceByRunner[r.id];
-      return { id: r.id, displayName: r.displayName, ...(choice?.group === 'blocked' && choice.text ? { blocked: choice.text } : {}) };
-    }),
-    [runnerList, choiceByRunner],
-  );
+  const taskRunnerOptions = useMemo(() => taskRunnerOptionsOf(runnerList, choiceByRunner), [runnerList, choiceByRunner]);
 
   const runnerLabelMap = useMemo<Record<string, string>>(() => {
     const m: Record<string, string> = {};
@@ -1571,13 +1486,13 @@ export default function App({ layout = 'chat', selection, goal }: {
               </div>
               {/* The list is the planner pill's own models alone, so there is no vendor left to filter by. */}
               <ModelSelector
-                models={orchestratorModels}
-                currentModel={orchestratorCurrentModel}
+                models={plannerModels.choices}
+                currentModel={plannerModels.current}
                 onChange={handleOrchestratorModelChange}
                 typedModelId={typedPlannerModel}
                 label={planner.runner ? 'Model & thinking effort' : 'Model'}
                 unavailable={switchingTo ? `Switching to ${switchingTo}…` : undefined}
-                savedOnlyIds={savedUnlisted}
+                savedOnlyIds={plannerModels.savedUnlisted}
                 unassigned={planner.runner ? (plannerDiscoveryErrors[planner.runner] ? NO_PLANNER_MODEL : AGENT_DEFAULT_LABEL) : undefined}
               />
               {!switchingTo && modelDiscovery?.state === 'failed' && (
@@ -1586,10 +1501,10 @@ export default function App({ layout = 'chat', selection, goal }: {
                   <button type="button" className="btn-secondary" onClick={handleModelsRefresh}>Retry</button>
                 </div>
               )}
-              {!switchingTo && refusedPlannerModel && (
-                <div className="model-discovery-error" role="alert">{refusedPlannerModel}</div>
+              {!switchingTo && plannerModels.refused && (
+                <div className="model-discovery-error" role="alert">{plannerModels.refused}</div>
               )}
-              {!switchingTo && !refusedPlannerModel && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && offeredPlannerModels.length === 0 && emptyModelsSay !== null && (
+              {!switchingTo && !plannerModels.refused && modelDiscovery?.state !== 'loading' && modelDiscovery?.state !== 'failed' && plannerModels.offered.length === 0 && emptyModelsSay !== null && (
                 <div className="model-discovery-error" role="alert">{emptyModelsSay}</div>
               )}
               {!switchingTo && modelDiscovery?.state !== 'loading' && !planner.runner && vendorListingFailures(modelDiscoveryErrors, planner.provider).map(([p, msg]) => (

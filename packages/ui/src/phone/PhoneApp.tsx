@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
 import EscalationInbox from '../chat/components/EscalationInbox';
@@ -9,18 +9,16 @@ import { TouchContext, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
-import type { SessionSnapshotView } from '../host/DaemonSessionHost';
-import type { DaemonTransport } from '../host/daemonTransport';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
+import type { PhoneTransport } from './phoneTransport';
+import type { OnSettings } from './PhoneRoot';
+import { SettingsScreen } from './SettingsScreen';
 import { TaskScreen } from './TaskScreen';
+import { useSession } from './useSession';
 
 const TOUCH: TouchSurface = { commands: PHONE_COMMANDS };
 
 type View = 'chat' | 'plan' | 'needs';
-
-export function useSession(host: PhoneSessionHost): SessionSnapshotView {
-  return useSyncExternalStore(host.subscribe, host.getSnapshot);
-}
 
 /** One of ui's chat instances over the session, as Desktop mounts them: the conversation, or the plan's rows, whose tap opens the task. */
 function Surface({ host, layout, onOpenTask }: { host: PhoneSessionHost; layout: Exclude<ChatLayout, 'chat'>; onOpenTask: (taskId: string) => void }): JSX.Element {
@@ -75,11 +73,13 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
  * outlive a look at the plan. The app draws the title, the way back and what
  * the connection is doing.
  */
-export function PhoneApp({ host, transport }: { host: PhoneSessionHost; transport: DaemonTransport }): JSX.Element {
+export function PhoneApp({ host, transport, onSettings }: { host: PhoneSessionHost; transport: PhoneTransport; onSettings?: OnSettings }): JSX.Element {
   const session = useSession(host);
   const { state } = session;
   const [view, setView] = useState<View>('chat');
   const [taskId, setTaskId] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  useEffect(() => onSettings?.(() => setSettings(true)), [onSettings]);
   const waiting = state.run.escalations?.length ?? 0;
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
   const { done, total } = planProgressCount(tasks);
@@ -95,7 +95,7 @@ export function PhoneApp({ host, transport }: { host: PhoneSessionHost; transpor
   // The chat draws an error where it is read; on every other view it is said here.
   const [problem, setProblem] = useState('');
   useEffect(() => host.port('problems').subscribe((msg) => { if (msg.type === 'showError') setProblem(msg.error); }), [host]);
-  const inChat = view === 'chat' && taskId === null;
+  const inChat = view === 'chat' && taskId === null && !settings;
   useEffect(() => { if (inChat) setProblem(''); }, [inChat, problem]);
 
   const openTask = useCallback((id: string) => { chosen.current = true; setTaskId(id); }, []);
@@ -127,7 +127,7 @@ export function PhoneApp({ host, transport }: { host: PhoneSessionHost; transpor
         {problem && !inChat && (
           <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>
         )}
-        <div className="phone-session" hidden={taskId !== null}>
+        <div className="phone-session" hidden={taskId !== null || settings}>
           <div className="phone-tabs" role="tablist" aria-label="Session">
             {tab('chat', 'Chat', undefined, 'Chat')}
             {tab('plan', 'Plan', total > 0 ? `${done}/${total}` : undefined, total > 0 ? `Plan, ${done} of ${total} done` : 'Plan')}
@@ -149,9 +149,12 @@ export function PhoneApp({ host, transport }: { host: PhoneSessionHost; transpor
           </section>
         </div>
         {taskId !== null && (
-          <TaskScreen key={taskId} taskId={taskId} host={host} transport={transport} onBack={() => setTaskId(null)}
-            onAnswer={() => { setTaskId(null); choose('needs'); }} />
+          <div className="phone-session" hidden={settings}>
+            <TaskScreen key={taskId} taskId={taskId} host={host} transport={transport} onBack={() => setTaskId(null)}
+              onAnswer={() => { setTaskId(null); choose('needs'); }} />
+          </div>
         )}
+        {settings && <SettingsScreen host={host} transport={transport} back="Session" onBack={() => setSettings(false)} />}
       </main>
     </TouchContext.Provider>
   );

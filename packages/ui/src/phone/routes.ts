@@ -9,28 +9,29 @@ import { DAEMON_ROUTES, type DaemonRouteId, type RouteSpec } from '@ordewell/cor
  */
 
 /** The daemon contract the app was built for, and the oldest daemon it works with. */
-export const PHONE_CONTRACT = 11;
-export const OLDEST_DAEMON_CONTRACT = 11;
+export const PHONE_CONTRACT = 13;
+export const OLDEST_DAEMON_CONTRACT = 13;
 
-/** The native sessions list. */
-const LIST_ROUTES = ['workspaces.list', 'sessions.list'] as const satisfies readonly DaemonRouteId[];
+/** The native sessions list, and where a new session may start. */
+const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list'] as const satisfies readonly DaemonRouteId[];
 
 /**
- * The session screen: reading one session and acting in it. Not here: files,
- * the user's git, settings writes, sign-ins, other sessions, and anything
- * else that is the computer's own to do.
+ * The session screen: starting one session, reading it, acting in it and
+ * changing its planner, runners and run settings. Not here: files, the user's
+ * git, sign-ins, other sessions, and anything else that is the computer's own
+ * to do.
  */
 const SESSION_ROUTES = [
   'sessions.get', 'sessions.load', 'sessions.open', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.uploadAttachment',
   'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.message', 'children.taskMessage',
   'children.checkpointApprove', 'children.checkpointReject',
-  'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands',
+  'plans.converseStart', 'plans.cardEdit', 'plans.execute', 'plans.stopPlanning', 'plans.executeCommand', 'plans.answerEscalation', 'plans.taskCommands',
   'plans.mergeGate', 'plans.revertPreview', 'plans.taskDiff',
   'plans.isolationMerge', 'plans.isolationDiscard', 'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout',
   'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
   'plans.converseMessage', 'plans.converseMessageNow', 'plans.queueMessage', 'plans.unqueueMessage', 'plans.cancelResend',
   'plans.compact', 'plans.retryCompact', 'approvals.decide',
-  'settings.get', 'models.list', 'runners.list', 'skills.list', 'workspaces.isolationPreview',
+  'settings.get', 'settings.update', 'models.list', 'runners.list', 'runners.setEnabled', 'runners.judgePick', 'skills.list', 'workspaces.isolationPreview',
 ] as const satisfies readonly DaemonRouteId[];
 
 export type SessionRouteId = (typeof SESSION_ROUTES)[number];
@@ -47,15 +48,17 @@ interface PhoneRoute {
   query?: readonly string[];
   /** Which of its path's names is the session's id, that the app holds to the session on screen. */
   session?: string;
+  /** Its body must name the session: without it the change would be the computer's default. */
+  sessionInBody?: true;
   screen: 'list' | 'session';
 }
 
 /** The table as the app's file holds it. */
 export function phoneRouteTable(): { contract: number; since: number; routes: Record<string, PhoneRoute> } {
   const rows = (ids: readonly DaemonRouteId[], screen: PhoneRoute['screen']): [string, PhoneRoute][] => ids.map((id) => {
-    const { method, path, query }: RouteSpec = DAEMON_ROUTES[id];
+    const { method, path, query, sessionIn }: RouteSpec = DAEMON_ROUTES[id];
     const session = /^\/api\/(?:sessions|plans|approvals)\/:([A-Za-z]+)/.exec(path)?.[1];
-    return [id, { method, path, ...(query ? { query } : {}), ...(session ? { session } : {}), screen }];
+    return [id, { method, path, ...(query ? { query } : {}), ...(session ? { session } : {}), ...(sessionIn === 'body' ? { sessionInBody: true as const } : {}), screen }];
   });
   return { contract: PHONE_CONTRACT, since: OLDEST_DAEMON_CONTRACT, routes: Object.fromEntries([...rows(LIST_ROUTES, 'list'), ...rows(SESSION_ROUTES, 'session')]) };
 }
