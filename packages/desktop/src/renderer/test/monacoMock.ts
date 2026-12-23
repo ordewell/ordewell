@@ -57,12 +57,14 @@ export function fakeMonacoModule(): {
         source: { text: string }; readOnly: boolean; onChange?(t: string): void; onSave?(): void; onTogglePreview?(): void;
       };
       let text = source.text;
+      let line = 1;
       const editor: FakeEditor = {
         readOnly,
         getText: () => text,
         setText: (next) => { text = next; (host as HTMLElement).textContent = next; },
         setReadOnly: (next) => { editor.readOnly = next; },
-        revealLine: vi.fn(),
+        revealLine: vi.fn((next: number) => { line = next; }),
+        line: () => line,
         focus: vi.fn(),
         dispose: () => { const at = editors.indexOf(editor); if (at >= 0) editors.splice(at, 1); },
         type: (next) => { text = next; onChange?.(next); },

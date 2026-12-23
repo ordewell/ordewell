@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { FileLink } from '../daemonContract';
+import { realPathOf } from '../utils/realPath';
 
 /**
  * Where a symbolic link leads, for a person's surfaces (ADR-0064 R3). This
@@ -41,6 +42,7 @@ export function notReadHere(file: string, link: FileLink): string {
 /** A disk scope's root, and the wider place its links may name: the workspace and its repositories, for the checkout alone. */
 export interface LinkRoots {
   repo: string;
+  /** Spelled as `realPathOf` spells it, as every root here is: a link's file is compared with them in that spelling. */
   root: string;
   /** What the scope is called in a sentence: "the workspace", "the task's worktree". */
   where: string;
@@ -72,7 +74,8 @@ export function linkOnDisk(roots: LinkRoots, file: string, allowed: (rel: string
   let real: string;
   let stat: fs.Stats;
   try {
-    real = fs.realpathSync(full);
+    // As the disk spells it, whatever case the link's text is in.
+    real = realPathOf(full);
     stat = fs.statSync(real);
   } catch {
     // Gone, or a loop: both lead nowhere.

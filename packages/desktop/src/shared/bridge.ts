@@ -138,6 +138,8 @@ export interface ActionResult {
   ok: boolean;
   /** Why it was refused, worded for the user. */
   message?: string;
+  /** Another choice in Settings can put it right, so the message comes with a way there. */
+  inSettings?: boolean;
 }
 
 /**
@@ -192,11 +194,16 @@ export interface Prefs {
   /** Whether Settings' Advanced section is open; it starts closed and stays as the user left it. */
   settingsAdvancedOpen: boolean;
   /**
-   * The command "Open in editor" runs instead of the OS default, such as
-   * `code --goto {file}:{line}`; empty uses the default. Main reads it from the
-   * prefs file only: a page can never set it, since it names a program to run.
+   * A command for "Open in editor" the user wrote in the prefs file, such as
+   * `code --goto {file}:{line}`; it is used until Settings' "Open files with"
+   * is set. Main reads it from the file only: a page can never set it, since it
+   * names a program to run.
    */
   editorCommand: string;
+  /** The id chosen in "Open files with", empty until one is. Main writes it (`editors.choose`); a page cannot. */
+  editor: string;
+  /** Where the program picked as "Other program…" is. Main writes it; a page cannot. */
+  otherEditor: string;
   /**
    * Settings' "Check for new versions": the daily version check (ADR-0048).
    * On unless the person turns it off; the environment's off switches win.
@@ -225,6 +232,21 @@ export interface NotificationRequest {
 export interface NotificationClick {
   sessionId?: string;
   taskId?: string;
+}
+
+/**
+ * What "Open in editor" may start, for Settings' "Open files with" and the
+ * action's label. Names and ids only: main finds the programs, and keeps where
+ * they are to itself.
+ */
+export interface EditorsView {
+  choices: Array<{ id: string; name: string }>;
+  /** The id of the choice in use. */
+  current: string;
+  /** The chosen program's name; absent for the system default and for a command of the user's own. */
+  opensIn?: string;
+  /** What a window on another machine opens its files in (ADR-0084); absent when nothing here can. */
+  remoteEditor?: RemoteEditorName;
 }
 
 /** A file in the user's checkout, named the way the read routes name it. */
@@ -508,6 +530,15 @@ export interface OrdewellBridge {
     /** A click on a notification this app showed: focus comes first, then this. */
     onClick(cb: (click: NotificationClick) => void): Unsubscribe;
   };
+  /** Which program "Open in editor" starts. A page sends back only an id of the list (EditorsView). */
+  editors: {
+    state(): Promise<EditorsView>;
+    choose(id: string): Promise<ActionResult>;
+    /** "Other program…": main opens the system's file picker. `ok` also when the user cancelled it. */
+    pickOther(): Promise<ActionResult>;
+    /** The choice changed, in this window or another. */
+    onChange(cb: (view: EditorsView) => void): Unsubscribe;
+  };
   /**
    * What the OS does with a file of the user's checkout. Main knows the window's
    * workspace and resolves the path inside it, so a page names a repo and a
@@ -600,6 +631,9 @@ export const CHANNELS = {
   feedbackClaimShareHint: 'ordewell:feedback.claimShareHint',
   notifyShow: 'ordewell:notify.show',
   notifySetBadge: 'ordewell:notify.setBadge',
+  editorsState: 'ordewell:editors.state',
+  editorsChoose: 'ordewell:editors.choose',
+  editorsPickOther: 'ordewell:editors.pickOther',
   shellOpenInEditor: 'ordewell:shell.openInEditor',
   shellReveal: 'ordewell:shell.reveal',
   shellOpenExternal: 'ordewell:shell.openExternal',
@@ -624,6 +658,7 @@ export const EVENTS = {
   menuCommand: 'ordewell:event.menuCommand',
   recentsChanged: 'ordewell:event.recentsChanged',
   updateChange: 'ordewell:event.updateChange',
+  editorsChange: 'ordewell:event.editorsChange',
 } as const;
 
 /** What `daemonSubscribe` takes: a session's socket, or one of its child plans'. */

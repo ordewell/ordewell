@@ -103,9 +103,10 @@ export async function readOnlyGitArgs(invoker: GitInvoker, cwd: string): Promise
   return ['--no-pager', ...NO_REPO_COMMANDS, ...await filtersOff(invoker, cwd, 'all')];
 }
 
+/** Git's and Ordewell's folders are refused in any case: macOS and Windows find `.git` under `.GIT` too. */
 export function allowedPath(file: string): boolean {
   return file.length > 0 && !path.isAbsolute(file) && !/^[A-Za-z]:/.test(file)
-    && !file.split(/[\\/]/).some((part) => part === '..' || part === '.git' || part === '.ordewell');
+    && !file.split(/[\\/]/).some((part) => part === '..' || /^\.(git|ordewell)$/i.test(part));
 }
 
 /**

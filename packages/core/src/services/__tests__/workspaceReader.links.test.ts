@@ -61,6 +61,17 @@ const canLink = (() => {
   }
 })();
 
+/** Whether this disk finds a file by its name in another case, as macOS and Windows do. */
+const anyCase = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-anycase-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'name'), '');
+    return fs.existsSync(path.join(dir, 'NAME'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 const reader = createWorkspaceReader({ config: { workspaceRepos: [] } });
 const entry = (entries: FileTreeEntry[], name: string) => entries.find((e) => e.name === name);
 
@@ -174,6 +185,63 @@ describe.skipIf(!canLink)('a link swapped between the check and the open', () =>
     once(swap);
     await expect(userGit.save(folder(), { path: 'guide/AGENTS.md', baseHash: sha256('# Guide\n'), text: 'x' })).rejects.toMatchObject({ code: 'path_refused' });
     expect(fs.readFileSync(path.join(tmp, 'AGENTS.md'), 'utf8')).toBe('outside\n');
+  });
+
+  it('leaves no new file outside when the folder it was to be made in is swapped', async () => {
+    const userGit = createUserGit({ reader, landingRuns: () => [], record: () => undefined });
+    hook.beforeOpen = (file) => { if (!file.endsWith('new.md')) return; hook.beforeOpen = undefined; toFolder(); };
+    await expect(userGit.save(folder(), { path: 'guide/new.md', baseHash: null, text: 'x' })).rejects.toMatchObject({ code: 'path_refused' });
+    expect(fs.existsSync(path.join(tmp, 'new.md'))).toBe(false);
+  });
+
+  it('keeps a file that was already outside under the new file\'s name', async () => {
+    fs.writeFileSync(path.join(tmp, 'new.md'), 'theirs\n');
+    const userGit = createUserGit({ reader, landingRuns: () => [], record: () => undefined });
+    hook.beforeOpen = (file) => { if (!file.endsWith('new.md')) return; hook.beforeOpen = undefined; toFolder(); };
+    await expect(userGit.save(folder(), { path: 'guide/new.md', baseHash: null, text: 'x' })).rejects.toThrow();
+    expect(fs.readFileSync(path.join(tmp, 'new.md'), 'utf8')).toBe('theirs\n');
+  });
+});
+
+describe('a name spelled in another case', () => {
+  const guide = () => ({ workspace: parent, repo: 'guide' });
+
+  it.each(['.GIT/config', '.Git/config', 'docs/.GIT/config', '.ORDEWELL/sessions/s.json'])('refuses %s, as it does the usual spelling', async (file) => {
+    await expect(reader.content(guide(), file)).rejects.toMatchObject({ code: 'path_refused' });
+  });
+
+  it.skipIf(!canLink || !anyCase)('never follows a link into git\'s folder or Ordewell\'s state, to read or to save', async () => {
+    const root = path.join(parent, 'guide');
+    const config = fs.readFileSync(path.join(root, '.git', 'config'), 'utf8');
+    fs.mkdirSync(path.join(root, '.ordewell', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.ordewell', 'sessions', 's.json'), '{}');
+    fs.symlinkSync('.GIT/config', path.join(root, 'notes.txt'));
+    fs.symlinkSync('.ORDEWELL/sessions/s.json', path.join(root, 'state.txt'));
+    const userGit = createUserGit({ reader, landingRuns: () => [], record: () => undefined });
+    const { entries } = await reader.tree(guide(), '');
+    for (const [name, text] of [['notes.txt', config], ['state.txt', '{}']]) {
+      expect(entry(entries, name)?.link).toMatchObject({ to: 'refused' });
+      await expect(reader.content(guide(), name)).rejects.toMatchObject({ code: 'path_refused' });
+      await expect(userGit.save(guide(), { path: name, baseHash: sha256(text), text: 'x' })).rejects.toMatchObject({ code: 'path_refused' });
+    }
+    expect(fs.readFileSync(path.join(root, '.git', 'config'), 'utf8')).toBe(config);
+  });
+
+  it.skipIf(!canLink || !anyCase)('names a link\'s file, folder and repository as the disk spells them', async () => {
+    fs.symlinkSync('agents.md', path.join(parent, 'guide', 'CLAUDE.md'));
+    fs.symlinkSync('DOCS', path.join(parent, 'guide', 'manual'), 'dir');
+    fs.symlinkSync('GUIDE/agents.md', path.join(parent, 'up.md'));
+    const { entries } = await reader.tree(guide(), '');
+    expect(entry(entries, 'CLAUDE.md')?.link).toMatchObject({ to: 'file', repo: 'guide', path: 'AGENTS.md', text: 'agents.md' });
+    expect(entry(entries, 'manual')?.link).toMatchObject({ to: 'directory', repo: 'guide', path: 'docs' });
+    const folder = { workspace: parent, repo: '.' };
+    expect(entry((await reader.tree(folder, '')).entries, 'up.md')?.link).toMatchObject({ to: 'file', repo: 'guide', path: 'AGENTS.md' });
+
+    const said: string[] = [];
+    const run: LandingRun = { workspace: parent, sessionId: 's1', runId: 'r1', repo: 'guide', branch: 'main', live: true, unmerged: false };
+    const userGit = createUserGit({ reader, landingRuns: ({ repo: asked }) => (asked === 'guide' ? [run] : []), record: (_workspace, _held, text) => said.push(text) });
+    await userGit.save(folder, { path: 'up.md', baseHash: sha256('# Guide\n'), text: '# New\n' });
+    expect(said).toEqual(['You saved AGENTS.md on main in guide.']);
   });
 });
 

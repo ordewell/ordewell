@@ -63,10 +63,12 @@ every answer is bounded and typed (R5) and runs git read-only (R6).**
   defaulting to the first repository it finds.
 - **Confined to its scope (R3).** A path is relative and passes `allowedPath`
   (`packages/core/src/services/taskDiffRead.ts`): not empty, not absolute, no
-  drive letter, and no `..`, `.git` or `.ordewell` segment. On disk, its
-  `realpath` must also stay inside the scope root, and the file is opened by
-  that real path with no link followed and checked to be the one it names, so
-  one swapped in after the check leads nowhere. The one exception is
+  drive letter, and no `..`, `.git` or `.ordewell` segment, the last two in any
+  case. On disk, its `realpath`, spelled as the disk spells it, must also stay
+  inside the scope root, and the file is opened by that real path with no link
+  followed and checked to be the one it names, so one swapped in after the
+  check is refused. A new file made where a swapped folder leads is removed
+  again; only an empty folder made on the way to it can stay. The one exception is
   `.ordewell/skills/`, which is committed by design
   ([ADR-0024](../planner/0024-unified-skills.md)) and is shown, and in the
   checkout edited, like any other committed file. The rest of `.ordewell`
@@ -280,3 +282,4 @@ opens its preview, at the heading its fragment names.
 - 2026-12-12 — Previews: a document's remote images load once the user asks, fetched by main from public https addresses only and handed to the page as bytes.
 - 2026-12-17 — Previews: a web link opens over http as well as https, as a chat or terminal link does (#465).
 - 2026-12-23 — R8: a link inside the workspace opens, saves and is found as its file, in a commit too, and one that is not followed says why; until now the desktop's row did nothing at a click. A file is opened by its checked real path with no link followed, and a discard of an untracked link no longer removes the file it led to.
+- 2026-12-23 — R3: a path is judged as the disk spells it, and `.git` and `.ordewell` are refused in any case, so a link to `.GIT/config` no longer opens git's config on macOS or Windows; a new file made through a folder swapped at that moment is removed again.

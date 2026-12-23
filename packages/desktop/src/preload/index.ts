@@ -4,6 +4,7 @@ import {
   EVENTS,
   type AppInfo,
   type DaemonStatus,
+  type EditorsView,
   type MenuCommand,
   type NotificationClick,
   type NotificationRequest,
@@ -150,6 +151,12 @@ const bridge: OrdewellBridge = {
     show: (request: NotificationRequest) => ipcRenderer.invoke(CHANNELS.notifyShow, request),
     setBadge: (count) => ipcRenderer.invoke(CHANNELS.notifySetBadge, count),
     onClick: (cb) => listen<NotificationClick>(EVENTS.notifyClick, cb),
+  },
+  editors: {
+    state: () => ipcRenderer.invoke(CHANNELS.editorsState),
+    choose: (id) => ipcRenderer.invoke(CHANNELS.editorsChoose, id),
+    pickOther: () => ipcRenderer.invoke(CHANNELS.editorsPickOther),
+    onChange: (cb) => listen<EditorsView>(EVENTS.editorsChange, cb),
   },
   shell: {
     openInEditor: (target) => ipcRenderer.invoke(CHANNELS.shellOpenInEditor, target),

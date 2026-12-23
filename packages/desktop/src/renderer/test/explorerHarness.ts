@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { DaemonCallResult, DaemonStatus } from '../../shared/bridge';
+import type { DaemonCallResult, DaemonStatus, EditorsView } from '../../shared/bridge';
 import type { RouteId } from '../../shared/routes';
 
 export const CONNECTED: DaemonStatus = { state: 'connected', port: 3700, owned: true, daemon: { version: '0.12.3', contract: 1 } };
@@ -20,6 +20,8 @@ export function refusal(code: string, message: string, status = 410): DaemonCall
 export interface Harness {
   calls: Call[];
   shell: { openInEditor: ReturnType<typeof vi.fn>; reveal: ReturnType<typeof vi.fn> };
+  /** The program chosen in Settings, as main tells every window. */
+  setEditors(view: EditorsView): void;
   callsTo(route: RouteId): Call[];
 }
 
@@ -30,6 +32,8 @@ export function installBridge(handlers: Partial<Record<RouteId, Handler>>): Harn
     openInEditor: vi.fn(async () => ({ ok: true })),
     reveal: vi.fn(async () => ({ ok: true })),
   };
+  let editors: EditorsView = { choices: [{ id: 'default', name: 'System default' }], current: 'default' };
+  const editorListeners = new Set<(view: EditorsView) => void>();
   Object.defineProperty(window, 'ordewell', {
     configurable: true,
     value: {
@@ -48,7 +52,15 @@ export function installBridge(handlers: Partial<Record<RouteId, Handler>>): Harn
         }),
       },
       shell,
+      editors: {
+        state: async () => editors,
+        onChange: (cb: (view: EditorsView) => void) => { editorListeners.add(cb); return () => { editorListeners.delete(cb); }; },
+      },
     },
   });
-  return { calls, shell, callsTo: (route) => calls.filter((c) => c.route === route) };
+  const setEditors = (view: EditorsView): void => {
+    editors = view;
+    for (const listener of editorListeners) listener(view);
+  };
+  return { calls, shell, setEditors, callsTo: (route) => calls.filter((c) => c.route === route) };
 }
