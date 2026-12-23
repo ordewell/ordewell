@@ -68,6 +68,7 @@ import type {
   MigratePinsResponse,
   ModelsResponse,
   OkResponse,
+  EndInviteResponse,
   PairPhoneResponse,
   PhonesResponse,
   PlanEditResponse,
@@ -335,6 +336,8 @@ export const DAEMON_ROUTES = {
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
+  // Whoever showed the code puts it away once nobody watches for the phone that takes it.
+  'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),
 
   'files.tree': row<FileTreeResponse>()({ method: 'GET', path: '/api/files/tree', query: [...AT, 'dir'], phone: 'allowed' }),

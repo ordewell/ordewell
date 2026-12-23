@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { retryRefused, withFileLock } from '../../utils/fileLock';
 import { globalDataDir } from '../../utils/globalDataDir';
 import { ensurePrivateDir, writePrivateFile } from '../../utils/privateFile';
-import { RELAY_LIMITS, fromBase64url, toBase64url } from '../relay/codec';
+import { RELAY_LIMITS, fromBase64url, isBase64urlOf, toBase64url } from '../relay/codec';
 import {
   type ComputerIdentity, type PairedPhone, type PendingPairing, DEVICES_FILE, E2E_DIR, IDENTITY_FILE, PAIRING_DIR, checkPendingPairing,
   decodeComputerIdentity, decodePairedPhones, decodePendingPairing, encodeComputerIdentity, encodePairedPhones, encodePendingPairing,
@@ -143,9 +143,12 @@ export class E2eStore {
    * phone. The file is removed holding pairing.lock, and only the caller
    * whose removal finds it there wins. A rename or removal alone is no claim
    * on Windows: two processes that opened the file before either moved it
-   * both see their own move succeed. The file is gone either way.
+   * both see their own move succeed. The file is gone either way. It is also
+   * how a code is put away unused: the taker may be who showed it.
    */
   consumePairing(id: string): boolean {
+    // It names a file, and the phones API takes it from its caller.
+    if (!isBase64urlOf(id, 16)) return false;
     return this.changePairings('take the pending pairing', (dir) => {
       try {
         // A file whose removal is still pending is refused for a moment, then gone: no win.

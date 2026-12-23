@@ -268,13 +268,20 @@ only it lists the phone. What else travels inside the session is
    file; whichever daemon deletes it first pairs, and a wrong secret fails the
    AEAD check. A daemon that finds an expired pairing file deletes it.
 4. After the phone's first transport message, the computer adds it to
-   `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
+   `devices.json`, sends `allow` and `pairing.close`, and shows the notice: in
+   the dialog or command that showed the code, and in every Desktop window as a
+   banner for any phone the user has not yet been told of, whichever surface made
+   its code. The banner offers *Remove* and stays until it is answered, over a
+   restart too.
 
 The terminal and Desktop show the same code. Desktop draws it and nothing more;
 `ordewell pair` also prints the URI, to paste where there is no camera. Both draw
 it dark on light whatever the theme, and watch `phones.list` for a phone that was
-not there before. Closing either leaves the code good until it is used, replaced
-or five minutes old. A window on another machine pairs and lists that machine's
+not there before. A code is good only while someone would be told who used it:
+closing the dialog, or stopping the command, ends it (`phones.endInvite`), unless
+a phone has just taken it, which is then named. A dialog or command that is killed
+ends nothing, and the code stays good until it is used, replaced or five minutes
+old; Desktop's banner names a phone that uses it. A window on another machine pairs and lists that machine's
 phones (ADR-0084 M10).
 
 ### Removing a phone
@@ -302,8 +309,8 @@ leave open, it settles so:
   the link once that process is gone, 45 seconds pass without a beat, or the
   holder lets go as it stops. The file also says which relay the holder is on and
   how the connection stands, so any daemon can answer its own user.
-- **The phones API.** `phones.list`, `phones.pair` and `phones.remove`
-  (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
+- **The phones API.** `phones.list`, `phones.pair`, `phones.endInvite` and
+  `phones.remove` (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
   daemon serves them. `phones.pair` answers the QR code's URI, which is a secret,
   and `phones.list` names no key. The code names the computer by its host name.
 - **Looking at the files.** Once a second, and before each message in either
@@ -323,7 +330,9 @@ leave open, it settles so:
   workspace ([ADR-0071](../planner-envelope/0071-any-folder-is-a-workspace.md)), so
   `~/.ordewell` named as one would have let a phone's own file requests read
   `identity.json` or write `devices.json`. A request that names it, or a folder in
-  it, is refused, by what the folder is and not how it is spelled.
+  it, is refused, by what the folder is and not how it is spelled; so is a folder
+  that is there and whose real path cannot be read. A body the link cannot read as
+  a JSON object is answered 400, since what it cannot read it cannot judge.
 - **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
   once the holder proves to be that process and speaks the same contract.
 - **Limits.** Ten greetings at once and one each two seconds after for a phone's
@@ -386,7 +395,7 @@ a week old.
 | Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
-| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
+| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
 | Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
 | A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
@@ -494,3 +503,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-23: `ordewell pair` and Desktop's *Settings > Phones*; the daemon
   writes down when each phone was last connected (`seen.json`), and
   `DAEMON_CONTRACT` is 12.
+- 2026-12-23: a security review of the link and the pairing: closing the dialog or
+  the command ends its code, Desktop announces every phone the user has not been
+  told of, and the relay's flood and a phone's unread answers are limited.

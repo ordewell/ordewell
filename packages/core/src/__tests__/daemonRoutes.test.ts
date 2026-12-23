@@ -38,6 +38,7 @@ describe('the daemon route table', () => {
       'accounts.login',
       'phones.list',
       'phones.pair',
+      'phones.endInvite',
       'phones.remove',
       'settings.updateContainers',
     ]);

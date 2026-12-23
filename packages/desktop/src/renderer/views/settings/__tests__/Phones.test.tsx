@@ -7,19 +7,20 @@ import { fakeDaemon, ok } from '../../../session/__tests__/fakeDaemon';
 import { Phones } from '../Phones';
 
 const NOON = Date.parse('2026-12-23T12:00:00.000Z');
-const URI = `ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example&room=${'r'.repeat(43)}&noise=${'n'.repeat(43)}&id=${'i'.repeat(22)}&secret=${'s'.repeat(43)}&exp=1797500300`;
+const CODE = 'i'.repeat(22);
+const URI = `ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example&room=${'r'.repeat(43)}&noise=${'n'.repeat(43)}&id=${CODE}&secret=${'s'.repeat(43)}&exp=1797500300`;
 const MINE: PairedPhoneEntry = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: "Ada's iPhone", pairedAt: '2026-12-01T10:00:00.000Z', lastSeen: '2026-12-23T11:55:00.000Z' };
 const NEW: PairedPhoneEntry = { id: 'BBBBBBBBBBBBBBBBBBBBBB', name: 'New iPhone', pairedAt: '2026-12-23T12:00:05.000Z' };
 
 /** The daemon's phones, as a test changes them. */
 let state: PhonesResponse;
-let pairs: () => DaemonCallResult;
+let pairs: () => DaemonCallResult | Promise<DaemonCallResult>;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON });
   state = { relay: 'wss://relay.example', link: 'connected', phones: [MINE] };
   // By another machine's clock, an hour behind: the dialog must not go by it.
-  pairs = () => ok({ uri: URI, expires: NOON / 1000 + 300 - 3600, link: 'connected' });
+  pairs = () => ok({ id: CODE, uri: URI, expires: NOON / 1000 + 300 - 3600, link: 'connected' });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -29,12 +30,15 @@ async function mount(host?: string) {
   const daemon = fakeDaemon({
     'phones.list': () => ok(structuredClone(state)),
     'phones.pair': () => pairs(),
+    'phones.endInvite': () => ok({ ended: true }),
     'phones.remove': (params) => { state = { ...state, phones: state.phones.filter((phone) => phone.id !== params?.id) }; return ok({ ok: true }); },
   });
   const view = render(<Phones host={host} />);
   await pass(0);
   return { daemon, ...view };
 }
+
+const ended = (daemon: ReturnType<typeof fakeDaemon>): unknown[] => daemon.call.mock.calls.filter(([route]) => route === 'phones.endInvite').map(([, params]) => params);
 
 async function openDialog(): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }));
@@ -132,7 +136,7 @@ describe("Settings' Phones", () => {
     await mount();
     const dialog = await openDialog();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Could not pair a phone.');
-    pairs = () => ok({ uri: URI, expires: 0, link: 'connecting' });
+    pairs = () => ok({ id: CODE, uri: URI, expires: 0, link: 'connecting' });
     state = { ...state, link: 'connecting', problem: 'The relay could not be reached.' };
     fireEvent.click(within(dialog).getByRole('button', { name: 'New code' }));
     await pass(1_000);
@@ -145,6 +149,41 @@ describe("Settings' Phones", () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pair a phone' })).toHaveFocus();
+  });
+
+  // Nobody would be told which phone took it (ADR-0088).
+  it.each<[string, (dialog: HTMLElement, unmount: () => void) => void]>([
+    ['its dialog is closed', (dialog) => fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))],
+    ['Settings is closed with it', (_dialog, unmount) => unmount()],
+  ])('ends the code when %s', async (_when, close) => {
+    const { daemon, unmount } = await mount();
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('while this is open');
+    expect(ended(daemon)).toEqual([]);
+    close(dialog, unmount);
+    await pass(0);
+    expect(ended(daemon)).toEqual([{ id: CODE }]);
+  });
+
+  it('ends a code that came after its dialog was closed', async () => {
+    const { daemon } = await mount();
+    let answer = (_result: DaemonCallResult): void => undefined;
+    pairs = () => new Promise<DaemonCallResult>((resolve) => { answer = resolve; });
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    answer(ok({ id: CODE, uri: URI, expires: 0, link: 'connected' }));
+    await pass(0);
+    expect(ended(daemon)).toEqual([{ id: CODE }]);
+  });
+
+  it('has no code to end once a phone took it', async () => {
+    const { daemon } = await mount();
+    const dialog = await openDialog();
+    state = { ...state, phones: [MINE, NEW] };
+    await pass(1_000);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await pass(0);
+    expect(ended(daemon)).toEqual([]);
   });
 
   it('names the other machine in a window on one', async () => {

@@ -48,8 +48,8 @@ Options:
 (preview) Pair an iPhone with this computer, to follow and control its sessions
 from the Ordewell app. It shows a code to scan, and the same code as text to
 paste, waits until a phone takes it and says which one it was. The code works
-once and for five minutes. A paired phone has full control of this computer's
-sessions.
+once, for five minutes, and only while the command waits. A paired phone has
+full control of this computer's sessions.
 
 list shows the paired phones. remove takes a phone's id or name and locks it
 out at once.

@@ -74,7 +74,14 @@ export class Phones {
     const { id, secret, expires } = this.store.openPairing(Math.floor(Date.now() / 1000));
     this.changed();
     const uri = encodePairingUri({ relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) });
-    return { uri, expires, link, ...(problem ? { problem } : {}) };
+    return { id, uri, expires, link, ...(problem ? { problem } : {}) };
+  }
+
+  /** Ends the invite `id` before a phone takes it. False when there is no such invite left. */
+  endInvite(id: string): boolean {
+    const ended = this.store.consumePairing(id);
+    if (ended) this.changed();
+    return ended;
   }
 
   /** False when this computer holds no such phone. */

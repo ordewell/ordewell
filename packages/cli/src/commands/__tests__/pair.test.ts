@@ -4,7 +4,8 @@ import type { ApiClient } from '../../apiClient';
 import { handlePair, type PairDeps } from '../pair';
 
 const NOON = Date.parse('2026-12-23T12:00:00.000Z');
-const URI = `ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example&room=${'r'.repeat(43)}&noise=${'n'.repeat(43)}&id=${'i'.repeat(22)}&secret=${'s'.repeat(43)}&exp=${NOON / 1000 + 300}`;
+const CODE = 'i'.repeat(22);
+const URI = `ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example&room=${'r'.repeat(43)}&noise=${'n'.repeat(43)}&id=${CODE}&secret=${'s'.repeat(43)}&exp=${NOON / 1000 + 300}`;
 const OLD: PairedPhoneEntry = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: 'Old iPhone', pairedAt: '2026-12-01T10:00:00.000Z', lastSeen: '2026-12-02T10:00:00.000Z' };
 const NEW: PairedPhoneEntry = { id: 'BBBBBBBBBBBBBBBBBBBBBB', name: "Ada's iPhone", pairedAt: '2026-12-23T12:00:05.000Z' };
 
@@ -17,7 +18,8 @@ function world(answers: Record<number, Partial<PhonesResponse>>) {
       const base: PhonesResponse = { relay: 'wss://relay.example', link: 'connected', phones: [] };
       return Object.entries(answers).reduce((said, [from, change]) => (Number(from) * 1000 <= elapsed ? { ...said, ...change } : said), base);
     }),
-    pairPhone: vi.fn(async (): Promise<PairPhoneResponse> => ({ uri: URI, expires: NOON / 1000 + 300, link: 'connected' })),
+    pairPhone: vi.fn(async (): Promise<PairPhoneResponse> => ({ id: CODE, uri: URI, expires: NOON / 1000 + 300, link: 'connected' })),
+    endInvite: vi.fn(async (_id: string) => ({ ended: true })),
     removePhone: vi.fn(async (id: string) => { removed.push(id); return { ok: true as const }; }),
   };
   const deps: PairDeps = {
@@ -26,7 +28,15 @@ function world(answers: Record<number, Partial<PhonesResponse>>) {
     terminal: () => ({ columns: 100, rows: 60 }),
   };
   const run = (args: string[] = [], more: PairDeps = {}) => handlePair(args, api as unknown as ApiClient, { ...deps, ...more });
-  return { api, run, removed, seconds: () => elapsed / 1000 };
+  /** Ctrl+C at a second of the wait. */
+  const stoppedAt = (second: number): PairDeps => {
+    let stop = (): void => undefined;
+    return {
+      stopped: () => ({ asked: new Promise<void>((resolve) => { stop = resolve; }), forget: () => undefined }),
+      sleep: async (ms) => { elapsed += ms; if (elapsed >= second * 1000) stop(); },
+    };
+  };
+  return { api, run, stoppedAt, removed, seconds: () => elapsed / 1000 };
 }
 
 describe('ordewell pair', () => {
@@ -41,7 +51,7 @@ describe('ordewell pair', () => {
     vi.spyOn(console, 'error').mockImplementation((line: string) => { err.push(line); });
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as typeof process.exit);
   });
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { vi.restoreAllMocks(); process.exitCode = undefined; });
 
   it('shows the code and its text, waits, and says which phone was paired', async () => {
     const { run, seconds } = world({ 0: { phones: [OLD] }, 5: { phones: [OLD, NEW] } });
@@ -61,6 +71,49 @@ describe('ordewell pair', () => {
 
     expect(err).toEqual(['The code expired and no phone was paired. Run `ordewell pair` again for a new one.']);
     expect(seconds()).toBe(300);
+  });
+
+  // With nobody waiting, nobody would be told which phone took it (ADR-0088).
+  it('puts the code away when it is stopped', async () => {
+    const { run, api, stoppedAt, seconds } = world({ 0: { phones: [OLD] }, 60: { phones: [OLD, NEW] } });
+    await run([], stoppedAt(4));
+
+    expect(api.endInvite.mock.calls).toEqual([[CODE]]);
+    expect(out.at(-1)).toBe('\nStopped. The code no longer works.');
+    expect(seconds()).toBe(4);
+    expect(process.exitCode).toBe(130);
+  });
+
+  it('puts the code away when it fails while it waits', async () => {
+    const { run, api } = world({ 0: { phones: [OLD] } });
+    api.listPhones.mockResolvedValueOnce({ relay: 'wss://relay.example', link: 'connected', phones: [OLD] }).mockRejectedValue(new Error('Failed to list phones'));
+    await expect(run()).rejects.toThrow('Failed to list phones');
+    expect(api.endInvite).toHaveBeenCalledWith(CODE);
+  });
+
+  it('stays to name a phone that had just taken the code when it was stopped', async () => {
+    const { run, api, stoppedAt } = world({ 0: { phones: [OLD] }, 9: { phones: [OLD, NEW] } });
+    api.endInvite.mockResolvedValue({ ended: false });
+    await run([], stoppedAt(4));
+
+    expect(text()).toContain('A phone may just have used the code.');
+    expect(text()).toContain("Paired Ada's iPhone.");
+  });
+
+  it('gives up on a phone that took the code and never said its name', async () => {
+    const { run, api, stoppedAt, seconds } = world({ 0: { phones: [OLD] } });
+    api.endInvite.mockResolvedValue({ ended: false });
+    await run([], stoppedAt(4));
+
+    expect(out.at(-1)).toBe('No phone was paired.');
+    expect(seconds()).toBeLessThanOrEqual(24);
+  });
+
+  it('says so when the code could not be put away', async () => {
+    const { run, api, stoppedAt } = world({ 0: { phones: [OLD] } });
+    api.endInvite.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await expect(run([], stoppedAt(4))).rejects.toThrow('exit 1');
+    expect(err.join('\n')).toMatch(/The code could not be put away.*It works until .*ordewell pair list/s);
   });
 
   it('names a phone that took the code in its last second', async () => {

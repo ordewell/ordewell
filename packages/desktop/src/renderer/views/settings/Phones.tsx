@@ -6,10 +6,30 @@ import type { PairedPhoneEntry, PhonesResponse } from '@ordewell/core';
 import { confirm } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import { useDaemonStatus } from '../../useDaemonStatus';
+import { knowPhone } from './knownPhones';
 
 /** How often the list is read: while a code waits for its phone, and while it only says who was last seen. */
 const WAITING_MS = 1_000;
 const RESTING_MS = 10_000;
+
+/** Whether the user, asked, wants the phone gone. */
+export async function confirmRemoval(name: string, computer: string): Promise<boolean> {
+  const choice = await confirm({
+    kind: 'remove_phone',
+    destructive: true,
+    message: `Remove ${name}?`,
+    detail: `It is disconnected at once and can no longer reach ${computer}. To use it again, pair it again.`,
+    choices: [{ id: 'remove', label: 'Remove' }],
+  });
+  return choice === 'remove';
+}
+
+/**
+ * Puts a code away that nobody watches any more. One a phone has just taken is
+ * past that, and PhoneNotice then names the phone, as it does when the daemon
+ * cannot be asked.
+ */
+const endInvite = (id: string): void => { void callDaemon('phones.endInvite', { id }).catch(() => undefined); };
 
 /**
  * The phones paired with a computer (ADR-0088), and pairing and removing one.
@@ -56,14 +76,7 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
   const computer = host ?? 'this computer';
 
   const remove = async (phone: PairedPhoneEntry): Promise<void> => {
-    const choice = await confirm({
-      kind: 'remove_phone',
-      destructive: true,
-      message: `Remove ${phone.name}?`,
-      detail: `It is disconnected at once and can no longer reach ${computer}. To use it again, pair it again.`,
-      choices: [{ id: 'remove', label: 'Remove' }],
-    });
-    if (choice !== 'remove') return;
+    if (!await confirmRemoval(phone.name, computer)) return;
     setProblem(undefined);
     setRemoving(phone.id);
     try {
@@ -117,7 +130,8 @@ interface Code { uri: string; until: number; known: ReadonlySet<string> }
 /**
  * One phone's pairing: the code, until a phone has taken it or its five
  * minutes are over. The code is a secret (whoever reads it can pair), so it is
- * drawn and nothing more: no text of it is in the page, copied or logged.
+ * drawn and nothing more: no text of it is in the page, copied or logged. It
+ * works only while the dialog is open.
  */
 function PairDialog({ computer, answer, read, onClose }: {
   computer: string;
@@ -129,6 +143,8 @@ function PairDialog({ computer, answer, read, onClose }: {
   const [problem, setProblem] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const live = useRef(true);
+  /** The invite no phone has taken yet, to end with the dialog. */
+  const open = useRef<string>();
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const detailId = useId();
@@ -139,10 +155,11 @@ function PairDialog({ computer, answer, read, onClose }: {
     try {
       // Who is paired already, read just before: any other phone after it is the one that took the code.
       const before = await callDaemon('phones.list');
-      const { uri } = await callDaemon('phones.pair');
+      const { id, uri } = await callDaemon('phones.pair');
       // Counted from here, not from the answer's `expires`: another machine's clock need not agree with this one's.
       const made = Date.now();
-      if (!live.current) return;
+      if (!live.current) return endInvite(id);
+      open.current = id;
       setNow(made);
       setCode({ uri, until: made + RELAY_LIMITS.pairingTtlSeconds * 1000, known: new Set(before.phones.map((phone) => phone.id)) });
     } catch (error) {
@@ -159,13 +176,24 @@ function PairDialog({ computer, answer, read, onClose }: {
       started.current = true;
       void make();
     }
-    return () => { live.current = false; };
+    return () => {
+      live.current = false;
+      if (open.current !== undefined) endInvite(open.current);
+      open.current = undefined;
+    };
   }, [make]);
 
   const paired = code && answer.phones.find((phone) => !code.known.has(phone.id));
   const left = code ? Math.max(0, Math.ceil((code.until - now) / 1000)) : 0;
   const expired = code !== undefined && !paired && left === 0;
   const waiting = code !== undefined && !paired && !expired;
+  const pairedId = paired?.id;
+  useEffect(() => {
+    if (pairedId === undefined) return;
+    open.current = undefined;
+    // Named here, so it needs no banner.
+    knowPhone(pairedId);
+  }, [pairedId]);
   useEffect(() => {
     if (!waiting) return undefined;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -208,7 +236,7 @@ function PairDialog({ computer, answer, read, onClose }: {
             <p id={detailId} className="session-confirm-detail">In the Ordewell app on your iPhone, choose Pair a computer and scan this code.</p>
             {code ? <QrCode text={code.uri} label="Pairing code" /> : <div className="phone-pair-code" aria-hidden="true" />}
             <p className="settings-hint phone-pair-left">
-              {code ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, even if you close this.` : 'Making a code…'}
+              {code ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, while this is open.` : 'Making a code…'}
             </p>
             {code && answer.link !== 'connected' && (
               <p className="settings-hint" role="status">{answer.problem ?? 'Connecting to the relay.'} No phone can pair until the relay is connected.</p>

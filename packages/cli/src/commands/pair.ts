@@ -1,4 +1,4 @@
-import { globalEnvFile, lastSeenWords, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
+import { globalEnvFile, lastSeenWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { DEFAULT_PORT, resolvePort } from '../daemon';
 import { terminalQr, terminalQrColumns } from '../terminalQr';
@@ -16,6 +16,14 @@ const GUIDE = 'https://github.com/ordewell/ordewell/blob/main/docs/phone.md';
 const LOOK_MS = 1_000;
 /** A daemon that was just started is still dialling. */
 const RELAY_WAIT_MS = 15_000;
+/** Longer than the daemon gives a phone that took a code to say its name. */
+const NAME_WAIT_MS = 20_000;
+
+/** Ctrl+C, or the terminal closing, heard once: a second one ends the command as it would any. */
+interface Stopped {
+  asked: Promise<void>;
+  forget(): void;
+}
 
 export interface PairDeps {
   /** Injected so a test waits out a code's five minutes at once. */
@@ -23,11 +31,20 @@ export interface PairDeps {
   now?(): number;
   /** The terminal's size; undefined where the output is no terminal, which is given the text alone. */
   terminal?(): { columns: number; rows: number } | undefined;
+  stopped?(): Stopped;
 }
 
 const stdoutTerminal = (): { columns: number; rows: number } | undefined => (
   process.stdout.isTTY ? { columns: process.stdout.columns, rows: process.stdout.rows } : undefined
 );
+
+function stoppedBySignal(): Stopped {
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  let heard = (): void => undefined;
+  const asked = new Promise<void>((resolve) => { heard = resolve; });
+  for (const signal of signals) process.once(signal, heard);
+  return { asked, forget: () => { for (const signal of signals) process.off(signal, heard); } };
+}
 
 /**
  * `ordewell pair`: pair an iPhone with this computer, and list and remove the
@@ -41,7 +58,7 @@ export async function handlePair(subArgs: string[], injectedApi?: ApiClient, dep
   const api = await connect(subArgs, injectedApi);
   if (action === 'list') return list(await api.listPhones());
   if (action === 'remove') return remove(api, subArgs, rest.join(' '));
-  await pair(api, subArgs, { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, terminal: stdoutTerminal, ...deps });
+  await pair(api, subArgs, { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), now: Date.now, terminal: stdoutTerminal, stopped: stoppedBySignal, ...deps });
 }
 
 function list({ phones }: PhonesResponse): void {
@@ -66,27 +83,72 @@ async function remove(api: ApiClient, subArgs: string[], named: string): Promise
   console.log(`Removed ${phone.name}. It can no longer reach this computer.`);
 }
 
-async function pair(api: ApiClient, subArgs: string[], { sleep, now, terminal }: Required<PairDeps>): Promise<void> {
+async function pair(api: ApiClient, subArgs: string[], { sleep, now, terminal, stopped }: Required<PairDeps>): Promise<void> {
   const before = await reachRelay(api, subArgs, sleep, now);
   const known = new Set(before.phones.map((phone) => phone.id));
-  const { uri, expires } = await api.pairPhone();
-  show(uri, expires, terminal());
+  const stop = stopped();
+  let stopping = false;
+  void stop.asked.then(() => { stopping = true; });
+  try {
+    const invite = await api.pairPhone();
+    show(invite.uri, invite.expires, terminal());
+    const paired = await watch(api, known, invite.expires, now, async () => {
+      await Promise.race([sleep(LOOK_MS), stop.asked]);
+      return !stopping;
+    }).catch(async (error: unknown) => {
+      // No longer watching, whatever the reason.
+      await api.endInvite(invite.id).catch(() => undefined);
+      throw error;
+    });
+    if (!paired) await putAway(api, invite, known, sleep, now);
+  } finally {
+    stop.forget();
+  }
+}
 
+/** True once a phone took the code, which it names; false when `next` says to stop. */
+async function watch(api: ApiClient, known: ReadonlySet<string>, expires: number, now: () => number, next: () => Promise<boolean>): Promise<boolean> {
   let connected = true;
-  for (;;) {
-    await sleep(LOOK_MS);
+  while (await next()) {
     // Read before the clock is: a phone may take the code in its last second.
     const late = now() >= expires * 1000;
     const { phones, link, problem } = await api.listPhones();
     const paired = phones.find((phone) => !known.has(phone.id));
-    if (paired) return welcome(paired);
+    if (paired) {
+      welcome(paired);
+      return true;
+    }
     if (late) fail('The code expired and no phone was paired. Run `ordewell pair` again for a new one.');
     if (connected !== (link === 'connected')) {
       connected = link === 'connected';
       console.log(connected ? 'Connected to the relay again.' : `${problem ?? 'The connection to the relay was lost.'} Trying again; no phone can pair until it is back.`);
     }
   }
+  return false;
 }
+
+/**
+ * Ends the code of a command that waits no more: nobody would be told which
+ * phone took it (ADR-0088). One that has taken it already is still named.
+ */
+async function putAway(api: ApiClient, { id, expires }: PairPhoneResponse, known: ReadonlySet<string>, sleep: (ms: number) => Promise<void>, now: () => number): Promise<void> {
+  process.exitCode = 130;
+  const ended = await api.endInvite(id).then((answer) => answer.ended, () => undefined);
+  if (ended === undefined) fail(`\nThe code could not be put away. It works until ${clock(expires)}. After that, \`ordewell pair list\` shows whether a phone took it.`);
+  if (ended) {
+    console.log('\nStopped. The code no longer works.');
+    return;
+  }
+  console.log('\nA phone may just have used the code. Looking for it; Ctrl+C again leaves.');
+  for (const until = now() + NAME_WAIT_MS; ; await sleep(LOOK_MS)) {
+    const paired = (await api.listPhones()).phones.find((phone) => !known.has(phone.id));
+    if (paired) return welcome(paired);
+    if (now() >= until) break;
+  }
+  console.log('No phone was paired.');
+}
+
+const clock = (seconds: number): string => new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function welcome({ id, name }: PairedPhoneEntry): void {
   console.log(`\nPaired ${name}.`);
@@ -114,7 +176,6 @@ async function reachRelay(api: ApiClient, subArgs: string[], sleep: (ms: number)
 }
 
 function show(uri: string, expires: number, terminal: { columns: number; rows: number } | undefined): void {
-  const time = new Date(expires * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const code = terminal && terminalQr(uri, terminal.columns);
   console.log(`\nIn Ordewell on your iPhone, choose Pair a computer. ${code ? 'Scan the code or paste this' : 'Paste this'}:\n`);
   // On a line of its own and unbroken, however the terminal wraps it: that is how it is copied whole.
@@ -123,6 +184,6 @@ function show(uri: string, expires: number, terminal: { columns: number; rows: n
   else if (terminal) console.log(`The code to scan needs a window ${terminalQrColumns(uri)} columns wide; this one has ${terminal.columns}. Widen it and run \`ordewell pair\` again to scan.`);
   // The three lines printed under it are on the screen with it.
   if (code && code.length + 3 > terminal.rows) console.log(`If the code does not fit on the screen, make the window ${code.length + 3} lines tall or its text smaller.`);
-  console.log(`It works once, until ${time}. The phone gets full control of your sessions.`);
-  console.log('Waiting for a phone. Ctrl+C stops waiting; the code still works until then.');
+  console.log(`It works once, until ${clock(expires)}. The phone gets full control of your sessions.`);
+  console.log('Waiting for a phone. Ctrl+C stops waiting and ends the code.');
 }

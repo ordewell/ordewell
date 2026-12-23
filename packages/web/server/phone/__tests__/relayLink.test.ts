@@ -125,6 +125,22 @@ describe('pairing', () => {
     expect(computer.store.phones()).toEqual([]);
   });
 
+  it('is refused with a code that was put away before it was used', async () => {
+    const { uri, id } = computer.phones.pair();
+    const phone = new TestPhone();
+    phone.scan(uri);
+    await until(() => relay.told.some((message) => message.type === 'pairing.open'), 'the invite');
+    expect(computer.phones.endInvite(id)).toBe(true);
+
+    await until(() => relay.told.some((message) => message.type === 'pairing.close'), 'the relay to be told');
+    relay.dishonest = true;
+    phone.socket = await PhoneSocket.open(phone.invite.relay, phone.invite.room, phone, phone.invite.pairing);
+    void phone.greetForPairing().catch(() => undefined);
+    await settled(500);
+    expect(phone.socket.data).toEqual([]);
+    expect(computer.store.phones()).toEqual([]);
+  });
+
   it('lists nothing for a first transport message that names no phone', async () => {
     const phone = new TestPhone();
     const { relay: url, room, pairing } = phone.scan(computer.phones.pair().uri);

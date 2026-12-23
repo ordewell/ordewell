@@ -72,10 +72,11 @@ On the iPhone, choose **Pair a computer** and scan the code. The phone asks
 which computer it is before it pairs. The terminal also prints the code as text,
 to paste in the app instead.
 
-The code works once and for five minutes, also after you close it. Anyone who
-sees it in that time can pair their own phone, so do not share it. A new code
-replaces the last one. When a phone has used the code, Ordewell says which one it was:
-if it is not yours, remove it.
+The code works once, for five minutes, and only until you close it or stop the
+command. Anyone who sees it in that time can pair their own phone, so do not
+share it. A new code replaces the last one. When a phone has used the code,
+Ordewell says which one it was, and the desktop app keeps saying it until you
+answer: if it is not yours, remove it.
 
 A phone reaches the computer only while the computer is awake and Ordewell is
 running on it. One computer pairs with up to 8 phones.
