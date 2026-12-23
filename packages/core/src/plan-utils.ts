@@ -21,6 +21,8 @@ export { capConflictFiles } from './services/conflictFiles';
 export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 // What the planner's decision record still holds (ADR-0067): a surface shows it without the superseded entries.
 export { live as standingRecord } from './services/decisionRecord';
+// A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).
+export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAnswer';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';

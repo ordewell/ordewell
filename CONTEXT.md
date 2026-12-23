@@ -3877,7 +3877,14 @@ host's to run, never held or drawn as the user's; any other `/word`, typed or
 a button's, is a skill the planner resolves. The rest is the `ChatHostPort`:
 what each host answers itself (the extension's handlers in-process, the
 daemon's routes on the desktop), its child plans if it shows them, and how it
-says a failure.
+says a failure. A message that acts on the session itself moves behind the
+**Webview handler** (`WebviewHandler`, `WebviewSession`, ui's
+`host/WebviewHandler.ts`), which decides once what is sent, what is refused and
+what the webview is told (ADR-0063 H7). `WebviewSession` is the Session as it
+needs it, with two adapters: `inProcessWebviewSession` over VS Code's own
+Session and `daemonWebviewSession` over the daemon's routes. Checkpoint and
+escalation answers go through it.
+*Avoid:* a refusal's words or a reply's payload built in a host's adapter;
 *Avoid:* a host with its own switch over the chat's messages; that is how
 the desktop came to refuse a button's slash command VS Code sent on.
 

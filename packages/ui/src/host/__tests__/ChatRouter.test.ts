@@ -56,7 +56,10 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     answer: recordAsync('children.answer'),
     openTaskLog: recordAsync('children.openTaskLog'),
   };
+  const outcome = (name: string) => async (...args: unknown[]) => { calls.push([name, ...args]); return { ok: true as const, message: '' }; };
   const port: ChatHostPort = {
+    session: { awaitsCheckpoint: () => true, execute: outcome('session.execute'), answerEscalation: outcome('session.answerEscalation') },
+    post: (msg) => { posts.push(msg); },
     ready: record('ready'),
     refreshModels: record('refreshModels'),
     slashCommand: async (text) => {
@@ -71,8 +74,6 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
     changeSettings: recordAsync('changeSettings'),
     loginPlanner: recordAsync('loginPlanner'),
     resolveApproval: recordAsync('resolveApproval'),
-    answerCheckpoint: recordAsync('answerCheckpoint'),
-    answerEscalation: recordAsync('answerEscalation'),
     editTask: recordAsync('editTask'),
     removeTask: recordAsync('removeTask'),
     addTask: recordAsync('addTask'),
@@ -226,8 +227,6 @@ describe('ChatRouter: the chat\'s prompts', () => {
 
 describe('ChatRouter: what the host answers', () => {
   const task = { type: 'sendTaskMessage', taskId: 't1', text: 'use zod' } as const;
-  const checkpoint = { type: 'answerCheckpoint', answerId: 'a1', taskId: 't1', approved: false, reason: 'not yet' } as const;
-  const escalation = { type: 'answerEscalation', requestId: 'r1', id: 'e1', option: 'retry' } as const;
   it.each<[string, WebviewToHost, Call[]]>([
     ['ready', { type: 'ready' }, [['ready']]],
     ['refreshModels', { type: 'refreshModels' }, [['refreshModels', false]]],
@@ -239,8 +238,6 @@ describe('ChatRouter: what the host answers', () => {
     ['setRunnerEnabled', { type: 'setRunnerEnabled', runnerId: 'codex', enabled: true, requestId: 'q1' }, [['setRunnerEnabled', 'codex', true, 'q1']]],
     ['changeSettings', { type: 'changeSettings', change: { maxParallel: 2 } }, [['changeSettings', { maxParallel: 2 }]]],
     ['resolveApproval', { type: 'resolveApproval', id: 'ap1', granted: true }, [['resolveApproval', 'ap1', true]]],
-    ['answerCheckpoint', checkpoint, [['answerCheckpoint', checkpoint]]],
-    ['answerEscalation', escalation, [['answerEscalation', escalation]]],
     ['editTask', { type: 'editTask', taskId: 't1', edit: { kind: 'prompt', prompt: 'p' } }, [['editTask', 't1', { kind: 'prompt', prompt: 'p' }]]],
     ['removeTask', { type: 'removeTask', taskId: 't1' }, [['removeTask', 't1']]],
     ['addTask', { type: 'addTask', draft: { title: 'Docs', dependencies: [] } }, [['addTask', { title: 'Docs', dependencies: [] }]]],
@@ -261,6 +258,15 @@ describe('ChatRouter: what the host answers', () => {
     await h.route(msg);
     expect(h.calls).toEqual(expected);
     expect(h.failures).toEqual([]);
+  });
+
+  // What they do and answer is the handler's: WebviewHandler.test.ts.
+  it('hands a checkpoint answer and an escalation answer to the host\'s session, and their verdicts back to the chat', async () => {
+    const h = harness();
+    await h.route({ type: 'answerCheckpoint', answerId: 'a1', taskId: 't1', approved: false, reason: 'not yet' });
+    await h.route({ type: 'answerEscalation', requestId: 'r1', id: 'e1', option: 'retry' });
+    expect(h.calls.map(([name]) => name)).toEqual(['session.execute', 'session.answerEscalation']);
+    expect(h.posts.map((msg) => msg.type)).toEqual(['checkpointResult', 'escalationAnswered']);
   });
 
   it('starts a new session, then reads the child plans again where the host shows them', async () => {

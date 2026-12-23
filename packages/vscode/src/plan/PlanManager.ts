@@ -7,7 +7,7 @@ import {
   type ExecutionCommand, type ExecutionSummary, type OverrideDirection,
   recordedRunnerAuth, RunnerSignedOutError, type Attachment,
 } from '@ordewell/core';
-import type { ComposerFile, TaskDraft, TaskEdit, WebviewToHost } from '@ordewell/ui/protocol';
+import type { ComposerFile, TaskDraft, TaskEdit } from '@ordewell/ui/protocol';
 import type { ChatViewProvider } from '../providers/ChatViewProvider';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
 import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
@@ -438,52 +438,8 @@ export async function handleRemoveTask(taskId: string, deps: PlanManagerDeps): P
 }
 
 /** Shows what a control's refusal said, in the seam's own words. */
-function showRefusal(err: unknown): void {
+export function showRefusal(err: unknown): void {
   void vscode.window.showWarningMessage(err instanceof Error ? err.message : String(err));
-}
-
-type CheckpointAnswer = Extract<WebviewToHost, { type: 'answerCheckpoint' }>;
-
-/**
- * A rejection resumes the paused agent with the reason, rather than cancelling
- * the task. A delegated task's approval carries words and a raise of its budget
- * too (ADR-0056 M5, M8); the seam refuses them for any other task.
- */
-export async function handleCheckpointAnswer({ answerId, taskId, approved, reason, raiseTokens }: CheckpointAnswer, deps: Pick<PlanManagerDeps, 'session' | 'chatProvider'>): Promise<void> {
-  const result = (error?: string) => deps.chatProvider.postMessage({ type: 'checkpointResult', answerId, ...(error !== undefined ? { error } : {}) });
-  try {
-    await executeUserCommand(deps.session, approved
-      ? { command: 'answer_checkpoint', task: taskId, answer: 'approve', ...(reason ? { reason } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
-      : { command: 'answer_checkpoint', task: taskId, answer: 'reject', ...(reason ? { reason } : {}) });
-  } catch (err) {
-    showRefusal(err);
-    // The card closed when the answer was given; a refused one leaves the question waiting.
-    result(err instanceof Error ? err.message : String(err));
-    return;
-  }
-  // Said too, for the same question can be asked again: the webview must know this answer is no longer in doubt.
-  result();
-}
-
-/**
- * An inbox answer (ADR-0053) goes through `Session.answerEscalation`, which
- * derives the list afresh and refuses a stale id. Unlike the cards' controls,
- * the verdict goes back to the inbox rather than to a toast: the entry it names
- * has usually left the list by the time a refusal arrives.
- */
-export async function handleEscalationAnswer(
-  answer: Extract<WebviewToHost, { type: 'answerEscalation' }>,
-  deps: Pick<PlanManagerDeps, 'session' | 'chatProvider'>,
-): Promise<void> {
-  const { requestId, id } = answer;
-  try {
-    const outcome = await deps.session.answerEscalation(id, answer.option, answer.note, answer.confirmed);
-    deps.chatProvider.postMessage(outcome.ok
-      ? { type: 'escalationAnswered', requestId, id, ok: true }
-      : { type: 'escalationAnswered', requestId, id, ok: false, message: outcome.message });
-  } catch (err) {
-    deps.chatProvider.postMessage({ type: 'escalationAnswered', requestId, id, ok: false, message: err instanceof Error ? err.message : String(err) });
-  }
 }
 
 /**

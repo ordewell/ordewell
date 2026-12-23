@@ -1,7 +1,7 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, AnswerEscalationRequest, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunnerId, RunTask,
   SessionHeld, SessionMessage, SessionPlannerChoice, RunnerCommand, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlanEditResponse, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
@@ -23,6 +23,7 @@ import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
+import { daemonWebviewSession } from './daemonWebviewSession';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
 import { keyEntryEnv, keyEntryRefusal, unsavedChoiceWarning, unsavedKeyWarning, vendorNowPlansNote, type KeyEntryAnswer, type KeyEntryRequest } from './keyEntry';
@@ -1202,6 +1203,8 @@ export class DaemonSessionHost {
   /** What the shared chat router asks of this window: the daemon's routes, and the frame for what only it can open. */
   private chatHostPort(): ChatHostPort {
     return {
+      session: daemonWebviewSession((route, params, body) => this.call(route, params, body), () => this.sessionId),
+      post: (message) => this.emit(message),
       ready: async () => {
         this.view.conversation.resync();
         this.replayPlanDockHeight();
@@ -1226,27 +1229,6 @@ export class DaemonSessionHost {
       loginPlanner: (runner) => this.loginPlanner(runner),
       resolveApproval: async (id, granted) => {
         await this.call('approvals.decide', { sessionId: this.sessionId, approvalId: id }, { granted });
-      },
-      answerCheckpoint: async (msg) => {
-        const params = { sessionId: this.sessionId, taskId: msg.taskId };
-        try {
-          if (msg.approved) await this.call('plans.checkpointApprove', params, { ...(msg.reason ? { reason: msg.reason } : {}), ...(msg.raiseTokens ? { raiseTokens: msg.raiseTokens } : {}) });
-          else await this.call('plans.checkpointReject', params, msg.reason ? { reason: msg.reason } : {});
-          this.emit({ type: 'checkpointResult', answerId: msg.answerId });
-        } catch (error) {
-          this.emit({ type: 'checkpointResult', answerId: msg.answerId, error: messageOf(error) });
-        }
-      },
-      answerEscalation: async (msg) => {
-        const { requestId } = msg;
-        const answer: AnswerEscalationRequest = { id: msg.id, option: msg.option, ...(msg.note !== undefined ? { note: msg.note } : {}), ...(msg.confirmed ? { confirmed: true } : {}) };
-        try {
-          await this.call('plans.answerEscalation', { sessionId: this.sessionId }, answer);
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: true });
-        } catch (error) {
-          const stopped = error instanceof DaemonRefusal && error.payload?.kind === 'merge' && error.payload.result.outcome === 'blocked' ? error.payload.result.blocked : undefined;
-          this.emit({ type: 'escalationAnswered', requestId, id: msg.id, ok: false, message: messageOf(error), ...(stopped ? { heldBy: stopped } : {}) });
-        }
       },
       editTask: (taskId, edit, revision) => {
         const { sessionId } = this;
