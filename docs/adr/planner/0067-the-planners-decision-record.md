@@ -93,7 +93,8 @@ the summary alone.
   entry with the turn (`recordBefore`), and a fork copies the whole record.
 - **No secret's value is kept (R4).** Text and `why` go through the summary
   redaction (`redactSummaryText`, ADR-0061 P1) after R1's check has read the
-  raw words.
+  raw words. A constraint's `source` holds a length and a fingerprint of its
+  message, never words of it, and stays in the session's file.
 - **The record is bounded (R5).** It holds at most 150 live entries. Past that,
   an addition is refused, judged on what its call would leave live, and the planner is told to supersede or retire what no
   longer stands: a superseding entry replaces a live one, so it is never refused,
@@ -106,14 +107,31 @@ the summary alone.
   may record too.
 - **Only the user's words or the end of the work close a constraint.** A
   constraint is never merged, nor superseded by anything but another constraint
-  quoting a later message of the user's: later than the last one that held its
-  words when it was recorded, so never the message it came from. Where no message
-  holds its words any more, one sent after it was recorded is later: a turn that
-  fails keeps what it recorded and drops its message, whose place the next one
-  takes. It is retired only with a cause:
+  quoting a later message of the user's, never the message it came from (the
+  next property). It is retired only with a cause:
   `replaced`, whose reason must quote a later message of theirs, or `ended`,
   whose reason names the work it governed. The quote is checked; that the work
   ended is the planner's judgement, kept with its reason.
+- **A constraint remembers the message it came from.** That message, its source,
+  is the last one that holds its words as it is recorded: the message the turn is
+  answering, or the older one it quotes, also in a wake-up turn or a cleanup,
+  which answer none. The entry keeps a mark of it (`source`,
+  `constraintSource.ts`): its place, and the length and fingerprint of its text
+  with whitespace squeezed. A failed turn drops its message, and a usage limit or
+  a context pause sends it again elsewhere, so neither its place nor its words in
+  the transcript can tell it afterwards. The source sent again never closes the
+  constraint. Any other message in its place or after it is later, even one that
+  repeats the constraint's words.
+  - *Several messages in one turn.* Messages that waited together are answered as
+    one, so all of them are the source, and none is later than another. Each is
+    marked by itself, since one may be sent again without the others.
+  - *The source joined with others.* What waited on a limit goes with what the
+    user sent meanwhile, as one message. The lines that are the source sent again
+    are left out of it, and the rest counts as later.
+  - *An edited copy is another message.* The user said it anew.
+  - *An entry without the mark*, from an older Ordewell, came from the last message
+    up to its turn that holds its words. Where none does any more, a message sent
+    after it was recorded is later.
 - **The budget is soft.** `RECORD_BUDGET_TOKENS` (4,000, by core's estimate of
   four characters to a token) measures the record as it is told. Passing it
   refuses nothing. The `record` answer says so once and marks the plan
@@ -125,6 +143,10 @@ the summary alone.
   compaction is tried in it. If it fails, runs out of time or changes nothing, the
   checkpoint is written of the record as it stands. A stop during it stops the
   compaction, and what the cleanup had recorded by then is kept.
+- **The mark is additive.** `source` is an optional field of a constraint, saved
+  with the plan and carried by a fork or a rewind with its entry. The planner is
+  never told it, and it is taken off every plan sent to a surface. An older
+  Ordewell keeps it on the entries it holds and writes none.
 - **Closing is additive on the wire.** `retired` and `alsoSupersedes` are optional
   fields of an entry, and `supersedes` stays one id, so an older client or daemon
   still reads the record. It shows an entry it does not know to be closed as
@@ -132,6 +154,9 @@ the summary alone.
 
 ## Testing decisions
 
+- What closes a constraint is one table: how the recording turn ended, by what came
+  next, by how the constraint is closed. The session's own resends, after a limit,
+  a pause and a restart, are driven through the real queue.
 - `decisionRecord.ts` is a pure module (change, live, before, render, measure)
   tested through its functions, and on a synthetic record of 100 entries as a
   long session leaves one, before and after a scripted cleanup. `PlannerConversation` is tested with a fake AI service
@@ -180,6 +205,9 @@ the summary alone.
   to prevent.
 - **Refusing entries past the budget.** Rejected: it stops the planner in the
   middle of its work, and what it would have recorded is lost to the next cut.
+- **Working out a constraint's source when it is closed.** Rejected: its place and
+  its words in the transcript are both lost or doubled by a failed turn and a
+  resend, and each case fixed that way left another.
 - **A tool of its own for the closed entries.** Rejected: they are rarely needed,
   and a parameter of a read every planner has costs its prompt less.
 - **Telling the planner its own entries back.** Rejected: the tool's answer
@@ -207,3 +235,4 @@ the summary alone.
 - 2026-12-23 — entries can be retired and merged, every checkpoint opens with a cleanup under a soft size budget, a constraint is closed only by the user's later words or the end of its work, and closed entries are read with `task_query`.
 - 2026-12-23 — a review's fixes: a held entry whose successor closed is told as closed, "later" is judged from the message a constraint came from, a context that outlives a failed summary is told its cleanup's changes, and the limit is judged on what a call leaves live.
 - 2026-12-23 — a second review's fix: where a failed or stopped turn dropped the message a constraint came from, "later" is judged by when a message was sent, so the next one can replace it.
+- 2026-12-23 — a constraint keeps a mark of the message it came from, in place of working it out from the transcript: that message sent again after a limit or a pause no longer closes it, and a correction that repeats its words does.

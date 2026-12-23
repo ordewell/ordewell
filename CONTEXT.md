@@ -781,7 +781,8 @@ thing is said: decisions with their why (D1, …), the user's constraints in the
 own words (C1, …), rejected options with their why (R1, …) and open questions
 (Q1, …). Entries are only added; one that no longer stands is superseded by a
 later entry, which may merge several, or retired with a reason, and stays on the
-plan as closed. A batch lands whole or not at all. A constraint must quote a user message, and
+plan as closed. A batch lands whole or not at all. A constraint must quote a user message and
+keeps a mark of that message (`source`), which never closes it, sent again or not, and
 every text is redacted as a summary is. The planner is told the standing
 entries whole once per live context, like the plan block, then only those it
 did not record itself; a **Context checkpoint** opens with a cleanup turn that

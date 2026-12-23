@@ -917,9 +917,22 @@ export interface DecisionRecordEntry {
   alsoSupersedes?: string[];
   /** Set where the entry was closed with nothing in its place; `at` is the retiring turn's, as the entry's own is. */
   retired?: { reason: string; at: number; timestamp: string };
+  /** A constraint's: the message it came from, which never closes it. Absent on one saved before it was kept, and on every wire. */
+  source?: ConstraintSource;
   /** The transcript index of the user message whose turn recorded it, so a rewind before it drops it. */
   at: number;
   timestamp: string;
+}
+
+/**
+ * The mark of the user's message a constraint came from (ADR-0067), to know it
+ * by when it is sent again or joined with others: how long each message in it
+ * is, whitespace aside, and its fingerprint, never its words.
+ */
+export interface ConstraintSource {
+  /** Where its turn starts in the transcript, or would have where that turn landed nothing. */
+  at: number;
+  messages: { chars: number; hash: string }[];
 }
 
 /**
