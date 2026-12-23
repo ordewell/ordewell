@@ -580,6 +580,7 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     plannerAgents: { kind: 'none' },
     nativeShell: { kind: 'unchecked' },
     accountLimits: null,
+    container: null,
     ordewellTools: acpOrdewellBinding(profile),
     repoConfig: profile.repoConfig ?? NO_REPO_CONFIG,
     ...(profile.attach === 'firstTurn' ? { attachesOnFirstTurn: true } : {}),

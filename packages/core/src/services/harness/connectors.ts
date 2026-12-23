@@ -38,6 +38,10 @@ import { workspaceEnvOf } from '../workspaceEnv';
 import type { NativeShellSupport } from './nativeShell';
 import type { AccountLimitAccount, AccountLimitCollector } from '../AccountLimitMonitor';
 import { CODEX_MANIFEST } from '../../plugins/builtin/codex.manifest';
+import type { RunnerContainer } from '../container/containerRunners';
+import { CLAUDE_CONTAINER } from './claudeContainer';
+import { CODEX_CONTAINER } from './codexContainer';
+import { OPENCODE_CONTAINER } from './openCodeContainer';
 import { claudeAccountLimitCollector } from './claudeAccountLimits';
 import { codexAccountLimitCollector } from './codexAccountLimits';
 import { openCodeGoAccountLimitCollector } from './openCodeGoLimits';
@@ -125,6 +129,8 @@ export interface RunnerConnector {
    * runner whose reader knows only the default sign-in.
    */
   accountLimits: ((source: AccountLimitSource) => AccountLimitCollector | null) | null;
+  /** What a task's container needs to run it (ADR-0059); null for a runner not proven in one, whose tasks a container refuses. */
+  container: RunnerContainer | null;
   /** A key in Ordewell that signs the runner in, besides its own login. */
   signInRoute?: KeySignInRoute;
   /**
@@ -169,6 +175,7 @@ function providerRunnerConnector(provider: AiProvider): RunnerConnector {
     ordewellTools: IN_PROCESS_TOOLS,
     repoConfig: ORDEWELL_REPO_CONFIG,
     accountLimits: null,
+    container: null,
   };
 }
 
@@ -206,6 +213,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     usageLimitReset: claudeUsageLimitReset,
     promptCacheTtlMs: FIVE_MINUTES,
     accountLimits: claudeAccountLimitCollector,
+    container: CLAUDE_CONTAINER,
   },
   codex: {
     create: (deps) => new CodexAdapter(deps),
@@ -228,6 +236,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
       const server = CODEX_MANIFEST.modelDiscovery.appServer;
       return codexAccountLimitCollector({ ...source, command: server?.command, args: server?.args });
     },
+    container: CODEX_CONTAINER,
   },
   opencode: {
     create: (deps) => new OpenCodeAdapter(deps),
@@ -238,6 +247,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     ordewellTools: OPENCODE_ORDEWELL,
     repoConfig: OPENCODE_REPO_CONFIG,
     accountLimits: ({ account, ...source }) => (account ? null : openCodeGoAccountLimitCollector(source)),
+    container: OPENCODE_CONTAINER,
   },
   pi: {
     create: (deps) => new PiAdapter(deps),
@@ -249,6 +259,7 @@ export const CONNECTORS: Readonly<Record<string, RunnerConnector>> = {
     ordewellTools: PI_ORDEWELL,
     repoConfig: PI_REPO_CONFIG,
     accountLimits: null,
+    container: null,
     // The version its recordings were made with (#78).
     minVersion: '1.5.2',
   },

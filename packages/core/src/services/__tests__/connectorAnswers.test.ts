@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CONNECTORS } from '../harness/connectors';
+import { containerRunner } from '../container/containerRunners';
 import { inTurnAgents } from '../PlanPrompts';
 
 /**
@@ -18,6 +19,12 @@ describe.each(runners)('the %s connector answers', (runner) => {
 
   it('whether its planner may be offered its own shell', () => {
     expect(['settled', 'checked', 'unchecked']).toContain(CONNECTORS[runner].nativeShell.kind);
+  });
+
+  it('what a container needs to run it, or that it has been proven in none', () => {
+    const { container } = CONNECTORS[runner];
+    if (container !== null) expect(container.binary).toBeTruthy();
+    expect(containerRunner(runner)).toEqual(container === null ? undefined : { id: runner, ...container });
   });
 
   it('how the limits of the account it is signed in to are read, or that they are not', () => {
