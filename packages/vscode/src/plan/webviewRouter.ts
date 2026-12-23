@@ -6,8 +6,7 @@ import { showPickRefusal } from '../runnerPick';
 import { inProcessWebviewSession } from './inProcessWebviewSession';
 import { mergePort, openDiff } from './isolation';
 import {
-  handleAttachFiles, handleNewSession, 
-  handleSendMessage, handleSendMessageNow, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
+  handleAttachFiles, handleNewSession, handleSendMessage, handleSendMessageNow, settlePlan, showRefusal, taskControlPort, type PlanManagerDeps,
 } from './PlanManager';
 
 /** What the extension itself answers: the catalog, the pickers and what only it can open, none of it a plan action. */
@@ -27,8 +26,8 @@ export interface WebviewRouterDeps extends PlanManagerDeps {
 
 /**
  * Every message the chat webview sends, through the router both chat hosts
- * share. Nothing here decides anything about the plan: the port names each
- * action's handler, and the handler goes through the Session.
+ * share. Nothing here decides anything about the plan: what a message does and
+ * what is said of it is ui's `WebviewHandler`'s, over this window's Session.
  */
 export async function routeWebviewMessage(msg: WebviewToHost, deps: WebviewRouterDeps): Promise<void> {
   await chatRouter(deps).route(msg);
