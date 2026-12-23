@@ -330,7 +330,12 @@ Judgment stays the planner's.
     when the turn the answer opens runs, since a busy tree or a usage limit can hold that
     turn back. A turn that runs and says nothing, or hangs, is on the clock. The hold is
     read off the live attempt and never saved: a restart loses both questions, and each
-    is asked again. A subplanner whose question ran out is told that nobody answered, not
+    is asked again. The first time a subplanner's question is asked it is no different:
+    its ten minutes count from when the turn that reads it runs, so they do not run while
+    a full tree, a usage limit's reset or another turn holds that turn back. Behind
+    another turn that is for at most half an hour of it, since that turn may hang, and
+    where no turn is coming by itself they run from the asking. A task runner's
+    checkpoint has them from when it was asked. A subplanner whose question ran out is told that nobody answered, not
     that the plan above said no.
   - Only the root reaches the user, through the inbox
     ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)): a
@@ -543,3 +548,4 @@ Judgment stays the planner's.
 - 2026-12-21 — absent `grants` ask for `research` too (M2): a child's prompt taught research tasks while its default mandate refused them. A child whose written list leaves `research` out is taught none: no research task, example or strategy that rests on one. A delegated task's budget is at least 3,000,000 tokens, refused below that as it is written, and the planner is told what calls and change tasks cost (ADR-0055 D19).
 - 2026-12-22 — from review: a turn's allowance is sized by its subplanner's own calls, where one large task call could refuse a finished child its closing turn; an ACP agent's turn total is an aggregate and sizes nothing (M5); and a child that holds `effect` is told the commands it covers and shown the push and the CI wait (M9).
 - 2026-12-22 — from a live run: a question's ten minutes at Act do not run while the planner that must answer it has its own question open, and start whole once that is over (M8). A question two levels down was rejected after ten minutes while a person still had it in front of them, asked again one level up.
+- 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.

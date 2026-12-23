@@ -16,6 +16,13 @@ import type { HeldPrompt } from '../conversation/promptHold';
  */
 export const START_HOLD_TIMEOUT_MS = 5 * 60_000;
 
+/**
+ * How long a turn under way keeps a question waiting behind it off its
+ * deadline (ADR-0056 M8). A wake-up turn is cut long before; one opened by a
+ * message or an answer has no limit of its own, and may hang.
+ */
+export const QUESTION_BEHIND_TURN_MS = 30 * 60_000;
+
 export interface PlanTurnInput {
   source: PlanTurnSource;
   text: string;
@@ -32,6 +39,8 @@ export interface PlanTurnInput {
   report?: TurnAuthority;
   /** A supervisor input wholly about these tasks; see {@link PendingPlanTurn.tasks}. */
   tasks?: readonly string[];
+  /** The tasks whose waiting question a supervisor input carries; see {@link PendingPlanTurn.asks}. */
+  asks?: readonly string[];
   /** A wake-up of what a load gave back: nothing new happened, so while the session stays as loaded it waits with the saved inputs (ADR-0029). */
   idle?: true;
   /** Goes with the next turn and opens none: a line Ordewell owes, which is no reason to wake a model (ADR-0057 R6). */
@@ -135,6 +144,7 @@ interface Waiter {
 /** The turn in flight, compared by identity: an abandoned one finds another, or none, in its place. */
 interface Running {
   release: () => void;
+  startedAt: number;
   /** The inputs it took, which stay on the plan until it ends. */
   ids: ReadonlySet<string>;
   /** The inputs themselves, for a pause to put back what a planner tool's commit already took. */
@@ -204,6 +214,8 @@ function authorityOf(input: PendingPlanTurn | undefined): TurnAuthority {
 export class PlanTurns {
   private readonly waiters = new Map<string, Waiter>();
   private running: Running | null = null;
+  /** When the last turn that took a task's question began, by task; in memory only, as its deadline is. */
+  private readonly questionsTaken = new Map<string, number>();
   /** A turn is due but waits at the gate: for the planner to be found, or its signed-out agent to be asked again. */
   private detecting = false;
   /** A turn is due but waits for a slot of the tree; the pool pumps when one frees. */
@@ -630,6 +642,7 @@ export class PlanTurns {
       ...(forced ? { forced: true } : {}),
       ...(input.report ? { report: input.report } : {}),
       ...(input.tasks?.length ? { tasks: [...input.tasks] } : {}),
+      ...(input.asks?.length ? { asks: [...input.asks] } : {}),
       ...(input.rides ? { rides: true } : {}),
       ...(input.aside ? { aside: input.aside } : {}),
     };
@@ -654,6 +667,7 @@ export class PlanTurns {
     try {
       admission = this.host.tryAdmit(userRequest(batch));
     } catch (err) {
+      this.awaitingSlot = false;
       this.refuse(plan, err);
       return;
     }
@@ -678,6 +692,26 @@ export class PlanTurns {
    */
   get parked(): boolean {
     return this.quiet;
+  }
+
+  /**
+   * Whether the task's question waits here for a turn that comes by itself: a
+   * slot of the tree, the planner's probe, a usage limit's reset or the end of
+   * the turn under way holds it. False for one no turn is coming for — the
+   * planner cannot plan, is paused, or waits for the user — so that its
+   * deadline still ends it.
+   */
+  questionUnread(taskId: string): boolean {
+    const plan = this.host.plan();
+    if (!plan || this.quiet || this.restored || this.paused()) return false;
+    if (!plan.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return false;
+    if (this.running) return Date.now() - this.running.startedAt < QUESTION_BEHIND_TURN_MS;
+    return this.resend.holds() ? plan.plannerResend?.at !== undefined : this.awaitingSlot || this.detecting;
+  }
+
+  /** When the last turn that took the task's question began; undefined when none did. */
+  questionTakenAt(taskId: string): number | undefined {
+    return this.questionsTaken.get(taskId);
   }
 
   /** A turn of these is under way, however many times it takes the conversation. */
@@ -788,6 +822,7 @@ export class PlanTurns {
    */
   abandon(): void {
     this.openingGoal = null;
+    this.questionsTaken.clear();
     this.resend.reset();
     if (this.reportWake) clearTimeout(this.reportWake);
     this.reportWake = null;
@@ -842,8 +877,9 @@ export class PlanTurns {
 
   private async run(plan: LegacyPlanState, batch: readonly PendingPlanTurn[], opts: { recovery?: PlannerContextPause; signal?: AbortSignal } = {}): Promise<Outcome> {
     const ids = new Set(batch.map((t) => t.id));
-    const running: Running = { release: this.host.holdStarts(), ids, batch, ...(opts.recovery ? { recovery: true } : {}) };
+    const running: Running = { release: this.host.holdStarts(), startedAt: Date.now(), ids, batch, ...(opts.recovery ? { recovery: true } : {}) };
     this.running = running;
+    for (const taskId of batch.flatMap((t) => t.asks ?? [])) this.questionsTaken.set(taskId, running.startedAt);
     const fromQueue = new Set(batch.filter((t) => t.queued).map((t) => t.id));
     const unanswered = fromQueue.size > 0 && !batch.some((t) => this.waiters.has(t.id));
     const prompt: TurnPrompt = { ...turnPrompt(batch), ...(unanswered ? { queued: true } : {}) };

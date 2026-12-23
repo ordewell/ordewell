@@ -445,6 +445,12 @@ export interface AttemptsDeps {
    * A checkpoint's deadline runs from then.
    */
   supervisorAwayUntil?: () => number | undefined;
+  /**
+   * When the planner's turn that read the task's question began, `unread`
+   * while that turn is still to come by itself, and undefined when neither is
+   * known. A subplanner's question has its deadline from then (ADR-0056 M8).
+   */
+  questionRead?: (taskId: string) => number | 'unread' | undefined;
   /** The workspace root, read at call time — VS Code can change it. */
   workspaceRoot: () => string;
   /** The workspace's own variables for a task's cwd (ADR-0016). */
@@ -951,6 +957,20 @@ export class Attempts implements AttemptReads {
     this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, ACT_DECISION_MS));
   }
 
+  /**
+   * What a subplanner's question still has of its ten minutes, counted from
+   * when the turn that reads it runs: a busy tree or a usage limit can hold
+   * that turn back for longer than the deadline (ADR-0056 M8). Unread, it has
+   * them all, and is looked at again once they are over; a turn that has begun
+   * since says when it did. A task runner's checkpoint has nothing left.
+   */
+  private questionTimeLeft(taskId: string): number {
+    if (this.deps.store.get(taskId)?.type !== 'delegated') return 0;
+    const read = this.deps.questionRead?.(taskId);
+    if (read === undefined) return 0;
+    return read === 'unread' ? ACT_DECISION_MS : read + ACT_DECISION_MS - Date.now();
+  }
+
   private checkpointTimer(taskId: string, ms: number): ReturnType<typeof setTimeout> {
     const timer = setTimeout(() => {
       this.checkpointDeadlines.delete(taskId);
@@ -963,6 +983,11 @@ export class Attempts implements AttemptReads {
         return;
       }
       if (!this.awaitsCheckpoint(taskId)) return;
+      const left = this.questionTimeLeft(taskId);
+      if (left > 0) {
+        this.checkpointDeadlines.set(taskId, this.checkpointTimer(taskId, left));
+        return;
+      }
       this.verifier.expireCheckpoint(taskId, CHECKPOINT_NO_DECISION);
       this.deps.store.markInProgress(taskId);
       this.host.emit('onTaskChanged');

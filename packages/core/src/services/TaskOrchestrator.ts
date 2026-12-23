@@ -391,6 +391,8 @@ export interface TaskOrchestratorOptions {
   actsForUser?: () => boolean;
   /** See {@link AttemptsDeps.supervisorAwayUntil}. */
   supervisorAwayUntil?: () => number | undefined;
+  /** See {@link AttemptsDeps.questionRead}. */
+  questionRead?: (taskId: string) => number | 'unread' | undefined;
 }
 
 /**
@@ -703,6 +705,7 @@ export class TaskOrchestrator {
         ...(options.discardChild ? { discardChild: options.discardChild } : {}),
         ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
         ...(options.supervisorAwayUntil ? { supervisorAwayUntil: options.supervisorAwayUntil } : {}),
+        ...(options.questionRead ? { questionRead: options.questionRead } : {}),
       },
       runSettings: options.runSettings ?? (() => undefined),
       isApproved: options.isApproved ?? (() => true),

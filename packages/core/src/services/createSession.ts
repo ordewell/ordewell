@@ -577,6 +577,7 @@ export function createSession(deps: SessionDeps): Session {
     mayMergeUnasked: () => position.mayMergeUnasked(),
     actsForUser: () => session.supervisorActs,
     supervisorAwayUntil: () => session.supervisorAwayUntil,
+    questionRead: (taskId) => session.questionRead(taskId),
     // The planner's command rules, at the read-only task's own working directory (ADR-0046).
     taskShell: (site) => deps.fsAdapter.taskShell?.(site),
     // The planner's web-read policy with a budget per attempt, never prompting (ADR-0046).
@@ -1218,7 +1219,7 @@ export class Session {
       runConcluded: (held) => this.events.runConcluded(held),
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
-      deliver: async (digest, report, idle, tasks) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}) }),
+      deliver: async (digest, report, idle, tasks, asks) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}) }),
       pump: () => this.turns.pump(),
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
@@ -3557,6 +3558,11 @@ export class Session {
 
   /** Until when the Act supervisor's wake-ups are held, by its rate guard's pause or a failed turn's next try. */
   get supervisorAwayUntil(): number | undefined { return this.supervision.pausedUntil ?? this.supervision.retryAt; }
+
+  /** What this plan's planner has seen of a task's question; see {@link AttemptsDeps.questionRead}. */
+  questionRead(taskId: string): number | 'unread' | undefined {
+    return this.supervision.questionGathered(taskId) || this.turns.questionUnread(taskId) ? 'unread' : this.turns.questionTakenAt(taskId);
+  }
 
   /** Something will start without being asked again; see {@link TaskOrchestrator.startsPending}. */
   get startsPending(): boolean { return this.orchestrator.startsPending; }

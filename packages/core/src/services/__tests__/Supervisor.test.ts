@@ -899,7 +899,7 @@ describe('Supervisor', () => {
       supervisor.observe({ kind: 'waiting_input', taskId: 't1' });
       await vi.advanceTimersByTimeAsync(10_000);
 
-      expect(h.deliver).toHaveBeenCalledWith(expect.any(String), undefined, undefined, ['t1']);
+      expect(h.deliver).toHaveBeenCalledWith(expect.any(String), undefined, undefined, ['t1'], ['t1']);
       expect(paused).not.toHaveBeenCalled();
       vi.useRealTimers();
     });
@@ -913,7 +913,20 @@ describe('Supervisor', () => {
       supervisor.observe({ kind: 'run_finished', detail: 'over' });
       await vi.advanceTimersByTimeAsync(10_000);
 
-      expect(h.deliver).toHaveBeenCalledWith(expect.any(String), undefined, undefined, undefined);
+      expect(h.deliver).toHaveBeenCalledWith(expect.any(String), undefined, undefined, undefined, ['t1']);
+      vi.useRealTimers();
+    });
+
+    it('says a question is gathered until its wake-up is delivered', async () => {
+      vi.useFakeTimers();
+      const supervisor = new Supervisor(host({ level: 'act' }));
+
+      supervisor.observe({ kind: 'waiting_input', taskId: 't1' });
+
+      expect(supervisor.questionGathered('t1')).toBe(true);
+      expect(supervisor.questionGathered('t2')).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(supervisor.questionGathered('t1')).toBe(false);
       vi.useRealTimers();
     });
   });
