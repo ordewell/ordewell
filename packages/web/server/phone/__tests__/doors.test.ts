@@ -1,5 +1,6 @@
+import { mkdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DAEMON_CONTRACT, type DaemonProbe, type SessionLeaseRecord } from '@ordewell/core';
+import { DAEMON_CONTRACT, globalDataDir, type DaemonProbe, type SessionLeaseRecord } from '@ordewell/core';
 import { Doors, sessionOfCall, sessionOfStream, type DoorProbes } from '../doors';
 import { startComputer, startDaemon, type Computer } from './linkHarness';
 import { until } from './testPhone';
@@ -117,6 +118,25 @@ describe('a session another daemon on the computer holds', () => {
     const phone = await computer.pairedPhone();
     const refused = await phone.call('PATCH', '/api/settings', { sessionId: 'theirs', workspace: '/w', env: { OPENAI_API_KEY: 'sk-x' } });
     expect(refused.status).toBe(403);
+    expect(holder.requests).toEqual([]);
+  });
+
+  // The link must read a body as that daemon will: what it cannot read, it cannot judge.
+  it('is refused a body the link reads in another way than that daemon', async () => {
+    const own = globalDataDir();
+    const planning = vi.fn(async () => undefined);
+    Object.assign(holder.pool, { startUnattendedPlanning: planning, workspacesHeld: () => [] });
+    const phone = await computer.pairedPhone();
+    const start = (body: string) => phone.call('POST', '/api/plans/theirs/start?workspace=%2Fw', body);
+    mkdirSync(own, { recursive: true });
+
+    const naming = JSON.stringify({ goal: 'x', workspace: own });
+    expect((await start(naming)).status).toBe(403);
+    expect((await start(`\uFEFF${naming}`)).status).toBe(403);
+    for (const body of [`\uFEFF\uFEFF${naming}`, `${naming}}`, `[${naming}]`, '"x"', 'null']) {
+      expect(await start(body)).toEqual({ status: 400, body: { error: 'The request body must be a JSON object.' } });
+    }
+    expect(planning).not.toHaveBeenCalled();
     expect(holder.requests).toEqual([]);
   });
 

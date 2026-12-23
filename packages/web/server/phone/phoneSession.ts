@@ -153,7 +153,9 @@ export class PhoneSession {
     const cap = bodyCap(method, path);
     if (body.length > cap.max) return this.refuse(id, 413, cap.message, cap.code);
     const target = new URL(path, 'http://daemon');
-    const json = body.length > 0 ? parsed(body) : undefined;
+    const json = body.length > 0 ? jsonObjectIn(body) : undefined;
+    // What cannot be read here cannot be judged here, and another daemon that reads it judges nothing.
+    if (body.length > 0 && !json) return this.refuse(id, 400, 'The request body must be a JSON object.');
     const decision = decidePhoneRequest({ method, path: target.pathname, workspaces: target.searchParams.getAll('workspace'), body: json });
     if (!decision.allow) return this.refuse(id, decision.status, decision.reason);
 
@@ -279,11 +281,12 @@ export class PhoneSession {
   }
 }
 
-function parsed(body: Uint8Array): unknown {
+/** The body as the daemon will read it: `Request.json` drops a byte order mark, as TextDecoder does and Buffer does not. */
+function jsonObjectIn(body: Uint8Array): Record<string, unknown> | undefined {
   try {
-    return JSON.parse(Buffer.from(body).toString('utf8'));
+    const value: unknown = JSON.parse(new TextDecoder().decode(body));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
   } catch {
-    // The route says what it makes of it; the row judged by its body is refused without one.
     return undefined;
   }
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, statSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -45,6 +45,16 @@ describe("the phone gate over Ordewell's own folder", () => {
     for (const workspace of [own, inside, join(own, 'not-made-yet'), `${homedir()}/x/../.ordewell`, link, join(link, 'e2e')]) {
       expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [workspace] }).allow, workspace).toBe(false);
       expect(decidePhoneRequest({ method: 'PUT', path: '/api/files/content', workspaces: [], body: { workspace, path: 'devices.json' } }).allow, workspace).toBe(false);
+      expect(decidePhoneSocket('/ws/session/s1', [workspace]).allow, workspace).toBe(false);
+    }
+  });
+
+  // macOS opens a folder by its volume and file number too, and gives no real path for that name.
+  it.skipIf(process.platform !== 'darwin')('refuses a folder that is there and whose real path cannot be read', () => {
+    mkdirSync(inside, { recursive: true });
+    const numbered = (path: string) => { const { dev, ino } = statSync(path, { bigint: true }); return `/.vol/${dev}/${ino}`; };
+    for (const workspace of [numbered(own), numbered(inside), join(numbered(homedir()), '.ordewell'), join(numbered(own), 'not-made-yet')]) {
+      expect(decidePhoneRequest({ method: 'GET', path: '/api/files/content', workspaces: [workspace] }).allow, workspace).toBe(false);
       expect(decidePhoneSocket('/ws/session/s1', [workspace]).allow, workspace).toBe(false);
     }
   });
