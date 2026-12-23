@@ -19,8 +19,8 @@ export { FIRST_RUN_FEEDBACK, SHARE_HINT, FEEDBACK_DISCUSSION_URL, REPOSITORY_URL
 export { capConflictFiles } from './services/conflictFiles';
 // Which changed files agents load when they start (ADR-0028), so a list of changes marks them.
 export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
-// What the planner's decision record still holds (ADR-0067): a surface shows it without the superseded entries.
-export { live as standingRecord } from './services/decisionRecord';
+// What the planner's decision record still holds (ADR-0067): a surface shows it without the closed entries, or marks each with what closed it.
+export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';

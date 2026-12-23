@@ -353,7 +353,7 @@ export interface ApprovalRequestView {
 
 export type Overlay =
   | { kind: 'help'; scroll?: number; sheet?: 'commands' | 'keys' }
-  /** The planner's decision record (ADR-0067), read-only; `all` also lists what a later entry superseded. */
+  /** The planner's decision record (ADR-0067), read-only; `all` also lists what was superseded or retired. */
   | { kind: 'record'; scroll?: number; all?: boolean }
   /** `scroll` is how far into the request's `body` the card is read, when the body does not fit. */
   | { kind: 'approval'; request: ApprovalRequestView; scroll?: number }
@@ -600,7 +600,7 @@ export interface TuiState {
   mergeAsked: boolean;
   /** Derived from `run`; the pane's own shape for a run task. */
   tasks: TaskView[];
-  /** What the planner has recorded as it went (ADR-0067), every entry, superseded ones included. */
+  /** What the planner has recorded as it went (ADR-0067), every entry, closed ones included. */
   decisionRecord: DecisionRecordEntry[];
   focus: Focus;
   /** Index into `planRows` (top-level tasks, plus an expanded task's subtasks) for the plan pane's cursor. */

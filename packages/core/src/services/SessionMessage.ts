@@ -233,7 +233,7 @@ export type SerializedPlan = {
   generatedAt: string;
   conversationHistory?: SerializedConversationMessage[];
   prdMarkdown?: string;
-  /** The planner's decision record, superseded entries included (ADR-0067): `standingRecord()` reads what stands. */
+  /** The planner's decision record, closed entries included (ADR-0067): `standingRecord()` reads what stands. */
   decisionRecord?: LegacyPlanState['decisionRecord'];
 };
 

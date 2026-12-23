@@ -3,15 +3,17 @@ import type { DecisionRecordEntry } from '../../models/Task';
 import { LONG_RECORD_CLEANUP, LONG_RECORD_WORDS, longDecisionRecord } from './longDecisionRecord';
 import { changeRecord, closedEntries, live, overBudget, recordBefore, recordBlock, recordChanges, recordTokens, RECORD_BUDGET_TOKENS, RECORD_LIMIT, type RecordChange, type RecordContext } from '../decisionRecord';
 
-const context = (over: Partial<RecordContext> = {}): RecordContext => ({
+/** A context whose `userWords` are the transcript from its start, a message each. */
+type Said = Partial<Omit<RecordContext, 'userWords'>> & { userWords?: readonly string[] };
+const context = ({ userWords = ['Ship it by Friday.\nNever touch   the billing schema.'], ...over }: Said = {}): RecordContext => ({
   at: 3,
   timestamp: '2026-11-10T10:00:00.000Z',
-  userWords: ['Ship it by Friday.\nNever touch   the billing schema.'],
+  userWords: userWords.map((text, at) => ({ at, text })),
   redact: (text) => text,
   ...over,
 });
 
-function added(record: readonly DecisionRecordEntry[], entries: RecordChange['entries'], over: Partial<RecordContext> = {}): DecisionRecordEntry[] {
+function added(record: readonly DecisionRecordEntry[], entries: RecordChange['entries'], over: Said = {}): DecisionRecordEntry[] {
   const result = changeRecord(record, { entries }, context(over));
   if (!result.ok) throw new Error(result.errors.join('\n'));
   return result.record;
@@ -139,6 +141,18 @@ describe('the decision record', () => {
     expect(changeRecord(result.record, { entries: [{ kind: 'question', text: 'one more' }] }, context()).ok).toBe(false);
   });
 
+  it('judges the limit on what a call leaves standing, so a merge makes room for what it adds', () => {
+    const full = Array.from({ length: RECORD_LIMIT }, (_, i): DecisionRecordEntry => ({ id: `Q${i + 1}`, kind: 'question', text: `q${i}`, at: 0, timestamp: 't' }));
+    const merging = (...plain: string[]) => ({ entries: [
+      ...plain.map((text) => ({ kind: 'question' as const, text })),
+      { kind: 'decision' as const, text: 'a', why: 'b', supersedes: ['Q1', 'Q2', 'Q3'] },
+    ] });
+    // 150 less the three merged, plus the merger and what it adds.
+    expect(live(added(full, merging('new').entries))).toHaveLength(149);
+    expect(live(added(full, merging('new', 'newer').entries))).toHaveLength(150);
+    expect(changeRecord(full, merging('new', 'newer', 'newest'), context())).toMatchObject({ ok: false, errors: [expect.stringContaining('its limit of 150 live entries')] });
+  });
+
   it('keeps, before a rewind point, only what was recorded before it', () => {
     const record = [
       ...added([], [{ kind: 'question', text: 'Which region?' }], { at: 0 }),
@@ -152,13 +166,13 @@ describe('the decision record', () => {
 /** Words the user said, oldest first: a constraint, then what later replaced it. */
 const SAID = ['Never touch the billing schema.', 'Go on.', 'Fine, you may touch the billing schema now.'];
 
-function changed(record: readonly DecisionRecordEntry[], change: RecordChange, over: Partial<RecordContext> = {}): DecisionRecordEntry[] {
+function changed(record: readonly DecisionRecordEntry[], change: RecordChange, over: Said = {}): DecisionRecordEntry[] {
   const result = changeRecord(record, change, context(over));
   if (!result.ok) throw new Error(result.errors.join('\n'));
   return result.record;
 }
 
-function refusal(record: readonly DecisionRecordEntry[], change: RecordChange, over: Partial<RecordContext> = {}): string[] {
+function refusal(record: readonly DecisionRecordEntry[], change: RecordChange, over: Said = {}): string[] {
   const result = changeRecord(record, change, context(over));
   return result.ok ? [] : result.errors;
 }
@@ -222,6 +236,29 @@ describe('retiring an entry', () => {
     expect(recordChanges(next, { entries: 2, retired: 2 })).toBeNull();
     expect(recordChanges(next, { entries: 1, retired: 1 })).toBeNull();
   });
+
+  it('tells a context that an entry it holds was superseded, though what superseded it is closed too', () => {
+    const held = added([], [{ kind: 'decision', text: 'Use Mongo', why: 'fast' }]);
+    const superseded = added(held, [{ kind: 'decision', text: 'Use Postgres', why: 'transactions', supersedes: 'D1' }]);
+    const retired = changed(superseded, { retire: [{ id: 'D2', reason: 'the host app stores it' }] });
+    expect(recordChanges(retired, { entries: 1, retired: 0 })).toBe('<decision_record_changes>\n- closed D1: superseded by D2, since retired: the host app stores it\n</decision_record_changes>');
+    expect(recordChanges(retired, { entries: 2, retired: 0 })).toBe('<decision_record_changes>\n- retired D2: the host app stores it\n</decision_record_changes>');
+    expect(recordChanges(retired, { entries: 2, retired: 1 })).toBeNull();
+  });
+
+  it('follows a chain of closed entries to its end, and tells none of them as standing', () => {
+    const held = added([], [{ kind: 'decision', text: 'Use Mongo', why: 'fast' }]);
+    const chain = added(added(held, [{ kind: 'decision', text: 'Use MySQL', why: 'known', supersedes: 'D1' }]), [{ kind: 'decision', text: 'Use Postgres', why: 'transactions', supersedes: 'D2' }]);
+    expect(recordChanges(chain, { entries: 1, retired: 0 })).toBe([
+      '<decision_record_changes>',
+      '- decision D3: Use Postgres. Why: transactions (supersedes D2)',
+      '- closed D1: superseded by D2, since superseded by D3',
+      '</decision_record_changes>',
+    ].join('\n'));
+    expect(recordChanges(changed(chain, { retire: [{ id: 'D3', reason: 'moot' }] }), { entries: 1, retired: 0 })).toBe(
+      '<decision_record_changes>\n- closed D1: superseded by D2, since superseded by D3, since retired: moot\n</decision_record_changes>',
+    );
+  });
 });
 
 describe('merging entries', () => {
@@ -269,6 +306,30 @@ describe('a constraint is closed only by the user', () => {
   it('is superseded by the words of a later message', () => {
     const next = added(record, [{ kind: 'constraint', text: 'you may touch the billing schema now', supersedes: 'C1' }], { userWords: SAID });
     expect(live(next).map(({ id }) => id)).toEqual(['D1', 'C2']);
+  });
+
+  it('is not closed by the message it came from, though an earlier one holds its words too', () => {
+    const said = ['Build me a parser. JSON only, or more formats?', 'JSON only. Never add a runtime dependency.', 'YAML as well now.'];
+    const json = added([], [{ kind: 'constraint', text: 'JSON only' }], { userWords: said.slice(0, 2), at: 1 });
+    expect(refusal(json, { entries: [{ kind: 'constraint', text: 'Never add a runtime dependency.', supersedes: 'C1' }] }, { userWords: said })).toEqual([expect.stringContaining("C1 is the user's own words")]);
+    expect(refusal(json, { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "Never add a runtime dependency."' }] }, { userWords: said })).toEqual([expect.stringContaining("C1 is the user's own words")]);
+    expect(refusal(json, { entries: [{ kind: 'constraint', text: 'YAML as well now.', supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
+  });
+
+  it('is not closed by the message it came from when a secret in it was redacted', () => {
+    const redact = (text: string) => text.replaceAll('sk-live-123', '[secret]');
+    const said = ['Never send key sk-live-123 to staging, and never log request bodies.', 'Go on.', 'Staging may have the key.'];
+    const secret = added([], [{ kind: 'constraint', text: said[0] }], { userWords: said.slice(0, 1), redact, at: 0 });
+    expect(refusal(secret, { entries: [{ kind: 'constraint', text: 'never log request bodies.', supersedes: 'C1' }] }, { userWords: said, redact })).toHaveLength(1);
+    expect(refusal(secret, { retire: [{ id: 'C1', cause: 'replaced', reason: 'they said "never log request bodies"' }] }, { userWords: said, redact })).toHaveLength(1);
+    expect(refusal(secret, { entries: [{ kind: 'constraint', text: 'Staging may have the key.', supersedes: 'C1' }] }, { userWords: said, redact })).toEqual([]);
+  });
+
+  it('is as old as the turn that recorded it when no message shows its words any more', () => {
+    const said = ['Never send key sk-live-123 to staging, and never log request bodies.', 'Go on.', 'Staging may have the key.'];
+    const kept: DecisionRecordEntry = { id: 'C1', kind: 'constraint', text: 'Never send key [gone] to staging', at: 1, timestamp: 't' };
+    expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'never log request bodies.', supersedes: 'C1' }] }, { userWords: said })).toHaveLength(1);
+    expect(refusal([kept], { entries: [{ kind: 'constraint', text: 'Staging may have the key.', supersedes: 'C1' }] }, { userWords: said })).toEqual([]);
   });
 
   it('is retired only with its cause, a replacing message quoted', () => {
