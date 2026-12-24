@@ -156,7 +156,7 @@ import {
 } from '@ordewell/core';
 import { ChildStreams } from './childStreams';
 import { StreamSequence } from './streamSequence';
-import { HeldOutput, SLOW_SOCKET_BYTES } from './heldOutput';
+import { HeldStreams, SLOW_SOCKET_BYTES } from './heldStream';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { sessionPlannerChoice } from '../adapters/sessionPlannerChoice';
@@ -314,8 +314,10 @@ export class OrchestratorPool {
    */
   private readonly stream = randomUUID();
   private readonly sequence = new StreamSequence(this.stream);
-  private readonly heldOutput = new HeldOutput((sessionId, workspace, msg) => this.emit(sessionId, workspace, msg));
-  private readonly childStreams = new ChildStreams(this.sequence, (ws, workspace) => this.hears(ws, workspace));
+  private readonly held = new HeldStreams((sessionId, workspace, msg) => this.emit(sessionId, workspace, msg));
+  /** The sockets behind a relay that counts each frame. */
+  private readonly metered = new WeakSet<WebSocket>();
+  private readonly childStreams = new ChildStreams(this.sequence, (ws, workspace) => this.hears(ws, workspace), (ws) => this.metered.has(ws));
   private registry: CoreRunnerRegistry = new RunnerRegistry();
   private modelResolver: ModelResolver;
   /** A host that supplied its own resolver answers for every workspace, as a supplied probe does. */
@@ -479,6 +481,11 @@ export class OrchestratorPool {
       if (err instanceof PlannerTurnStoppedError && !session.planState) throw new PlannerTurnDiscardedError();
       throw err;
     }
+  }
+
+  /** Tells what `ws` follows from now on in fewer frames, to every socket on the same stream: they share its numbers. */
+  meter(ws: WebSocket): void {
+    this.metered.add(ws);
   }
 
   /** A socket naming a workspace keeps hearing the id only while no other workspace holds it; one naming none hears whoever does. */
@@ -907,14 +914,20 @@ export class OrchestratorPool {
    * frame cannot be dropped or merged once numbered without a client reading a
    * gap and reloading, and a reload returns no task output, so what shrinks is
    * decided before the number: a run of one task's output is told as one frame,
-   * for every socket (ADR-0063). Anything else of the session ends the run
-   * first, so output never passes or trails what followed it. Status updates
+   * for every socket (ADR-0063), and so is all that streams while a phone
+   * follows, whose relay counts each frame (ADR-0090). Anything else of the
+   * session is told at once and what is held just before it, so nothing passes
+   * or trails what followed it. Status updates
    * are not merged here: each replaces what a client holds, but a client that
    * folded the one before it can differ from one that never saw it.
    */
   private broadcast(sessionId: string, workspace: string | undefined, msg: SessionMessage | SessionNotice): void {
-    if (msg.type === 'task_output' && this.heldOutput.hold(sessionId, workspace, msg, () => this.someSocketBehind(sessionId, workspace))) return;
-    this.heldOutput.flush(sessionId);
+    const audience = {
+      metered: () => this.someSocket(sessionId, workspace, (ws) => this.metered.has(ws)),
+      behind: () => this.someSocket(sessionId, workspace, (ws) => ws.bufferedAmount > SLOW_SOCKET_BYTES),
+    };
+    if (this.held.hold(sessionId, workspace, msg, audience)) return;
+    this.held.flush(sessionId);
     this.emit(sessionId, workspace, msg);
   }
 
@@ -929,9 +942,9 @@ export class OrchestratorPool {
     this.send(sessionId, workspace, JSON.stringify({ ...msg, ...this.sequence.next(sessionId) } satisfies SessionFrame));
   }
 
-  private someSocketBehind(sessionId: string, workspace: string | undefined): boolean {
+  private someSocket(sessionId: string, workspace: string | undefined, is: (ws: WebSocket) => boolean): boolean {
     for (const ws of this.clients.get(sessionId) ?? []) {
-      if (ws.readyState === ws.OPEN && this.hears(ws, workspace) && ws.bufferedAmount > SLOW_SOCKET_BYTES) return true;
+      if (ws.readyState === ws.OPEN && this.hears(ws, workspace) && is(ws)) return true;
     }
     return false;
   }
@@ -1071,7 +1084,11 @@ export class OrchestratorPool {
   /** The planner's approval requests still waiting, as they were announced. */
   announcedApprovals(sessionId: string): ApprovalRequestMessage[] { return this.sessions.get(sessionId)?.announcedApprovals() ?? []; }
   /** The last broadcast of the session so far: a snapshot taken now accounts for it and everything before. */
-  streamPosition(sessionId: string): StreamStamp { return this.sequence.position(sessionId); }
+  streamPosition(sessionId: string): StreamStamp {
+    // The session already holds what is held back here: told now, it is at or below the position, and drawn once.
+    this.held.flush(sessionId);
+    return this.sequence.position(sessionId);
+  }
 
   private runtimeSettings(): SessionRuntimeSettings {
     return sessionRuntimeSettings(this.settingsService.getAll());
@@ -2169,7 +2186,7 @@ export class OrchestratorPool {
     this.setRunnerEnabled(id, false, sessionId, workspace);
     const label = this.registry.getManifest(id)?.displayName ?? id;
     const notice: SessionNotice = { type: 'notice', level: 'warn', message: `${label} was switched back off. ${refusal.message}` };
-    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.emit(target, workspace, notice);
+    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.broadcast(target, workspace, notice);
   }
 
   /** The ids of `list` no manifest names, which a request starting a session is refused over (ADR-0086). */
@@ -2496,6 +2513,7 @@ export class OrchestratorPool {
   destroy(sessionId: string, options?: { notifyClients?: boolean }): void {
     const workspace = this.sessionWorkspaces.get(sessionId);
     this.sessions.get(sessionId)?.destroy();
+    this.held.end(sessionId);
     this.sessions.delete(sessionId);
     this.sessionWorkspaces.delete(sessionId);
     this.releaseUnusedAccountLimits();

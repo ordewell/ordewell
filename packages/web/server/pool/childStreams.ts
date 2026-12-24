@@ -1,9 +1,12 @@
 import type { WebSocket } from 'ws';
 import type { ChildFrame, ChildPlanHandle, RunSnapshotFrame, SessionFrame, StreamStamp } from '@ordewell/core';
+import { HeldStreams, SLOW_SOCKET_BYTES, type Audience } from './heldStream';
 import type { StreamSequence } from './streamSequence';
 
 interface Watched {
   sockets: Set<WebSocket>;
+  /** The root's. */
+  workspace: string | undefined;
   stop(): void;
 }
 
@@ -16,8 +19,13 @@ interface Watched {
  */
 export class ChildStreams {
   private readonly watched = new Map<string, Watched>();
+  private readonly held = new HeldStreams((key, _workspace, frame) => this.tell(key, frame));
 
-  constructor(private readonly sequence: StreamSequence, private readonly hears: (ws: WebSocket, workspace: string | undefined) => boolean) {}
+  constructor(
+    private readonly sequence: StreamSequence,
+    private readonly hears: (ws: WebSocket, workspace: string | undefined) => boolean,
+    private readonly metered: (ws: WebSocket) => boolean,
+  ) {}
 
   /**
    * Snapshot and watching in one turn, as a root's socket has them: no frame can
@@ -37,8 +45,7 @@ export class ChildStreams {
       watching.sockets.add(ws);
       return;
     }
-    const sockets = new Set([ws]);
-    this.watched.set(key, { sockets, stop: child.watch((frame) => this.send(key, sockets, workspace, frame)) });
+    this.watched.set(key, { sockets: new Set([ws]), workspace, stop: child.watch((frame) => this.send(key, frame)) });
   }
 
   leave(rootId: string, childId: string, ws: WebSocket): void {
@@ -50,7 +57,10 @@ export class ChildStreams {
   }
 
   position(rootId: string, childId: string): StreamStamp {
-    return this.sequence.position(keyOf(rootId, childId));
+    const key = keyOf(rootId, childId);
+    // The child already holds what is held back here: told now, it is at or below the position, and drawn once.
+    this.held.flush(key);
+    return this.sequence.position(key);
   }
 
   closeRoot(rootId: string, code: number): void {
@@ -63,15 +73,29 @@ export class ChildStreams {
     }
   }
 
-  private send(key: string, sockets: Set<WebSocket>, workspace: string | undefined, frame: ChildFrame): void {
+  private send(key: string, frame: ChildFrame): void {
+    const audience: Audience = {
+      metered: () => this.listening(key).some(this.metered),
+      behind: () => this.listening(key).some((ws) => ws.bufferedAmount > SLOW_SOCKET_BYTES),
+    };
+    if (this.held.hold(key, this.watched.get(key)?.workspace, frame, audience)) return;
+    this.held.flush(key);
+    this.tell(key, frame);
+  }
+
+  private tell(key: string, frame: ChildFrame): void {
     const payload = JSON.stringify({ ...frame, ...this.sequence.next(key) } satisfies SessionFrame);
-    for (const ws of sockets) {
-      if (ws.readyState === ws.OPEN && this.hears(ws, workspace)) ws.send(payload);
-    }
+    for (const ws of this.listening(key)) ws.send(payload);
+  }
+
+  private listening(key: string): WebSocket[] {
+    const watching = this.watched.get(key);
+    return watching ? [...watching.sockets].filter((ws) => ws.readyState === ws.OPEN && this.hears(ws, watching.workspace)) : [];
   }
 
   private drop(key: string, watching: Watched): void {
     watching.stop();
+    this.held.end(key);
     this.watched.delete(key);
   }
 }

@@ -261,13 +261,21 @@ the account's, shared with every other Worker in it, **the website's included**.
 
 So one determined person can take the relay down for the rest of a day on the free
 plan, whatever the relay does, and no bill comes of it. Honest use has the same
-ceiling: 2,000,000 frames are about 18 hours a day of phones watching one reply
-stream at 30 events a second, for all users together.
+ceiling, for all users together. The computer gathers what streams for up to 250 ms
+before it sends it to a phone (ADR-0090, "Fewer frames"), so what one phone costs
+while it watches is, measured through `wrangler dev` on 2026-12-24:
 
-That rests on 20 frames counting as one request. Cloudflare's pricing page gives this
-ratio "for billing purposes" and does not say that the free daily limit uses it. If it
-does not, the day ends after 100,000 frames, 55 minutes of such a reply. Compare the
-Durable Objects page of the dashboard with the time watched after the first real hour.
+| One phone watches | Frames a minute, to it and from it | The day lasts, at 20 frames a request | The day lasts, if every frame counts |
+|---|---|---|---|
+| One reply that streams 30 events a second | 246 and 3 | 134 hours | 6.7 hours |
+| Four tasks at once, each such a reply | 1,011 and 6 | 33 hours | 1.6 hours |
+| The same reply from a daemon up to 0.18.6 | 1,806 and 6 | 18 hours | 55 minutes |
+| The same four tasks from a daemon up to 0.18.6 | 3,690 and 9 | 9 hours | 27 minutes |
+
+The last column is there because Cloudflare's pricing page gives the ratio of 20 to one
+"for billing purposes" and does not say that the free daily limit uses it. If it does
+not, the day ends after 100,000 frames. Compare the Durable Objects page of the
+dashboard with the time watched after the first real hour.
 
 On the paid plan nothing stops, and the limits bound the bill, beyond the $5 a month
 and what it includes:
