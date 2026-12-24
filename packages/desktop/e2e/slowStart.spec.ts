@@ -38,6 +38,16 @@ test('an Explorer restored before the daemon is up fills in by itself, and again
     await page.waitForTimeout(1500);
     await page.screenshot({ path: info.outputPath('daemon-starting.png') });
     expect.soft(await failed.count(), 'no error while the daemon starts').toBe(0);
+    // The wait card lies over the body, and takes no column from the rows above and below it.
+    await expect(page.locator('.frame-wait-card')).toBeVisible();
+    const edges = await page.evaluate(() => ({
+      window: [0, window.innerWidth],
+      rows: ['.frame-title', '.frame-status'].map((row) => {
+        const box = document.querySelector(row)?.getBoundingClientRect();
+        return [box?.left, box?.right];
+      }),
+    }));
+    expect.soft(edges.rows, 'the title bar and the status row span the window while the card shows').toEqual([edges.window, edges.window]);
 
     // The app gives a login shell five seconds: past them the daemon is up, and the check above proved nothing.
     expect(await page.evaluate(() => (window as unknown as Bridged).ordewell.daemon.status().then((s) => s.state))).toBe('connecting');
