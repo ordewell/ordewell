@@ -129,8 +129,9 @@ describe('the pin routes', () => {
 
     const heard = desktop.changes().length;
     await tui.call('DELETE', '/session-a/pin');
-    await vi.waitFor(() => expect(desktop.changes().length).toBeGreaterThan(heard));
-    expect(desktop.changes().at(-1)).toEqual({ type: 'sessions_changed', workspace, change: 'pins' });
+    // An unpin counts as an open too, which the daemon hears from the file after it told of the pins: the pins' word need not be the last.
+    await vi.waitFor(() => expect(desktop.changes()).toContainEqual({ type: 'sessions_changed', workspace, change: 'opened' }));
+    expect(desktop.changes().slice(heard)).toContainEqual({ type: 'sessions_changed', workspace, change: 'pins' });
     expect(await pins(desktop)).toEqual([]);
   });
 
