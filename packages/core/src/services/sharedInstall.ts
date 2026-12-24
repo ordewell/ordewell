@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { lexists, NEVER_SCANNED } from './worktreeBootstrap';
+import { lexists, NEVER_SCANNED, readJson, workspaceGlobs } from './worktreeBootstrap';
 import { SELF_REPO } from './repoPath';
 import { TOOL_CACHES } from './worktreeLink';
 
@@ -164,32 +164,7 @@ const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml',
 /** A probe never reads more than this, however many names and workspaces a monorepo declares. */
 const MAX_CHECKS = 5_000;
 
-function readJson(file: string, io: ProbeFs): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(io.readFileSync(file, 'utf8'));
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch { return null; }
-}
-
 const keysOf = (value: unknown): string[] => (typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.keys(value) : []);
-
-/** The workspace globs of package.json (an array, or yarn's `{ packages }`) and of pnpm-workspace.yaml, read line by line; a `!` one excludes. */
-function workspaceGlobs(root: string, manifest: Record<string, unknown>, io: ProbeFs): string[] {
-  const { workspaces } = manifest;
-  const listed: unknown = typeof workspaces === 'object' && workspaces !== null && 'packages' in workspaces ? workspaces.packages : workspaces;
-  const globs = Array.isArray(listed) ? listed.filter((g): g is string => typeof g === 'string') : [];
-  let yaml = '';
-  try { yaml = io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* not a pnpm workspace */ }
-  let inPackages = false;
-  for (const line of yaml.split(/\r?\n/)) {
-    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
-    if (!inPackages) continue;
-    const item = /^\s+-\s*(.+?)\s*$/.exec(line);
-    if (item) globs.push(item[1].replace(/^['"]|['"]$/g, ''));
-    else if (line.trim() !== '' && !line.trim().startsWith('#')) inPackages = false;
-  }
-  return globs;
-}
 
 /**
  * The folders `root`'s workspace globs can name, relative to it, posix-separated:

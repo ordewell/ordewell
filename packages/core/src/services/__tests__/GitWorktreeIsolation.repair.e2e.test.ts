@@ -463,6 +463,34 @@ describe.skipIf(!hasGit)('WorktreeIsolation bootstrap of a workspace install', (
     expect(git(cwd, 'status', '--porcelain')).toBe('');
   });
 
+  it('links the package installs of a pnpm workspace, and removes the links alone', async () => {
+    const root = repo({
+      '.gitignore': 'node_modules/\n',
+      'package.json': '{"name":"mono","private":true}\n',
+      'pnpm-workspace.yaml': "packages:\n- 'packages/*'\n- '!packages/skip'\n",
+      'packages/a/package.json': '{"name":"a"}\n',
+      'packages/b/package.json': '{"name":"b"}\n',
+    });
+    const stored = join('node_modules', '.pnpm', 'left-pad@1.0.0', 'node_modules', 'left-pad');
+    mkdirSync(join(root, stored), { recursive: true });
+    writeFileSync(join(root, stored, 'index.js'), 'module.exports = 1;\n');
+    mkdirSync(join(root, 'packages', 'b', 'node_modules'));
+    symlinkSync(join('..', '..', '..', stored), join(root, 'packages', 'b', 'node_modules', 'left-pad'));
+    symlinkSync(join('..', '..', 'a'), join(root, 'packages', 'b', 'node_modules', 'a'));
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Change b'), run);
+
+    expect(realpath(join(cwd, 'packages', 'b', 'node_modules', 'left-pad'))).toBe(join(root, stored));
+    expect(realpath(join(cwd, 'packages', 'b', 'node_modules', 'a'))).toBe(join(cwd, 'packages', 'a'));
+    expect(git(cwd, 'status', '--porcelain')).toBe('');
+
+    await iso.release(run, 'task-1', { keep: false });
+    expect(existsSync(cwd)).toBe(false);
+    expect(realpath(join(root, 'packages', 'b', 'node_modules', 'left-pad'))).toBe(join(root, stored));
+    expect(readFileSync(join(root, stored, 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
+  });
+
   it.each([
     ['ignored', 'node_modules/\n'],
     ['not ignored', 'dist/\n'],
