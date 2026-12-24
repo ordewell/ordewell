@@ -13,16 +13,19 @@ test('an Explorer restored before the daemon is up fills in by itself, and again
   const sandbox = makeSandbox();
   const port = await freePort();
   // The app starts its daemon once the login shell has answered, so holding the shell holds the daemon.
+  // After five seconds the app asks the shell to end, and goes on once it has. A slow machine is not through
+  // the checks below by then, so the shell ignores that and stays until it is released.
   const release = join(sandbox.tmp, 'release-shell');
   const shell = join(sandbox.tmp, 'slow-shell');
-  writeFileSync(shell, '#!/bin/sh\nwhile [ ! -f "$ORDEWELL_RELEASE_SHELL" ]; do sleep 0.05; done\nexec /bin/sh -c "$3"\n', { mode: 0o755 });
+  writeFileSync(shell, '#!/bin/sh\ntrap "" TERM\nwhile [ ! -f "$ORDEWELL_RELEASE_SHELL" ]; do sleep 0.05; done\nexec /bin/sh -c "$3"\n', { mode: 0o755 });
   mkdirSync(join(sandbox.repo, 'src'));
   writeFileSync(join(sandbox.repo, 'src', 'a.ts'), 'export const a = 1;\n');
   let app: Awaited<ReturnType<typeof launchApp>> | undefined;
   try {
     app = await launchApp(sandbox, {
       ...appEnv(sandbox, port, 0, { noProvider: true }),
-      SHELL: `'${shell.replaceAll("'", "'\\''")}'`,
+      // `exec`, so that the signal reaches this shell and not one around it.
+      SHELL: `exec '${shell.replaceAll("'", "'\\''")}'`,
       ORDEWELL_RELEASE_SHELL: release,
     });
     const welcome = await app.firstWindow();
@@ -49,7 +52,7 @@ test('an Explorer restored before the daemon is up fills in by itself, and again
     }));
     expect.soft(edges.rows, 'the title bar and the status row span the window while the card shows').toEqual([edges.window, edges.window]);
 
-    // The app gives a login shell five seconds: past them the daemon is up, and the check above proved nothing.
+    // Had the daemon come up meanwhile, the checks above would have proved nothing.
     expect(await page.evaluate(() => (window as unknown as Bridged).ordewell.daemon.status().then((s) => s.state))).toBe('connecting');
 
     writeFileSync(release, 'ready');
