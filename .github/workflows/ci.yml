@@ -796,7 +796,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.ios != 'false' }}
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     outputs:
       confirmed: ${{ steps.confirm.outputs.confirmed }}
 
