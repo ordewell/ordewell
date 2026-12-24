@@ -66,6 +66,7 @@
 .settings-subplanners,
 .settings-subplanners-confirm { margin-inline-start: calc(16px + var(--ow-space-2)); }
 .settings-subplanners { display: flex; flex-direction: column; gap: var(--ow-space-3); padding-top: var(--ow-space-2); }
+.settings-subplanners > .ow-button { align-self: flex-start; }
 .settings-subplanners-confirm { flex-direction: column; align-items: flex-start; max-width: 620px; margin-top: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-md); background: var(--ow-surface-inset); }
 .settings-confirm-actions { display: flex; gap: var(--ow-space-2); }
 .settings-runners { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ow-space-2); }
