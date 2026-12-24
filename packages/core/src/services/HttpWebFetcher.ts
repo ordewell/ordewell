@@ -12,6 +12,7 @@ import { guardedLookup, resolveAll, type ResolveAll } from './egressGuard';
 import { DuckDuckGoSearchProvider } from './DuckDuckGoSearchProvider';
 import { WebResponseCache } from './WebResponseCache';
 import type { DecideOptions, DecisionRecord, WebRead, WebReadDecision, WebReadPolicy } from './webReadPolicy';
+import { decodeEntities } from '../utils/htmlEntities';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -73,17 +74,6 @@ const CANCELLED = 'cancelled before it finished';
 
 const SEARCH_COOLDOWN_OUTPUT =
   'Web search is temporarily unavailable: the search provider backed off after pushing back on automated queries. Do not retry now; fetch a documentation URL you already know instead.';
-
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'");
-}
 
 /**
  * `html` cut around its `<name …>…</name>` elements, as `split` on
