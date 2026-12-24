@@ -8,6 +8,47 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-24
+
+### Fixed
+
+- **A pnpm command that a task runs no longer changes your own `node_modules`.**
+  This hit projects installed with pnpm, in every version since 0.5.0. With pnpm
+  12, `pnpm run`, `pnpm test` or `pnpm exec` in a task was enough. With pnpm 10
+  or 11 it took `pnpm install` or `pnpm add` there. pnpm 12 could leave broken
+  links, so that a package in your own copy failed with "Cannot find module",
+  and `pnpm install` does not repair them, not even with `--force`.
+
+  **To repair a harmed install**, wait until no task is running, delete the
+  `node_modules` folder at the root of the project and run `pnpm install`.
+  Ordewell now warns you when it finds links broken this way.
+
+  The same is fixed for the package stores of Yarn's pnpm linker, npm's linked
+  install strategy and Bun's isolated installs (#756; thanks @FayazNoor).
+
+### Added
+
+- **The desktop app can delete sessions you no longer use.** Turn it on under
+  Settings, Advanced. It is off by default, asks before it turns on, and
+  suggests 90 days. It deletes the whole session, with its conversation, reports
+  and saved patches, and this cannot be undone. A pinned session is never
+  deleted, and neither is one with unmerged work, a task at work or waiting for
+  you, or an unanswered message. The days count from the day you turn it on.
+  Once on, it also covers projects you open in the terminal app (#749;
+  thanks @tncraft2011-webdeveloper).
+
+### Changed
+
+- **Tasks in a pnpm monorepo now find each package's dependencies.** Before,
+  only the root `node_modules` reached a task's worktree, so a package's code
+  could fail with "Cannot find module". This also works when
+  `pnpm-workspace.yaml` has comments or a bracketed list (#754, #759; thanks
+  @FayazNoor).
+- **More skill files are read correctly.** A description written over several
+  lines is now shown whole, so the planner can choose the skill by it.
+  `disable-model-invocation: true` applies even when the line is indented by
+  mistake (#755, #757; thanks @FayazNoor).
+
 ## [0.18.5] - 2026-12-24
 
 ### Changed

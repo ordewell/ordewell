@@ -170,6 +170,13 @@ record of who built what, rather than `git log`.
   (#741).
 - **Mohammed Abdulsalam** ([@MhDTam](https://github.com/MhDTam)) — made
   `ordewell run` name each task by its plan number and title (#739).
+- [@tncraft2011-webdeveloper](https://github.com/tncraft2011-webdeveloper) —
+  made the desktop app able to delete sessions that have not been used for a
+  number of days (#749).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — reported that a
+  pnpm command in a task could change the user's own install (#756), linked the
+  packages of a pnpm workspace into task worktrees (#754) and made skill
+  descriptions and flags in more layouts read correctly (#755, #757).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

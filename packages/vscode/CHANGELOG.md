@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-24
+
+### Fixed
+
+- **A pnpm command that a task runs no longer changes your own `node_modules`.**
+  This hit projects installed with pnpm: with pnpm 12, `pnpm run` or `pnpm test`
+  in a task was enough, and with pnpm 10 or 11 it took `pnpm install` or
+  `pnpm add` there. To repair an install that was harmed, wait until no task is
+  running, delete the `node_modules` folder at the root of the project and run
+  `pnpm install`. `pnpm install` alone does not repair broken links. The same is
+  fixed for the package stores of Yarn's pnpm linker, npm's linked install
+  strategy and Bun's isolated installs (#756; thanks @FayazNoor).
+
+### Changed
+
+- **Tasks in a pnpm monorepo now find each package's dependencies**, also when
+  `pnpm-workspace.yaml` has comments or a bracketed list (#754, #759; thanks
+  @FayazNoor).
+- **More skill files are read correctly.** A description written over several
+  lines is now shown whole, and `disable-model-invocation: true` applies even
+  when the line is indented by mistake (#755, #757; thanks @FayazNoor).
+
 ## [0.18.5] - 2026-12-24
 
 ### Changed
