@@ -467,7 +467,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation bootstrap of a workspace install', (
     const root = repo({
       '.gitignore': 'node_modules/\n',
       'package.json': '{"name":"mono","private":true}\n',
-      'pnpm-workspace.yaml': "packages:\n- 'packages/*'\n- '!packages/skip'\n",
+      'pnpm-workspace.yaml': "packages: # all\n- 'packages/*' # but one\n- '!packages/skip'\n",
       'packages/a/package.json': '{"name":"a"}\n',
       'packages/b/package.json': '{"name":"b"}\n',
     });
