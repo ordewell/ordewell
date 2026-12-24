@@ -456,3 +456,15 @@ Later steps, each to get its own GitHub issue:
   host's confirm says it may need checking.
 - 2026-12-23 — *Open files with* in the desktop's Settings, and what it means in
   a window on another machine (answer 13 of the questions the code answered).
+- 2026-12-24: what a phone may start and set. A route that starts a session is
+  marked `in-project`: a phone may call it only for a folder this computer has
+  a saved session in, named exactly as `workspaces.projects` lists it, so not a
+  link to one, a folder inside one or another spelling. Only the daemon that
+  holds the relay link judges it, and it never hands such a request to another
+  daemon, which would take the phone for a local client. A saved session is what
+  counts, since only the daemon writes one: a phone cannot make a folder a
+  project, nor name a project's own `.ordewell` or `.git` as a workspace, which
+  would let the file routes write one. A phone starts each session id once; a second start is refused with
+  `session_exists`. Accounts and container settings are computer-only to read
+  too, and of the run settings a phone may not turn on the claude.ai connectors
+  of the user's account. `DAEMON_CONTRACT` is 13.

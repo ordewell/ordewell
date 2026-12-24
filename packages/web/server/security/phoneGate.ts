@@ -11,7 +11,8 @@ import { statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { globalDataDir, phoneAccessFor, phoneSettingsRefusal, realPathOf } from '@ordewell/core';
 
-export type PhoneDecision = { allow: true } | { allow: false; status: 403; reason: string };
+/** `ownDaemonOnly`: the folder is still to be judged, which only this daemon's own server does, so nothing may hand the request to another. */
+export type PhoneDecision = { allow: true; ownDaemonOnly?: true } | { allow: false; status: 403; reason: string };
 
 const ALLOW: PhoneDecision = { allow: true };
 
@@ -24,6 +25,7 @@ const refuse = (reason: string): PhoneDecision => ({ allow: false, status: 403, 
 export function decidePhoneRoute(method: string, path: string, body?: unknown): PhoneDecision {
   const access = phoneAccessFor(method, path);
   if (access === 'allowed') return ALLOW;
+  if (access === 'in-project') return { allow: true, ownDaemonOnly: true };
   if (access === 'by-key') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return refuse(`Refused: ${method} ${path} from a phone must carry a JSON object, which is checked key by key.`);
@@ -53,12 +55,29 @@ export interface PhoneRequest {
   body?: unknown;
 }
 
-/** Everything a phone's request is judged by: its route, then the folder it names. */
-export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequest): PhoneDecision {
+/**
+ * Everything a phone's request is judged by: its route, then the folder it
+ * names. `projects` are the folders a session may be started in, which this
+ * daemon alone knows whole: without them a start is still to be judged.
+ */
+export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequest, projects?: () => readonly string[]): PhoneDecision {
   const route = decidePhoneRoute(method, path, body);
   if (!route.allow) return route;
   const named = body && typeof body === 'object' ? (body as { workspace?: unknown }).workspace : undefined;
-  return decideWorkspaces(typeof named === 'string' ? [...workspaces, named] : workspaces);
+  const all = typeof named === 'string' ? [...workspaces, named] : workspaces;
+  const folders = decideWorkspaces(all);
+  if (!folders.allow || !route.ownDaemonOnly) return folders;
+  // The route takes the first name it is given, and the daemon's own folder for an empty one.
+  if (all.length === 0 || all.includes('') || (named !== undefined && typeof named !== 'string')) return refuse('Refused: a phone must name the project a session starts in.');
+  if (!projects) return route;
+  // By its name exactly as listed: a link, another spelling or a folder inside one is not a project.
+  const known = new Set(projects());
+  return all.every((workspace) => known.has(workspace)) ? ALLOW : refuse('Refused: a phone may start a session only in a folder this computer already has sessions in.');
+}
+
+/** The folders of `listed` a phone may be offered: the rest it would be refused. */
+export function offeredToPhone<T extends { path: string }>(listed: readonly T[]): T[] {
+  return listed.filter(({ path }) => decideWorkspaces([path]).allow);
 }
 
 /**
@@ -67,14 +86,19 @@ export function decidePhoneRequest({ method, path, workspaces, body }: PhoneRequ
  * file routes serve a workspace's files, so naming that folder would let a
  * phone's own request read or write what the routes marked computer-only
  * refuse it. A workspace above it needs no check: `.ordewell` is never served
- * from one (`allowedPath`).
+ * from one (`allowedPath`). That rule reads the path inside the workspace alone,
+ * so a workspace that is itself some project's `.ordewell` or `.git`, or lies in
+ * one, is refused here: a phone could write a session's file through it, and so
+ * make any folder a project (`knownProjects`).
  */
 function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
   for (const workspace of workspaces) {
     if (workspace && !opensAsRead(workspace)) return refuse('Refused: a phone must name a workspace by its full path, with no ".." in it.');
-    const real = existing(resolve(workspace));
+    const named = resolve(workspace);
+    const real = existing(named);
     if (real === undefined) return refuse('Refused: where that workspace really is cannot be read.');
     if (inOrdewellsFolder(real)) return refuse("Refused: Ordewell's own folder is not a workspace a phone may open.");
+    if (inStateFolder(named) || inStateFolder(real)) return refuse("Refused: a project's .ordewell or .git folder is not a workspace a phone may open.");
   }
   return ALLOW;
 }
@@ -87,6 +111,11 @@ function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
  */
 function opensAsRead(workspace: string): boolean {
   return isAbsolute(workspace) && !workspace.split(/[\\/]/).includes('..');
+}
+
+/** In any case: macOS and Windows find `.git` under `.GIT` too. */
+function inStateFolder(path: string): boolean {
+  return path.split(/[\\/]/).some((part) => /^\.(git|ordewell)$/i.test(part));
 }
 
 function inOrdewellsFolder(real: string): boolean {

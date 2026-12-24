@@ -16,7 +16,7 @@ let package = Package(
     targets: [
         .target(
             name: "OrdewellKit",
-            resources: [.copy("Resources/demo-recording.json")]
+            resources: [.copy("Resources/demo-recording.json"), .copy("Resources/session-routes.json")]
         ),
         .testTarget(
             name: "OrdewellKitTests",

@@ -10,6 +10,16 @@ describe('phoneAccessFor', () => {
     expect(phoneAccessFor('PATCH', '/api/settings')).toBe('by-key');
   });
 
+  it('lets a phone start a session in a known folder alone, and tells the strict mark apart', () => {
+    for (const path of ['/api/plans/s1/converse/start', '/api/plans/s1/generate', '/api/plans/s1/start']) expect(phoneAccessFor('POST', path)).toBe('in-project');
+    expect(phoneAccessFor('GET', '/api/workspaces/projects')).toBe('allowed');
+  });
+
+  it('keeps accounts and containers to the computer, read or written', () => {
+    expect(phoneAccessFor('GET', '/api/accounts')).toBe('computer-only');
+    expect(phoneAccessFor('GET', '/api/settings/containers')).toBe('computer-only');
+  });
+
   it('fills a path param with any one segment', () => {
     expect(phoneAccessFor('GET', '/api/sessions/abc/tasks/t1/log/2')).toBe('allowed');
     expect(phoneAccessFor('POST', '/api/plans/s1/tasks/t1/checkpoint/approve')).toBe('allowed');
@@ -57,6 +67,12 @@ describe('phoneSettingsRefusal', () => {
     expect(phoneSettingsRefusal({ env: { ORDEWELL_MAX_PARALLEL: '3' } })).toBeUndefined();
     expect(phoneSettingsRefusal({ env: { AI_PROVIDER: 'openai', ORCHESTRATOR_MODEL: 'm', ORDEWELL_PLANNER_EFFORT: 'high' }, sessionId: 's1' })).toBeUndefined();
     expect(phoneSettingsRefusal({ orchestratorModel: 'm', plannerThinkingEffort: 'low', persist: false })).toBeUndefined();
+  });
+
+  it('refuses the account\'s connectors, and a run setting it does not know', () => {
+    expect(phoneSettingsRefusal({ run: { autorun: true, tasksUseClaudeAiConnectors: true } })).toMatch(/tasksUseClaudeAiConnectors/);
+    expect(phoneSettingsRefusal({ run: { somethingNew: 1 } })).toMatch(/somethingNew/);
+    expect(phoneSettingsRefusal({ run: JSON.parse('{"__proto__":1,"constructor":1}') as Record<string, unknown> })).toMatch(/constructor/);
   });
 
   it('refuses a provider key or endpoint, named back', () => {

@@ -1,8 +1,8 @@
 ---
 status: accepted
-implemented: partial
+implemented: full
 amends: ["0088"]
-note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json); the daemon's relay link, which holds the computer's end (packages/web/server/phone). Not built: the app's session client, which holds the phone's."
+note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json); the daemon's relay link, which holds the computer's end (packages/web/server/phone); the app's session client, which holds the phone's (OrdewellKit's Channel/, Sessions/ and Web/), and the session screen it shows (packages/ui/src/phone)."
 ---
 
 # 0090 — A phone makes the daemon's own calls and follows its own streams over one channel
@@ -34,6 +34,8 @@ daemon's own snapshot.**
   follow a stream. A native screen uses them directly. The shared views in a
   web view reach them through a `DaemonTransport` whose native half holds the
   channel, so no key and no socket is in the web view.
+- **The web view is a stranger too.** It draws what agents and files say, so it
+  is trusted with one session and no more ("The session screen's web view").
 - **Each side runs `PhoneChannel`.** It is handed each decrypted message and
   asked for the next to send. It holds no socket, timer or key. The computer's
   end and the phone's run one set of rules, and one file of vectors plays both.
@@ -113,7 +115,7 @@ over 1 MiB, a large plan's snapshot, still goes whole.
 
 The computer also limits what it holds for one phone in all, since 64 whole
 answers nobody reads would take the daemon's memory. A call whose answer does not
-fit is closed with `unavailable`, and a stream whose frame does not with
+fit is closed with `failed`, since the daemon did it, and a stream whose frame does not with
 `behind`: the phone asks again once it has read what came before. The daemon
 does four of a phone's GETs at once, and one while a whole answer more would not
 fit; the others wait their turn, and no other call waits.
@@ -134,8 +136,8 @@ loopback. CLOSE is for what has no answer:
 | `refused` | Not something a phone may open. | Says so; does not retry. |
 | `behind` | The phone read the stream too slowly. | Opens it again. |
 | `too-large` | A response or a frame over the limit. | Says so. |
-| `unavailable` | The daemon that holds the session did not answer, or too much already waits for the phone. | Retries later. |
-| `failed` | Anything else, and any code the reader does not know. | Retries later. |
+| `unavailable` | The daemon that holds the session was not reached: a call was not made. | Retries later. |
+| `failed` | Anything else, and any code the reader does not know. A call may have been carried out. | Reads the state first. |
 
 With id 0 a CLOSE ends the channel: `protocol` (the peer broke it, `detail` says
 how), `version`, `contract`, or `going-away` (the daemon stops, or another took
@@ -202,6 +204,36 @@ So a gap is never silent:
   the WELCOME have the same 10 seconds.
 - A number skipped inside a stream makes the client read again (`StreamOrder`).
 
+## The session screen's web view
+
+The app shows one session in the view of `packages/ui`, built into the app. A
+session's content is whatever an agent or a repository wrote, and it is drawn
+one renderer bug away from HTML of its choosing. So the web view is held as if
+that bug existed:
+
+- **The page has no script.** Its policy is `script-src 'none'`. The app's own
+  script runs in a separate WebKit content world, which shares the page's
+  elements and none of its globals, and the bridge is in that world alone.
+- **It loads its own two files and nothing else**, by the policy and again by a
+  content rule list, since a content world's script is not held to a page's
+  policy. No navigation but the app's own goes through. A link goes to the app,
+  which opens an `https` address outside, after a tap.
+- **It names a route, not a request.** The app holds the table of routes the
+  screen needs, a small part of what a phone may call, and writes the path
+  itself: the session and its folder are the screen's, whatever the page says.
+- **A session still to be started has a screen of its own kind.** The app makes
+  its id once and gives the page the computer's projects. The page may name
+  another of those until a start was sent that may stand, and says when the
+  session is there; the app then holds it to that session like any other. A
+  start whose answer was lost is looked for under its id and never sent again by
+  itself, and the computer takes each id once (ADR-0084).
+- **A change of a setting names the session.** The app refuses one that does not,
+  since it would change the computer's default.
+- **An answer that never came is told apart from a call never made.** What the
+  person typed goes back to the composer in the second case. In the first the
+  session is read again, and the text goes back only if the computer does not
+  hold it.
+
 ## What the next tasks build on
 
 | Task | Uses | Must |
@@ -226,8 +258,7 @@ stream at once.
 
 ## Out of scope
 
-- The relay link, pairing's surfaces and the app's session client, each its own
-  task.
+- Pairing's surfaces, their own task.
 - Which of several daemons holds the relay link (ADR-0088).
 - Push, which is sealed on its own and needs no channel.
 - Compressing bodies. A length that follows a secret beside chosen text leaks,
@@ -243,7 +274,14 @@ stream at once.
   bring far more surface than the eleven messages here.
 - **Route ids in place of paths.** Rejected: the daemon, its phone marks and
   every existing client meet at method and path, and an id would be a second
-  name for each route that an older daemon might not know.
+  name for each route that an older daemon might not know. The app's web view
+  does name routes by id, to an app that was built with it.
+- **Load the session view from the computer.** Rejected: the page would be
+  whatever the computer serves, and a screen that must be able to say the
+  computer is away would need it to be there.
+- **A page whose own script holds the bridge, behind a strict policy.** Rejected:
+  one injected script would then have it. A content world keeps it out of reach
+  of anything the page can run.
 - **JSON for every message, bodies inside it.** Rejected: a body that is JSON
   text would be escaped into a string, and a piece could cut a character.
 - **Resuming a stream from the last frame seen.** Rejected: the daemon would keep
@@ -275,3 +313,11 @@ stream at once.
 - 2026-12-23: the computer's end built in `packages/web/server/phone`: a request
   is handed to the daemon's own server over a connection in memory, and not to
   the app past its listener. A phone that asks too often is answered 429.
+- 2026-12-23: the app's session client and its session screen built. A restarted
+  daemon greets a session it has not loaded with `connected` alone, so the phone
+  reads the session as soon as a stream is opened again.
+- 2026-12-24: a session is started from the phone, and its planner, runners and
+  run settings, and a task's runner and model, are changed there.
+- 2026-12-24: the page names each screen inside the session to the app
+  (`screen`), and the app draws its title and the way back (`back`), so a task
+  has one way back and it does not leave the session.

@@ -10,9 +10,11 @@ import {
   type LeftoversResponse,
   type LeftoverSweep,
   type OkResponse,
+  type ProjectsResponse,
   type WorkspacesResponse,
 } from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
+import { offeredToPhone } from '../security/phoneGate';
 import { failure, refuse } from './errors';
 
 export function workspacesRoute(pool: OrchestratorPool) {
@@ -73,6 +75,15 @@ export function workspacesRoute(pool: OrchestratorPool) {
     await sweep.removeFolder(folder);
     return { ok: true } satisfies OkResponse;
   }));
+
+  // Where a phone may start a session; what it could not is not offered.
+  router.get('/projects', (c) => {
+    try {
+      return c.json({ projects: offeredToPhone(pool.projects()) } satisfies ProjectsResponse);
+    } catch (err) {
+      return failure(c, err, 'list projects');
+    }
+  });
 
   router.get('/', (c) => {
     try {

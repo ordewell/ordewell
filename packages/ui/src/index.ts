@@ -8,6 +8,8 @@ export { default as TaskHandoff } from './chat/components/TaskHandoff';
 // A task's summary line, the same in every list, for a host that draws tasks its own way (the desktop's plan graph).
 export { default as TaskSummary, type TaskSummaryDensity } from './chat/components/TaskSummary';
 export { checkLabel, verdictSummary } from './chat/checkLabel';
+export { runActions, type RunAction } from './chat/runActions';
+export { taskScreenActions, type TaskScreenAction } from './chat/taskActions';
 // A running time that ticks on its own timer, so a host's card counts without being rebuilt every second.
 export { default as ElapsedTime } from './chat/components/ElapsedTime';
 export {

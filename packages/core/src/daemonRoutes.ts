@@ -75,6 +75,7 @@ import type {
   QueueMessageResponse,
   PlanResponse,
   PrdResponse,
+  ProjectsResponse,
   ResolveConflictResponse,
   ResumeRunResponse,
   RewindTargetsResponse,
@@ -115,9 +116,11 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
  * list that only the computer's own user may do:
  *
  * - `allowed`: a phone may call it.
- * - `computer-only`: refused to a phone with a 403: credential writes (keys,
- *   runner accounts, their login and logout), pairing and removing phones,
- *   stopping the daemon, installing updates.
+ * - `computer-only`: refused to a phone with a 403: keys, runner accounts,
+ *   container settings, pairing and removing phones, stopping the daemon,
+ *   installing updates.
+ * - `in-project`: a phone may call it for a folder this computer has sessions in
+ *   and no other, and only this daemon judges that. It is what starts a session.
  * - `by-key`: the route mixes the two, so its body decides (`phoneSettingsRefusal`):
  *   a phone's update carrying a credential key is refused whole, one with only
  *   run-setting keys passes.
@@ -125,7 +128,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
  * Every row says which, and a request no row names is refused to a phone like
  * a `computer-only` one: a route added later starts closed.
  */
-export type PhoneAccess = 'allowed' | 'computer-only' | 'by-key';
+export type PhoneAccess = 'allowed' | 'computer-only' | 'by-key' | 'in-project';
 
 export interface RouteSpec {
   method: HttpMethod;
@@ -222,6 +225,8 @@ export const DAEMON_ROUTES = {
   'server.shutdown': row<OkResponse>()({ method: 'POST', path: '/api/server/shutdown', phone: 'computer-only' }),
 
   'workspaces.list': row<WorkspacesResponse>()({ method: 'GET', path: '/api/workspaces', phone: 'allowed' }),
+  // The folders a phone may start a session in (`in-project`), the last used first.
+  'workspaces.projects': row<ProjectsResponse>()({ method: 'GET', path: '/api/workspaces/projects', phone: 'allowed' }),
   'workspaces.isolationPreview': row<IsolationPreviewResponse>()({ method: 'GET', path: '/api/workspaces/isolation-preview', query: WS, phone: 'allowed' }),
   // What earlier runs left that waits for the user; the sweep that frees the rest says `leftovers_swept`, as each of these actions does.
   'workspaces.leftovers': row<LeftoversResponse>()({ method: 'GET', path: '/api/workspaces/leftovers', query: WS, phone: 'allowed' }),
@@ -259,9 +264,9 @@ export const DAEMON_ROUTES = {
   'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id', phone: 'allowed' }),
   'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id', phone: 'allowed' }),
 
-  'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId', phone: 'in-project' }),
   // Planning `ordewell mcp` starts (ADR-0083): answered once the goal is admitted, its first turn asking nobody.
-  'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId', phone: 'allowed' }),
+  'plans.start': row<PlanStartResponse, PlanStartRequest>()({ method: 'POST', path: '/api/plans/:sessionId/start', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.execute': row<ExecuteResponse>()({ method: 'POST', path: '/api/plans/:sessionId/execute', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.stop': row<StopResponse>()({ method: 'POST', path: '/api/plans/:sessionId/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
   'plans.stopPlanning': row<CancelPlanningResponse, StopPlanningRequest | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/planning/stop', query: WS, live: 'sessionId', phone: 'allowed' }),
@@ -290,7 +295,7 @@ export const DAEMON_ROUTES = {
   'plans.updateTask': row<PlanEditResponse, Partial<Task>>()({ method: 'PUT', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId', phone: 'allowed' }),
   'plans.deleteTask': row<PlanEditResponse>()({ method: 'DELETE', path: '/api/plans/:sessionId/tasks/:taskId', query: EDIT, live: 'sessionId', phone: 'allowed' }),
   'plans.approveReview': row<ApproveReviewResponse>()({ method: 'POST', path: '/api/plans/:sessionId/review/approve', query: WS, live: 'sessionId', phone: 'allowed' }),
-  'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
+  'plans.converseStart': row<PlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/start', query: WS, turn: true, live: 'sessionId', phone: 'in-project' }),
   'plans.converseMessage': row<PlanResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
   'plans.converseMessageNow': row<PlanResponse, SendNowRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/message/now', query: WS, turn: true, live: 'sessionId', phone: 'allowed' }),
   'plans.queueMessage': row<QueueMessageResponse, PlannerMessageRequest>()({ method: 'POST', path: '/api/plans/:sessionId/converse/queue', query: WS, live: 'sessionId', phone: 'allowed' }),
@@ -325,8 +330,8 @@ export const DAEMON_ROUTES = {
 
   // Runner accounts (ADR-0082). `:id` is the account's runner id, `claude-code:work`; `workspace` is
   // the one whose sign-in verdicts the list reads and whose directory a login runs in.
-  'accounts.list': row<AccountsResponse>()({ method: 'GET', path: '/api/accounts', query: WS, phone: 'allowed' }),
-  // Every write here is the computer's own user: an account is a sign-in, and a phone never adds, renames, removes or signs one in.
+  'accounts.list': row<AccountsResponse>()({ method: 'GET', path: '/api/accounts', query: WS, phone: 'computer-only' }),
+  // All of it is the computer's own user: an account is a sign-in, and a phone never lists, adds, renames, removes or signs one in.
   'accounts.add': row<AccountChangeResponse, AddAccountRequest>()({ method: 'POST', path: '/api/accounts', query: WS, phone: 'computer-only' }),
   'accounts.rename': row<AccountChangeResponse, { label: string }>()({ method: 'PATCH', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
   'accounts.remove': row<AccountChangeResponse>()({ method: 'DELETE', path: '/api/accounts/:id', query: WS, phone: 'computer-only' }),
@@ -373,7 +378,7 @@ export const DAEMON_ROUTES = {
   'settings.get': row<SettingsResponse>()({ method: 'GET', path: '/api/settings', query: ['workspace', 'sessionId'], sessionIn: 'query', phone: 'allowed' }),
   // Run settings and credentials ride one body: a phone's update is judged by its keys (`phoneSettingsRefusal`).
   'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body', phone: 'by-key' }),
-  'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'allowed' }),
+  'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'computer-only' }),
   // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
   'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),
 } as const;

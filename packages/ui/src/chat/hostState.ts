@@ -41,8 +41,8 @@ export interface HostState {
   isExecuting: boolean;
   isResearchActive: boolean;
   error: string;
-  /** Set with an error the host marked as no planner being ready, whose Try Again detects again. */
-  errorCode?: 'planner_not_ready';
+  /** Set with an error the host marked: no planner being ready, whose Try Again detects again, or a connection lost under a call, which offers none. */
+  errorCode?: 'planner_not_ready' | 'connection_lost';
   /** Set with an error that ended the planner turn for this message, whose Try Again sends it again. */
   errorResend?: string;
   /** Set with an error whose cause is that agent being signed out: its sign-in is the error's way out. */

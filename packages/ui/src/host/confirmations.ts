@@ -154,6 +154,20 @@ export function runSettingRiskConfirmations(
   return asked;
 }
 
+/**
+ * What a surface with one tap between it and the setting (the phone) asks
+ * besides: every other choice that lets a run go on without asking.
+ */
+export function lessAskingConfirmation(changes: { autonomous?: boolean; run?: Partial<GlobalRunSettings> }): ConfirmationRequest<'accept'> | null {
+  if (changes.autonomous === true) {
+    return yes('run_setting_risk', 'Let agents work without permission prompts?', 'accept', 'Use Full', 'Agents run in their autonomous mode, with no permission prompts. This applies to every session on the computer.');
+  }
+  if (changes.run?.mergeAtGatesAutomatically === true) {
+    return yes('run_setting_risk', 'Merge without asking you?', 'accept', 'Merge automatically', 'Work is merged at merge gates and at the end of a run without asking. A merge cannot be undone from Ordewell.');
+  }
+  return null;
+}
+
 /** Loading a fork replaces the plan and stops the run, which the user would otherwise learn only after the fact. */
 export function forkStopsRunConfirmation(): ConfirmationRequest<'fork'> {
   return yes('fork_stops_run', 'A run is executing. Switching to the fork stops it; the original session is kept as it is.', 'fork', 'Fork and stop the run');

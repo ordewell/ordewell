@@ -1,6 +1,7 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
 import { NOT_A_TREE_BUDGET, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
+import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
 
@@ -160,21 +161,11 @@ function FirstBudget({ onTurnOn, onCancel }: { onTurnOn(tokens: number): void; o
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-const AUTONOMY: PillOption<boolean>[] = [
-  { label: 'Full', value: true, hint: 'Agents run in their autonomous mode, with no permission prompts.' },
-  { label: 'Guarded', value: false, hint: 'Agents run in their safe mode and ask before risky actions.' },
-];
-
-const SUPERVISOR_HINT: Record<SupervisorLevel, string> = {
-  off: 'The planner does nothing while a run is going.',
-  watch: 'The planner reads the run and leaves you notes; it changes nothing.',
-  act: 'The planner runs, stops and retries tasks and edits the plan for you.',
-};
-const SUPERVISOR: PillOption<SupervisorLevel>[] = (['off', 'watch', 'act'] as const)
+const SUPERVISOR: PillOption<SupervisorLevel>[] = SUPERVISOR_LEVELS
   .map((value) => ({ label: SUPERVISOR_LEVEL_LABEL[value], value, hint: SUPERVISOR_HINT[value] }));
 
 const AUTOMERGE: PillOption<boolean>[] = [
-  { label: 'On', value: true, hint: 'Merge at merge gates and at the end of a run without asking.' },
+  { label: 'On', value: true, hint: MERGE_AT_GATES_HINT },
   { label: 'Off', value: false, hint: 'Wait for you at every merge.' },
 ];
 
@@ -193,7 +184,7 @@ const TASK_CONNECTORS: PillOption<boolean>[] = [
 ];
 
 const AUTORUN: PillOption<boolean>[] = [
-  { label: 'On', value: true, hint: 'A plan the planner submits starts at once.' },
+  { label: 'On', value: true, hint: AUTORUN_HINT },
   { label: 'Off', value: false, hint: 'Each plan waits for you to press Execute.' },
 ];
 
@@ -247,7 +238,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
     <>
       <div className="setup-block-hint">Supervisor, automerge and autorun apply to this session; your last change is the default for new ones.</div>
       <div className="setup-block-hint run-settings-scope-note">Autonomy and Parallel tasks apply to every session.</div>
-      <PillRow label="Autonomy" options={AUTONOMY} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
+      <PillRow label="Autonomy" options={[...AUTONOMY]} current={value.autonomous} onPick={(autonomous) => onChange({ autonomous })} />
       <PillRow label="Supervisor" options={SUPERVISOR} current={run.supervisorLevel} onPick={(supervisorLevel) => onChange({ run: { supervisorLevel } })} />
       {supervisorStopped !== undefined && (
         // The pill already chosen sends nothing, so the button does.
@@ -270,7 +261,7 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
       {run.supervisorLevel !== 'off' && (
         <NumberRow
           label="Supervisor retries" value={run.supervisorRetryLimit} min={0} host={value}
-          hint={(n) => (n === 0 ? 'Never retry a task.' : `Retry one task up to ${plural(n, 'time', 'times')}.`)}
+          hint={retriesHint}
           onCommit={(supervisorRetryLimit) => onChange({ run: { supervisorRetryLimit } })}
         />
       )}

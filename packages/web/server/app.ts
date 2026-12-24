@@ -85,7 +85,10 @@ export function createApp(
     if (!isPhoneOrigin(c.req.raw)) return next();
     // Hono keeps what is read here for the route.
     const body: unknown = c.req.method === 'GET' ? undefined : await c.req.json().catch(() => undefined);
-    const decision = decidePhoneRequest({ method: c.req.method, path: c.req.path, workspaces: c.req.queries('workspace') ?? [], body });
+    const decision = decidePhoneRequest(
+      { method: c.req.method, path: c.req.path, workspaces: c.req.queries('workspace') ?? [], body },
+      () => pool.projects().map(({ path }) => path),
+    );
     if (!decision.allow) return c.json({ error: decision.reason }, decision.status);
     return next();
   });

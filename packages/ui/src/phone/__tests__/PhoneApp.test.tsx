@@ -1,0 +1,200 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createTask, RUN_SETTINGS_DEFAULTS, type Escalation, type RunView } from '@ordewell/core';
+import type { PhoneBridge, PhoneCallAnswer } from '../bridge';
+import { PhoneApp } from '../PhoneApp';
+import { PhoneNavigation } from '../navigation';
+import { PhoneSessionHost } from '../phoneSessionHost';
+import { PhoneTransport } from '../phoneTransport';
+
+/*
+ * The phone's session screen over the bridge the app answers, with a computer
+ * that holds one session.
+ */
+
+const TASK = { ...createTask({ id: 't1', order: 1, title: 'Parse the config' }), subtasks: [] };
+const waits: Escalation = {
+  id: 'failed:t1:1', kind: 'failed', task: { id: 't1', ref: '#1', title: 'Parse the config' }, attempt: 1, reason: 'Task #1 failed on attempt 1.',
+  options: [{ id: 'retry', label: 'Retry' }, { id: 'skip', label: 'Skip' }],
+};
+const runView = (escalations: Escalation[] = []): RunView => ({ tasks: [TASK], runMerge: null, handoff: null, mergeResult: null, escalations });
+
+function computer(connected = true) {
+  const asked: { route: string; params?: Record<string, string>; body?: unknown }[] = [];
+  const answers = new Map<string, PhoneCallAnswer>();
+  const held: { run: RunView; history: unknown[] } = { run: runView(), history: [] };
+  const ok = (data: unknown): PhoneCallAnswer => ({ status: 200, body: JSON.stringify(data) });
+  const plan = () => ({ tasks: [TASK], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: held.history });
+  const bridge = {
+    ready: vi.fn(),
+    call: vi.fn<PhoneBridge['call']>(async (route, params, body) => {
+      asked.push({ route, params, ...(body !== undefined ? { body: JSON.parse(body) } : {}) });
+      const said = answers.get(route);
+      if (said) return said;
+      if (route === 'sessions.load') return ok({ ok: true, goal: 'Ship it', plan: plan(), run: held.run });
+      if (route === 'settings.get') return ok({ run: RUN_SETTINGS_DEFAULTS });
+      if (route === 'plans.converseMessage') return ok({ plan: plan() });
+      return ok({ ok: true });
+    }),
+    // The computer greets a stream with the run as it stands, which has the host read the session.
+    follow: vi.fn<PhoneBridge['follow']>(async (stream) => {
+      transport.events.frame(stream, JSON.stringify({ type: 'connected', sessionId: 's1' }));
+      transport.events.frame(stream, JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: held.run, stream: 'd1', seq: 0 }));
+    }),
+    unfollow: vi.fn<PhoneBridge['unfollow']>(async () => undefined),
+    ask: vi.fn<PhoneBridge['ask']>(async () => null),
+    openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
+    screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
+  } satisfies PhoneBridge;
+  const start = { sessionId: 's1', workspace: '/w', connected, scale: 1 };
+  const transport: PhoneTransport = new PhoneTransport(bridge, start);
+  const host = new PhoneSessionHost(start, transport, bridge);
+  const count = (route: string) => asked.filter((a) => a.route === route).length;
+  return { asked, answers, held, bridge, transport, host, count, navigation: new PhoneNavigation(bridge) };
+}
+
+let open: ReturnType<typeof computer>;
+async function show(phone = computer()): Promise<typeof open> {
+  open = phone;
+  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} />);
+  await act(async () => { await open.host.show(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+  return open;
+}
+const tab = (name: RegExp) => screen.getByRole('tab', { name });
+const type = (text: string) => {
+  const field = screen.getByRole('textbox', { name: /message/i });
+  fireEvent.change(field, { target: { value: text } });
+  return field;
+};
+
+describe('the session screen on a phone', () => {
+  beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
+  afterEach(() => { open.host.release(); });
+
+  it('opens on the chat, and on Needs you when something waits', async () => {
+    await show();
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Plan/).getAttribute('aria-label')).toBe('Plan, 0 of 1 done');
+  });
+
+  it('opens a session that waits on what it waits for, and answers it once', async () => {
+    const phone = computer();
+    phone.held.run = runView([waits]);
+    await show(phone);
+    expect(tab(/^Needs you, 1 waiting/).getAttribute('aria-selected')).toBe('true');
+    await act(async () => { fireEvent.click(within(screen.getByRole('tabpanel', { name: /needs you/i })).getByRole('button', { name: /Retry/ })); });
+    expect(phone.count('plans.answerEscalation')).toBe(1);
+  });
+
+  it('stays in the chat for someone writing there when something comes to wait', async () => {
+    const phone = await show();
+    type('half a tho');
+    fireEvent.input(screen.getByRole('textbox', { name: /message/i }));
+    phone.held.run = runView([waits]);
+    act(() => phone.transport.events.frame(1, JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: phone.held.run, stream: 'd1', seq: 1 })));
+    await waitFor(() => expect(tab(/^Needs you, 1 waiting/)).toBeTruthy());
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('asks a checkpoint under Needs you, and leaves the plan its own tab', async () => {
+    const phone = computer();
+    const paused = { ...TASK, status: 'running' as const, checkpoint: { summary: 'Publish the numbers?', pausedAt: '2026-01-01T00:00:00.000Z' } };
+    phone.held.run = { ...runView([{ ...waits, id: 'checkpoint:t1:1', kind: 'checkpoint', reason: 'Checkpoint: Publish the numbers?', options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }] }]), tasks: [paused] } as unknown as RunView;
+    await show(phone);
+    expect(screen.getAllByText(/Publish the numbers\?/)).toHaveLength(1);
+    fireEvent.click(tab(/^Plan/));
+    expect(document.querySelector('#view-plan')?.textContent).toContain('Parse the config');
+    expect(document.querySelector('#view-plan')?.textContent).not.toContain('Publish the numbers?');
+  });
+
+  it('runs the plan', async () => {
+    const phone = await show();
+    fireEvent.click(tab(/^Plan/));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run' })); });
+    await waitFor(() => expect(phone.count('plans.execute')).toBe(1));
+  });
+
+  it('makes a new line on Return, and sends with the button', async () => {
+    const phone = await show();
+    const field = type('hello');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(phone.count('plans.converseMessage')).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    expect(phone.asked.find((a) => a.route === 'plans.converseMessage')?.body).toMatchObject({ message: 'hello', surface: 'phone' });
+  });
+
+  it('gives a message that never left back to the composer, and does not offer to send it for the person', async () => {
+    const phone = await show();
+    phone.answers.set('plans.converseMessage', { lost: 'not-made', error: 'The computer is not connected.' });
+    type('hello');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    await waitFor(() => expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('hello'));
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+    expect(phone.count('plans.converseMessage')).toBe(1);
+  });
+
+  it('says what went wrong wherever the person is', async () => {
+    const phone = await show();
+    phone.answers.set('plans.execute', { status: 409, body: '{"error":"The folder is busy"}' });
+    fireEvent.click(tab(/^Plan/));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run' })); });
+    await waitFor(() => expect(document.querySelector('.phone-problem')?.textContent).toContain('The folder is busy'));
+  });
+
+  it('refuses a command that belongs to the computer', async () => {
+    const phone = await show();
+    await act(async () => { await phone.host.handle({ type: 'sendMessage', text: '/planner', typed: true }); });
+    expect(phone.count('plans.converseMessage')).toBe(0);
+    expect(await screen.findByText('/planner is not available on the phone.')).toBeTruthy();
+  });
+
+  it('names a task to the app, which leads back from it to the plan and not out of the session', async () => {
+    const phone = await show();
+    fireEvent.click(tab(/^Plan/));
+    fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith('Task 1');
+    expect(screen.getByRole('heading', { name: 'Parse the config' })).toBeTruthy();
+    act(() => phone.navigation.goBack());
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(tab(/^Plan/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('asks with the question and its answers, the rest one tap away', async () => {
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, guide: { why: 'It did not pass.', recommended: { option: 'retry', reason: 'It may pass now.' }, effects: { retry: 'Runs it again.' }, afterwards: { byItself: true, text: 'The run carries on.' } } }]);
+    await show(phone);
+    const more = (await screen.findByText('More about this')).closest('details')!;
+    expect(more.open).toBe(false);
+    for (const text of ['It did not pass.', 'Runs it again.', 'The run carries on.']) expect(within(more).getByText(text)).toBeTruthy();
+    expect(screen.getByText(/It may pass now/).closest('details')).toBeNull();
+  });
+
+  it('waits for the connection, then opens by itself', async () => {
+    const phone = await show(computer(false));
+    // Nothing of its own to show: the app's wait stays until the page says where it is.
+    expect(phone.bridge.screen).not.toHaveBeenCalled();
+    expect(phone.asked).toEqual([]);
+    await act(async () => { phone.transport.events.status(true); });
+    await waitFor(() => expect(tab(/^Chat/)).toBeTruthy());
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('opens a link in a message only when it is tapped, through the app', async () => {
+    const phone = computer();
+    phone.held.history = [{ role: 'assistant', content: 'See [the docs](https://example.com/docs) <img src="https://example.com/x.png">', timestamp: '2026-01-01T00:00:00.000Z' }];
+    await show(phone);
+    expect(document.querySelector('img[src^="http"]')).toBeNull();
+    expect(phone.bridge.openLink).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText('the docs')); });
+    expect(phone.bridge.openLink.mock.calls).toEqual([['https://example.com/docs']]);
+  });
+
+  it('never leaves its session', async () => {
+    const phone = await show();
+    const before = phone.asked.length;
+    await phone.host.open('another');
+    expect(phone.asked).toHaveLength(before);
+    expect(phone.host.showing).toBe(true);
+  });
+});

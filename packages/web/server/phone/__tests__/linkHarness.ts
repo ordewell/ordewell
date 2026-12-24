@@ -19,6 +19,8 @@ import { TestPhone, until } from './testPhone';
 import { TestRelay } from './testRelay';
 
 const TOKEN = 'the-daemons-token';
+/** The one folder this computer has sessions in. */
+export const PROJECT = tmpdir();
 
 /** As much of the pool as the routes and the socket these tests reach. `sockets` are those following a session, by its id. */
 function fakePool() {
@@ -44,6 +46,9 @@ function fakePool() {
     workLive: vi.fn().mockReturnValue(false),
     runLive: vi.fn().mockReturnValue(false),
     recordUserAction: vi.fn(),
+    projects: vi.fn(() => [{ path: PROJECT, lastUsedAt: '2026-01-01T00:00:00.000Z' }]),
+    startOnce: vi.fn(async (_id: string, _workspace: string, start: () => Promise<unknown>) => start()),
+    startPlanning: vi.fn(async () => ({ tasks: [], runners: [], conversationHistory: [] })),
   };
   return { pool, sockets, session };
 }

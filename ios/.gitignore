@@ -14,3 +14,5 @@ xcuserdata
 .tools
 # Your own team and bundle id.
 Local.xcconfig
+# The session page, built from packages/ui: npm run build:phone -w packages/ui.
+App/Web

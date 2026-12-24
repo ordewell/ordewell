@@ -7,7 +7,7 @@ import type {
 } from '@ordewell/core';
 import {
   DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
-  runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
+  glued, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
 import type { ChatBridge } from '../bridge';
@@ -21,7 +21,7 @@ import { AgentDetection } from './AgentDetection';
 import { ChatRouter, type ChatHostPort } from './ChatRouter';
 import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { runSettingRiskConfirmations } from './confirmations';
-import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
+import { daemonCall, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
 import { daemonWebviewSession } from './daemonWebviewSession';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
@@ -144,14 +144,42 @@ function savedParts(saved: SessionResponse): SavedParts {
   return { goal: saved.meta.goal, conversation: JSON.stringify(saved.conversation), plan: JSON.stringify(saved.plan), run: JSON.stringify(saved.run) };
 }
 
+/** How a wait for the session's next read ended: drawn, refused by the computer, or the window left the session. */
+type Redrawn = 'drawn' | 'unread' | 'left';
+
 /** The host's timings, which a test shortens; each absent is the app's own. */
 export interface DaemonSessionHostOptions {
+  /** False where nothing says a session was restored: an open then costs one read less. */
+  tellRestored?: boolean;
+  /**
+   * Reads the session as soon as its socket is joined again, which also has a
+   * computer that restarted hold it once more: its socket says nothing of a
+   * session it has not loaded.
+   */
+  rereadOnRejoin?: boolean;
+  /** The id of the new session the host opens on; minted here without one. */
+  newSessionId?: string;
+  /**
+   * A new session's first message is never sent twice (the phone): one whose
+   * answer was lost, or that the computer says it has already, is looked for
+   * once the computer is there, and followed when it is.
+   */
+  startOnce?: boolean;
   detectionTimeoutMs?: number;
   watchMs?: number;
   pollMs?: number;
   loginTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+}
+
+/** How often, and how far apart, a new session that may have started is looked for before it is said not to have. */
+const START_LOOKS = 10;
+const START_LOOK_MS = 1000;
+
+/** A first message the computer may have: its answer never came, or the answer is that the session is there. */
+function mayHaveStarted(error: unknown): boolean {
+  return (error instanceof LostCall && error.lost === 'unanswered') || (error instanceof DaemonRefusal && error.code === 'session_exists');
 }
 
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
@@ -286,8 +314,13 @@ class Coalesced {
  * the session is fresh only the run is taken from what was read.
  */
 class SessionStream extends DaemonSessionStream {
-  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void) {
+  constructor(private readonly sessionView: SessionView, post: (msg: HostToWebview) => void, hooks: ConstructorParameters<typeof DaemonSessionStream>[2], private readonly fresh: () => boolean, private readonly turnSeen: (queued: boolean) => void, private readonly redrawn: () => void) {
     super(sessionView, post, hooks);
+  }
+
+  /** Reads now, for a socket that may have nothing to say until the session is loaded. */
+  reread(): void {
+    void this.reload();
   }
 
   // A hook rather than a look at the socket: a frame behind a load is applied only after it.
@@ -297,7 +330,11 @@ class SessionStream extends DaemonSessionStream {
   }
 
   protected override loaded(state: DaemonSessionState): StreamStamp | undefined {
-    if (!this.fresh()) return super.loaded(state);
+    if (!this.fresh()) {
+      const position = super.loaded(state);
+      this.redrawn();
+      return position;
+    }
     if (state.run) this.sessionView.adopt({ run: state.run });
     return undefined;
   }
@@ -375,6 +412,8 @@ export class DaemonSessionHost {
   /** What each chat instance keeps across a remount, by the place it is drawn in. */
   private readonly savedStates = new Map<string, unknown>();
   private rejoin: (() => void) | null = null;
+  /** Waiting for the session to be drawn from its next read, or for the window to leave it. */
+  private readonly redraws: Array<(redrawn: Redrawn) => void> = [];
   private readonly rejoinBackoff = new ReconnectBackoff();
   /** Continue here is adopting the session: a second click is the same takeover, not another. */
   private continuing = false;
@@ -435,6 +474,8 @@ export class DaemonSessionHost {
   private heldPicks: Promise<unknown> = Promise.resolve();
   /** How the daemon tells this window's queued messages and Stop from another client's. */
   private readonly clientId = randomHex();
+  /** Told that the host is let go, while something waits for the daemon. */
+  private readonly letGo = new Set<(there: boolean) => void>();
   /** Turns the daemon has opened from its queue, so a failure answered after one is not shown over it. */
   private queuedTurns = 0;
 
@@ -465,9 +506,13 @@ export class DaemonSessionHost {
         // Until the daemon's turn is seen there is nothing to wait behind there, and the chat holds.
         ready: () => this.snapshot.state.isResearchActive && !this.fresh,
         add: async (text, attachments) => {
-          await this.call('plans.queueMessage', { sessionId: this.sessionId }, {
-            message: text, surface: this.env.surface, client: this.clientId, ...(attachments?.length ? { attachments: [...attachments] } : {}),
-          });
+          try {
+            await this.call('plans.queueMessage', { sessionId: this.sessionId }, {
+              message: text, surface: this.env.surface, client: this.clientId, ...(attachments?.length ? { attachments: [...attachments] } : {}),
+            });
+          } catch (error) {
+            if (!(error instanceof LostCall) || error.lost !== 'unanswered' || !await this.arrived(text, false)) throw error;
+          }
         },
         remove: async (id) => {
           const answer = await this.call('plans.unqueueMessage', { sessionId: this.sessionId, queueId: id });
@@ -496,7 +541,7 @@ export class DaemonSessionHost {
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => this.agents.windowFocused());
-    const sessionId = mintSessionId();
+    const sessionId = options.newSessionId ?? mintSessionId();
     this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
     this.follow(sessionId);
   }
@@ -865,7 +910,7 @@ export class DaemonSessionHost {
     // Read before the load: a session this daemon already holds is live, and a
     // load of a saved one always answers with a run. This is what tells a
     // restored session (W17) from one that was already at work.
-    const wasLive = await this.savedIsLive(sessionId);
+    const wasLive = this.options.tellRestored === false || await this.savedIsLive(sessionId);
     if (superseded()) return;
     let adopted: AdoptSessionResponse;
     try {
@@ -1171,6 +1216,7 @@ export class DaemonSessionHost {
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
   release(): void {
+    for (const gone of [...this.letGo]) gone(false);
     this.dispose();
     this.offFocus();
     this.agents.dispose();
@@ -1307,11 +1353,16 @@ export class DaemonSessionHost {
             ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}), ...attachments,
           });
         } catch (error) {
-          if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
+          let unknown: LostCall | undefined;
+          if (this.options.startOnce && mayHaveStarted(error)) {
+            if (await this.startStands(sessionId, planner)) return;
+            heldRunners.unsend();
+            unknown = new LostCall(messageOf(error), 'unanswered');
+          } else if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
           this.unsent(sessionId, heldPlanner, heldRunners);
-          throw error;
+          throw unknown ?? error;
         } finally {
           if (sessionId === this.sessionId) this.firstMessage = null;
         }
@@ -1323,9 +1374,16 @@ export class DaemonSessionHost {
         this.update({ goal: text });
       } else {
         const message = { message: text, surface: this.env.surface, client: this.clientId, ...attachments };
-        response = now
-          ? await this.call('plans.converseMessageNow', { sessionId }, { ...message, ...(queued ? { queued } : {}) })
-          : await this.call('plans.converseMessage', { sessionId }, message);
+        try {
+          response = now
+            ? await this.call('plans.converseMessageNow', { sessionId }, { ...message, ...(queued ? { queued } : {}) })
+            : await this.call('plans.converseMessage', { sessionId }, message);
+        } catch (error) {
+          // A turn lasts longer than a phone's connection: one that goes on is followed again, not failed.
+          const said = error instanceof LostCall && error.lost === 'unanswered' ? this.view.conversation.lastSaid() : undefined;
+          if (said === undefined || !said.endsWith(text) || !await this.arrived(said, true)) throw error;
+          return;
+        }
         if (sessionId !== this.sessionId) return;
       }
       this.showPlan(response.plan);
@@ -1333,7 +1391,7 @@ export class DaemonSessionHost {
       // A Send now's message the chat gives back to the composer instead. The
       // socket can say a queued turn opened before this answer arrives.
       if (this.queuedTurns === queuedBefore) this.showError(error, now ? undefined : text);
-      outcome = { ok: false, ...(error instanceof DaemonRefusal ? { code: error.code } : {}) };
+      outcome = { ok: false, ...(error instanceof DaemonRefusal ? { code: error.code } : {}), ...(error instanceof LostCall ? { unsent: true } : {}) };
     });
     return outcome;
   }
@@ -1371,13 +1429,51 @@ export class DaemonSessionHost {
   }
 
   /**
+   * Whether the session of a first message that may have arrived is there:
+   * followed from now on if so. One the computer is only just opening is not
+   * saved yet, so it is asked for more than once.
+   */
+  protected async startStands(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<boolean> {
+    const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
+    for (let looked = 0; looked < START_LOOKS;) {
+      if (!await this.reachable()) return true;
+      try {
+        await this.continueKept(sessionId, sent);
+        if (sessionId !== this.sessionId) return true;
+        if (!this.fresh) {
+          // Drawn first: only then is it known whether its turn still runs, which what is typed next waits for.
+          await new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); });
+          return true;
+        }
+        looked += 1;
+        if (looked < START_LOOKS) await sleep(START_LOOK_MS);
+      } catch (error) {
+        // The connection went again: that look said nothing.
+        if (!(error instanceof LostCall)) throw error;
+        await sleep(START_LOOK_MS);
+      }
+    }
+    return false;
+  }
+
+  /** Settles once the daemon is there: false when the host was let go first. */
+  private reachable(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const done = (there: boolean): void => { off(); this.letGo.delete(done); resolve(there); };
+      const off = this.transport.onStatus(({ state }) => { if (state === 'connected') done(true); });
+      this.letGo.add(done);
+      void this.transport.status().then(({ state }) => { if (state === 'connected') done(true); }, () => undefined);
+    });
+  }
+
+  /**
    * Before the next send after a first turn the daemon could not be asked
    * about: a session it kept is loaded and continued, its goal still waiting
    * in it for the planner, so a start can never plan anew over it. None kept
    * leaves the session fresh, for the send to start; a daemon still away
    * fails the send, and the one after asks again.
    */
-  private async continueKept(sessionId: string): Promise<void> {
+  private async continueKept(sessionId: string, sent: SessionPlannerChoice | null = null): Promise<void> {
     let adopted: AdoptSessionResponse;
     try {
       adopted = await this.call('sessions.load', { id: sessionId, workspace: this.workspace });
@@ -1389,7 +1485,7 @@ export class DaemonSessionHost {
     if (sessionId !== this.sessionId) return;
     this.unconfirmed = null;
     this.fresh = false;
-    this.releaseHeldPlanner(sessionId, this.heldPlanner, null);
+    this.releaseHeldPlanner(sessionId, this.heldPlanner, sent);
     this.releaseHeldRunners(sessionId, this.heldRunners);
     this.update({ goal: adopted.goal });
     this.showLoaded(adopted);
@@ -1526,7 +1622,7 @@ export class DaemonSessionHost {
     await this.plannerTurn(async (sessionId) => {
       const response = await this.call('plans.compact', { sessionId });
       if (sessionId === this.sessionId) this.showPlan(response.plan);
-    }, (error) => this.showError(new Error(`Could not condense the conversation: ${messageOf(error)}: nothing was changed.`)));
+    }, (error) => this.showError(error instanceof LostCall ? error : new Error(`Could not condense the conversation: ${messageOf(error)}: nothing was changed.`)));
     // What was typed while it condensed waits for it like any turn's.
     if (condensed === this.sessionId) await this.chat.turnEnded();
   }
@@ -2169,7 +2265,7 @@ export class DaemonSessionHost {
         : (await this.call('sessions.load', { id: sessionId, workspace: this.workspace })).plan;
       if (plan && sessionId === this.sessionId) this.showPlan(plan);
     } catch (error) {
-      if (sessionId === this.sessionId) this.showError(error);
+      if (sessionId === this.sessionId) this.readFailed(error);
     }
   }
 
@@ -2193,9 +2289,16 @@ export class DaemonSessionHost {
     const signIn = error instanceof DaemonRefusal ? error.signIn : undefined;
     this.emit({
       type: 'showError', error: messageOf(error),
-      ...(noPlanner ? { code: 'planner_not_ready' as const } : resend !== undefined ? { resend } : {}),
+      ...(noPlanner ? { code: 'planner_not_ready' as const }
+        // The words are back in the composer, or what was asked may be done: sending again is the person's to choose.
+        : error instanceof LostCall ? { code: 'connection_lost' as const, ...(error.lost === 'unanswered' ? { mayBeDone: true as const } : {}) } : resend !== undefined ? { resend } : {}),
       ...(signIn ? { signIn } : {}),
     });
+  }
+
+  /** A read lost with the connection is made again with it, and the host says the connection is gone: it is no news of the session's. */
+  private readFailed(error: unknown): void {
+    if (!(error instanceof LostCall)) this.showError(error);
   }
 
   private cue(cue: SessionCue): void {
@@ -2261,6 +2364,7 @@ export class DaemonSessionHost {
     this.leaveHolder(sessionId);
     this.cancelHolderWatch();
     this.dispose();
+    this.settleRedraws('left');
     for (const log of this.taskLogs.values()) log.setState(undefined);
     this.taskLogs.clear();
     this.fresh = fresh;
@@ -2297,7 +2401,7 @@ export class DaemonSessionHost {
       const settings = await this.call('settings.get', { workspace: this.workspace, sessionId });
       if (sessionId === this.sessionId && typeof settings.run === 'object' && settings.run !== null) this.emitRunSettings(settings);
     } catch (error) {
-      if (sessionId === this.sessionId) this.emit({ type: 'showError', error: `Could not read this session's run settings: ${messageOf(error)}` });
+      if (sessionId === this.sessionId && !(error instanceof LostCall)) this.emit({ type: 'showError', error: `Could not read this session's run settings: ${messageOf(error)}` });
     }
   }
 
@@ -2309,12 +2413,16 @@ export class DaemonSessionHost {
     void this.transport.leave(joined);
   }
 
-  private follow(sessionId: string): void {
+  private follow(sessionId: string, reread = false): void {
     const stream = new SessionStream(this.view, (msg) => this.emit(msg), {
       load: () => this.load(sessionId),
       cue: (cue) => this.cue(cue),
       notice: (notice) => this.view.conversation.note('system', notice.message),
-      failed: (error) => this.showError(error),
+      failed: (error) => {
+        this.readFailed(error);
+        // Refused, not lost: no later read will draw what waits for this one.
+        if (!(error instanceof LostCall) && sessionId === this.sessionId) this.settleRedraws('unread');
+      },
     }, () => this.fresh, (queued) => {
       // A queued message going ends what a failed turn offered (ADR-0017 Q2):
       // the conversation has moved on, and Try Again would draw it twice.
@@ -2324,7 +2432,7 @@ export class DaemonSessionHost {
       }
       // What was typed before the daemon's turn was seen joins its queue now.
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
-    });
+    }, () => { if (sessionId === this.sessionId) this.settleRedraws('drawn'); });
     this.stream = stream;
     this.unsubscribe = this.transport.subscribe(sessionId, (event) => {
       if (this.stream !== stream) return;
@@ -2375,6 +2483,10 @@ export class DaemonSessionHost {
       }
       const wasGenerating = this.generating;
       stream.receive(event.frame);
+      if (reread && event.frame.type === 'connected') {
+        reread = false;
+        stream.reread();
+      }
       // The daemon saved the session as it admitted the first message, before the turn started: it is listed now.
       if (event.frame.type === 'planner_turn_started' && this.fresh && this.firstMessage !== null && this.snapshot.goal !== this.firstMessage) this.update({ goal: this.firstMessage });
       this.toTaskLogs(event.frame);
@@ -2412,7 +2524,7 @@ export class DaemonSessionHost {
     const again = (): void => {
       if (sessionId !== this.sessionId) return;
       this.dispose();
-      this.follow(sessionId);
+      this.follow(sessionId, this.options.rereadOnRejoin);
     };
     const offStatus = this.transport.onStatus((status) => { if (status.state === 'connected') again(); });
     const timer = setTimeout(() => {
@@ -2457,6 +2569,31 @@ export class DaemonSessionHost {
     this.leaveHolder();
     this.update({ link: null });
     await this.open(sessionId);
+  }
+
+  /**
+   * Whether the session has `text`, a message that left and got no answer. Only
+   * the computer knows: its socket is joined again, once there is a way to it,
+   * and what the read that follows draws is the answer. `drawn`: the chat shows
+   * the message already, as a turn's is and a queued one is not. What was held
+   * here for that turn goes back to the composer, since the redraw drops it.
+   */
+  private async arrived(text: string, drawn: boolean): Promise<boolean> {
+    const { conversation } = this.view;
+    const before = conversation.timesSaid(text) + (drawn ? 0 : 1);
+    const held = conversation.takeHeld();
+    const redrawn = new Promise<Redrawn>((resolve) => { this.redraws.push(resolve); });
+    this.dispose();
+    this.follow(this.sessionId, true);
+    // Left meanwhile: another session's composer is no place for it.
+    const how = await redrawn;
+    if (how === 'left') return true;
+    if (held.length > 0) conversation.giveBack(glued(held.map((p) => p.text)), held.flatMap((p) => p.attachments ?? []));
+    return how === 'drawn' && (conversation.timesSaid(text) >= before || conversation.queues(text));
+  }
+
+  private settleRedraws(redrawn: Redrawn): void {
+    for (const resolve of this.redraws.splice(0)) resolve(redrawn);
   }
 
   private cancelRejoin(): void {

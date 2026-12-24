@@ -11,26 +11,25 @@ struct DemoSessionsView: View {
             if let recording {
                 List {
                     Section {
-                        Label(recording.computer.name, systemImage: "laptopcomputer")
-                    } footer: {
-                        Text("A recorded sample: nothing here runs, and no computer is needed.")
-                    }
-                    Section("Sessions") {
                         ForEach(recording.sessions) { session in
                             NavigationLink(value: Route.demoSession(session.id)) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(session.title).font(.headline)
-                                    Text(session.workspace).font(.footnote).foregroundStyle(.secondary)
+                                    Text(session.title)
+                                    Text(session.workspace).font(.subheadline).foregroundStyle(.secondary)
                                 }
+                                .padding(.vertical, 2)
                             }
                         }
+                    } footer: {
+                        Text("Two recorded samples. Nothing here runs, and no computer is needed.")
                     }
                 }
             } else {
-                ContentUnavailableView("The demo did not load", systemImage: "exclamationmark.triangle")
+                Notice("The demo did not load", symbol: "exclamationmark.triangle", text: "Install the app again to get it back.")
             }
         }
         .navigationTitle("Demo")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -54,29 +53,27 @@ struct DemoSessionView: View {
                 content(session: session, player: player, elapsed: elapsed)
             }
             .navigationTitle(session.title)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Replay") { started = Date() }
                 }
             }
         } else {
-            ContentUnavailableView("No such session", systemImage: "questionmark")
+            Notice("No such session", symbol: "questionmark", text: "Go back and choose another.")
         }
     }
 
     private func content(session: DemoRecording.Session, player: DemoPlayer, elapsed: Double) -> some View {
         List {
-            Section("Goal") {
-                Text(session.goal)
-            }
             Section("Tasks") {
                 ForEach(player.tasks(at: elapsed)) { task in
-                    HStack {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Image(systemName: Self.symbol(task.status))
                             .foregroundStyle(Self.color(task.status))
-                        VStack(alignment: .leading) {
-                            Text("\(task.order). \(task.title)")
-                            Text(task.runner).font(.caption).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(task.title)
+                            Text(task.runner).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -109,7 +106,7 @@ struct DemoSessionView: View {
         switch status {
         case .todo: return .secondary
         case .running: return .blue
-        case .awaiting: return .orange
+        case .awaiting: return .attention
         case .done: return .green
         case .failed: return .red
         }
@@ -121,7 +118,7 @@ private struct EventRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(tint)
+            Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
             Text(event.text)
         }
         .padding(.vertical, 2)
@@ -139,9 +136,9 @@ private struct EventRow: View {
     private var tint: Color {
         switch event.kind {
         case .user: return .primary
-        case .planner: return .purple
+        case .planner: return .accentColor
         case .task: return .secondary
-        case .needsYou: return .orange
+        case .needsYou: return .attention
         }
     }
 }

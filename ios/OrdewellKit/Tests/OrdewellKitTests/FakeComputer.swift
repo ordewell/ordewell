@@ -19,6 +19,8 @@ final class FakeComputer: @unchecked Sendable {
     private var phones: [String: (name: String, noise: Data)] = [:]
     private var inbox: [Data] = []
     private var isSilent = false
+    /// Speaks the channel on each session, when a test sets it.
+    var daemon: FakeDaemon?
 
     init() throws {
         struct File: Decodable { let keys: WireKeys }
@@ -90,8 +92,9 @@ final class FakeComputer: @unchecked Sendable {
             return [.control(.allow(phone: phone)), .control(.pairingClose(pairing: id))]
         }
         if let session = sessions[phone] {
-            if let message = try session.receive(payload) { inbox.append(message) }
-            return []
+            guard let message = try session.receive(payload) else { return [] }
+            inbox.append(message)
+            return try (daemon?.receive(message) ?? []).flatMap { try session.send($0).map { .data(peer: phone, payload: $0) } }
         }
         if phones[phone] == nil || pending != nil, let (id, secret) = pending,
            let reply = try? respond(.pair, payload, phone: phone, bound: Base64URL.decode(id)!, psks: [secret]) {
@@ -103,6 +106,7 @@ final class FakeComputer: @unchecked Sendable {
         let reply = try respond(.connect, payload, phone: phone, bound: Base64URL.decode(phone)!, psks: [])
         guard reply.session.remoteStatic == listed.noise else { return [] }
         sessions[phone] = reply.session
+        daemon?.connected()
         return [.data(peer: phone, payload: reply.message)]
     }
 

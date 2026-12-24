@@ -25,6 +25,7 @@
     "build": "npm run build -w packages/core && npm run build -w packages/ui && npm run build -w packages/vscode && npm run build -w packages/cli && npm run build -w packages/web && npm run build -w packages/desktop",
     "build:core": "npm run build -w packages/core",
     "build:ui": "npm run build -w packages/ui",
+    "build:phone": "npm run build:phone -w packages/ui",
     "build:vscode": "npm run build -w packages/vscode",
     "build:cli": "npm run build -w packages/cli",
     "watch": "npm run watch -w packages/core",

@@ -427,6 +427,7 @@ export { inProcessProvider } from './plugins/types';
 export * from './utils/fsHelpers';
 export * from './utils/stateStore';
 export * from './utils/sessionStore';
+export { getSessionsDir } from './utils/sessionDir';
 export { qrCode } from './utils/qrCode';
 export { isPinnableId, listPins, migratePins, pinnedFirst, pinSession, pinsRecordedSince, unpinSession } from './utils/sessionPins';
 export { watchSessionList, type SessionListChange } from './utils/sessionListWatch';

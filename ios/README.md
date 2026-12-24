@@ -3,15 +3,16 @@
 The Ordewell iOS app (#376): a phone that reaches a computer's sessions through
 the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
-It pairs with a computer, remembers it and stays connected to it, and opens in
-demo mode (a recorded sample session, no computer needed). It shows no real
-session yet, and no released version of Ordewell shows a pairing code yet.
+It pairs with a computer, remembers it and stays connected to it, lists the
+computer's sessions, starts new ones, and follows and controls each one. Demo mode shows a
+recorded sample session with no computer needed. No released version of Ordewell
+shows a pairing code yet.
 
 | Path | What |
 |---|---|
 | `Signing.xcconfig` | The team and bundle id the app is signed with, and where your own go (below). |
 | `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, `App/Info.plist` and `App/Ordewell.entitlements` are generated from it and never committed. |
-| `App/` | The SwiftUI app: the computers list, one computer, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
+| `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
 OrdewellKit holds:
@@ -44,12 +45,23 @@ OrdewellKit holds:
   answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
   session. `ComputerLinks` holds them all, and the phone's keys, only while the
   app is in front and unlocked.
-- `Channel/`: the calls and streams a phone makes inside the session
-  ([ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)),
-  a port of `packages/core/src/remote/channel` held to
-  `protocol/vectors/channel.json`. Nothing in the app uses it yet.
+- `Channel/`: the phone's end of
+  [ADR-0090](../docs/adr/surfaces/0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md).
+  `PhoneChannel` is its messages and state, a port of
+  `packages/core/src/remote/channel` held to `protocol/vectors/channel.json`.
+  `ComputerChannel` is what a screen holds: it calls and follows over whichever link the computer has now, keeps
+  the clocks, and says what is known of a call the connection cut off. It never
+  sends one again.
+- `Sessions/`: the sessions list, `NewSession` (a session still to be started: its
+  id, and the projects it may start in), and `SessionRoutes`, the one place a daemon
+  route becomes a request. Its table, `Resources/session-routes.json`, is
+  written from `packages/ui/src/phone/routes.ts` (`npx vitest run src/phone -u`
+  in `packages/ui`).
+- `Web/`: the session screen's web view and the walls around it (below).
 - `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
-- `Security/AppLock.swift`: the optional Face ID lock.
+- `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
+  screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
+  alone, so a draft is there again once it is unlocked.
 
 ## Test OrdewellKit
 
@@ -88,33 +100,91 @@ cd ios/OrdewellKit
 xcodebuild test -scheme OrdewellKit -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
+## The session screen
+
+One session is drawn by `packages/ui`, the view Desktop and the editor use, in a
+web view. Its phone half is `packages/ui/src/phone`: the layout, the few
+messages of the bridge (`bridge.ts`), and the session's logic over them. The
+rest is native: the list, the title, the connection's state, questions to
+confirm, and every key and socket.
+
+`npm run build:phone` writes the page's script and stylesheet into `App/Web/`,
+which git ignores, and the app ships them. Nothing of the page comes from the
+network or the computer. Everything a session says is untrusted, so the walls
+are these, and `SessionWebViewTests.swift` attacks each:
+
+- The page allows no script. The app's own runs in a content world of its own,
+  which alone has the bridge.
+- A content policy and a content rule list block every load but the page's own
+  two files, and no navigation but the app's own is let through.
+- The bridge takes nine messages. A call names a route by its id, and
+  `SessionRoutes` holds it to the session on screen and to the table.
+- A link opens outside the app, after a tap, when it is `https`.
+
+### New session and settings
+
+*New session* on the list asks for a project and a goal. The projects are the
+folders the computer has saved sessions in, the last used first, and the
+computer refuses a phone every other folder. Nothing is typed as a path and
+nothing of the disk is browsed. The planner, model and runners are the last
+session's, in one line that opens onto the choice. The app makes the session's
+id once and the computer takes each id once, so a double tap or a lost
+connection cannot start it twice.
+
+A task and the settings are screens inside the session: the page names each to
+the app, which draws the title and the one way back.
+
+The sliders button in a session opens its settings, in the words of Desktop's
+Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,
+Autorun and merging at gates are confirmed first. A task's runner and model are
+under *Details* on the task, for as long as Desktop's card lets them change. All
+names, their order and what is chosen come from the computer.
+
+Left to the computer on purpose:
+
+- API keys, runner accounts and sign-ins, containers, the relay and the paired
+  phones, updates, and the claude.ai connectors of the account. The computer
+  refuses a phone all of these.
+- Skills are neither added nor removed from a phone, which has no route for it.
+  It does read their names, for the composer's `/` list.
+- What Desktop keeps under *Advanced* (Subplanners, log cleanup, the commit
+  trailer, wake-up reads), the models each runner may offer, and typing a model
+  id that is not listed.
+
 ## Build and run the app
 
 You need Xcode 26 and XcodeGen (`brew install xcodegen`, or the release CI
 pins in `.github/workflows/ci.yml`, unpacked into `ios/.tools/`, which git
-ignores).
+ignores). The session screen comes from the repository's npm packages, so build
+it first, and again after a change under `packages/ui`:
 
 ```sh
+npm ci && npm run build:core && npm run build:phone   # in the repository's root
 cd ios
 xcodegen generate
 open Ordewell.xcodeproj
 ```
 
 Run the `Ordewell` scheme on an iPhone or iPad simulator, and tap *Try the
-demo*. The simulator has no camera, so *Pair a computer* takes a pasted
-`ordewell://pair?...` link; the vectors in `protocol/vectors/wire.json` under
+demo*. The simulator has no camera, so *Pair a computer* takes a link from the
+clipboard, `ordewell://pair?...`; the vectors in `protocol/vectors/wire.json` under
 `pairingUri` are valid ones, though each has long expired.
 
 From the command line, as CI builds it:
 
 ```sh
+mkdir -p App/Web && xcodegen generate   # Xcode copies the page's folder, empty or not
 xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ORDEWELL_WITHOUT_WEB=YES
 ```
+
+`ORDEWELL_WITHOUT_WEB=YES` leaves the session page out, for a build with no npm
+packages: such an app says the page is missing when a session is opened.
 
 ## Run it on your own iPhone
 
-A free Apple ID is enough.
+A free Apple ID is enough. Build the session page first, with the `npm` line
+above: Xcode stops and says so without it.
 
 1. In Xcode, open *Settings > Accounts* and add your Apple ID.
 2. Find your team id: in *Keychain Access*, open your *Apple Development*
@@ -147,7 +217,9 @@ on iOS 18 and iOS 26.
 The `ios` job in `.github/workflows/ci.yml` runs on `macos-26`. It generates
 the project, runs OrdewellKit's tests on a simulator, and builds the app for
 the simulator. It checks out `ios/`, `protocol/` and `scripts/` alone, so
-nothing here can read a file from the rest of the repository.
+nothing here can read a file from the rest of the repository, and the app is
+built there without its session page. `packages/ui`'s suite proves that page
+builds and loads nothing else, and OrdewellKit's proves the web view around it.
 `scripts/change-scope.mjs` runs it for a change under `ios/` or `protocol/`, and
 for one it cannot judge, such as to the workflow or the scope scripts; a change
 to this README runs nothing.
@@ -156,6 +228,5 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-The daemon's side of pairing and the relay link, sessions, the shared web views
-and their phone-width styles, push and the Notification Service Extension, and App
-Store and TestFlight builds are later tasks.
+Push and the Notification Service Extension, and App Store and TestFlight builds
+are later tasks.

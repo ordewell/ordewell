@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { taskLabel, type EscalationAnswers } from './escalationAnswers';
+import { useTouch } from '../touch';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
 
@@ -34,6 +35,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
   const barRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const { sending, refusals } = answers;
+  const touch = useTouch();
   const mergeHeld = useContext(MergeHeldContext);
   // While the host's own merge runs (Desktop's Stash and merge), a Merge all here would merge it again: it waits.
   const merging = useContext(MergeRunningContext);
@@ -133,7 +135,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                   )}
                 </div>
                 <div className="escalation-entry-reason">{escalation.reason}</div>
-                {guide && <GuideWhy guide={guide} />}
+                {guide && !touch && <GuideWhy guide={guide} />}
                 {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}
                 {busy !== undefined ? (
                   <div className="escalation-entry-sending" role="status">Sending: {busy}&hellip;</div>
@@ -188,7 +190,13 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                         );
                       })}
                     </span>
-                    {guide && (
+                    {guide && touch && (
+                      <>
+                        {guide.recommended.option && <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />}
+                        <GuideEffects guide={guide} options={escalation.options} label="More about this" why />
+                      </>
+                    )}
+                    {guide && !touch && (
                       <>
                         <GuideRecommended guide={guide} options={escalation.options} id={recommendedId} />
                         <GuideEffects guide={guide} options={escalation.options} />

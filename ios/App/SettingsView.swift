@@ -2,6 +2,7 @@ import OrdewellKit
 import SwiftUI
 
 struct SettingsView: View {
+    @Binding var path: [Route]
     @EnvironmentObject private var lock: AppLock
 
     var body: some View {
@@ -14,14 +15,16 @@ struct SettingsView: View {
                 .disabled(!lock.isAvailable)
             } footer: {
                 Text(lock.isAvailable
-                    ? "Ordewell asks for Face ID when it opens and before it connects. If you change the faces or fingers on this phone, you pair your computers again."
+                    ? "Ordewell asks for it when it opens. If you change the faces or fingers on this phone, you pair your computers again."
                     : "Set up Face ID or Touch ID on this device to use this.")
             }
-            Section("About") {
+            Section {
+                Button("Try the demo") { path.append(.demo) }
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
         }
         .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -34,7 +37,7 @@ struct LockView: View {
             Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary).accessibilityHidden(true)
             Text("Ordewell is locked").font(.title3.weight(.semibold))
             Button("Unlock") { Task { await lock.unlock() } }
-                .buttonStyle(.borderedProminent)
+                .mainAction()
             if !lock.isAvailable {
                 Text("Face ID is off or paused on this phone. Lock and unlock the phone with its passcode, or turn Face ID back on in Settings.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -43,7 +46,7 @@ struct LockView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .onGround()
     }
 }
 
@@ -53,8 +56,7 @@ struct CoverView: View {
         Image(systemName: "lock.fill")
             .font(.system(size: 44)).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemBackground))
-            .ignoresSafeArea()
+            .onGround()
             .accessibilityHidden(true)
     }
 }

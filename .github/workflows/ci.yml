@@ -832,7 +832,9 @@ jobs:
       - name: Generate the Xcode project
         id: ios-project
         working-directory: ios
+        # The session page's folder stays empty: the job has no npm packages to build it, and Xcode copies the folder it is told of.
         run: |
+          mkdir -p App/Web
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
           echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
@@ -850,7 +852,8 @@ jobs:
       - name: Build the app for the simulator
         id: ios-app-build
         working-directory: ios
-        run: xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+        # Without the session page, which npm builds and packages/ui's suite proves (ios/README.md).
+        run: xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ORDEWELL_WITHOUT_WEB=YES -quiet
 
       - name: Confirm every step this change owed ran
         id: confirm

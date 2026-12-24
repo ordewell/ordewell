@@ -53,6 +53,8 @@ export class ConversationViewHost {
   private held: PromptHold = EMPTY_HOLD;
   /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
   private shared: readonly QueuedPrompt[] = [];
+  /** The queue as it stood before a Send now took from it, until the session says how it stands. */
+  private takenFrom: readonly QueuedPrompt[] | null = null;
   /** The open turn produced output since the last flush; see `plannerTurnAlive`. */
   private alive = false;
   /** The planner is parked on the agent probe; a webview that opens now was never told. */
@@ -101,6 +103,26 @@ export class ConversationViewHost {
     return this.held.length > 0;
   }
 
+  /**
+   * How many of the user's messages drawn here say `text`, whole or as lines of
+   * their own: the session sends what is queued together as one message.
+   */
+  timesSaid(text: string): number {
+    const said = `\n${text.trim()}\n`;
+    return this.view.blocks.filter((block) => isUserMessage(block) && block.type === 'message' && `\n${block.text.trim()}\n`.includes(said)).length;
+  }
+
+  /** What the newest of them says. */
+  lastSaid(): string | undefined {
+    const newest = [...this.view.blocks].reverse().find(isUserMessage);
+    return newest?.type === 'message' ? newest.text : undefined;
+  }
+
+  /** Whether the queue every client shares holds `text`. */
+  queues(text: string): boolean {
+    return this.shared.some((prompt) => prompt.text.trim() === text.trim());
+  }
+
   /** Everything held here, handed over to a queue every client shares. */
   takeHeld(): PromptHold {
     const held = this.held;
@@ -110,6 +132,7 @@ export class ConversationViewHost {
 
   /** The shared queue as the session says it stands now. */
   showQueue(queue: readonly QueuedPrompt[]): void {
+    this.takenFrom = null;
     if (queue.length === 0 && this.shared.length === 0) return;
     this.shared = queue;
     this.post({ type: 'sharedQueue', queue: shownQueue(queue) });
@@ -129,8 +152,15 @@ export class ConversationViewHost {
   takeQueued(files = 0): HeldPrompt[] {
     const n = messagesThatFit(this.shared, files);
     const taken = this.shared.slice(0, n).map((p) => ({ text: p.text, ...(p.files?.length ? { attachments: p.files } : {}) }));
-    this.showQueue(this.shared.slice(n));
+    const before = this.shared;
+    this.showQueue(before.slice(n));
+    this.takenFrom = before;
     return taken;
+  }
+
+  /** The Send now never reached the session, which still holds its queue, unless it has said how that stands since. */
+  returnQueued(): void {
+    if (this.takenFrom) this.showQueue(this.takenFrom);
   }
 
   /**
@@ -196,16 +226,17 @@ export class ConversationViewHost {
    * as the user's, and goes back to the composer with what was held behind it,
    * above anything typed since, so none of it is sent into the same refusal
    * and nothing has to be typed again (as the TUI's giveBackUnsent does).
+   * `drawn`: what the chat shows for it, where that is more than goes back.
    */
-  unsent(text: string, attachments: readonly Attachment[] = []): void {
+  unsent(text: string, attachments: readonly Attachment[] = [], shown = text): void {
     const { blocks } = this.view;
     let at = blocks.length - 1;
     while (at >= 0 && !isUserMessage(blocks[at])) at--;
     const drawn = blocks[at];
-    if (drawn?.type === 'message' && drawn.text === text) this.show({ ...this.view, blocks: [...blocks.slice(0, at), ...blocks.slice(at + 1)] });
+    if (drawn?.type === 'message' && drawn.text === shown) this.show({ ...this.view, blocks: [...blocks.slice(0, at), ...blocks.slice(at + 1)] });
     const held = unsendAll(this.held);
     if (held) this.showHeld(held.rest);
-    this.giveBack(held ? aheadOfDraft(text, held.text) : text, [...attachments, ...(held?.attachments ?? [])]);
+    this.giveBack(held ? [text, held.text].filter(Boolean).join('\n') : text, [...attachments, ...(held?.attachments ?? [])]);
   }
 
   /**

@@ -982,6 +982,18 @@ export interface WorkspacesResponse {
   workspaces: string[];
 }
 
+/** A folder this computer has a saved session in. */
+export interface KnownProject {
+  path: string;
+  /** When a session in it last changed (ISO). */
+  lastUsedAt: string;
+}
+
+/** What `workspaces.projects` answers: the last used first. */
+export interface ProjectsResponse {
+  projects: KnownProject[];
+}
+
 /**
  * The repositories and branches a run would isolate, as a surface shows them
  * before there is a run. Read-only: nothing about it is authoritative once a

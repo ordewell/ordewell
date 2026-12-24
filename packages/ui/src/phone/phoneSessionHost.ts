@@ -1,0 +1,112 @@
+import { isBuiltinSlashCommand, resolveSlashAlias } from '../shared/slashCommands';
+import type { WebviewToHost } from '../shared/protocol';
+import { lessAskingConfirmation } from '../host/confirmations';
+import { DaemonSessionHost, type DaemonSessionHostOptions } from '../host/DaemonSessionHost';
+import type { Confirm, HostEnv } from '../host/hostEnv';
+import type { PhoneBridge, PhoneSessionStart } from './bridge';
+import type { PhoneTransport } from './phoneTransport';
+
+/** The built-in commands that make sense in one session on a phone: the rest set something up on the computer or leave the session. */
+export const PHONE_COMMANDS: ReadonlySet<string> = new Set(['compact']);
+
+/** The app's own dialog; no answer, or one that was not offered, is no. */
+function confirmOver(bridge: PhoneBridge): Confirm {
+  return async (request) => {
+    const answer = await bridge.ask(request.message, request.detail, request.choices.map(({ id, label }) => ({ id, label })));
+    return request.choices.find((choice) => choice.id === answer)?.id ?? null;
+  };
+}
+
+function phoneEnv(bridge: PhoneBridge): HostEnv {
+  return {
+    surface: 'phone',
+    appName: 'the phone app',
+    confirm: confirmOver(bridge),
+    askForKey: () => { throw new Error('API keys are added on the computer, not from a phone.'); },
+    openLogin: () => { throw new Error('Sign in on the computer: a phone cannot.'); },
+    // The app opens an https page alone, in the phone's browser.
+    openExternal: (url) => { void bridge.openLink(url).catch(() => undefined); },
+    // Nothing of a session is kept on the phone.
+    storage: { get: () => null, set: () => undefined },
+    onFocus: () => () => undefined,
+  };
+}
+
+/** The one session of the page: ui's session logic over the app's channel, held to that session. */
+export class PhoneSessionHost extends DaemonSessionHost {
+  private readonly offStatus: () => void;
+
+  constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, private readonly bridge: PhoneBridge, options: DaemonSessionHostOptions = {}) {
+    super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
+    this.offStatus = phone.onStatus((status) => { if (status.state === 'connected') void this.show(); });
+  }
+
+  /** Whether the session itself is on screen, and not the blank one every host starts with. */
+  get showing(): boolean {
+    return this.sessionId === this.start.sessionId;
+  }
+
+  /** Opens the page's session, unless it is already open: its own socket keeps it from then on. */
+  async show(): Promise<void> {
+    if (this.showing || this.getSnapshot().opening !== undefined) return;
+    if ((await this.phone.status()).state !== 'connected') return;
+    await this.open(this.start.sessionId);
+  }
+
+  override async open(sessionId: string): Promise<void> {
+    // The page is one session's: another is opened from the app's own list.
+    if (sessionId !== this.start.sessionId) return;
+    await super.open(sessionId);
+  }
+
+  override async handle(msg: WebviewToHost): Promise<void> {
+    if (msg.type === 'changeSettings') {
+      // One tap is all that is between a finger and the setting: whatever has Ordewell ask less is asked first, here or in the shared handler.
+      const question = lessAskingConfirmation(msg.change);
+      if (question && await confirmOver(this.bridge)(question) !== 'accept') return;
+    }
+    if (msg.type === 'newSession') return this.say('Start a new session from the list of sessions.');
+    if ((msg.type === 'sendMessage' || msg.type === 'sendMessageNow' || msg.type === 'holdPrompt') && isBuiltinSlashCommand(msg.text)) {
+      const command = resolveSlashAlias(msg.text.trim().split(/\s+/)[0]!.toLowerCase());
+      if (!PHONE_COMMANDS.has(command.slice(1))) return this.say(`${command} is not available on the phone.`);
+    }
+    return super.handle(msg);
+  }
+
+  /** Whether the session is there: always, but for one still to be started. */
+  get started(): boolean {
+    return this.start.start === undefined || this.getSnapshot().goal !== '';
+  }
+
+  private beginning: Promise<boolean> | null = null;
+
+  /**
+   * Starts the session with its goal, and answers whether it is there. A
+   * second call while one is under way is the same start; so is one after the
+   * connection was lost, since the computer takes each id once.
+   */
+  begin(goal: string): Promise<boolean> {
+    this.beginning ??= super.handle({ type: 'sendMessage', text: goal }).then(() => this.started).finally(() => { this.beginning = null; });
+    return this.beginning;
+  }
+
+  /** Looks for a session whose start was sent by a page iOS ended since. */
+  async resume(): Promise<boolean> {
+    if (!this.start.start?.begun || this.started) return this.started;
+    return this.startStands(this.start.sessionId);
+  }
+
+  /** The app is told once: the page is a session's from then on. */
+  tellStarted(): void {
+    void this.bridge.started(this.getSnapshot().goal).catch(() => undefined);
+  }
+
+  override release(): void {
+    this.offStatus();
+    super.release();
+  }
+
+  private say(text: string): Promise<void> {
+    return super.handle({ type: 'addNote', text });
+  }
+}

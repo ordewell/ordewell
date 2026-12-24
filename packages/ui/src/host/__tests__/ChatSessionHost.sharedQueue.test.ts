@@ -70,6 +70,26 @@ describe('the shared queue behind the chat', () => {
     expect(converse).toHaveBeenCalledWith('and now', { now: true, queued: true });
   });
 
+  it('leaves the queue with a daemon a Send now never reached, and gives back the draft alone', async () => {
+    const { chat, conversation, converse, posted } = harness();
+    conversation.showQueue(both);
+    converse.mockResolvedValue({ ok: false, unsent: true } as never);
+    await chat.sendNow('and now');
+    expect(posted('promptUnsent')).toEqual([{ type: 'promptUnsent', text: 'and now' }]);
+    expect(posted('sharedQueue').at(-1)).toEqual({ type: 'sharedQueue', queue: both });
+    expect(conversation.blocks).toEqual([]);
+  });
+
+  it('believes the daemon on its queue once it has said how that stands, after a Send now that was lost', async () => {
+    const { chat, conversation, converse, posted } = harness();
+    conversation.showQueue(both);
+    // Read again before the outcome is known: the queue went with the turn that ended meanwhile.
+    converse.mockImplementation((async () => { conversation.showQueue([]); return { ok: false, unsent: true }; }) as never);
+    await chat.sendNow('');
+    expect(posted('promptUnsent')).toEqual([]);
+    expect(posted('sharedQueue').at(-1)).toEqual({ type: 'sharedQueue', queue: [] });
+  });
+
   it('sends a queue another client\'s Stop left, with no turn running', async () => {
     const { chat, conversation, converse, state } = harness();
     state.busy = false;
