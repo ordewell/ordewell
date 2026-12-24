@@ -145,7 +145,8 @@ export const SETTINGS: StepperDefinition = {
       hintFor: (state) => {
         // What the box holds as it opened, or as it was last set: a low budget somebody kept is warned of and never raised for them.
         const held = state.runSettings.delegationTokens || keptDelegationBudget(state.runSettings) || SUGGESTED_TREE_BUDGET;
-        return [`For the whole tree, in ${TREE_BUDGET_UNIT}. ${TREE_BUDGET_SUGGESTION} ${SUBPLANNER_ACCOUNTING}`, treeBudgetWarning(held), `Press ${OFFER_KEY} to fill in ${treeTokens(SUGGESTED_TREE_BUDGET)}.`].filter(Boolean).join(' ');
+        // The warning and the key first: a small terminal cuts a hint at its end.
+        return [`For the whole tree, in ${TREE_BUDGET_UNIT}.`, treeBudgetWarning(held), `Press ${OFFER_KEY} to fill in ${treeTokens(SUGGESTED_TREE_BUDGET)}.`, TREE_BUDGET_SUGGESTION, SUBPLANNER_ACCOUNTING].filter(Boolean).join(' ');
       },
       skip: subplannersOff,
       number: { min: 1, as: IN_MILLIONS, current: (state) => (state.runSettings.delegationTokens > 0 ? state.runSettings.delegationTokens : keptDelegationBudget(state.runSettings) ?? SUGGESTED_TREE_BUDGET) },

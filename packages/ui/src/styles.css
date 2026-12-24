@@ -2118,10 +2118,16 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 
 .run-setting {
   display: grid;
-  grid-template-columns: 8.5em 1fr;
+  /* minmax: a label that would not wrap must not widen the column past a narrow sidebar. */
+  grid-template-columns: 8.5em minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
   row-gap: 2px;
+}
+
+.run-setting-hint > .planner-pill {
+  white-space: normal;
+  text-align: start;
 }
 
 .run-setting-label {

@@ -273,5 +273,23 @@ describe('stepper', () => {
       ' enter sets · ↑/↓ change · ←/→ switch step · esc closes',
     ]);
   });
+
+  it('cuts a long hint on a small terminal, never the box, what it takes, the choices or the keys', () => {
+    const long = 'What this setting does, said at length. '.repeat(30).trim();
+    const settings: StepperDefinition = {
+      title: 'Settings',
+      afterSave: 'stay',
+      steps: [
+        { id: 'pace', label: 'Pace', hint: long, items: () => [{ id: 'fast', label: 'Fast', selected: true }, { id: 'slow', label: 'Slow' }] },
+        { id: 'parallel', label: 'Parallel', hint: long, number: { min: 1, current: () => 7 } },
+      ],
+      save: (state) => ({ state, effects: [] }),
+    };
+    const opened = openStepper(initialState({ rows: 24, cols: 42 }), settings).state;
+    const list = screen(opened).join('\n');
+    for (const shown of ['What this setting does', '1. Fast', '2. Slow', 'enter sets', 'closes']) expect(list).toContain(shown);
+    const box = screen(reduce(opened, { type: 'key', key: { name: 'right' } }).state).join('\n');
+    for (const shown of ['What this setting does', '❯ 7▏', 'At least 1.', 'enter sets', 'closes']) expect(box).toContain(shown);
+  });
 });
 
