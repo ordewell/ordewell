@@ -10,7 +10,7 @@ import { WEB_SEARCH_SETTINGS_ENV } from './services/webSearchEnv';
  */
 
 /** The strictest first: a request two rows could name takes the mark that refuses most. */
-const STRICTNESS: readonly PhoneAccess[] = ['computer-only', 'in-project', 'by-key', 'allowed'];
+const STRICTNESS: readonly PhoneAccess[] = ['computer-only', 'new-session', 'project-files', 'by-key', 'in-project', 'no-folder'];
 
 function segmentsOf(path: string): string[] {
   const trimmed = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;

@@ -3,7 +3,7 @@ import { phoneAccessFor, phoneSettingsRefusal } from '../phoneAccess';
 
 describe('phoneAccessFor', () => {
   it('reads the mark of the row a request names', () => {
-    expect(phoneAccessFor('GET', '/api/server')).toBe('allowed');
+    expect(phoneAccessFor('GET', '/api/server')).toBe('no-folder');
     expect(phoneAccessFor('POST', '/api/server/shutdown')).toBe('computer-only');
     expect(phoneAccessFor('POST', '/api/accounts/claude-code:work/login')).toBe('computer-only');
     expect(phoneAccessFor('POST', '/api/phones/pair')).toBe('computer-only');
@@ -11,8 +11,8 @@ describe('phoneAccessFor', () => {
   });
 
   it('lets a phone start a session in a known folder alone, and tells the strict mark apart', () => {
-    for (const path of ['/api/plans/s1/converse/start', '/api/plans/s1/generate', '/api/plans/s1/start']) expect(phoneAccessFor('POST', path)).toBe('in-project');
-    expect(phoneAccessFor('GET', '/api/workspaces/projects')).toBe('allowed');
+    for (const path of ['/api/plans/s1/converse/start', '/api/plans/s1/generate', '/api/plans/s1/start']) expect(phoneAccessFor('POST', path)).toBe('new-session');
+    expect(phoneAccessFor('GET', '/api/workspaces/projects')).toBe('no-folder');
   });
 
   it('keeps accounts and containers to the computer, read or written', () => {
@@ -21,8 +21,8 @@ describe('phoneAccessFor', () => {
   });
 
   it('fills a path param with any one segment', () => {
-    expect(phoneAccessFor('GET', '/api/sessions/abc/tasks/t1/log/2')).toBe('allowed');
-    expect(phoneAccessFor('POST', '/api/plans/s1/tasks/t1/checkpoint/approve')).toBe('allowed');
+    expect(phoneAccessFor('GET', '/api/sessions/abc/tasks/t1/log/2')).toBe('in-project');
+    expect(phoneAccessFor('POST', '/api/plans/s1/tasks/t1/checkpoint/approve')).toBe('in-project');
   });
 
   it('names no row for a path no row has, so nothing new is allowed by default', () => {
@@ -37,22 +37,22 @@ describe('phoneAccessFor', () => {
   });
 
   it('reads a trailing slash and a HEAD as the router does', () => {
-    expect(phoneAccessFor('GET', '/api/server/')).toBe('allowed');
-    expect(phoneAccessFor('HEAD', '/api/server')).toBe('allowed');
+    expect(phoneAccessFor('GET', '/api/server/')).toBe('no-folder');
+    expect(phoneAccessFor('HEAD', '/api/server')).toBe('no-folder');
     expect(phoneAccessFor('HEAD', '/api/server/shutdown')).toBeUndefined();
   });
 
   it('is the strictest of the rows a request could be, never the friendliest', () => {
     // `/api/sessions/pins` is a literal row and also reads as `/api/sessions/:id`: a path two rows name takes the stricter mark.
-    expect(phoneAccessFor('GET', '/api/sessions/pins')).toBe('allowed');
+    expect(phoneAccessFor('GET', '/api/sessions/pins')).toBe('in-project');
     const rows = [
-      { method: 'GET', path: '/api/x/:id', phone: 'allowed' },
+      { method: 'GET', path: '/api/x/:id', phone: 'in-project' },
       { method: 'GET', path: '/api/x/secret', phone: 'computer-only' },
-      { method: 'GET', path: '/api/y/:id', phone: 'allowed' },
+      { method: 'GET', path: '/api/y/:id', phone: 'in-project' },
       { method: 'GET', path: '/api/y/keyed', phone: 'by-key' },
     ] as const;
     expect(phoneAccessFor('GET', '/api/x/secret', rows)).toBe('computer-only');
-    expect(phoneAccessFor('GET', '/api/x/other', rows)).toBe('allowed');
+    expect(phoneAccessFor('GET', '/api/x/other', rows)).toBe('in-project');
     expect(phoneAccessFor('GET', '/api/y/keyed', rows)).toBe('by-key');
   });
 });

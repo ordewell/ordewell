@@ -408,6 +408,16 @@ leave open, it settles so:
   has a `..` in it, is refused too: the system follows a link before it goes up from
   it, so such a name does not say which folder it opens. A body the link cannot read as
   a JSON object is answered 400, since what it cannot read it cannot judge.
+- **A phone works in this computer's projects.** A request or a stream names its
+  folder, and that folder must be one the computer has saved sessions in, named
+  exactly as `workspaces.list` gives it: not a link to one, a folder in one or
+  another spelling. A run's worktree with sessions of its own is one too, to follow
+  a session and not to start one. Files and git are also refused in the home folder,
+  a folder above it, its dot folders, `Library` and `AppData`, and a repository the
+  home folder is in, since programs keep keys there; the sessions of such a project
+  stay open. The link judges every request itself, since another daemon it hands one
+  to takes the phone for a local client. Each row of `DAEMON_ROUTES` says which
+  folder binds it (`PhoneAccess`), and a test lists every row a phone may call.
 - **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
   once the holder proves to be that process and speaks the same contract.
 - **Limits.** Ten greetings at once and one each two seconds after for a phone's
@@ -600,3 +610,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-24: after a test on Cloudflare, no limit but the filter on an address's
   connects rests on its rate limit binding: rooms count a key's connects, and
   `AddressMeter` an address's frames and added phones.
+- 2026-12-24: a phone works only in this computer's projects, on every route and
+  stream and not only to start a session. The mark `in-project` of ADR-0084 now
+  means that, and a start's is `new-session`.
