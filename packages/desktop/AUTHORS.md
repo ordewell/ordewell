@@ -159,6 +159,15 @@ record of who built what, rather than `git log`.
   Bangla README (#711).
 - **Utkarsh Chaudhary** ([@utkarsh623](https://github.com/utkarsh623)) — added
   the Hindi README (#714).
+- [@Devup1818](https://github.com/Devup1818) — made Ordewell's MCP tools show
+  script and manual tasks as what they are and keep a session's goal on one line
+  (#725).
+- **Lautaro Schiaffino** ([@lschiaffino](https://github.com/lschiaffino)) — made
+  `ordewell status --session-id` and `ordewell sessions load` print a goal on one
+  line, with the session list's status words (#737).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — kept the options
+  that a `checkpoint reject` reason or a `continue` message mentions in its text
+  (#741).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
