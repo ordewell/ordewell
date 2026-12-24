@@ -1464,6 +1464,18 @@ describe('the Settings view', () => {
       await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { sessionDeletionDays: 30 } }));
     });
 
+    it('keeps the session deletion days when the field is left empty or at 0, never the fewest', async () => {
+      const { w } = await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, sessionDeletionDays: 120 } } });
+      const days = await screen.findByRole('textbox', { name: /Delete after/ });
+      for (const text of ['', '0']) {
+        fireEvent.change(days, { target: { value: text } });
+        expect(screen.getByText(/^Sessions are deleted after 120 days/)).toBeInTheDocument();
+        fireEvent.blur(days);
+        expect(days).toHaveValue('120');
+      }
+      expect(w.daemon.calls('settings.update')).toEqual([]);
+    });
+
     it('shows no session deletion control for a daemon older than the setting, which would delete nothing', async () => {
       const run = { ...RUN_SETTINGS_DEFAULTS, sessionDeletionDays: undefined as unknown as number };
       await mount('dark', { advancedOpen: true, settings: { run } });

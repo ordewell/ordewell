@@ -51,6 +51,7 @@ export function SessionDeletion({ days, busy, onChange }: {
           value={days}
           min={MIN_SESSION_DELETION_DAYS}
           max={MAX_SESSION_DELETION_DAYS}
+          emptyKeeps
           busy={busy}
           hint={(n) => `Sessions are deleted after ${n} days without use. A new number starts the days again, from today.`}
           onCommit={(sessionDeletionDays) => { void onChange({ sessionDeletionDays }); }}

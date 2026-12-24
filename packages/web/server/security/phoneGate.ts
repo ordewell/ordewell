@@ -84,7 +84,7 @@ const UNNAMED = refuse('Refused: a phone must name the project it works in.');
 function decideFolders(names: readonly string[], access: PhoneAccess, isProject: IsProject): PhoneDecision {
   for (const name of names) {
     // By its name exactly as listed, and first: a link, another spelling or a folder inside one is not a project, and no answer tells what else is on the disk.
-    if (!name || !isProject(name)) return refuse('Refused: a phone may work only in a folder this computer already has sessions in.');
+    if (!name || !isProject(name)) return refuse('Refused: a phone may work only in a folder this computer already has sessions in. If there is one here, open it on the computer, then try again.');
     if (!opensAsRead(name)) return refuse('Refused: a phone must name a workspace by its full path, with no ".." in it.');
     const named = resolve(name);
     const real = existing(named);
