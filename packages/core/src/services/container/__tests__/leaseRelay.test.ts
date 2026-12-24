@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { createServer, type RequestListener, type Server } from 'http';
 import { connect, type AddressInfo } from 'net';
+import { unusedPort } from '../../../testEnv';
 import { LeaseRelay, RELAY_ENTRY } from '../leaseRelay';
 
 /*
@@ -31,14 +32,6 @@ async function server(handler: RequestListener): Promise<number> {
   return (http.address() as AddressInfo).port;
 }
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
-
 describe('the lease relay', () => {
   it('says when its entry has started', async () => {
     const relay = new LeaseRelay(entry());
@@ -58,7 +51,7 @@ describe('the lease relay', () => {
     });
     const relay = new LeaseRelay(entry());
     await relay.ready;
-    const relayPort = await freePort();
+    const relayPort = await unusedPort();
 
     await relay.forward(relayPort, hostPort);
 
@@ -70,7 +63,7 @@ describe('the lease relay', () => {
     const hostPort = await server((req, res) => { setTimeout(() => res.end(req.url), req.url === '/slow' ? 40 : 0); });
     const relay = new LeaseRelay(entry());
     await relay.ready;
-    const relayPort = await freePort();
+    const relayPort = await unusedPort();
     await relay.forward(relayPort, hostPort);
 
     const [slow, quick] = await Promise.all(['/slow', '/quick'].map(async (path) => (await fetch(`http://127.0.0.1:${relayPort}${path}`)).text()));
@@ -103,7 +96,7 @@ describe('the lease relay', () => {
     const hostPort = await server((_req, res) => res.end('ok'));
     const relay = new LeaseRelay(entry());
     await relay.ready;
-    const relayPort = await freePort();
+    const relayPort = await unusedPort();
 
     await relay.forward(relayPort, hostPort);
     await relay.forward(relayPort, hostPort);
@@ -112,10 +105,10 @@ describe('the lease relay', () => {
   });
 
   it('closes a connection when the listener on this host refuses it', async () => {
-    const closed = await freePort();
+    const closed = await unusedPort();
     const relay = new LeaseRelay(entry());
     await relay.ready;
-    const relayPort = await freePort();
+    const relayPort = await unusedPort();
     await relay.forward(relayPort, closed);
 
     await expect(new Promise((resolve) => {

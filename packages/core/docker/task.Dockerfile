@@ -12,7 +12,12 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code @openai/codex
+# Each one's program is a package npm counts as optional: one it could not
+# download is left out without a word. Asked for its version, a runner that came
+# without it fails the build here, not every task later.
+RUN npm install -g @anthropic-ai/claude-code @openai/codex \
+ && claude --version \
+ && codex --version
 
 # For OpenCode tasks, add its MIT-licensed package as well:
 # RUN npm install -g @opencode/cli

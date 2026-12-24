@@ -685,6 +685,12 @@ describe('automatic gate merging with real git', () => {
     pass();
     await vi.waitFor(() => expect(notices.some((n) => n.message.includes(said))).toBe(true), { timeout: 10000 });
     expect(spawn).toHaveBeenCalledTimes(1);
+    // The run's own short timers (a status update's, the supervision's first
+    // look) end here: the wait's first look, a minute away, is then the only
+    // one left, which is what looksAgain moves on to and counts. Left to
+    // waitFor, which moves this clock 50 ms a poll, they took five real seconds.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(vi.getTimerCount()).toBe(1);
     /** Move the wait's clock on, and wait for the gated task to start. */
     const startsAfter = async (ms: number) => {
       await vi.advanceTimersByTimeAsync(ms);

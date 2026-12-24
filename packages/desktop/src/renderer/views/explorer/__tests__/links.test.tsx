@@ -112,7 +112,8 @@ describe('a link in the Explorer', () => {
     await mount();
     fireEvent.click(row('manual'));
     await screen.findByRole('treeitem', { name: 'a.md' });
-    expect(row('deep')).toHaveAttribute('aria-selected', 'true');
+    // Selected in an effect after the commit that draws the folder's files, so a loaded machine shows them first.
+    await waitFor(() => expect(row('deep')).toHaveAttribute('aria-selected', 'true'));
     expect(row('deep')).toHaveAttribute('aria-expanded', 'true');
     expect(tabs()).toEqual([]);
   });
@@ -122,7 +123,7 @@ describe('a link in the Explorer', () => {
     await mount();
     fireEvent.click(row('loose'));
     await screen.findByRole('treeitem', { name: 'inner.md' });
-    expect(row('plain')).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(row('plain')).toHaveAttribute('aria-selected', 'true'));
     expect(row('loose')).not.toHaveAttribute('aria-expanded');
   });
 

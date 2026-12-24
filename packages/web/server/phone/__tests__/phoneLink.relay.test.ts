@@ -1,12 +1,12 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { createServer as createNetServer, type AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bearerHeaderValue, type PairPhoneResponse, type PhonesResponse } from '@ordewell/core';
-import { patient, removeDir } from '@ordewell/core/testing';
+import { patient, removeDir, unusedPort } from '@ordewell/core/testing';
 import { daemonBuild, daemonBuildFailure } from '../../__tests__/daemonBuild';
 import { TestPhone, until } from './testPhone';
 
@@ -58,14 +58,6 @@ async function ended(child: ChildProcess, signal: NodeJS.Signals): Promise<void>
   await gone;
 }
 
-const freePort = () => new Promise<number>((done) => {
-  const server = createNetServer();
-  server.listen(0, '127.0.0.1', () => {
-    const { port } = server.address() as AddressInfo;
-    server.close(() => done(port));
-  });
-});
-
 /** What a long answer says, one event a word, 30 a second. */
 const WORDS = Array.from({ length: 60 }, (_, i) => `word${i} `);
 
@@ -116,7 +108,7 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
   const daemons: Array<Awaited<ReturnType<typeof started>>> = [];
 
   const startDaemon = async () => {
-    const port = await freePort();
+    const port = await unusedPort();
     ports.push(port);
     daemons.push(await started(`the daemon on ${port}`, [join(built, 'main.js'), '--port', String(port), '--desktop-app'], {
       HOME: home, USERPROFILE: home, PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ORDEWELL_DIRENV: '0', ORDEWELL_NO_VERSION_CHECK: '1', ORDEWELL_NO_MODELS_DEV: '1',
