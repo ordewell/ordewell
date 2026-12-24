@@ -29,19 +29,21 @@ describe('the environment a test starts with', () => {
   });
 
   it('is cleared by the setup every package shares, before this file ran', () => {
-    const left = Object.keys(process.env).filter((name) => /^ORDEWELL_/i.test(name) && !/^ORDEWELL_(REQUIRE|TEST|LIVE|E2E)_/.test(name));
+    const env = { ...process.env };
+    clearHostOrdewell(env);
 
-    expect(left.sort()).toEqual(['ORDEWELL_NO_MODELS_DEV', 'ORDEWELL_NO_VERSION_CHECK']);
+    // Only what that setup sets itself is left to clear.
+    expect(Object.keys(process.env).filter((name) => !(name in env)).sort()).toEqual(['ORDEWELL_NO_MODELS_DEV', 'ORDEWELL_NO_VERSION_CHECK']);
   });
 });
 
 describe('a port for a test', () => {
   const servers: Server[] = [];
   afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise((done) => server.close(done)))); });
-  const listen = async (port: number) => {
+  const listen = async (port: number, host = '127.0.0.1') => {
     const server = createServer();
+    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
     servers.push(server);
-    await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
     return (server.address() as AddressInfo).port;
   };
 
@@ -56,9 +58,10 @@ describe('a port for a test', () => {
     }
   });
 
-  it('is passed over while something listens on it', async () => {
+  it.each(['127.0.0.1', '0.0.0.0'])('is passed over while something listens on it at %s', async (host) => {
     const next = await unusedPort() + 1;
-    await listen(next);
+    // One this host already listens on proves it as well.
+    await listen(next, host).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EADDRINUSE') throw error; });
 
     expect(await unusedPort()).not.toBe(next);
   });

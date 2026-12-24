@@ -1,3 +1,4 @@
+import { randomInt } from 'crypto';
 import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
@@ -108,9 +109,9 @@ export function clearHostOrdewell(env: NodeJS.ProcessEnv = process.env): void {
 
 /** Below every platform's ephemeral ports: Linux's start at 32768, macOS's and Windows's at 49152. */
 const FIRST_PORT = 20_000;
-const PORTS_EACH = 20;
-const PORT_BLOCKS = 600;
-let portsTaken = 0;
+const PORTS = 12_000;
+// From a random one on, so two test processes at work at once do not ask for the same.
+let nextPort = randomInt(PORTS);
 
 /**
  * A port nothing listens on, for a test that must name one before what listens
@@ -119,15 +120,12 @@ let portsTaken = 0;
  * Asking the system for port 0 and closing it again hands the port straight
  * back: any other test's server or connection may be given it before the
  * daemon under test binds, and that daemon then ends with EADDRINUSE. The
- * system never gives out these ports by itself, and each test process walks a
- * block of its own.
+ * system never gives out these ports by itself.
  */
 export async function unusedPort(): Promise<number> {
-  // Windows numbers its processes in fours.
-  const block = Math.floor(process.pid / (process.platform === 'win32' ? 4 : 1)) % PORT_BLOCKS;
-  for (let tries = 0; tries < PORTS_EACH * PORT_BLOCKS; tries++) {
-    const port = FIRST_PORT + (block * PORTS_EACH + portsTaken++) % (PORTS_EACH * PORT_BLOCKS);
-    if (await bindable(port)) return port;
+  for (let tries = 0; tries < PORTS; tries++) {
+    const port = FIRST_PORT + nextPort++ % PORTS;
+    if (await bindable(port) && !(await answers(port))) return port;
   }
   throw new Error('No port is free for a test.');
 }
@@ -137,6 +135,18 @@ function bindable(port: number): Promise<boolean> {
     const probe = net.createServer();
     probe.once('error', () => resolve(false));
     probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
+}
+
+/** Whether a service listens there on every interface, which leaves the loopback address free to bind on macOS. */
+function answers(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, '127.0.0.1');
+    const end = (answered: boolean) => { socket.destroy(); resolve(answered); };
+    // The system answers for a listener at once; Windows takes two seconds to say there is none.
+    socket.setTimeout(250, () => end(false));
+    socket.once('connect', () => end(true));
+    socket.once('error', () => end(false));
   });
 }
 

@@ -86,6 +86,15 @@ function repo(): string {
 
 const WAIT = { timeout: patient(20_000), interval: 50 };
 
+/** Whether the system says a process has this pid, asked here and not of the product's own probe, which is under test. */
+function pidAnswers(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /** One workspace, and the daemons that run over it one after the other. */
 function machine(onTestFinished: OnTestFinished) {
   const workspace = repo();
@@ -135,24 +144,27 @@ function machine(onTestFinished: OnTestFinished) {
     /** The session as this daemon holds it, taken up from disk by the first call. */
     const load = async () => (await call<{ plan: SurfacePlan }>('POST', `sessions/${SESSION}/load`)).plan.tasks as Task[];
     return {
-      pid: child.pid,
+      pid: child.pid!,
       call,
       load,
       /**
-       * {@link load}, where the daemon that held the session was killed. A pid
-       * that still answers may have been handed on, as Windows soon does, so
-       * the lease stands until its heartbeat is stale (ADR-0049 L3). That
-       * refusal alone, naming that daemon, is waited out, and no longer.
+       * {@link load}, where the daemon that held the session was killed. Its pid
+       * may have been handed on, as Windows soon does, and while it answers the
+       * lease stands until its heartbeat is stale (ADR-0049 L3): that alone is
+       * waited out. A refusal for a pid that is gone, or for a runner left
+       * behind, is the fault this test is here to find.
        */
-      loadAfterKill: async (killed: number | undefined) => {
+      loadAfterKill: async (killed: number) => {
         const stale = Date.now() + LEASE_STALE_MS + patient(5_000);
-        for (;;) {
+        for (let gone = 0; ;) {
           try {
             return await load();
           } catch (error) {
             const { held } = error as { held?: SessionHeld };
-            if (!held || held.holder.pid !== killed || Date.now() > stale) throw error;
-            await new Promise((tick) => setTimeout(tick, 500));
+            if (held?.holder.pid !== killed || held.orphanedRunners || Date.now() > stale) throw error;
+            if (pidAnswers(killed)) await new Promise((tick) => setTimeout(tick, 500));
+            // Asked once more at once: whoever had the pid may have ended since the refusal.
+            else if (++gone === 2) throw error;
           }
         }
       },
