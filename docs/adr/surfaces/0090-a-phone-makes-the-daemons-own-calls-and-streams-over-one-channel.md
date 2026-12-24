@@ -318,3 +318,6 @@ stream at once.
   reads the session as soon as a stream is opened again.
 - 2026-12-24: a session is started from the phone, and its planner, runners and
   run settings, and a task's runner and model, are changed there.
+- 2026-12-24: the page names each screen inside the session to the app
+  (`screen`), and the app draws its title and the way back (`back`), so a task
+  has one way back and it does not leave the session.

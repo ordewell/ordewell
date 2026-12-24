@@ -128,6 +128,27 @@ describe('the session screen on a phone', () => {
     expect(await screen.findByText('/planner is not available on the phone.')).toBeTruthy();
   });
 
+  it('names a task to the app, which leads back from it to the plan and not out of the session', async () => {
+    const phone = await show();
+    fireEvent.click(tab(/^Plan/));
+    fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith('Task 1');
+    expect(screen.getByRole('heading', { name: 'Parse the config' })).toBeTruthy();
+    act(() => phone.navigation.goBack());
+    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(tab(/^Plan/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('asks with the question and its answers, the rest one tap away', async () => {
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, guide: { why: 'It did not pass.', recommended: { option: 'retry', reason: 'It may pass now.' }, effects: { retry: 'Runs it again.' }, afterwards: { byItself: true, text: 'The run carries on.' } } }]);
+    await show(phone);
+    const more = (await screen.findByText('More about this')).closest('details')!;
+    expect(more.open).toBe(false);
+    for (const text of ['It did not pass.', 'Runs it again.', 'The run carries on.']) expect(within(more).getByText(text)).toBeTruthy();
+    expect(screen.getByText(/It may pass now/).closest('details')).toBeNull();
+  });
+
   it('waits for the connection, then opens by itself', async () => {
     const phone = await show(computer(false));
     // Nothing of its own to show: the app's wait stays until the page says where it is.

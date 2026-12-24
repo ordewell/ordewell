@@ -234,6 +234,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-list-rows > :not(.plan-stage-head) + :not(.plan-stage-head) { border-top: 1px solid var(--ow-border); }
 .phone .task-list-rows > :is(:first-child, .plan-stage-head + *):not(.plan-stage-head) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
 .phone .task-list-rows > :is(:last-child, :has(+ .plan-stage-head)) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
+/* A tap opens the task, never the card in place, so its grid for that is not needed, and it cuts a wrapped title. */
+.phone .task-with-controls-top > .task-card.task-row-card { display: block; }
 .phone .task-card.task-row-card, .phone .task-card.task-row-card:hover { border: 0; border-radius: 0; background: none; }
 .phone .task-with-controls-top > .task-card > .task-card-header.task-summary-row { min-height: 44px; padding: var(--ow-space-2) var(--ow-space-3); }
 .phone .task-row-head { align-items: flex-start; }

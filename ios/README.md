@@ -115,7 +115,7 @@ are these, and `SessionWebViewTests.swift` attacks each:
   which alone has the bridge.
 - A content policy and a content rule list block every load but the page's own
   two files, and no navigation but the app's own is let through.
-- The bridge takes eight messages. A call names a route by its id, and
+- The bridge takes nine messages. A call names a route by its id, and
   `SessionRoutes` holds it to the session on screen and to the table.
 - A link opens outside the app, after a tap, when it is `https`.
 
@@ -128,6 +128,9 @@ nothing of the disk is browsed. The planner, model and runners are the last
 session's, in one line that opens onto the choice. The app makes the session's
 id once and the computer takes each id once, so a double tap or a lost
 connection cannot start it twice.
+
+A task and the settings are screens inside the session: the page names each to
+the app, which draws the title and the one way back.
 
 The sliders button in a session opens its settings, in the words of Desktop's
 Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,
@@ -161,8 +164,8 @@ open Ordewell.xcodeproj
 ```
 
 Run the `Ordewell` scheme on an iPhone or iPad simulator, and tap *Try the
-demo*. The simulator has no camera, so *Pair a computer* takes a pasted
-`ordewell://pair?...` link; the vectors in `protocol/vectors/wire.json` under
+demo*. The simulator has no camera, so *Pair a computer* takes a link from the
+clipboard, `ordewell://pair?...`; the vectors in `protocol/vectors/wire.json` under
 `pairingUri` are valid ones, though each has long expired.
 
 From the command line, as CI builds it:
