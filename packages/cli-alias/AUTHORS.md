@@ -177,6 +177,9 @@ record of who built what, rather than `git log`.
   pnpm command in a task could change the user's own install (#756), linked the
   packages of a pnpm workspace into task worktrees (#754) and made skill
   descriptions and flags in more layouts read correctly (#755, #757).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — made a fetched
+  web page keep the lines and indentation of its code examples (#767) and its
+  quotes, dashes and symbols (#770).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
