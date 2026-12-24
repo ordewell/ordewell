@@ -111,7 +111,8 @@ export { refusedRunLine, savedRunFault } from './services/savedRunCheck';
 export { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';
 export type { LeftoverSweepDeps, LeftoverSweepResult, Leftovers, UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
 export { describeIsolationPreview } from './services/isolationPreviewText';
-export { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
+export { keepDeletionClock } from './utils/deletionClock';
+export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export { sessionDataBytes, sessionTrimmedAt } from './utils/sessionTrim';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
 export { isolationViewOfPlan, migratePlanIsolation } from './services/isolationRecord';
@@ -438,7 +439,7 @@ export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATIO
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
-export { MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export {
   PlannerModelMemory,
   type PlannerModelChoice,

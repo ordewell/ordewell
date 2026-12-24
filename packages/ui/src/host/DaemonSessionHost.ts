@@ -64,11 +64,12 @@ export interface SessionSnapshotView {
   sessionsRevision: number;
   /**
    * How many times the socket said what earlier runs left in the workspace
-   * changed (`leftovers_swept`), and what the daemon's own sweep last freed
-   * there, null until it freed something. The Left over list reads again
-   * each time it moves.
+   * changed (`leftovers_swept`), what the daemon's own sweep last freed there,
+   * null until it freed something, and the unused sessions it last deleted,
+   * null until it deleted one. The Left over list reads again each time it
+   * moves.
    */
-  leftovers: { revision: number; freed: { bytes: number; runs: number; worktrees?: number } | null };
+  leftovers: { revision: number; freed: { bytes: number; runs: number; worktrees?: number } | null; deleted: { sessions: number; days: number } | null };
 }
 
 /**
@@ -497,7 +498,7 @@ export class DaemonSessionHost {
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => this.agents.windowFocused());
     const sessionId = mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null } };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
     this.follow(sessionId);
   }
 
@@ -2348,9 +2349,9 @@ export class DaemonSessionHost {
       // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
       const workspaceFrame: { type: string } = event.frame;
       if (isLeftoversSwept(workspaceFrame)) {
-        const { freed } = workspaceFrame;
-        const { revision, freed: before } = this.snapshot.leftovers;
-        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before } });
+        const { freed, deleted } = workspaceFrame;
+        const { revision, freed: before, deleted: deletedBefore } = this.snapshot.leftovers;
+        this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before, deleted: deleted ?? deletedBefore } });
         return;
       }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.

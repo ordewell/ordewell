@@ -49,4 +49,13 @@ describe('the daemon\'s word that it swept the workspace\'s leftovers', () => {
       message: 'Removed 3.0 MB of logs from 2 sessions unopened for 60 days.',
     }]);
   });
+
+  it('says how many unused sessions the same pass deleted', () => {
+    expect(heard({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, deleted: { sessions: 3, days: 90 }, unmerged: 0, unreadable: 0 })).toEqual([{
+      type: 'notice',
+      level: 'info',
+      sessionId: 's1',
+      message: 'Deleted 3 sessions unused for 90 days.',
+    }]);
+  });
 });

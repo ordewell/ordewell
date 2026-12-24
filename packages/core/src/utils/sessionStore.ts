@@ -259,6 +259,20 @@ export function listChildSessions(rootSessionId: string, baseDir?: string): stri
   return entries.map(named).filter((id): id is string => id !== null);
 }
 
+/**
+ * Whether anything is kept where a root's children are, for a caller that must
+ * not miss one: {@link listChildSessions} passes over a child it cannot read.
+ * A folder that cannot be read is raised.
+ */
+export function mayHaveChildSessions(rootSessionId: string, baseDir?: string): boolean {
+  try {
+    return fs.readdirSync(childSessionsDir(rootSessionId, baseDir)).length > 0;
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
 export function listSessions(baseDir?: string, logger: ILogger = defaultLogger): SessionMeta[] {
   const sessionsDir = getSessionsDir(baseDir);
   if (!fs.existsSync(sessionsDir)) return [];
@@ -362,6 +376,20 @@ function sessionFiles(sessionsDir: string, sessionId: string, logger: ILogger): 
   const found = holding(named);
   return (found.length > 0 ? found : holding(files.filter((f) => !named.includes(f))))
     .sort((a, b) => savedAt(b.session.meta) - savedAt(a.session.meta));
+}
+
+/**
+ * Every file {@link deleteSession} would remove for a session, as saved: no
+ * load has settled a task in it. One that cannot be read, which every other
+ * reader passes over, is raised, moved aside ({@link moveAside}) or not: it may
+ * be the newest.
+ */
+export function savedCopies(sessionId: string, baseDir?: string): SessionData[] {
+  const sessionsDir = getSessionsDir(baseDir);
+  const damaged = fs.readdirSync(sessionsDir).find((f) => f.endsWith('.corrupt') && filenameEndings(sessionId).some((ending) => f.includes(`${ending}.`)));
+  if (damaged) throw new Error(`a damaged copy of the session was moved aside to ${damaged}`);
+  const raise: ILogger = { warn: (_scope, message, err) => { throw new Error(message, { cause: err }); } };
+  return sessionFiles(sessionsDir, sessionId, raise).map(({ session }) => session);
 }
 
 /** The file a session is read from, or null when none holds it. */

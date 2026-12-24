@@ -1,4 +1,4 @@
-/** What a sweep of earlier runs' leftovers, and of old sessions' logs, is said as, on every surface. */
+/** What a sweep of earlier runs' leftovers, and of old sessions and their logs, is said as, on every surface. */
 
 /** How long a session goes unopened before the sweep trims its raw logs, unless the user chose otherwise (`sessionTrim`). */
 export const TRIM_AFTER_DAYS = 60;
@@ -36,13 +36,20 @@ export function trimmedWords(trimmed: { bytes: number; sessions: number; days?: 
     : null;
 }
 
+/** "Deleted 3 sessions unused for 90 days.", or null when it deleted none. */
+export function deletedWords(deleted: { sessions: number; days: number } | undefined): string | null {
+  return deleted && deleted.sessions > 0
+    ? `Deleted ${counted(deleted.sessions, 'session', 'sessions')} unused for ${deleted.days} days.`
+    : null;
+}
+
 /** A surface's one line for `leftovers_swept`: what went and how much waits for the user; null when neither. */
-export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number; days?: number }; unmerged: number; unreadable: number }): string | null {
+export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number; days?: number }; deleted?: { sessions: number; days: number }; unmerged: number; unreadable: number }): string | null {
   const waiting = [
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',
   ].filter(Boolean);
   const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (run \`ordewell leftovers\`, or see the desktop's Left over list).` : null;
-  const said = [freedWords(frame.freed), trimmedWords(frame.trimmed), left].filter(Boolean).join(' ');
+  const said = [freedWords(frame.freed), trimmedWords(frame.trimmed), deletedWords(frame.deleted), left].filter(Boolean).join(' ');
   return said || null;
 }

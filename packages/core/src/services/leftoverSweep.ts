@@ -3,6 +3,7 @@ import * as path from 'path';
 import type { IsolationMergeResult, IsolationRun, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import { checksHoldingMerge } from '../models/Delegation';
 import { flattenTasks, type LegacyPlanState } from '../models/Task';
+import { daysSeenSince } from '../utils/deletionClock';
 import { lastOpenedTimes } from '../utils/sessionOpened';
 import { listPins } from '../utils/sessionPins';
 import { forgetSavedRun, listSessions, readSession } from '../utils/sessionStore';
@@ -12,6 +13,7 @@ import { TRIM_AFTER_DAYS } from './leftoverWords';
 import { mergePastChecksConfirmation } from './mergeWording';
 import type { RunnerModeInfo } from './ModeResolver';
 import { refusedRunLine, savedRunFault } from './savedRunCheck';
+import { deletable, lastUsedBy, type SessionDeletion } from './sessionDeletion';
 import { removableUnder, runRootFor, stateRootOf } from './stateRoot';
 import { taskRefOf } from './TaskRefs';
 
@@ -53,6 +55,8 @@ export interface LeftoverSweepResult extends Leftovers {
   freed: { bytes: number; runs: number; worktrees?: number };
   /** The sessions unopened for the configured days whose raw logs it removed, and the bytes those held (`sessionTrim`). */
   trimmed: { bytes: number; sessions: number; days?: number };
+  /** The whole sessions it deleted, unused for `days` days; absent when none went. */
+  deleted?: { sessions: number; days: number };
 }
 
 export interface LeftoverSweepDeps {
@@ -70,10 +74,18 @@ export interface LeftoverSweepDeps {
    * depends on a delegated task counts as that task's check (ADR-0055 D9).
    */
   runnerModes?(runner: string): readonly RunnerModeInfo[] | undefined;
-  /** The time a trim is judged by; the clock's, unless a test sets it. */
+  /** The time a trim or a deletion is judged by; the clock's, unless a test sets it. */
   now?(): Date;
   /** Days an unused session keeps its logs; 0 turns cleanup off. Defaults to 60. */
   trimAfterDays?(): number;
+  /** The user's choice to delete unused sessions, read afresh each time, or null for off. Without it, or without {@link remove}, none is deleted. */
+  deletion?(): SessionDeletion | null;
+  /**
+   * Delete a session, or throw to keep it. `assertUnused` throws once the
+   * session may no longer be deleted: it is asked again up to the last moment,
+   * with nothing awaited between it and the files going.
+   */
+  remove?(sessionId: string, assertUnused: () => void): Promise<void>;
 }
 
 /** A Merge, Discard or Remove the sweep would not do, worded for the user. */
@@ -110,7 +122,8 @@ type Judged = { kind: 'none' } | { kind: 'held' } | Actionable | SavedRun & { ki
  *
  * In the same pass, a session nobody holds, unpinned and unopened for the
  * configured number of days, has its raw logs trimmed (`sessionTrim`): what
- * reopening it needs stays.
+ * reopening it needs stays. Where the user chose to, one unused for the days
+ * they set, with nothing in it unfinished, is deleted whole (`sessionDeletion`).
  *
  * One session at a time, each awaited, so a sweep shares git and the event
  * loop with whatever else the daemon is doing.
@@ -123,6 +136,7 @@ export class LeftoverSweep {
     const result: LeftoverSweepResult = { freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: [], unreadable: [] };
     const days = this.deps.trimAfterDays?.() ?? TRIM_AFTER_DAYS;
     const pins = this.pins();
+    const deletion = this.deletionDue();
     for (const meta of listSessions(this.deps.workspace)) {
       const { id } = meta;
       const judged = await this.judge(id);
@@ -134,6 +148,8 @@ export class LeftoverSweep {
         if (judged.kind === 'unmerged') await this.freeLanded(id, judged, result);
         this.list(id, judged, result);
       }
+      // First, so a session that goes whole is not counted as one whose logs went.
+      if (judged.kind !== 'held' && deletion && lastUsedBy(meta, deletion.cutoff) && await this.deleteUnused(id, deletion, result)) continue;
       if (judged.kind !== 'held' && pins && trimDue(meta, pins.has(id), this.now(), days)) await this.trim(id, result, days);
     }
     return result;
@@ -151,6 +167,36 @@ export class LeftoverSweep {
 
   private now(): Date {
     return this.deps.now?.() ?? new Date();
+  }
+
+  /** The days in force and the time they reach back to, judged once per sweep, or null while no session can be due. */
+  private deletionDue(): { days: number; cutoff: Date } | null {
+    try {
+      const chosen = this.deps.deletion?.();
+      const cutoff = chosen && daysSeenSince(chosen.clock, this.now(), chosen.days);
+      return cutoff ? { days: chosen.days, cutoff } : null;
+    } catch (err) {
+      console.warn(`The days since a session was used could not be counted, so none was deleted: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  }
+
+  /** Whether the session went. One used, pinned or opened since the pass began stays, as does every one once the user turns this off or changes the days. */
+  private async deleteUnused(sessionId: string, { days, cutoff }: { days: number; cutoff: Date }, into: LeftoverSweepResult): Promise<boolean> {
+    const unused = (): boolean => {
+      // Not before all the days have passed since the user chose them, either.
+      const chosen = this.deps.deletion?.();
+      return chosen?.days === days && chosen.since <= cutoff && deletable(sessionId, this.deps.workspace, cutoff, (id, plan) => this.deps.held(id, plan));
+    };
+    try {
+      if (!this.deps.remove || !unused()) return false;
+      await this.deps.remove(sessionId, () => { if (!unused()) throw new Error('The session was used meanwhile.'); });
+    } catch (err) {
+      console.warn(`The unused session ${sessionId} was kept: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+    into.deleted = { sessions: (into.deleted?.sessions ?? 0) + 1, days };
+    return true;
   }
 
   /**

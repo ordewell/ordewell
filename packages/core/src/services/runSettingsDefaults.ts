@@ -52,6 +52,15 @@ export const MIN_LOG_CLEANUP_DAYS = 7;
 /** The longest log cleanup interval: ten years. */
 export const MAX_LOG_CLEANUP_DAYS = 3650;
 
+/** The fewest days an unused session is kept before it is deleted: a typo such as 9 is refused, not acted on. */
+export const MIN_SESSION_DELETION_DAYS = 30;
+
+/** The most days an unused session is kept before it is deleted: ten years. */
+export const MAX_SESSION_DELETION_DAYS = 3650;
+
+/** The days a surface offers as the user turns deletion on; the setting's own default is off. */
+export const SUGGESTED_SESSION_DELETION_DAYS = 90;
+
 /** What a root's shape limits are read from: depth below the root, delegated tasks in any one plan, tasks in a child plan. */
 export interface TreeShape {
   depth: number;
@@ -69,6 +78,8 @@ export interface GlobalRunSettings {
   tasksUseClaudeAiConnectors: boolean;
   /** Days an unused session keeps its raw logs; 0 turns cleanup off. */
   logCleanupDays: number;
+  /** Days an unused session is kept before the whole of it is deleted; 0, the default, never deletes one. */
+  sessionDeletionDays: number;
   /** Start a plan when the planner submits it, approved as if the user had pressed Execute. */
   autorun: boolean;
   /** Retries an Act supervisor may make of one task in a run (a loop guard). */
@@ -100,6 +111,7 @@ export const RUN_SETTINGS_DEFAULTS: Readonly<GlobalRunSettings> = {
   plannedWithTrailer: true,
   tasksUseClaudeAiConnectors: false,
   logCleanupDays: TRIM_AFTER_DAYS,
+  sessionDeletionDays: 0,
   autorun: false,
   supervisorRetryLimit: DEFAULT_SUPERVISOR_RETRY_LIMIT,
   wakeUpReadBudget: DEFAULT_WAKE_UP_READ_BUDGET,

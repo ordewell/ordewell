@@ -22,6 +22,7 @@ import NumberField from './NumberField';
 import { atRunDefaults, runDefaultsChange } from './runDefaults';
 import { ModelAllowlist } from './ModelAllowlist';
 import { OpenFilesWith } from './OpenFilesWith';
+import { SessionDeletion } from './SessionDeletion';
 import { Subplanners } from './Subplanners';
 import { runnerRowsFor, useSettings, type RunnerRow } from './useSettings';
 import './settings.css';
@@ -538,6 +539,8 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
               onCommit={(logCleanupDays) => { void updateRun({ logCleanupDays }); }}
             />
           )}
+          {/* Absent from a daemon older than the setting, which would delete nothing whatever is chosen here. */}
+          {settings.run.sessionDeletionDays !== undefined && <SessionDeletion days={settings.run.sessionDeletionDays} busy={busy} onChange={updateRun} />}
           <Toggle label="Planned-with line in commits" checked={settings.run.plannedWithTrailer} onChange={(plannedWithTrailer) => { void updateRun({ plannedWithTrailer }); }} />
           {/* Absent from a daemon older than the setting: it loads them whatever is chosen here, so an unticked box would be untrue. */}
           {settings.run.tasksUseClaudeAiConnectors !== undefined && (
