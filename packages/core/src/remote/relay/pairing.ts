@@ -30,6 +30,10 @@ export interface PairingInvite {
 /** The parameters in the order the computer writes them. */
 const PARAMS = ['v', 'relay', 'room', 'noise', 'id', 'secret', 'exp', 'name'] as const;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** Labels of a-z, 0-9 and hyphens; an IPv4 address is four of them, which the URL parser has already checked. */
+const RELAY_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+/** Segments of RFC 3986's pchar less `%` and `@`, none of them empty. */
+const RELAY_PATH = /^(?:\/[A-Za-z0-9\-._~!$&'()*+,;=:]+)*$/;
 
 export function decodePairingUri(uri: string, nowSeconds: number): WireResult<PairingInvite> {
   if (!uri.startsWith(PAIRING_URI_PREFIX)) return refuse('malformed', 'not an ordewell://pair URI');
@@ -92,7 +96,10 @@ export function encodePairingUri(invite: PairingInvite): string {
  * Why `url` is not a relay base URL, or undefined when it is one: `wss://`
  * (plain `ws://` to loopback only, for development), a host and an optional
  * path, with no credentials, query, fragment or trailing slash, written as
- * the URL parser writes it, so one relay has one spelling.
+ * the URL parser writes it, so one relay has one spelling. The iPhone app has
+ * no such parser and takes only the hosts and paths it can tell are canonical
+ * (`PairingInvite.relayURLProblem`), so those are the ones: a code with any
+ * other is one no phone can use.
  */
 export function relayUrlProblem(url: string): string | undefined {
   let parsed: URL;
@@ -106,6 +113,11 @@ export function relayUrlProblem(url: string): string | undefined {
   if (parsed.username || parsed.password || parsed.search || parsed.hash || url.endsWith('/')) return 'has credentials, a query, a fragment or a trailing slash';
   const path = parsed.pathname === '/' ? '' : parsed.pathname;
   if (`${parsed.protocol}//${parsed.host}${path}` !== url) return 'not written canonically';
+  if (parsed.hostname !== '[::1]' && (!RELAY_HOST.test(parsed.hostname) || /(?:^|\.)0x[^.]*$/.test(parsed.hostname))) {
+    return 'its host is not a name of letters, digits and hyphens or an IPv4 address';
+  }
+  if (parsed.port === '0') return 'port 0 is no port to connect to';
+  if (!RELAY_PATH.test(path)) return 'its path has an empty part, an escape or a character an iPhone does not take';
   return undefined;
 }
 

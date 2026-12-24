@@ -297,6 +297,16 @@
       ]
     },
     {
+      "name": "a piece with more to follow and nothing in it",
+      "transcript": "connect",
+      "party": "responder",
+      "error": "bad-frame",
+      "received": [
+        "392d174a38b3b1beafaf1fe824870841c5fa531bc6eafdb6402c124664488c1cedd03dcd35cf4c4d1bb266f3e5e993b44d21dec1daf2c8670a54f47a1a3798014ed05120be0318198f5dc952e4180649bc2afe02513863e9bddaa9fe3755d7b5a5725106d0692a7cf8c5406da3a0702171f48cc28bec07ea494a3728734d09ab",
+        "66c225ddfdd55a7713f947c1b4423f265a"
+      ]
+    },
+    {
       "name": "a push sealed for another phone",
       "transcript": "push",
       "party": "responder",

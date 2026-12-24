@@ -110,6 +110,12 @@ const RENDERER_ROUTES = [
   'accounts.rename',
   'accounts.remove',
 
+  // Settings' Phones (ADR-0088): the window's own machine's, so a window on another one lists and pairs that one's.
+  'phones.list',
+  'phones.pair',
+  'phones.endInvite',
+  'phones.remove',
+
   'files.tree',
   'files.content',
   'files.find',

@@ -41,6 +41,25 @@ stdout carries the MCP messages only; logs go to stderr.
 Options:
   --port N    Talk to the daemon on port N
   -h, --help  Show this help`,
+  pair: `Usage: ordewell pair
+       ordewell pair list
+       ordewell pair remove <phone>
+
+(preview) Pair an iPhone with this computer, to follow and control its sessions
+from the Ordewell app. It shows a code to scan, and the same code as text to
+paste, waits until a phone takes it and says which one it was. The code works
+once, for five minutes, and only while the command waits. A paired phone has
+full control of this computer's sessions.
+
+list shows the paired phones. remove takes a phone's id or name and locks it
+out at once.
+
+Phones reach this computer through a relay, which you run yourself:
+https://github.com/ordewell/ordewell/blob/main/docs/phone.md
+
+Options:
+  --port N    Talk to the daemon on port N
+  -h, --help  Show this help`,
   update: `Usage: ordewell update [--dry-run]
 
 Update Ordewell the way it was installed: the installer for a standalone
@@ -133,6 +152,7 @@ Planner, models and runners:
   ordewell allowlist set|clear|show       Limit which models the planner may assign to a runner's tasks
   ordewell accounts [list|add|rename|remove|login]  Several sign-ins for one agent, each its own runner (add takes --id <id> and --home <folder>)
                                   (add claude-code Work [--home ~/.claude-work]; login claude-code:work)
+  ordewell pair [list|remove <phone>]  (preview) Pair an iPhone with this computer, or list and remove phones
   ordewell auto [full|guarded]    (headless) Autonomy level for new plans, Full or Guarded; /settings covers it
   ordewell supervisor [off|watch|act]  (headless) Whether the planner watches or acts on your runs;
                                   /settings covers it; also: supervisor retries <n>

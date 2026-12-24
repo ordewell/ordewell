@@ -272,6 +272,7 @@ export {
 } from './services/SkillsService';
 export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
+export { withFileLock } from './utils/fileLock';
 export { ensureSealKey } from './utils/sessionSeal';
 export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionFileOpening, type SessionOpening } from './utils/sessionRestore';
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
@@ -394,7 +395,7 @@ export {
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive } from './utils/processTree';
-export { listLiveHolders } from './utils/leaseRecord';
+export { listLiveHolders, readLiveHolder } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
 export {
@@ -426,6 +427,7 @@ export { inProcessProvider } from './plugins/types';
 export * from './utils/fsHelpers';
 export * from './utils/stateStore';
 export * from './utils/sessionStore';
+export { qrCode } from './utils/qrCode';
 export { isPinnableId, listPins, migratePins, pinnedFirst, pinSession, pinsRecordedSince, unpinSession } from './utils/sessionPins';
 export { watchSessionList, type SessionListChange } from './utils/sessionListWatch';
 export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';

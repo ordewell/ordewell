@@ -17,6 +17,7 @@ import * as plannerPanel from './planner/PlannerPanel';
 import * as liveWork from './project/liveWork';
 import * as remoteControl from './remoteControl/RemoteControl';
 import * as scopeSwitcher from './scope/ScopeSwitcher';
+import * as phoneNotice from './settings/PhoneNotice';
 import * as settingsTab from './settings/SettingsTab';
 import * as statusSlots from './status/StatusSlots';
 import * as taskTab from './task/TaskTab';
@@ -33,7 +34,7 @@ const VIEWS: ReadonlyArray<{ register(api: FrameApi): Unregister }> = [
   explorerSidebar, fileTab, scopeSwitcher,
   changesSidebar, diffTab, checkoutGroup,
   gitSidebar, commitGraphTab, commitDiffTab,
-  terminalPanel, liveWork, updateNotice, firstRunFeedback, remoteControl,
+  terminalPanel, liveWork, phoneNotice, updateNotice, firstRunFeedback, remoteControl,
 ];
 
 export function registerViews(api: FrameApi): Unregister {

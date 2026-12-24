@@ -44,6 +44,9 @@ export const STEPS_BY_JOB = {
     bench: ['bench'],
     sandbox: ['sandbox'],
     planner: ['planner-loop'],
+    // The daemon's relay link against the real Worker: beside the root's
+    // install, which the relay job does without.
+    relay: ['phone-e2e'],
     integration: ['vscode-integration'],
     desktop: ['electron-noise', 'desktop-e2e'],
     binary: ['build-binary', 'drive-binary'],
@@ -196,6 +199,9 @@ const CORE_PROTOCOL = ['packages/core/src/daemonContract.ts', 'packages/core/src
 const isCoreSurface = (path, workspace) => workspace.dir === 'packages/core'
   && (workspace.entries.includes(path) || CORE_PROTOCOL.includes(path));
 
+/** Both ends of a phone's connection, which only the phone e2e joins through the real relay (phoneLink.relay.test.ts). */
+const PHONE_LINK = /^packages\/(web\/server\/(phone|security)|core\/src\/remote\/(relay|noise|channel))\//;
+
 /**
  * What a path inside a workspace owes. The workspace runs in full and what is
  * built on it quick, as above. Every package change owes the same typecheck,
@@ -229,6 +235,7 @@ function workspaceOwner(path, workspace, workspaces) {
       ...(reached.has('packages/desktop') ? ['desktop'] : []),
       ...(['packages/desktop', 'packages/ui'].includes(workspace.dir) ? ['tour'] : []),
       ...(reached.has('packages/cli') ? ['binary'] : []),
+      ...(PHONE_LINK.test(path) ? ['relay'] : []),
     ],
   };
 }
