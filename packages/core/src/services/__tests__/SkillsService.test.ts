@@ -271,6 +271,26 @@ describe('SkillsService', () => {
       expect(raw('---\ndescription: "a # b" # note\n---\nBody.').description).toBe('a # b');
       expect(raw('---\ndescription: "say \\"hi\\""\n---\nBody.').description).toBe('say "hi"');
     });
+
+    it('reads a description written over several lines as one', () => {
+      const words = 'Reviews a migration: use it when a task changes the schema.';
+      for (const value of [
+        '>\n  Reviews a migration: use it\n  when a task changes the schema.',
+        '|- # a note\n  Reviews a migration: use it\n\n  when a task changes the schema.',
+        '"Reviews a migration: use it\n  when a task changes the schema."',
+        '\n  Reviews a migration: use it\n  when a task changes the schema.',
+      ]) {
+        const skill = raw(`---\nname: probe\ndescription: ${value}\napplies-to: task\n---\nBody.`);
+        expect(skill.description).toBe(words);
+        expect(skill.appliesTo).toBe('task');
+      }
+    });
+
+    it('does not take a key nested under another for a field', () => {
+      const skill = raw('---\ndescription: Deploys the site\napplies-to: task\n  # for the runner\nmetadata:\n  description: internal\n  applies-to: planner\n---\nBody.');
+      expect(skill.description).toBe('Deploys the site');
+      expect(skill.appliesTo).toBe('task');
+    });
   });
 
   describe('listSkills', () => {

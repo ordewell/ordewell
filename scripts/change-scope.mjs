@@ -285,8 +285,11 @@ const ROOT_OWNERS = [
   }],
 
   // ios/: the iOS app (#376), an XcodeGen project and a SwiftPM package. Not a
-  // workspace and no TypeScript: only the ios job, on macOS, builds and tests it.
+  // workspace and no TypeScript: the ios job, on macOS, builds and tests it, but for one file.
   [/^ios\/README\.md$/, owes()],
+  // What its web view may ask of a computer: written from ui's src/phone/routes.ts,
+  // whose test holds the two equal.
+  [/^ios\/OrdewellKit\/Sources\/OrdewellKit\/Resources\/session-routes\.json$/, () => ({ suites: allFull(['packages/ui']), checks: ['ios'] })],
   [/^ios\//, owes('ios')],
 
   // The READMEs' pictures. One job opens them: desktop's e2e draws README.md

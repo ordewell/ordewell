@@ -2,32 +2,39 @@
 import SwiftUI
 import UIKit
 
-/// Scans the pairing QR code, or takes the link pasted (the simulator has no camera).
+/// Scans the pairing code, or takes its link from the clipboard.
 struct ScannerView: View {
     @Binding var path: [Route]
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
-    @State private var pasted = ""
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 16) {
-            camera
-                .frame(maxWidth: .infinity)
-                .frame(height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            Text("Open Settings > Phones > Pair a phone in Ordewell on your computer, or run `ordewell pair`, and point the camera at the code.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            HStack {
-                TextField("Or paste the ordewell://pair link", text: $pasted)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-                Button("Continue") { found(pasted) }
-                    .disabled(pasted.isEmpty)
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 6) {
+                    Text("In Ordewell on your computer, open Settings > Phones > Pair a phone.")
+                    Text("Or run `ordewell pair` in a terminal.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                camera
+                    .frame(maxWidth: .infinity, minHeight: 320)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                // The system's own button: it reads the clipboard only when tapped, and asks nothing.
+                PasteButton(payloadType: String.self) { links in
+                    if let link = links.first { found(link) }
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonBorderShape(.capsule)
+                .tint(Color(uiColor: .systemGray))
+                Text("Copied the link instead? Paste it.").font(.footnote).foregroundStyle(.secondary)
             }
-            Spacer()
+            .padding(20)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
-        .padding()
+        .scrollBounceBehavior(.basedOnSize)
+        .onGround()
         .navigationTitle("Scan the code")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -45,18 +52,25 @@ struct ScannerView: View {
             if AVCaptureDevice.default(for: .video) != nil {
                 QRCameraView { found($0) }
             } else {
-                unavailable("No camera", "This device has no camera. Paste the link instead.")
+                noCamera("This device has no camera.")
             }
         case .notDetermined:
             ProgressView()
         default:
-            unavailable("Camera off", "Allow Ordewell to use the camera in Settings, or paste the link instead.")
+            noCamera("Ordewell may not use the camera.") {
+                Button("Open Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }.otherAction()
+            }
         }
     }
 
-    private func unavailable(_ title: String, _ detail: String) -> some View {
-        ContentUnavailableView(title, systemImage: "camera", description: Text(detail))
-            .background(.quaternary)
+    private func noCamera(_ text: String, @ViewBuilder action: () -> some View = { EmptyView() }) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "camera").font(.system(size: 36)).accessibilityHidden(true)
+            Text(text).multilineTextAlignment(.center)
+            action()
+        }
+        .foregroundStyle(.secondary)
+        .padding(20)
     }
 
     private func found(_ code: String) {

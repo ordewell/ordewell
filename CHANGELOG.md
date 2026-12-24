@@ -8,6 +8,29 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-24
+
+### Changed
+
+- **Turning Subplanners on or off now reaches the session you have open.** It
+  applies with your next message, and until then Ordewell says so. Before, an
+  open session could show delegation as on while its planner could not delegate.
+  A change made in another session, or with `ordewell delegation`, still does not
+  reach an open session (#747).
+- **Subplanner budgets are in millions of tokens.** Type `200` for 200 million.
+  Decimals work, and a full count such as 200000000 is still read as tokens. The
+  suggested first budget is now 200 million. Below 30 million you get a warning
+  with a one-click suggestion (a key in the terminal app). A budget you already
+  saved is not changed. `ordewell delegation` now takes `200M` too, and a plain
+  number there still counts tokens (#747).
+
+### Fixed
+
+- **`ordewell run` names each task by its number and title.** The number is the
+  one `ordewell status` shows, so you can tell the tasks apart and type it into
+  other commands. The approval hint is now a command that works as typed (#739;
+  thanks @MhDTam).
+
 ## [0.18.4] - 2026-12-24
 
 ### Changed

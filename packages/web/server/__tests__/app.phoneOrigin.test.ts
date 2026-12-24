@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import http from 'http';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { AddressInfo } from 'net';
 import WebSocket from 'ws';
 import { bearerHeaderValue, tokenSubprotocols } from '@ordewell/core';
@@ -17,6 +19,9 @@ import type { OrchestratorPool } from '../pool/orchestratorPool';
 const TOKEN = 'the-daemons-token';
 const PORT = 4711;
 const ADMISSION = { port: PORT, token: TOKEN, tokenFile: '/home/dev/.config/ordewell/server.token' };
+/** The one folder this computer has sessions in. */
+const PROJECT = tmpdir();
+const AT = `workspace=${encodeURIComponent(PROJECT)}`;
 const AUTH = { authorization: bearerHeaderValue(TOKEN) };
 
 function fakePool() {
@@ -28,6 +33,7 @@ function fakePool() {
   const pool = {
     hasSession: vi.fn().mockReturnValue(true),
     session: vi.fn().mockReturnValue(session),
+    live: vi.fn().mockReturnValue(session),
     getSettings: vi.fn().mockReturnValue({}),
     discoverPlannerCatalogs: vi.fn(async () => undefined),
     updateRunSettings: vi.fn(),
@@ -37,6 +43,7 @@ function fakePool() {
     runSnapshot: vi.fn().mockReturnValue(null),
     plannerCompaction: vi.fn().mockReturnValue(undefined),
     plannerDetection: () => undefined,
+    isProject: vi.fn((folder: string) => folder === PROJECT),
     workLive: vi.fn().mockReturnValue(false),
     runLive: vi.fn().mockReturnValue(false),
   };
@@ -113,14 +120,14 @@ describe('a phone-origin request to the daemon', () => {
     });
 
     it('answers an approval prompt', async () => {
-      const res = await s.send(true, '/api/approvals/s1/ap-1', { method: 'POST', body: { granted: true } });
+      const res = await s.send(true, `/api/approvals/s1/ap-1?${AT}`, { method: 'POST', body: { granted: true } });
 
       expect(res.status).toBe(200);
       expect(s.session.resolveApproval).toHaveBeenCalledWith('ap-1', true);
     });
 
     it('reads settings, which carry no key', async () => {
-      const res = await s.send(true, '/api/settings');
+      const res = await s.send(true, `/api/settings?${AT}`);
       expect(res.status).toBe(200);
     });
   });
@@ -248,8 +255,15 @@ describe('a phone-origin session socket', () => {
   });
 
   it('follows a session', async () => {
-    expect(await open('/ws/session/s1?asPhone=1')).toBe('open');
+    expect(await open(`/ws/session/s1?asPhone=1&${AT}`)).toBe('open');
     expect(s.fake.subscribe).toHaveBeenCalled();
+  });
+
+  it('is refused with 403 for a folder that is no project, or for none', async () => {
+    expect(await open('/ws/session/s1?asPhone=1')).toBe(403);
+    expect(await open(`/ws/session/s1?asPhone=1&workspace=${encodeURIComponent(join(PROJECT, 'elsewhere'))}`)).toBe(403);
+    expect(await open(`/ws/session/s1/child/c1?asPhone=1&${AT}&workspace=%2Fetc`)).toBe(403);
+    expect(s.fake.subscribe).not.toHaveBeenCalled();
   });
 
   it('is refused with 403 on any path that is not a session stream', async () => {

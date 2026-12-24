@@ -728,30 +728,38 @@ function renderStepper(state: TuiState, stepper: StepperState, rows: number, col
       : t.value !== undefined ? `${style.grey(`${t.label}:`)} ${sanitize(t.value)}` : style.grey(t.label)))
     .join(style.grey(' › '));
   const hint = active.hintFor?.(state) ?? active.hint ?? definition.hint;
-  const top = [truncate(header, inner), ...(hint ? wrap(hint, inner).map((line) => style.grey(line)) : [])];
+  // A hint too long for a small terminal gives way to what is chosen or typed under it, and to the keys.
+  const topOver = (below: number): string[] => {
+    const lines = hint ? wrap(hint, inner) : [];
+    const room = Math.max(1, rows - 2 - below);
+    const kept = lines.length <= room ? lines : [...lines.slice(0, room - 1), truncate(lines.slice(room - 1).join(' '), inner)];
+    return [truncate(header, inner), ...kept.map((line) => style.grey(line))];
+  };
   const enter = ['enter', definition.afterSave === 'stay' ? 'sets' : at === trail.length - 1 ? 'done' : 'next'] as const;
   const cancel = ['esc', 'closes'] as const;
   const switchStep = trail.length > 1 ? [['←/→', 'switch step'] as const] : [];
   if (active.number) {
     const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}${active.number.as ? style.grey(` ${active.number.as.unit}`) : ''}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(active.number.as?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`)), '', footer], rows, cols);
+    const takes = active.number.as?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`);
+    const box = ['', input, style.grey(takes), '', footer];
+    return frame(definition.title, [...topOver(box.flatMap((line) => wrap(line, inner)).length), ...box], rows, cols);
   }
-  const head = [
-    ...top,
-    ...(active.filterable ? [`${style.grey('filter:')} ${stepper.filter}${style.grey('▏')}`] : []),
-    '',
-  ];
   const footer = keyHints([
     enter,
     ...switchStep,
     ...(active.filterable ? [['type', 'to filter'] as const] : []),
     cancel,
   ]);
-  const room = Math.max(1, rows - head.length - 3);
+  const listed = { items, index: stepper.index, numbered: !active.filterable };
+  const filter = active.filterable ? [`${style.grey('filter:')} ${stepper.filter}${style.grey('▏')}`] : [];
+  const tail = wrap(footer, inner).length;
+  const wanted = items.length === 0 ? 1 : Math.min(pickerRows(listed, Number.MAX_SAFE_INTEGER, inner).length, PICKER_ROWS_KEPT);
+  const head = [...topOver(filter.length + 1 + wanted + 1 + tail), ...filter, ''];
+  const room = Math.max(1, rows - head.length - 2 - tail);
   const list = items.length === 0
     ? [style.grey(stepper.filter ? 'Nothing matches that filter.' : 'Nothing to show yet…')]
-    : pickerRows({ items, index: stepper.index, numbered: !active.filterable }, room, inner);
+    : pickerRows(listed, room, inner);
   return frame(definition.title, [...head, ...list, '', footer], rows, cols);
 }
 

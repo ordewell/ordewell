@@ -290,9 +290,9 @@ everything below applies per repo of the group.
   `ORDEWELL_REPO` and `ORDEWELL_MAIN_REPO` set.
 - **`node_modules` is mirrored entry by entry.** It is a real directory in the
   worktree, for the repo root and for each workspace package the root
-  `package.json` lists under `workspaces` (the same single-segment globs as
-  `worktreeLinks`) that the main checkout has installed and the worktree has the
-  folder for. Its entries are linked one by one, going one level into `@scope`
+  `package.json` lists under `workspaces`, or `pnpm-workspace.yaml` under
+  `packages` (the same single-segment globs as `worktreeLinks`), that the main
+  checkout has installed and the worktree has the folder for. Its entries are linked one by one, going one level into `@scope`
   directories and `.bin`. A real package is linked to the main checkout's copy,
   so the install stays shared. Tools' own caches at its top level (`.cache`,
   `.vite`, `.vite-temp`, `.vitest`) are not linked, so each tool makes its own
@@ -310,7 +310,7 @@ everything below applies per repo of the group.
   `worktreeLink.ts` (ADR-0010). The mirrored directory is recorded like a link
   and excluded from the task's commit; removal unlinks every link inside it
   before anything deletes the worktree, and finds the workspace packages'
-  directories again from `package.json` when a crash left no record. Removal
+  directories again from those files when a crash left no record. Removal
   fails closed: it unlinks (never `fs.rm`, which may walk a junction), and if
   any link is left, or would not unlink, `git worktree remove` and the
   directory removal do not run. The worktree stays, its record with it, and
@@ -855,3 +855,4 @@ literal git command lines or private fields.
 - 2026-12-12 — a file a group task wrote in its task folder outside every repo, which no git status sees, is work: a kept record holding one keeps a merged run from clearing up and from the sweep, as it keeps a landed worktree (the run's own shared links aside). The sweep also judges all else a discard would keep on a branch: a landed task's worktree left behind holding an edit or a later commit, and a task folder or branch of the run no record names. Such a run is listed for the user's Merge or Discard, which names the branches it keeps, rather than freed with that work moved to a branch no one is told of, or deleted.
 - 2026-12-22 — the days before that trim are the user's `logCleanupDays`, 60 unless changed and 0 for off (ADR-0030), and a session pinned or opened while a sweep runs keeps its logs.
 - 2026-12-23 — where the user turned it on, the same sweep deletes sessions unused for their `sessionDeletionDays` (ADR-0030), counts them in `leftovers_swept` as `deleted`, and says `sessions_changed`; a session whose plan still names a run is never one.
+- 2026-12-24 — the packages of a pnpm workspace get their `node_modules` too: only `package.json`'s `workspaces` was read, so in a pnpm monorepo a task found no package's dependencies.

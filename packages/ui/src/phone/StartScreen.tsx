@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { Button } from '../design/Button';
+import { SelectField } from './fields';
+import type { PhoneSessionHost } from './phoneSessionHost';
+import { useScreen, type PhoneNavigation } from './navigation';
+import type { PhoneTransport } from './phoneTransport';
+import { plannerLine, SettingsScreen, settingsKnown, useConnected, Waiting } from './SettingsScreen';
+import { useSession } from './useSession';
+
+/** Each project by its folder's name, with the folder it is in where two share one. */
+export function projectNames(projects: readonly string[]): string[] {
+  const parts = projects.map((path) => path.split(/[\\/]/).filter(Boolean));
+  const last = parts.map((p) => p.at(-1) ?? '/');
+  return parts.map((p, at) => (last.filter((name) => name === last[at]).length > 1 && p.length > 1 ? `${last[at]} (${p.at(-2)})` : last[at]!));
+}
+
+/**
+ * A new session: what, where, start. What it is planned and run with is the
+ * last session's, said in one line that opens onto the choice.
+ */
+export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal }: {
+  host: PhoneSessionHost;
+  transport: PhoneTransport;
+  navigation: PhoneNavigation;
+  projects: readonly string[];
+  /** False when the app keeps the project it has: a start sent there may still stand. */
+  onProject: (workspace: string) => Promise<boolean>;
+  goal: string;
+  onGoal: (goal: string) => void;
+}): JSX.Element {
+  const { state } = useSession(host);
+  const connected = useConnected(transport);
+  const [choosing, setChoosing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [problem, setProblem] = useState('');
+  const line = useRef<HTMLButtonElement>(null);
+  const leave = useCallback(() => { setChoosing(false); setTimeout(() => line.current?.focus(), 0); }, []);
+  useScreen(navigation, true, choosing ? 'Planner and runners' : undefined, leave);
+
+  useEffect(() => {
+    // As a chat does when it can draw: the host reads the planner and runners for it.
+    const port = host.port('start');
+    const off = port.subscribe((msg) => {
+      if (msg.type !== 'showError') return;
+      // One the computer is still getting ready for is in no list yet: Start asks after it, and starts it once.
+      if (msg.code !== 'connection_lost') setProblem(msg.error);
+      else setProblem(msg.mayBeDone ? 'The computer has not said whether this started. Tap Start to look again: it cannot start twice.' : `${msg.error} Nothing was started.`);
+    });
+    port.post({ type: 'ready' });
+    let gone = false;
+    setStarting(true);
+    void host.resume().catch((error: unknown) => { if (!gone) setProblem(error instanceof Error ? error.message : String(error)); })
+      .finally(() => { if (!gone) setStarting(false); });
+    return () => { gone = true; off(); };
+  }, [host]);
+
+  const known = settingsKnown(state);
+  const canPlan = state.configuredProviders.length > 0 || state.planner.backends.some((b) => b.usable);
+  const start = (): void => {
+    setProblem('');
+    setStarting(true);
+    // Left mounted when it started: the session takes this screen's place.
+    void host.begin(goal.trim()).then((started) => { if (!started) setStarting(false); });
+  };
+
+  if (choosing) {
+    return (
+      <main className="phone">
+        {problem && <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>}
+        <SettingsScreen host={host} transport={transport} />
+      </main>
+    );
+  }
+  const names = projectNames(projects);
+  return (
+    <main className="phone phone-start">
+      <div className="phone-scroll phone-details">
+        <label className="phone-goal">
+          <span className="visually-hidden">Goal</span>
+          <textarea className="ow-input" rows={4} value={goal} disabled={starting} placeholder="What do you want done?" onChange={(event) => onGoal(event.target.value)} />
+        </label>
+        <section aria-label="Where and with what">
+          <SelectField label="Project" value={host.workspace} disabled={starting} onPick={(workspace) => {
+            setProblem('');
+            void onProject(workspace).then((moved) => { if (!moved) setProblem('This session may have started already. Look for it in the list of sessions before you start one in another project.'); });
+          }}>
+            {projects.map((path, at) => <option key={path} value={path}>{names[at]}</option>)}
+          </SelectField>
+          {!known ? <Waiting host={host} state={state} />
+            : canPlan ? (
+              <button ref={line} type="button" className="phone-field phone-row" disabled={starting} aria-label={`Planner and runners: ${plannerLine(state)}. Change`} onClick={() => { setProblem(''); setChoosing(true); }}>
+                <span className="phone-field-label">Planner</span><span className="phone-row-value">{plannerLine(state)}</span><ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ) : <p className="phone-hint" role="note">Nothing on the computer can plan yet. Set up a coding agent or an API key there first.</p>}
+        </section>
+        {problem && <p className="phone-start-problem" role="alert">{problem}</p>}
+      </div>
+      <div className="phone-start-bar">
+        {starting && !connected && <p className="phone-hint" role="status">Waiting for the computer, to see whether the session started.</p>}
+        <Button size="lg" variant="primary" aria-busy={starting} disabled={starting || !connected || !known || !canPlan || goal.trim() === ''} onClick={start}>
+          {starting && goal ? 'Starting…' : 'Start'}
+        </Button>
+      </div>
+    </main>
+  );
+}

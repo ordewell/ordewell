@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
-import { Button, EmptyState, Icon, LoadingState } from '@ordewell/ui/design';
+import {
+  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
+} from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
@@ -27,13 +29,6 @@ import { SessionDeletion } from './SessionDeletion';
 import { Subplanners } from './Subplanners';
 import { runnerRowsFor, useSettings, type RunnerRow } from './useSettings';
 import './settings.css';
-
-const AUTONOMY = [
-  { label: 'Full', value: true, hint: 'Agents run in their autonomous mode, with no permission prompts.' },
-  { label: 'Guarded', value: false, hint: 'Agents run in their safe mode and ask before risky actions.' },
-] as const;
-
-const SUPERVISORS: readonly SupervisorLevel[] = ['off', 'watch', 'act'];
 
 /**
  * A runner row's ways in, read as the chat's picker reads them: a readiness
@@ -162,7 +157,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
           ))}
         </select>
         <span className="settings-hint">
-          Who turns a goal into a plan. An agent plans with its own models.
+          {PLANNER_HINT}
           {active && (!active.usable || active.auth?.state === 'signed-out') && active.reason ? ` ${active.reason}` : ''}
         </span>
       </label>
@@ -336,8 +331,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           </span>
         </div>
         <p className="settings-hint">
-          Which runners this session's tasks may run on: the coding agents, and the built-in runner on each
-          provider whose API key is set. The models each may offer apply to every session.
+          {RUNNERS_HINT} The models each may offer apply to every session.
         </p>
         {runnersError && (
           <p className="settings-error" role="alert">
@@ -437,7 +431,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
         <label className="settings-field">
           <span className="settings-label">Supervisor</span>
           <select className="ow-select" value={settings.run.supervisorLevel} disabled={busy} onChange={(event) => { void updateRun({ supervisorLevel: event.target.value as SupervisorLevel }); }}>
-            {SUPERVISORS.map((level) => <option key={level} value={level}>{SUPERVISOR_LEVEL_LABEL[level]}</option>)}
+            {SUPERVISOR_LEVELS.map((level) => <option key={level} value={level}>{SUPERVISOR_LEVEL_LABEL[level]}</option>)}
           </select>
         </label>
         {supervisorStopped !== undefined && (
@@ -460,12 +454,12 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
             value={settings.run.supervisorRetryLimit}
             min={0}
             busy={busy}
-            hint={(n) => (n === 0 ? 'Never retry a task.' : `Retry one task up to ${n} time${n === 1 ? '' : 's'}.`)}
+            hint={retriesHint}
             onCommit={(supervisorRetryLimit) => { void updateRun({ supervisorRetryLimit }); }}
           />
         )}
-        <Toggle label="Merge at gates automatically" checked={settings.run.mergeAtGatesAutomatically} onChange={(mergeAtGatesAutomatically) => { void updateRun({ mergeAtGatesAutomatically }); }} />
-        <Toggle label="Autorun" checked={settings.run.autorun} hint="A plan the planner submits starts at once." onChange={(autorun) => { void updateRun({ autorun }); }} />
+        <Toggle label={MERGE_AT_GATES_LABEL} checked={settings.run.mergeAtGatesAutomatically} onChange={(mergeAtGatesAutomatically) => { void updateRun({ mergeAtGatesAutomatically }); }} />
+        <Toggle label="Autorun" checked={settings.run.autorun} hint={AUTORUN_HINT} onChange={(autorun) => { void updateRun({ autorun }); }} />
         <NumberField
           label="Parallel tasks"
           value={settings.maxParallel}

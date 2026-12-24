@@ -62,6 +62,7 @@ import {
   RunnerInstallation,
   listSessions,
   hasSavedSession,
+  type KnownProject,
   loadSession,
   appendUserAction,
   processLeaseHost,
@@ -157,6 +158,7 @@ import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { sessionPlannerChoice } from '../adapters/sessionPlannerChoice';
 import { PlannerFallback } from '../adapters/plannerFallback';
+import { knownProjects } from '../utils/projects';
 import { scanWorkspaces as scanWorkspacesImpl } from '../utils/workspaceScanner';
 import { isSavedCredential, SAVED_CHOICE_ENV, saveChoices, saveCredentials } from '../utils/savedCredentials';
 import { PoolFileSystem } from '../adapters/PoolFileSystem';
@@ -257,6 +259,8 @@ const SETTINGS_TELL_MS = 100;
 
 /** After a workspace opens, long enough for its first reads (the session, its list, the runners) to have been answered. */
 const LEFTOVER_SWEEP_MS = 5_000;
+/** How long a look for the computer's projects stands for a phone's next request: a screen asks many at once. */
+const PROJECTS_STAND_MS = 1_000;
 
 /** What the request that starts a session's first turn may carry for the new session (ADR-0085, ADR-0086). */
 export interface SessionStart {
@@ -376,6 +380,9 @@ export class OrchestratorPool {
    * waited (ADR-0040).
    */
   private readonly plannerChanges = new PlannerChangeApplier();
+  /** The sessions a phone is starting now ({@link startOnce}). */
+  private readonly startingOnce = new Set<string>();
+  private projectsSeen: { at: number; folders: ReadonlySet<string> } = { at: 0, folders: new Set() };
   private runner: IRunner;
   /** One probe per daemon, asked again whenever the runner list is refreshed (ADR-0033). */
   private codexSandbox: Pick<CodexSandboxAvailability, 'ensure' | 'refresh'>;
@@ -2310,6 +2317,40 @@ export class OrchestratorPool {
   /** The workspaces of the sessions this daemon holds. */
   workspacesHeld(): string[] {
     return [...new Set(this.sessionWorkspaces.values())];
+  }
+
+  /** The folders this computer has saved sessions in: those it finds, and those it holds a session of. */
+  projects(): KnownProject[] {
+    return knownProjects([...scanWorkspacesImpl(), ...this.workspacesHeld()]);
+  }
+
+  /**
+   * Whether `folder` is one of `projects()`, by its name exactly. Every request
+   * of a phone asks, so what the last look found stands for a second; a folder
+   * it did not find is looked for again, since a session may just have begun there.
+   */
+  isProject(folder: string): boolean {
+    if (!this.projectsSeen.folders.has(folder) || Date.now() - this.projectsSeen.at > PROJECTS_STAND_MS) {
+      this.projectsSeen = { at: Date.now(), folders: new Set(this.projects().map(({ path }) => path)) };
+    }
+    return this.projectsSeen.folders.has(folder);
+  }
+
+  /**
+   * A session a phone starts, whose request may come twice: tapped twice, or
+   * sent again after its answer was lost. Another client's second goal for an
+   * id replaces the first; a phone's is refused, from the moment the first
+   * arrived. An id whose start left nothing behind is free again.
+   */
+  async startOnce<T>(sessionId: string, workspace: string, start: () => Promise<T>): Promise<T> {
+    const begun = this.live(sessionId, workspace)?.planState != null || hasSavedSession(sessionId, workspace);
+    if (begun || this.startingOnce.has(sessionId)) throw new SessionExistsError(sessionId);
+    this.startingOnce.add(sessionId);
+    try {
+      return await start();
+    } finally {
+      this.startingOnce.delete(sessionId);
+    }
   }
 
   /**

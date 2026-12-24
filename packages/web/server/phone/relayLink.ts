@@ -4,6 +4,7 @@ import {
   CHANNEL_LIMITS, NoiseError, PAIRING_DIR, acceptConnect, acceptPairing, fromBase64url,
   type AcceptedPairing, type ControlMessage, type E2eStore, type KeyPair, type RelayFrame,
 } from '@ordewell/core';
+import type { IsProject } from '../security/phoneGate';
 import { Allowance } from './allowance';
 import type { Doors } from './doors';
 import { LastSeen } from './lastSeen';
@@ -41,6 +42,8 @@ export interface RelayLinkDeps {
   relay: string;
   store: E2eStore;
   doors: Doors;
+  /** What a phone's calls and streams are held to (ADR-0088): the link judges them, since another daemon that answers one takes it for a local client's. */
+  isProject: IsProject;
   lease?: LinkLease;
 }
 
@@ -279,7 +282,7 @@ export class RelayLink {
     if (paired) {
       const connected = attempt(() => acceptConnect(side));
       if (connected) {
-        this.sessions.set(peer, new PhoneSession(connected.phone, connected.session, this.deps.doors, () => this.quietly(() => this.pump())));
+        this.sessions.set(peer, new PhoneSession(connected.phone, connected.session, this.deps.doors, this.deps.isProject, () => this.quietly(() => this.pump())));
         this.connection?.send({ kind: 'data', peer, payload: connected.reply });
         return;
       }

@@ -1,5 +1,6 @@
 import { DAEMON_ROUTES, type PhoneAccess, type RouteSpec } from './daemonRoutes';
 import { ORDEWELL_SETTABLE_ENV } from './services/settingsEnvAllowlist';
+import type { GlobalRunSettings } from './services/runSettingsDefaults';
 import { WEB_SEARCH_SETTINGS_ENV } from './services/webSearchEnv';
 
 /**
@@ -9,7 +10,7 @@ import { WEB_SEARCH_SETTINGS_ENV } from './services/webSearchEnv';
  */
 
 /** The strictest first: a request two rows could name takes the mark that refuses most. */
-const STRICTNESS: readonly PhoneAccess[] = ['computer-only', 'by-key', 'allowed'];
+const STRICTNESS: readonly PhoneAccess[] = ['computer-only', 'new-session', 'project-files', 'by-key', 'in-project', 'no-folder'];
 
 function segmentsOf(path: string): string[] {
   const trimmed = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
@@ -41,6 +42,28 @@ export function phoneAccessFor(method: string, path: string, routes: Iterable<Pi
 const PHONE_SETTINGS_ENV: ReadonlySet<string> = new Set(ORDEWELL_SETTABLE_ENV.filter((key) => !WEB_SEARCH_SETTINGS_ENV.includes(key)));
 
 /**
+ * The run settings a phone may write; a setting added later is not one until
+ * its line here says so. The connectors are the user's claude.ai account's.
+ */
+const PHONE_RUN_SETTINGS: Readonly<Record<keyof GlobalRunSettings, boolean>> = {
+  supervisorLevel: true,
+  mergeAtGatesAutomatically: true,
+  autorun: true,
+  supervisorRetryLimit: true,
+  wakeUpReadBudget: true,
+  plannedWithTrailer: true,
+  logCleanupDays: true,
+  // It deletes work for good, and a phone does not ask first as the desktop does.
+  sessionDeletionDays: false,
+  delegationTokens: true,
+  delegationBudget: true,
+  delegationDepth: true,
+  delegatedTasksPerPlan: true,
+  tasksPerChildPlan: true,
+  tasksUseClaudeAiConnectors: false,
+};
+
+/**
  * The fields of a settings update (`SettingsUpdateRequest`) a phone may send:
  * the run settings under `run`, Full/Guarded, the planner picks, and where
  * the change is made. `env` is judged key by key, and nothing else is taken.
@@ -53,7 +76,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => !!value &
 
 /**
  * Why a phone's settings update is refused, or undefined when it may go
- * through. Run settings pass; a provider key or endpoint, a web-search
+ * through. Run settings pass but the account's connectors; a provider key or endpoint, a web-search
  * setting, any variable the daemon would not take from anyone, and any field
  * not listed above refuse the whole update, never only the key, so a refused
  * write is not half applied. An allowlist, not a denylist: a credential field
@@ -65,7 +88,8 @@ export function phoneSettingsRefusal(body: Record<string, unknown>): string | un
   if (run !== undefined && !isObject(run)) return 'Refused: a phone\'s settings update must name its run settings as an object.';
   if (env !== undefined && !isObject(env)) return 'Refused: a phone\'s settings update must name its environment settings as an object.';
   const keys = isObject(env) ? Object.keys(env).filter((key) => !PHONE_SETTINGS_ENV.has(key)) : [];
-  const refused = [...fields, ...keys];
+  const runKeys = isObject(run) ? Object.keys(run).filter((key) => !Object.hasOwn(PHONE_RUN_SETTINGS, key) || !PHONE_RUN_SETTINGS[key as keyof GlobalRunSettings]) : [];
+  const refused = [...fields, ...keys, ...runKeys];
   if (refused.length === 0) return undefined;
   return `Refused: ${refused.join(', ')} can be changed only from the computer, not from a phone. Run settings and the planner, model and effort picks can.`;
 }

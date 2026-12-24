@@ -2,14 +2,10 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
-
-*Pending:* [ADR-0090](0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)
-says what travels inside the Noise session; the daemon's relay link is built on
-it and the app's session client is not.
 
 ## Problem
 
@@ -412,6 +408,16 @@ leave open, it settles so:
   has a `..` in it, is refused too: the system follows a link before it goes up from
   it, so such a name does not say which folder it opens. A body the link cannot read as
   a JSON object is answered 400, since what it cannot read it cannot judge.
+- **A phone works in this computer's projects.** A request or a stream names its
+  folder, and that folder must be one the computer has saved sessions in, named
+  exactly as `workspaces.list` gives it: not a link to one, a folder in one or
+  another spelling. A run's worktree with sessions of its own is one too, to follow
+  a session and not to start one. Files and git are also refused in the home folder,
+  a folder above it, its dot folders, `Library` and `AppData`, and a repository the
+  home folder is in, since programs keep keys there; the sessions of such a project
+  stay open. The link judges every request itself, since another daemon it hands one
+  to takes the phone for a local client. Each row of `DAEMON_ROUTES` says which
+  folder binds it (`PhoneAccess`), and a test lists every row a phone may call.
 - **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
   once the holder proves to be that process and speaks the same contract.
 - **Limits.** Ten greetings at once and one each two seconds after for a phone's
@@ -595,6 +601,8 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   told of, and the relay's flood and a phone's unread answers are limited.
 - 2026-12-23: its second round: a phone names a workspace by an absolute path with no
   `..`, and a relay's message comes in at most 64 fragments.
+- 2026-12-23: the iOS app lists a computer's sessions, and follows and controls
+  one (ADR-0090).
 - 2026-12-24: the relay made ready for the open internet: limits by address, key,
   socket and room, 4008 in use, refusals that name their reason, a phone of an
   unknown room told 404 and not 403, nothing stored before the first phone, unused
@@ -602,3 +610,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-24: after a test on Cloudflare, no limit but the filter on an address's
   connects rests on its rate limit binding: rooms count a key's connects, and
   `AddressMeter` an address's frames and added phones.
+- 2026-12-24: a phone works only in this computer's projects, on every route and
+  stream and not only to start a session. The mark `in-project` of ADR-0084 now
+  means that, and a start's is `new-session`.

@@ -23,7 +23,7 @@ describe('the daemon route table', () => {
   // A phone reaches the daemon through the relay (ADR-0084): a row nobody
   // marked is a route nobody decided on, and the daemon refuses it to a phone.
   it('marks every row for a phone', () => {
-    const marks = ['allowed', 'computer-only', 'by-key'];
+    const marks = ['no-folder', 'in-project', 'project-files', 'new-session', 'by-key', 'computer-only'];
     expect(rows.filter(([, spec]) => !marks.includes((spec as { phone?: string }).phone ?? '')).map(([id]) => id)).toEqual([]);
   });
 
@@ -32,6 +32,7 @@ describe('the daemon route table', () => {
     const computerOnly = rows.filter(([, spec]) => (spec as { phone?: string }).phone === 'computer-only').map(([id]) => id);
     expect(computerOnly).toEqual([
       'server.shutdown',
+      'accounts.list',
       'accounts.add',
       'accounts.rename',
       'accounts.remove',
@@ -40,8 +41,20 @@ describe('the daemon route table', () => {
       'phones.pair',
       'phones.endInvite',
       'phones.remove',
+      'settings.containers',
       'settings.updateContainers',
     ]);
+  });
+
+  // What starts a session, and only that: a start added later must be done once, by the daemon the phone reached.
+  it('marks these rows, and only these, as what starts a session', () => {
+    expect(rows.filter(([, spec]) => spec.phone === 'new-session').map(([id]) => id)).toEqual(['plans.generate', 'plans.start', 'plans.converseStart']);
+  });
+
+  // A phone works in the computer's projects alone (ADR-0088): a row that says it has no folder is held to none.
+  it('keeps these rows, and only these, free of any folder', () => {
+    expect(rows.filter(([, spec]) => spec.phone === 'no-folder').map(([id]) => id)).toEqual(['server.info', 'workspaces.list', 'workspaces.projects']);
+    expect(rows.filter(([, spec]) => spec.phone === 'no-folder' && spec.query !== undefined)).toEqual([]);
   });
 
   // A route that mixes credentials with run settings is split by the keys of its body, never allowed or refused whole.

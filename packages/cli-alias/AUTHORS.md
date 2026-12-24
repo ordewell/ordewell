@@ -168,6 +168,8 @@ record of who built what, rather than `git log`.
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)) — kept the options
   that a `checkpoint reject` reason or a `continue` message mentions in its text
   (#741).
+- **Mohammed Abdulsalam** ([@MhDTam](https://github.com/MhDTam)) — made
+  `ordewell run` name each task by its plan number and title (#739).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -1291,9 +1291,9 @@ describe('the repository-wide guards', () => {
           // In git's spelling, with forward slashes, which the workspaces' dirs use on Windows too.
           const target = relative(resolve('.'), resolve(dirname(path), ...literals.split(/,\s*/).map((l) => l.slice(1, -1)))).split(sep).join('/');
           const staysHome = target === owner.dir || target.startsWith(`${owner.dir}/`);
-          // A dependency's change already selects its dependents, and a bench/
-          // or protocol/ path must name this suite among what it owes.
-          const covered = (/^(bench|protocol)\//.test(target) && readsOwned(target, owner)) || owner.deps.some((dep) => target.startsWith(`${dep}/`));
+          // A dependency's change already selects its dependents, and a bench/,
+          // protocol/ or ios/ path must name this suite among what it owes.
+          const covered = (/^(bench|protocol|ios)\//.test(target) && readsOwned(target, owner)) || owner.deps.some((dep) => target.startsWith(`${dep}/`));
           if (!staysHome && !covered) found.add(path.split(sep).join('/'));
         }
       }

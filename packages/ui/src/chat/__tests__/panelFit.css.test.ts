@@ -53,4 +53,9 @@ describe('the chat column keeps the composer in the panel', () => {
     expect(declared('.escalation-inbox', 'margin-left')).toBe('auto');
     expect(declared('.usage-line-measures', 'overflow')).toBe('hidden');
   });
+
+  it('keeps a run setting inside a narrow sidebar, its suggested budget wrapping', () => {
+    expect(declared('.run-setting', 'grid-template-columns')).toBe('8.5em minmax(0, 1fr)');
+    expect(declared('.run-setting-hint > .planner-pill', 'white-space')).toBe('normal');
+  });
 });

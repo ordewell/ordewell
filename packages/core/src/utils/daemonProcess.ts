@@ -69,8 +69,10 @@ export const DAEMON_CALL_TIMEOUT_MS = 15 * 60 * 1000;
  * `plans.executeCommand` (ADR-0081), which no contract-10 daemon serves.
  * 12: `ordewell pair` and Desktop's Phones go to `phones.list`, `phones.pair`
  * and `phones.remove` (ADR-0088), which no contract-11 daemon serves.
+ * 13: a phone starts a session in one of `workspaces.projects`, which no
+ * contract-12 daemon serves, and counts on an id being started once.
  */
-export const DAEMON_CONTRACT = 12;
+export const DAEMON_CONTRACT = 13;
 
 /**
  * The oldest contract of a phone app this daemon still answers (ADR-0090). A

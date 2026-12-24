@@ -1,4 +1,4 @@
-import { refusalOf, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
+import { DaemonRefusal, refusalOf, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 
 /**
  * How a host reaches the daemon that runs its sessions: one call to a named
@@ -38,8 +38,22 @@ export type DaemonRouteParams = Readonly<Record<string, string>>;
 
 export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }
-  /** `status` is absent when no response came back at all. */
-  | { ok: false; status?: number; error: string; data?: unknown };
+  /**
+   * `status` is absent when no response came back at all. `lost` is a transport
+   * whose connection can go under a call (a phone's) saying what it knows of
+   * one: it was never made, or it left and may have been carried out.
+   */
+  | { ok: false; status?: number; error: string; data?: unknown; lost?: LostKind };
+
+export type LostKind = 'not-made' | 'unanswered';
+
+/** A call the connection was lost under. Nothing asks it again by itself: only a person does, once they see what the session holds. */
+export class LostCall extends DaemonRefusal {
+  constructor(message: string, readonly lost: LostKind) {
+    super(message);
+    this.name = 'LostCall';
+  }
+}
 
 export type StreamEvent =
   | { kind: 'frame'; frame: unknown }
@@ -86,6 +100,7 @@ export async function daemonCall<Id extends DaemonRouteId>(transport: DaemonTran
   const result = await transport.call(route, params, body);
   // The transport hands back JSON it did not parse into a type; the table is what says which type this id answers with.
   if (result.ok) return result.data as RouteResponse<Id>;
+  if (result.lost) throw new LostCall(result.error, result.lost);
   throw refusalOf(result.status, result.data, result.error);
 }
 

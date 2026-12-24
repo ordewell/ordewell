@@ -108,6 +108,7 @@ describe('clientSurface', () => {
   it('takes a surface a client may state, and nothing else', () => {
     expect(clientSurface('cli')).toBe('cli');
     expect(clientSurface('desktop')).toBe('desktop');
+    expect(clientSurface('phone')).toBe('phone');
     expect(clientSurface('unknown')).toBeUndefined();
     expect(clientSurface('emacs')).toBeUndefined();
     expect(clientSurface(3)).toBeUndefined();

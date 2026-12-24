@@ -1,52 +1,33 @@
 import OrdewellKit
 import SwiftUI
 
-/// The paired computers, or, before any, the two ways in: pair one or try the demo.
+/// The paired computers, or, before any, what the app is for.
 struct ComputersView: View {
     @EnvironmentObject private var computers: ComputerStore
     @EnvironmentObject private var links: ComputerLinks
     @Binding var path: [Route]
 
     var body: some View {
-        Group {
-            if computers.computers.isEmpty && links.keyProblem == nil {
-                ContentUnavailableView {
-                    Label("No computers yet", systemImage: "laptopcomputer.and.iphone")
-                } description: {
-                    Text("Pair this phone with a computer running Ordewell.")
-                } actions: {
-                    Button("Pair a computer") { path.append(.scan) }
-                        .buttonStyle(.borderedProminent)
-                    Button("Try the demo") { path.append(.demo) }
-                        .buttonStyle(.bordered)
-                }
-            } else {
-                List {
-                    if let problem = links.keyProblem { KeyProblemSection(problem: problem) }
-                    if !computers.computers.isEmpty {
-                        Section("Computers") {
-                            ForEach(computers.computers) { computer in
-                                NavigationLink(value: Route.computer(room: computer.room)) {
-                                    row(computer)
-                                }
-                            }
-                        }
+        if computers.computers.isEmpty && links.keyProblem == nil {
+            WelcomeView(path: $path)
+        } else {
+            List {
+                if let problem = links.keyProblem { KeyProblemSection(problem: problem) }
+                Section {
+                    ForEach(computers.computers) { computer in
+                        NavigationLink(value: Route.computer(room: computer.room)) { row(computer) }
                     }
+                }
+                if links.keyProblem == nil {
                     Section {
-                        Button("Pair a computer") { path.append(.scan) }
-                            .disabled(links.keyProblem != nil)
-                        Button("Try the demo") { path.append(.demo) }
+                        Button("Pair another computer") { path.append(.scan) }
                     }
                 }
             }
-        }
-        .navigationTitle("Ordewell")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    path.append(.settings)
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
+            .navigationTitle("Computers")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { path.append(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                 }
             }
         }
@@ -62,13 +43,46 @@ struct ComputersView: View {
     }
 }
 
+/// The first screen: what this is, the way in, and a look without a computer.
+private struct WelcomeView: View {
+    @Binding var path: [Route]
+
+    var body: some View {
+        GeometryReader { screen in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 32)
+                    Image("Mark").accessibilityHidden(true)
+                    Text("Ordewell").font(.largeTitle.bold()).padding(.top, 20).accessibilityAddTraits(.isHeader)
+                    Text("See what the coding agents on your computer are doing, answer their questions and start new work, from your phone.")
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                    Spacer(minLength: 32)
+                    Button { path.append(.scan) } label: { Text("Pair a computer").frame(maxWidth: .infinity) }.mainAction()
+                    Button("Try the demo") { path.append(.demo) }.buttonStyle(.borderless).padding(.vertical, 14)
+                    Text("You need Ordewell on your computer.").font(.footnote).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+                .frame(maxWidth: 480, minHeight: screen.size.height)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .onGround()
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
 /// A link's state in a word or two, with a dot that is never the only sign of it.
 struct StateLabel: View {
     let state: ComputerLink.State
+    @ScaledMetric(relativeTo: .subheadline) private var dot = 8.0
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+            Circle().fill(color).frame(width: dot, height: dot).accessibilityHidden(true)
             Text(text).font(.subheadline).foregroundStyle(.secondary)
         }
     }
@@ -78,11 +92,11 @@ struct StateLabel: View {
         case .idle: return "Not connected"
         case .connecting: return "Connecting"
         case .connected: return "Connected"
-        case .computerOffline: return "Computer offline"
+        case .computerOffline: return "Offline"
         case .notAnswering: return "Not answering"
         case .retrying(.clock): return "Check this phone’s clock"
-        case .retrying: return "No connection to the relay"
-        case .removed: return "Removed by the computer"
+        case .retrying: return "No connection"
+        case .removed: return "No longer paired"
         }
     }
 
@@ -121,7 +135,8 @@ struct ComputerView: View {
                     Text(explanation(state))
                 }
                 Section {
-                    LabeledContent("Relay", value: PairingInvite.host(ofRelay: computer.relay))
+                    // Only a person who set up their own has a use for its name.
+                    if computer.relay != PairingInvite.officialRelay { LabeledContent("Relay", value: PairingInvite.host(ofRelay: computer.relay)) }
                     LabeledContent("Paired", value: computer.pairedAt.formatted(date: .abbreviated, time: .shortened))
                 }
                 Section {
@@ -160,15 +175,15 @@ struct ComputerView: View {
     private func explanation(_ state: ComputerLink.State) -> String {
         switch state {
         case .idle, .connecting: return ""
-        case .connected: return "This phone and the computer are talking, end-to-end encrypted. Sessions come in a later version."
-        case .computerOffline: return "The computer is asleep, offline or not running Ordewell. This phone connects when it is back."
-        case .notAnswering: return "The relay sees the computer, but it does not answer. This phone keeps trying."
+        case .connected: return "Everything between this phone and the computer is end-to-end encrypted."
+        case .computerOffline: return "It is asleep, offline or not running Ordewell. This phone connects when it is back."
+        case .notAnswering: return "The computer is online but does not answer. This phone keeps trying."
         case .retrying(.clock):
-            return "The relay refused this phone’s signature, which happens when its clock is wrong. Turn on Set Automatically in Settings > General > Date & Time."
-        case .retrying(.rateLimited): return "This phone connected too often, so the relay asked it to wait a minute."
-        case .retrying(.refused(let status)): return "The relay’s address answered, but not as a relay (HTTP \(status)). This phone keeps trying."
-        case .retrying: return "The relay cannot be reached. Check this phone’s internet connection. It keeps trying."
-        case .removed: return "The computer no longer accepts this phone, so it stopped connecting. Pair again to use it from here."
+            return "This phone’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time."
+        case .retrying(.rateLimited): return "This phone tried too often. It tries again in a minute."
+        case .retrying(.refused(let status)): return "The connection was refused (HTTP \(status)). This phone keeps trying."
+        case .retrying: return "Check this phone’s internet connection. It keeps trying."
+        case .removed: return "This phone was removed on the computer. Pair again to use it from here."
         }
     }
 }

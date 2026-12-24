@@ -52,7 +52,7 @@ export type ChannelCloseCode =
   /** The phone read a stream too slowly: it opens it again, from a snapshot. */
   | 'behind'
   | 'too-large'
-  /** The daemon that holds the session did not answer. */
+  /** The daemon that holds the session was not reached: a call was not made, and the phone says so. */
   | 'unavailable'
   | 'failed'
   // The channel's own, with id 0.

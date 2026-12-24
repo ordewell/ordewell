@@ -1,0 +1,429 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createTask, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import type { PhoneBridge, PhoneCallAnswer, PhoneSessionStart } from '../bridge';
+import { PhoneNavigation } from '../navigation';
+import { PhoneRoot } from '../PhoneRoot';
+import { PhoneTransport } from '../phoneTransport';
+import { projectNames } from '../StartScreen';
+
+/*
+ * A new session and a session's settings on the phone, over the bridge the app
+ * answers, with a computer that takes each session id once.
+ */
+
+const ok = (data: unknown): PhoneCallAnswer => ({ status: 200, body: JSON.stringify(data) });
+const refused = (status: number, error: string, code?: string): PhoneCallAnswer => ({ status, body: JSON.stringify({ error, ...(code ? { code } : {}) }) });
+const CLAUDE = { modelId: 'opus', modelLabel: 'Opus', variants: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] };
+const CODEX = { modelId: 'gpt', modelLabel: 'GPT', variants: [] };
+
+type Asked = { route: string; params?: Record<string, string>; body?: Record<string, unknown> };
+
+function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/site', '/p/app'], begun: false }, connected = true) {
+  const asked: Asked[] = [];
+  const held = {
+    planner: { aiProvider: 'claude-code', orchestratorModel: 'opus', plannerThinkingEffort: 'high' },
+    on: ['claude-code'] as string[], autonomousMode: false, maxParallel: 3, run: { ...RUN_SETTINGS_DEFAULTS },
+    task: { ...createTask({ id: 't1', order: 1, title: 'Parse the config', assignedRunner: 'claude-code' }), assignedModel: { modelId: 'opus', modelLabel: 'Opus' } as { modelId: string; modelLabel: string } | undefined, status: 'pending' as string, subtasks: [] },
+  };
+  /** The sessions the computer has, by id. */
+  const sessions = new Map<string, string>();
+  if (!start) sessions.set('s1', 'Ship it');
+  const settings = () => ({ ...held.planner, autonomousMode: held.autonomousMode, maxParallel: held.maxParallel, run: held.run });
+  const runner = (id: string, name: string) => ({ id, name, enabled: held.on.includes(id), auth: { state: 'signed-in' }, readiness: { kind: 'ready' } });
+  const plan = () => ({ tasks: start ? [] : [held.task], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: [] });
+  const loaded = (id: string) => ok({ ok: true, goal: sessions.get(id), plan: plan(), run: { tasks: start ? [] : [held.task], runMerge: null, handoff: null, mergeResult: null, escalations: [] } });
+  /** Answers the test puts in place of the computer's own, one each. */
+  const instead: Partial<Record<string, (() => Promise<PhoneCallAnswer> | PhoneCallAnswer)[]>> = {};
+  const streams = new Map<number, true>();
+  const greet = (stream: number): void => {
+    transport.events.frame(stream, JSON.stringify({ type: 'connected', sessionId: 's1' }));
+    if (sessions.has('s1')) transport.events.frame(stream, JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: { tasks: start ? [] : [held.task], runMerge: null, handoff: null, mergeResult: null, escalations: [] }, stream: 'd1', seq: 0 }));
+  };
+  const answer = async (route: string, params: Record<string, string> | undefined, body: Record<string, unknown>): Promise<PhoneCallAnswer> => {
+    switch (route) {
+      case 'settings.get': return ok(settings());
+      case 'settings.update': {
+        const env = body.env as Record<string, string> | undefined;
+        if (env?.AI_PROVIDER) held.planner = { aiProvider: env.AI_PROVIDER, orchestratorModel: env.AI_PROVIDER === 'codex' ? 'gpt' : 'opus', plannerThinkingEffort: '' };
+        if (typeof body.orchestratorModel === 'string') held.planner.orchestratorModel = body.orchestratorModel;
+        if (typeof body.plannerThinkingEffort === 'string') held.planner.plannerThinkingEffort = body.plannerThinkingEffort;
+        if (typeof body.autonomousMode === 'boolean') held.autonomousMode = body.autonomousMode;
+        if (env?.ORDEWELL_MAX_PARALLEL) held.maxParallel = Number(env.ORDEWELL_MAX_PARALLEL);
+        Object.assign(held.run, body.run);
+        return ok(settings());
+      }
+      case 'runners.list': return ok({ runners: [runner('claude-code', 'Claude Code'), runner('codex', 'Codex')] });
+      case 'runners.judgePick': return ok({ ok: true });
+      case 'runners.setEnabled': {
+        const { id = '' } = params ?? {};
+        held.on = body.enabled ? [...held.on, id] : held.on.filter((one) => one !== id);
+        return ok({ ok: true });
+      }
+      case 'models.list': return ok({ models: [], modelsByRunner: { 'claude-code': [CLAUDE], codex: [CODEX] }, orchestratorModels: [], orchestratorModel: held.planner.orchestratorModel, providers: [] });
+      case 'plans.converseStart':
+        if (sessions.has('s1')) return refused(409, 'Session "s1" is saved already.', 'session_exists');
+        sessions.set('s1', String(body.goal));
+        return ok({ plan: plan() });
+      case 'plans.cardEdit':
+        if (body.kind === 'runner') held.task = { ...held.task, assignedRunner: String(body.runner), assignedModel: { modelId: 'gpt', modelLabel: 'GPT' } };
+        if (body.kind === 'model') held.task = { ...held.task, assignedModel: body.assignment as { modelId: string; modelLabel: string } };
+        return ok({ ok: true });
+      case 'sessions.load': return sessions.has(params?.id ?? '') ? loaded(params!.id!) : refused(404, 'Session not found', 'session_not_found');
+      case 'sessions.get': return sessions.has(params?.id ?? '') ? ok({ meta: { goal: sessions.get(params!.id!) } }) : refused(404, 'Session not found', 'session_not_found');
+      case 'skills.list': return ok({ skills: [] });
+      case 'workspaces.isolationPreview': return ok({ preview: { status: 'ready', repos: [], shared: [] } });
+      default: return ok({ ok: true });
+    }
+  };
+  const bridge = {
+    ready: vi.fn(),
+    call: vi.fn<PhoneBridge['call']>(async (route, params, body) => {
+      const json = body === undefined ? undefined : JSON.parse(body) as Record<string, unknown>;
+      asked.push({ route, params, ...(json ? { body: json } : {}) });
+      const next = instead[route]?.shift();
+      return next ? next() : answer(route, params, json ?? {});
+    }),
+    follow: vi.fn<PhoneBridge['follow']>(async (stream) => { streams.set(stream, true); greet(stream); }),
+    unfollow: vi.fn<PhoneBridge['unfollow']>(async (stream) => { streams.delete(stream); }),
+    ask: vi.fn<PhoneBridge['ask']>(async () => null),
+    openLink: vi.fn<PhoneBridge['openLink']>(async () => undefined),
+    screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
+    project: vi.fn<PhoneBridge['project']>(async () => undefined),
+    started: vi.fn<PhoneBridge['started']>(async () => undefined),
+  } satisfies PhoneBridge;
+  const session: PhoneSessionStart = { sessionId: 's1', workspace: start ? start.projects[0]! : '/p/site', connected, scale: 1, ...(start ? { start } : {}) };
+  const transport: PhoneTransport = new PhoneTransport(bridge, session);
+  const of = (route: string) => asked.filter((a) => a.route === route);
+  const listeners = new Set<() => void>();
+  const onSettings = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+  const frame = (data: unknown) => { for (const stream of streams.keys()) transport.events.frame(stream, JSON.stringify(data)); };
+  const navigation = new PhoneNavigation(bridge);
+  return { asked, of, held, sessions, instead, navigation, bridge, transport, session, onSettings, frame, answer, openSettings: () => { for (const l of [...listeners]) l(); } };
+}
+type Computer = ReturnType<typeof computer>;
+
+const tick = (ms = 0) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
+async function show(pc: Computer): Promise<Computer> {
+  render(<PhoneRoot start={pc.session} bridge={pc.bridge} transport={pc.transport} navigation={pc.navigation} onSettings={pc.onSettings} />);
+  await tick(5);
+  return pc;
+}
+const goal = (text: string) => fireEvent.change(screen.getByLabelText('Goal'), { target: { value: text } });
+const startButton = () => screen.getByRole('button', { name: /^Start/ }) as HTMLButtonElement;
+const ready = () => screen.findByRole('button', { name: /^Planner and runners:/ });
+const chat = () => screen.findByRole('tab', { name: 'Chat' }, { timeout: 8000 });
+const select = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
+const pick = (label: string, value: string) => fireEvent.change(select(label), { target: { value } });
+
+beforeEach(() => { window.HTMLElement.prototype.scrollIntoView = vi.fn(); });
+afterEach(() => { cleanup(); });
+
+describe('a new session', () => {
+  it('asks for a goal alone, with the last planner and model said in one line', async () => {
+    await show(computer());
+    expect((await ready()).textContent).toBe('PlannerOpus');
+    expect((select('Project')).selectedOptions[0]?.textContent).toBe('site');
+    expect(startButton().disabled).toBe(true);
+    goal('  \n ');
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it('starts in the folder shown and becomes that session, telling the app once', async () => {
+    const pc = await show(computer());
+    await ready();
+    goal(' Ship it ');
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart')).toEqual([{
+      route: 'plans.converseStart', params: { sessionId: 's1', workspace: '/p/site' }, body: { goal: 'Ship it', surface: 'phone', runners: ['claude-code'] },
+    }]);
+    expect(pc.bridge.started.mock.calls).toEqual([['Ship it']]);
+    expect(screen.queryByLabelText('Goal')).toBeNull();
+  });
+
+  it('starts once however often Start is tapped', async () => {
+    const pc = await show(computer());
+    await ready();
+    let finish = (_: PhoneCallAnswer): void => undefined;
+    pc.instead['plans.converseStart'] = [() => new Promise((resolve) => { finish = resolve; })];
+    goal('Ship it');
+    const button = startButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await tick();
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe('Starting…');
+    await act(async () => { finish(await pc.answer('plans.converseStart', {}, { goal: 'Ship it' })); });
+    await chat();
+    expect(pc.of('plans.converseStart')).toHaveLength(1);
+  });
+
+  it('shows the session as soon as its first turn begins, not once it ends', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => new Promise(() => undefined)];
+    goal('Ship it');
+    fireEvent.click(startButton());
+    await tick();
+    act(() => { pc.frame({ type: 'planner_turn_started', sessionId: 's1', turnId: 'x', prompt: 'Ship it', stream: 'd1', seq: 1 }); });
+    await chat();
+    expect(pc.bridge.started).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a session whose answer the connection cut off, and never sends the goal again', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => {
+      // The computer took it; the phone did not hear.
+      pc.sessions.set('s1', 'Ship it');
+      pc.transport.events.status(false);
+      return { lost: 'unanswered', error: 'The connection ended.' };
+    }];
+    goal('Ship it');
+    fireEvent.click(startButton());
+    await tick(10);
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toMatch(/Waiting for the computer/);
+    act(() => { pc.transport.events.status(true); });
+    await chat();
+    expect(pc.of('plans.converseStart')).toHaveLength(1);
+    expect(pc.of('plans.converseMessage')).toHaveLength(0);
+  });
+
+  it('says nothing was started when the computer never had it, keeps the goal, and lets it be started then', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => ({ lost: 'not-made', error: 'The computer is not connected.' })];
+    goal('Ship it');
+    fireEvent.click(startButton());
+    expect((await screen.findByRole('alert')).textContent).toBe('The computer is not connected. Nothing was started.');
+    expect((screen.getByLabelText('Goal') as HTMLTextAreaElement).value).toBe('Ship it');
+    await waitFor(() => expect(startButton().disabled).toBe(false));
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart').map(({ params }) => params?.sessionId)).toEqual(['s1', 's1']);
+    // The goal is in the conversation once, and not left in the composer.
+    expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('does not say nothing was started while the computer may still be starting it, and looks again on Start', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => ({ lost: 'unanswered', error: 'The connection ended.' })];
+    goal('Ship it');
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(startButton());
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole('alert').textContent).toMatch(/has not said whether this started/);
+    // It was: the same id is refused a second time, and the session shown.
+    pc.sessions.set('s1', 'Ship it');
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart').map(({ params }) => params?.sessionId)).toEqual(['s1', 's1']);
+  });
+
+  it('opens the session when the computer says it has it already', async () => {
+    const pc = computer();
+    await show(pc);
+    await ready();
+    pc.sessions.set('s1', 'Ship it');
+    goal('Ship it');
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says why the computer refused, and stays', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => refused(403, 'Refused: a phone may start a session only in a folder this computer already has sessions in.')];
+    goal('Ship it');
+    fireEvent.click(startButton());
+    expect((await screen.findByRole('alert')).textContent).toMatch(/only in a folder this computer already has/);
+    expect(pc.bridge.started).not.toHaveBeenCalled();
+  });
+
+  it('looks for the session first when iOS ended the page after the start was sent', async () => {
+    const pc = computer({ projects: ['/p/site'], begun: true });
+    pc.sessions.set('s1', 'Ship it');
+    await show(pc);
+    await chat();
+    expect(pc.of('plans.converseStart')).toHaveLength(0);
+  });
+
+  it('moves to another project only once the app has, keeping the goal', async () => {
+    const pc = await show(computer());
+    await ready();
+    goal('Ship it');
+    pc.bridge.project.mockRejectedValueOnce(new Error('refused'));
+    await act(async () => { pick('Project', '/p/app'); });
+    expect((select('Project')).value).toBe('/p/site');
+    await act(async () => { pick('Project', '/p/app'); });
+    await ready();
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart')[0]).toMatchObject({ params: { workspace: '/p/app' }, body: { goal: 'Ship it' } });
+  });
+
+  it('starts with another planner and runner when they are chosen, and changes no default', async () => {
+    const pc = await show(computer());
+    fireEvent.click(await ready());
+    await act(async () => { pick('Plans with', 'codex'); });
+    await waitFor(() => expect((select('Plans with')).disabled).toBe(false));
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Codex' })); });
+    await waitFor(() => expect((screen.getByRole('switch', { name: 'Codex' }) as HTMLInputElement).checked).toBe(true));
+    expect(screen.queryByText('Autonomy')).toBeNull();
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Planner and runners');
+    act(() => pc.navigation.goBack());
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect((await ready()).textContent).toMatch(/Codex|gpt/i);
+    goal('Ship it');
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart')[0]?.body).toMatchObject({ planner: { provider: 'codex' }, enabledRunners: ['claude-code', 'codex'] });
+    expect(pc.of('settings.update')).toEqual([]);
+    expect(pc.of('runners.setEnabled')).toEqual([]);
+  });
+
+  it('is not offered without the connection, or before the planner is known', async () => {
+    const pc = await show(computer(undefined, false));
+    goal('Ship it');
+    expect(startButton().disabled).toBe(true);
+    act(() => { pc.transport.events.status(true); });
+  });
+
+  it('names two projects of one name by the folder they are in', () => {
+    expect(projectNames(['/home/a/site', '/home/b/site', 'C:\\work\\api', '/'])).toEqual(['site (a)', 'site (b)', 'api', '/']);
+  });
+});
+
+describe('the settings of a session', () => {
+  async function settings(): Promise<Computer> {
+    const pc = await show(computer(null));
+    await chat();
+    act(() => pc.openSettings());
+    await screen.findByRole('combobox', { name: 'Model' });
+    await screen.findByRole('group', { name: 'Autonomy' });
+    return pc;
+  }
+  const button = (name: string) => screen.getByRole('button', { name });
+  const update = (pc: Computer) => pc.of('settings.update').map(({ body }) => body);
+
+  it('changes the planner, its model and effort for this session', async () => {
+    const pc = await settings();
+    await act(async () => { pick('Thinking effort', 'low'); });
+    await waitFor(() => expect(update(pc)).toEqual([{ env: { AI_PROVIDER: 'claude-code' }, orchestratorModel: 'opus', plannerThinkingEffort: 'low', workspace: '/p/site', sessionId: 's1' }]));
+    await waitFor(() => expect((select('Plans with')).disabled).toBe(false));
+    await act(async () => { pick('Plans with', 'codex'); });
+    await waitFor(() => expect((select('Model')).value).toBe('gpt'));
+    expect(update(pc)[1]).toEqual({ env: { AI_PROVIDER: 'codex' }, workspace: '/p/site', sessionId: 's1' });
+  });
+
+  it('switches a runner, and puts it back with the reason when the computer refuses', async () => {
+    const pc = await settings();
+    const codex = () => screen.getByRole('switch', { name: 'Codex' }) as HTMLInputElement;
+    await act(async () => { fireEvent.click(codex()); });
+    await waitFor(() => expect(codex().disabled).toBe(false));
+    expect(codex().checked).toBe(true);
+    expect(pc.of('runners.setEnabled')[0]).toMatchObject({ params: { id: 'codex' }, body: { enabled: true, sessionId: 's1' } });
+    pc.instead['runners.setEnabled'] = [() => refused(409, 'Codex is signed out.', 'runner_not_ready')];
+    await act(async () => { fireEvent.click(codex()); });
+    await waitFor(() => expect(codex().checked).toBe(true));
+    expect((await screen.findByRole('alert')).textContent).toContain('Codex is signed out.');
+  });
+
+  it.each([
+    ['Full', () => fireEvent.click(screen.getByRole('button', { name: 'Full' })), { autonomousMode: true }],
+    ['Merge at gates', () => fireEvent.click(screen.getByRole('switch', { name: 'Merge at gates automatically' })), { run: { mergeAtGatesAutomatically: true } }],
+    ['Autorun', () => fireEvent.click(screen.getByRole('switch', { name: 'Autorun' })), { run: { autorun: true } }],
+    ['Act', () => fireEvent.click(screen.getByRole('button', { name: 'Act' })), { run: { supervisorLevel: 'act' } }],
+  ])('asks once before %s, changes nothing on a no, and saves it on a yes', async (_what, press, saved) => {
+    const pc = await settings();
+    await act(async () => { press(); });
+    await waitFor(() => expect(pc.bridge.ask).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((screen.getByRole('switch', { name: 'Autorun' }) as HTMLInputElement).disabled).toBe(false));
+    expect(update(pc)).toEqual([]);
+
+    pc.bridge.ask.mockResolvedValueOnce('accept');
+    await act(async () => { press(); });
+    await waitFor(() => expect(update(pc)).toEqual([{ ...saved, workspace: '/p/site', sessionId: 's1' }]));
+    expect(pc.bridge.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing before a choice that has Ordewell do less, or a number', async () => {
+    const pc = computer(null);
+    pc.held.autonomousMode = true;
+    pc.held.run.autorun = true;
+    await show(pc);
+    await chat();
+    act(() => pc.openSettings());
+    await screen.findByRole('group', { name: 'Autonomy' });
+    const idle = () => waitFor(() => expect((screen.getByRole('switch', { name: 'Autorun' }) as HTMLInputElement).disabled).toBe(false));
+    await act(async () => { fireEvent.click(button('Guarded')); });
+    await idle();
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Autorun' })); });
+    await idle();
+    await act(async () => { fireEvent.click(button('Parallel tasks: one more')); });
+    await idle();
+    expect(update(pc)).toEqual([
+      { autonomousMode: false, workspace: '/p/site', sessionId: 's1' },
+      { run: { autorun: false }, workspace: '/p/site', sessionId: 's1' },
+      { env: { ORDEWELL_MAX_PARALLEL: '4' }, workspace: '/p/site', sessionId: 's1' },
+    ]);
+    expect(pc.bridge.ask).not.toHaveBeenCalled();
+  });
+
+  it('holds every control while the computer is away, and says so', async () => {
+    const pc = await settings();
+    act(() => { pc.transport.events.status(false); });
+    expect(screen.getByText('You can change these once the computer is connected.')).toBeTruthy();
+    for (const control of [...screen.getAllByRole('combobox'), ...screen.getAllByRole('switch')]) expect((control as HTMLInputElement).disabled).toBe(true);
+    act(() => { pc.transport.events.status(true); });
+    expect((select('Plans with')).disabled).toBe(false);
+  });
+
+  it('goes back to the session it covered', async () => {
+    const pc = await settings();
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Settings');
+    act(() => pc.navigation.goBack());
+    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole('heading', { name: 'Session settings' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy();
+  });
+});
+
+describe('a task\'s runner and model', () => {
+  async function details(status = 'pending'): Promise<Computer> {
+    const pc = computer(null);
+    pc.held.task = { ...pc.held.task, status };
+    await show(pc);
+    await chat();
+    fireEvent.click(screen.getByRole('tab', { name: /^Plan/ }));
+    fireEvent.click(await screen.findByText('Parse the config'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Details' }));
+    return pc;
+  }
+
+  it('are changed as Desktop\'s card changes them, the model following its runner', async () => {
+    const pc = await details();
+    await act(async () => { pick('Runner', 'codex'); });
+    await waitFor(() => expect((select('Model')).value).toBe('gpt'));
+    expect(pc.of('plans.cardEdit')).toMatchObject([{ params: { sessionId: 's1', taskId: 't1' }, body: { kind: 'runner', runner: 'codex' } }]);
+  });
+
+  it('are put back when the computer refuses', async () => {
+    const pc = await details();
+    pc.instead['plans.cardEdit'] = [() => refused(409, 'The task has started.')];
+    await act(async () => { pick('Runner', 'codex'); });
+    await waitFor(() => expect((select('Runner')).value).toBe('claude-code'));
+    expect((await screen.findByRole('alert')).textContent).toContain('The task has started.');
+  });
+});

@@ -78,14 +78,17 @@ export function createApp(
   });
 
   // A phone, which the relay link marks in process (`isPhoneOrigin`; nothing a
-  // request carries sets it), reaches only the routes its table row allows,
-  // and the settings update only without a credential key (ADR-0084). A local
-  // request is not asked.
+  // request carries sets it), reaches only the routes its table row allows, the
+  // settings update only without a credential key (ADR-0084), and no folder but
+  // this computer's projects (ADR-0088). A local request is not asked.
   app.use('*', async (c, next) => {
     if (!isPhoneOrigin(c.req.raw)) return next();
     // Hono keeps what is read here for the route.
     const body: unknown = c.req.method === 'GET' ? undefined : await c.req.json().catch(() => undefined);
-    const decision = decidePhoneRequest({ method: c.req.method, path: c.req.path, workspaces: c.req.queries('workspace') ?? [], body });
+    const decision = decidePhoneRequest(
+      { method: c.req.method, path: c.req.path, workspaces: c.req.queries('workspace') ?? [], body },
+      (folder) => pool.isProject(folder),
+    );
     if (!decision.allow) return c.json({ error: decision.reason }, decision.status);
     return next();
   });
@@ -159,7 +162,7 @@ export function attachWsHandler(server: Server, pool: OrchestratorPool, admissio
 
     const url = new URL(request.url ?? '', `http://${request.headers.host}`);
     // The relay link marks a phone's upgrade in process; it may follow a session and nothing else.
-    const phone = isPhoneOrigin(request) ? decidePhoneSocket(url.pathname, url.searchParams.getAll('workspace')) : undefined;
+    const phone = isPhoneOrigin(request) ? decidePhoneSocket(url.pathname, url.searchParams.getAll('workspace'), (folder) => pool.isProject(folder)) : undefined;
     if (phone && !phone.allow) {
       refuseUpgrade(socket, { admit: false, status: phone.status, reason: phone.reason });
       return;

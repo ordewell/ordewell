@@ -411,6 +411,6 @@ describe('the daemon contract', () => {
   // `inheritedPlanner` that `AI_PROVIDER=… ordewell plan` sends, planning with the saved default instead. A
   // contract-10 one serves no Resume run (ADR-0081), and a contract-11 one no phones (ADR-0088).
   it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session, the runner list per session, the inherited planner, Resume run and the phones', () => {
-    expect(DAEMON_CONTRACT).toBe(12);
+    expect(DAEMON_CONTRACT).toBe(13);
   });
 });

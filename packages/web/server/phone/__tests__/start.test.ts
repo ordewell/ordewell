@@ -12,7 +12,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 it.each([undefined, '', '  '])('does nothing with no relay set (%j): no link, no timer, no file', (value) => {
   const timer = vi.spyOn(globalThis, 'setInterval');
   const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  const { link, phones } = startRelayLink(createServer(), admission, value);
+  const { link, phones } = startRelayLink(createServer(), admission, () => false, value);
 
   expect(link).toBeUndefined();
   expect(phones.list()).toEqual({ relay: null, link: 'off', phones: [] });
@@ -28,7 +28,7 @@ it.each([
 ])(
   'connects to nothing for %s, and says why without repeating it', (value) => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { link, phones } = startRelayLink(createServer(), admission, value);
+    const { link, phones } = startRelayLink(createServer(), admission, () => false, value);
 
     expect(link).toBeUndefined();
     expect(phones.list().problem).toMatch(/ORDEWELL_RELAY_URL/);

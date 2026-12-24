@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import HandoffCard from '../HandoffCard';
+import { TouchContext } from '../../touch';
 import type { IsolationMergeResult } from '@ordewell/core';
 
 const landed = [
@@ -30,6 +31,15 @@ describe('HandoffCard (ADR-0013)', () => {
     expect(screen.getByText(/2 tasks landed/)).toBeTruthy();
     const items = document.querySelectorAll('.isolation-handoff-landed li');
     expect([...items].map((li) => li.textContent)).toEqual(['1First task', '2Second task']);
+  });
+
+  // A phone cannot ask for the run's diff: the button only answered that it is done on the computer.
+  it('offers a phone the merge, and no diff it cannot open', () => {
+    const onAction = vi.fn();
+    render(<TouchContext.Provider value={{ commands: new Set() }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Clean up', 'Discard']);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(onAction).toHaveBeenCalledExactlyOnceWith('merge');
   });
 
   it('says what each landed task changed, as Ordewell counted it from git: the whole run\'s, and each repository\'s share', () => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
+import { useTouch } from '../chat/touch';
 import { useFollowOutput } from '../chat/followOutput';
 import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
@@ -70,6 +71,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
 } = {}) {
   const bridge = useTaskLogBridge();
   const nameOf = useRunnerName();
+  const touch = useTouch();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
   const [text, setText] = useState('');
@@ -248,6 +250,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   }, [stopArmed, working]);
 
   const onComposerKeyDown = (e: React.KeyboardEvent): void => {
+    // An on-screen keyboard's Return is a new line: the button sends.
+    if (touch && e.key === 'Enter' && !isSendNowKey(e)) return;
     if (e.nativeEvent.isComposing || completion.keyDown(e)) return;
     if (e.key === 'Escape' && newestRemovable) {
       e.preventDefault();
@@ -283,7 +287,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const sendLabel = resumes ? 'Resume' : continues ? 'Continue' : 'Send';
 
   return (
-    <OpenPatchContext.Provider value={(path) => bridge.post({ type: 'openFile', path })}>
+    <OpenPatchContext.Provider value={touch ? null : (path) => bridge.post({ type: 'openFile', path })}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
         answers a Cmd/Ctrl+C in a webview by refocusing the last-focused
         element before it copies whenever focus sits on <body>, and here that
@@ -324,8 +328,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task's may come first.</span>
-          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>Approve or reject…</button>}
+          <span>{touch ? 'This task has a question for you.' : 'Waiting at a checkpoint: the run goes on once you approve or reject it in the plan. The plan asks one checkpoint at a time, so another task\'s may come first.'}</span>
+          {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}
 
@@ -375,12 +379,12 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
             <div className="chat-input-row">
-              <textarea className="task-log-input" value={text} rows={2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : 'Message the task…'}
+              <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message this task' : 'Message the task…'}
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
               <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
                 disabled={!stops && !canSend}
-                title={stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
+                title={touch ? undefined : stops ? 'Interrupt (Esc Esc)' : canSendNow ? QUEUE_TITLE : `${sendLabel} (Enter)`} aria-label={stops ? 'Interrupt' : sendLabel}
                 onClick={stops ? () => bridge.post({ type: 'interruptTask' }) : send}>
                 {stops ? (
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">

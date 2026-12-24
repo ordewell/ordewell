@@ -65,22 +65,40 @@ function segmentMatches(root: string, base: string, segment: string): string[] {
 
 /**
  * The `node_modules` directories under `root`, relative to it: its own and
- * those of the workspace packages its package.json lists.
+ * those of the workspace packages its package.json or pnpm-workspace.yaml lists.
  */
 export function installDirs(root: string): string[] {
-  const packages = matchLinks(root, workspaceGlobs(root)).map((pkg) => `${pkg}/node_modules`);
+  const globs = workspaceGlobs(root, readJson(path.join(root, 'package.json')) ?? {}).filter((glob) => !glob.startsWith('!'));
+  const packages = matchLinks(root, globs).map((pkg) => `${pkg}/node_modules`);
   return ['node_modules', ...packages].filter((dir) => lexists(path.join(root, dir)));
 }
 
-function workspaceGlobs(root: string): string[] {
-  let manifest: unknown;
-  try { manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return []; }
-  if (typeof manifest !== 'object' || manifest === null || !('workspaces' in manifest)) return [];
-  // An array (npm, yarn) or yarn classic's `{ packages: [...] }`.
+type ReadFs = { readFileSync(target: string, encoding: 'utf8'): string };
+
+export function readJson(file: string, io: ReadFs = fs): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(io.readFileSync(file, 'utf8'));
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+/** The workspace globs of package.json (an array, or yarn's `{ packages }`) and of pnpm-workspace.yaml, read line by line; a `!` one excludes. */
+export function workspaceGlobs(root: string, manifest: Record<string, unknown>, io: ReadFs = fs): string[] {
   const { workspaces } = manifest;
   const listed: unknown = typeof workspaces === 'object' && workspaces !== null && 'packages' in workspaces ? workspaces.packages : workspaces;
-  if (!Array.isArray(listed)) return [];
-  return listed.filter((glob): glob is string => typeof glob === 'string' && !glob.startsWith('!'));
+  const globs = Array.isArray(listed) ? listed.filter((g): g is string => typeof g === 'string') : [];
+  let yaml = '';
+  try { yaml = io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* not a pnpm workspace */ }
+  let inPackages = false;
+  for (const line of yaml.split(/\r?\n/)) {
+    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
+    if (!inPackages) continue;
+    // YAML lets a list sit at its key's own indentation.
+    const item = /^\s*-\s*(.+?)\s*$/.exec(line);
+    if (item) globs.push(item[1].replace(/^['"]|['"]$/g, ''));
+    else if (line.trim() !== '' && !line.trim().startsWith('#')) inPackages = false;
+  }
+  return globs;
 }
 
 /**

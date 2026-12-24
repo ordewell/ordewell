@@ -22,6 +22,8 @@ public final class ComputerLinks: ObservableObject {
     private let backoff: ReconnectBackoff
     private let sleep: RelayConnection.Sleep
     private var links: [String: ComputerLink] = [:]
+    /// By room, kept while links come and go: a screen holds on to its own.
+    private var channels: [String: ComputerChannel] = [:]
     private var identity: PhoneIdentity?
     private var active = false
     private var authentication: DeviceAuthentication?
@@ -47,6 +49,15 @@ public final class ComputerLinks: ObservableObject {
     }
 
     public func link(to computer: PairedComputer) -> ComputerLink? { links[computer.room] }
+
+    /// The computer's calls and streams (ADR-0090), opened with its link from the first time a screen asks.
+    public func channel(to computer: PairedComputer) -> ComputerChannel {
+        if let channel = channels[computer.room] { return channel }
+        let channel = ComputerChannel(sleep: sleep)
+        channels[computer.room] = channel
+        if let link = links[computer.room] { channel.linkChanged(link, link.state) }
+        return channel
+    }
 
     /// Connects while the app is in front and unlocked, and holds neither a
     /// socket nor a key otherwise. `authentication` is the check that unlocked it.
@@ -110,6 +121,7 @@ public final class ComputerLinks: ObservableObject {
     public func remove(_ computer: PairedComputer) throws {
         try store.remove(room: computer.room)
         drop(room: computer.room)
+        channels[computer.room] = nil
     }
 
     /// Forgets every computer and this phone's keys: the way on once the keys are lost.
@@ -185,6 +197,7 @@ public final class ComputerLinks: ObservableObject {
         link.onState = { [weak self, weak link] state in
             guard let self, let link, links[room] === link else { return }
             states[room] = state
+            channels[room]?.linkChanged(link, state)
             if state == .removed { try? store.setRemoved(room: room, at: Date()) }
         }
         link.setForeground(true)
@@ -194,5 +207,6 @@ public final class ComputerLinks: ObservableObject {
         let link = links.removeValue(forKey: room)
         states[room] = nil
         link?.setForeground(false)
+        channels[room]?.linkChanged(nil, .idle)
     }
 }

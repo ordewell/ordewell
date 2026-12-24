@@ -5,7 +5,7 @@ import {
   type ChannelCloseCode, type ChannelEvent, type ErrorBody, type NoiseSession, type PairedPhone,
 } from '@ordewell/core';
 import { bodyCap } from '../nodeAdapter';
-import { decidePhoneRequest, decidePhoneSocket } from '../security/phoneGate';
+import { decidePhoneRequest, decidePhoneSocket, type IsProject } from '../security/phoneGate';
 import { sessionOfCall, sessionOfStream, type Door, type Doors } from './doors';
 import { Allowance } from './allowance';
 import { Turns } from './turns';
@@ -71,6 +71,7 @@ export class PhoneSession {
     readonly phone: PairedPhone,
     private readonly session: NoiseSession,
     private readonly doors: Doors,
+    private readonly isProject: IsProject,
     /** There may be something to send. */
     private readonly ready: () => void,
   ) {}
@@ -172,7 +173,7 @@ export class PhoneSession {
     if (body.length > cap.max) return this.refuse(id, 413, cap.message, cap.code);
     const target = new URL(path, 'http://daemon');
     const json = body.length > 0 ? jsonObjectIn(body) : undefined;
-    const decision = decidePhoneRequest({ method, path: target.pathname, workspaces: target.searchParams.getAll('workspace'), body: json });
+    const decision = decidePhoneRequest({ method, path: target.pathname, workspaces: target.searchParams.getAll('workspace'), body: json }, this.isProject);
     if (!decision.allow) return this.refuse(id, decision.status, decision.reason);
     // What cannot be read here cannot be judged here, and another daemon that reads it judges nothing.
     if (body.length > 0 && !json) return this.refuse(id, 400, 'The request body must be a JSON object.');
@@ -180,7 +181,9 @@ export class PhoneSession {
     this.underway += 1;
     this.underwayBytes += body.length;
     try {
-      const serve = (): Promise<void> => this.serve(call, sessionOfCall(method, target, json));
+      // A start is this daemon's alone: any other would take the phone for a local client, and not refuse a second start.
+      const own = decision.ownDaemonOnly === true;
+      const serve = (): Promise<void> => this.serve(call, own ? undefined : sessionOfCall(method, target, json), own);
       await (method === 'GET' ? this.reads.run(serve) : serve());
     } finally {
       this.underway -= 1;
@@ -189,7 +192,7 @@ export class PhoneSession {
   }
 
   /** Has the daemon that holds `session` do what was asked, and hands the phone its answer. */
-  private async serve({ id, method, path, body }: Call, session: ReturnType<typeof sessionOfCall>): Promise<void> {
+  private async serve({ id, method, path, body }: Call, session: ReturnType<typeof sessionOfCall>, own: boolean): Promise<void> {
     try {
       // The phone left, was removed or gave this up while it waited its turn.
       if (!this.waited.has(id)) return;
@@ -197,6 +200,8 @@ export class PhoneSession {
       // Or while its daemon was looked for: nothing was asked yet, so nothing is.
       if (!this.waited.has(id)) return;
       if (!door) return this.drop(id, 'unavailable');
+      // Past the connection in memory nothing marks it as a phone's.
+      if (own && !door.connect) return this.refuse(id, 403, 'Refused: a session cannot be started from a phone here.');
       const answer = await this.ask(door, id, method, path, body);
       if (typeof answer === 'string') return this.drop(id, answer);
       if (this.waited.delete(id)) this.channel.answer(id, answer.status, answer.body);
@@ -210,7 +215,7 @@ export class PhoneSession {
   }
 
   /** The daemon's answer, or why the phone gets none. */
-  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'unavailable'> {
+  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'failed'> {
     const headers: Record<string, string> = {
       Host: `127.0.0.1:${door.port}`, Accept: 'application/json', Authorization: bearerHeaderValue(door.token), ...machineHeaders(this.phone),
     };
@@ -242,7 +247,8 @@ export class PhoneSession {
             chunks.push(chunk);
             return;
           }
-          resolve(fits ? 'unavailable' : 'too-large');
+          // Not `unavailable`: the daemon did what was asked, and that code tells the phone it did not.
+          resolve(fits ? 'failed' : 'too-large');
           request.destroy();
         });
         response.on('end', () => resolve({ status: response.statusCode ?? 502, body: Buffer.concat(chunks) }));
@@ -269,7 +275,7 @@ export class PhoneSession {
   private async follow({ id, path }: Stream): Promise<void> {
     const target = new URL(path, 'http://daemon');
     if (!this.opens.take()) return this.leave(id, 'unavailable', 'Too many requests at once.');
-    const decision = decidePhoneSocket(target.pathname, target.searchParams.getAll('workspace'));
+    const decision = decidePhoneSocket(target.pathname, target.searchParams.getAll('workspace'), this.isProject);
     if (!decision.allow) return this.leave(id, 'refused', decision.reason);
     let door: Door | undefined;
     try {

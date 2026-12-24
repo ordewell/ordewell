@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   flattenTasks,
   isCardEdit,
@@ -58,6 +58,7 @@ import {
   type SessionPlannerChoice,
 } from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
+import { isPhoneOrigin } from '../security/phoneOrigin';
 import { failure, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { callerMachine, recordedMachine, userActor } from './machine';
@@ -159,6 +160,19 @@ export function plansRoute(pool: OrchestratorPool) {
   const router = new Hono();
   router.use('/:sessionId', sameWorkspace(pool, 'sessionId'));
   router.use('/:sessionId/*', sameWorkspace(pool, 'sessionId'));
+
+  // Whatever a phone sends a second time, one id is one start.
+  const phoneStartsOnce: MiddlewareHandler = async (c, next) => {
+    if (!isPhoneOrigin(c.req.raw)) return next();
+    try {
+      const { workspace } = await jsonObject<{ workspace?: unknown }>(c);
+      const ws = (typeof workspace === 'string' && workspace) || callerWorkspace(c) || process.cwd();
+      await pool.startOnce(c.req.param('sessionId') ?? '', ws, next);
+    } catch (err) {
+      return failure(c, err, 'start session');
+    }
+  };
+  for (const start of ['generate', 'start', 'converse/start']) router.post(`/:sessionId/${start}`, phoneStartsOnce);
 
   router.post('/:sessionId/generate', async (c) => {
     try {

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type NoiseSession } from '@ordewell/core';
+import { DAEMON_CONTRACT, encodePairedPhones, encodeRelayFrame, generateEd25519, toBase64url, type DaemonProbe, type NoiseSession, type SessionLeaseRecord } from '@ordewell/core';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeDir } from '@ordewell/core/testing';
-import { startComputer, type Computer } from './linkHarness';
+import { AT, PROJECT, startComputer, startDaemon, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
 import { PhoneSocket, TestPhone, until } from './testPhone';
 import { TestRelay } from './testRelay';
@@ -181,10 +181,10 @@ describe('a paired phone', () => {
     const phone = await computer.pairedPhone();
 
     expect(await phone.call('GET', '/api/server')).toMatchObject({ status: 200, body: { port: computer.port } });
-    expect((await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true })).status).toBe(200);
+    expect((await phone.call('POST', `/api/approvals/s1/ap-1?${AT}`, { granted: true })).status).toBe(200);
     expect(computer.session.resolveApproval).toHaveBeenCalledWith('ap-1', true);
     expect((await phone.call('PATCH', '/api/settings', { run: { autorun: true } })).status).toBe(200);
-    phone.follow('/ws/session/s1');
+    phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     // The daemon itself knows each for a phone's, so its own rules stand behind the link's.
     expect(computer.requests).toHaveLength(3);
@@ -227,7 +227,7 @@ describe('a paired phone', () => {
 
   it("is held to the daemon's body cap", async () => {
     const phone = await computer.pairedPhone();
-    const answer = await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true, pad: 'x'.repeat(10 * 1024 * 1024) });
+    const answer = await phone.call('POST', `/api/approvals/s1/ap-1?${AT}`, { granted: true, pad: 'x'.repeat(10 * 1024 * 1024) });
     expect(answer.status).toBe(413);
     expect(computer.session.resolveApproval).not.toHaveBeenCalled();
   });
@@ -240,10 +240,10 @@ describe('a paired phone', () => {
       waiting.push(() => resolve(undefined));
       most = Math.max(most, waiting.length);
     }));
-    const reads = Array.from({ length: 12 }, () => phone.call('GET', '/api/settings?workspace=%2Fw'));
+    const reads = Array.from({ length: 12 }, () => phone.call('GET', `/api/settings?${AT}`));
     await until(() => waiting.length === 4, 'the first reads');
     await settled();
-    expect((await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true })).status).toBe(200);
+    expect((await phone.call('POST', `/api/approvals/s1/ap-1?${AT}`, { granted: true })).status).toBe(200);
     expect(computer.requests.filter((line) => line.startsWith('GET /api/settings'))).toHaveLength(4);
 
     let done = false;
@@ -264,10 +264,68 @@ describe('a paired phone', () => {
   });
 });
 
+describe('a session a phone starts', () => {
+  const at = (folder: string) => `/api/plans/new-1/converse/start?workspace=${encodeURIComponent(folder)}`;
+
+  it('starts in a project of this computer and nowhere else', async () => {
+    const phone = await computer.pairedPhone();
+    expect((await phone.call('GET', '/api/workspaces/projects')).body).toEqual({ projects: [{ path: PROJECT, lastUsedAt: '2026-01-01T00:00:00.000Z' }] });
+
+    expect(await phone.call('POST', at(join(PROJECT, 'elsewhere')), { goal: 'x' })).toMatchObject({ status: 403 });
+    expect(await phone.call('POST', '/api/plans/new-1/converse/start', { goal: 'x' })).toMatchObject({ status: 403 });
+    expect(computer.pool.startPlanning).not.toHaveBeenCalled();
+
+    expect((await phone.call('POST', at(PROJECT), { goal: 'Ship it' })).status).toBe(200);
+    expect(computer.pool.startPlanning).toHaveBeenCalledTimes(1);
+    expect(computer.pool.startOnce).toHaveBeenCalledWith('new-1', PROJECT, expect.any(Function));
+    expect(computer.local).toEqual([]);
+  });
+
+  it('is never handed to another daemon, which would take the phone for a local client', async () => {
+    const other = await startDaemon();
+    other.listen();
+    await computer.stopAll();
+    const host = { kind: 'daemon', port: other.port } as const;
+    computer = await startComputer(relay, {
+      holder: () => ({ hostId: 'h', pid: 42, since: '', heartbeatAt: '', host }) as unknown as SessionLeaseRecord,
+      token: () => other.token,
+      probe: async () => ({ kind: 'daemon', identity: { pid: 42, contract: DAEMON_CONTRACT } }) as unknown as DaemonProbe,
+    });
+    try {
+      const phone = await computer.pairedPhone();
+      // Its other calls do go to the session's holder.
+      await phone.call('POST', `/api/approvals/new-1/ap-1?workspace=${encodeURIComponent(PROJECT)}`, { granted: true });
+      expect(other.requests).toHaveLength(1);
+      expect((await phone.call('POST', at(PROJECT), { goal: 'x' })).status).toBe(200);
+      expect(other.requests).toHaveLength(1);
+      expect(computer.pool.startPlanning).toHaveBeenCalledTimes(1);
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('is not started for a phone that was removed, nor is a setting of it changed', async () => {
+    relay.dishonest = true;
+    const phone = await computer.pairedPhone();
+    computer.phones.remove(computer.store.phones()[0].id);
+    const before = computer.requests.length;
+    void phone.ask('GET', '/api/workspaces/projects');
+    void phone.ask('POST', at(PROJECT), { goal: 'x' });
+    void phone.ask('PATCH', '/api/settings', { run: { autorun: true } });
+    void phone.ask('PUT', `/api/runners/claude-code?${AT}`, { enabled: false, sessionId: 's1' });
+    void phone.ask('POST', `/api/plans/s1/tasks/t1/card-edit?workspace=${encodeURIComponent(PROJECT)}`, { kind: 'runner', runner: 'codex' });
+    await settled();
+    expect(computer.requests).toHaveLength(before);
+    expect(computer.pool.startPlanning).not.toHaveBeenCalled();
+    expect(computer.pool.updateRunSettings).not.toHaveBeenCalled();
+  });
+});
+
 describe('a phone that does not read what it asked for', () => {
   let folder: string;
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'ordewell-large-'));
+    computer.pool.isProject.mockReturnValue(true);
     // 60 MiB once it is an answer, in base64: two of them are near all the computer keeps for one phone.
     writeFileSync(join(folder, 'large.png'), Buffer.alloc(45 * 1024 * 1024));
   });
@@ -275,7 +333,7 @@ describe('a phone that does not read what it asked for', () => {
 
   it('is kept two whole answers at most, and is served again once it has let them go', async () => {
     const phone = await computer.pairedPhone();
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => stream.frames.length === 1, 'the stream');
     // It goes on answering and grants no more of any answer.
     Object.assign(phone.channel as object, { nextCredit: () => undefined });
@@ -286,7 +344,8 @@ describe('a phone that does not read what it asked for', () => {
 
     await until(() => ends.length >= 4, 'the answers there was no room for', 20_000);
     await settled();
-    expect(ends).toEqual(['unavailable', 'unavailable', 'unavailable', 'unavailable']);
+    // The daemon did take each, so none may say it was never asked: a phone would offer to send it again.
+    expect(ends).toEqual(['failed', 'failed', 'failed', 'failed']);
     // A short answer still fits, and a frame that does not ends its stream.
     expect((await phone.call('GET', '/api/server')).status).toBe(200);
     computer.sockets.get('s1')?.[0].send(JSON.stringify({ type: 'text', text: 'x'.repeat(12 * 1024 * 1024) }));
@@ -305,7 +364,7 @@ describe('a phone that does not read what it asked for', () => {
 describe('a session stream', () => {
   it('carries the frames the daemon sends its clients, and says who follows', async () => {
     const phone = await computer.pairedPhone('Pocket');
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => stream.frames.length > 0, 'the first frame');
     expect(stream.frames[0]).toEqual({ type: 'connected', sessionId: 's1' });
 
@@ -318,7 +377,7 @@ describe('a session stream', () => {
 
   it("ends with the daemon's own close code", async () => {
     const phone = await computer.pairedPhone();
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     computer.sockets.get('s1')?.[0].close(4410, 'Disconnected on this computer');
     await until(() => stream.closed !== undefined, 'the close');
@@ -334,7 +393,7 @@ describe('a session stream', () => {
 
   it('is closed as behind when the phone stops reading, and the daemon keeps nothing for it', async () => {
     const phone = await computer.pairedPhone();
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     // The app hangs: it reads its socket and grants nothing.
     const { onData } = phone.socket as PhoneSocket;
@@ -353,7 +412,7 @@ describe('a session stream', () => {
 
   it('is left when the phone gives it up', async () => {
     const phone = await computer.pairedPhone();
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     phone.channel?.close(stream.id, 'cancelled');
     phone.flush();
@@ -364,14 +423,14 @@ describe('a session stream', () => {
 describe('sleeping and returning', () => {
   it("closes the phone's streams when it leaves, and serves it again when it returns", async () => {
     const phone = await computer.pairedPhone();
-    phone.follow('/ws/session/s1');
+    phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
 
     phone.sleep();
     await until(() => computer.sockets.get('s1')?.length === 0, 'the stream to be left');
 
     await phone.connect();
-    const stream = phone.follow('/ws/session/s1');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
     await until(() => stream.frames.length > 0, 'the stream again');
     expect(stream.frames[0].type).toBe('connected');
   });
@@ -397,7 +456,7 @@ describe('sleeping and returning', () => {
 
   it('comes back after the relay went away', async () => {
     const phone = await computer.pairedPhone();
-    phone.follow('/ws/session/s1');
+    phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     relay.computer?.terminate();
     await until(() => computer.sockets.get('s1')?.length === 0, 'the stream to be left');
@@ -422,7 +481,7 @@ describe('a phone or a relay that says nothing', () => {
 
   it('is let go after a minute and a half, with its streams', async () => {
     const phone = await computer.pairedPhone();
-    phone.follow('/ws/session/s1');
+    phone.follow(`/ws/session/s1?${AT}`);
     await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
     pass(80, 10);
     await settled();
@@ -459,8 +518,9 @@ describe('removing a phone', () => {
   it('cuts its live connection at once and refuses it from then on, whatever the relay does', async () => {
     relay.dishonest = true;
     const phone = await computer.pairedPhone();
-    const stream = phone.follow('/ws/session/s1');
-    await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
+    const stream = phone.follow(`/ws/session/s1?${AT}`);
+    // Its first frame, and not only its socket: one still on its way would count as heard after the removal.
+    await until(() => stream.frames.length === 1, 'the stream');
     const heard = stream.frames.length;
     const [socket] = computer.sockets.get('s1') ?? [];
     const asked = computer.requests.length;
@@ -485,7 +545,7 @@ describe('removing a phone', () => {
     const phone = await computer.pairedPhone();
     // As another daemon, or `ordewell` itself, writes it.
     writeFileSync(join(computer.store.dir, 'devices.json'), encodePairedPhones({ v: 1, phones: [] }));
-    void phone.ask('POST', '/api/approvals/s1/ap-1', { granted: true });
+    void phone.ask('POST', `/api/approvals/s1/ap-1?${AT}`, { granted: true });
     await until(() => relay.told.some((message) => message.type === 'revoke'), 'the relay to be told');
     expect(computer.session.resolveApproval).not.toHaveBeenCalled();
   });
@@ -536,7 +596,7 @@ describe('a relay that lies', () => {
 
   it("ends the session when it repeats, changes or renames a phone's frame, and repeats no request", async () => {
     const [phone, other] = [await computer.pairedPhone('One'), await computer.pairedPhone('Two')];
-    await phone.call('POST', '/api/approvals/s1/ap-1', { granted: true });
+    await phone.call('POST', `/api/approvals/s1/ap-1?${AT}`, { granted: true });
     const frames = relay.passed.filter(({ from, peer }) => from === 'phone' && peer === phone.key).map(({ payload }) => payload);
     for (const payload of frames) relay.toComputer({ kind: 'data', peer: phone.key, payload });
     for (const payload of frames) relay.toComputer({ kind: 'data', peer: other.key, payload });

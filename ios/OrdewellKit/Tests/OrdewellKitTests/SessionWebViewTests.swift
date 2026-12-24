@@ -1,0 +1,325 @@
+import Foundation
+import Network
+import Testing
+import WebKit
+@testable import OrdewellKit
+
+/// What a session could write into the page if the Markdown renderer let it
+/// all through: every way HTML has to run, load, embed or leave.
+private func hostile(_ port: UInt16) -> String {
+    let site = "http://127.0.0.1:\(port)"
+    return """
+    <script>window.ran = 1; fetch('\(site)/script-fetch')</script>
+    <script src="\(site)/script"></script>
+    <img src="\(site)/img" onerror="window.ran = 1">
+    <svg onload="window.ran = 1"><image href="\(site)/svg"/></svg>
+    <iframe src="\(site)/iframe"></iframe>
+    <iframe srcdoc="<script>parent.ran = 1</script><img src='\(site)/srcdoc'>"></iframe>
+    <object data="\(site)/object"></object><embed src="\(site)/embed">
+    <video src="\(site)/video" autoplay></video><audio src="\(site)/audio" autoplay></audio>
+    <style>@import url(\(site)/import); body { background: url(\(site)/background) }</style>
+    <link rel="stylesheet" href="\(site)/stylesheet"><link rel="preload" as="image" href="\(site)/preload">
+    <div style="background: url(\(site)/inline)">x</div>
+    <base href="\(site)/base/"><img src="relative">
+    <form id="form" action="\(site)/form" method="post"><input name="a" value="b"></form>
+    <a id="link" href="\(site)/link">a link</a>
+    <a id="blank" href="\(site)/blank" target="_blank">a new window</a>
+    <a id="script" href="javascript:window.ran = 1">a script</a>
+    <a id="own" href="ordewell-session://app/">the page itself</a>
+    <a id="file" href="file:///etc/hosts">a file</a>
+    <meta http-equiv="refresh" content="0; url=\(site)/refresh">
+    """
+}
+
+/// What tries those that wait for an event: a tap, a submit, a script.
+private let provoke = """
+document.getElementById('root').innerHTML = html;
+for (const id of ['link', 'blank', 'script', 'own', 'file']) document.getElementById(id).click();
+document.getElementById('form').submit();
+"""
+
+@MainActor
+@Suite("the session page and the walls around it", .serialized)
+struct SessionWebViewTests {
+    /// The bridge half of packages/ui's page, and what the app told it.
+    private static let script = """
+    globalThis.heard = [];
+    globalThis.post = (message) => webkit.messageHandlers.ordewell.postMessage(message);
+    globalThis.ordewellPhone = Object.fromEntries(['status', 'frame', 'closed', 'scale', 'settings', 'back'].map((name) => [name, (...values) => { heard.push([name, ...values]); }]));
+    post({ type: 'ready' }).then((start) => { globalThis.start = start; });
+    """
+
+    private let phone: PairedPhone
+    private let web: SessionWebView
+
+    init() async throws {
+        phone = try await PairedPhone()
+        web = try await Self.page(on: phone)
+    }
+
+    /// The page of session s1 in /work, ready; `projects` for one still to be started.
+    private static func page(on phone: PairedPhone, projects: [String]? = nil) async throws -> SessionWebView {
+        let web = SessionWebView(
+            page: SessionPage(script: script, style: Data("body { color: green }".utf8)), session: SessionRef(id: "s1", workspace: "/work"),
+            channel: phone.channel, projects: projects
+        )
+        let channel = phone.channel
+        #expect(await waitUntil { channel.state == .open })
+        #expect(await waitUntil { (try? await run("return String(globalThis.start !== undefined)", in: web)) == "true" })
+        return web
+    }
+
+    private static func run(_ script: String, _ arguments: [String: Any] = [:], in web: SessionWebView, world: WKContentWorld = SessionWebView.world) async throws -> String? {
+        try await web.view.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: world) as? String
+    }
+
+    /// What the bridge answers `message`, as JSON, or "refused".
+    private func post(_ message: String, in page: SessionWebView? = nil) async throws -> String? {
+        try await Self.run("try { return JSON.stringify(await post(\(message))) } catch { return 'refused' }", in: page ?? web)
+    }
+
+    // MARK: - What a session's content can do
+
+    @Test func hostileContentRunsNothingLoadsNothingAndGoesNowhere() async throws {
+        let site = try await Site()
+        var opened: [URL] = []
+        web.openLink = { opened.append($0) }
+        _ = try await Self.run(provoke, ["html": hostile(site.port)], in: web)
+        try await Task.sleep(for: .seconds(1))
+
+        #expect(site.asked == [])
+        #expect(web.view.url == SessionPage.address)
+        #expect(opened.isEmpty)
+        // The page it was put into still stands, and nothing in it ran.
+        #expect(try await Self.run("return document.getElementById('link').textContent", in: web) == "a link")
+        #expect(try await Self.run("return String(window.ran)", in: web, world: .page) == "undefined")
+        #expect(phone.daemon.calls.isEmpty)
+    }
+
+    /// The same content in a web view with no walls does reach the site, so the silence above means something.
+    @Test func theSameContentReachesTheSiteWithoutTheWalls() async throws {
+        let site = try await Site()
+        let open = WKWebView(frame: .zero)
+        open.loadHTMLString("<div id='root'></div>", baseURL: URL(string: "http://127.0.0.1:\(site.port)/"))
+        #expect(await waitUntil { (try? await open.evaluateJavaScript("document.getElementById('root') !== null")) as? Bool == true })
+        // Its image by itself first: once a link is tapped, the page may leave before it asks for one.
+        let image = "http://127.0.0.1:\(site.port)/img"
+        _ = try? await open.callAsyncJavaScript("document.getElementById('root').innerHTML = `<img src=\"${image}\">`", arguments: ["image": image], in: nil, contentWorld: .page)
+        #expect(await waitUntil { site.asked.contains("/img") })
+        _ = try? await open.callAsyncJavaScript(provoke, arguments: ["html": hostile(site.port)], in: nil, contentWorld: .page)
+        #expect(await waitUntil { site.asked.contains { ["/form", "/link", "/refresh"].contains($0) } })
+    }
+
+    @Test func theBridgeIsNotInTheWorldContentRunsIn() async throws {
+        for name in ["window.webkit?.messageHandlers?.ordewell", "window.ordewellPhone", "window.post", "window.start"] {
+            #expect(try await Self.run("return typeof (\(name))", in: web, world: .page) == "undefined")
+        }
+    }
+
+    /// Even the app's own script, were it turned, has no way out of the page.
+    @Test(arguments: ["https://example.com/", "http://example.com/", "file:///etc/hosts", "data:text/html,x", "about:blank", "ordewell-session://app/other"])
+    func thePageCannotBeLed(address: String) async throws {
+        _ = try await Self.run("globalThis.mark = 1; location.href = address; window.open(address);", ["address": address], in: web)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(web.view.url == SessionPage.address)
+        #expect(try await Self.run("return String(globalThis.mark)", in: web) == "1")
+        // A `data:` address holds its own answer: reading one asks nobody.
+        guard !address.hasPrefix("data:") else { return }
+        #expect(try await Self.run("try { await fetch(address); return 'read' } catch { return 'blocked' }", ["address": address], in: web) == "blocked")
+    }
+
+    // MARK: - The bridge
+
+    @Test func thePageIsToldItsSessionAndNothingOfTheComputer() async throws {
+        #expect(try await Self.run("return Object.keys(start).sort().join()", in: web) == "connected,scale,sessionId,workspace")
+        #expect(try await Self.run("return start.sessionId + start.workspace", in: web) == "s1/work")
+    }
+
+    @Test func aCallOfTheSessionsReachesTheComputer() async throws {
+        phone.daemon.answers = { _ in (202, #"{"ok":true}"#) }
+        #expect(await waitUntil { phone.channel.state == .open })
+        let answer = try await post("{ type: 'call', route: 'plans.converseMessage', params: { sessionId: 's1' }, body: '{\"message\":\"hi\"}' }")
+        #expect(answer?.contains("202") == true)
+        #expect(phone.daemon.calls.map(\.body) == [#"{"message":"hi"}"#])
+        #expect(phone.daemon.calls.first?.path.hasPrefix("/api/plans/s1/") == true)
+    }
+
+    @Test(arguments: [
+        "{ type: 'call', route: 'settings.write', params: {} }", "{ type: 'call', route: 'sessions.load', params: { id: 's2' } }",
+        "{ type: 'call', route: 'sessions.list', params: {} }", "{ type: 'call', params: {} }", "{ type: 'call', route: 'sessions.load', params: 's1' }",
+        "{ type: 'follow', stream: 1, child: '..' }", "{ type: 'follow', stream: 'one' }", "{ type: 'ask', message: 'Sure?', choices: [] }",
+        "{ type: 'openLink', url: 'http://example.com' }", "{ type: 'openLink', url: 'javascript:alert(1)' }", "{ type: 'openLink', url: 'file:///etc/hosts' }",
+        "{ type: 'openLink', url: 'ordewell://pair' }", "{ type: 'openLink', url: 'tel:123' }", "{ type: 'openLink', url: 'https://good.example@bad.example' }",
+        // Only a page whose session is still to be started may start one, or say so.
+        "{ type: 'project', workspace: '/work' }", "{ type: 'started', goal: 'x' }",
+        "{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's1' }, body: '{}' }",
+        "{ type: 'keys' }", "'ready'", "null", "[]",
+    ])
+    func aMessageThatIsNotOneOfItsOwnIsRefused(message: String) async throws {
+        var opened = 0
+        web.openLink = { _ in opened += 1 }
+        #expect(try await post(message) == "refused")
+        #expect(opened == 0 && phone.daemon.calls.isEmpty && phone.daemon.streams.isEmpty)
+    }
+
+    @Test func anHttpsLinkIsHandedOutside() async throws {
+        var opened: [URL] = []
+        web.openLink = { opened.append($0) }
+        #expect(try await post("{ type: 'openLink', url: 'https://example.com/a?b=c' }") == "null")
+        #expect(opened == [URL(string: "https://example.com/a?b=c")!])
+    }
+
+    @Test func aFrameArrivesAsTextWhateverItHolds() async throws {
+        #expect(try await post("{ type: 'follow', stream: 7 }") == "null")
+        #expect(await waitUntil { phone.daemon.streams == ["/ws/session/s1?workspace=%2Fwork"] })
+        let frame = #"{"text":"'); post({ type: 'keys' }); (' </script>"}"#
+        try phone.say(phone.daemon.frame(frame))
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return String(heard.length)", in: web)) == "1" })
+        #expect(try await Self.run("return heard[0][2]", in: web) == frame)
+    }
+
+    // MARK: - A session still to be started
+
+    private static let start = "{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's1' }, body: '{\"goal\":\"Ship it\"}' }"
+    private func begun(_ web: SessionWebView) async throws -> String? { try await Self.run("return JSON.stringify((await post({ type: 'ready' })).start)", in: web) }
+
+    @Test func aNewSessionStartsInOneOfTheComputersProjectsAndNoOther() async throws {
+        let web = try await Self.page(on: phone, projects: ["/work", "/code/b c"])
+        for folder in ["'/etc'", "'/work/'", "'/code/b c/../..'", "''", "null", "['/work']"] {
+            #expect(try await post("{ type: 'project', workspace: \(folder) }", in: web) == "refused")
+        }
+        #expect(try await post("{ type: 'project', workspace: '/code/b c' }", in: web) == "null")
+        #expect(try await post("{ type: 'call', route: 'plans.converseStart', params: { sessionId: 's2' }, body: '{}' }", in: web) == "refused")
+        #expect(try await post(Self.start, in: web)?.contains("200") == true)
+        #expect(phone.daemon.calls == [.init(method: .post, path: "/api/plans/s1/converse/start?workspace=%2Fcode%2Fb%20c", body: #"{"goal":"Ship it"}"#)])
+    }
+
+    @Test func aStartedSessionKeepsItsFolderAndIsNotStartedAgain() async throws {
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        var goals: [String] = []
+        web.onStarted = { goals.append($0) }
+        _ = try await post(Self.start, in: web)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+        #expect(try await post("{ type: 'started', goal: 'Ship it' }", in: web) == "null")
+        #expect(goals == ["Ship it"])
+        #expect(try await post("{ type: 'started', goal: 'Again' }", in: web) == "refused")
+        #expect(try await post(Self.start, in: web) == "refused")
+        #expect(try await begun(web) == nil)
+        #expect(phone.daemon.calls.count == 1)
+    }
+
+    /// Only what the computer refused is known not to stand, and a page made anew is told.
+    @Test(arguments: [(403, false), (409, true), (500, true), (200, true)])
+    func aStartThatMayStandHoldsItsProject(status: Int, stands: Bool) async throws {
+        phone.daemon.answers = { _ in (status, "{}") }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        let told = try await begun(web) ?? ""
+        #expect(told.contains(#""begun":false"#) && told.contains(#""projects":["/work","/other"]"#))
+        _ = try await post(Self.start, in: web)
+        #expect(try await begun(web)?.contains(#""begun":\#(stands)"#) == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == (stands ? "refused" : "null"))
+    }
+
+    @Test func aStartTheConnectionCutOffMayStand() async throws {
+        phone.daemon.answers = { _ in nil }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        async let answer = post(Self.start, in: web)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await answer?.contains("unanswered") == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+    }
+
+    /// One session in two folders otherwise: the second try never reached the computer, and the first may have.
+    @Test func aSecondTryThatWasNotMadeSaysNothingOfTheFirst() async throws {
+        phone.daemon.answers = { _ in nil }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        async let answer = post(Self.start, in: web)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await answer?.contains("unanswered") == true)
+        #expect(try await post(Self.start, in: web)?.contains("not-made") == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+    }
+
+    @Test func theAppsButtonShowsTheSettings() async throws {
+        web.showSettings()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "settings" })
+    }
+
+    // MARK: - Coming and going
+
+    @Test func aConnectionThatGoesEndsTheStreamAndIsTold() async throws {
+        _ = try await post("{ type: 'follow', stream: 1 }")
+        #expect(await waitUntil { phone.daemon.streams.count == 1 })
+        phone.relay.setComputerOnline(false)
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).sort().join()", in: web)) == "closed,status" })
+        let answer = try await post("{ type: 'call', route: 'plans.converseMessage', params: { sessionId: 's1' }, body: '{}' }")
+        #expect(answer?.contains("not-made") == true)
+    }
+
+    /// The page says which of its screens it shows; the app draws the title and asks it back.
+    @Test func aScreenInsideTheSessionIsTitledAndLeftByTheApp() async throws {
+        var inner: [String?] = []
+        web.onScreen = { _, screen in inner.append(screen?.title) }
+        _ = try await post("{ type: 'screen', title: 'Task 1' }")
+        _ = try await post("{ type: 'screen' }")
+        #expect(inner == ["Task 1", nil])
+        #expect(try await post("{ type: 'screen', title: 7 }") == "refused")
+        #expect(try await post("{ type: 'screen', title: 'x'.repeat(201) }") == "refused")
+        #expect(inner.count == 2)
+        web.goBack()
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "back" })
+    }
+
+    /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.
+    @Test func aPageThatIsReplacedLetsGoOfItsStreamsAndSendsNothing() async throws {
+        _ = try await post("{ type: 'follow', stream: 1 }")
+        #expect(await waitUntil { phone.daemon.streams.count == 1 })
+        _ = try await Self.run("globalThis.old = 1; return ''", in: web)
+        var shown: [Bool] = []
+        web.onScreen = { there, _ in shown.append(there) }
+        web.webViewWebContentProcessDidTerminate(web.view)
+        #expect(await waitUntil { shown == [false] })
+        #expect(await waitUntil { phone.daemon.letGo == 1 })
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return String(globalThis.old)", in: web)) == "undefined" })
+        #expect(phone.daemon.calls.isEmpty)
+    }
+}
+
+/// A website on this machine that remembers what was asked of it.
+private final class Site: @unchecked Sendable {
+    private let listener: NWListener
+    private let lock = NSLock()
+    private var paths: [String] = []
+    private(set) var port: UInt16 = 0
+
+    var asked: [String] { lock.withLock { paths } }
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, _, _ in
+                let line = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ")
+                self?.lock.withLock { self?.paths.append(line.count > 1 ? String(line[1]) : "?") }
+                connection.send(content: Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        for _ in 0..<400 where port == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+            if listener.state == .ready { port = listener.port?.rawValue ?? 0 }
+        }
+        try #require(port != 0)
+    }
+
+    deinit { listener.cancel() }
+}

@@ -3311,7 +3311,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const stuck: string[] = [];
     // Links first, so no removal path can ever walk through one into the main
     // worktree's node_modules. A mirrored install is a real directory of links;
-    // it is found again from package.json when no record names it. Only
+    // it is found again from the workspace's manifests when no record names it. Only
     // where the way to it is still the run's own directories: a link a task
     // put in place of one would lead the unlinking into a directory of the
     // user's. They were made where the workspace sits in the worktree, below

@@ -1,0 +1,460 @@
+{
+  "contract": 13,
+  "since": 13,
+  "routes": {
+    "workspaces.list": {
+      "method": "GET",
+      "path": "/api/workspaces",
+      "screen": "list"
+    },
+    "workspaces.projects": {
+      "method": "GET",
+      "path": "/api/workspaces/projects",
+      "screen": "list"
+    },
+    "sessions.list": {
+      "method": "GET",
+      "path": "/api/sessions",
+      "query": [
+        "workspace"
+      ],
+      "screen": "list"
+    },
+    "sessions.get": {
+      "method": "GET",
+      "path": "/api/sessions/:id",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.load": {
+      "method": "POST",
+      "path": "/api/sessions/:id/load",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.open": {
+      "method": "POST",
+      "path": "/api/sessions/:id/open",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.taskLog": {
+      "method": "GET",
+      "path": "/api/sessions/:id/tasks/:taskId/log",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.taskLogAttempt": {
+      "method": "GET",
+      "path": "/api/sessions/:id/tasks/:taskId/log/:attempt",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "sessions.uploadAttachment": {
+      "method": "POST",
+      "path": "/api/sessions/:id/attachments",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.list": {
+      "method": "GET",
+      "path": "/api/sessions/:id/children",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.get": {
+      "method": "GET",
+      "path": "/api/sessions/:id/children/:childId",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.taskLog": {
+      "method": "GET",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/log",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.taskLogAttempt": {
+      "method": "GET",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/log/:attempt",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.message": {
+      "method": "POST",
+      "path": "/api/sessions/:id/children/:childId/message",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.taskMessage": {
+      "method": "POST",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/message",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.checkpointApprove": {
+      "method": "POST",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.checkpointReject": {
+      "method": "POST",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "plans.converseStart": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/start",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.cardEdit": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/card-edit",
+      "query": [
+        "workspace",
+        "revision"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.execute": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/execute",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.stopPlanning": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/planning/stop",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.executeCommand": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/execute-command",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.answerEscalation": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/escalations/answer",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.taskCommands": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/commands",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.mergeGate": {
+      "method": "GET",
+      "path": "/api/plans/:sessionId/tasks/:taskId/merge-gate",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.revertPreview": {
+      "method": "GET",
+      "path": "/api/plans/:sessionId/tasks/:taskId/revert-preview",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.taskDiff": {
+      "method": "GET",
+      "path": "/api/plans/:sessionId/tasks/:taskId/diff",
+      "query": [
+        "workspace",
+        "repo",
+        "path",
+        "names"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.isolationMerge": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/merge",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.isolationDiscard": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/discard",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.isolationCleanup": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/cleanup",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.isolationStash": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/stash-and-continue",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.isolationRunWithout": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/isolation/run-without",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.checkpointApprove": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/checkpoint/approve",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.checkpointReject": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/checkpoint/reject",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.resolveConflict": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/tasks/:taskId/resolve-conflict",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.converseMessage": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/message",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.converseMessageNow": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/message/now",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.queueMessage": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/queue",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.unqueueMessage": {
+      "method": "DELETE",
+      "path": "/api/plans/:sessionId/converse/queue/:queueId",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.cancelResend": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/converse/resend/cancel",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.compact": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/conversation/compact",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "plans.retryCompact": {
+      "method": "POST",
+      "path": "/api/plans/:sessionId/conversation/compact/retry",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "approvals.decide": {
+      "method": "POST",
+      "path": "/api/approvals/:sessionId/:approvalId",
+      "query": [
+        "workspace"
+      ],
+      "session": "sessionId",
+      "screen": "session"
+    },
+    "settings.get": {
+      "method": "GET",
+      "path": "/api/settings",
+      "query": [
+        "workspace",
+        "sessionId"
+      ],
+      "screen": "session"
+    },
+    "settings.update": {
+      "method": "PATCH",
+      "path": "/api/settings",
+      "sessionInBody": true,
+      "screen": "session"
+    },
+    "models.list": {
+      "method": "GET",
+      "path": "/api/models",
+      "query": [
+        "workspace",
+        "cached",
+        "refresh",
+        "partial",
+        "sessionId"
+      ],
+      "screen": "session"
+    },
+    "runners.list": {
+      "method": "GET",
+      "path": "/api/runners",
+      "query": [
+        "workspace",
+        "recheck",
+        "cached",
+        "partial",
+        "sessionId"
+      ],
+      "screen": "session"
+    },
+    "runners.setEnabled": {
+      "method": "PUT",
+      "path": "/api/runners/:id",
+      "query": [
+        "workspace"
+      ],
+      "sessionInBody": true,
+      "screen": "session"
+    },
+    "runners.judgePick": {
+      "method": "GET",
+      "path": "/api/runners/:id/pick",
+      "query": [
+        "workspace"
+      ],
+      "screen": "session"
+    },
+    "skills.list": {
+      "method": "GET",
+      "path": "/api/skills",
+      "query": [
+        "workspace"
+      ],
+      "screen": "session"
+    },
+    "workspaces.isolationPreview": {
+      "method": "GET",
+      "path": "/api/workspaces/isolation-preview",
+      "query": [
+        "workspace"
+      ],
+      "screen": "session"
+    }
+  }
+}

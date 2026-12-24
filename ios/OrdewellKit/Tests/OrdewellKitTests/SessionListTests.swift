@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import OrdewellKit
+
+@Suite("a session as the list shows it")
+struct SessionSummaryTests {
+    private func rows(_ json: String) -> [SessionSummary] { SessionSummary.list(Data(json.utf8), workspace: "/code/harbor") ?? [] }
+
+    @Test func eachStatusHasTheDesktopsWord() {
+        let rows = rows("""
+        [{"id":"a","goal":"A","taskCount":5,"status":"approved","run":{"live":true,"done":2,"total":5}},
+         {"id":"b","goal":"B","taskCount":5,"status":"approved","run":{"live":true,"done":2,"total":5},"needsYou":{"count":1,"failed":false}},
+         {"id":"c","goal":"C","taskCount":5,"status":"approved","needsYou":{"count":2,"failed":true}},
+         {"id":"d","goal":"","taskCount":0,"status":"draft","planner":{"live":true}},
+         {"id":"e","goal":"E","taskCount":0,"status":"draft"},
+         {"id":"f","goal":"F","taskCount":3,"status":"approved","run":{"live":false,"done":2,"total":3}},
+         {"id":"g","goal":"G","taskCount":3,"status":"a word from a newer computer"},
+         {"id":"a","goal":"twice"}]
+        """)
+        #expect(rows.map(\.status.text) == ["Running 2/5", "Needs you", "Failed", "Planning", "No plan yet", "Started", "Saved"])
+        #expect(rows[3].goal == "d" && rows[0].folder == "harbor")
+    }
+
+    @Test func whatWaitsOnThePersonIsFirst() {
+        let rows = rows("""
+        [{"id":"rest","status":"approved","updatedAt":"2026-01-05T00:00:00.000Z"},
+         {"id":"plan","planner":{"live":true},"updatedAt":"2026-01-04T00:00:00.000Z"},
+         {"id":"run","run":{"live":true},"updatedAt":"2026-01-03T00:00:00Z"},
+         {"id":"older","needsYou":{"count":1},"updatedAt":"2026-01-01T00:00:00.000Z"},
+         {"id":"failed","needsYou":{"count":1,"failed":true},"updatedAt":"2026-01-02T00:00:00.000Z"}]
+        """)
+        #expect(SessionSummary.ordered(rows).map(\.ref.id) == ["failed", "older", "run", "plan", "rest"])
+    }
+
+    @Test func aListThatIsNotOneIsRefused() {
+        #expect(SessionSummary.list(Data(#"{"error":"no"}"#.utf8), workspace: "/w") == nil)
+    }
+}
+
+@MainActor
+@Suite("the sessions of a paired computer")
+struct SessionListTests {
+    @Test func itReadsEveryFolderAndSaysWhatItLastKnewOffline() async throws {
+        let phone = try await PairedPhone()
+        phone.daemon.answers = { call in
+            switch call.path {
+            case "/api/workspaces": return (200, #"{"workspaces":["/code/a","/code/b c"]}"#)
+            case "/api/sessions?workspace=%2Fcode%2Fa": return (200, #"[{"id":"s1","goal":"One","run":{"live":true,"done":1,"total":4}}]"#)
+            case "/api/sessions?workspace=%2Fcode%2Fb%20c": return (200, #"[{"id":"s2","goal":"Two","needsYou":{"count":1}}]"#)
+            default: return (404, "{}")
+            }
+        }
+        let list = SessionList(channel: phone.channel, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        #expect(await waitUntil { phone.channel.state == .open })
+        #expect(phone.daemon.calls.isEmpty)
+        list.setShowing(true)
+        #expect(await waitUntil { list.readAt != nil })
+        #expect(list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"])
+
+        phone.relay.setComputerOnline(false)
+        #expect(await waitUntil { list.sessions.allSatisfy { !$0.status.isLive } })
+        #expect(Set(list.sessions.map(\.status.text)) == ["Last seen: Needs you", "Last seen: Running 1/4"])
+
+        phone.relay.setComputerOnline(true)
+        #expect(await waitUntil { list.sessions.map(\.status.text) == ["Needs you", "Running 1/4"] })
+    }
+
+    @Test func aFolderThatCannotBeReadKeepsItsRowsAndSaysWhy() async throws {
+        let phone = try await PairedPhone()
+        let broken = Flag()
+        phone.daemon.answers = { call in
+            if call.path == "/api/workspaces" { return (200, #"{"workspaces":["/code/a"]}"#) }
+            return broken.isSet ? (500, #"{"error":"The folder is gone"}"#) : (200, #"[{"id":"s1","goal":"One"}]"#)
+        }
+        let list = SessionList(channel: phone.channel, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        list.setShowing(true)
+        #expect(await waitUntil { list.readAt != nil })
+        broken.isSet = true
+        await list.refresh()
+        #expect(list.sessions.map(\.goal) == ["One"])
+        #expect(list.problem == "The folder is gone")
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
