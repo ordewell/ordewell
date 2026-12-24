@@ -82,23 +82,44 @@ export function readJson(file: string, io: ReadFs = fs): Record<string, unknown>
   } catch { return null; }
 }
 
-/** The workspace globs of package.json (an array, or yarn's `{ packages }`) and of pnpm-workspace.yaml, read line by line; a `!` one excludes. */
+/**
+ * The `packages` of a pnpm-workspace.yaml: a list of one item a line or a
+ * `[...]` one, quoted or not, with comments. Only what people write there is
+ * read, not all of YAML; a list that never ends is none.
+ */
+function pnpmPackages(yaml: string): string[] {
+  const key = /^packages[ \t]*:(?=\s|$)/m.exec(yaml);
+  if (!key) return [];
+  const value = yaml.slice(key.index + key[0].length);
+  const globs: string[] = [];
+
+  const flow = /^(?:\s|#[^\n]*\n)*\[/.exec(value);
+  if (flow) {
+    // A quoted item, a comment, the end, or an item without quotes, which a comma, the end or a comment ends.
+    for (const [token, single, double] of value.slice(flow[0].length).matchAll(/'([^']*)'|"([^"]*)"|#[^\n]*|\]|[^\s,\]'"](?:[^\s,\]]|[ \t]+(?=[^\s,\]#]))*/g)) {
+      if (token === ']') return globs;
+      if (!token.startsWith('#')) globs.push(single ?? double ?? token);
+    }
+    return [];
+  }
+
+  for (const line of value.split(/\r?\n/)) {
+    // YAML lets a list sit at its key's own indentation.
+    const item = /^\s*-\s+(?:'([^']*)'|"([^"]*)"|([^\s#].*?))(?:\s+#.*)?\s*$/.exec(line);
+    if (item) globs.push(item[1] ?? item[2] ?? item[3]);
+    else if (!/^\s*(?:-\s*)?(?:#|$)/.test(line)) break;
+  }
+  return globs;
+}
+
+/** The workspace globs of package.json (an array, or yarn's `{ packages }`) and of pnpm-workspace.yaml; a `!` one excludes. */
 export function workspaceGlobs(root: string, manifest: Record<string, unknown>, io: ReadFs = fs): string[] {
   const { workspaces } = manifest;
   const listed: unknown = typeof workspaces === 'object' && workspaces !== null && 'packages' in workspaces ? workspaces.packages : workspaces;
   const globs = Array.isArray(listed) ? listed.filter((g): g is string => typeof g === 'string') : [];
   let yaml = '';
   try { yaml = io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* not a pnpm workspace */ }
-  let inPackages = false;
-  for (const line of yaml.split(/\r?\n/)) {
-    if (/^packages:\s*$/.test(line)) { inPackages = true; continue; }
-    if (!inPackages) continue;
-    // YAML lets a list sit at its key's own indentation.
-    const item = /^\s*-\s*(.+?)\s*$/.exec(line);
-    if (item) globs.push(item[1].replace(/^['"]|['"]$/g, ''));
-    else if (line.trim() !== '' && !line.trim().startsWith('#')) inPackages = false;
-  }
-  return globs;
+  return [...globs, ...pnpmPackages(yaml)];
 }
 
 /**

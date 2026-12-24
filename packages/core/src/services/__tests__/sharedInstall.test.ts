@@ -202,6 +202,24 @@ describe('installHealth: what must be flagged', () => {
     expect(installHealth(pnpm)).toMatchObject({ state: 'incomplete', missing: ['gone'], declared: 1 });
   });
 
+  // Each lists packages/* and apps/*, and leaves packages/skip out.
+  it.each([
+    ['a comment after the key and after items', "packages: # all of them\n  # the libraries\n  - 'packages/*' # but one\n  - \"!packages/skip\" # broken\n\n  - apps/* # no quotes\n"],
+    ['a flow list', "packages: ['packages/*', \"!packages/skip\", apps/*]\n"],
+    ['a flow list over several lines, with comments', "packages: [ # all\n  'packages/*', # one, two ]\n  '!packages/skip',\n  apps/* # last\n]\n"],
+    ['a flow list under its key', "packages:\n  # all\n  ['packages/*', '!packages/skip', 'apps/*']\n"],
+    ['Windows line ends', "packages: # all\r\n  - 'packages/*' # one\r\n  - '!packages/skip'\r\n  - apps/*\r\n"],
+  ])('a pnpm workspace\'s dependency, its packages listed with %s', (_form, yaml) => {
+    const needs = (name: string) => pkg(name, { dependencies: { [`${name}-dep`]: '^1' } });
+    const root = checkout({
+      'package.json': pkg('app'), 'pnpm-workspace.yaml': `catalog:\n  react: ^18\n${yaml}onlyBuiltDependencies:\n  - tools/*\n`, 'pnpm-lock.yaml': '', 'node_modules': 'dir/',
+      'packages/x/package.json': needs('x'), 'packages/skip/package.json': needs('skip'), 'apps/web/package.json': needs('web'), 'tools/t/package.json': needs('t'),
+    });
+    const health = installHealth(root);
+    expect(health).toMatchObject({ state: 'incomplete', declared: 2 });
+    expect(health.state === 'incomplete' && [...health.missing].sort()).toEqual(['web-dep', 'x-dep']);
+  });
+
   it('a workspace in a subfolder of its repo missing one: the command is the repo\'s lockfile\'s', () => {
     const repo = checkout({
       'package.json': pkg('app', { workspaces: ['packages/*'] }), 'package-lock.json': '{}', ...installed('d'),
