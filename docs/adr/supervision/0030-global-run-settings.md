@@ -94,7 +94,8 @@ There is no per-plan value and no per-workspace override.
   It is what the run actually used, the record behind the timeline, and the
   value a guard or a failure lowers. Autorun and delegation are not in it: each is
   read from the session's copy at the check that needs it, so turning either off
-  holds at once.
+  holds at once. What the planner was told of delegation follows with the user's next
+  message in that session (ADR-0055 D21).
 - **Full/Guarded moves too.** On first start, a value in `~/.ordewell/.env` or
   a non-default `ordewell.autonomousMode` is copied into `settings.json` once,
   so nobody's level flips; the VS Code setting is removed from the extension.
@@ -150,7 +151,7 @@ command: the desktop's Settings > Advanced and `settings.json` set it.
 | `ordewell trailer [on\|off]` | Planned-with line in commits Ordewell writes |
 | `ordewell autorun [on\|off]` | autorun |
 | `ordewell connectors [on\|off]` | whether tasks use the claude.ai connectors |
-| `ordewell delegation [on\|off\|<tokens>]` | Subplanners on or off (`on` uses the kept budget), and a tree's token budget |
+| `ordewell delegation [on\|off\|<tokens>]` | Subplanners on or off (`on` uses the kept budget), and a tree's token budget: a plain count, or millions as `200M` |
 | `ordewell delegation depth\|tasks\|child-tasks <n>` | a tree's depth, delegated tasks per plan and tasks per child plan |
 | `ordewell parallel [<n>]` | tasks that run at once |
 
@@ -172,10 +173,10 @@ budget in tokens with 0 for off, so delegation is never on with no budget. The
 surfaces show it as a Subplanners switch with the budget as a row only while on.
 The budget last entered is kept while off and across restarts, in its own field
 that turns nothing on and that the mandate never reads: turning on again uses it.
-With none ever entered, a surface with a box offers 100,000,000 in it and one
+With none ever entered, a surface with a box offers 200 million tokens in it and one
 without says so (ADR-0055 D19), but the user confirms the budget, as typed or
 changed, before anything is saved, so no default stands in for it and cancelling
-saves nothing. Every surface warns of a budget under 10,000,000. A tree's three shape limits (ADR-0055 D19) are kept
+saves nothing. Every surface warns of a budget under 30,000,000, and takes and shows it in millions of tokens. A tree's three shape limits (ADR-0055 D19) are kept
 the same way, and set wherever the switch is: the desktop's Settings beside it while
 it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, and
 `ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
@@ -669,3 +670,5 @@ the daemon reads it from there at generation.
 - 2026-12-23 — unused-session log cleanup (`logCleanupDays`) is a global run setting, 60 days by default, 7 to 3650 days, or 0 to turn it off (ADR-0018 P1). Unlike the per-session copies, each sweep reads it from the file and every surface shows the file's value; the desktop's Settings > Advanced is its only panel, with no `/settings` row or headless command. A session unpinned starts its interval again.
 - 2026-12-23 — whether tasks use the claude.ai connectors is a user setting, off by default (ADR-0028).
 - 2026-12-23 — Parallel does not count a script marked `outsideCheckout`, which only waits (ADR-0059 L1), and every surface says what it counts; they had said "AI tasks", which left out scripts and subplanners' turns.
+- 2026-12-24: a change of Subplanners reaches that session's open planner with the user's next message (ADR-0055 D21); every other open session keeps its own, as before, and each surface now says so.
+- 2026-12-24: a tree's budget is typed and shown in millions of tokens on every surface and stored as a count; the first one offered is 200,000,000, and each warns under 30,000,000 (ADR-0055 D19).

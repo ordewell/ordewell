@@ -559,7 +559,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           {settings.delegationOffered === true && (
             <div className="settings-group">
               <h4>Experimental</h4>
-              <Subplanners run={settings.run} busy={busy} onChange={updateRun} />
+              <Subplanners run={settings.run} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
             </div>
           )}
         </div>

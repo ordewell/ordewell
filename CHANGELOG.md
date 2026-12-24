@@ -8,6 +8,63 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-24
+
+### Changed
+
+- **Quitting or updating no longer starts your work over.** After you quit or
+  update the desktop app, stop the daemon or close a VS Code window, a session is
+  left as it is after a crash: what was running reads as interrupted, and
+  **Resume run** picks it up, in its saved session where it has one. A script or
+  ops task that was cut off is never run a second time by itself. A task that was
+  waiting for your answer, and one you had stopped, stay as they were and are
+  listed with why. A nested plan goes on with what had already landed in it
+  (#740).
+  A run that an older version stopped as it quit, including to install this
+  update, still reads as stopped.
+- **A first run that says what to do next.** With no coding agent installed, the
+  desktop welcome window and the VS Code chat give the command that installs
+  Claude Code or Codex, with a **Copy** button, and a link to a film if you are
+  just looking. A signed-out agent has **Log in** right under the question. You no
+  longer need **Detect again**: the screen moves on by itself once an agent is
+  installed and signed in. The command is for the system the agents run on, also
+  when you sit at another one, as with VS Code connected to WSL, SSH or a
+  container (#731, #744).
+- The daily version check is now sent only by an installed copy. A copy run from
+  source, or anywhere `CI` is set, sends nothing (#738).
+
+### Added
+
+- **Resume run in VS Code.** When a window reload cuts off a run, the window
+  offers **Resume run** as it reopens, and **Ordewell: Resume Run** is in the
+  Command Palette while there is something to resume. Nothing resumes without
+  your click (#728).
+
+### Fixed
+
+- **Windows: an agent installed while Ordewell is open is now found**, including
+  Codex from its own installer, and the Claude Code install command also works in
+  Command Prompt (#729).
+- `ordewell run` no longer erases its own messages, such as **Waiting for
+  input**, when it redraws the task lines (#726).
+- `ordewell checkpoint <task> reject` and `ordewell continue` now send your whole
+  text, including words that start with `--` (#741; thanks @FayazNoor).
+- A goal with several lines now stays on one line in `ordewell status
+  --session-id`, `ordewell sessions load` and `restore`, and in the list of
+  sessions that Ordewell's MCP tools give. The first two also use the same status
+  words as the session lists (#725, #726, #737; thanks @Devup1818 and
+  @lschiaffino).
+- Ordewell's MCP tools now show script and manual tasks as what they are, with a
+  script's commands, not as tasks for an agent (#725; thanks @Devup1818).
+- Reverting a task just after another one ends is no longer refused by mistake,
+  and on macOS a session pinned or opened just as a window opens is no longer
+  missed (#733).
+
+### Documentation
+
+- The remote control guide now shows how to reach a machine with Tailscale
+  (#735).
+
 ## [0.18.3] - 2026-12-23
 
 ### Added

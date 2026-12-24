@@ -23,7 +23,7 @@ describe('the daemon route table', () => {
   // A phone reaches the daemon through the relay (ADR-0084): a row nobody
   // marked is a route nobody decided on, and the daemon refuses it to a phone.
   it('marks every row for a phone', () => {
-    const marks = ['allowed', 'computer-only', 'by-key'];
+    const marks = ['allowed', 'computer-only', 'by-key', 'in-project'];
     expect(rows.filter(([, spec]) => !marks.includes((spec as { phone?: string }).phone ?? '')).map(([id]) => id)).toEqual([]);
   });
 
@@ -32,6 +32,7 @@ describe('the daemon route table', () => {
     const computerOnly = rows.filter(([, spec]) => (spec as { phone?: string }).phone === 'computer-only').map(([id]) => id);
     expect(computerOnly).toEqual([
       'server.shutdown',
+      'accounts.list',
       'accounts.add',
       'accounts.rename',
       'accounts.remove',
@@ -40,8 +41,15 @@ describe('the daemon route table', () => {
       'phones.pair',
       'phones.endInvite',
       'phones.remove',
+      'settings.containers',
       'settings.updateContainers',
     ]);
+  });
+
+  // What starts a session, and only that: a start added later must be judged by its folder too.
+  it('keeps these rows, and only these, to the folders the computer has sessions in', () => {
+    const inProject = rows.filter(([, spec]) => spec.phone === 'in-project').map(([id]) => id);
+    expect(inProject).toEqual(['plans.generate', 'plans.start', 'plans.converseStart']);
   });
 
   // A route that mixes credentials with run settings is split by the keys of its body, never allowed or refused whole.

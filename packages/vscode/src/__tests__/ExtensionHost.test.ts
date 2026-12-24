@@ -208,6 +208,7 @@ function fakeSession() {
     }),
     /** This window's session copy, which its panel shows (ADR-0030). */
     runSettings: vi.fn(() => ({ ...runSettingsValue })),
+    delegationPending: false,
     isExecuting: false,
     isConversationActive: false,
     isPlannerBusy: false,
@@ -613,7 +614,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       tasks: [expect.objectContaining({ id: 't1' })],
     }));
     await vi.waitFor(() => expect(h.chat.provider.setModels).toHaveBeenCalledWith(models));
-    expect(h.chat.provider.setRunSettings).toHaveBeenCalledWith(expect.any(Boolean), RUN_SETTINGS_DEFAULTS, 2);
+    expect(h.chat.provider.setRunSettings).toHaveBeenCalledWith(expect.any(Boolean), RUN_SETTINGS_DEFAULTS, 2, false);
     await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: 'claude-code', usable: true })]),
       'openrouter', undefined, '', undefined,
@@ -1122,7 +1123,7 @@ describe("the Settings panel's Run block", () => {
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ wakeUpReadBudget: 20 }));
     expect(h.session.spies.applyRunSettings).toHaveBeenCalledWith({ wakeUpReadBudget: 20 });
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, wakeUpReadBudget: 20 }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, wakeUpReadBudget: 20 }, 2, false]);
   });
 
   it('keeps a manually configured read budget when another run setting is saved', async () => {
@@ -1132,7 +1133,7 @@ describe("the Settings panel's Run block", () => {
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ supervisorLevel: 'off' }));
     expect(h.settings.getRunSettings().wakeUpReadBudget).toBe(30);
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', wakeUpReadBudget: 30 }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', wakeUpReadBudget: 30 }, 2, false]);
   });
 
   it.each([
@@ -1145,7 +1146,7 @@ describe("the Settings panel's Run block", () => {
     await vi.waitFor(() => expect(h.chat.provider.setRunSettings).toHaveBeenCalled());
     expect(JSON.stringify(warning.mock.calls[0])).toMatch(risk);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();
-    expect(lastPush()).toEqual([true, RUN_SETTINGS_DEFAULTS, 2]);
+    expect(lastPush()).toEqual([true, RUN_SETTINGS_DEFAULTS, 2, false]);
 
     warning.mockReset().mockImplementation(async (...args: unknown[]) => args.at(-1));
     h.chat.messages.fire({ type: 'changeSettings', change: { run } });
@@ -1176,7 +1177,7 @@ describe("the Settings panel's Run block", () => {
     const [title, options, confirm] = warning.mock.calls[0] as [string, { detail: string }, string];
     expect(title).toBe('Turn Subplanners on?');
     expect(confirm).toBe('Turn Subplanners on');
-    expect(options.detail).toContain('5000000 tokens');
+    expect(options.detail).toContain('5 million tokens');
     expect(options.detail).toContain(SUBPLANNER_ACCOUNTING);
     expect(options.detail).toContain(SUBPLANNER_CHILD);
     expect(h.settings.updateRunSettings).not.toHaveBeenCalled();
@@ -1219,7 +1220,7 @@ describe("the Settings panel's Run block", () => {
     await h.config.config.update('maxParallelSessions', 9);
     h.config.fire();
 
-    expect(lastPush()).toEqual([true, RUN_SETTINGS_DEFAULTS, 9]);
+    expect(lastPush()).toEqual([true, RUN_SETTINGS_DEFAULTS, 9, false]);
   });
 });
 
@@ -1247,7 +1248,20 @@ describe("the Run block speaks for this window's session", () => {
 
     h.chat.messages.fire({ type: 'ready' });
 
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', autorun: false }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', autorun: false }, 2, false]);
+  });
+
+  it('says a change of Subplanners waits for the next message, for as long as the session says so', async () => {
+    h = harness();
+    h.session.spies.planState = planWithOneTask('build it');
+    await h.host.start();
+    h.session.spies.delegationPending = true;
+    h.chat.messages.fire({ type: 'ready' });
+    expect(lastPush()?.[3]).toBe(true);
+
+    h.session.spies.delegationPending = false;
+    h.sessionDeps.current!.onDelegationTold?.();
+    expect(lastPush()?.[3]).toBe(false);
   });
 
   it("pushes the restored session's values as soon as the window starts", async () => {
@@ -1257,7 +1271,7 @@ describe("the Run block speaks for this window's session", () => {
 
     await h.host.start();
 
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' }, 2, false]);
   });
 
   it('shows the file while no session is open, which is what the next one opens with', async () => {
@@ -1271,7 +1285,7 @@ describe("the Run block speaks for this window's session", () => {
 
     h.chat.messages.fire({ type: 'ready' });
 
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', mergeAtGatesAutomatically: true }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', mergeAtGatesAutomatically: true }, 2, false]);
   });
 
   it("starts the next session from the file values the bare welcome showed", async () => {
@@ -1286,7 +1300,7 @@ describe("the Run block speaks for this window's session", () => {
     h.chat.provider.setRunSettings.mockClear();
     h.chat.messages.fire({ type: 'ready' });
 
-    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2]);
+    expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2, false]);
   });
 
   it("keeps another window's session on its own values when this one saves a change", async () => {
@@ -1307,7 +1321,7 @@ describe("the Run block speaks for this window's session", () => {
       h.chat.messages.fire({ type: 'changeSettings', change: { run: { supervisorLevel: 'off' } } });
       await vi.waitFor(() => expect(h.chat.provider.setRunSettings).toHaveBeenCalled());
 
-      expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' }, 2]);
+      expect(lastPush()).toEqual([true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' }, 2, false]);
       // The change is the file's too, so the next session opened anywhere starts from it.
       expect(new SettingsService(path.join(dir, 'settings.json')).getRunSettings().supervisorLevel).toBe('off');
 
@@ -1315,8 +1329,7 @@ describe("the Run block speaks for this window's session", () => {
       // copy is unchanged even though the file moved under it.
       other.chat.messages.fire({ type: 'ready' });
       expect(other.chat.provider.setRunSettings.mock.calls.at(-1)).toEqual([
-        true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2,
-      ]);
+        true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2, false]);
       expect(other.session.spies.applyRunSettings).not.toHaveBeenCalled();
     } finally {
       other.host.dispose();

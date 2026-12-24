@@ -22,7 +22,7 @@ describe('delegation in the chat, where the daemon does not offer it', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
 
     expect(screen.getByRole('group', { name: 'Autonomy' })).toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton', { name: 'Tree budget' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
     expect(screen.queryByText(/delegation/i)).toBeNull();
     expect(screen.getByText(/Supervisor, automerge and autorun apply to this session/)).toBeInTheDocument();
   });
@@ -31,7 +31,7 @@ describe('delegation in the chat, where the daemon does not offer it', () => {
     render(<App />);
     send({ type: 'setRunSettings', autonomous: true, run: stored, maxParallel: 5, delegationOffered: false });
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    expect(screen.queryByRole('spinbutton', { name: 'Tree budget' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
     expect(screen.queryByText(/delegation/i)).toBeNull();
   });
 });

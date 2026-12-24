@@ -162,6 +162,7 @@ Planner, models and runners:
   ordewell autorun [on|off]       (headless) Start each plan the planner submits, without review; /settings covers it
   ordewell connectors [on|off]    (headless) Let Claude Code tasks use your claude.ai connectors (off by default); /settings covers it
   ordewell delegation [on|off|<tokens>]  (headless) Subplanners on or off, and a tree's token budget; /settings covers it
+                                  <tokens> is a count, or millions with an M: 200M, 7.5M
   ordewell parallel [<n>]         (headless) How many tasks run at once in a run, a live one included; /settings covers it
                                   Subplanners' tasks and planning turns count; scripts that only wait
                                   outside the checkout don't. Each open run has its own limit

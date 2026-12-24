@@ -590,6 +590,11 @@ export class OrchestratorPool {
     this.settingsTelling.unref?.();
   }
 
+  /** A session's planner has taken its change of Subplanners: a client that shows it waiting reads that it no longer does. */
+  private delegationTold(): void {
+    this.settingsChanged(['delegationTokens']);
+  }
+
   /**
    * Every socket that hears `workspace`, whatever session it follows, reads
    * the workspace's session list or pins again: a sessions list shows more
@@ -1045,6 +1050,7 @@ export class OrchestratorPool {
       signIn: this.sessionSignIn(workspace),
       modelResolver: this.resolverFor(workspace),
       settings: () => this.settingsOf(held.session),
+      onDelegationTold: () => this.delegationTold(),
       sessionId,
       ...(this.leaseHost ? { leaseHost: this.leaseHost } : {}),
       // Its runners name its own planner, never the default another session's pick moved (ADR-0085).
@@ -1281,6 +1287,7 @@ export class OrchestratorPool {
       run: live ? { ...live.runSettings(), logCleanupDays: savedRun.logCleanupDays } : savedRun,
       // Read here, where the kill switch lives: a renderer or webview cannot read this process's environment (ADR-0055 D21).
       delegationOffered: delegationOffered(),
+      ...(live?.delegationPending ? { delegationPending: true } : {}),
       ...(this.unsavedChoices.size > 0 ? { unsavedEnvKeys: [...this.unsavedChoices] } : {}),
     };
   }

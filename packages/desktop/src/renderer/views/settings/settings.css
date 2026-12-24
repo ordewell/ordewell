@@ -48,6 +48,7 @@
 .settings-typed-row input { flex: 1; min-width: 0; }
 .settings-number { display: flex; flex-direction: column; gap: var(--ow-space-half); }
 .settings-number input { width: 10ch; }
+.settings-number-unit { display: flex; align-items: center; gap: var(--ow-space-2); font: var(--ow-type-body); }
 .settings-number input[aria-invalid='true'] { border-color: var(--ow-status-failed); }
 .settings-hint { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .settings-pills { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); }

@@ -274,7 +274,7 @@ function isLeftoversSwept(frame: { type: string }): frame is LeftoversSweptFrame
 type CatalogListener = (why?: 'settings' | 'accounts') => void;
 
 function runBlockOf(settings: SettingsResponse): RunBlock {
-  return { autonomous: settings.autonomousMode, run: settings.run, maxParallel: settings.maxParallel, delegationOffered: settings.delegationOffered === true };
+  return { autonomous: settings.autonomousMode, run: settings.run, maxParallel: settings.maxParallel, delegationOffered: settings.delegationOffered === true, delegationPending: settings.delegationPending === true };
 }
 
 /** The holder as a link to a gone one keeps it: the lease names who, and the version was never proved. */

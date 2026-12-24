@@ -276,6 +276,20 @@ describe('DaemonSessionHost', () => {
       expect(seen.at(-1)).toMatchObject({ type: 'setRunSettings', delegationOffered: true, run: { delegationTokens: 400000 } });
     });
 
+    it('tells the chat a change waits for the next message, and that it no longer does once the daemon says the settings moved', async () => {
+      let pending = true;
+      const daemon = fakeTransport({ 'settings.get': () => ok({ ...SETTINGS, delegationOffered: true, ...(pending ? { delegationPending: true } : {}) }) });
+      const host = hostOn(daemon.transport, fakeEnv().env);
+      const seen = watch(host);
+      const last = () => seen.filter((message) => message.type === 'setRunSettings').at(-1);
+      await host.handle({ type: 'ready' });
+      await vi.waitFor(() => expect(last()).toMatchObject({ delegationPending: true }));
+
+      pending = false;
+      daemon.push(host.sessionId, { type: 'settings_changed', changedKeys: ['delegationTokens'] });
+      await vi.waitFor(() => expect(last()).toMatchObject({ delegationPending: false }));
+    });
+
     it('writes nothing about them where the daemon does not offer them, and says so', async () => {
       const daemon = writes(false);
       const { env, asked } = fakeEnv((request) => request.choices[0]?.id ?? null);

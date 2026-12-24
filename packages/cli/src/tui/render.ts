@@ -18,7 +18,7 @@ import { currentHandoff, diffRoom, handoffActions } from './handoff';
 import { capConflictFiles, changeText, elapsedSince, handoffBaseLine, handoffBranchName, isRepoGroup, repoResultLines, taskLogCommands, titledTaskRef, titledTaskRefOf, type RunnerCommand } from '@ordewell/core';
 import { matchingItems, scriptTaskView, rootFrame, viewOnly, visibleItems, type Overlay, type PickerExplain, type PickerItem, type PickerState, type TuiState } from './state';
 import type { StepperState } from './reducers/stepper';
-import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
+import { SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL } from '@ordewell/core';
 import { composerTip, keyTipContext } from '@ordewell/core/plan-utils';
 
 /**
@@ -232,7 +232,9 @@ function runSettingsBadge(state: TuiState): string {
     paint(level, supervisorLevel === 'act'),
     ...(mergeAtGatesAutomatically ? [style.grey('auto-merge')] : []),
     ...(autorun ? [style.yellow('autorun')] : []),
-    ...(state.delegationOffered && delegationTokens > 0 ? [style.yellow('delegation')] : []),
+    ...(state.delegationOffered && (delegationTokens > 0 || state.delegationPending)
+      ? [paint(`${delegationTokens > 0 ? 'delegation' : 'delegation off'}${state.delegationPending ? ` ${SUBPLANNER_PENDING}` : ''}`, delegationTokens > 0)]
+      : []),
   ].join(style.grey(' · '));
 }
 
@@ -731,9 +733,9 @@ function renderStepper(state: TuiState, stepper: StepperState, rows: number, col
   const cancel = ['esc', 'closes'] as const;
   const switchStep = trail.length > 1 ? [['←/→', 'switch step'] as const] : [];
   if (active.number) {
-    const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}`;
+    const input = `${style.brand('❯')} ${stepper.entry?.text ?? ''}${style.grey('▏')}${active.number.as ? style.grey(` ${active.number.as.unit}`) : ''}`;
     const footer = keyHints([enter, ['↑/↓', 'change'], ...switchStep, cancel]);
-    return frame(definition.title, [...top, '', input, style.grey(active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`), '', footer], rows, cols);
+    return frame(definition.title, [...top, '', input, style.grey(active.number.as?.takes ?? (active.number.max === undefined ? `At least ${active.number.min}.` : `${active.number.min} to ${active.number.max}.`)), '', footer], rows, cols);
   }
   const head = [
     ...top,

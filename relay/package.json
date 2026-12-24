@@ -9,6 +9,8 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "attack": "node scripts/attack.mjs",
+    "counts": "node scripts/counts.mjs",
     "dev": "wrangler dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

@@ -705,6 +705,8 @@ export interface TuiState {
    * the budget in `runSettings` does. False until a settings answer says so.
    */
   delegationOffered: boolean;
+  /** Whether a change of Subplanners still waits for the user's next message to reach this session's planner (ADR-0055 D21). */
+  delegationPending: boolean;
   /** The newest settings answer applied; an older one's workspace values are dropped. */
   settingsRead: number;
   /**
@@ -1065,6 +1067,7 @@ export const STATE_SCOPE = {
   runSettings: 'workspace',
   runSettingsKnown: 'session',
   delegationOffered: 'workspace',
+  delegationPending: 'session',
   settingsRead: 'workspace',
   runSettingsRead: 'workspace',
   plannerRead: 'workspace',
@@ -1189,6 +1192,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     runSettings: { ...RUN_SETTINGS_DEFAULTS },
     runSettingsKnown: false,
     delegationOffered: false,
+    delegationPending: false,
     settingsRead: 0,
     runSettingsRead: 0,
     plannerRead: 0,
