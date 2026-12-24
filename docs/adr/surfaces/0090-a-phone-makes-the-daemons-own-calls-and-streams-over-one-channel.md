@@ -96,8 +96,9 @@ a phone that needs one call done before another waits for its answer.
 | Exchanges open at once | 64 |
 | Request bodies still arriving, together, by announced length | 32 MiB |
 | One response body, or one frame of a stream | 64 MiB |
+| One piece from the computer | 56 KiB |
 | Unread bytes of one exchange, each way | 256 KiB |
-| Frames of a stream waiting on the computer | 1 MiB |
+| Frames of a stream waiting on the computer, behind the one on its way | 1 MiB |
 | Everything waiting on the computer for one phone | 128 MiB |
 | A path | 16384 bytes |
 | `detail` | 512 bytes |
@@ -108,10 +109,19 @@ it, or granting past it, ends the channel. Credit counts a grant only when it is
 written, so a link whose socket is full slows the phone down, and a link takes
 the next message only when its socket has room.
 
+**The computer's pieces are smaller than a message may be.** A relay may compress
+what it sends a client that offers it, as iOS does, and ciphertext does not shrink:
+deflate adds to it. iOS holds a message to its limit by its compressed length, and
+ends the connection for one that is over. So a full frame of 65568 bytes, 22 bytes
+longer once compressed, closed an app that allowed exactly 65568. 56 KiB stays
+under that by zlib's own worst bound. A phone reads a piece of any size a message
+may have, and the app now allows for the growth, so either end alone is enough.
+
 A phone that reads a stream more slowly than the session writes it is behind,
-not broken: the computer holds up to 1 MiB of frames, then closes the stream
-with `behind`. It never drops a frame from a stream that goes on. A single frame
-over 1 MiB, a large plan's snapshot, still goes whole.
+not broken: the computer holds up to 1 MiB of frames behind the one on its way,
+then closes the stream with `behind`. It never drops a frame from a stream that
+goes on. A single frame over 1 MiB, a large plan's snapshot, still goes whole, and
+what follows it at once does not count against the phone.
 
 The computer also limits what it holds for one phone in all, since 64 whole
 answers nobody reads would take the daemon's memory. A call whose answer does not
@@ -151,6 +161,34 @@ is told as one message, or sooner once 32 KiB wait.
 - **Every socket on that session gets the same messages**, the computer's own
   windows included, since they share one numbering. While no phone follows,
   nothing is gathered.
+
+## A very large session
+
+A session of weeks is tens of megabytes, read whole each time it is opened and
+again when its plan changes. So the daemon sends a phone the recent part of one
+over 512 KiB (`packages/web/server/phone/lightCopy.ts`), asked for with the same
+header as fewer frames:
+
+- **The conversation from its newest message back**, some 192 KiB of it with the
+  steps between, each step's text cut to 600 characters, with the
+  person's newest question where that fits. A line of the conversation says that earlier messages
+  are on the computer.
+- **Every task.** One that may still run or be changed is whole, and so are the last
+  20 to end. Of one that settled before them, a line of its handoff and its
+  verdict stay, and its prompt says where to read it.
+- **The same of the run's snapshot, a status update and a new plan**, under the same
+  number as the whole one the computer's own windows get.
+
+It is the shape every client reads, so an app that knows nothing of it draws it. A
+session under the limit is sent as it is. Not built: earlier messages fetched as
+the person scrolls to them, which needs a route that reads a part of a conversation,
+and an app that asks for it; and one read in place of the two that opening makes.
+
+**A read that breaks the connection is not repeated at every return of it.** The
+connection is every screen's, so one read that ends it each time keeps the list of
+sessions away too. A session that did not open for two in a row is no longer opened
+by itself, and says so: the person tries again. A session's page ends with
+its screen: it asks for nothing more, and what it was reading is given up.
 
 ## Errors, close and cancel
 
@@ -337,7 +375,8 @@ stream at once.
 - A route or socket frame added to the daemon reaches the phone with no change
   here, once its row is marked.
 - Waking costs a handshake, a HELLO and a read per session on screen. A session
-  whose transcript is large is read whole again each time.
+  whose transcript is large is read again each time, its recent part alone past
+  512 KiB.
 - A change to the messages changes `channel.json`, and both implementations fail
   until they follow.
 - Whoever raises `DAEMON_CONTRACT` has one more question to answer, for phones.
@@ -358,3 +397,6 @@ stream at once.
   (`screen`), and the app draws its title and the way back (`back`), so a task
   has one way back and it does not leave the session.
 - 2026-12-24: what streams is gathered while a phone follows ("Fewer frames").
+- 2026-12-25: the first real iPhone lost its connection at every answer over one
+  frame: smaller pieces from the computer, a snapshot no longer counted as a phone
+  that is behind, and the recent part of "A very large session".

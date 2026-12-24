@@ -35,6 +35,7 @@ import {
 } from '@ordewell/core';
 import { failure, InvalidBodyError, jsonObject, refuse } from './errors';
 import { callerWorkspace, sameWorkspace } from './liveSession';
+import { answerPlan } from '../phone/lightCopy';
 
 /**
  * The meta a save of this plan writes (core's `sessionData`), for a session held
@@ -202,7 +203,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const plannerTurn = live ? pool.plannerTurn(id) : undefined;
       // The phase-tagged plan keeps no transcript: a client that joins or only reads the session redraws its chat from this.
       const { conversationHistory, researchLog, plannerUsage, pendingTurns } = surfacePlan(livePlan ?? saved!.plan);
-      return c.json({
+      return answerPlan(c, {
         meta: saved?.meta ?? liveMeta(id, pool.getGoal(id), livePlan!, ws),
         plan: surfacePlanState(livePlanState ?? migratePlanState(saved!.plan)),
         conversation: { conversationHistory, researchLog, plannerUsage, pendingTurns },
@@ -233,7 +234,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const plannerCompaction = pool.plannerCompaction(id);
       const plannerTurn = pool.plannerTurn(id);
       const trimmedAt = sessionTrimmedAt(id, ws);
-      return c.json({
+      return answerPlan(c, {
         ok: true,
         plan: surfacePlan(plan),
         goal: pool.getGoal(id),

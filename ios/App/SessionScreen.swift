@@ -51,7 +51,8 @@ struct SessionScreen: View {
                 }
             }
         }
-        .onAppear { page.web?.openLink = { openURL($0) } }
+        // The action alone: this view holds the page, and the page would hold it, long after both have left the screen.
+        .onAppear { page.web?.openLink = { [openURL] in openURL($0) } }
         .alert(page.question?.message ?? "", isPresented: $page.asks, presenting: page.question) { question in
             ForEach(question.choices, id: \.id) { choice in Button(choice.label) { page.answer(choice.id) } }
             if !question.choices.contains(where: { $0.id == "cancel" }) { Button("Cancel", role: .cancel) { page.answer(nil) } }
@@ -63,7 +64,7 @@ struct SessionScreen: View {
 
 /// Keeps the session's page for as long as its screen is open, a locked app's included, and the question it waits on.
 @MainActor
-private final class PageHolder: ObservableObject {
+private final class PageHolder: ObservableObject, KeptScreen {
     let web: SessionWebView?
     @Published var question: SessionWebView.Question?
     @Published var asks = false
@@ -95,6 +96,11 @@ private final class PageHolder: ObservableObject {
         let web = web, answered = answered
         Task { @MainActor in web?.close() }
         answered?.resume(returning: nil)
+    }
+
+    func close() {
+        web?.close()
+        answer(nil)
     }
 
     func answer(_ id: String?) {
