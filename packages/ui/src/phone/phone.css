@@ -252,6 +252,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone :is(.task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-action) { display: none; }
 
 .phone .plan-approval-card, .phone .isolation-handoff { margin: var(--ow-space-2) var(--phone-side); padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); box-shadow: none; }
+/* Under the plan's own cards, as wide as they are. */
+.phone #view-plan .isolation-handoff { margin-inline: 0; }
 .phone .plan-approval-size { color: var(--ow-fg-secondary); font-weight: 400; }
 .phone .plan-approval-where > summary, .phone .escalation-guide-effects > summary { min-height: var(--phone-hit); display: flex; align-items: center; color: var(--ow-fg-link); font: var(--ow-type-label); list-style: none; }
 .phone :is(.plan-approval-where, .escalation-guide-effects) > summary::-webkit-details-marker { display: none; }

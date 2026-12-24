@@ -11,11 +11,11 @@ struct SessionScreen: View {
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var page: PageHolder
 
-    init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, path: Binding<[Route]>) {
+    init(computer: PairedComputer, session: SessionRef, title: String, projects: [String]? = nil, channel: ComputerChannel, route: Route, kept: ScreenKeeper<Route>, path: Binding<[Route]>) {
         self.computer = computer
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
-        _page = StateObject(wrappedValue: PageHolder(session: session, title: title, projects: projects, channel: channel))
+        _page = StateObject(wrappedValue: kept.held(for: route) { PageHolder(session: session, title: title, projects: projects, channel: channel) })
     }
 
     var body: some View {
@@ -61,7 +61,7 @@ struct SessionScreen: View {
     }
 }
 
-/// Keeps the session's page for as long as its screen, and the question it waits on.
+/// Keeps the session's page for as long as its screen is open, a locked app's included, and the question it waits on.
 @MainActor
 private final class PageHolder: ObservableObject {
     let web: SessionWebView?

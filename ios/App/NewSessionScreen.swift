@@ -8,19 +8,23 @@ struct NewSessionScreen: View {
     @EnvironmentObject private var links: ComputerLinks
     @ObservedObject private var channel: ComputerChannel
     @StateObject private var new: NewSession
+    private let kept: ScreenKeeper<Route>
 
-    init(computer: PairedComputer, channel: ComputerChannel, path: Binding<[Route]>) {
+    init(computer: PairedComputer, channel: ComputerChannel, kept: ScreenKeeper<Route>, path: Binding<[Route]>) {
         self.computer = computer
         _path = path
         _channel = ObservedObject(wrappedValue: channel)
-        _new = StateObject(wrappedValue: NewSession(channel: channel))
+        self.kept = kept
+        // Its id outlives a lock: a start under way when the app locked is still this one's.
+        _new = StateObject(wrappedValue: kept.held(for: .newSession(room: computer.room)) { NewSession(channel: channel) })
     }
 
     var body: some View {
         if case .ready(let projects) = new.state, let first = projects.first {
             // Kept through anything the connection does from here on, as an open session is.
             SessionScreen(
-                computer: computer, session: SessionRef(id: new.id, workspace: first), title: "New session", projects: projects, channel: channel, path: $path
+                computer: computer, session: SessionRef(id: new.id, workspace: first), title: "New session", projects: projects, channel: channel,
+                route: .newSession(room: computer.room), kept: kept, path: $path
             )
         } else {
             before.navigationTitle("New session").navigationBarTitleDisplayMode(.inline)

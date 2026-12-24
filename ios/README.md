@@ -59,7 +59,9 @@ OrdewellKit holds:
   in `packages/ui`).
 - `Web/`: the session screen's web view and the walls around it (below).
 - `Demo/` and `Resources/demo-recording.json`: demo mode's recording and player.
-- `Security/AppLock.swift`: the optional Face ID lock.
+- `Security/AppLock.swift`: the optional Face ID lock. A locked app takes its
+  screens away; `Security/ScreenKeeper.swift` keeps what they hold, in memory
+  alone, so a draft is there again once it is unlocked.
 
 ## Test OrdewellKit
 

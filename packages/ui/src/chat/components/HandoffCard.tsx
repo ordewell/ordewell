@@ -135,7 +135,8 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
         />
       )}
       <div className="isolation-handoff-actions">
-        {!empty && <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>Review diff</button>}
+        {/* It opens an editor's diff: on a phone each task's own Changes shows it. */}
+        {!empty && !touch && <button className="task-action-btn" onClick={() => onAction('reviewDiff')}>Review diff</button>}
         {!empty && <button className="task-action-btn run" onClick={() => onAction('merge')}>{isGroup ? 'Merge all' : 'Merge'}</button>}
         {!midRun && <button className="task-action-btn skip" onClick={() => onAction('cleanup')}>Clean up</button>}
         {!midRun && <button className="task-action-btn cancel" onClick={() => onAction('discard')}>Discard</button>}
