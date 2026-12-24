@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, useSyncEx
 import { GitCommitHorizontal, RotateCcw } from 'lucide-react';
 import { Button, EmptyState, LoadingState } from '@ordewell/ui/design';
 import type { FrameApi } from '../../frame/api';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { Notice } from '../sidebarKit';
 import { besideSidebar, useCommitCard } from './CommitCard';
 import { openCommit } from './CommitGraphTab';
@@ -67,8 +68,9 @@ export function HistoryList({ api, repo, at: ref, branches }: { api: FrameApi; r
   const git = gitStoreFor(api);
   const history = useSyncExternalStore(git.subscribe, () => git.getSnapshot().history[historyKey(repo, ref)]);
   const tips = useSyncExternalStore(git.subscribe, () => git.historyTips(repo));
+  const returns = useDaemonReturns(history?.status === 'error');
   // Asked for on first showing and whenever a fetch, a switch or a commit moves a branch; the store sends nothing it already has.
-  useEffect(() => { void git.loadHistory(repo, ref); }, [git, repo, ref, tips]);
+  useEffect(() => { void git.loadHistory(repo, ref); }, [git, repo, ref, tips, returns]);
 
   const commits = useMemo(() => history?.commits ?? [], [history?.commits]);
   const layout = useMemo(() => assignLanes(commits), [commits]);

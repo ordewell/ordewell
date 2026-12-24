@@ -5,6 +5,7 @@ import { CHANNELS, EVENTS, type ActionResult, type AppInfo, type EditorsView, ty
 import { isAppPage } from '../shared/csp';
 import { buildRequest, childStreamPath, liveSessionOf, machineSettingsOf, namingWorkspace, segmentError, sessionStreamPath, type BuildResult, type RouteId } from '../shared/routes';
 import type { DaemonManager } from './daemon/DaemonManager';
+import { HeldReads } from './daemon/heldReads';
 import type { HolderConnections, HolderProxy, HolderSite } from './daemon/holders';
 import type { DaemonProxy } from './daemon/proxy';
 import type { AttentionNotifier } from './notifications';
@@ -173,6 +174,23 @@ export function registerIpc(deps: IpcDeps): void {
     return host !== undefined ? deps.remotes.proxy(host) : proxy;
   }
 
+  const localReads = new HeldReads({ status: () => daemon.current(), onStatus: (listener) => daemon.onStatus(listener) });
+  const remoteReads = new Map<string, HeldReads>();
+  /** The held reads of the window's own daemon; a joined session's holder is up, or the join is over. */
+  function readsOf(event: IpcMainInvokeEvent): HeldReads {
+    const host = hostOf(event);
+    if (host === undefined) return localReads;
+    let reads = remoteReads.get(host);
+    if (!reads) {
+      reads = new HeldReads({
+        status: () => deps.remotes.status(host),
+        onStatus: (listener) => deps.remotes.onStatus((target, status) => { if (target === host) listener(status); }),
+      });
+      remoteReads.set(host, reads);
+    }
+    return reads;
+  }
+
   function openStream(event: IpcMainInvokeEvent, built: BuildResult, sessionId: unknown): number {
     if (!built.ok) throw new Error(built.error);
     const contents = event.sender;
@@ -273,8 +291,6 @@ export function registerIpc(deps: IpcDeps): void {
     const built = buildRequest(routeId, named, body);
     if (!built.ok) return { ok: false, error: built.error };
     const joined = holders.route(event.sender.id, liveSessionOf(routeId, params, body));
-    const own = ownDaemonOf(event);
-    const target = joined ?? own;
     // A settings write in a joined session: its machine-wide part (keys,
     // Parallel tasks) is this daemon's too, first, so a refusal stops both.
     const machine = joined === undefined ? undefined : machineSettingsOf(routeId, body);
@@ -284,10 +300,11 @@ export function registerIpc(deps: IpcDeps): void {
     let ok = false;
     try {
       if (builtMachine) {
-        const saved = await own.call(builtMachine.request);
+        const saved = await ownDaemonOf(event).call(builtMachine.request);
         if (!saved.ok) return saved;
       }
-      const result = await target.call(built.request);
+      // Asked for at each send: a remote window's daemon has no proxy until its machine is connected.
+      const result = joined ? await joined.call(built.request) : await readsOf(event).call(built.request, () => ownDaemonOf(event).call(built.request));
       ok = result.ok;
       return result;
     } finally {

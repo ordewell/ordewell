@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FrameApi } from '../../frame/api';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { readBranches, type Branches } from './gitData';
 
 /**
@@ -10,10 +11,11 @@ import { readBranches, type Branches } from './gitData';
  */
 export function useRepoBranches(api: FrameApi, repo: string, key: string): Branches | undefined {
   const [branches, setBranches] = useState<Branches>();
+  const returns = useDaemonReturns(branches === undefined);
   useEffect(() => {
     let live = true;
     readBranches(api.workspace, repo).then((read) => { if (live) setBranches(read); }, () => { if (live) setBranches(undefined); });
     return () => { live = false; };
-  }, [api, repo, key]);
+  }, [api, repo, key, returns]);
   return branches;
 }

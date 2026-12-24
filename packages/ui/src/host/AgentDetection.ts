@@ -1,6 +1,7 @@
 import type { ModelsResponse, RunnersResponse, SettingsResponse } from '@ordewell/core';
 import { RUNNER_LABELS, VENDORS, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { HostToWebview, RunnerMeta } from '../protocol';
+import { withinDaemonTime } from './daemonLimit';
 import { daemonCall, messageOf, type DaemonRouteParams, type DaemonTransport } from './daemonTransport';
 import { CATALOG_POLL_MS, followPendingModels, modelsQuery } from './modelCatalog';
 import type { HeldPlannerChoice } from './plannerChoice';
@@ -26,14 +27,6 @@ export const VENDOR_REREAD_CAP_MS = 5 * 60_000;
 /** Whether `id` is an API vendor, which a planner in effect can be. */
 function isVendor(id: string | undefined): id is keyof typeof VENDORS {
   return id !== undefined && Object.hasOwn(VENDORS, id);
-}
-
-function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the daemon did not list ${what} within ${Math.round(ms / 1000)} s`)), ms);
-  });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 function isRunners(data: unknown): data is RunnersResponse {
@@ -151,6 +144,10 @@ export class AgentDetection {
     return daemonCall(this.transport, route, params, body);
   }
 
+  private within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+    return withinDaemonTime(this.transport, promise, ms, `the daemon did not list ${what} within ${Math.round(ms / 1000)} s`);
+  }
+
   /** The pills as the daemon listed them, with a new session's held list in place of the default. */
   private runnerRows(data: RunnersResponse): RunnerMeta[] {
     const rows = runnerMeta(data);
@@ -245,7 +242,7 @@ export class AgentDetection {
     const sessionId = this.sessionId?.();
     const current = () => sessionId === this.sessionId?.();
     const lists = (byRunner: ModelsResponse['modelsByRunner']) => (byRunner[runner]?.length ?? 0) > 0;
-    const read = (cached: boolean) => within(this.call('models.list', { ...modelsQuery(this.workspace, false, sessionId), ...(cached ? { cached: '1' } : {}) }), this.timeoutMs, 'its models');
+    const read = (cached: boolean) => this.within(this.call('models.list', { ...modelsQuery(this.workspace, false, sessionId), ...(cached ? { cached: '1' } : {}) }), this.timeoutMs, 'its models');
     const loading = () => this.emit({ type: 'modelDiscovery', state: 'loading' });
     try {
       if (!lists(this.drawnModels)) loading();
@@ -314,7 +311,7 @@ export class AgentDetection {
     this.looking = true;
     try {
       await this.settled();
-      const found = await within(this.call('runners.list', { workspace: this.workspace, partial: '1' }), this.timeoutMs, 'its coding agents');
+      const found = await this.within(this.call('runners.list', { workspace: this.workspace, partial: '1' }), this.timeoutMs, 'its coding agents');
       if (!isRunners(found) || !agentsChanged(this.runnersDrawn?.data.runners ?? [], found)) return;
       await this.detect({ quiet: true });
     } catch {
@@ -341,7 +338,7 @@ export class AgentDetection {
    */
   async enabledRunners(sessionId: string): Promise<string[] | null> {
     try {
-      const answer = await within(this.call('runners.list', { workspace: this.workspace, sessionId, cached: '1' }), this.timeoutMs, 'its coding agents');
+      const answer = await this.within(this.call('runners.list', { workspace: this.workspace, sessionId, cached: '1' }), this.timeoutMs, 'its coding agents');
       return isRunners(answer) ? answer.runners.filter((row) => row.enabled !== false).map((row) => row.id) : null;
     } catch {
       return null;
@@ -438,7 +435,7 @@ export class AgentDetection {
 
     // `partial` so one slow agent's probe cannot hold the list past this window's bound.
     // The enabled flags are the session's own list (ADR-0086), so the read names it as the settings read does.
-    const readRunners = (cached: boolean) => within(this.call('runners.list', { ...settingsQuery, ...(cached ? { cached: '1' } : {}), partial: '1' }), this.timeoutMs, 'its coding agents')
+    const readRunners = (cached: boolean) => this.within(this.call('runners.list', { ...settingsQuery, ...(cached ? { cached: '1' } : {}), partial: '1' }), this.timeoutMs, 'its coding agents')
       .then((answer) => {
         if (!isRunners(answer)) throw new Error('the daemon answered without a runner list');
         return answer;
@@ -474,7 +471,7 @@ export class AgentDetection {
       applyRunners(data);
       if (data.pendingRunners?.length) void followRunners(data).catch(runnersFailed);
     });
-    const readCatalog = (again: boolean) => within(this.call('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
+    const readCatalog = (again: boolean) => this.within(this.call('models.list', modelsQuery(this.workspace, again, sessionId)), this.timeoutMs, 'its models');
     const applyCatalog = (models: ModelsResponse) => {
       this.keysMoved = false;
       this.blockedProviders.clear();
@@ -514,7 +511,7 @@ export class AgentDetection {
       })
       .catch(catalogFailed)
       .finally(() => { catalogSettled = true; publish(); });
-    const chosen = within(this.call('settings.get', settingsQuery), this.timeoutMs, 'its settings')
+    const chosen = this.within(this.call('settings.get', settingsQuery), this.timeoutMs, 'its settings')
       .then((data) => {
         if (!current()) return;
         settings = data;

@@ -232,6 +232,23 @@ describe('DaemonHost on a first run with nothing that can plan', () => {
       expect(drawn()).toContain(GOAL);
     });
 
+    it('on a first message the daemon died in, whose replacement answers at once: the next message still loads the session first', async () => {
+      const { daemon, comeBack } = diedInFirstTurn();
+      const { host } = started();
+      // Main holds a read until the daemon started in its place is up, so the lookup after the failure would succeed.
+      const died = daemon.answers['plans.converseStart'] as () => ReturnType<typeof ok>;
+      daemon.answers['plans.converseStart'] = () => { const answer = died(); comeBack(); return answer; };
+
+      await act(() => host.handle({ type: 'sendMessage', text: GOAL, typed: true }));
+      await act(() => host.handle({ type: 'sendMessage', text: LATER, typed: true }));
+      await settle();
+
+      const asked = daemon.call.mock.calls.map(([route]) => route);
+      expect(asked).toContain('plans.converseMessage');
+      expect(asked.indexOf('sessions.load')).toBeGreaterThan(-1);
+      expect(asked.indexOf('sessions.load')).toBeLessThan(asked.indexOf('plans.converseMessage'));
+    });
+
     it('on a first message the daemon died in: Try Again continues the session it kept', async () => {
       const { daemon, comeBack } = diedInFirstTurn();
       const { host, seen } = started();

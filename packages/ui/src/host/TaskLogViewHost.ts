@@ -125,6 +125,8 @@ export class TaskLogViewHost {
   private served: { attempt: number; model?: string; assignment?: string } = { attempt: 0 };
   private readonly listeners = new Set<(message: HostToTaskLog) => void>();
   private saved: unknown;
+  /** The last read again, when it failed. */
+  private failedRead: (() => void) | undefined;
 
   constructor(private readonly taskId: string, private readonly port: TaskLogViewPort) {}
 
@@ -163,6 +165,13 @@ export class TaskLogViewHost {
   refresh(): void {
     this.pushStatus();
     this.pushAccountLimits();
+  }
+
+  /** The session is followed again, its daemon back: a log whose read failed meanwhile is read now. */
+  followedAgain(): void {
+    const failed = this.failedRead;
+    this.failedRead = undefined;
+    failed?.();
   }
 
   /**
@@ -313,9 +322,16 @@ export class TaskLogViewHost {
 
   /** A read answered at once settles at once, so nothing can land between them; a later one when it comes. A failed one is shown either way. */
   private whenRead<T>(read: () => T | Promise<T>, then: (value: T) => void): void {
+    // The newest read is the one shown, so only its failure is made good.
+    this.failedRead = undefined;
     try {
       const value = read();
-      if (isThenable(value)) value.then(then).catch((error: unknown) => this.showError(error));
+      if (isThenable(value)) {
+        value.then(then).catch((error: unknown) => {
+          this.failedRead = () => this.whenRead(read, then);
+          this.showError(error);
+        });
+      }
       else then(value);
     } catch (error) {
       this.showError(error);

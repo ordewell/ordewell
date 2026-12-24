@@ -9,6 +9,7 @@ import { SectionHead } from '../../frame/Sidebar';
 import { useDisclosure } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { all } from '../Stub';
 import { fileTabId } from '../explorer/fileTabs';
 import { readRunFiles, readTaskFiles, type FileList, type ReviewScope } from './changesData';
@@ -42,12 +43,14 @@ function opener(api: FrameApi): Opener {
  */
 function useFiles(read: () => Promise<FileList>, scope: string, key: string): { list: FileList | undefined; current: boolean } {
   const [held, setHeld] = useState<{ scope: string; key: string; list: FileList }>();
+  // A task with no list to show yet (unavailable) is an answer, not a failure.
+  const returns = useDaemonReturns(held !== undefined && !held.list.ok && !held.list.unavailable);
   useEffect(() => {
     let live = true;
     void read().then((list) => { if (live) setHeld({ scope, key, list }); });
     return () => { live = false; };
     // `read` is rebuilt each render; `scope` and `key` name everything it reads.
-  }, [scope, key]);
+  }, [scope, key, returns]);
   if (held?.scope !== scope) return { list: undefined, current: false };
   return { list: held.list, current: held.key === key };
 }

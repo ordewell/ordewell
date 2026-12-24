@@ -13,7 +13,7 @@ export interface DaemonProxyDeps {
   hostPort?(): number;
   /** Read at each call: a restarted daemon mints a new token. */
   token(): string | undefined;
-  /** A call or socket found nothing listening. */
+  /** A call or socket found nothing listening, or a call was dropped before its answer: the daemon left, and may be back before a heartbeat would notice. */
   onUnreachable?(): void;
   /** How long a `GET` read may say nothing: 30 s unless given. */
   timeoutMs?: number;
@@ -76,12 +76,16 @@ export class DaemonProxy {
             }
             resolve({ ok: false, status, error: errorText(data, text, status), ...(data !== undefined ? { data } : {}) });
           });
-          res.on('error', (err) => resolve({ ok: false, status: res.statusCode, error: err.message }));
+          // Cut off part way, it answered nothing: no status, as for a call that never reached it.
+          res.on('error', (err) => {
+            if (isDropped(err)) this.deps.onUnreachable?.();
+            resolve({ ok: false, error: err.message });
+          });
         },
       );
       req.on('timeout', () => req.destroy(new Error('The daemon did not answer in time.')));
       req.on('error', (err) => {
-        if (isConnectionRefused(err)) this.deps.onUnreachable?.();
+        if (isConnectionRefused(err) || isDropped(err)) this.deps.onUnreachable?.();
         resolve({ ok: false, error: isConnectionRefused(err) ? 'The daemon is not running.' : err.message });
       });
       req.end(body);
@@ -123,6 +127,10 @@ export class DaemonProxy {
       socket.close();
     };
   }
+}
+
+function isDropped(err: Error): boolean {
+  return (err as NodeJS.ErrnoException).code === 'ECONNRESET';
 }
 
 function parseJson(text: string): unknown {

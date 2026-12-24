@@ -113,6 +113,20 @@ describe('TaskLogViewHost: the task log as either host draws it', () => {
       expect(f.port.failed).toHaveBeenCalledWith('daemon gone');
     });
 
+    it('reads a log that failed again when the session is followed again, and only then', async () => {
+      const attempts = vi.fn(async () => ({ attempts: [1] })).mockRejectedValueOnce(new Error('daemon gone'));
+      const f = fake({ attempts });
+      f.host.post({ type: 'ready' });
+      await vi.waitFor(() => expect(last(f.seen, 'showError')).toBeDefined());
+
+      f.host.receive({ type: 'status_update', tasks: [] });
+      expect(attempts).toHaveBeenCalledTimes(1);
+      f.host.followedAgain();
+      await vi.waitFor(() => expect(textsOf(last(f.seen, 'init'))).toEqual(['working…']));
+      f.host.followedAgain();
+      expect(attempts).toHaveBeenCalledTimes(2);
+    });
+
     it('shows a read an in-process session threw', () => {
       const f = fake({ readAttempt: () => { throw new Error('log unreadable'); } });
 

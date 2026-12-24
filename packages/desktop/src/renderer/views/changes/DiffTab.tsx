@@ -6,6 +6,7 @@ import type { FrameApi, Tab, Unregister } from '../../frame/api';
 import { PLANNER_TAB, scopeKey } from '../../frame/layout';
 import { createDiffEditor, loadMonaco, type DiffEditorHandle, type DiffLines, type DiffSide } from '../../monaco';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { messageOf } from '../../session/daemon';
 import { useSession } from '../../session/useSession';
 import { all } from '../Stub';
@@ -170,12 +171,13 @@ function useDiff(workspace: string, scope: ReviewScope, repo: string, path: stri
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const key = scopeKey(scope);
+  const returns = useDaemonReturns(diff?.kind === 'error');
   useEffect(() => {
     let live = true;
     setDiff(undefined);
     void readFileDiff(workspace, scopeRef.current, repo, path).then((read) => { if (live) setDiff(read); });
     return () => { live = false; };
-  }, [workspace, key, repo, path, round]);
+  }, [workspace, key, repo, path, round, returns]);
   return { diff, reload: useCallback(() => setRound((n) => n + 1), []) };
 }
 

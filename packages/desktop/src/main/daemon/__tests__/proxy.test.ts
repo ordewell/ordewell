@@ -123,6 +123,14 @@ describe('DaemonProxy.call', () => {
     expect(onUnreachable).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a daemon that dropped the call as unreachable, since a restart may be over before the next heartbeat', async () => {
+    const d = await daemon((_seen, res) => { res.destroy(); });
+    const onUnreachable = vi.fn();
+    const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', onUnreachable });
+    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toMatchObject({ ok: false });
+    expect(onUnreachable).toHaveBeenCalledTimes(1);
+  });
+
   it('gives up on a silent call, but waits out a planner turn however long it says nothing', async () => {
     const d = await daemon((_seen, res) => {
       setTimeout(() => { if (!res.destroyed) res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"plan":{}}'); }, 120);

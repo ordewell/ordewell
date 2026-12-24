@@ -6,6 +6,7 @@ import { useFrameState } from '../../frame/store';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { opsRunning, stashAndMerge, useStashMerging } from './mergeAll';
 import { parsePreflight, repoName, stashOffer } from './preflight';
 import './stashAndMerge.css';
@@ -26,6 +27,7 @@ export function StashAndMerge({ api, host, heldBy, label, listFiles = false, onD
   // One Stash and merge at a time, whichever of its buttons started it.
   const busy = useStashMerging(host);
 
+  const returns = useDaemonReturns(preflight?.error !== undefined);
   useEffect(() => {
     if (!changes) return undefined;
     let live = true;
@@ -36,7 +38,7 @@ export function StashAndMerge({ api, host, heldBy, label, listFiles = false, onD
       })
       .catch((error: unknown) => { if (live) setPreflight({ key, error: messageOf(error) }); });
     return () => { live = false; };
-  }, [api, host, key, changes]);
+  }, [api, host, key, changes, returns]);
 
   if (!changes || preflight?.key !== key) return null;
   if (!preflight.response) return <p className="stash-merge-reason">Stash and merge could not check your checkout: {preflight.error}</p>;
