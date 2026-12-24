@@ -22,12 +22,15 @@ export function committedCount(text: string, min: number, max = Number.MAX_SAFE_
  * A whole number from `min` to `max`, sent on Enter or blur. It is a text input of
  * digits, not `type=number`: no spinner, no `e` or sign, and a value that is
  * not allowed is never left standing: the field shows what was committed.
+ * `emptyKeeps` is for a number whose lowest is no safe guess: a field left
+ * empty, or at 0, keeps the number it had.
  */
-function NumberField({ label, value, min, max, hint, busy, onCommit }: {
+function NumberField({ label, value, min, max, emptyKeeps = false, hint, busy, onCommit }: {
   label: string;
   value: number;
   min: number;
   max?: number;
+  emptyKeeps?: boolean;
   hint(n: number): string;
   busy: boolean;
   onCommit(n: number): void;
@@ -35,7 +38,7 @@ function NumberField({ label, value, min, max, hint, busy, onCommit }: {
   const [draft, setDraft] = useState(String(value));
   const [focused, setFocused] = useState(false);
   useEffect(() => setDraft(String(value)), [value]);
-  const pending = committedCount(draft, min, max);
+  const pending = emptyKeeps && Number(draft) === 0 ? value : committedCount(draft, min, max);
   const commit = (): void => {
     setDraft(String(pending));
     if (pending !== value) onCommit(pending);

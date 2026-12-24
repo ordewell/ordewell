@@ -132,6 +132,8 @@ describe('the folder a phone names', () => {
       return decision.allow ? '' : decision.reason;
     }));
     expect(reasons.size).toBe(1);
+    // A folder the daemon does not find by itself is a project again once a session in it is open there.
+    expect([...reasons][0]).toContain('open it on the computer, then try again');
   });
 
   // The computer's own user may work anywhere, so a listed name may itself go up from a link: the system follows the link first, and its text does not say where it leads.
