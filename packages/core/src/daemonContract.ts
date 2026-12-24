@@ -90,6 +90,8 @@ export type DaemonErrorCode =
   | 'account_not_found'
   /** No relay is set, or not one that can be used, so no phone can be paired (ADR-0088). */
   | 'relay_not_set'
+  /** The invite has no code to type, and the message says why; its QR code works without one (ADR-0088). */
+  | 'typed_code_unavailable'
   /** A paired phone this computer does not hold. */
   | 'phone_not_found'
   /** The child plan's attempt has ended: it reads, and Continue on its task is what speaks to it. */
@@ -529,6 +531,14 @@ export interface PairPhoneResponse {
   /** Whether the relay can be reached now: until it is `connected`, no phone can use the invite. */
   link: RelayLinkState;
   problem?: string;
+}
+
+/** The same invite as a code to type into the app, for a phone with no camera at hand. As secret as the `uri`. */
+export interface TypedCodeResponse {
+  /** Twelve characters, to be shown in groups (`groupTypedCode`). */
+  code: string;
+  /** The relay's address, to type beside the code. Absent for the relay the app asks by itself. */
+  relay?: string;
 }
 
 export interface EndInviteResponse {

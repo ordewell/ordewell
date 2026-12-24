@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
@@ -27,6 +27,10 @@ export class TestRelay {
   dishonest = false;
   /** Answers every connect with this status instead of letting it in. */
   refuseWith: number | undefined;
+  /** The sealed invites it holds, by address. Undefined for a relay from before typed codes, which knows no such path. */
+  codes: Map<string, string> | undefined;
+  /** Answers every request about a typed code with this status, and this reason if it gives one. */
+  refuseCodeWith: [status: number, reason?: string] | undefined;
   computer: WebSocket | undefined;
   readonly phones = new Map<string, WebSocket>();
   private allowed = new Set<string>();
@@ -38,6 +42,7 @@ export class TestRelay {
   static async start(): Promise<TestRelay> {
     const server = createServer();
     const relay = new TestRelay(server);
+    server.on('request', (request, response) => { void relay.answer(request, response); });
     const wss = new WebSocketServer({ noServer: true });
     server.on('upgrade', (request, socket, head) => {
       const auth = decodeRelayAuth(String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]));
@@ -59,6 +64,22 @@ export class TestRelay {
     if (!signed || !checkRelayAuthTime(auth, Math.floor(Date.now() / 1000)).ok) return 401;
     if (auth.role === 'computer' || this.dishonest) return 101;
     return this.allowed.has(auth.key) || (auth.pairing !== undefined && auth.pairing === this.pairing) ? 101 : 403;
+  }
+
+  private async answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    let body = '';
+    for await (const chunk of request) body += String(chunk);
+    const refuse = (status: number, reason?: string): void => { response.writeHead(status, reason ? { 'ordewell-relay-refusal': reason } : {}).end(); };
+    if (this.refuseCodeWith) return refuse(...this.refuseCodeWith);
+    if (!this.codes || request.method !== 'POST' || request.url !== '/v1/code') return refuse(404, 'not-found');
+    const { type, address, sealed } = JSON.parse(body) as { type: string; address: string; sealed: string };
+    if (type === 'code.leave') {
+      this.codes.set(address, sealed);
+      return refuse(204);
+    }
+    const held = this.codes.get(address);
+    if (held === undefined) return refuse(404, 'no-code');
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'code.sealed', sealed: held }));
   }
 
   private enter(ws: WebSocket, auth: RelayAuth): void {
