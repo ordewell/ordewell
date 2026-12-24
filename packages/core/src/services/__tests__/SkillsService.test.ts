@@ -279,6 +279,8 @@ describe('SkillsService', () => {
         '|- # a note\n  Reviews a migration: use it\n\n  when a task changes the schema.',
         '"Reviews a migration: use it\n  when a task changes the schema."',
         '\n  Reviews a migration: use it\n  when a task changes the schema.',
+        '\n  >\n  Reviews a migration: use it\n  when a task changes the schema.',
+        '# a note\n\n  |-\n    Reviews a migration: use it\n    when a task changes the schema.',
       ]) {
         const skill = raw(`---\nname: probe\ndescription: ${value}\napplies-to: task\n---\nBody.`);
         expect(skill.description).toBe(words);
@@ -290,6 +292,18 @@ describe('SkillsService', () => {
       const skill = raw('---\ndescription: Deploys the site\napplies-to: task\n  # for the runner\nmetadata:\n  description: internal\n  applies-to: planner\n---\nBody.');
       expect(skill.description).toBe('Deploys the site');
       expect(skill.appliesTo).toBe('task');
+    });
+
+    it.each(['x', '"x: y" # note', "'x'", '[a, "b]"]'])('reads a field indented by mistake under the finished value %s', (value) => {
+      const skill = raw(`---\nlicense: ${value}\n  description: Deploys the site\n  disable-model-invocation: true\n---\nBody.`);
+      expect(skill.description).toBe('Deploys the site');
+      expect(skill.modelInvocable).toBe(false);
+    });
+
+    it.each(['>', '# note', '&all', '"x', '[a,', '{'])('leaves a field\'s name to a value it can belong to, %s', (value) => {
+      const skill = raw(`---\ndescription: Deploys the site\nmetadata: ${value}\n  description: internal\n  disable-model-invocation: true\n---\nBody.`);
+      expect(skill.description).toBe('Deploys the site');
+      expect(skill.modelInvocable).toBe(true);
     });
   });
 
