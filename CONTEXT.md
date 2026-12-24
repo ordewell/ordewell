@@ -4957,6 +4957,13 @@ daemon's snapshot.
 *Avoid:* "tunnel" (no HTTP or socket bytes pass), "resume" for a stream opened
 again, "phone API" (there is no second one).
 
+**Relay link** (`RelayLink`, `web/server/phone/`; ADR-0088): the computer's one
+connection to the relay, held by whichever of its daemons holds the **link
+lease** (`link.json`), and what each paired phone reaches that daemon through.
+None without `ORDEWELL_RELAY_URL`.
+*Avoid:* "tunnel", "phone server" (the daemon dials out and listens on nothing
+new), "session lease" for the link's.
+
 **Setup helper** (*Set up a new machine…*; `core/src/remote/setup.ts`): the
 connecting machine's side of SSH setup: a key, its copy at `ssh`'s own prompt, a
 `~/.ssh/config` alias and a test. For the other machine it shows steps only.

@@ -2,14 +2,14 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534). Not built: the push endpoint, the daemon's relay link, pairing and Phones in Desktop and the CLI, push, Open at login, and the iOS app's sessions and its push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, and pairing, the computers list and staying connected, against a fake computer; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's sessions and its push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
 
 *Pending:* [ADR-0090](0090-a-phone-makes-the-daemons-own-calls-and-streams-over-one-channel.md)
-says what travels inside the Noise session, once the daemon's relay link and the
-app's session client are built on it.
+says what travels inside the Noise session; the daemon's relay link is built on
+it and the app's session client is not.
 
 ## Problem
 
@@ -37,7 +37,9 @@ ciphertext and stores no message.**
 - **The relay.** A Cloudflare Worker with one SQLite-backed Durable Object per
   computer, its *room*, at `relay.ordewell.ai`. Its code is public in `relay/`
   of this repository, and a self-hoster deploys the same Worker;
-  `ORDEWELL_RELAY_URL` points a daemon at another relay. The daemon connects
+  `ORDEWELL_RELAY_URL` points a daemon at another relay. Until the official one
+  runs there is no default: a daemon with no relay set connects to nothing and
+  offers nothing about phones. The daemon connects
   out, so nothing on the computer listens on the network. The relay stores
   only each room's allowed phone keys and, on the official relay, push
   registrations. Nothing is buffered for a peer that is offline: a frame for an
@@ -222,23 +224,22 @@ phone was allowed.
 
 Anyone can make a key, sign as its computer and open a room, so every limit is
 on what that costs the relay's owner. An honest computer or phone meets none of
-them. `relay/wrangler.jsonc` holds the connect limits and `relay/src/limits.ts`
-the rest, each with its arithmetic.
+them. `relay/src/limits.ts` has each with its arithmetic.
 
 | What | Limit | Why honest use stays under it |
 |---|---|---|
-| Connects from one address (an IPv4 address or an IPv6 /64), before the signature is checked or a room is touched | 120 a minute | A home or an office of 60 computers and phones that each come back twice in a minute. |
-| Connects from one IPv6 /48 | 480 a minute | A site of four such networks. Without it, whoever has a /48 has 65,536 addresses. |
-| Connects of one key to one room | 20 a minute | A side dropped each time it gets in asks 9 times in its first minute, waiting 0.5 or 1 second and doubling to 30. By room, since a phone has one key for all its computers. |
+| Connects from one address (an IPv4 address or an IPv6 /64), before the signature is checked or a room is touched (a filter, see below) | 120 a minute | A home or an office of 60 computers and phones that each come back twice in a minute. |
+| Connects from one IPv6 /48 (the same filter) | 480 a minute | A site of four such networks. Without it, whoever has a /48 has 65,536 addresses. |
+| Connects of one key to one room | 20 at once, 20 a minute | A side dropped each time it gets in asks 9 times in its first minute, waiting 0.5 or 1 second and doubling to 30. By room, since a phone has one key for all its computers. |
 | Sockets, those still closing included | 32 for a key, 128 for a room | One for each key is live. The rest are left by a phone whose network went away under it. |
 | Frames from a computer | 4,096 at once, 512 a second | One for each event a phone follows. Three phones watching four tasks that stream 40 events a second are 480. |
 | Bytes from a computer | 256 MiB at once, 4 MiB a second | Two of the largest answers (ADR-0090) at line speed are 128 MiB. |
 | Frames from a phone | 4,096 at once, 128 a second | A credit for each 128 KiB read is 2,048 for the computer's whole burst; the daemon takes 256 calls at once and 64 a second. |
 | Bytes from a phone | 64 MiB at once, 1 MiB a second | Request bodies are 32 MiB together. |
 | Everyone in a room together | 8,192 frames at once, 768 a second; 320 MiB at once, 5 MiB a second | The computer at full rate and a phone or two beside it. |
-| Frames from one address, over all its rooms | 307,200 a minute | Ten computers behind one address, each at its busiest, are 288,000. |
+| Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 512 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
-| Rooms from one address that may start a list | 30 a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
+| Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
 
 A connect past its limit is a 429. A socket past its own, or that takes the room
 past the room's, is closed with 4008; both sides then wait a minute. What is left
@@ -250,10 +251,19 @@ it still reach the room, wake it and are billed. After 1,024 of them, more than
 an honest side can have on its way, the room resets itself, which cuts every
 socket it has. The honest ones dial again.
 
+Rooms count these in themselves, and an address's in one more Durable Object for
+each, `AddressMeter`, asked once in 512 frames and when a phone is added.
+Cloudflare's rate limit binding cannot hold a limit: it counts late and in each
+location, and let 200 connects at once by. It stays as a filter on connects. No
+object counts those by address, since asking one costs the request that refusing
+saves, and a refused connect is still a Worker request: only the zone's own rate
+limiting rule stops a flood of them (relay/README.md).
+
 The limit on an address's frames is there because sockets stay open: one computer
 could gather thousands of rooms, each within its own limit, and Cloudflare's
 spending limit does not stop an open socket. A room therefore keeps each client's
-address prefix beside its socket while it is connected. It never stores it.
+address prefix beside its socket while it is connected. It never stores it. The
+meter is named by it, and stores only how many phones were added, for an hour.
 
 ### What a room keeps
 
@@ -292,7 +302,7 @@ The second handshake message's payload is empty.
 
 Each transport message is one DATA frame, and its plaintext starts with one
 byte of kind: `0x01` the last or only piece of a message, `0x02` a piece with
-more to follow, `0x03` REKEY, with no body. A sender rekeys its sending key
+more to follow, which is never empty, `0x03` REKEY, with no body. A sender rekeys its sending key
 (Noise's `Rekey()`) right after a REKEY frame, and the receiver its receiving
 key right after decrypting one; a session rekeys by itself every 2^20 frames.
 A phone with nothing to say yet sends a REKEY as its first transport frame, so
@@ -317,7 +327,8 @@ only it lists the phone. What else travels inside the session is
 
    `relay` is a `wss://` URL with a host and an optional path, with no
    credentials, query, fragment or trailing slash (`ws://` only to loopback,
-   for development). The parameters come in this order, each once, and each
+   for development). The host is a name of `a-z 0-9 -`, an IPv4 address or
+   `[::1]`, and no part of the path is empty or has an escape or an `@`. The parameters come in this order, each once, and each
    value is written as JavaScript's `encodeURIComponent` writes it: every byte
    but `A-Z a-z 0-9 - _ . ! ~ * ' ( )` as `%` and two upper-case hex digits,
    so only `relay` and `name` have escapes. `name` may be absent, and is held to
@@ -334,7 +345,21 @@ only it lists the phone. What else travels inside the session is
    file; whichever daemon deletes it first pairs, and a wrong secret fails the
    AEAD check. A daemon that finds an expired pairing file deletes it.
 4. After the phone's first transport message, the computer adds it to
-   `devices.json`, sends `allow` and `pairing.close`, and shows the notice.
+   `devices.json`, sends `allow` and `pairing.close`, and shows the notice: in
+   the dialog or command that showed the code, and in every Desktop window as a
+   banner for any phone the user has not yet been told of, whichever surface made
+   its code. The banner offers *Remove* and stays until it is answered, over a
+   restart too.
+
+The terminal and Desktop show the same code. Desktop draws it and nothing more;
+`ordewell pair` also prints the URI, to paste where there is no camera. Both draw
+it dark on light whatever the theme, and watch `phones.list` for a phone that was
+not there before. A code is good only while someone would be told who used it:
+closing the dialog, or stopping the command, ends it (`phones.endInvite`), unless
+a phone has just taken it, which is then named. A dialog or command that is killed
+ends nothing, and the code stays good until it is used, replaced or five minutes
+old; Desktop's banner names a phone that uses it. A window on another machine pairs and lists that machine's
+phones (ADR-0084 M10).
 
 ### Removing a phone
 
@@ -347,6 +372,64 @@ handshake is refused because it is not listed. None of this waits on the
 relay: one that ignores `revoke` keeps open a socket whose frames the computer
 no longer reads.
 
+### The daemon's link
+
+`packages/web/server/phone/` holds the computer's end. What the sections above
+leave open, it settles so:
+
+- **The setting.** `ORDEWELL_RELAY_URL`, in the daemon's environment or
+  `~/.ordewell/.env`, read when the daemon starts. No route writes it, so
+  neither a phone nor any other client changes the relay. An address that is not
+  a relay's is named as the reason and connects to nothing.
+- **One daemon.** The daemons agree in `link.json` before any connects: the
+  holder writes its process and a heartbeat every 10 seconds, and another takes
+  the link once that process is gone, 45 seconds pass without a beat, or the
+  holder lets go as it stops. The file also says which relay the holder is on and
+  how the connection stands, so any daemon can answer its own user.
+- **The phones API.** `phones.list`, `phones.pair`, `phones.endInvite` and
+  `phones.remove` (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
+  daemon serves them. `phones.pair` answers the QR code's URI, which is a secret,
+  and `phones.list` names no key. The code names the computer by its host name.
+- **Looking at the files.** Once a second, and before each message in either
+  direction for a phone's place in `devices.json`. A list that cannot be read
+  lets no phone in, and the relay is told nothing of it: a phone takes the
+  relay's refusal for its removal and asks no more.
+- **After every connect** the allow list goes first, then an open invite, since a
+  relay that lost its storage refuses every phone until it has the list. When the
+  computer's connection is lost its phones' sessions go with it, and each phone
+  greets again on the socket it has.
+- **A phone's requests** go to the daemon's own HTTP server over a connection made
+  in memory and marked as a phone's (`phoneConnection`), so the server's parser,
+  admission, body caps and routes serve it as they serve any client, and the
+  daemon applies the phone's rules a second time behind the link. No port is
+  opened and nothing a local caller sends can carry the mark.
+- **Ordewell's own folder is no workspace for a phone.** Any folder is a
+  workspace ([ADR-0071](../planner-envelope/0071-any-folder-is-a-workspace.md)), so
+  `~/.ordewell` named as one would have let a phone's own file requests read
+  `identity.json` or write `devices.json`. A request that names it, or a folder in
+  it, is refused, by what the folder is and not how it is spelled; so is a folder
+  that is there and whose real path cannot be read. A name that is not absolute, or
+  has a `..` in it, is refused too: the system follows a link before it goes up from
+  it, so such a name does not say which folder it opens. A body the link cannot read as
+  a JSON object is answered 400, since what it cannot read it cannot judge.
+- **Another daemon's session** is reached as ADR-0063 H8 joins one: by its lease,
+  once the holder proves to be that process and speaks the same contract.
+- **Limits.** Ten greetings at once and one each two seconds after for a phone's
+  key, and as many for all strangers together, who are answered only while an
+  invite is out; 256 calls and streams at once and 64 a second after, then 429;
+  128 calls at work for one phone, given up on or not. A phone whose
+  greeting no transport frame follows is let go after 15 seconds, and one with an
+  open channel after 90 of silence. One that sent its REKEY and has no channel yet
+  is kept for as long as its socket. The relay may send 8192 frames that belong to
+  no phone's live session and 512 a second after, its own CONTROL and pings
+  included, each in at most 64 WebSocket fragments; past that the computer hangs up
+  and waits a minute.
+- **Reconnecting** waits half a second, doubling to 30 seconds, spread by a
+  quarter either way, and starts again after a connection that lasted 30 seconds.
+  A 429 or a 4008 waits a minute. A computer that slept dials again at once.
+- **The log** has the link's own words alone: no key, invite, name, address or
+  message, and nothing the relay or a phone wrote but an error's code.
+
 ### The files
 
 Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
@@ -358,6 +441,12 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   line of at most 64 UTF-8 bytes, with no control or direction characters;
   `push` is the phone's credential once it has sent one.
 - `pairing/<id>.json`: `{ v: 1, id, secret, expires }`.
+- `seen.json`: `{ v: 1, phones: { <id>: <ISO time> } }`, when each phone was last
+  connected, written once a minute while it is, by the daemon that holds the link.
+  Only the lists of phones read it. It is not in `devices.json`, which says who may
+  come in and is rewritten only when that changes.
+- `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
+  daemon that holds the relay link. It holds no secret.
 
 ### Push
 
@@ -387,7 +476,7 @@ a week old.
 | A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"). With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
-| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
+| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
 | Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
 | A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
@@ -492,10 +581,24 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   code, and the `ios` CI job builds and tests it on macOS.
 - 2026-12-23: what travels inside the Noise session is ADR-0090; the status
   note corrected: the routes' phone marks were built on 2026-12-18 (#534).
+- 2026-12-23: the daemon's relay link and the phones API built in
+  `packages/web/server/phone`, tested through the real relay under `wrangler
+  dev`; no default relay until the official one runs.
 - 2026-12-23: the iOS app pairs, remembers its computers and reconnects. The
   pairing code gained an optional `name`, so the phone can ask which computer it
   is about to pair with.
+- 2026-12-23: `ordewell pair` and Desktop's *Settings > Phones*; the daemon
+  writes down when each phone was last connected (`seen.json`), and
+  `DAEMON_CONTRACT` is 12.
+- 2026-12-23: a security review of the link and the pairing: closing the dialog or
+  the command ends its code, Desktop announces every phone the user has not been
+  told of, and the relay's flood and a phone's unread answers are limited.
+- 2026-12-23: its second round: a phone names a workspace by an absolute path with no
+  `..`, and a relay's message comes in at most 64 fragments.
 - 2026-12-24: the relay made ready for the open internet: limits by address, key,
   socket and room, 4008 in use, refusals that name their reason, a phone of an
   unknown room told 404 and not 403, nothing stored before the first phone, unused
   rooms forgotten, a stop switch, and counts that hold no key or address.
+- 2026-12-24: after a test on Cloudflare, no limit but the filter on an address's
+  connects rests on its rate limit binding: rooms count a key's connects, and
+  `AddressMeter` an address's frames and added phones.

@@ -15,7 +15,7 @@ installing Ordewell does not install wrangler.
   is 404, a request without an upgrade is 426 and a malformed header is 400.
 - The `Ordewell-Relay-Auth` header carries an Ed25519 signature by the
   caller's *relay key*. The front Worker verifies it with WebCrypto (the signed
-  host, the 60 second window), rate-limits by address and by the proven key and
+  host, the 60 second window), filters by address and by the proven key and
   only then reaches the room: 401 for a bad or stale signature, 429 for too many.
   Every refusal names its reason in the `Ordewell-Relay-Refusal` header.
 - **One `RelayRoom` Durable Object per computer**, named by the computer's
@@ -40,26 +40,38 @@ installing Ordewell does not install wrangler.
     frame the relay cannot read, or a control frame from a phone, with 4000.
   - Each socket and the room have an allowance of frames and bytes. Past it a
     socket is closed with 4008, and one that ignores its close is cut with the
-    room (ADR-0088, "Limits").
+    room (ADR-0088, "Limits"). The room also counts each key's connects.
   - Only protocol-level WebSocket pings keep a socket alive.
 
-The push endpoint, the daemon's relay link and the iOS app are other tasks.
+- **One `AddressMeter` Durable Object per client address** counts what no room can
+  see: the frames, and the phones added to lists, of one address over all its
+  rooms. A room asks it once in 512 frames and when a phone is added.
+- **The front Worker's filter is not a limit.** It is Cloudflare's rate limit
+  binding, which counts late: 200 connects at once from one address all got by.
+  `wrangler dev` counts exactly, so the tests and `npm run attack` also run with a
+  binding that stops nobody. What has to hold is counted in the two objects; what
+  no Worker can stop, a flood of connects, is for the zone's rule (below).
+
+The push endpoint and the iOS app are other tasks. The daemon's end is
+`packages/web/server/phone/`, whose `phoneLink.relay.test.ts` runs this Worker
+with `wrangler dev`, two daemons and a phone.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/index.ts` | The front Worker: route, stop switch, header, signature, rate limits. |
+| `src/index.ts` | The front Worker: route, stop switch, header, signature, the filter on connects. |
 | `src/limits.ts` | What a room and its sockets may do, each number with its reason. |
 | `src/address.ts`, `src/allowance.ts`, `src/stop.ts` | What an address is counted under; what is left of an allowance; the stop switch. |
 | `src/counts.ts` | The relay's own counts, which hold no key, address or content. |
 | `src/room.ts` | The `RelayRoom` Durable Object. |
+| `src/addressMeter.ts` | The `AddressMeter` Durable Object. |
 | `src/auth.ts` | The WebCrypto signature check. |
 | `src/codec.ts` | The wire codec: the header and the frames. A port of `packages/core/src/remote/relay`, which this folder cannot import. |
 | `test/` | Tests that run inside the Workers runtime. |
 | `scripts/attack.mjs` | Attacks a relay under `wrangler dev` and says which limits held. |
 | `scripts/counts.mjs` | Prints the official relay's counts. |
-| `wrangler.jsonc` | The Worker, its Durable Object, the v1 migration, the connect limits and the `production` environment. |
+| `wrangler.jsonc` | The Worker, its Durable Objects and their migrations, the filter on connects and the `production` environment. |
 
 `test/codec.test.ts` and `test/auth.test.ts` read
 [`protocol/vectors/wire.json`](../protocol/README.md), the file core's codec
@@ -103,10 +115,9 @@ relay's (`relay.ordewell.ai`) and needs that zone in the deploying account.
 The limits and the stop switch below work for your relay too, with `--env=""` in
 place of `--env production`.
 
-Point a daemon at it with `ORDEWELL_RELAY_URL` (the daemon's side comes with a
-later task). Pairing, the keys and the end-to-end encryption do not change.
-A self-hosted relay stores only each room's allowed phone keys and, for two
-minutes, its connects' nonces.
+Point a daemon at it with `ORDEWELL_RELAY_URL=wss://<your relay>`, exported or in
+`~/.ordewell/.env`, and restart it. There is no default relay. Pairing, the keys and the end-to-end encryption do not change.
+A self-hosted relay stores only what "What is logged, and where" lists.
 
 The official push endpoint (APNs) is not part of this Worker yet, and a
 self-hosted relay cannot hold the app publisher's APNs key (ADR-0088).
@@ -118,25 +129,64 @@ self-hosted relay cannot hold the app publisher's APNs key (ADR-0088).
 `main`; nothing in CI does, and `test/config.test.ts` fails if a workflow starts
 to. Run these in `relay/`, after `npm ci` and `npx wrangler login`.
 
-### Once, before the first deploy
+### Once, before it starts
 
-In the dashboard, for the `ordewell.ai` zone:
+Four steps in the dashboard, about seven minutes, all on the free plan (checked
+against Cloudflare's documentation on 2026-12-24). None changes anything for
+`ordewell.ai` itself. Each link asks which account and site: choose `ordewell.ai`.
 
-1. **Leave Bot Fight Mode off** (Security > Settings). It challenges clients that
-   are not browsers with a 403, no rule can exempt the relay from it on the free
-   plan, and the app takes a 403 for its removal and never asks again. For the
-   same reason no custom rule, Access policy or Under Attack mode may cover
+1. **Bot Fight Mode off** (1 minute). Open
+   [Security > Settings](https://dash.cloudflare.com/?to=/:account/:zone/security/settings),
+   filter by *Bot traffic*, and leave **Bot fight mode** off. It challenges clients
+   that are not browsers with a 403, no rule can exempt the relay from it, and the
+   app takes a 403 for its removal and never asks again. For the same reason no
+   other custom rule, Access policy or Under Attack mode may cover
    `relay.ordewell.ai/v1/connect`.
-2. **Rate limiting rule** (the free plan has one): path equals `/v1/connect`, 20
-   requests in 10 seconds by IP, action Block, for 10 seconds, response 429. What
-   it blocks never reaches the Worker, so it is neither counted nor billed. The
-   Worker's own limits cannot do this: a request they refuse is still a request.
-3. **Custom rule**: host equals `relay.ordewell.ai` and path does not equal
-   `/v1/connect`, action Block. Nothing honest asks for another path.
-4. On a paid plan, set a **spending limit** for Workers and one for Durable
-   Objects, and an email alert below each (Billing > Spend Management). Each holds
-   for the whole account, so when it is reached the website's Worker stops too.
-   It does not stop frames on sockets that are already open: the stop switch does.
+2. **Rate limiting rule** (3 minutes; the free plan has one). Open
+   [Security > Security rules](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules),
+   **Create rule > Rate limiting rules**, name it `relay connects`, choose **Edit
+   expression** and paste:
+
+   ```
+   (http.request.uri.path eq "/v1/connect")
+   ```
+
+   With the same characteristics: **IP**. When rate exceeds: **20** requests in
+   **10 seconds**. Then take action: **Block**, for **10 seconds**. **Deploy**. The
+   free plan matches a rate limiting rule by path alone, not by host; the website
+   has nothing at that path. What the rule blocks never reaches the Worker, so it is
+   neither counted nor billed. Nothing in the Worker can do this: a request it
+   refuses is still a request.
+3. **Custom rule** (2 minutes; the free plan has five). On the
+   [same page](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules),
+   **Create rule > Custom rules**, name it `relay other paths`, **Edit expression**:
+
+   ```
+   (http.host eq "relay.ordewell.ai" and http.request.uri.path ne "/v1/connect")
+   ```
+
+   Then take action: **Block**. **Deploy**. Nothing honest asks for another path, and
+   scanners do.
+4. **Look from outside** (1 minute), whether the relay runs or is stopped:
+
+   ```bash
+   # The custom rule: 403 and no ordewell-relay-refusal line. Without it: 404 and "not-found".
+   curl -si https://relay.ordewell.ai/ | grep -iE '^HTTP|refusal'
+   # The rate limiting rule: 426 at first, then 429. Without it: 60 times 426.
+   for i in $(seq 60); do curl -so /dev/null -w '%{http_code}\n' https://relay.ordewell.ai/v1/connect; done | sort | uniq -c
+   # The website: 200.
+   curl -so /dev/null -w '%{http_code}\n' https://ordewell.ai/
+   ```
+
+   Ten seconds later the address is let in again. The rule counts in each Cloudflare
+   location on its own and a few seconds late, so a few more than 20 get by. Bot
+   Fight Mode cannot be proved off from outside, since it challenges only what it
+   takes for a bot; a `cf-mitigated: challenge` header means that it is on.
+
+On a paid plan, also set a **spending limit** for Workers and one for Durable
+Objects, and an email alert below each (Billing > Spend Management). Each holds for
+the whole account, so when it is reached the website's Worker stops too. It does not
+stop frames on sockets that are already open: the stop switch does.
 
 ### Deploy
 
@@ -154,18 +204,20 @@ that are awake then drop theirs, and both sides dial again.
 ### Check
 
 ```bash
-curl -si --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' https://relay.ordewell.ai/v1/connect | grep -iE '^HTTP|refusal'
-#   400 and bad-header: it runs. 503 and stopped: the switch is on. A 403, or no
-#   refusal header: Cloudflare answered in its place, see "Once" above.
+curl -si --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' https://relay.ordewell.ai/v1/connect | grep -iE '^HTTP|refusal'
+#   400 and bad-header: it runs. 503 and stopped: the switch is on. No refusal
+#   header: Cloudflare answered in its place, as it does with a 400 when the last
+#   two headers are missing; for a 403 see "Once" above.
 npx wrangler deployments list --env production
 CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... npm run counts -- 7
 ```
 
 `counts` prints connects by role, refusals and cut sockets by reason, and rooms
 stored and forgotten, by day. Its token needs Account Analytics: Read alone. Many
-`address-limit`, `frames` or `ignored-close` are an attack; many `limit-reached`
+`address-limit`, `frames`, `address-frames` or `ignored-close` are an attack; many `limit-reached`
 are the free plan's day used up. What is left of the day is in the dashboard, under
-Workers & Pages and Durable Objects.
+Workers & Pages and Durable Objects. A count can take some minutes to show.
 
 ### Stop
 
@@ -188,26 +240,34 @@ puts it back.
 npx wrangler rollback --env production              # to the version before, or name one
 ```
 
+Cloudflare goes back to no version from before a new kind of Durable Object, so none
+from before `AddressMeter` (migration v2): there, stop the relay and deploy a fix.
 A version carries its own settings, so check `RELAY_STOP` after it. Storage is not
 rolled back: a change to what a room stores must be readable by the version before
 it. A room whose record is lost is whole again once its computer connects.
 
 ## What an attacker can cost
 
-Cloudflare's prices and limits of 2026-12-23. The free plan never sends a bill:
+Cloudflare's prices and limits of 2026-12-24. The free plan never sends a bill:
 when a day's allowance is gone, what needs it fails until 00:00 UTC. All of it is
 the account's, shared with every other Worker in it, **the website's included**.
 
 | A day on the free plan | Is used up by |
 |---|---|
-| 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes. |
-| 100,000 Durable Object requests, 20 frames counting as one | One address at its limit of 307,200 frames a minute: 5 to 7 minutes. One room sending 512 a second: 65 minutes. |
-| 100,000 rows written | One address that opens 30 rooms a minute and adds and removes 8 phones in each, 17 rows a room: 3.3 hours. |
+| 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. |
+| 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | One address at its limit of 5,120 frames a second: 6 minutes. One room at its limit of 768: 42 minutes. |
+| 13,000 GB-s of Durable Objects at work | 28 hours of one object that never pauses, or one hour of 28. A room that waits for the next frame may sleep and is not counted. |
+| 100,000 rows written | Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. |
 
 So one determined person can take the relay down for the rest of a day on the free
 plan, whatever the relay does, and no bill comes of it. Honest use has the same
 ceiling: 2,000,000 frames are about 18 hours a day of phones watching one reply
 stream at 30 events a second, for all users together.
+
+That rests on 20 frames counting as one request. Cloudflare's pricing page gives this
+ratio "for billing purposes" and does not say that the free daily limit uses it. If it
+does not, the day ends after 100,000 frames, 55 minutes of such a reply. Compare the
+Durable Objects page of the dashboard with the time watched after the first real hour.
 
 On the paid plan nothing stops, and the limits bound the bill, beyond the $5 a month
 and what it includes:
@@ -215,9 +275,9 @@ and what it includes:
 | Attack | At most |
 |---|---|
 | A million connects let in | $0.50, or $1.50 into rooms that keep a list |
-| One address at its limit, 172,800 connects a day at each Cloudflare location it reaches | $0.26 a day |
-| The same address opening rooms and filling their lists | $0.75 a day more |
-| The same address sending frames at its limit, and to sockets already closed | about $5 a day more |
+| One address at the rate limiting rule's limit, 172,800 connects a day at each Cloudflare location it reaches | $0.26 a day |
+| The same address adding phones to its rooms' lists at its limit | $0.01 a day more |
+| The same address sending frames at its limit, 512 more on each connect, and to sockets already closed | about $6 a day more |
 | One room at its limit all day, 66 million frames | $0.50 for requests and $0.14 for a room that never sleeps |
 | A thousand addresses doing all of this | about $6,000 a day |
 | Requests the Worker refuses, with no rate limiting rule | $0.30 a million, without end |
@@ -233,12 +293,13 @@ For the privacy page. The relay itself writes no log line.
 
 | Where | What | How long |
 |---|---|---|
-| A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
+| A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
-| The rate limits | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
+| The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
+| An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. Once its computers add a phone to a list, how many they added, in storage. | Ten seconds after the last frames; an hour or less after the last phone, and then recoverable for 30 days as above. |
 | The relay's own counts, in Analytics Engine | What happened and why (`connect`, `phone`), and the time. No key, room, address, size or content. | Three months. |
 | Workers Logs | Nothing: it is turned off. Turned on, it would keep each request's headers, and so addresses and keys, for up to 7 days. | |
-| Cloudflare's metrics for the Worker and its rooms | Numbers of requests, statuses, errors, times, and the data center. A room's are kept by its object's id, which is derived from the computer's relay key. | 32 days in the dashboard. |
+| Cloudflare's metrics for the Worker and its rooms | Numbers of requests, statuses, errors, times, and the data center. Those of a room and of an `AddressMeter` are kept by the object's id, which is derived from the computer's relay key or from the address. | 32 days in the dashboard. |
 | Cloudflare's analytics for the zone | A sample of requests with the client's address, country, user agent, path and status. The site's visitors are in the same data. | 31 days. |
 | Cloudflare's security events | Each request a rule blocked or limited, with the same details. | 31 days. |
 | `wrangler tail`, or the dashboard's live view | Every request's headers, shown to whoever runs it, while they do. | Not stored. |

@@ -8,7 +8,7 @@ import Foundation
 enum FrameKind {
     /// The last (or only) piece of one application message.
     static let end: UInt8 = 0x01
-    /// A piece, with more of the same message to follow.
+    /// A piece, never empty, with more of the same message to follow.
     static let more: UInt8 = 0x02
     /// No body: the sender rekeys its sending key right after it, the
     /// receiver its receiving key right after decrypting it.
@@ -33,7 +33,10 @@ enum TransportFrames {
         case FrameKind.rekey:
             guard plain.count == 1 else { throw NoiseError(.badFrame, "a REKEY frame with a body") }
             try receiver.rekey()
-        case FrameKind.end, FrameKind.more:
+        case FrameKind.more:
+            // No limit on a message's length would ever count these, and no sender makes one.
+            guard plain.count > 1 else { throw NoiseError(.badFrame, "a MORE frame with nothing in it") }
+        case FrameKind.end:
             break
         default:
             throw NoiseError(.badFrame, "a frame of kind \(plain.first.map(String.init) ?? "none")")

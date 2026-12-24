@@ -88,6 +88,10 @@ export type DaemonErrorCode =
   | 'child_not_found'
   /** A runner account (ADR-0082) this machine does not hold. */
   | 'account_not_found'
+  /** No relay is set, or not one that can be used, so no phone can be paired (ADR-0088). */
+  | 'relay_not_set'
+  /** A paired phone this computer does not hold. */
+  | 'phone_not_found'
   /** The child plan's attempt has ended: it reads, and Continue on its task is what speaks to it. */
   | 'child_view_only'
   /** That child plan holds no such task: a task's id, exactly. Nothing falls back to the root (ADR-0055 D20). */
@@ -486,6 +490,50 @@ export interface AddAccountRequest {
   home?: string;
   /** The session it was added from: its runner goes on there too, when the daemon holds it, as well as in the default (ADR-0086). */
   sessionId?: string;
+}
+
+/** Where the computer's connection to the relay stands (ADR-0088), whichever daemon holds it. */
+export type RelayLinkState =
+  /** No relay is set, or no daemon holds the link yet. */
+  | 'off'
+  | 'connecting'
+  | 'connected';
+
+/** A phone paired with this computer. Its keys stay in the daemon's files. */
+export interface PairedPhoneEntry {
+  id: string;
+  name: string;
+  /** ISO time. */
+  pairedAt: string;
+  /** ISO time it was last connected, to about a minute; absent for one that has not connected since it was paired. */
+  lastSeen?: string;
+}
+
+export interface PhonesResponse {
+  /** The relay phones reach this computer through; null while none is set, when a surface offers nothing about phones. */
+  relay: string | null;
+  link: RelayLinkState;
+  /** Why the relay cannot be used now, as a sentence to show. */
+  problem?: string;
+  phones: PairedPhoneEntry[];
+}
+
+/** An invite for one phone: used once, and until `expires`. A newer one replaces it. */
+export interface PairPhoneResponse {
+  /** Names the invite, for whoever showed it to end it (`phones.endInvite`). No secret: the relay sees it too. */
+  id: string;
+  /** The `ordewell://pair` URI to show as a QR code. Whoever reads it can pair, so it is shown and never kept. */
+  uri: string;
+  /** Unix seconds. */
+  expires: number;
+  /** Whether the relay can be reached now: until it is `connected`, no phone can use the invite. */
+  link: RelayLinkState;
+  problem?: string;
+}
+
+export interface EndInviteResponse {
+  /** False when there was no such invite left to end: a phone has just taken it, a newer one replaced it, or it expired. */
+  ended: boolean;
 }
 
 /**

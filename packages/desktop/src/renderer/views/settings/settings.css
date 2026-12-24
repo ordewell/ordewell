@@ -99,3 +99,16 @@
 .account-entry .account-entry-folder .key-entry-field { margin-top: var(--ow-space-1); }
 .account-entry .account-entry-hint { margin-top: var(--ow-space-1); }
 .account-entry .key-entry-problem { margin: var(--ow-space-2) 0 0; }
+/* The paired phones (ADR-0088), and the code one is paired with. */
+.settings-phones { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.settings-phone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-2); min-width: 0; padding: var(--ow-space-1) 0; }
+.settings-phone + .settings-phone { border-top: 1px solid var(--ow-surface-card-border); }
+.settings-phone-name { display: flex; flex-direction: column; min-width: 0; font: var(--ow-type-body-strong); overflow-wrap: anywhere; }
+.settings-phones-problem { color: var(--ow-status-failed); }
+/* The dialog holds focus only until a button takes it: no ring round the whole of it. */
+.phone-pair:focus { outline: none; }
+/* White in every theme, and sized so each module is a few pixels: a camera reads it from an arm's length. */
+.phone-pair-code { display: block; flex: none; align-self: center; width: min(340px, 100%); aspect-ratio: 1; margin: var(--ow-space-2) 0; border-radius: var(--ow-radius-md); background: #fff; }
+div.phone-pair-code { background: var(--ow-surface-inset); }
+.phone-pair-left { text-align: center; font-variant-numeric: tabular-nums; }
+.phone-pair .session-confirm-actions { padding-top: var(--ow-space-3); }

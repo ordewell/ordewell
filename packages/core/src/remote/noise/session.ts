@@ -8,7 +8,7 @@
  * Each decrypted frame starts with one byte of kind:
  *
  * - `0x01` END: the last (or only) piece of one application message.
- * - `0x02` MORE: a piece, with more of the same message to follow.
+ * - `0x02` MORE: a piece, never empty, with more of the same message to follow.
  * - `0x03` REKEY: no body. The sender rekeys its sending CipherState right
  *   after this frame, and the receiver its receiving one right after
  *   decrypting it (Noise rev 34, section 11.3), so later frames are under the
@@ -30,6 +30,22 @@ export interface SessionOptions {
 }
 
 const EMPTY = new Uint8Array(0);
+
+/** Decrypts one frame to its kind byte and body, or refuses it. A REKEY frame rekeys `receiver` after it. */
+export function openFrame(receiver: CipherState, frame: Uint8Array): Buffer {
+  if (frame.length > MAX_MESSAGE_BYTES) throw new NoiseError('too-large', `a frame of ${frame.length} bytes`);
+  if (frame.length < TAGLEN + 1) throw new NoiseError('short', `a frame of ${frame.length} bytes`);
+  const plain = receiver.decryptWithAd(EMPTY, frame);
+  const kind = plain[0];
+  if (kind === FRAME_KIND.rekey) {
+    if (plain.length !== 1) throw new NoiseError('bad-frame', 'a REKEY frame with a body');
+    receiver.rekey();
+  } else if (kind === FRAME_KIND.more) {
+    // No limit on a message's length would ever count these, and no sender makes one.
+    if (plain.length === 1) throw new NoiseError('bad-frame', 'a MORE frame with nothing in it');
+  } else if (kind !== FRAME_KIND.end) throw new NoiseError('bad-frame', `a frame of kind ${kind}`);
+  return plain;
+}
 
 export class NoiseSession {
   readonly handshakeHash: Buffer;
@@ -91,18 +107,11 @@ export class NoiseSession {
   receive(frame: Uint8Array): Buffer | undefined {
     const receiver = this.receiveKey();
     try {
-      if (frame.length > MAX_MESSAGE_BYTES) throw new NoiseError('too-large', `a frame of ${frame.length} bytes`);
-      if (frame.length < TAGLEN + 1) throw new NoiseError('short', `a frame of ${frame.length} bytes`);
-      const plain = receiver.decryptWithAd(EMPTY, frame);
+      const plain = openFrame(receiver, frame);
       this.confirmed = true;
       const kind = plain[0];
       const body = plain.subarray(1);
-      if (kind === FRAME_KIND.rekey) {
-        if (body.length !== 0) throw new NoiseError('bad-frame', 'a REKEY frame with a body');
-        receiver.rekey();
-        return undefined;
-      }
-      if (kind !== FRAME_KIND.end && kind !== FRAME_KIND.more) throw new NoiseError('bad-frame', `a frame of kind ${kind}`);
+      if (kind === FRAME_KIND.rekey) return undefined;
       this.pieceBytes += body.length;
       if (this.pieceBytes > this.maxMessageBytes) throw new NoiseError('too-large', `a message past ${this.maxMessageBytes} bytes`);
       this.pieces.push(body);

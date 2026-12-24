@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
@@ -62,6 +62,15 @@ describe('a pending pairing', () => {
     expect(store.pendingPairing(NOW + 10)).toEqual(second);
     expect(readdirSync(pairingDir())).toEqual([`${second.id}.json`]);
     expect(store.consumePairing(first.id)).toBe(false);
+  });
+
+  it('takes no other file for a pairing, whatever it is asked for', () => {
+    const store = new E2eStore();
+    store.openPairing(NOW);
+    const outside = join(store.dir, 'devices.json');
+    writeFileSync(outside, '{}');
+    for (const id of ['../devices', '..\\devices', join(store.dir, 'devices'), '']) expect(store.consumePairing(id)).toBe(false);
+    expect(existsSync(outside)).toBe(true);
   });
 
   it('is consumed once: the second taker gets false and the file is gone', () => {

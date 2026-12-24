@@ -4,7 +4,7 @@
  * standalone binary and in Electron's utility process, which is BoringSSL.
  */
 import {
-  createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, timingSafeEqual,
+  createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, sign, timingSafeEqual,
 } from 'node:crypto';
 import { fromBase64url } from '../relay/codec';
 
@@ -46,7 +46,7 @@ export class NoiseError extends Error {
 // DER wrappers around a raw X25519 key (RFC 8410), the only raw import node:crypto offers on every runtime.
 const X25519_PKCS8 = Buffer.from('302e020100300506032b656e04220420', 'hex');
 const X25519_SPKI = Buffer.from('302a300506032b656e032100', 'hex');
-const ED25519_PKCS8_LENGTH = 48;
+const ED25519_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
 
 export interface RawKeyPair {
   publicKey: Buffer;
@@ -76,9 +76,14 @@ export function generateX25519(): RawKeyPair {
 export function generateEd25519(): RawKeyPair {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   return {
-    privateKey: privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(ED25519_PKCS8_LENGTH - 32),
+    privateKey: privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(ED25519_PKCS8.length),
     publicKey: publicKey.export({ format: 'der', type: 'spki' }).subarray(X25519_SPKI.length),
   };
+}
+
+/** The Ed25519 signature of `message` by a relay key, from its 32-byte seed. */
+export function signEd25519(seed: Uint8Array, message: Uint8Array): Buffer {
+  return sign(null, message, createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, checkKey(seed, 'a private key')]), format: 'der', type: 'pkcs8' }));
 }
 
 const ZERO_DH = Buffer.alloc(DHLEN);

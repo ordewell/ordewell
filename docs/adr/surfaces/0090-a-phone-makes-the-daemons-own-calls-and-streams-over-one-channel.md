@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0088"]
-note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json). Not built: the daemon's relay link and the app's session client, which each hold one end."
+note: "Built: the channel's messages and state in core (packages/core/src/remote/channel) and in the iOS app's OrdewellKit (Channel/), held to one vector file (protocol/vectors/channel.json); the daemon's relay link, which holds the computer's end (packages/web/server/phone). Not built: the app's session client, which holds the phone's."
 ---
 
 # 0090 — A phone makes the daemon's own calls and follows its own streams over one channel
@@ -96,6 +96,7 @@ a phone that needs one call done before another waits for its answer.
 | One response body, or one frame of a stream | 64 MiB |
 | Unread bytes of one exchange, each way | 256 KiB |
 | Frames of a stream waiting on the computer | 1 MiB |
+| Everything waiting on the computer for one phone | 128 MiB |
 | A path | 16384 bytes |
 | `detail` | 512 bytes |
 
@@ -110,9 +111,16 @@ not broken: the computer holds up to 1 MiB of frames, then closes the stream
 with `behind`. It never drops a frame from a stream that goes on. A single frame
 over 1 MiB, a large plan's snapshot, still goes whole.
 
+The computer also limits what it holds for one phone in all, since 64 whole
+answers nobody reads would take the daemon's memory. A call whose answer does not
+fit is closed with `unavailable`, and a stream whose frame does not with
+`behind`: the phone asks again once it has read what came before. The daemon
+does four of a phone's GETs at once, and one while a whole answer more would not
+fit; the others wait their turn, and no other call waits.
+
 The daemon's own caps still apply below these, an attachment's larger one
-included. The link enforces them, since a request it hands the app in process
-does not pass `createRequestListener`.
+included. The link refuses a body over them before it parses it, and the
+daemon's own listener would again.
 
 ## Errors, close and cancel
 
@@ -126,7 +134,7 @@ loopback. CLOSE is for what has no answer:
 | `refused` | Not something a phone may open. | Says so; does not retry. |
 | `behind` | The phone read the stream too slowly. | Opens it again. |
 | `too-large` | A response or a frame over the limit. | Says so. |
-| `unavailable` | The daemon that holds the session did not answer. | Retries later. |
+| `unavailable` | The daemon that holds the session did not answer, or too much already waits for the phone. | Retries later. |
 | `failed` | Anything else, and any code the reader does not know. | Retries later. |
 
 With id 0 a CLOSE ends the channel: `protocol` (the peer broke it, `detail` says
@@ -264,3 +272,6 @@ stream at once.
 
 - 2026-12-23: accepted; the messages, the channel and their vectors built in
   core and OrdewellKit.
+- 2026-12-23: the computer's end built in `packages/web/server/phone`: a request
+  is handed to the daemon's own server over a connection in memory, and not to
+  the app past its listener. A phone that asks too often is answered 429.

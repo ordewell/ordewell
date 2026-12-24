@@ -119,7 +119,7 @@ without error; the last is refused with `error`:
 | `decrypt` | An AEAD check failed: a wrong secret, key, room, pairing or phone, or a frame replayed, reordered, changed, cut short or sent after a dropped REKEY. |
 | `short` | Shorter than its fixed parts: a handshake message cut inside a key, or a frame under 17 bytes (a kind byte and a tag). |
 | `low-order` | A peer key whose X25519 result is all zeros. Check the result yourself: not every library refuses it. |
-| `bad-frame` | A frame that decrypts to an unknown kind. |
+| `bad-frame` | A frame that decrypts to an unknown kind, or to a piece with more to follow and nothing in it. |
 
 Changing a transcript: edit
 `packages/core/src/remote/noise/__tests__/makeOrdewellVectors.ts` and run

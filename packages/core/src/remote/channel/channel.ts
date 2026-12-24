@@ -114,6 +114,13 @@ export class PhoneChannel {
     return this.phase === 'ended';
   }
 
+  /** Bytes of bodies and frames handed over and not yet taken: what a peer that grants no credit leaves here. */
+  get waitingBytes(): number {
+    let sum = 0;
+    for (const { waiting } of this.exchanges.values()) sum += waiting;
+    return sum;
+  }
+
   // ---- sending ---------------------------------------------------------------
 
   /**
