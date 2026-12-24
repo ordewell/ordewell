@@ -385,8 +385,8 @@ export class HttpWebFetcher implements IWebFetcher {
 
       const contentType = res.headers.get('content-type') ?? '';
       const cacheFor = sharedLifetime(res.headers.get('cache-control') ?? '', res.headers.get('set-cookie'));
-      const { body, truncated } = await readBounded(res, MAX_BODY_BYTES);
-      return { ok: true, status: res.status, origin: url.origin, body, isHtml: /html|xml/i.test(contentType), truncated, cacheFor };
+      const { body, truncated } = await readBounded(res, MAX_BODY_BYTES, contentType);
+      return { ok: true, status: res.status, origin: url.origin, body, isHtml: isMarkup(contentType), truncated, cacheFor };
     } catch (err) {
       return { ok: false, error: signal?.aborted ? CANCELLED : sanitizeError(err) };
     } finally {
@@ -407,11 +407,40 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<Uint8Array> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 }
 
-async function readBounded(res: WebResponse, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
-  return isAsyncIterable(res.body) ? readFromIterable(res.body, maxBytes) : readFromText(res, maxBytes);
+/** How far into a page the HTML standard looks for its `<meta>` charset. */
+const CHARSET_PRESCAN_BYTES = 1024;
+
+/**
+ * The encoding a body says it is in, as a browser reads it: its byte order
+ * mark, then the `Content-Type` header, then the page's own `<meta>` or XML
+ * declaration. UTF-8 when it says none, or one this runtime cannot decode.
+ */
+function bodyDecoder(body: Buffer, contentType: string): TextDecoder {
+  const start = body.subarray(0, CHARSET_PRESCAN_BYTES).toString('latin1');
+  const mark = /^(?:(\xef\xbb\xbf)|(\xff\xfe)|(\xfe\xff))/.exec(start);
+  const marked = mark && (mark[1] ? 'utf-8' : mark[2] ? 'utf-16le' : 'utf-16be');
+  const sent = /;\s*charset\s*=\s*["']?([^\s"';]+)/i.exec(contentType)?.[1];
+  const written = isMarkup(contentType)
+    ? (/<meta\b[^>]*?\bcharset\s*=\s*["']?\s*([^\s"'/>;]+)/i.exec(start) ?? /^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(start))?.[1]
+    : undefined;
+  // A declaration that could be read byte by byte is not in UTF-16, whatever it says.
+  const label = marked ?? sent ?? (written && /^utf-?16/i.test(written) ? 'utf-8' : written) ?? 'utf-8';
+  try {
+    return new TextDecoder(label);
+  } catch {
+    return new TextDecoder();
+  }
 }
 
-async function readFromIterable(source: AsyncIterable<Uint8Array>, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
+function isMarkup(contentType: string): boolean {
+  return /html|xml/i.test(contentType);
+}
+
+async function readBounded(res: WebResponse, maxBytes: number, contentType: string): Promise<{ body: string; truncated: boolean }> {
+  return isAsyncIterable(res.body) ? readFromIterable(res.body, maxBytes, contentType) : readFromText(res, maxBytes);
+}
+
+async function readFromIterable(source: AsyncIterable<Uint8Array>, maxBytes: number, contentType: string): Promise<{ body: string; truncated: boolean }> {
   const chunks: Buffer[] = [];
   let total = 0;
   let truncated = false;
@@ -426,7 +455,8 @@ async function readFromIterable(source: AsyncIterable<Uint8Array>, maxBytes: num
     chunks.push(buf);
     total += buf.length;
   }
-  return { body: Buffer.concat(chunks).toString('utf8'), truncated };
+  const body = Buffer.concat(chunks);
+  return { body: bodyDecoder(body, contentType).decode(body), truncated };
 }
 
 async function readFromText(res: WebResponse, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
@@ -493,7 +523,7 @@ export function pinnedTransport(lookup: LookupFunction): WebTransport {
           status: res.statusCode ?? 0,
           headers: headerGetter(res),
           body,
-          text: async () => (await readFromIterable(body, Infinity)).body,
+          text: async () => (await readFromIterable(body, Infinity, String(res.headers['content-type'] ?? ''))).body,
         });
       },
     );
