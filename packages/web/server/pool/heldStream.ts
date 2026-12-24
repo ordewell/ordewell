@@ -162,7 +162,8 @@ function isStreamed(message: Told): message is Streamed {
 /**
  * What a message is drawn in: the planner's own words, one subagent's thinking,
  * one task's output or one task's log. Two pieces of different ones may pass
- * each other, since what is drawn is the same either way.
+ * each other, since what is drawn is the same either way: a subagent is
+ * announced before it thinks, so its block has its place already.
  */
 function placeOf(message: Streamed): string {
   if (message.type === 'task_output') return `output ${message.taskId}`;

@@ -2186,7 +2186,7 @@ export class OrchestratorPool {
     this.setRunnerEnabled(id, false, sessionId, workspace);
     const label = this.registry.getManifest(id)?.displayName ?? id;
     const notice: SessionNotice = { type: 'notice', level: 'warn', message: `${label} was switched back off. ${refusal.message}` };
-    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.emit(target, workspace, notice);
+    for (const target of sessionId ? [sessionId] : [...this.clients.keys()]) this.broadcast(target, workspace, notice);
   }
 
   /** The ids of `list` no manifest names, which a request starting a session is refused over (ADR-0086). */
