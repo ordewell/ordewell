@@ -4,10 +4,10 @@
 // the full run; the wire and Noise vectors it reads under protocol/ owe it too.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { after, describe, it } from 'node:test';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
 import { load } from 'js-yaml';
 import {
   CHECKS, SEED_JOBS, STEPS_BY_JOB, WINDOWS_JOBS, fullScope, gateFailures, missedSteps, owedSteps, queueProof, readWorkspaces, scopeForEvent, selectScope,
@@ -99,9 +99,9 @@ describe('ios/', () => {
     assert.deepEqual(Object.keys(scope.suites), ['packages/cli']);
   });
 
-  it('is owed by every full run: a push, the nightly one, and a merge queue run that names no base', () => {
+  it('is owed by every full run: a push, the nightly one and one by hand', () => {
     assert.ok(fullScope('test', workspaces).checks.ios);
-    for (const event of ['push', 'merge_group', 'schedule', 'workflow_dispatch']) {
+    for (const event of ['push', 'schedule', 'workflow_dispatch']) {
       assert.ok(scopeForEvent(event, '.', workspaces).checks.ios, event);
     }
   });
@@ -203,154 +203,68 @@ describe('the ios job on a release', () => {
   });
 });
 
-// macOS runners are few, so a merge-queue entry waits for one only when the
-// commit it would land differs from main in something the ios job reads.
+// GitHub can have no macOS runner to give, and the queue drops an entry whose
+// check fails, so no entry waits for one.
 describe('the ios job in the merge queue', () => {
   const MAIN = 'refs/heads/main';
-  const made = [];
-  after(() => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
-  const env = () => {
-    const clean = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-    for (const key of Object.keys(clean)) if (key.startsWith('GIT_') && !/^GIT_(AUTHOR|COMMITTER)_/.test(key)) delete clean[key];
-    return clean;
-  };
-  const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const commit = (root, message, ...paths) => {
-    for (const path of paths) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), `${message}: ${path}\n`);
-    }
-    git(root, 'add', '-A');
-    git(root, 'commit', '-qm', message);
-  };
-  const temp = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ordewell-ios-queue-'));
-    made.push(dir);
-    return dir;
-  };
-  /**
-   * The checkout actions/checkout gives the scope job: two commits deep, at the
-   * last of `entries`, each a pull request (its paths) merged onto the one
-   * before, on top of main. The remote is main as GitHub holds it.
-   */
-  const group = (...entries) => {
-    const remote = temp();
-    git(remote, 'init', '-q', '-b', 'main');
-    commit(remote, 'base', 'ios/project.yml', 'packages/core/src/a.ts', 'docs/a.md');
-    git(remote, 'checkout', '-qb', 'queue');
-    entries.forEach((paths, i) => {
-      git(remote, 'checkout', '-qb', `pr-${i}`, 'main');
-      commit(remote, `pr ${i}`, ...paths);
-      git(remote, 'checkout', '-q', 'queue');
-      git(remote, 'merge', '-q', '--no-ff', '-m', `merge ${i}`, `pr-${i}`);
-    });
-    const root = join(temp(), 'checkout');
-    git(remote, 'clone', '-q', '--depth=2', '--branch', 'queue', `file://${remote.replaceAll('\\', '/').replace(/^(?=[A-Za-z]:)/, '/')}`, root);
-    return { root, remote };
-  };
-  const queued = (root, over = {}) => scopeForEvent('merge_group', root, workspaces, { queueBase: MAIN, ...over });
+  const queued = () => scopeForEvent('merge_group', '.', workspaces);
   const off = (scope) => CHECKS.filter((check) => !scope.checks[check]);
 
-  it('is skipped, and nothing else is, for a group that changes core alone', () => {
-    const { root, remote } = group(['packages/core/src/services/Session.ts']);
-    const scope = queued(root);
+  it('is skipped, and nothing else is', () => {
+    const scope = queued();
     assert.deepEqual(off(scope), ['ios']);
     const everything = fullScope('', workspaces);
     assert.deepEqual({ ...scope, reason: '' }, { ...everything, checks: { ...everything.checks, ios: false } });
-    assert.ok(scope.reason.includes(git(remote, 'rev-parse', 'main')), scope.reason);
   });
 
-  for (const path of [
-    'ios/App/OrdewellApp.swift', 'protocol/vectors/wire.json', 'protocol/vectors/noise/published.json',
-    '.github/workflows/ci.yml', 'scripts/change-scope.mjs', 'scripts/ci-scope.mjs', 'a-root-file-no-one-judged',
-  ]) {
-    it(`runs for a group that changes ${path}`, () => {
-      assert.deepEqual(off(queued(group(['packages/core/src/services/Session.ts', path]).root)), []);
-    });
-  }
-
-  it('is skipped for a release, and runs for one that also changes ios/ or protocol/', () => {
-    assert.deepEqual(off(queued(group(RELEASE).root)), ['ios']);
-    for (const path of ['ios/App/OrdewellApp.swift', 'protocol/vectors/wire.json']) {
-      assert.deepEqual(off(queued(group([...RELEASE, path]).root)), [], path);
+  // What makes leaving it out safe: a pull request that can break it runs it
+  // before it is queued, and the nightly run asks again of what was merged.
+  it('was run by every pull request that could break it, and is run again every night', () => {
+    for (const path of ['ios/App/OrdewellApp.swift', 'protocol/vectors/wire.json', '.github/workflows/ci.yml', 'scripts/change-scope.mjs', 'scripts/ci-scope.mjs', 'a-root-file-no-one-judged']) {
+      const scope = selectScope([path], workspaces);
+      assert.ok(scope.checks.ios, path);
+      for (const result of ['skipped', 'cancelled', 'failure']) assert.ok(gateFailures('pull_request', needs(scope, ios(result))).includes(`ios: ${result}`), `${path}: ${result}`);
     }
+    for (const event of ['push', 'schedule', 'workflow_dispatch', 'workflow_call', '']) assert.ok(scopeForEvent(event, '.', workspaces).checks.ios, event);
+    assert.ok(load(readFileSync('.github/workflows/ci.yml', 'utf8')).on.schedule[0].cron);
   });
 
-  // The queue's grouping is HEADGREEN: entries land together on the last one's
-  // run alone, so that run must answer for what the ones ahead of it changed.
-  it('runs for a core-only entry queued behind one that changes ios/, which its run alone may land', () => {
-    assert.deepEqual(off(queued(group(['ios/App/OrdewellApp.swift'], ['packages/core/src/services/Session.ts']).root)), []);
+  const needs = (scope, over = {}) => ({
+    scope: { result: 'success', outputs: { scope: JSON.stringify(scope) } },
+    ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, { result: 'success', outputs: { confirmed: 'true' } }])),
+    ...Object.fromEntries(['real-engine', ...Object.keys(WINDOWS_JOBS)].map((job) => [job, { result: 'success', outputs: {} }])),
+    ...Object.fromEntries(SEED_JOBS.map((job) => [job, { result: 'skipped', outputs: {} }])),
+    ...over,
   });
-
-  it('is skipped for that entry once the one ahead of it is main', () => {
-    const { root, remote } = group(['ios/App/OrdewellApp.swift'], ['packages/core/src/services/Session.ts']);
-    git(remote, 'branch', '-f', 'main', 'queue^1');
-    assert.deepEqual(off(queued(root)), ['ios']);
-  });
-
-  it('runs when the group\'s change cannot be worked out', () => {
-    const { root } = group(['packages/core/src/services/Session.ts']);
-    for (const queueBase of [undefined, '', 'main; rm -rf /', '--upload-pack=x', 'refs/heads/gone', '0'.repeat(40)]) {
-      const scope = queued(root, { queueBase });
-      assert.deepEqual(off(scope), [], String(queueBase));
-      assert.match(scope.reason, /could not read what changed/, String(queueBase));
-    }
-    git(root, 'remote', 'set-url', 'origin', join(root, 'no-such-remote'));
-    assert.deepEqual(off(queued(root)), []);
-    assert.deepEqual(off(queued(temp())), []);
-  });
-
-  it('runs when nothing differs from main, which proves nothing about the change', () => {
-    const { root, remote } = group(['packages/core/src/services/Session.ts']);
-    git(remote, 'branch', '-f', 'main', 'queue');
-    assert.deepEqual(off(queued(root)), []);
-  });
-
-  it('runs on every other event, whatever base it is given', () => {
-    const { root } = group(['packages/core/src/services/Session.ts']);
-    for (const event of ['push', 'schedule', 'workflow_dispatch', 'workflow_call', '']) {
-      assert.ok(scopeForEvent(event, root, workspaces, { queueBase: MAIN }).checks.ios, event);
-    }
-  });
+  const ios = (result) => ({ ios: { result, outputs: {} } });
 
   describe('as Required checks judges it', () => {
-    const coreOnly = () => queued(group(['packages/core/src/services/Session.ts']).root);
-    const needs = (scope, over = {}) => ({
-      scope: { result: 'success', outputs: { scope: JSON.stringify(scope) } },
-      ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, { result: 'success', outputs: { confirmed: 'true' } }])),
-      ...Object.fromEntries(['real-engine', ...Object.keys(WINDOWS_JOBS)].map((job) => [job, { result: 'success', outputs: {} }])),
-      ...Object.fromEntries(SEED_JOBS.map((job) => [job, { result: 'skipped', outputs: {} }])),
-      ...over,
-    });
-    const ios = (result) => ({ ios: { result, outputs: {} } });
-
     // The run a release reuses concludes a success only if this status does.
     it('passes a release without ios, on its pull request and in the queue, and still fails one cancelled', () => {
-      const { root } = group(RELEASE);
-      for (const [event, scope] of [['merge_group', queued(root)], ['pull_request', selectScope(RELEASE, workspaces)]]) {
+      for (const [event, scope] of [['merge_group', queued()], ['pull_request', selectScope(RELEASE, workspaces)]]) {
         assert.deepEqual(gateFailures(event, needs(scope, ios('skipped'))), [], event);
         assert.deepEqual(gateFailures(event, needs(scope, ios('cancelled'))), ['ios: cancelled'], event);
       }
     });
 
-    it('passes a group that owed no ios without it', () => {
-      assert.deepEqual(gateFailures('merge_group', needs(coreOnly(), ios('skipped'))), []);
+    it('passes a queue entry without it', () => {
+      assert.deepEqual(gateFailures('merge_group', needs(queued(), ios('skipped'))), []);
     });
 
-    it('fails a group whose ios was cancelled or failed, owed or not', () => {
-      for (const scope of [coreOnly(), fullScope('', workspaces)]) {
+    it('fails an entry whose ios was cancelled or failed, owed or not', () => {
+      for (const scope of [queued(), fullScope('', workspaces)]) {
         for (const result of ['cancelled', 'failure']) {
           assert.deepEqual(gateFailures('merge_group', needs(scope, ios(result))), [`ios: ${result}`]);
         }
       }
     });
 
-    it('fails a group that owed ios and skipped it', () => {
+    it('fails an entry whose scope owed ios and skipped it', () => {
       assert.deepEqual(gateFailures('merge_group', needs(fullScope('', workspaces), ios('skipped'))), ['ios: skipped']);
     });
 
     it('lets the queue leave out ios alone', () => {
-      const scope = coreOnly();
+      const scope = queued();
       for (const check of CHECKS.filter((name) => name !== 'ios')) {
         const narrowed = { ...scope, checks: { ...scope.checks, [check]: false } };
         assert.notDeepEqual(gateFailures('merge_group', needs(narrowed, ios('skipped'))), [], check);
@@ -359,7 +273,7 @@ describe('the ios job in the merge queue', () => {
 
     it('lets no other full run leave it out', () => {
       for (const event of ['push', 'schedule', 'workflow_dispatch']) {
-        assert.notDeepEqual(gateFailures(event, needs(coreOnly(), ios('skipped'))), [], event);
+        assert.notDeepEqual(gateFailures(event, needs(queued(), ios('skipped'))), [], event);
       }
     });
   });
@@ -369,9 +283,8 @@ describe('the ios job in the merge queue', () => {
   // release.yml calls ci.yml on the tag: with no proof to reuse it runs
   // everything, ios included, whatever the release changed.
   it('runs on a release that finds no run to reuse', () => {
-    const { root } = group(RELEASE);
     const none = () => JSON.stringify({ workflow_runs: [] });
-    const scope = scopeForEvent('push', root, workspaces, { reuseMainProof: true, sha: 'a'.repeat(40), findMainRuns: () => '[]', findQueueRuns: none });
+    const scope = scopeForEvent('push', '.', workspaces, { reuseMainProof: true, sha: 'a'.repeat(40), findMainRuns: () => '[]', findQueueRuns: none });
     assert.deepEqual(off(scope), []);
   });
 
@@ -392,22 +305,18 @@ describe('the ios job in the merge queue', () => {
     }
   });
 
-  it('is decided by the scope job from the branch the queue merges into', () => {
-    const { jobs } = load(readFileSync('.github/workflows/ci.yml', 'utf8'));
-    const select = jobs.scope.steps.find((step) => step.id === 'select');
-    assert.equal(select.env.QUEUE_BASE, '${{ github.event.merge_group.base_ref }}');
-
-    const { root } = group(['packages/core/src/a.ts']);
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ workspaces: ['packages/core'] }));
-    writeFileSync(join(root, 'packages/core/package.json'), JSON.stringify({ name: 'core' }));
-    for (const [QUEUE_BASE, expected] of [[MAIN, 'false'], ['', 'true']]) {
-      const output = join(temp(), 'output');
+  it('is left out by the scope job as ci.yml runs it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-ios-queue-'));
+    try {
+      const output = join(dir, 'output');
       writeFileSync(output, '');
       const { status, stderr } = spawnSync(process.execPath, [resolve('scripts/ci-scope.mjs'), 'select'], {
-        cwd: root, encoding: 'utf8', env: { ...env(), EVENT: 'merge_group', QUEUE_BASE, REUSE_MAIN_PROOF: '', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' },
+        encoding: 'utf8', env: { ...process.env, EVENT: 'merge_group', REUSE_MAIN_PROOF: '', GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' },
       });
       assert.equal(status, 0, stderr);
-      assert.match(readFileSync(output, 'utf8'), new RegExp(`^ios=${expected}$`, 'm'), QUEUE_BASE);
+      assert.match(readFileSync(output, 'utf8'), /^ios=false$/m);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

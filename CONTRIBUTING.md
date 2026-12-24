@@ -250,21 +250,14 @@ checks` and the steps of `build-and-test` every change owes (building core,
 the verify scripts and the repository-wide guards). The scope
 job's summary names what it left out.
 
-A merge-queue run runs everything but `ios`. It
-runs `ios` too when the commit it would land differs from `main` in something
-that job reads (`ios/`, the wire vectors under `protocol/`) or that selection
-cannot judge (`ci.yml` and the scope scripts among them), or when the difference
-cannot be read. It is compared with `main` itself, not with the entry ahead of
-it, since the queue may land several entries on the last one's run alone.
-`Required checks` accepts that one skip, and still fails on an `ios` that was
-cancelled or failed.
+A merge-queue run runs everything but `ios`, so no entry needs a macOS runner,
+the only kind GitHub has run out of. What that gives up is small and covered: a
+pull request that can break `ios` ran it before it was queued, and the nightly
+run shows what only a combination of merged pull requests breaks. `Required
+checks` accepts that one skip. Any other job in the queue that never started
+fails its entry, because a check that did not run proves nothing: queue it again.
 
-No check a merge waits for asks for an Apple silicon runner, the only kind
-GitHub has run out of (`scripts/rerun-unstarted.test.mjs` holds `ci.yml` to it).
-So a job in the queue that never started is not excused: it fails its entry like
-any other, because a check that did not run proves nothing. Queue it again.
-
-A release leaves `ios` out, on its pull request and in the queue. The
+A release leaves `ios` out on its pull request too. The
 package manifests, `package-lock.json` and the authors lists run every other
 check, since selection cannot judge them, but the `ios` job checks out
 `ios/`, `protocol/` and `scripts/` alone and installs nothing, so they are
@@ -280,8 +273,7 @@ short of finding the run each reuses, a failed lookup included, runs everything:
   or else that the merge queue's run of `ci.yml` passed: `release.yml` passes
   `reuse-main-proof`, and the scope job finds that run, selects nothing and
   names it in its summary. Either is the proof of that exact commit; a run of
-  any other SHA proves nothing. A queue run that rightly skipped `ios` counts:
-  it concluded a success, what `ios` reads is what `main` already had, and no
+  any other SHA proves nothing. A queue run counts though it skipped `ios`: no
   release ships the iOS app. The queue's run lets a tag cut right
   after a merge skip the full run while `main`'s push run is still queued.
 - A push to `main` of the commit the merge queue's run of `ci.yml` passed. The
@@ -808,8 +800,8 @@ carefully, and keep all versions in lockstep.
   merge, so the release writes them all and credits you by your GitHub handle
   ([how](#writing-the-changelog)). An entry your pull request already has may stay.
 - `main` merges through a merge queue: choose "Merge when ready" on GitHub, or
-  run `gh pr merge --auto`. The queue runs the full CI (the iOS job only when
-  the change can reach it) on your change merged with `main` and everything
+  run `gh pr merge --auto`. The queue runs the full CI (all but the iOS job) on
+  your change merged with `main` and everything
   queued ahead of it, so your branch does not need updating against `main`;
   merge `main` in only to resolve a conflict.
 

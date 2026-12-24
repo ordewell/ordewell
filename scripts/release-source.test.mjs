@@ -115,7 +115,10 @@ test('recovery gates publishing and every build checks out the requested tag', (
   for (const [name, job] of Object.entries(release.jobs)) {
     if (name === 'release-source') continue;
     for (const step of job.steps ?? []) {
-      if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with.ref, '${{ inputs.tag || github.ref }}', name);
+      if (step.uses?.startsWith('actions/checkout@')) {
+        // homebrew builds nothing: it renders the Release's own sums, with the publish script of the run's commit.
+        assert.equal(step.with.ref, name === 'homebrew' ? '${{ github.sha }}' : '${{ inputs.tag || github.ref }}', name);
+      }
     }
   }
   for (const name of ['cli-build', 'desktop-build']) {

@@ -11,8 +11,8 @@ name: Rerun unstarted jobs
 # published, so nothing is published twice.
 #
 # The merge queue's runs are left out: the queue drops an entry as soon as its
-# check fails, before any rerun. Nothing in the queue asks for an Apple silicon
-# runner, the only kind GitHub has run out of.
+# check fails, before any rerun. Nothing in the queue asks for a macOS runner,
+# the only kind GitHub has run out of.
 #
 # This file and the script run from main whatever run they react to, which may
 # be a stranger's pull request. So nothing of that run is checked out, downloaded

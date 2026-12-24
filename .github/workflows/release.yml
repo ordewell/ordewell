@@ -413,9 +413,11 @@ jobs:
       DESKTOP_RELEASED: ${{ needs.desktop.result == 'success' }}
 
     steps:
+      # The run's own commit, main's on a recovery: a tag from before
+      # publish-tap.sh kept a newer release would take the tap back to its own.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Use Node.js 22.x

@@ -263,7 +263,7 @@ describe('a release that is rerun', () => {
   });
 });
 
-// GitHub runs out of these, so a check a merge waits for must not need one.
+// GitHub runs out of these most, so a check a pull request waits for must not need one.
 describe('where an Apple silicon runner is asked for', () => {
   const isApple = (label) => /^macos-/.test(label) && !/-intel$/.test(label);
 
