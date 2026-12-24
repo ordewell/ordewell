@@ -116,6 +116,8 @@ describe('the daemon deleting unused sessions', () => {
     // The sweep a window starts by itself comes later than this one.
     const daemon = pool({ leftovers: { isolation: new FakeWorktreeIsolation(), delayMs: 60_000 } });
     daemon.adoptSavedSession('open', root);
+    // Opening it saved it with today's date, which alone would keep it.
+    saved('open', 200);
     daemon.subscribe('followed', socket().ws, root);
 
     expect((await daemon.leftovers(link).run()).deleted).toEqual({ sessions: 1, days: 90 });

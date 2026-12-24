@@ -158,12 +158,13 @@ unreadable means off.
   does not, and 0 removes it. A number with no valid time beside it is off.
 - **The days are ones a daemon saw pass.** `session-deletion-clock.json`, beside
   the settings file, records when a daemon last looked at the clock, and any
-  program that saves or opens a session looks too, at most once an hour unless
-  the clock went back. A stretch of
+  program that saves or opens a session, or moves a damaged record of opens or
+  pins aside, looks too, at most once an hour unless the clock went back. A stretch of
   more than ten days between two looks, which a clock set far ahead and a
   computer switched off both leave, counts for nothing, and a clock set back by
-  more than a day starts the record again. So a wrong clock can only delay a
-  deletion, and so can a long holiday.
+  more than a day starts the record again. So a clock wrong by more than ten days
+  can only delay a deletion, and so can a long holiday; one wrong by less can
+  bring it forward by no more than it was wrong.
 - **What stays.** A session that is pinned, or was opened, saved, created or
   unpinned within the days; one open or running anywhere; one whose plan names a
   run, so no unmerged work is ever touched; one with a task or subtask at work,

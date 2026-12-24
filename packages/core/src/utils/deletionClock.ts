@@ -82,10 +82,10 @@ export function keepDeletionClock(file: string, now: Date): ClockRecord {
 const looked = new Map<string, number>();
 
 /**
- * Look at the clock before writing a session's time down, once the user has
- * ever had unused sessions deleted. A daemon looks only now and then, so it
- * can miss the whole time a clock was behind, and a session used then would
- * say it was last used long ago. Never raised: a session is saved all the
+ * Look at the clock before writing down a session's time, or the time a damaged
+ * record was moved aside, once the user has ever had unused sessions deleted. A
+ * daemon looks only now and then, so it can miss the whole time a clock was
+ * behind, and a session used then would say it was last used long ago. Never raised: a session is saved all the
  * same, and the next one saved looks again.
  */
 export function lookAtDeletionClock(): void {

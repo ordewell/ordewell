@@ -527,6 +527,23 @@ describe('the clock the days are counted by', () => {
     await expectNothingDeleted();
   });
 
+  // Moved aside under a date from before the days counted, the file would no longer say that what it held is lost.
+  it.each<[string, string, string, () => void]>([
+    ['pins.json', 'cut short, by a list', '{"pins":["old"', () => { listPins(dir); }],
+    ['pins.json', 'cut short, by a pin', '{"pins":["old"', () => { pinSession(dir, 'other'); }],
+    ['pins.json', 'with an entry that is no id, by a pin', '{"pins":[{"id":"old"}]}', () => { pinSession(dir, 'other'); }],
+    ['opened.json', 'cut short, by an open', '{"old":"20', () => { markSessionOpened(dir, 'other'); }],
+    ['opened.json', 'with an entry that is no time, by an open', '{"old":"some day"}', () => { markSessionOpened(dir, 'other'); }],
+  ])('deletes nothing once a damaged %s (%s) was moved aside by a clock that was behind, which no daemon saw', async (record, _how, bytes, act) => {
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', settingsFile);
+    saved('old', 500);
+    turnedOn();
+    writeFileSync(join(dir, '.ordewell', record), bytes);
+    at(daysAgo(365), act);
+    expect(readdirSync(join(dir, '.ordewell')).filter((name) => name.startsWith(record) && name.endsWith('.corrupt'))).toHaveLength(1);
+    await expectNothingDeleted();
+  });
+
   it('is looked at by a save at most once an hour, unless it went back', () => {
     vi.stubEnv('ORDEWELL_SETTINGS_PATH', settingsFile);
     const lookAt = (when: number): number => {

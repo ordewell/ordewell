@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
+import { lookAtDeletionClock } from './deletionClock';
 import { withFileLock } from './fileLock';
 import { ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 import { movedAsideSince, moveAsideDamaged } from './movedAside';
@@ -71,7 +72,9 @@ function readLocked(workspace: string, logger: ILogger): PinsRecord & { whole: b
   return { pins: [], migrated: [], whole: true };
 }
 
+/** The name it gets says when its pins were lost, so the clock that date comes from is looked at first. */
 function setAside(workspace: string, logger: ILogger): void {
+  lookAtDeletionClock();
   const aside = moveAsideDamaged(pinsPath(workspace), new Date());
   logger.warn('sessionPins', `${PINS_FILE} is not a valid list of pins; moved aside to ${aside} rather than overwritten`);
 }
