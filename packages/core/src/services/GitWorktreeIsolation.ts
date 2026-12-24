@@ -57,7 +57,7 @@ import { asPlumbing, cleanEnv, defaultExecFile, filtersOff, git, inEnglish, isAn
 import { IsolationLocks } from './isolationLocks';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
-import { linkPath, unlinkLink } from './worktreeLink';
+import { linkPath, mirrorDir, unlinkLink } from './worktreeLink';
 import { alsoLandedBy, carriedTipsIn, forgetReverted, freshLedger, isCarried, keepLandedOn, landedIn, landedTaskOf, landedTitleOf, landingsIn, landingsOf, mayHoldWorkIn, mergedIn, recordCarried, recordedCommitsIn, recordLanding, startedOlder } from './LandingLedger';
 import { OLDER_RUN_REFUSAL } from './taskRevert';
 import { landingMessage, messageArgs, revertMessage, runMergeMessage, type LandingCommit, type LandingSubject } from './landingMessage';
@@ -977,7 +977,10 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           // nested repositories are fixed for the run.
           if (!resolves(source) || lexists(target)) continue;
           fs.mkdirSync(path.dirname(target), { recursive: true });
-          if (linkPath(source, target, this.platform) === 'copy') copied.push(rel);
+          // The install of a package manager's workspace the repositories are packages of: mirrored as a repository's own is (ADR-0013).
+          if (path.basename(rel) === 'node_modules' && fs.statSync(source).isDirectory()) {
+            copied.push(...mirrorDir(source, target, { platform: this.platform, from: run.workspaceRoot, to: cwd }).map((name) => path.join(rel, name)));
+          } else if (linkPath(source, target, this.platform) === 'copy') copied.push(rel);
           const entry = self ? record.repos[SELF_REPO] : undefined;
           if (entry) entry.linked.push(rel);
         }
