@@ -20,13 +20,14 @@
  * cuts every socket it has.
  */
 import { DurableObject } from 'cloudflare:workers';
+import type { AddressMeter } from './addressMeter';
 import { bucket, flowBuckets, take, takeFrame, type Bucket, type FlowBuckets } from './allowance';
 import {
   CLOSE, LIMITS, decodeFrame, encodeFrame, type ControlMessage, type RelayFrame, type Role,
 } from './codec';
 import { REFUSAL_HEADER, count, type Cut, type Refusal } from './counts';
 import {
-  COMPUTER_FLOW, FRAMES_PER_LOT, LOOK_EVERY_MS, MAX_FRAMES_AFTER_CLOSE, MAX_SOCKETS, NEW_PHONES, PHONE_FLOW, ROOM_FLOW,
+  COMPUTER_FLOW, CONNECTS, FRAMES_PER_LOT, LOOK_EVERY_MS, MAX_FRAMES_AFTER_CLOSE, MAX_SOCKETS, NEW_PHONES, PHONE_FLOW, ROOM_FLOW,
 } from './limits';
 import { stopped } from './stop';
 
@@ -77,8 +78,6 @@ interface Attachment {
   open?: Pairing;
   /** It has sent its whole list, so a phone the room does not know is one it does not allow. */
   told?: boolean;
-  /** Its address started too many rooms lately: this one may not start to keep a list. */
-  crowded?: boolean;
 }
 
 /** All that a room stores, as one value, so that each change is one row written. */
@@ -87,6 +86,8 @@ interface RoomRecord {
   /** The nonces of recent connects, each with the unix second it runs out. */
   nonces: [nonce: string, until: number][];
   newPhones: Bucket;
+  /** What is left of each key's connects. Not in a record of before 2026-12-24. */
+  connects?: [key: string, left: Bucket][];
   /** The computer was away at the last look. */
   unused?: boolean;
 }
@@ -103,12 +104,15 @@ export class RelayRoom extends DurableObject<Env> {
   private record: RoomRecord | undefined;
   private pairing: Pairing | undefined;
   private readonly nonces: Map<string, number>;
+  /** What is left of each key's connects. A room without a record forgets it as it sleeps, where a connect costs nothing but its request. */
+  private readonly connects: Map<string, Bucket>;
   private all: FlowBuckets;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.record = ctx.storage.kv.get<RoomRecord>(RECORD);
     this.nonces = new Map(this.record?.nonces);
+    this.connects = new Map(this.record?.connects);
     this.all = flowBuckets(ROOM_FLOW, Date.now());
     let latest = 0;
     for (const ws of ctx.getWebSockets()) {
@@ -129,8 +133,7 @@ export class RelayRoom extends DurableObject<Env> {
     const raw = request.headers.get(ADMIT_HEADER);
     if (request.headers.get('Upgrade') !== 'websocket' || raw === null) return refused('not-found', 404);
     const who = JSON.parse(raw) as Admission;
-    // The one wait, so it comes first: from here to the accept nothing else runs, and one nonce is used once.
-    const crowded = who.role === 'computer' && !this.record && !(await this.env.ROOM_LIMITER.limit({ key: who.from })).success;
+    // No wait from here to the accept, so nothing else runs, and one nonce is used once.
     const now = nowSeconds();
 
     // A signed connect is good for the window either side of its time, so its
@@ -143,6 +146,12 @@ export class RelayRoom extends DurableObject<Env> {
       pairing = this.admitUnderPairing(who, now);
       if (pairing === undefined) return this.mayRefuse(who) ? refused('not-allowed', 403) : refused('no-room', 404);
     }
+    // Before anything is written, and only of keys that would be let in, which are few.
+    const wholeAt = Date.now() - (CONNECTS.burst / CONNECTS.perSecond) * 1000;
+    for (const [key, { at }] of this.connects) if (at < wholeAt) this.connects.delete(key);
+    const connects = this.connects.get(who.key) ?? bucket(CONNECTS.burst, Date.now());
+    this.connects.set(who.key, connects);
+    if (!take(connects, CONNECTS, 1, Date.now())) return refused('key-limit', 429);
     const tag = tagOf(who);
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS.room || this.ctx.getWebSockets(tag).length >= MAX_SOCKETS.key) {
       return refused('socket-limit', 429);
@@ -164,7 +173,6 @@ export class RelayRoom extends DurableObject<Env> {
       own: flowBuckets(computer ? COMPUTER_FLOW : PHONE_FLOW, Date.now()), all: this.all, from: who.from, uncounted: 0,
       ...(pairing === undefined ? {} : { pairing }),
       ...(computer && this.pairing ? { open: this.pairing } : {}),
-      ...(crowded ? { crowded } : {}),
     } satisfies Attachment);
 
     if (computer) this.computerArrived(server);
@@ -223,7 +231,7 @@ export class RelayRoom extends DurableObject<Env> {
     const frame = decodeFrame(new Uint8Array(message), who.role);
     if (!frame.ok) return this.cut(ws, 'bad-frame', CLOSE.badFrame, frame.error);
 
-    if (frame.value.kind === 'control') this.control(ws, frame.value.message);
+    if (frame.value.kind === 'control') await this.control(ws, frame.value.message);
     else if (who.role === 'phone') this.fromPhone(ws, who, frame.value);
     else this.fromComputer(ws, frame.value);
     // Last, and after the frame went on: a wait before it would let the next one pass it.
@@ -232,8 +240,17 @@ export class RelayRoom extends DurableObject<Env> {
 
   /** Counts a lot of frames against the address, over all its rooms, and closes the socket that took it past its limit. */
   private async countLot(ws: WebSocket, from: string): Promise<void> {
-    const { success } = await this.env.FRAME_LIMITER.limit({ key: from });
-    if (!success && ws.readyState === OPEN) this.cut(ws, 'address-frames', CLOSE.rateLimited, 'too many frames from this address');
+    if (await this.addressMay(from, (meter) => meter.takeFrames(FRAMES_PER_LOT))) return;
+    if (ws.readyState === OPEN) this.cut(ws, 'address-frames', CLOSE.rateLimited, 'too many frames from this address');
+  }
+
+  /** Asks the address's meter. One that cannot answer says no, or flooding it would be the way around it. */
+  private async addressMay(from: string, ask: (meter: DurableObjectStub<AddressMeter>) => Promise<boolean>): Promise<boolean> {
+    try {
+      return await ask(this.env.ADDRESS_METER.getByName(from));
+    } catch {
+      return false;
+    }
   }
 
   /** Takes a frame off the socket's allowance and the room's. Says what ran out. */
@@ -253,8 +270,9 @@ export class RelayRoom extends DurableObject<Env> {
   private afterClose(ws: WebSocket, who: Attachment | undefined): void {
     const late = (who?.late ?? 0) + 1;
     if (who) ws.serializeAttachment({ ...who, late } satisfies Attachment);
+    // A frame before the reset, which loses what is counted as it happens.
+    if (late === MAX_FRAMES_AFTER_CLOSE) count(this.env, 'cut', 'ignored-close');
     if (late <= MAX_FRAMES_AFTER_CLOSE) return;
-    count(this.env, 'cut', 'ignored-close');
     // There is no way to drop one socket. Those the room still serves dial again.
     this.ctx.abort('a closed socket went on sending');
   }
@@ -286,22 +304,20 @@ export class RelayRoom extends DurableObject<Env> {
 
   // ---- control from the computer -------------------------------------------
 
-  private control(computer: WebSocket, message: ControlMessage): void {
+  private async control(computer: WebSocket, message: ControlMessage): Promise<void> {
     switch (message.type) {
       case 'allowlist': {
         amend(computer, { told: true });
         const keep = new Set(message.phones);
         this.revoke(this.allowedKeys().filter((key) => !keep.has(key)));
-        this.allow(computer, message.phones);
-        return;
+        return this.allow(computer, message.phones);
       }
       case 'allow': {
         if (!this.isAllowed(message.phone) && this.allowedKeys().length >= LIMITS.maxPhones) {
           send(computer, { kind: 'control', message: { type: 'error', code: 'too-many-phones', detail: `a room allows ${LIMITS.maxPhones} phones` } });
           return;
         }
-        this.allow(computer, [message.phone]);
-        return;
+        return this.allow(computer, [message.phone]);
       }
       case 'revoke':
         this.revoke([message.phone]);
@@ -330,19 +346,20 @@ export class RelayRoom extends DurableObject<Env> {
     }
   }
 
-  private allow(computer: WebSocket, keys: string[]): void {
+  private async allow(computer: WebSocket, keys: string[]): Promise<void> {
     const added = keys.filter((key) => !this.isAllowed(key));
-    if (added.length > 0 && !this.add(computer, added)) return;
+    // Nothing else happens in the room meanwhile: what the computer says next is about the list this makes.
+    if (added.length > 0 && !(await this.ctx.blockConcurrencyWhile(() => this.add(computer, added)))) return;
     // A phone admitted to pair is now the computer's own: the pairing ending no longer closes it.
     for (const key of keys) for (const phone of this.live(phoneTag(key))) amend(phone, { pairing: undefined });
   }
 
   /** Stores the phones, or closes the computer that adds too many. */
-  private add(computer: WebSocket, keys: string[]): boolean {
+  private async add(computer: WebSocket, keys: string[]): Promise<boolean> {
     const now = Date.now();
     const newPhones = this.record?.newPhones ?? bucket(NEW_PHONES.start, now);
-    const crowded = !this.record && attachmentOf(computer)?.crowded;
-    if (crowded || !take(newPhones, NEW_PHONES, keys.length, now)) {
+    const from = attachmentOf(computer)?.from ?? '';
+    if (!take(newPhones, NEW_PHONES, keys.length, now) || !(await this.addressMay(from, (meter) => meter.takeNewPhones(keys.length)))) {
       this.cut(computer, 'new-phones', CLOSE.rateLimited, 'too many new phones');
       return false;
     }
@@ -370,6 +387,7 @@ export class RelayRoom extends DurableObject<Env> {
   private save(): void {
     if (!this.record) return;
     this.record.nonces = [...this.nonces];
+    this.record.connects = [...this.connects];
     this.ctx.storage.kv.put(RECORD, this.record);
   }
 

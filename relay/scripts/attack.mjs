@@ -1,7 +1,8 @@
 /**
  * Attacks the relay as a stranger would, and says whether each attack stopped
- * where src/limits.ts and wrangler.jsonc say. Beside them, honest traffic at
- * its busiest, which must get through.
+ * where src/limits.ts and wrangler.jsonc say, and whether what must hold on
+ * Cloudflare holds without its rate limit binding. Beside them, honest traffic
+ * at its busiest, which must get through.
  *
  *   npm run attack      # a minute or so; exits 1 when a limit did not hold
  *
@@ -282,19 +283,46 @@ const attacks = {
   },
 };
 
-/** Against a relay that takes 60 lots of 512 a minute from an address and not 600, which this computer might not send in time. */
-const crowd = {
+/**
+ * Against a relay whose rate limit binding stops nobody. Cloudflare's counts late
+ * and let 200 connects at once by, where the one of `wrangler dev` counts exactly.
+ */
+const unfiltered = {
+  'one key gets 20 at once in its room, and then one each 3 seconds': async () => {
+    const who = identity();
+    const start = Date.now();
+    const seen = await tally(60, () => connect({ who }));
+    const most = 21 + (Date.now() - start) / 3000;
+    return [seen['101'] >= 20 && seen['101'] <= most && seen['101'] + seen['429 key-limit'] === 60, seen];
+  },
+  'one address adds 60 phones to its rooms at once, and then one a minute': async () => {
+    const from = freshAddress();
+    const lines = [];
+    for (let i = 0; i < 12; i++) {
+      const { line } = await connect({ from });
+      await line.control({ type: 'allowlist', phones: Array.from({ length: 8 }, () => identity().key) });
+      lines.push(line);
+    }
+    await wait(500);
+    // Seven rooms of 8 are 56; each that asked for more than was left was closed.
+    const kept = lines.filter((line) => line.code === undefined).length;
+    return [kept === 7 && lines.every((line, i) => i < 7 || line.code === 4008), { rooms: 12, kept }];
+  },
   'one address that floods from 100 rooms at once is stopped by what they send together': async () => {
     const from = freshAddress();
     const sockets = [];
     for (let i = 0; i < 100; i++) sockets.push(await connect({ from }));
-    // A thousand each is far under every room's own limit.
+    const start = Date.now();
+    // 3,500 each is under every room's own limit.
     await Promise.all(sockets.map(async ({ line, room }) => {
-      for (let i = 0; i < 1000; i++) await line.data(room, 1);
-      await line.until(() => line.frames > 1000 || line.code !== undefined, 30_000);
+      for (let i = 0; i < 3500 && line.code === undefined; i++) await line.data(room, 1);
+      await line.until(() => line.frames > 3500 || line.code !== undefined, 30_000);
     }));
+    const taken = sockets.reduce((sum, { line }) => sum + line.frames, 0);
     const closed = sockets.filter(({ line }) => line.code === 4008).length;
-    return [closed >= 30, { rooms: 100, closed }];
+    // Of each socket up to two lots are not counted yet, or were on their way.
+    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 1024;
+    return [closed > 0 && taken <= most, { rooms: 100, closed, taken, most: Math.round(most) }];
   },
 };
 
@@ -308,10 +336,10 @@ const stopped = {
 // Each attack comes from addresses and keys of its own, so none spends another's limits.
 const folder = fileURLToPath(new URL('..', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'relay-attack-'));
-const small = join(scratch, 'wrangler.jsonc');
-writeFileSync(small, readFileSync(join(folder, 'wrangler.jsonc'), 'utf8')
-  .replace('"src/index.ts"', JSON.stringify(join(folder, 'src/index.ts'))).replaceAll('"limit": 600', '"limit": 60'));
-const failed = (await against(attacks)) + (await against(crowd, '--config', small)) + (await against(stopped, '--var', 'RELAY_STOP:1'));
+const open = join(scratch, 'wrangler.jsonc');
+writeFileSync(open, readFileSync(join(folder, 'wrangler.jsonc'), 'utf8')
+  .replace('"src/index.ts"', JSON.stringify(join(folder, 'src/index.ts'))).replace(/"limit": \d+/g, '"limit": 1000000000'));
+const failed = (await against(attacks)) + (await against(unfiltered, '--config', open)) + (await against(stopped, '--var', 'RELAY_STOP:1'));
 rmSync(scratch, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : 'all held');
 process.exit(failed ? 1 : 0);
