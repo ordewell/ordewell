@@ -260,6 +260,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     },
     modelResolver: services.modelResolver,
     settings: () => sessionRuntimeSettings(services.settingsService.getAll()),
+    onDelegationTold: () => sendRunSettings(),
     // The restore snapshot goes with it, or the next window would save the session back (ADR-0049 L9).
     onDeletedElsewhere: () => handleNewSession(managerDeps),
   });
@@ -520,11 +521,11 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     const run = shownRunSettings();
     // A session started next opens with the file, and with no plan open there is no run this can move.
     if (!managerDeps.session.planState) managerDeps.session.applyRunSettings(run);
-    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions);
+    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions, managerDeps.session.delegationPending);
   }
 
   function shownRunBlock(): RunBlock {
-    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, delegationOffered: delegationOffered() };
+    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, delegationOffered: delegationOffered(), delegationPending: managerDeps.session.delegationPending };
   }
 
   /** A click in the Settings panel's Run block, its risks accepted. A limit that is no whole number from 1 up is not saved. */

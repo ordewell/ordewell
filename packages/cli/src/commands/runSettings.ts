@@ -2,7 +2,7 @@ import type { GlobalRunSettings } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { positionals } from '../utils';
 import {
-  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, TREE_BUDGET_SUGGESTION, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
+  ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SHAPE_LIMITS, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, treeBudgetField, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary,
 } from '@ordewell/core';
 import { connect, fail } from './shared';
 
@@ -18,6 +18,8 @@ const TRAILER_USAGE = 'Usage: ordewell trailer [on|off]';
 const AUTORUN_USAGE = 'Usage: ordewell autorun [on|off]';
 const CONNECTORS_USAGE = 'Usage: ordewell connectors [on|off]';
 const DELEGATION_USAGE = 'Usage: ordewell delegation [on|off|<tokens>]';
+/** A plain number stays a count, since scripts pass one: only the M makes it millions. */
+const TOKENS_FORM = '<tokens> is a count of tokens, or millions with an M: 200M, 7.5M.';
 /** The tree's shape limits (ADR-0055 D19) and the word each is set by, with the cap the daemon refuses past. */
 const SHAPE_WORDS = {
   depth: { limit: 'depth', field: 'delegationDepth', what: 'levels below your plan' },
@@ -119,6 +121,9 @@ export async function handleAutorun(subArgs: string[], injectedApi?: ApiClient):
   if (enabled) console.log(AUTORUN_RISK);
 }
 
+/** The command names no session, so it reaches none that is open (ADR-0030). */
+const OPEN_SESSIONS_KEEP = 'Sessions already open keep their own setting: change it in each, with /settings or its Settings.';
+
 export async function handleDelegation(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [arg, value] = positionals(subArgs);
   const shape = arg !== undefined && Object.hasOwn(SHAPE_WORDS, arg) ? SHAPE_WORDS[arg as keyof typeof SHAPE_WORDS] : null;
@@ -128,7 +133,7 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
   if (shape && count === null) fail(`${DELEGATION_USAGE.replace('[on|off|<tokens>]', `${arg} <n>`)}: a whole number from 1 to ${SHAPE_LIMITS[shape.limit].hard}.`);
   const turnOn = arg === 'on';
   let tokens = shape || arg === undefined || turnOn ? null : parseDelegation(arg);
-  if (arg !== undefined && !shape && !turnOn && tokens === null) fail(DELEGATION_USAGE);
+  if (arg !== undefined && !shape && !turnOn && tokens === null) fail(`${DELEGATION_USAGE}. ${TOKENS_FORM}`);
 
   const api = await connect(subArgs, injectedApi);
   const settings = await api.getSettings();
@@ -150,14 +155,15 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
     // The limits hold while it is on and are kept while it is off (ADR-0055 D19).
     console.log(treeShapeSummary(settings.run));
     console.log(`  ${DELEGATION_USAGE}`);
+    console.log(`  ${TOKENS_FORM} ${TREE_BUDGET_SUGGESTION}`);
     console.log(shapeUsage());
-    console.log('  A change applies to new sessions.');
+    console.log(`  A change applies to new sessions. ${OPEN_SESSIONS_KEEP}`);
     return;
   }
   await save(api, { delegationTokens: tokens });
-  console.log(`${delegationSummary((await api.getSettings()).run)}, for new sessions.`);
+  console.log(`${delegationSummary((await api.getSettings()).run)}, for new sessions. ${OPEN_SESSIONS_KEEP}`);
   const tooSmall = treeBudgetWarning(tokens);
-  if (tooSmall) console.log(tooSmall);
+  if (tooSmall) console.log(`${tooSmall} The suggested one is \`ordewell delegation ${treeBudgetField(SUGGESTED_TREE_BUDGET)}M\`.`);
   if (tokens > 0) {
     console.log(`${SUBPLANNER_SCOPE} ${SUBPLANNER_ACCOUNTING}`);
     console.log(DELEGATION_RISK);

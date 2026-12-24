@@ -33,7 +33,7 @@ export const parallelScope = (subplanners: boolean): string =>
 export const parallelHint = (limit: number, subplanners: boolean): string =>
   `Up to ${limit} task${limit === 1 ? '' : 's'} at once in a run. ${parallelScope(subplanners)}`;
 export const delegationSummary = (run: GlobalRunSettings): string =>
-  `Delegation: ${run.delegationTokens > 0 ? `on, ${run.delegationTokens} tokens for a tree` : run.delegationBudget > 0 ? `off, ${run.delegationBudget} tokens kept for a tree` : 'off'}`;
+  `Delegation: ${run.delegationTokens > 0 ? `on, ${treeTokens(run.delegationTokens)} for a tree` : run.delegationBudget > 0 ? `off, ${treeTokens(run.delegationBudget)} kept for a tree` : 'off'}`;
 
 /** The tree's shape limits (ADR-0055 D19), which hold while delegation is on and are kept while it is off. */
 export const treeShapeSummary = (run: GlobalRunSettings): string =>
@@ -126,6 +126,11 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner working on its own branch. A subplanner stays inside the mandate it is given and cannot widen it; this setting grants nothing else.';
+/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
+export const SUBPLANNER_APPLIES = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+/** What a surface says while a change of it waits for that message (`delegationPending`). */
+export const SUBPLANNER_PENDING = 'applies with your next message';
+export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
 export const SUBPLANNER_ACCOUNTING = 'The budget is one allowance of tokens for the whole tree, counted approximately from what runners report: usage arrives after a call, so a tree can pass it a little.';
 export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it. You confirm once, when you turn Subplanners on.';
 
@@ -134,22 +139,67 @@ export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it appr
  * (ADR-0055 D19), in the box where it has one and as a hint where it has none.
  * Only offered: nothing is saved until the user confirms it, as before.
  */
-export const SUGGESTED_TREE_BUDGET = 100_000_000;
-/** Below this a tree's subplanners may spend their budgets planning, and a surface warns (ADR-0055 D19). */
-export const LOW_TREE_BUDGET = 10_000_000;
-const tokens = (n: number): string => n.toLocaleString('en-US');
-export const TREE_BUDGET_SUGGESTION = `A subplanner spends millions of tokens planning before its tasks start, since every call is charged its whole context: ${tokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget for a tree.`;
+export const SUGGESTED_TREE_BUDGET = 200_000_000;
+/** Below this a tree may run out in its planning or its first few tasks, and a surface warns (ADR-0055 D19). */
+export const LOW_TREE_BUDGET = 30_000_000;
+
+const MILLION = 1_000_000;
+/** From here a number typed as millions is a full count of tokens: as millions it would be a hundred billion of them. */
+const FULL_COUNT_FROM = 100_000;
+const inMillions = (tokens: number): string => (tokens / MILLION).toLocaleString('en-US', { maximumFractionDigits: 6 });
+
+/** A tree budget as every surface words it: in millions, or as a plain count where that would read as nothing. */
+export const treeTokens = (tokens: number): string =>
+  tokens < 10_000 ? plural(tokens, 'token', 'tokens').replace(/^\d+/, tokens.toLocaleString('en-US')) : `${inMillions(tokens)} million tokens`;
+
+/** Beside a field that takes a tree budget: what its number counts. */
+export const TREE_BUDGET_UNIT = 'million tokens';
+/** Under such a field, where its text is no budget. */
+export const NOT_A_TREE_BUDGET = 'A number of millions, such as 200 or 7.5.';
+
+/** A saved budget as such a field shows it: text {@link parseTreeBudget} reads back as that very budget. */
+export const treeBudgetField = (tokens: number): string =>
+  tokens >= FULL_COUNT_FROM * MILLION ? String(tokens) : (tokens / MILLION).toFixed(6).replace(/\.?0+$/, '');
+
+/** `text`, a plain decimal number of millions, as tokens; null for anything else, a part of a token included. */
+function millions(text: string): number | null {
+  if (!/^(\d+(\.\d{1,6})?|\.\d{1,6})$/.test(text)) return null;
+  const n = Number(text);
+  return n > 0 && n < FULL_COUNT_FROM ? Math.round(n * MILLION) : null;
+}
+
+/**
+ * A tree budget typed in a field that reads "million tokens": `200` or `7.5`,
+ * an `M` after it or not. A number that could only be a full count is one, so
+ * 200000000 is 200 million tokens and never 200 trillion. A comma groups a full
+ * count or stands for the decimal point; where it could be either, as in
+ * `1,500`, this answers null and the field asks again.
+ */
+export function parseTreeBudget(typed: string): number | null {
+  const text = typed.trim().replace(/m$/i, '');
+  const count = /^[1-9]\d{0,2}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text;
+  if (text === typed.trim() && /^\d+$/.test(count) && Number(count) >= FULL_COUNT_FROM) {
+    return Number.isSafeInteger(Number(count)) ? Number(count) : null;
+  }
+  return count === text ? millions(/^\d+,\d+$/.test(text) ? text.replace(',', '.') : text) : null;
+}
+
+/** What a tree budget buys (ADR-0055 D19), measured on real runs, for wherever a surface has the user choose one. */
+export const TREE_BUDGET_BUYS = 'A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.';
+export const TREE_BUDGET_SUGGESTION = `${treeTokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget for a tree. ${TREE_BUDGET_BUYS}`;
+/** The button beside a budget warned of: the suggestion in one click, never taken by itself. */
+export const USE_SUGGESTED_BUDGET = `Use ${treeTokens(SUGGESTED_TREE_BUDGET)}`;
 
 /** What a surface says of a tree budget too small to get past planning; null for none, or one big enough. */
 export function treeBudgetWarning(budget: number): string | null {
   return budget > 0 && budget < LOW_TREE_BUDGET
-    ? `Under ${tokens(LOW_TREE_BUDGET)} tokens a tree may spend it all planning and stop blocked: each delegated task needs at least ${tokens(MIN_DELEGATED_TOKENS)}.`
+    ? `Under ${treeTokens(LOW_TREE_BUDGET)} a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least ${inMillions(MIN_DELEGATED_TOKENS)} million.`
     : null;
 }
 
 /** What a tree budget comes to, wherever a surface shows one: `note` is what that surface adds, and a budget too small to get past planning carries its warning last (ADR-0055 D19). */
 export function treeBudgetHint(budget: number, note?: string): string {
-  return [`A tree of plans may spend up to ${tokens(budget)} ${budget === 1 ? 'token' : 'tokens'}.`, note, treeBudgetWarning(budget)].filter(Boolean).join(' ');
+  return [`A tree of plans may spend up to ${treeTokens(budget)}.`, note, treeBudgetWarning(budget)].filter(Boolean).join(' ');
 }
 
 /** `on`/`off` as a switch's value; null for anything else. */
@@ -157,9 +207,14 @@ export function parseSwitch(arg: string): boolean | null {
   return arg === 'on' ? true : arg === 'off' ? false : null;
 }
 
-/** A delegation setting as typed: `off`, which is 0, or the tree's budget in tokens; null for anything else. */
+/**
+ * A delegation setting as typed on the command line: `off`, which is 0, or the
+ * tree's budget; null for anything else. A plain number stays a count of
+ * tokens, since scripts pass one, and only an `M` makes it millions: `200M`.
+ */
 export function parseDelegation(arg: string): number | null {
-  return arg === 'off' ? 0 : parseCount(arg, 1);
+  if (arg === 'off') return 0;
+  return /m$/i.test(arg) ? millions(arg.slice(0, -1)) : parseCount(arg, 1);
 }
 
 /** A whole number at least `min`, as typed; null for anything else. */

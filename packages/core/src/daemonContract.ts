@@ -893,6 +893,12 @@ export interface SettingsResponse {
    * daemon older than the field, which offered delegation only in a checkout.
    */
   delegationOffered?: boolean;
+  /**
+   * Set while a change of Subplanners made in the named open session has not
+   * reached its planner, which takes it with the user's next message
+   * (ADR-0055 D21). Absent once it has, and where no session is named.
+   */
+  delegationPending?: boolean;
 }
 
 /** What `PATCH /api/settings/containers` answers: why the change was refused, if it was, and where the setting stands. */

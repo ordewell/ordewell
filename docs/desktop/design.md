@@ -2292,19 +2292,22 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   bordered `inset` box under the label: "Turn Subplanners on?", what a
   subplanner may do with no person reading its plan, and how the budget is
   counted, then Turn on and Cancel. With no budget kept, the box holds a Tree
-  budget field filled with 100,000,000, under a line that says why that is a
+  budget field filled with 200, `million tokens` beside it, under a line that says why that is a
   reasonable first budget, and Turn on is disabled while it holds no number above
-  0; under the field, a budget below 10,000,000 is warned of. Cancel saves
+  0; under the field, a budget below 30 million is warned of, with a button that
+  fills in the suggestion, there for a low kept budget too. Cancel saves
   nothing. Turning off writes only the budget's 0, so the daemon
-  keeps the budget and the shape for next time. While it is on, four Count fields
+  keeps the budget and the shape for next time. While it is on, four fields
   sit indented under it, each with a hint that names its value: Tree budget
-  (tokens, at least 1, with the same warning below 10,000,000), Maximum depth
+  (millions of tokens, decimals taken, a full count read as tokens, text that is
+  none put back to the saved budget, with the same warning and button), Maximum depth
   (1 to 4), Delegated tasks per plan (1 to 30) and Tasks per child plan (1 to 100); the ceilings are core's
   `SHAPE_LIMITS`.
   The whole group shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
-  the hint, a second line says a change applies the next time a planner
-  conversation opens (a new session, or one reopened), and, while it is off with a
+  the hint, a second line says a change applies to this session with the
+  next message, is the default for new ones and reaches no other open session; until
+  that message, one more line says the change still waits for it; and, while it is off with a
   budget kept, a third says the budget is kept and turning it on asks first.
 
 ### Radii, elevation and motion

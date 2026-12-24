@@ -28,7 +28,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask, DiscoveredModel } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRefusedPlannerModel, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, keyTipContext, orderByChoice, plannerModelName, typedPlannerModelId, unlistedPicks, runnerChoice, runnerEntryChoice, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
 import { useShortWindow } from './shortWindow';
@@ -63,8 +63,10 @@ function withoutRepeatOf(blocks: DisplayBlock[], error: string): DisplayBlock[] 
  * run the run's own where a guard, a failure or another window left it
  * different.
  */
-function runSettingsSummary(run: GlobalRunSettings | undefined, runSettings: RunSettings | undefined, isExecuting: boolean, delegationOffered: boolean): React.ReactNode {
-  if (!run) return null;
+function runSettingsSummary(shown: { run: GlobalRunSettings; delegationPending?: boolean } | null, runSettings: RunSettings | undefined, isExecuting: boolean, delegationOffered: boolean): React.ReactNode {
+  if (!shown) return null;
+  const { run, delegationPending } = shown;
+  const delegation = run.delegationTokens > 0 ? 'Delegation' : delegationPending ? 'Delegation off' : null;
   const level = SUPERVISOR_LEVEL_LABEL[run.supervisorLevel];
   const actual = !isExecuting || !runSettings ? null
     : runSettings.unsupervised ? 'unsupervised'
@@ -76,7 +78,7 @@ function runSettingsSummary(run: GlobalRunSettings | undefined, runSettings: Run
       </span>
       {run.mergeAtGatesAutomatically && <span className="plan-dock-summary">Merge automatically</span>}
       {run.autorun && <span className="plan-dock-summary">Autorun</span>}
-      {delegationOffered && run.delegationTokens > 0 && <span className="plan-dock-summary">Delegation</span>}
+      {delegationOffered && delegation && <span className="plan-dock-summary">{delegationPending ? `${delegation}: ${SUBPLANNER_PENDING}` : delegation}</span>}
     </>
   );
 }
@@ -1361,7 +1363,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           </span>
           <span className="plan-dock-title">Plan</span>
           <span className="plan-dock-summary">{planSummaryLabel(liveTasks)}</span>
-          {runSettingsSummary(host.runSettings?.run, plan.runSettings, isExecuting, delegationOffered)}
+          {runSettingsSummary(host.runSettings, plan.runSettings, isExecuting, delegationOffered)}
           {/* A collapse is always honoured, including mid-run — so the bar has to
               say when a task is blocked on the user, or the approval would sit
               unseen behind it. */}
@@ -1767,7 +1769,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             tasks={plan.tasks}
             isolationPreview={host.isolationPreview}
             runSettings={host.runSettings}
-            settings={runSettingsSummary(host.runSettings?.run, plan.runSettings, isExecuting, delegationOffered)}
+            settings={runSettingsSummary(host.runSettings, plan.runSettings, isExecuting, delegationOffered)}
             onApprove={requestStart}
             onAskForChanges={() => chatContainerRef.current?.querySelector<HTMLTextAreaElement>('.chat-input-wrapper textarea')?.focus()}
             onEditSettings={() => setOwnSettingsRequest((n) => n + 1)}

@@ -480,7 +480,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       const answer = {
         ...(workspaceFresh ? withoutPlanner(action.settings) : {}),
         ...(plannerFresh ? plannerOf(action.settings) : {}),
-        ...(runFresh ? { run: action.settings.run, ...(delegationOffered === undefined ? {} : { delegationOffered }) } : {}),
+        ...(runFresh ? { run: action.settings.run, ...(delegationOffered === undefined ? {} : { delegationOffered }), delegationPending: action.settings.delegationPending === true } : {}),
       };
       const applied = applySettings(state, answer, runFresh);
       const next = workspaceFresh || plannerFresh ? showPickedPlanner(applied) : applied;
