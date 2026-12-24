@@ -84,8 +84,8 @@ ios/OrdewellKit/scripts/swift-test-clt.sh
 ```
 
 `FakeComputer.swift` is a computer on the vectors' test keys, behind a relay in
-memory. To run it behind the real relay too, start one and name it (this needs
-Node, so CI skips it):
+memory. To run it behind the real relay too, start one and name it (CI skips
+it: its job has no `relay/` nor its npm packages):
 
 ```sh
 (cd relay && npm ci && npx wrangler dev --port 8787)   # in another terminal
@@ -98,6 +98,19 @@ On a simulator, as CI does:
 ```sh
 cd ios/OrdewellKit
 xcodebuild test -scheme OrdewellKit -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+CI first boots its new simulator with `scripts/boot-quiet-simulator.mjs`, which
+leaves out the home screen, widgets, Siri and every other service the tests do
+not use. Starting them all keeps a runner's three processors busy for about ten
+minutes, and the first web view test waited 10 to 15 minutes for its turn. The
+services stay off in that simulator, so give it one of its own:
+
+```sh
+udid=$(xcrun simctl create quiet 'iPhone 17')
+node ios/OrdewellKit/scripts/boot-quiet-simulator.mjs "$udid"
+(cd ios/OrdewellKit && xcodebuild test -scheme OrdewellKit -destination "id=$udid")
+xcrun simctl delete "$udid"
 ```
 
 ## The session screen

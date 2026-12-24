@@ -846,6 +846,8 @@ jobs:
         run: |
           device=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
           echo "Testing on simulator $device"
+          # A full first boot keeps this machine busy for ten minutes, and the web view tests with it.
+          node scripts/boot-quiet-simulator.mjs "$device"
           # Not -quiet, so the log keeps swift-testing's count of the tests that ran.
           xcodebuild test -scheme OrdewellKit -destination "id=$device"
 
