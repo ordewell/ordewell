@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { DAEMON_CALL_TIMEOUT_MS, tokenSubprotocols } from '@ordewell/core/daemon-client';
+import { unusedPort } from '@ordewell/core/testing';
 import type { StreamEvent } from '../../../shared/bridge';
 import { DaemonProxy } from '../proxy';
 
@@ -37,14 +38,6 @@ async function daemon(answer: (seen: Seen, res: http.ServerResponse) => void): P
     server.close(() => resolve());
   }));
   return { port: (server.address() as AddressInfo).port, seen, wss };
-}
-
-async function freePort(): Promise<number> {
-  const server = http.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
 }
 
 describe('DaemonProxy.call', () => {
@@ -116,7 +109,7 @@ describe('DaemonProxy.call', () => {
   });
 
   it('says the daemon is not running and reports it unreachable when nothing listens', async () => {
-    const port = await freePort();
+    const port = await unusedPort();
     const onUnreachable = vi.fn();
     const proxy = new DaemonProxy({ port: () => port, token: () => 't', onUnreachable });
     expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon is not running.' });

@@ -1,12 +1,11 @@
 import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { createServer, request } from 'http';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { createServer as createNetServer } from 'net';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { daemonBuild, daemonBuildFailure } from './daemonBuild';
-import { patient, removeDir } from '@ordewell/core/testing';
+import { patient, removeDir, unusedPort } from '@ordewell/core/testing';
 import { WebSocket } from 'ws';
 import { IDLE_POLL_MS } from '../idleExit';
 
@@ -23,18 +22,7 @@ beforeAll(() => {
   }
 }, patient(60_000));
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort) => {
-    const srv = createNetServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const address = srv.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      srv.close(() => resolvePort(port));
-    });
-  });
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 15000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = patient(15_000)): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error('timed out waiting for the daemon');
@@ -60,7 +48,7 @@ async function endDaemon(child: ChildProcess, home: string): Promise<void> {
 async function daemonWithPidFile(name: string, ...extra: string[]) {
   const home = mkdtempSync(join(tmpdir(), `ordewell-daemon-${name}-`));
   mkdirSync(join(home, '.ordewell'));
-  const port = await freePort();
+  const port = await unusedPort();
   const pidFile = join(home, '.ordewell', `server-${port}.pid`);
   const child = spawn(process.execPath, [
     resolve(__dirname, '../../dist/server/main.js'),
@@ -71,8 +59,15 @@ async function daemonWithPidFile(name: string, ...extra: string[]) {
     env: { HOME: home, USERPROFILE: home, PATH: '', AI_PROVIDER: 'codex', ORDEWELL_ENABLED_RUNNERS: 'codex' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
+  let said = '';
+  child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
+  /** Listening, with its own PID in the file. A daemon that ended instead says why at once, not as a timeout. */
+  const up = () => waitFor(() => {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon ended before it listened: ${said}`);
+    try { return readFileSync(pidFile, 'utf8').trim() === String(child.pid); } catch { return false; }
+  });
   const close = () => endDaemon(child, home);
-  return { child, pidFile, home, port, close };
+  return { child, pidFile, home, port, up, close };
 }
 
 // A signal on Windows is TerminateProcess, which runs no handler: the daemon
@@ -83,7 +78,7 @@ const signalsRunNoHandler = process.platform === 'win32';
 describe('daemon startup', () => {
   it('defers desktop model discovery until a client asks, and keeps it available on demand', async () => {
     const home = mkdtempSync(join(tmpdir(), 'ordewell-desktop-discovery-'));
-    const port = await freePort();
+    const port = await unusedPort();
     const pidFile = join(home, 'daemon.pid');
     const discovery = join(home, 'discovery');
     const preload = join(home, 'probes.cjs');
@@ -124,7 +119,7 @@ describe('daemon startup', () => {
     mkdirSync(join(home, '.ordewell'));
     // A base URL on a closed loopback port: whatever asks the provider's catalog is refused here, never sent out.
     writeFileSync(join(home, '.ordewell', '.env'), 'OPENROUTER_API_KEY=sk-or-saved\nOPENROUTER_BASE_URL=http://127.0.0.1:9/api/v1\n');
-    const port = await freePort();
+    const port = await unusedPort();
     const pidFile = join(home, 'daemon.pid');
     const child = spawn(process.execPath, [resolve(__dirname, '../../dist/server/main.js'), '--port', String(port), '--pid-file', pidFile, '--desktop-app'], {
       env: { HOME: home, USERPROFILE: home, PATH: '', ORDEWELL_DIRENV: '0', ORDEWELL_NO_VERSION_CHECK: '1', ORDEWELL_NO_MODELS_DEV: '1' },
@@ -143,11 +138,9 @@ describe('daemon startup', () => {
   });
 
   it('writes its PID file only once listening', async () => {
-    const { child, pidFile, close } = await daemonWithPidFile('pid');
+    const { child, pidFile, up, close } = await daemonWithPidFile('pid');
     try {
-      await waitFor(() => {
-        try { return readFileSync(pidFile, 'utf8').trim() === String(child.pid); } catch { return false; }
-      });
+      await up();
       expect(readFileSync(pidFile, 'utf8').trim()).toBe(String(child.pid));
     } finally {
       await close();
@@ -155,11 +148,9 @@ describe('daemon startup', () => {
   });
 
   it.skipIf(signalsRunNoHandler)('removes its PID file on shutdown', async () => {
-    const { child, pidFile, close } = await daemonWithPidFile('pid-removed');
+    const { child, pidFile, up, close } = await daemonWithPidFile('pid-removed');
     try {
-      await waitFor(() => {
-        try { return readFileSync(pidFile, 'utf8').trim() === String(child.pid); } catch { return false; }
-      });
+      await up();
 
       child.kill('SIGTERM');
       await new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
@@ -172,10 +163,10 @@ describe('daemon startup', () => {
   // What a stop the OS refused a signal falls back to, and unlike a signal on
   // Windows it runs the daemon's own cleanup there too.
   it('shuts down on a request with its token, removing its PID and token files', async () => {
-    const { child, pidFile, home, port, close } = await daemonWithPidFile('shutdown-request');
+    const { child, pidFile, home, port, up, close } = await daemonWithPidFile('shutdown-request');
     const tokenFile = join(home, '.ordewell', `server-${port}.token`);
     try {
-      await waitFor(() => existsSync(pidFile) && existsSync(tokenFile));
+      await up();
       const exited = new Promise<void>((resolveExit) => child.once('close', () => resolveExit()));
       const status = await new Promise<number>((resolveStatus, reject) => {
         const req = request({
@@ -199,13 +190,11 @@ describe('daemon startup', () => {
     // delivers SIGINT to the whole foreground group — this daemon included.
     // Treating it as a stop would kill every in-memory session under the login
     // the user only meant to cancel.
-    const { child, pidFile, close } = await daemonWithPidFile('sigint', '--watch-parent', String(process.pid));
+    const { child, pidFile, up, close } = await daemonWithPidFile('sigint', '--watch-parent', String(process.pid));
     let closed = false;
     child.once('close', () => { closed = true; });
     try {
-      await waitFor(() => {
-        try { return readFileSync(pidFile, 'utf8').trim() === String(child.pid); } catch { return false; }
-      });
+      await up();
 
       child.kill('SIGINT');
       await new Promise((resolveTick) => setTimeout(resolveTick, 500));
@@ -261,13 +250,12 @@ describe.concurrent('a daemon that outlives its TUI', () => {
     return Number(execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim());
   }
 
-  const listening = (pidFile: string) => waitFor(() => existsSync(pidFile));
   const exited = (child: ReturnType<typeof spawn>) => child.exitCode !== null || child.signalCode !== null;
 
   it('exits by itself once its TUI is gone, nothing is under way and no client is connected', async () => {
-    const { child, pidFile, close } = await daemonWithPidFile('idle-exit', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    const { child, pidFile, up, close } = await daemonWithPidFile('idle-exit', '--watch-parent', String(gonePid()), '--exit-when-idle');
     try {
-      await listening(pidFile);
+      await up();
 
       await waitFor(() => exited(child), patient(20_000));
 
@@ -279,9 +267,9 @@ describe.concurrent('a daemon that outlives its TUI', () => {
   }, patient(40_000));
 
   it('stays while a client follows it, and exits after that client leaves', async () => {
-    const { child, pidFile, home, port, close } = await daemonWithPidFile('idle-client', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    const { child, home, port, up, close } = await daemonWithPidFile('idle-client', '--watch-parent', String(gonePid()), '--exit-when-idle');
     try {
-      await listening(pidFile);
+      await up();
       const token = readFileSync(join(home, '.ordewell', `server-${port}.token`), 'utf8').trim();
       const socket = new WebSocket(`ws://127.0.0.1:${port}/ws/session/followed`, ['ordewell.v1', `ordewell.token.${token}`]);
       await new Promise<void>((resolveOpen, reject) => { socket.once('open', () => resolveOpen()); socket.once('error', reject); });
@@ -299,9 +287,9 @@ describe.concurrent('a daemon that outlives its TUI', () => {
   }, patient(60_000));
 
   it('stays while the process that claimed it lives, as a TUI that rejoined it does', async () => {
-    const { child, pidFile, home, port, close } = await daemonWithPidFile('idle-claim', '--watch-parent', String(gonePid()), '--exit-when-idle');
+    const { child, home, port, up, close } = await daemonWithPidFile('idle-claim', '--watch-parent', String(gonePid()), '--exit-when-idle');
     try {
-      await listening(pidFile);
+      await up();
       writeFileSync(join(home, '.ordewell', `server-${port}.tui`), String(process.pid));
 
       await new Promise((resolveTick) => setTimeout(resolveTick, IDLE_POLL_MS * 3));

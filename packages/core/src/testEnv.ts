@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as net from 'net';
 import * as path from 'path';
 
 /**
@@ -87,6 +88,56 @@ function applyEnv(vars: Record<string, string | undefined>): void {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+}
+
+/** What a test run is launched with on purpose: a tool or engine it must not skip, a live agent, a container image, a recording. */
+const TEST_SWITCH = /^ORDEWELL_(REQUIRE_|TEST_|LIVE_|E2E_|WRITE_NOISE_VECTORS$)/i;
+
+/**
+ * Take the host's own Ordewell out of `env`. A task's shell inherits what its
+ * daemon runs with, and a test must not: with ORDEWELL_RELAY_URL there, one
+ * that starts the phone link dialled the live relay, and the approval, runner
+ * and parallel settings decide what others see. All but the switches above go,
+ * so a variable added later cannot leak either.
+ */
+export function clearHostOrdewell(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of Object.keys(env)) {
+    if (/^ORDEWELL_/i.test(name) && !TEST_SWITCH.test(name)) delete env[name];
+  }
+}
+
+/** Below every platform's ephemeral ports: Linux's start at 32768, macOS's and Windows's at 49152. */
+const FIRST_PORT = 20_000;
+const PORTS_EACH = 20;
+const PORT_BLOCKS = 600;
+let portsTaken = 0;
+
+/**
+ * A port nothing listens on, for a test that must name one before what listens
+ * there starts, or that needs one to stay closed.
+ *
+ * Asking the system for port 0 and closing it again hands the port straight
+ * back: any other test's server or connection may be given it before the
+ * daemon under test binds, and that daemon then ends with EADDRINUSE. The
+ * system never gives out these ports by itself, and each test process walks a
+ * block of its own.
+ */
+export async function unusedPort(): Promise<number> {
+  // Windows numbers its processes in fours.
+  const block = Math.floor(process.pid / (process.platform === 'win32' ? 4 : 1)) % PORT_BLOCKS;
+  for (let tries = 0; tries < PORTS_EACH * PORT_BLOCKS; tries++) {
+    const port = FIRST_PORT + (block * PORTS_EACH + portsTaken++) % (PORTS_EACH * PORT_BLOCKS);
+    if (await bindable(port)) return port;
+  }
+  throw new Error('No port is free for a test.');
+}
+
+function bindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
 }
 
 /**

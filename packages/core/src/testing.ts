@@ -37,7 +37,7 @@ import { forgetReverted, freshLedger, landedReposOf, landedTaskOf, recordLanding
 import type { SeaModule } from './utils/seaRuntime';
 import { glued } from './conversation/promptHold';
 
-export { homeEnv, patient, pathWithFake, removeDir, setEnv, writeStandIn } from './testEnv';
+export { homeEnv, patient, pathWithFake, removeDir, setEnv, unusedPort, writeStandIn } from './testEnv';
 // The Noise vector checker, which scripts/noise-vectors.mjs runs under Electron too.
 export { checkOrdewellNoiseRefusal, checkOrdewellNoiseTranscript, checkPublishedNoiseVector } from './remote/noise/vectors';
 export type { OrdewellNoiseRefusal, OrdewellNoiseTranscript, PublishedNoiseVector } from './remote/noise/vectors';

@@ -1,14 +1,13 @@
 import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'fs';
-import { createServer as createNetServer } from 'net';
 import { homedir, tmpdir } from 'os';
 import { delimiter, join, resolve } from 'path';
 import { afterAll, beforeAll, describe, it, vi, type TestContext } from 'vitest';
 import {
-  createTask, resumeOwed, saveSession,
-  type LegacyPlanState, type ResumeRunResponse, type SurfacePlan, type Task,
+  createTask, LEASE_STALE_MS, resumeOwed, saveSession,
+  type LegacyPlanState, type ResumeRunResponse, type SessionHeld, type SurfacePlan, type Task,
 } from '@ordewell/core';
-import { patient, removeDir } from '@ordewell/core/testing';
+import { patient, removeDir, unusedPort } from '@ordewell/core/testing';
 import { daemonBuild, daemonBuildFailure } from './daemonBuild';
 
 /*
@@ -85,16 +84,6 @@ function repo(): string {
   return root;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort) => {
-    const srv = createNetServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const address = srv.address();
-      srv.close(() => resolvePort(typeof address === 'object' && address ? address.port : 0));
-    });
-  });
-}
-
 const WAIT = { timeout: patient(20_000), interval: 50 };
 
 /** One workspace, and the daemons that run over it one after the other. */
@@ -113,7 +102,7 @@ function machine(onTestFinished: OnTestFinished) {
   const started = () => readFileSync(starts, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { task: string; resumes: string | null });
 
   async function daemon() {
-    const port = await freePort();
+    const port = await unusedPort();
     const pidFile = join(scratch, `daemon-${port}.pid`);
     const webRoot = resolve(__dirname, '../..');
     const child: ChildProcess = spawn(process.execPath, ['--require', probes, join(built, 'main.js'), '--port', String(port), '--pid-file', pidFile, '--desktop-app'], {
@@ -137,13 +126,36 @@ function machine(onTestFinished: OnTestFinished) {
         method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
       });
       const text = await res.text();
-      if (!res.ok) throw new Error(`${method} ${route}: ${res.status} ${text}\n${stderr}`);
+      if (!res.ok) {
+        const held = text.includes('"session_held"') ? (JSON.parse(text) as { sessionHeld: SessionHeld }).sessionHeld : undefined;
+        throw Object.assign(new Error(`${method} ${route}: ${res.status} ${text}\n${stderr}`), { held });
+      }
       return JSON.parse(text) as T;
     };
+    /** The session as this daemon holds it, taken up from disk by the first call. */
+    const load = async () => (await call<{ plan: SurfacePlan }>('POST', `sessions/${SESSION}/load`)).plan.tasks as Task[];
     return {
+      pid: child.pid,
       call,
-      /** The session as this daemon holds it, taken up from disk by the first call. */
-      load: async () => (await call<{ plan: SurfacePlan }>('POST', `sessions/${SESSION}/load`)).plan.tasks as Task[],
+      load,
+      /**
+       * {@link load}, where the daemon that held the session was killed. A pid
+       * that still answers may have been handed on, as Windows soon does, so
+       * the lease stands until its heartbeat is stale (ADR-0049 L3). That
+       * refusal alone, naming that daemon, is waited out, and no longer.
+       */
+      loadAfterKill: async (killed: number | undefined) => {
+        const stale = Date.now() + LEASE_STALE_MS + patient(5_000);
+        for (;;) {
+          try {
+            return await load();
+          } catch (error) {
+            const { held } = error as { held?: SessionHeld };
+            if (!held || held.holder.pid !== killed || Date.now() > stale) throw error;
+            await new Promise((tick) => setTimeout(tick, 500));
+          }
+        }
+      },
       /** As the desktop app and `ordewell stop --server` end it: the daemon's own shutdown. */
       shutDown: async () => { await call('POST', 'server/shutdown'); await closed; },
       /** As a shutdown the operating system, or an impatient parent, kills part-way. */
@@ -202,7 +214,8 @@ describe.concurrent('a run at work when its daemon goes', () => {
     await first[end]();
 
     const second = await daemon();
-    const restored = await second.load();
+    // A shutdown let the session go; a kill, even one part-way through a shutdown, may not have.
+    const restored = await (end === 'shutDown' ? second.load() : second.loadAfterKill(first.pid));
 
     expect(statuses(restored)).toEqual({
       ai: 'failed', script: 'failed', ops: 'failed', delegated: 'failed',
