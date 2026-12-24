@@ -103,11 +103,31 @@ describe('HttpWebFetcher.fetch', () => {
     expect(result.output).toBe('one\ntwo\nthree\nnever closed four');
   });
 
+  // Documentation is most of what is fetched, and a YAML or Python example
+  // without its indentation says something else.
+  it('keeps the lines and indentation of a code block, and adds no space where a highlighter put a tag', async () => {
+    const token = (text: string) => `<span class="token">${text}</span>`;
+    const yaml = `<pre class="chroma"><code>\r\n${token('spec')}:\r\n  ${token('replicas')}: 3\r\n\r\n  template:\r\n    kind: &lt;Pod&gt;\r\n</code></pre>`;
+    const python = `<PRE>${['def f(n):', '    return n'].map((line) => `<div class="line">${line}<br></div>`).join('')}</PRE>`;
+    const html = `<p>Apply   it:</p>${yaml}<p>or <b>call</b></p>\n${python}<p>done</p>`;
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe([
+      'Apply it:',
+      'spec:\n  replicas: 3\n\n  template:\n    kind: <Pod>',
+      'or call',
+      'def f(n):\n    return n',
+      'done',
+    ].join('\n\n'));
+  });
+
   // A page is the web's, and the planner's process reads it: every opening tag
   // a closing one never follows must not rescan the rest of the page.
   it('stays linear on a page of tags that never close', async () => {
     const N = 256 * 1024;
-    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>']) {
+    for (const motif of ['<a ', '<script>', '<script ', '<style>', '<noscript>', '<pre>', '<pre ', '<pre></pre>']) {
       const html = motif.repeat(Math.ceil(N / motif.length));
       const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
       const started = performance.now();

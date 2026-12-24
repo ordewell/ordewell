@@ -177,7 +177,8 @@ kbd.frame-menu-hint { font-family: inherit; }
 
 /* Body: activity bar, sidebar, centre, plan panel side by side. */
 /* Positioned for the plan drawer, which sits in the body beside the rail rather than in the centre (PlanPanel). */
-.frame-body { position: relative; grid-row: 3; display: flex; min-height: 0; min-width: 0; }
+/* The column is named because the wait card claims the same cell: auto placement would open a second one for the body. */
+.frame-body { position: relative; grid-row: 3; grid-column: 1; display: flex; min-height: 0; min-width: 0; }
 /* A daemon that is away, or a session another host holds: last known state, nothing pressable. */
 .frame-body[inert] { opacity: 0.6; }
 .frame-body[inert] * { cursor: default; }

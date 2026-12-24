@@ -72,10 +72,12 @@ export const STEPS_BY_JOB = {
 export const ALWAYS_STEPS = STEPS_BY_JOB['build-and-test'].always;
 
 /**
- * The checks a merge-queue run leaves out when the commit it would land differs
- * from main in nothing they read; it runs every other one. ios alone: its job
- * waits for a macOS runner, of which there are few, and nothing outside what
- * selectScope judges it by can break it.
+ * The checks a merge-queue run leaves out; it runs every other one. ios alone:
+ * its job needs a macOS runner, and when GitHub has none the job fails without
+ * starting, which threw the entry out of the queue. Nothing goes unproven for
+ * long: a pull request the change can break it by ran it before it was queued
+ * (`Required checks`), the nightly run covers what only a combination of merged
+ * pull requests breaks, and no release ships the iOS app.
  */
 export const QUEUE_MAY_SKIP = ['ios'];
 
@@ -672,27 +674,10 @@ const reusedQueueScope = (sha, url) => provenScope('reused', `the merge queue's 
  */
 const seedScope = (sha, url) => provenScope('seed', `the merge queue's run ${url} already proved ${sha}: this push only seeds main's caches`, sha, url, 'merge_group');
 
-/**
- * A merge-queue run: everything, less the QUEUE_MAY_SKIP checks that nothing
- * different from main reaches. It is compared with main (`queueBase`, the
- * branch the queue merges into) and not with the entry ahead of it: the queue
- * may land several entries on the last one's run alone, so that run answers for
- * all of them. What main holds was proved the same way, so what is left out
- * has a proof on main. A change that cannot be read runs everything.
- */
-function queueScope(root, workspaces, queueBase) {
-  let since;
-  let left;
-  try {
-    since = changedSince(queueBase, root);
-    const { checks } = selectScope(since.paths, workspaces);
-    left = QUEUE_MAY_SKIP.filter((check) => !checks[check]);
-  } catch (error) {
-    return fullScope(`merge_group runs everything: could not read what changed: ${String(error.message).split('\n')[0]}`, workspaces);
-  }
-  if (!left.length) return fullScope(`merge_group runs everything, judged against main at ${since.base}`, workspaces);
-  const scope = fullScope(`merge_group runs everything but ${left.join(', ')}: nothing it reads differs from main at ${since.base}`, workspaces);
-  return { ...scope, checks: { ...scope.checks, ...Object.fromEntries(left.map((check) => [check, false])) } };
+/** A merge-queue run: everything, less QUEUE_MAY_SKIP. */
+function queueScope(workspaces) {
+  const scope = fullScope(`merge_group runs everything but ${QUEUE_MAY_SKIP.join(', ')}, which the pull request ran if it could reach it and the nightly run repeats`, workspaces);
+  return { ...scope, checks: { ...scope.checks, ...Object.fromEntries(QUEUE_MAY_SKIP.map((check) => [check, false])) } };
 }
 
 /**
@@ -704,7 +689,7 @@ function queueScope(root, workspaces, queueBase) {
  * The one exception is a release (`reuseMainProof`, ci.yml's workflow_call
  * input) of a commit main's push run proved, or failing that the merge queue's
  * run (`findQueueRuns`): either was the full run, of this commit and this
- * ci.yml, less at most a QUEUE_MAY_SKIP check main had already passed, and
+ * ci.yml, less at most a QUEUE_MAY_SKIP check, which nothing released needs, and
  * main's push run passes only on that same queue run. Anything
  * short of finding one, a lookup's own failure included, falls through to the
  * full run.
@@ -713,7 +698,7 @@ function queueScope(root, workspaces, queueBase) {
  * (`findQueueRuns`), which seeds the caches and proves nothing again. A release
  * never seeds: its ref is a tag, and its proof is a full run of its commit.
  */
-export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns, ref, findQueueRuns, queueBase } = {}) {
+export function scopeForEvent(event, root, workspaces, { reuseMainProof = false, sha, findMainRuns, ref, findQueueRuns } = {}) {
   if (reuseMainProof === true) {
     const proof = mainProof(sha, findMainRuns);
     if (proof.url) return reusedScope(sha, proof.url);
@@ -724,7 +709,7 @@ export function scopeForEvent(event, root, workspaces, { reuseMainProof = false,
     const proof = queueProof(sha, findQueueRuns);
     return proof.url ? seedScope(sha, proof.url) : fullScope(`push runs everything: ${proof.why}`, workspaces);
   }
-  if (event === 'merge_group') return queueScope(root, workspaces, queueBase);
+  if (event === 'merge_group') return queueScope(workspaces);
   if (event !== 'pull_request') return fullScope(`${event || 'an unnamed event'} runs everything`, workspaces);
   try {
     return selectScope(changedInPullRequest(root), workspaces);

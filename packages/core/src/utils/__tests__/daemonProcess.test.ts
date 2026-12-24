@@ -32,15 +32,7 @@ import {
   releaseDaemonClaim,
 } from '../daemonProcess';
 import { daemonTokenPath, mintDaemonToken } from '../daemonToken';
-
-/** A port nothing listens on: bound once to learn it, then released. */
-async function freePort(): Promise<number> {
-  const server = http.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
+import { unusedPort } from '../../testEnv';
 
 interface FakeServer { port: number; seen: http.IncomingHttpHeaders[]; close: () => Promise<void> }
 
@@ -153,8 +145,8 @@ describe('probeDaemon', () => {
   });
 
   it('is unreachable when nothing listens', async () => {
-    expect(await probeDaemon(await freePort())).toEqual({ kind: 'unreachable' });
-    expect(await isDaemonRunning(await freePort())).toBe(false);
+    expect(await probeDaemon(await unusedPort())).toEqual({ kind: 'unreachable' });
+    expect(await isDaemonRunning(await unusedPort())).toBe(false);
   });
 
   it('names the daemon, its version and contract, presenting the token file and no Origin', async () => {
@@ -269,7 +261,7 @@ describe('probeForwardedDaemon', () => {
   it('tells a refused token and an empty forward apart', async () => {
     server = await serve(() => ({ status: 401, body: REFUSAL }));
     expect(await probeForwardedDaemon(server.port, 3742, 'stale')).toEqual({ kind: 'unauthorized', tokenPresented: true });
-    expect(await probeForwardedDaemon(await freePort(), 3742, 'x')).toEqual({ kind: 'unreachable' });
+    expect(await probeForwardedDaemon(await unusedPort(), 3742, 'x')).toEqual({ kind: 'unreachable' });
   });
 
   // ssh accepts on this end, then drops the connection when nothing listens on the far one.
@@ -303,11 +295,11 @@ describe('stopDaemonAt', () => {
   }
 
   it('reports a missing PID file', async () => {
-    expect(await stopDaemonAt(await freePort())).toEqual({ kind: 'no-pid-file' });
+    expect(await stopDaemonAt(await unusedPort())).toEqual({ kind: 'no-pid-file' });
   });
 
   it('removes an unreadable PID file and the token beside it', async () => {
-    const port = await freePort();
+    const port = await unusedPort();
     const file = writePid(port, 'garbage');
     mintDaemonToken(port);
     expect(await stopDaemonAt(port)).toEqual({ kind: 'unreadable-pid-file' });
@@ -316,7 +308,7 @@ describe('stopDaemonAt', () => {
   });
 
   it('clears a stale PID file, falling back to the legacy location', async () => {
-    const port = await freePort();
+    const port = await unusedPort();
     const file = writePid(port, '99999', legacyDaemonPidFilePath(port));
     expect(await stopDaemonAt(port)).toEqual({ kind: 'stale' });
     expect(fs.existsSync(file)).toBe(false);

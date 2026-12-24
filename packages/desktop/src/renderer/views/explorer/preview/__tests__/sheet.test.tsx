@@ -366,7 +366,8 @@ describe('the sheet viewer in a file tab', () => {
     disk = 'a,b\n1,2\n3,4\n';
     act(() => { window.dispatchEvent(new Event('focus')); });
     await waitFor(() => expect(within(screen.getByRole('grid', { name: 'live.csv' })).getByText('4')).toBeInTheDocument());
-    expect(screen.getByText('2 rows, 2 columns')).toBeInTheDocument();
+    // Counted for the bar in an effect after the grid is drawn.
+    expect(await screen.findByText('2 rows, 2 columns')).toBeInTheDocument();
     expect(harness.callsTo('files.content')).toHaveLength(3);
   });
 

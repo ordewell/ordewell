@@ -113,7 +113,8 @@ describe('homebrew-publish.yml', () => {
     assert.equal(step(publish, 'Download SHA256SUMS from the Release').run, 'gh release download "$TAG" --pattern SHA256SUMS --dir sums --repo "$REPO"');
     assert.equal(step(publish, 'Render the formula').run, 'node scripts/render-package-manifests.mjs --version "${TAG#v}" --sums sums/SHA256SUMS --only formula --out rendered');
     const write = step(publish, 'Publish to ordewell/homebrew-tap');
-    assert.equal(write.run, 'scripts/publish-tap.sh rendered "${TAG#v}"');
+    // By hand, an older release is a rollback someone means.
+    assert.equal(write.run, 'scripts/publish-tap.sh rendered "${TAG#v}" --allow-older');
     assert.doesNotMatch(publishText, /--cask/, 'a re-publish has no notarized build to publish a cask from');
   });
 
