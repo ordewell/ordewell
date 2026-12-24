@@ -1,9 +1,9 @@
 {
   "images": [
-    { "filename": "icon-light.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" },
+    { "filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" },
     {
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
-      "filename": "icon-dark.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"
+      "filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"
     },
     {
       "appearances": [{ "appearance": "luminosity", "value": "tinted" }],
