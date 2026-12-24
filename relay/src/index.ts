@@ -16,6 +16,7 @@ import { RETRY_AFTER } from './limits';
 import { ADMIT_HEADER, type Admission } from './room';
 import { stopped } from './stop';
 
+export { AddressMeter } from './addressMeter';
 export { RelayRoom } from './room';
 
 /** What a refusal says. Only `not-allowed` is a 403: a phone takes that for its removal and never asks again. */

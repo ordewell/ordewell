@@ -220,23 +220,22 @@ phone was allowed.
 
 Anyone can make a key, sign as its computer and open a room, so every limit is
 on what that costs the relay's owner. An honest computer or phone meets none of
-them. `relay/wrangler.jsonc` holds the connect limits and `relay/src/limits.ts`
-the rest, each with its arithmetic.
+them. `relay/src/limits.ts` has each with its arithmetic.
 
 | What | Limit | Why honest use stays under it |
 |---|---|---|
-| Connects from one address (an IPv4 address or an IPv6 /64), before the signature is checked or a room is touched | 120 a minute | A home or an office of 60 computers and phones that each come back twice in a minute. |
-| Connects from one IPv6 /48 | 480 a minute | A site of four such networks. Without it, whoever has a /48 has 65,536 addresses. |
-| Connects of one key to one room | 20 a minute | A side dropped each time it gets in asks 9 times in its first minute, waiting 0.5 or 1 second and doubling to 30. By room, since a phone has one key for all its computers. |
+| Connects from one address (an IPv4 address or an IPv6 /64), before the signature is checked or a room is touched (a filter, see below) | 120 a minute | A home or an office of 60 computers and phones that each come back twice in a minute. |
+| Connects from one IPv6 /48 (the same filter) | 480 a minute | A site of four such networks. Without it, whoever has a /48 has 65,536 addresses. |
+| Connects of one key to one room | 20 at once, 20 a minute | A side dropped each time it gets in asks 9 times in its first minute, waiting 0.5 or 1 second and doubling to 30. By room, since a phone has one key for all its computers. |
 | Sockets, those still closing included | 32 for a key, 128 for a room | One for each key is live. The rest are left by a phone whose network went away under it. |
 | Frames from a computer | 4,096 at once, 512 a second | One for each event a phone follows. Three phones watching four tasks that stream 40 events a second are 480. |
 | Bytes from a computer | 256 MiB at once, 4 MiB a second | Two of the largest answers (ADR-0090) at line speed are 128 MiB. |
 | Frames from a phone | 4,096 at once, 128 a second | A credit for each 128 KiB read is 2,048 for the computer's whole burst; the daemon takes 256 calls at once and 64 a second. |
 | Bytes from a phone | 64 MiB at once, 1 MiB a second | Request bodies are 32 MiB together. |
 | Everyone in a room together | 8,192 frames at once, 768 a second; 320 MiB at once, 5 MiB a second | The computer at full rate and a phone or two beside it. |
-| Frames from one address, over all its rooms | 307,200 a minute | Ten computers behind one address, each at its busiest, are 288,000. |
+| Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 512 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
-| Rooms from one address that may start a list | 30 a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
+| Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
 
 A connect past its limit is a 429. A socket past its own, or that takes the room
 past the room's, is closed with 4008; both sides then wait a minute. What is left
@@ -248,10 +247,19 @@ it still reach the room, wake it and are billed. After 1,024 of them, more than
 an honest side can have on its way, the room resets itself, which cuts every
 socket it has. The honest ones dial again.
 
+Rooms count these in themselves, and an address's in one more Durable Object for
+each, `AddressMeter`, asked once in 512 frames and when a phone is added.
+Cloudflare's rate limit binding cannot hold a limit: it counts late and in each
+location, and let 200 connects at once by. It stays as a filter on connects. No
+object counts those by address, since asking one costs the request that refusing
+saves, and a refused connect is still a Worker request: only the zone's own rate
+limiting rule stops a flood of them (relay/README.md).
+
 The limit on an address's frames is there because sockets stay open: one computer
 could gather thousands of rooms, each within its own limit, and Cloudflare's
 spending limit does not stop an open socket. A room therefore keeps each client's
-address prefix beside its socket while it is connected. It never stores it.
+address prefix beside its socket while it is connected. It never stores it. The
+meter is named by it, and stores only how many phones were added, for an hour.
 
 ### What a room keeps
 
@@ -589,3 +597,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   socket and room, 4008 in use, refusals that name their reason, a phone of an
   unknown room told 404 and not 403, nothing stored before the first phone, unused
   rooms forgotten, a stop switch, and counts that hold no key or address.
+- 2026-12-24: after a test on Cloudflare, no limit but the filter on an address's
+  connects rests on its rate limit binding: rooms count a key's connects, and
+  `AddressMeter` an address's frames and added phones.
