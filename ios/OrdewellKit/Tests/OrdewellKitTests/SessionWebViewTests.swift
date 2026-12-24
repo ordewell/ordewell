@@ -102,8 +102,11 @@ struct SessionWebViewTests {
         let open = WKWebView(frame: .zero)
         open.loadHTMLString("<div id='root'></div>", baseURL: URL(string: "http://127.0.0.1:\(site.port)/"))
         #expect(await waitUntil { (try? await open.evaluateJavaScript("document.getElementById('root') !== null")) as? Bool == true })
-        _ = try? await open.callAsyncJavaScript(provoke, arguments: ["html": hostile(site.port)], in: nil, contentWorld: .page)
+        // Its image by itself first: once a link is tapped, the page may leave before it asks for one.
+        let image = "http://127.0.0.1:\(site.port)/img"
+        _ = try? await open.callAsyncJavaScript("document.getElementById('root').innerHTML = `<img src=\"${image}\">`", arguments: ["image": image], in: nil, contentWorld: .page)
         #expect(await waitUntil { site.asked.contains("/img") })
+        _ = try? await open.callAsyncJavaScript(provoke, arguments: ["html": hostile(site.port)], in: nil, contentWorld: .page)
         #expect(await waitUntil { site.asked.contains { ["/form", "/link", "/refresh"].contains($0) } })
     }
 
@@ -283,7 +286,8 @@ struct SessionWebViewTests {
         web.webViewWebContentProcessDidTerminate(web.view)
         #expect(await waitUntil { shown == [false] })
         #expect(await waitUntil { phone.daemon.letGo == 1 })
-        #expect(try await Self.run("return String(globalThis.old)", in: web) == "undefined")
+        let web = web
+        #expect(await waitUntil { (try? await Self.run("return String(globalThis.old)", in: web)) == "undefined" })
         #expect(phone.daemon.calls.isEmpty)
     }
 }

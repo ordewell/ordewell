@@ -173,6 +173,7 @@ clipboard, `ordewell://pair?...`; the vectors in `protocol/vectors/wire.json` un
 From the command line, as CI builds it:
 
 ```sh
+mkdir -p App/Web && xcodegen generate   # Xcode copies the page's folder, empty or not
 xcodebuild build -project Ordewell.xcodeproj -scheme Ordewell \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ORDEWELL_WITHOUT_WEB=YES
 ```
@@ -182,7 +183,8 @@ packages: such an app says the page is missing when a session is opened.
 
 ## Run it on your own iPhone
 
-A free Apple ID is enough.
+A free Apple ID is enough. Build the session page first, with the `npm` line
+above: Xcode stops and says so without it.
 
 1. In Xcode, open *Settings > Accounts* and add your Apple ID.
 2. Find your team id: in *Keychain Access*, open your *Apple Development*
@@ -226,5 +228,5 @@ unverified: run them by hand as above.
 
 ## Not here yet
 
-Showing a pairing code from `ordewell pair` and Desktop, push and the Notification
-Service Extension, and App Store and TestFlight builds are later tasks.
+Push and the Notification Service Extension, and App Store and TestFlight builds
+are later tasks.
