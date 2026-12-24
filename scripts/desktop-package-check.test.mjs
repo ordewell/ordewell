@@ -11,6 +11,7 @@ import {
   binaryArchs,
   checkResources,
   expectedArch,
+  hostFirst,
   expectedInstallers,
   fuseDrift,
   fuseTarget,
@@ -235,6 +236,14 @@ describe('binaryArchs', () => {
     const pty = 'node_modules/node-pty/build/Release/pty.node';
     if (!existsSync(pty)) return;
     assert.ok(binaryArchs(readFileSync(pty)).length > 0);
+  });
+});
+
+describe('hostFirst', () => {
+  const dirs = resourcesDirs('release', 'darwin');
+  it('runs the app built for this Mac\'s processor, so an Intel runner never loads the arm64 node-pty', () => {
+    assert.deepEqual(hostFirst(dirs, 'darwin', 'arm64'), dirs);
+    assert.deepEqual(hostFirst(dirs, 'darwin', 'x64'), [...dirs].reverse());
   });
 });
 

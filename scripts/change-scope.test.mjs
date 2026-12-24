@@ -1786,7 +1786,8 @@ describe('ci.yml', () => {
   it('builds the iOS app on macOS with a pinned XcodeGen, and installs no node_modules', () => {
     const ios = jobBlock('ios');
     assert.match(ios, jobGate('ios'));
-    assert.match(ios, /runs-on: macos-\d+\n/);
+    // Never Apple silicon: the required status waits for this job, and GitHub runs out of those.
+    assert.match(ios, /runs-on: macos-\d+-intel\n/);
     assert.doesNotMatch(ios, /\.github\/actions\/setup|npm ci/);
     assert.match(ios, /XCODEGEN_VERSION: \d+\.\d+\.\d+\n/);
     assert.match(ios, /XCODEGEN_SHA256: [0-9a-f]{64}\n/);
@@ -2500,7 +2501,7 @@ describe('every CI job', () => {
   it('names its image, so a move of a -latest label is a change here, in ci.yml and in the release', () => {
     const images = [...workflow.matchAll(/^\s+runs-on: (.+)$/gm)].map((m) => m[1]);
     assert.equal(images.length, jobs.length);
-    for (const image of images) assert.match(image, /^(ubuntu-\d+\.\d+|windows-\d{4}(-vs\d{4})?|macos-\d+)$/);
+    for (const image of images) assert.match(image, /^(ubuntu-\d+\.\d+|windows-\d{4}(-vs\d{4})?|macos-\d+-intel)$/);
     // homebrew-verify's matrix tries the installer on the -latest labels on purpose.
     const release = readFileSync('.github/workflows/release.yml', 'utf8');
     for (const [, image] of release.matchAll(/^\s+runs-on: (.+)$/gm)) {

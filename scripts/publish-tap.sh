@@ -4,7 +4,7 @@
 # manual re-publish, homebrew-publish.yml, both run this, so a fix to how the
 # tap is written reaches both.
 #
-#   scripts/publish-tap.sh <rendered> <version> [--cask]
+#   scripts/publish-tap.sh <rendered> <version> [--cask | --allow-older]
 #
 # <rendered> is render-package-manifests.mjs's --out folder. --cask is the
 # caller's to decide: only a notarized desktop build has a cask Homebrew will
@@ -12,23 +12,29 @@
 # HTTPS or else HOMEBREW_TAP_DEPLOY_KEY over SSH, and is handed to the clone and
 # the push alone: it is never written to the clone's .git/config, put on a
 # command line or printed. Re-run for a version the tap already carries, it
-# changes nothing and pushes nothing.
+# changes nothing and pushes nothing. A release rerun after a newer one has
+# shipped must not take the tap back to its own version, so a tap that carries a
+# newer one is left as it is, with exit status 3; --allow-older, for a person
+# rolling back by hand, writes it anyway.
 #
 # ORDEWELL_TAP_TEST_URL replaces the tap's URL, for the tests alone.
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/publish-tap.sh <rendered> <version> [--cask]" >&2
+  echo "usage: scripts/publish-tap.sh <rendered> <version> [--cask | --allow-older]" >&2
   exit 2
 }
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 rendered=$1
 version=$2
 cask=false
-if [ $# -eq 3 ]; then
-  [ "$3" = --cask ] || usage
-  cask=true
-fi
+allow_older=false
+case "${3-}" in
+  '') [ $# -eq 2 ] || usage ;;
+  --cask) cask=true ;;
+  --allow-older) allow_older=true ;;
+  *) usage ;;
+esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "\"$version\" is not a version of the form x.y.z" >&2; exit 2; }
 formula="$rendered/homebrew/Formula/ordewell.rb"
 desktop_cask="$rendered/homebrew/Casks/ordewell-desktop.rb"
@@ -94,6 +100,15 @@ else
 fi
 
 remote clone --quiet --depth 1 "$url" "$tap"
+if [ "$allow_older" = false ] && [ -f "$tap/Formula/ordewell.rb" ]; then
+  carried=$(sed -n 's|^ *url ".*/ordewell-\([0-9]*\.[0-9]*\.[0-9]*\)-[a-z0-9-]*\.tar\.gz"$|\1|p' "$tap/Formula/ordewell.rb" | head -n 1)
+  IFS=. read -r a b c <<< "${carried:-0.0.0}"
+  IFS=. read -r x y z <<< "$version"
+  if ((a > x || (a == x && (b > y || (b == y && c > z))))); then
+    echo "the tap carries Ordewell $carried, newer than $version: left as it is"
+    exit 3
+  fi
+fi
 mkdir -p "$tap/Formula"
 cp "$formula" "$tap/Formula/ordewell.rb"
 git -C "$tap" add Formula/ordewell.rb

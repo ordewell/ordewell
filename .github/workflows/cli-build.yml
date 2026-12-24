@@ -8,12 +8,11 @@ name: CLI build
 #     in scripts/build-legs.mjs) or carries the `build-all` label, on every
 #     target. Any other builds nothing here: ci.yml builds linux-x64, and the
 #     queue and the nightly run build the rest;
-#   - the merge queue, on linux-arm64, and on the macOS targets too when what it
-#     would land touches those paths (ci.yml's run builds linux-x64). macOS
-#     runners are few, and this workflow is not required;
-#   - a push to main that touches those paths, on the macOS targets, unless the
-#     queue's run of this workflow passed at that exact commit: then it builds
-#     nothing and seeds the macOS npm cache;
+#   - the merge queue, on linux-arm64 alone: ci.yml's run builds linux-x64, and
+#     the pull request built the macOS targets if it could change them. GitHub
+#     runs out of Apple silicon runners, so no merge waits for one;
+#   - a push to main that changes the lockfile, as every release does, on the
+#     macOS targets, which also saves the npm cache for that lockfile;
 #   - every night, main on every target;
 #   - workflow_dispatch, from the Actions tab once this file is on main, and
 #     with `rehearse_signing` as a signing rehearsal (below);
@@ -91,8 +90,9 @@ on:
     branches: [ "main" ]
   merge_group:
     types: [checks_requested]
-  # Every target of main each night, when macOS runners are free: what a change
-  # to sources alone, which no macOS runner built, broke there shows by morning.
+  # Every target of main each night: what a change to sources alone, which no
+  # macOS runner built, broke there shows by morning. When GitHub has no runner
+  # for it, rerun-unstarted.yml asks again.
   schedule:
     - cron: '47 3 * * *'
 
@@ -115,24 +115,12 @@ jobs:
   # Which of the targets this event builds (scripts/build-legs.mjs). It reads
   # the commit the workflow itself is from, never `inputs.tag`: it builds
   # nothing, and an older tag has no such script.
-  #
-  # A push to main that touches no packaging path builds nothing. Nor does one of
-  # the commit the merge queue's run of this workflow passed: the queue built
-  # both macOS targets, and linux-arm64, at that very commit. The legs job names that run, and `seed` the macOS targets
-  # whose npm cache seed-macos-npm-cache saves in the build's place. Anything
-  # short of finding that run, a failed lookup included, builds macOS as
-  # before. The lookup reads Actions, which release.yml grants this job too.
   legs:
     if: github.event.action != 'labeled' || github.event.label.name == 'build-all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
-      seed: ${{ steps.legs.outputs.seed }}
-      proof: ${{ steps.legs.outputs.proof }}
     steps:
       # Two commits: a pull request's merge, and the main it is read against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -152,10 +140,8 @@ jobs:
         id: legs
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          GH_TOKEN: ${{ github.token }}
-          # What the queue's commit, or a push, is compared with.
-          BASE: ${{ github.event.merge_group.base_ref || github.event.before }}
+          # What a push is compared with.
+          BASE: ${{ github.event.before }}
           ATTACH: ${{ inputs.attach }}
           BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
           LEGS: >-
@@ -175,7 +161,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
 
       - name: Use Node.js 22.x
@@ -184,36 +170,6 @@ jobs:
         with:
           node-version: 22.x
           cache: 'npm'
-
-      # setup-node saves what this downloads when the job ends.
-      - name: Fill the npm cache
-        if: steps.node.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts
-
-  # On a push to main the queue proved, the npm cache the macOS builds would
-  # have saved: pull requests and the queue restore main's and save none.
-  seed-macos-npm-cache:
-    name: seed the npm cache (${{ matrix.target }}, ${{ matrix.os }})
-    needs: legs
-    if: needs.legs.outputs.seed != '[]'
-    strategy:
-      matrix:
-        include: ${{ fromJSON(needs.legs.outputs.seed) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-          persist-credentials: false
-
-      - name: Use Node.js 22.x
-        id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 22.x
-          cache: 'npm'
-          package-manager-cache: false
 
       # setup-node saves what this downloads when the job ends.
       - name: Fill the npm cache
@@ -223,7 +179,7 @@ jobs:
   build:
     name: build (${{ matrix.target }}, ${{ matrix.os }})
     needs: legs
-    # A pull request that touches no packaging path has no target.
+    # An event that owes no target has an empty matrix, which would fail the job.
     if: needs.legs.outputs.matrix != '[]'
     strategy:
       fail-fast: false
@@ -272,9 +228,11 @@ jobs:
           done
           exit "$failed"
 
+      # By commit, not by branch: the queue deletes its branch once it has
+      # merged, which can be before this job starts.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
 
       # The embedded Node is this one (ADR-0065 C1): the build refuses anything

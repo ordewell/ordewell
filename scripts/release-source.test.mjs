@@ -123,7 +123,7 @@ test('recovery gates publishing and every build checks out the requested tag', (
     const { legs, ...builds } = workflow(name).jobs;
     for (const job of Object.values(builds)) {
       for (const step of job.steps ?? []) {
-        if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with.ref, '${{ inputs.tag || github.ref }}', name);
+        if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with.ref, '${{ inputs.tag || github.sha }}', name);
       }
     }
   }

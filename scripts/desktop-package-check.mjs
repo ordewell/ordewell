@@ -72,6 +72,15 @@ export const EXPECTED_FUSES = {
   GrantFileProtocolExtraPrivileges: false,
 };
 
+/**
+ * `dirs` with the app built for this machine's processor first. macOS packages two,
+ * and only that one's node-pty loads in the Node that runs the smoke tests.
+ */
+export function hostFirst(dirs, platform = process.platform, arch = process.arch) {
+  const foreign = (dir) => (expectedArch(dir, platform) === arch ? 0 : 1);
+  return [...dirs].sort((a, b) => foreign(a) - foreign(b));
+}
+
 /** The binary whose fuse wire is read: the app bundle on macOS, else the executable. */
 export function fuseTarget(releaseDir, platform = process.platform) {
   if (platform === 'darwin') return join(releaseDir, 'mac-arm64', 'Ordewell.app');
@@ -558,7 +567,8 @@ export async function checkDesktopPackage(root, platform = process.platform) {
     failures.push(`no app binary at ${target.slice(releaseDir.length + 1)} to read fuses from`);
   }
 
-  const entry = dirs.map((dir) => join(dir, 'app.asar.unpacked', UNPACKED_ENTRIES[0])).find((path) => existsSync(path));
+  const runnable = hostFirst(dirs, platform);
+  const entry = runnable.map((dir) => join(dir, 'app.asar.unpacked', UNPACKED_ENTRIES[0])).find((path) => existsSync(path));
   if (entry) {
     const result = await smokeDaemon(entry);
     if (result.ok) ok(`the unpacked daemon answers (HTTP ${result.status} without its token)`);
@@ -571,7 +581,7 @@ export async function checkDesktopPackage(root, platform = process.platform) {
     }
   }
 
-  const unpacked = dirs.map((dir) => join(dir, 'app.asar.unpacked', 'node_modules')).find((path) => existsSync(join(path, 'node-pty')));
+  const unpacked = runnable.map((dir) => join(dir, 'app.asar.unpacked', 'node_modules')).find((path) => existsSync(join(path, 'node-pty')));
   if (unpacked) {
     const result = smokePty(unpacked, platform);
     if (result.ok) ok('the unpacked node-pty opens a pty and runs a shell');

@@ -197,6 +197,25 @@ exec '${realGit}' "$@"
       assert.deepEqual(readdirSync(runnerTemp), []);
     });
 
+    it('leaves a tap that carries a newer release as it is, so a late rerun of an old one takes nothing back', async () => {
+      for (const [carried, version] of [['1.2.4', '1.2.3'], ['1.10.0', '1.9.9'], ['2.0.0', '1.99.99']]) {
+        setUp({ 'Formula/ordewell.rb': formula(carried) });
+        const { status, stdout } = await publish([render(version), version], { HOMEBREW_TAP_TOKEN: TOKEN });
+        assert.equal(status, 3, `${version} over ${carried}`);
+        assert.match(stdout, /newer than/);
+        assert.equal(tapFile('Formula/ordewell.rb'), formula(carried));
+        assert.deepEqual(pushRequests(), []);
+      }
+    });
+
+    it('publishes over an older release, and over a newer one when asked to by hand', async () => {
+      setUp({ 'Formula/ordewell.rb': formula('1.9.9') });
+      assert.equal((await publish([render('1.10.0'), '1.10.0'], { HOMEBREW_TAP_TOKEN: TOKEN })).status, 0);
+      assert.equal(tapFile('Formula/ordewell.rb'), formula('1.10.0'));
+      assert.equal((await publish([render('1.9.9'), '1.9.9', '--allow-older'], { HOMEBREW_TAP_TOKEN: TOKEN })).status, 0);
+      assert.equal(tapFile('Formula/ordewell.rb'), formula('1.9.9'));
+    });
+
     it('fails, prompting for nothing and leaving nothing behind, when the token is refused', async () => {
       const out = await publish([render('1.2.3'), '1.2.3'], { HOMEBREW_TAP_TOKEN: 'ghs_wrong' });
       assert.notEqual(out.status, 0);

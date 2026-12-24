@@ -520,9 +520,9 @@ describe('the ORDEWELL_RELEASE_DESKTOP switch in release.yml (ADR-0065 C10)', ()
     // the link's target and skips its command line.
     for (const dir of ['scripts', 'packaging']) cpSync(dir, join(work, dir), { recursive: true });
     for (const name of [...CLI_ARCHIVES, ...(desktop ? INSTALLERS : [])]) writeFileSync(join(assets, name), `asset ${name}\n`);
-    for (const name of tap) {
+    for (const [name, text = 'old\n'] of tap.map((file) => [file].flat())) {
       mkdirSync(dirname(join(root, 'tap', name)), { recursive: true });
-      writeFileSync(join(root, 'tap', name), 'old\n');
+      writeFileSync(join(root, 'tap', name), text);
     }
     const log = join(root, 'log');
     const sshLog = join(root, 'ssh-log');
@@ -818,6 +818,21 @@ describe('the ORDEWELL_RELEASE_DESKTOP switch in release.yml (ADR-0065 C10)', ()
         assert.deepEqual(readdirSync(space.runnerTemp), []);
         assert.ok(!existsSync(space.pushed));
         assert.deepEqual(space.outputs('homebrew'), {}, 'the job says it published after a failed push');
+      } finally {
+        space.done();
+      }
+    });
+
+    it('passes, publishes nothing and claims nothing when the tap carries a newer release, as on a late rerun', { skip: posixOnly }, () => {
+      const url = 'https://github.com/ordewell/ordewell/releases/download/v999.0.0/ordewell-999.0.0-linux-x64.tar.gz';
+      const space = workspace({ desktop: false, tap: [['Formula/ordewell.rb', `class Ordewell < Formula\n  url "${url}"\nend\n`]] });
+      try {
+        const results = simulate({});
+        space.run('release-assets', { results });
+        const printed = space.run('homebrew', { results, secrets: { HOMEBREW_TAP_TOKEN: 'token' } });
+        assert.ok(notices(printed).includes('::notice::the tap carries a newer release, so this one was not published to it.'));
+        assert.deepEqual(space.outputs('homebrew'), {}, 'homebrew-verify would look for this release in a tap that carries another');
+        assert.ok(!existsSync(space.pushed));
       } finally {
         space.done();
       }

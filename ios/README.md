@@ -214,7 +214,7 @@ on iOS 18 and iOS 26.
 
 ## CI
 
-The `ios` job in `.github/workflows/ci.yml` runs on `macos-26`. It generates
+The `ios` job in `.github/workflows/ci.yml` runs on `macos-26-intel`. It generates
 the project, runs OrdewellKit's tests on a simulator, and builds the app for
 the simulator. It checks out `ios/`, `protocol/` and `scripts/` alone, so
 nothing here can read a file from the rest of the repository, and the app is

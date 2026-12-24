@@ -51,14 +51,15 @@ says what each publish job does. Do only the stages your brief asks for.
 
 1. Open the PR. Required checks must pass on its exact head SHA.
 2. Merge it, then wait for main's push CI to pass on the merge SHA. The CLI
-   build and the Desktop build must be green on that SHA too, in the queue's run
-   or main's, with their macOS jobs run and not skipped: the version bump makes
-   the queue build them, but a commit that touches no packaging builds no macOS.
+   build and the Desktop build must be green too, on the push that landed it,
+   with their macOS jobs run and not skipped: the version bump changes the
+   lockfile, which makes main's push build macOS. The queue builds none. If the
+   queue landed later PRs in the same push, that run is on the push's last SHA.
    If PRs landed since you listed them, add their entries first. Before tagging a
    release that signs the macOS CLI binaries, run the CLI build's signing
    rehearsal on main and wait for it (`gh workflow run cli-build.yml --ref main
-   -f rehearse_signing=true`). A macOS job cancelled with no runner and no
-   steps gets a 20-minute wait and one rerun; a second cancel is a failure.
+   -f rehearse_signing=true`). A job "not acquired by Runner" never started: `rerun-unstarted.yml` reruns it, up to
+   five times, so wait. If that workflow gives up, rerun the failed jobs by hand.
    Other known flakes are in CONTRIBUTING.md.
 3. Keep waiting on CI in your own turn: sleep, then poll. Do not pause to ask
    whether to keep waiting.
