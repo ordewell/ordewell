@@ -84,7 +84,8 @@ jobs:
           # Only when it is the credential this run uses.
           HOMEBREW_TAP_DEPLOY_KEY: ${{ env.HOMEBREW_TAP_TOKEN_SET != 'true' && secrets.HOMEBREW_TAP_DEPLOY_KEY || '' }}
           TAG: ${{ inputs.tag }}
-        run: scripts/publish-tap.sh rendered "${TAG#v}"
+        # Asked for by name, so an older release is a rollback someone means.
+        run: scripts/publish-tap.sh rendered "${TAG#v}" --allow-older
 
   # release.yml's homebrew-verify, step for step.
   verify:

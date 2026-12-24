@@ -99,6 +99,11 @@ on GitHub) once the pull request is ready. Pull requests no longer need updating
 against `main`, since the queue proves each one merged with what is ahead of it;
 merge `main` in only to resolve a conflict. Pass `--match-head-commit <sha>`.
 
+A red run: read the failed job before you act. "Not acquired by Runner" means
+GitHub had no machine: leave it, `rerun-unstarted.yml` reruns it. Rerun a test
+only if [CONTRIBUTING.md](CONTRIBUTING.md#when-a-run-is-red) lists it as a flake,
+and once. Anything else is a real failure: fix it, never rerun it until it passes.
+
 Before a lone push run `npm run ci` (never in a parallel run). Changing CI,
 `scripts/`, a root config, or adding a package or a test that reads outside its
 package? Read [CONTRIBUTING.md](CONTRIBUTING.md#the-checks) first (register it in

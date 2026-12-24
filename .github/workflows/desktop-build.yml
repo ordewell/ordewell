@@ -5,15 +5,15 @@ name: Desktop build
 # checks the app it just packaged. The build is proved here, before a release,
 # so a tag push is not the first time any OS packages the app:
 #   - a pull request to main or feature/remote-control that touches how the app
-#     is packaged (PACKAGING_PATHS in scripts/build-legs.mjs) or carries the
-#     `build-all` label, on every OS. Any other builds nothing here: ci.yml
+#     is packaged (PACKAGING_PATHS in scripts/build-legs.mjs), on every OS, with
+#     macOS on an Intel runner: it packages both architectures from the same
+#     config, and GitHub runs out of Apple silicon ones. The `build-all` label
+#     builds every OS as a release does. Any other builds nothing here: ci.yml
 #     packages it on Linux, and main's queue and nightly run build the rest;
-#   - the merge queue, on Windows, and on macOS too when what it would land
-#     touches those paths (ci.yml's run packages Linux). macOS runners are few,
-#     and this workflow is not required;
-#   - a push to main that touches those paths, on macOS, unless the queue's run
-#     of this workflow passed at that exact commit: then it builds nothing and
-#     seeds the macOS npm cache;
+#   - the merge queue, on Windows alone: ci.yml's run packages Linux, and the
+#     pull request packaged macOS if it could change it;
+#   - a push to main that changes the lockfile, as every release does, on macOS,
+#     which also saves the npm cache for that lockfile;
 #   - every night, main on every OS;
 #   - workflow_dispatch, from the Actions tab once this file is on main;
 #   - release.yml, which calls it with `attach` and the tag to put the
@@ -108,8 +108,9 @@ on:
     branches: [ "main" ]
   merge_group:
     types: [checks_requested]
-  # Every target of main each night, when macOS runners are free: what a change
-  # to sources alone, which no macOS runner built, broke there shows by morning.
+  # Every target of main each night: what a change to sources alone, which no
+  # macOS runner built, broke there shows by morning. When GitHub has no runner
+  # for it, rerun-unstarted.yml asks again.
   schedule:
     - cron: '37 3 * * *'
 
@@ -128,25 +129,12 @@ jobs:
   # Which of the legs below this event builds (scripts/build-legs.mjs). It reads
   # the commit the workflow itself is from, never `inputs.tag`: it builds
   # nothing, and an older tag has no such script.
-  #
-  # A push to main that touches no packaging path builds nothing. Nor does one of
-  # the commit the merge queue's run of this workflow passed: the queue built
-  # macOS, and Windows, at that very commit.
-  # The legs job names that run, and `seed` the macOS legs whose npm cache
-  # seed-macos-npm-cache saves in the build's place. Anything short of finding
-  # that run, a failed lookup included, builds macOS as before. The lookup
-  # reads Actions, which release.yml grants this job too.
   legs:
     if: github.event.action != 'labeled' || github.event.label.name == 'build-all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
-      seed: ${{ steps.legs.outputs.seed }}
-      proof: ${{ steps.legs.outputs.proof }}
     steps:
       # Two commits: a pull request's merge, and the base it is read against.
       - uses: actions/checkout@v7
@@ -154,57 +142,26 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # A leg's timeout is about twice its recent successful runs.
+      # A leg's timeout is about twice its recent successful runs. `pullRequestOs`
+      # is the runner a pull request builds that leg on.
       - name: Choose the legs
         id: legs
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          GH_TOKEN: ${{ github.token }}
-          # What the queue's commit, or a push, is compared with.
-          BASE: ${{ github.event.merge_group.base_ref || github.event.before }}
+          # What a push is compared with.
+          BASE: ${{ github.event.before }}
           ATTACH: ${{ inputs.attach }}
           BUILD_ALL: ${{ contains(github.event.pull_request.labels.*.name, 'build-all') }}
           LEGS: >-
-            [{"os": "macos-latest", "timeout": 30},
+            [{"os": "macos-latest", "timeout": 45, "pullRequestOs": "macos-15-intel"},
              {"os": "windows-latest", "timeout": 20},
              {"os": "ubuntu-latest", "timeout": 12}]
         run: node scripts/build-legs.mjs desktop
 
-  # On a push to main the queue proved, the npm cache the macOS build would have
-  # saved: pull requests and the queue restore main's and save none.
-  seed-macos-npm-cache:
-    name: seed the npm cache (${{ matrix.os }})
-    needs: legs
-    if: needs.legs.outputs.seed != '[]'
-    strategy:
-      matrix:
-        include: ${{ fromJSON(needs.legs.outputs.seed) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-          persist-credentials: false
-
-      - name: Use Node.js 22.x
-        id: node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22.x
-          cache: 'npm'
-          package-manager-cache: false
-
-      # setup-node saves what this downloads when the job ends.
-      - name: Fill the npm cache
-        if: steps.node.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts
-
   build:
     name: build (${{ matrix.os }})
     needs: legs
-    # A pull request that touches no packaging path has no leg.
+    # An event that owes no leg has an empty matrix, which would fail the job.
     if: needs.legs.outputs.matrix != '[]'
     strategy:
       fail-fast: false
@@ -220,9 +177,11 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
+      # By commit, not by branch: the queue deletes its branch once it has
+      # merged, which can be before this job starts.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.tag || github.sha }}
 
       # Only a push to main saves the npm cache: one that a pull request or a
       # queue entry saves is readable by its ref alone, and enough of those

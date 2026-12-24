@@ -204,12 +204,9 @@ jobs:
     needs: github-release
     if: vars.ORDEWELL_RELEASE_DESKTOP == 'true'
     uses: ./.github/workflows/desktop-build.yml
-    # A called workflow's token cannot exceed the caller's grant. Its legs job
-    # reads Actions, for the queue's run a push to main may reuse; with `attach`
-    # it looks nothing up and builds every leg.
+    # A called workflow's token cannot exceed the caller's grant: its attach job writes the Release.
     permissions:
       contents: write
-      actions: read
     with:
       attach: true
       tag: ${{ inputs.tag || github.ref_name }}
@@ -241,12 +238,9 @@ jobs:
   cli:
     needs: github-release
     uses: ./.github/workflows/cli-build.yml
-    # A called workflow's token cannot exceed the caller's grant. Its legs job
-    # reads Actions, for the queue's run a push to main may reuse; with `attach`
-    # it looks nothing up and builds every leg.
+    # A called workflow's token cannot exceed the caller's grant: its attach job writes the Release.
     permissions:
       contents: write
-      actions: read
     with:
       attach: true
       tag: ${{ inputs.tag || github.ref_name }}
@@ -419,9 +413,11 @@ jobs:
       DESKTOP_RELEASED: ${{ needs.desktop.result == 'success' }}
 
     steps:
+      # The run's own commit, main's on a recovery: a tag from before
+      # publish-tap.sh kept a newer release would take the tap back to its own.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Use Node.js 22.x
@@ -478,7 +474,15 @@ jobs:
           else
             echo "::notice::the macOS build was not notarized, so no cask was published, only the formula: Homebrew requires an app Gatekeeper accepts."
           fi
-          scripts/publish-tap.sh "$@"
+          # 3: the tap already carries a newer release, as it does when this one is
+          # rerun late. Then there is nothing of this release's to verify either.
+          status=0
+          scripts/publish-tap.sh "$@" || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::notice::the tap carries a newer release, so this one was not published to it."
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Say why nothing was published to the tap

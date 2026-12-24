@@ -1,0 +1,63 @@
+name: Rerun unstarted jobs
+
+# When GitHub has no runner for a job, it gives up after about 15 minutes and
+# fails the run without the job ever starting. That says nothing about the
+# change, so this asks again: it reruns a run's failed jobs when every one of
+# them failed that way, five times at most, waiting longer each time
+# (scripts/rerun-unstarted.mjs). One job that started and failed, a test above
+# all, and it leaves the run alone.
+#
+# A rerun keeps every job that passed, and in a release those are the ones that
+# published, so nothing is published twice.
+#
+# The merge queue's runs are left out: the queue drops an entry as soon as its
+# check fails, before any rerun. Nothing in the queue asks for a macOS runner,
+# the only kind GitHub has run out of.
+#
+# This file and the script run from main whatever run they react to, which may
+# be a stranger's pull request. So nothing of that run is checked out, downloaded
+# or executed; only its number reaches the script, which reads the rest from
+# GitHub's API.
+on:
+  workflow_run:
+    workflows: [CI, CLI build, Desktop build, Release]
+    types: [completed]
+
+permissions: {}
+
+# One watcher a run: it follows the run through every attempt, and a second one,
+# started by an attempt's own end, waits here and then finds nothing to do.
+concurrency:
+  group: rerun-unstarted-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+      && github.event.workflow_run.event != 'merge_group'
+    runs-on: ubuntu-24.04
+    # Under the six hours a job and its token may last.
+    timeout-minutes: 350
+    permissions:
+      # Rerun failed jobs, and nothing else here writes.
+      actions: write
+      # GitHub's note on each failed job.
+      checks: read
+      contents: read
+      # Whether the run's commit is still its pull request's head.
+      pull-requests: read
+    steps:
+      # main's own copy, named so that no event can change it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/rerun-unstarted.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Rerun what never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/rerun-unstarted.mjs
