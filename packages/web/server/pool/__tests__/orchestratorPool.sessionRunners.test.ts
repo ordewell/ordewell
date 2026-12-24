@@ -284,9 +284,11 @@ describe('OrchestratorPool enabled runners per session', () => {
       });
       await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
       await pool.enableRunner('codex', false, workspace, 'session-a');
-      const frames: Array<{ type: string; message?: string; changedKeys?: string[] }> = [];
-      pool.subscribe('session-a', { OPEN: 1, readyState: 1, send: (payload: string) => frames.push(JSON.parse(payload)) } as unknown as import('ws').WebSocket, workspace);
+      const frames: Array<{ type: string; message?: string; text?: string; changedKeys?: string[] }> = [];
+      const ws = { OPEN: 1, readyState: 1, send: (payload: string) => frames.push(JSON.parse(payload)) } as unknown as import('ws').WebSocket;
+      pool.subscribe('session-a', ws, workspace);
       return {
+        ws,
         frames,
         notices: () => frames.filter((frame) => frame.type === 'notice').map((frame) => frame.message ?? ''),
         settingsChanges: () => frames.filter((frame) => frame.type === 'settings_changed' && frame.changedKeys?.includes('enabledRunners')),
@@ -308,6 +310,21 @@ describe('OrchestratorPool enabled runners per session', () => {
       expect(heard.notices().join('\n')).toMatch(/Codex was switched back off\. .*not signed in|Codex was switched back off\..*sign/i);
       expect(savedDefault()).toEqual(['claude-code']);
       await vi.waitFor(() => expect(heard.settingsChanges().length).toBeGreaterThan(before), { timeout: 3000 });
+    });
+
+    it('says so after the text that is held for a phone, and not before it', async () => {
+      const probe = heldAnswer();
+      const heard = await watched(() => probe.answer);
+      pool.meter(heard.ws);
+      await pool.enableRunner('codex', true, workspace, 'session-a');
+      const door = pool as unknown as { broadcast(id: string, workspace: string, message: { type: string; turnId: string; segmentId: string; text: string }): void };
+
+      for (const text of ['One', ' two']) door.broadcast('session-a', workspace, { type: 'planner_text_delta', turnId: 't', segmentId: 's', text });
+      probe.give({ usable: true, auth: { state: 'signed-out' } });
+
+      await vi.waitFor(() => expect(heard.notices()).toHaveLength(1));
+      await vi.waitFor(() => expect(heard.frames.filter(({ type }) => type === 'planner_text_delta')).toHaveLength(2));
+      expect(heard.frames.filter(({ type }) => type === 'planner_text_delta' || type === 'notice').map(({ type, text }) => text ?? type)).toEqual(['One', ' two', 'notice']);
     });
 
     it('undoes the pick the same way when the install probe fails after the grace', async () => {

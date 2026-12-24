@@ -23,9 +23,10 @@ export interface Flow {
 const MiB = 1024 * 1024;
 
 /**
- * The computer sends one frame for each event of a session a phone follows,
- * and a streamed reply is some 20 to 40 events a second. Three phones that
- * watch a run of four tasks at once are 3 x 4 x 40 = 480 frames a second.
+ * A daemon up to 0.18.6 sends one frame for each event of a session a phone
+ * follows, and a streamed reply is some 20 to 40 events a second. Three phones
+ * that watch a run of four tasks at once are 3 x 4 x 40 = 480 frames a second.
+ * A later one gathers what streams (ADR-0090) and stays far below that.
  * The largest answer is 64 MiB, 1,025 frames of 64 KiB; a phone may be sent two
  * at once (`MAX_UNREAD_BYTES`), so 128 MiB may go at line speed, and twice that
  * is let through before 4 MiB a second is the rule: 4,096 full frames.

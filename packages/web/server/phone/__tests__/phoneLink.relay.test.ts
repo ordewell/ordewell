@@ -58,21 +58,30 @@ async function ended(child: ChildProcess, signal: NodeJS.Signals): Promise<void>
   await gone;
 }
 
-/** A planner that answers in prose, and runs `npm test` first when it is asked to test. */
+/** What a long answer says, one event a word, 30 a second. */
+const WORDS = Array.from({ length: 60 }, (_, i) => `word${i} `);
+
+/** A planner that answers in prose, at length when asked to, and runs `npm test` first when it is asked to test. */
 async function startProvider(): Promise<{ url: string; stop(): Promise<void> }> {
   const event = (delta: unknown, finish: string | null = null) =>
     `data: ${JSON.stringify({ id: 'p', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
   const server = http.createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => { body += chunk.toString(); });
-    request.on('end', () => {
+    request.on('end', async () => {
       if (!request.url?.includes('/chat/completions')) return void response.writeHead(404).end();
       const { messages } = JSON.parse(body) as { messages: Array<{ role: string; content?: unknown }> };
       const asked = messages.map(({ role }) => role).lastIndexOf('user');
       const ran = messages.slice(asked).find(({ role }) => role === 'tool');
       const test = JSON.stringify(messages[asked]?.content ?? '').includes('run the tests');
       response.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (test && !ran) {
+      if (JSON.stringify(messages[asked]?.content ?? '').includes('at length')) {
+        for (const word of WORDS) {
+          response.write(event({ content: word }));
+          await new Promise((next) => { setTimeout(next, 33); });
+        }
+        response.write(event({}, 'stop'));
+      } else if (test && !ran) {
         response.write(event({ tool_calls: [{ index: 0, id: 'call_1', function: { name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) } }] }));
         response.write(event({}, 'tool_calls'));
       } else {
@@ -184,6 +193,16 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     // What only the command itself could have said: the answer let it run.
     expect(JSON.stringify(planned.body)).toMatch(/The tests ran:.*42/);
     expect(await phone.responds()).toBe(true);
+
+    // A reply that streams 30 events a second crosses the relay in a few frames a second, whole and with no number skipped.
+    const before = { frames: stream.frames.length, relayed: 0 };
+    phone.socket?.ws.on('message', () => { before.relayed += 1; });
+    expect((await phone.call('POST', `/api/plans/s1/converse/message${at}`, { message: 'Tell me at length.' })).status).toBe(200);
+    const replied = stream.frames.slice(before.frames);
+    expect(replied.filter(({ type }) => type === 'planner_text_delta').map(({ text }) => text).join('').trim()).toBe(WORDS.join('').trim());
+    const numbers = stream.frames.flatMap(({ seq, type }) => (type === 'account_limits' || typeof seq !== 'number' ? [] : [seq]));
+    expect(numbers).toEqual(numbers.map((_, i) => numbers[0] + i));
+    expect(before.relayed).toBeLessThan(WORDS.length / 2);
 
     // What only the computer's own user may do stays there.
     for (const [method, path] of [['POST', '/api/phones/pair'], ['GET', '/api/phones'], ['POST', '/api/server/shutdown']] as const) {

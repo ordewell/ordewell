@@ -5,6 +5,7 @@ import {
   type ChannelCloseCode, type ChannelEvent, type ErrorBody, type NoiseSession, type PairedPhone,
 } from '@ordewell/core';
 import { bodyCap } from '../nodeAdapter';
+import { METERED_HEADER } from '../ws/metered';
 import { decidePhoneRequest, decidePhoneSocket, type IsProject } from '../security/phoneGate';
 import { sessionOfCall, sessionOfStream, type Door, type Doors } from './doors';
 import { Allowance } from './allowance';
@@ -287,7 +288,7 @@ export class PhoneSession {
     if (!door) return this.leave(id, 'unavailable');
 
     const socket = new WebSocket(`ws://127.0.0.1:${door.port}${path}`, tokenSubprotocols(door.token), {
-      headers: machineHeaders(this.phone), perMessageDeflate: false, maxPayload: CHANNEL_LIMITS.maxAnswerBytes,
+      headers: { ...machineHeaders(this.phone), [METERED_HEADER]: '1' }, perMessageDeflate: false, maxPayload: CHANNEL_LIMITS.maxAnswerBytes,
       ...(door.connect ? { createConnection: door.connect } : {}),
     });
     this.streams.set(id, socket);

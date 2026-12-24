@@ -124,6 +124,34 @@ The daemon's own caps still apply below these, an attachment's larger one
 included. The link refuses a body over them before it parses it, and the
 daemon's own listener would again.
 
+## Fewer frames
+
+The relay's host counts frames, and one for each event of a streamed reply is 30
+a second. So while a phone follows a session, the daemon that holds it gathers
+what streams there: the reply, thinking, a building plan, and a task's output and
+log. The first piece after a quiet moment goes at once. What follows within 250 ms
+is told as one message, or sooner once 32 KiB wait.
+
+- **It is an ordinary message, joined before it is numbered.** Two deltas of one
+  segment are one longer delta, and two batches of a task's log are one batch. No
+  message, kind or version is new, so an app that knows nothing of this draws the
+  same and finds no gap in the numbers, and a new app takes an old daemon's stream.
+- **Whatever does not stream is never held**: an approval, a question, an error, a
+  turn's end, a status. What is held goes just before it, so nothing passes what
+  came first. Pieces of two tasks, or of a task and the planner, may pass each
+  other, since each is drawn in a place of its own. An answer to a call is not
+  part of a stream and never waits.
+- **A read accounts for what is held.** It is told before the session's `position`
+  is given, or a phone that opens its stream again would draw it twice.
+- **`planner_liveness` goes once in 5 seconds.** It says nothing but that the
+  planner lives, a CLI planner causes one with each line it prints, and no surface
+  gives up on a planner before a minute of silence.
+- **The link asks for it, with a header on the daemon's socket**, since another
+  daemon may hold the session. One that does not know the header streams as before.
+- **Every socket on that session gets the same messages**, the computer's own
+  windows included, since they share one numbering. While no phone follows,
+  nothing is gathered.
+
 ## Errors, close and cancel
 
 A route's own refusal is an ANSWER with its status and `ErrorBody`, as on
@@ -293,6 +321,14 @@ stream at once.
 - **Credit for the whole channel too.** Rejected: 64 exchanges of 256 KiB bound
   it already.
 - **Dropping frames for a slow phone.** Rejected: that is the silent gap.
+- **Several stream frames in one message of the channel.** Not now: it would cut a
+  run of several tasks further, to one frame a window, but no app that is installed
+  could read it, so it needs a word in HELLO, and the gathering above for the rest.
+- **Joining frames in the relay link.** Rejected: they are numbered by then, and a
+  client that misses a number reads the whole session again.
+- **A numbering of its own for phones.** Rejected: it would keep the computer's
+  windows at one frame a piece while a phone watches, at the cost of a second
+  position in every read and snapshot.
 - **Messages longer than one Noise frame.** Rejected: one would hold every other
   exchange until its last piece.
 
@@ -321,3 +357,4 @@ stream at once.
 - 2026-12-24: the page names each screen inside the session to the app
   (`screen`), and the app draws its title and the way back (`back`), so a task
   has one way back and it does not leave the session.
+- 2026-12-24: what streams is gathered while a phone follows ("Fewer frames").

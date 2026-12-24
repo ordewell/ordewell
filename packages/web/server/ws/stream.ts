@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'http';
 import type { Duplex } from 'stream';
 import { DAEMON_SUBPROTOCOL, machineFromHeaders, type MachineIdentity, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
+import { METERED_HEADER } from './metered';
 
 const CHILD_PATH = /^\/ws\/session\/([^/]+)\/child\/([^/]+)$/;
 
@@ -52,6 +53,7 @@ export function createWsHandler(pool: OrchestratorPool) {
       }
     };
     const machine = machineFromHeaders(request.headers);
+    if (request.headers[METERED_HEADER] !== undefined) pool.meter(ws);
     const child = CHILD_PATH.exec(url.pathname);
     if (child) {
       const rootId = idOf(child[1]);
