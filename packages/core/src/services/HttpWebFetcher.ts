@@ -411,6 +411,25 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<Uint8Array> {
 const CHARSET_PRESCAN_BYTES = 1024;
 
 /**
+ * The encoding a page's own `<meta>` names: a `charset` attribute, or the
+ * `content` beside `http-equiv="Content-Type"`. A comment or a description
+ * that mentions one names nothing.
+ */
+function metaCharset(start: string): string | undefined {
+  const tags = start.replace(/<!--[\s\S]*?(?:-->|$)/g, '').matchAll(/<meta\b((?:"[^"]*"|'[^']*'|[^"'>])*)/gi);
+  for (const [, tag] of tags) {
+    const attributes = new Map([...tag.matchAll(/([^\s"'/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)]
+      .map((m) => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '']));
+    const named = attributes.get('charset')?.trim()
+      || (attributes.get('http-equiv')?.toLowerCase() === 'content-type'
+        ? /charset\s*=\s*["']?\s*([^\s"';]+)/i.exec(attributes.get('content') ?? '')?.[1]
+        : undefined);
+    if (named) return named;
+  }
+  return undefined;
+}
+
+/**
  * The encoding a body says it is in, as a browser reads it: its byte order
  * mark, then the `Content-Type` header, then the page's own `<meta>` or XML
  * declaration. UTF-8 when it says none, or one this runtime cannot decode.
@@ -421,7 +440,7 @@ function bodyDecoder(body: Buffer, contentType: string): TextDecoder {
   const marked = mark && (mark[1] ? 'utf-8' : mark[2] ? 'utf-16le' : 'utf-16be');
   const sent = /;\s*charset\s*=\s*["']?([^\s"';]+)/i.exec(contentType)?.[1];
   const written = isMarkup(contentType)
-    ? (/<meta\b[^>]*?\bcharset\s*=\s*["']?\s*([^\s"'/>;]+)/i.exec(start) ?? /^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(start))?.[1]
+    ? metaCharset(start) ?? /^\s*<\?xml\b[^>]*?\bencoding\s*=\s*["']([^"']+)/i.exec(start)?.[1]
     : undefined;
   // A declaration that could be read byte by byte is not in UTF-16, whatever it says.
   const label = marked ?? sent ?? (written && /^utf-?16/i.test(written) ? 'utf-8' : written) ?? 'utf-8';
@@ -456,7 +475,9 @@ async function readFromIterable(source: AsyncIterable<Uint8Array>, maxBytes: num
     total += buf.length;
   }
   const body = Buffer.concat(chunks);
-  return { body: bodyDecoder(body, contentType).decode(body), truncated };
+  const decoder = bodyDecoder(body, contentType);
+  // Streamed, then flushed: in one call Node 20 and early 22 read windows-1252 as Latin-1.
+  return { body: decoder.decode(body, { stream: true }) + decoder.decode(), truncated };
 }
 
 async function readFromText(res: WebResponse, maxBytes: number): Promise<{ body: string; truncated: boolean }> {
