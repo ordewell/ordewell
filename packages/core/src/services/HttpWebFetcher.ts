@@ -86,44 +86,76 @@ function decodeEntities(text: string): string {
 }
 
 /**
- * `html` without its `<name …>…</name>` elements, cut as
- * `/<name\b[^>]*>[\s\S]*?<\/name>/gi` would cut them, in one pass. A page is
- * the web's and may open thousands that never close: that regex scanned the
+ * `html` cut around its `<name …>…</name>` elements, as `split` on
+ * `/<name\b[^>]*>([\s\S]*?)<\/name>/i` would cut it: what stands outside them at
+ * the even indexes, each one's content at the odd ones. In one pass: a page is
+ * the web's and may open thousands that never close, and that regex scanned the
  * rest of the page again from each, which held the process for minutes on a
  * 2 MB page. Here no part of the page is scanned twice, and once no closing
  * tag is left, no later opening can have one.
  */
-function withoutElements(html: string, name: string): string {
+function aroundElements(html: string, name: string): string[] {
   const open = new RegExp(`<${name}\\b`, 'gi');
   const close = new RegExp(`</${name}>`, 'gi');
-  let out = '';
+  const parts: string[] = [];
   let kept = 0;
   let tagEnd = -1;
   for (let at = open.exec(html); at; at = open.exec(html)) {
     if (tagEnd < open.lastIndex) tagEnd = html.indexOf('>', open.lastIndex);
     if (tagEnd < 0) break;
     close.lastIndex = tagEnd + 1;
-    if (!close.exec(html)) break;
-    out += `${html.slice(kept, at.index)} `;
+    const closing = close.exec(html);
+    if (!closing) break;
+    parts.push(html.slice(kept, at.index), html.slice(tagEnd + 1, closing.index));
     kept = close.lastIndex;
     open.lastIndex = kept;
   }
-  return out + html.slice(kept);
+  return [...parts, html.slice(kept)];
 }
 
-function htmlToText(html: string): string {
-  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, html)
+function withoutElements(html: string, name: string): string {
+  return aroundElements(html, name).filter((_, i) => i % 2 === 0).join(' ');
+}
+
+function replaceTags(html: string, by: '' | ' '): string {
+  // A `<` after the last `>` opens no tag, and the tag regex would scan the rest of the page from each one.
+  const lastTag = html.lastIndexOf('>') + 1;
+  return html.slice(0, lastTag).replace(/<[^>]+>/g, by) + html.slice(lastTag);
+}
+
+function proseText(html: string): string {
+  const lines = html
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n');
-  // A `<` after the last `>` opens no tag, and the tag regex would scan the rest of the page from each one.
-  const lastTag = shown.lastIndexOf('>') + 1;
-  return decodeEntities(shown.slice(0, lastTag).replace(/<[^>]+>/g, ' ') + shown.slice(lastTag))
+  return decodeEntities(replaceTags(lines, ' '))
     .replace(/[ \t\f\v]+/g, ' ')
     .replace(/\n\s*\n\s*\n+/g, '\n\n')
     .split('\n')
     .map((line) => line.trim())
     .join('\n')
     .trim();
+}
+
+/**
+ * A `<pre>` block as the page shows it. Its spaces are part of the text, the
+ * nesting of a YAML or Python example among it, and a highlighter wraps each
+ * token in a tag of its own, so a tag stands for no space. A line's own block
+ * element ends it once, whether or not a newline is written there too.
+ */
+function preText(html: string): string {
+  const lines = html
+    .replace(/\r\n?/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/(?:\n?<\/(?:p|div|li|tr)>)+/gi, '\n');
+  return decodeEntities(replaceTags(lines, '')).replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+}
+
+function htmlToText(html: string): string {
+  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, html);
+  return aroundElements(shown, 'pre')
+    .map((part, i) => (i % 2 === 0 ? proseText(part) : preText(part)))
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 function formatHits(hits: SearchHit[], withheld: number, query: string): ToolOutcome {
