@@ -391,6 +391,14 @@ describe('a session stream', () => {
     expect(stream.closed?.code).toBe('refused');
   });
 
+  it('is asked for in few frames, since the relay counts each one', async () => {
+    const phone = await computer.pairedPhone();
+    phone.follow(`/ws/session/s1?${AT}`);
+    await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
+
+    expect(computer.pool.meter.mock.calls).toEqual([[computer.sockets.get('s1')?.[0]]]);
+  });
+
   it('is closed as behind when the phone stops reading, and the daemon keeps nothing for it', async () => {
     const phone = await computer.pairedPhone();
     const stream = phone.follow(`/ws/session/s1?${AT}`);

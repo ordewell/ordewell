@@ -41,6 +41,7 @@ function fakePool() {
     updateRunSettings: vi.fn(),
     writeSettings: vi.fn(async () => ({})),
     subscribe: vi.fn((id: string, ws: WebSocket, _workspace?: string, _machine?: MachineIdentity) => { sockets.set(id, [...(sockets.get(id) ?? []), ws]); }),
+    meter: vi.fn((_ws: WebSocket) => undefined),
     unsubscribe: vi.fn((id: string, ws: WebSocket, _workspace?: string, _machine?: MachineIdentity) => { sockets.set(id, (sockets.get(id) ?? []).filter((one) => one !== ws)); }),
     runSnapshot: vi.fn().mockReturnValue(null),
     plannerCompaction: vi.fn().mockReturnValue(undefined),
