@@ -2,8 +2,10 @@
 import { env } from 'cloudflare:workers';
 import { evictDurableObject, listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AddressMeter } from '../src/addressMeter';
 import { fromBase64url } from '../src/codec';
 import { REFUSAL_HEADER } from '../src/counts';
+import { ADDRESS_FRAMES } from '../src/limits';
 import { ADMIT_HEADER, type RelayRoom } from '../src/room';
 import {
   connect, connectHeader, freshAddress, freshNonce, identity, nowSeconds, open, pairingId, request, withinOneMinute, type HeaderOptions, type Identity,
@@ -47,6 +49,16 @@ const back = async (room: Room) => {
 const stored = (room: Room) => runInDurableObject(room.stub, async (_: RelayRoom, state) => ({
   values: [...state.storage.kv.list()], alarm: await state.storage.getAlarm(),
 }));
+
+/** Cloudflare's binding counts late and may let everybody through, where the local one counts exactly. */
+const yes = { limit: () => Promise.resolve({ success: true }) };
+const noBinding = { ADDRESS_LIMITER: yes, SITE_LIMITER: yes, CONNECT_LIMITER: yes };
+
+/** A room that cannot reach the counter of an address. */
+const withoutMeter = (room: Room) => runInDurableObject(room.stub, (instance: RelayRoom) => {
+  const held = instance as unknown as { env: Env };
+  held.env = { ...held.env, ADDRESS_METER: { getByName: () => { throw new Error('Durable Object is overloaded.'); } } as unknown as Env['ADDRESS_METER'] };
+});
 
 /** Stops the clock, so that nothing is given back unless a test says so. Returns how to move it on. */
 function stopClock() {
@@ -104,7 +116,7 @@ describe('connects from one address', () => {
 });
 
 describe('connects with one key', () => {
-  it('are counted for each room, so a phone may reach all its computers at once', async () => {
+  it('are filtered for each room, so a phone may reach all its computers at once', async () => {
     await withinOneMinute();
     const phone = await identity();
     const ask = (room: string) => refusalOf({ signer: phone, role: 'phone', room });
@@ -112,6 +124,32 @@ describe('connects with one key', () => {
     for (let i = 0; i < 20; i++) expect(await ask(one)).toEqual([404, 'no-room', null]);
     expect(await ask(one)).toEqual([429, 'key-limit', '60']);
     expect(await ask(other)).toEqual([404, 'no-room', null]);
+  });
+
+  it('are let into its room 20 times at once and then 20 a minute, though the rate limit binding stops nobody', async () => {
+    const room = await pair();
+    const move = stopClock();
+    const ask = (role: 'computer' | 'phone') =>
+      refusalOf({ signer: role === 'computer' ? room.signer : room.phone, role, room: room.key, env: noBinding });
+    // Each has come once, as it paired.
+    for (let i = 0; i < 19; i++) expect(await ask('computer')).toBe('let in');
+    expect(await ask('computer')).toEqual([429, 'key-limit', '60']);
+    // The phone's own count.
+    expect(await ask('phone')).toBe('let in');
+    const { values } = await stored(room);
+    // A refused connect writes nothing, and the room's sleep gives nothing back.
+    expect(await ask('computer')).toEqual([429, 'key-limit', '60']);
+    expect((await stored(room)).values).toEqual(values);
+    await evictDurableObject(room.stub);
+    expect(await ask('computer')).toEqual([429, 'key-limit', '60']);
+    move(3000);
+    expect(await ask('computer')).toBe('let in');
+    expect(await ask('computer')).toEqual([429, 'key-limit', '60']);
+    // A key that has all of it again is not kept, or the record would grow with every phone there ever was.
+    move(70_000);
+    expect(await ask('phone')).toBe('let in');
+    const [[, record]] = (await stored(room)).values as [string, { connects: [string, unknown][] }][];
+    expect(record.connects.map(([key]) => key)).toEqual([room.phone.key]);
   });
 });
 
@@ -228,14 +266,16 @@ describe('what a socket may send', () => {
 });
 
 describe('what one address may send', () => {
-  it('is 600 lots of 512 messages a minute over all its rooms, and other addresses are not held up', async () => {
-    await withinOneMinute();
+  /** As if the address's many other rooms had sent this much. */
+  const elsewhere = (from: string, frames: number) => env.ADDRESS_METER.getByName(from).takeFrames(frames);
+
+  it('is 51,200 messages at once and 5,120 a second over all its rooms, and other addresses are not held up', async () => {
     const from = freshAddress();
     const [first, second] = [await computer(from), await computer(from)];
     const other = await computer();
-    // As if its many other rooms had sent all but the last lot.
-    for (let i = 0; i < 599; i++) await env.FRAME_LIMITER.limit({ key: from });
-    expect(await speak(first, 'daemon', 512)).toBe(512);
+    const move = stopClock();
+    expect(await elsewhere(from, 51_200 - 1024)).toBe(true);
+    expect(await speak(first, 'daemon', 1024)).toBe(1024);
     expect(first.peer.closed).toBeUndefined();
     expect(await speak(second, 'daemon', 511)).toBe(511);
     // What is left to count is not forgotten in the room's sleep.
@@ -243,6 +283,25 @@ describe('what one address may send', () => {
     expect(await speak(second, 'daemon', 1)).toBe(0);
     expect(await second.peer.waitClosed()).toMatchObject({ code: 4008, reason: 'too many frames from this address' });
     expect(await speak(other, 'daemon', 512)).toBe(512);
+    move(1000);
+    expect(await elsewhere(from, 5120)).toBe(true);
+    expect(await elsewhere(from, 1)).toBe(false);
+  });
+
+  it('is counted without a write, and asks for no more than sleep gives back anyway', async () => {
+    const from = freshAddress();
+    await elsewhere(from, 51_200);
+    const meter = env.ADDRESS_METER.getByName(from);
+    expect(await runInDurableObject(meter, (_: AddressMeter, state) => [...state.storage.kv.list()])).toEqual([]);
+    // Cloudflare forgets an idle object's memory after ten seconds.
+    expect(ADDRESS_FRAMES.burst / ADDRESS_FRAMES.perSecond).toBeLessThanOrEqual(10);
+  });
+
+  it('is nothing more when its count cannot be asked', async () => {
+    const room = await computer();
+    await withoutMeter(room);
+    expect(await speak(room, 'daemon', 9000)).toBe(511);
+    expect(await room.peer.waitClosed()).toMatchObject({ code: 4008 });
   });
 });
 
@@ -252,10 +311,13 @@ describe('a socket that ignores its close', () => {
     const frame = Uint8Array.of(0x01, ...new Uint8Array(33)).buffer as ArrayBuffer;
     await runInDurableObject(stub, async (instance: RelayRoom, state) => {
       const aborted = vi.spyOn(state, 'abort').mockImplementation(() => undefined);
+      const counted = vi.spyOn(Object.getPrototypeOf(env.COUNTS), 'writeDataPoint');
       const server = state.getWebSockets(`phone:${phone.key}`)[0];
       server.close(4008, 'too many frames');
       for (let i = 0; i < 1024; i++) await instance.webSocketMessage(server, frame);
       expect(aborted).not.toHaveBeenCalled();
+      // Counted a frame early: what the room writes as it resets is lost.
+      expect(counted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ blobs: ['cut', 'ignored-close'] }));
       await instance.webSocketMessage(server, frame);
       expect(aborted).toHaveBeenCalledOnce();
     });
@@ -285,10 +347,17 @@ describe('sockets in one room', () => {
     room.peer.sendControl({ type: 'allowlist', phones: phones.map((phone) => phone.key) });
     await room.peer.quiet();
     const [first, ...others] = phones;
-    for (let i = 0; i < 32; i++) expect((await enter(room, first.key)).status).toBe(101);
-    expect(why(await enter(room, first.key)).slice(0, 2)).toEqual([429, 'socket-limit']);
+    // Slowly enough for each key's own limit on connects.
+    const move = stopClock();
+    let came = 0;
+    const slowly = (key: string) => {
+      move(++came * 3000);
+      return enter(room, key);
+    };
+    for (let i = 0; i < 32; i++) expect((await slowly(first.key)).status).toBe(101);
+    expect(why(await slowly(first.key)).slice(0, 2)).toEqual([429, 'socket-limit']);
     let entered = 0;
-    for (const phone of others) for (let i = 0; i < 32; i++) if ((await enter(room, phone.key)).status === 101) entered++;
+    for (const phone of others) for (let i = 0; i < 32; i++) if ((await slowly(phone.key)).status === 101) entered++;
     // With the computer's own and the first phone's 32.
     expect(entered).toBe(128 - 33);
     expect(held).toHaveLength(33 + 4 * 32);
@@ -305,14 +374,51 @@ describe('what a stranger can make the relay store', () => {
     expect(await stored(room)).toEqual({ values: [], alarm: null });
   });
 
-  it('is a list only for 30 rooms a minute from one address, and a room past that can still be connected to', async () => {
-    await withinOneMinute();
+  it('is 60 phones at once from one address and then one a minute, over all its rooms, and a room past that can still be connected to', async () => {
     const from = freshAddress();
-    for (let i = 0; i < 30; i++) await computer(from);
+    const allow = async (room: Room, count: number) => {
+      room.peer.sendControl({ type: 'allowlist', phones: await Promise.all(Array.from({ length: count }, async () => (await identity()).key)) });
+      return await room.peer.quiet() ? 'stored' : room.peer.waitClosed();
+    };
+    const start = Date.now();
+    for (let i = 0; i < 7; i++) expect(await allow(await computer(from), 8)).toBe('stored');
+    expect(await allow(await computer(from), 4)).toBe('stored');
     const late = await computer(from);
-    late.peer.sendControl({ type: 'allow', phone: (await identity()).key });
-    expect(await late.peer.waitClosed()).toMatchObject({ code: 4008, reason: 'too many new phones' });
+    expect(await allow(late, 1)).toMatchObject({ code: 4008, reason: 'too many new phones' });
     expect(await stored(late)).toEqual({ values: [], alarm: null });
+    expect(await allow(await computer(), 8)).toBe('stored');
+
+    // Its counter remembers that through its sleep, for as long as it takes to be whole again.
+    const meter = env.ADDRESS_METER.getByName(from);
+    await evictDurableObject(meter);
+    expect(await allow(await computer(from), 1)).toMatchObject({ code: 4008 });
+    vi.spyOn(Date, 'now').mockReturnValue(start + 70_000);
+    expect(await allow(await computer(from), 1)).toBe('stored');
+    expect(await allow(await computer(from), 1)).toMatchObject({ code: 4008 });
+    const kept = () => runInDurableObject(meter, async (_: AddressMeter, state) => [[...state.storage.kv.list()].length, await state.storage.getAlarm() !== null]);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 30 * 60_000);
+    await runDurableObjectAlarm(meter);
+    expect(await kept()).toEqual([1, true]);
+    vi.spyOn(Date, 'now').mockReturnValue(start + 62 * 60_000);
+    await runDurableObjectAlarm(meter);
+    expect(await kept()).toEqual([0, false]);
+  });
+
+  it('is nothing when its address\'s count cannot be asked', async () => {
+    const room = await computer();
+    await withoutMeter(room);
+    room.peer.sendControl({ type: 'allow', phone: (await identity()).key });
+    expect(await room.peer.waitClosed()).toMatchObject({ code: 4008 });
+    expect(await stored(room)).toEqual({ values: [], alarm: null });
+  });
+
+  it('is what it said, in the order it said it, while the count is asked', async () => {
+    const room = await computer();
+    const [kept, removed] = [await identity(), await identity()];
+    room.peer.sendControl({ type: 'allowlist', phones: [kept.key, removed.key] });
+    room.peer.sendControl({ type: 'revoke', phone: removed.key });
+    expect(await refusalOf({ signer: kept, role: 'phone', room: room.key })).toBe('let in');
+    expect(await refusalOf({ signer: removed, role: 'phone', room: room.key })).toEqual([403, 'not-allowed', null]);
   });
 
   it('is 8 phones for a new room, and then one more each five minutes', async () => {

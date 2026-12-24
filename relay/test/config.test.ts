@@ -29,7 +29,7 @@ describe('the official relay\'s environment', () => {
     expect(official.migrations).toEqual(own.migrations);
     expect(official.ratelimits).toEqual(own.ratelimits);
     expect(official.compatibility_date).toBe(own.compatibility_date);
-    expect(new Set(official.ratelimits.map((limit) => limit.namespace_id)).size).toBe(5);
+    expect(new Set(official.ratelimits.map((limit) => limit.namespace_id)).size).toBe(3);
   });
 
   it('answers on its own domain and nowhere else', () => {

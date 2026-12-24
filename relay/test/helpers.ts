@@ -48,6 +48,8 @@ export interface HeaderOptions {
   signedRole?: 'computer' | 'phone';
   /** The client's address. One of its own for each request unless a test says otherwise. */
   from?: string;
+  /** Bindings in place of the front Worker's own. */
+  env?: Partial<Env>;
 }
 
 /**
@@ -56,7 +58,7 @@ export interface HeaderOptions {
  */
 export async function withinOneMinute(): Promise<void> {
   const left = 60_000 - (Date.now() % 60_000);
-  if (left < 15_000) await new Promise((resume) => setTimeout(resume, left + 50));
+  if (left < 5_000) await new Promise((resume) => setTimeout(resume, left + 50));
 }
 
 /** An address nobody else in the run is likely to have. */
@@ -173,7 +175,7 @@ export class Peer {
 
 /** Opens a socket with a signed header; a refusal is returned as its response. */
 export async function connect(options: HeaderOptions): Promise<{ peer: Peer } | { refused: Response }> {
-  const response = await request({ header: await connectHeader(options), from: options.from });
+  const response = await request({ header: await connectHeader(options), from: options.from, env: options.env });
   if (response.status !== 101 || !response.webSocket) return { refused: response };
   return { peer: new Peer(response.webSocket) };
 }

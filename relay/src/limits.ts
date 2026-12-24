@@ -3,7 +3,9 @@
  *
  * An honest computer or phone never meets one of these. They bound what a
  * stranger can make the relay's owner pay for, since anyone can make a key.
- * The connect limits are in wrangler.jsonc, where a rate limit has to be.
+ * All of these are counted in Durable Objects, exactly. The filter on connects in
+ * wrangler.jsonc is Cloudflare's rate limit binding, which is not exact: nothing
+ * here rests on it.
  */
 
 /** Holds at most `burst`, and gets `perSecond` back. */
@@ -50,13 +52,28 @@ export const ROOM_FLOW: Flow = {
 };
 
 /**
- * How many frames of a socket go by before its address is asked about
- * (`FRAME_LIMITER`, in wrangler.jsonc: 600 such lots a minute, 5,120 frames a
- * second). A room's own limit does not bound a stranger who holds a thousand
- * rooms open, and Cloudflare's spending limit does not stop an open socket. Ten
- * computers behind one address, each at its busiest, are 4,800 a second.
+ * Frames from one address over all its rooms, counted by its `AddressMeter`. A
+ * room's own limit does not bound a stranger who holds a thousand rooms open,
+ * and Cloudflare's spending limit does not stop an open socket. Ten computers
+ * behind one address, each at its busiest, are 4,800 a second. The burst is
+ * what ten seconds give back, which is as long as the meter remembers.
+ */
+export const ADDRESS_FRAMES: Rate = { burst: 51_200, perSecond: 5120 };
+
+/**
+ * How many frames of a socket go by before its address is asked about: billed
+ * as 26 requests, so that the asking is one more. A connect has this many free.
  */
 export const FRAMES_PER_LOT = 512;
+
+/**
+ * Connects of one key that its room lets in. A phone or a computer that is
+ * dropped each time it gets in asks 9 times in its first minute, and then twice
+ * a minute. In a room that keeps a list each writes a row and adds a nonce to
+ * the record. The room counts them itself: Cloudflare's rate limit binding,
+ * asked before the room (wrangler.jsonc), counts late and may let any number by.
+ */
+export const CONNECTS: Rate = { burst: 20, perSecond: 20 / 60 };
 
 /**
  * Phones added to a room's list. Each is a write to storage, the dearest thing
@@ -64,6 +81,13 @@ export const FRAMES_PER_LOT = 512;
  * Removing one is never refused, and there are never more removals than adds.
  */
 export const NEW_PHONES: Rate & { start: number } = { burst: 16, perSecond: 1 / 300, start: 8 };
+
+/**
+ * The same from one address over all its rooms, so that a stranger's rooms
+ * cannot use up the rows Cloudflare lets the relay write in a day: 1,500 phones
+ * a day at most, each some four rows. A roomful of people pair in one minute.
+ */
+export const ADDRESS_NEW_PHONES: Rate = { burst: 60, perSecond: 1 / 60 };
 
 /**
  * Sockets a room or one key holds, those still closing included. One at a time

@@ -8,19 +8,22 @@
   "main": "src/index.ts",
   // Not older than ordewell-brand's, which is the owner's convention.
   "compatibility_date": "2026-08-02",
-  // One Durable Object per computer, named by its relay public key: its room.
+  // One Durable Object per computer, named by its relay public key: its room. And
+  // one per client address, which counts what it uses over all its rooms.
   "durable_objects": {
-    "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }]
+    "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }]
   },
-  // SQLite-backed, the only kind the free plan has. v1 is the first and only
-  // migration; add v2 beside it, never edit it.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+  // SQLite-backed, the only kind the free plan has. Add a migration beside these,
+  // never edit one. Cloudflare rolls no version back past one.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }],
   // Off, and said so because Cloudflare turns it on for a new Worker: its log
   // keeps each request's headers, and so its address and its key, for days.
   "observability": { "enabled": false },
   // What was set by hand, the stop switch above all, outlives a deploy.
   "keep_vars": true,
-  // Counted before a room is touched, in each Cloudflare location on its own.
+  // A cheap first filter before a room is touched. Cloudflare counts late and in
+  // each location on its own, so any number may get by: 200 at once did. What must
+  // hold is counted in the Durable Objects (src/limits.ts).
   // `period` is 10 or 60. A namespace_id is the account's, so these are not
   // numbers another Worker is likely to have taken.
   "ratelimits": [
@@ -31,12 +34,7 @@
     { "name": "SITE_LIMITER", "namespace_id": "7102", "simple": { "limit": 480, "period": 60 } },
     // A signing key in one room. A phone or a computer that is dropped each
     // time it gets in asks 9 times in its first minute, and then twice a minute.
-    { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } },
-    // Computers with no phone yet, per address, that may start to keep a
-    // list: a room full of people pairing in the same minute.
-    { "name": "ROOM_LIMITER", "namespace_id": "7104", "simple": { "limit": 30, "period": 60 } },
-    // 512 frames each, per address over all its rooms: 5,120 frames a second.
-    { "name": "FRAME_LIMITER", "namespace_id": "7105", "simple": { "limit": 600, "period": 60 } }
+    { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } }
   ],
   "env": {
     "production": {
@@ -51,9 +49,9 @@
       // Nothing below is inherited by an environment. test/config.test.ts holds
       // it to the config above.
       "durable_objects": {
-        "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }]
+        "bindings": [{ "name": "ROOM", "class_name": "RelayRoom" }, { "name": "ADDRESS_METER", "class_name": "AddressMeter" }]
       },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["AddressMeter"] }],
       "observability": { "enabled": false },
       // The relay's own counts: what happened and why, never who (src/counts.ts).
       "analytics_engine_datasets": [{ "binding": "COUNTS", "dataset": "ordewell_relay" }],
@@ -65,12 +63,7 @@
         { "name": "SITE_LIMITER", "namespace_id": "7102", "simple": { "limit": 480, "period": 60 } },
         // A signing key in one room. A phone or a computer that is dropped each
         // time it gets in asks 9 times in its first minute, and then twice a minute.
-        { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } },
-        // Computers with no phone yet, per address, that may start to keep a
-        // list: a room full of people pairing in the same minute.
-        { "name": "ROOM_LIMITER", "namespace_id": "7104", "simple": { "limit": 30, "period": 60 } },
-        // 512 frames each, per address over all its rooms: 5,120 frames a second.
-        { "name": "FRAME_LIMITER", "namespace_id": "7105", "simple": { "limit": 600, "period": 60 } }
+        { "name": "CONNECT_LIMITER", "namespace_id": "7103", "simple": { "limit": 20, "period": 60 } }
       ]
     }
   }
