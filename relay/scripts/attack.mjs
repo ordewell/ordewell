@@ -162,6 +162,16 @@ class Line {
   }
 }
 
+/** What the relay says to a request about a typed code. */
+async function code(body, from = freshAddress()) {
+  const response = await fetch(new URL('/v1/code', relay), { method: 'POST', headers: { 'CF-Connecting-IP': from }, body: JSON.stringify(body) });
+  await response.arrayBuffer();
+  return { status: response.status, why: response.headers.get('ordewell-relay-refusal') };
+}
+const random = (size) => randomBytes(size).toString('base64url');
+const guess = (from) => code({ type: 'code.take', address: random(32) }, from);
+const leaveCode = (from, address = random(32)) => code({ type: 'code.leave', address, sealed: random(1040) }, from);
+
 /** How many of `total` connects made one after another got each answer. */
 async function tally(total, one) {
   const seen = {};
@@ -294,6 +304,39 @@ const unfiltered = {
     const seen = await tally(60, () => connect({ who }));
     const most = 21 + (Date.now() - start) / 3000;
     return [seen['101'] >= 20 && seen['101'] <= most && seen['101'] + seen['429 key-limit'] === 60, seen];
+  },
+  'one address that guesses typed codes gets 10 answers, and then one a second': async () => {
+    const from = freshAddress();
+    const start = Date.now();
+    const seen = await tally(300, () => guess(from));
+    const most = 11 + (Date.now() - start) / 1000;
+    return [seen['404 no-code'] >= 10 && seen['404 no-code'] <= most && seen['404 no-code'] + seen['429 address-limit'] === 300, seen];
+  },
+  'everyone who guesses typed codes together gets 200 answers, and then 20 a second': async () => {
+    // Whole again after what the attack before took.
+    await wait(10_000);
+    const start = Date.now();
+    const seen = await tally(1000, () => guess());
+    const most = 201 + (20 * (Date.now() - start)) / 1000;
+    return [seen['404 no-code'] >= 200 && seen['404 no-code'] <= most && seen['404 no-code'] + seen['429 code-limit'] === 1000, seen];
+  },
+  'one address leaves 10 typed codes, and then 2 a minute': async () => {
+    const from = freshAddress();
+    const seen = await tally(50, () => leaveCode(from));
+    return [seen['204'] === 10 && seen['429 address-limit'] === 40, seen];
+  },
+  'a thousand addresses leave 100 typed codes together, and then 20 a minute': async () => {
+    const start = Date.now();
+    const seen = await tally(1000, () => leaveCode());
+    // Ten are the attack's before this one, less what came back since.
+    const most = 101 + (Date.now() - start) / 3000;
+    return [seen['204'] >= 90 && seen['204'] <= most && seen['204'] + seen['429 code-limit'] === 1000, seen];
+  },
+  'a flood about typed codes keeps no computer or phone from connecting': async () => {
+    const flood = Promise.all(Array.from({ length: 500 }, () => guess()));
+    const { there } = await pair();
+    await flood;
+    return [there.status === 101, { phone: there.status }];
   },
   'one address adds 60 phones to its rooms at once, and then one a minute': async () => {
     const from = freshAddress();

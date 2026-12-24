@@ -5,7 +5,7 @@
  * `scripts/counts.mjs` reads them.
  */
 
-/** Why a connect was refused. Also sent to the client, in {@link REFUSAL_HEADER}. */
+/** Why a connect, or a request about a typed code, was refused. Also sent to the client, in {@link REFUSAL_HEADER}. */
 export type Refusal =
   | 'not-found' | 'no-upgrade' | 'bad-header' | 'stale' | 'bad-signature' | 'replayed'
   /** The computer has a list and this phone is not on it: it was removed, or its code was used. The one 403. */
@@ -13,6 +13,13 @@ export type Refusal =
   /** The relay knows no list for this room: its computer has not been here, or not for a long time. */
   | 'no-room'
   | 'address-limit' | 'key-limit' | 'socket-limit'
+  // Of a typed code (`/v1/code`):
+  | 'bad-body'
+  /** Nothing waits under that address: a wrong code, one that has expired, and one never made are the same. */
+  | 'no-code'
+  | 'code-taken'
+  /** Everybody together left, or asked for, as many as the relay takes for now. */
+  | 'code-limit'
   | 'stopped' | 'limit-reached' | 'unavailable';
 
 /** Why the relay closed a socket that broke a rule. */
@@ -22,6 +29,8 @@ export type Count =
   | ['connect', 'computer' | 'phone']
   | ['refused', Refusal]
   | ['cut', Cut]
+  /** A sealed invite was left by a computer, or taken by a phone. */
+  | ['code', 'left' | 'taken']
   /** A room's record was first stored, or was forgotten. */
   | ['room', 'stored' | 'forgotten'];
 

@@ -30,6 +30,9 @@ export function take(from: Bucket, rate: Rate, amount: number, now: number): boo
   return true;
 }
 
+/** When nothing is missing any more, so that there is nothing to remember. */
+export const wholeAt = ({ left, at }: Bucket, rate: Rate): number => at + ((rate.burst - left) / rate.perSecond) * 1000;
+
 /** Takes one frame of `size` bytes. Says which ran out, if one did. */
 export function takeFrame(from: FlowBuckets, flow: Flow, size: number, now: number): 'frames' | 'bytes' | undefined {
   if (!take(from.frames, flow.frames, 1, now)) return 'frames';
