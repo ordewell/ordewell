@@ -214,6 +214,12 @@ export class ChatSessionHost {
     const outcome = await this.port.converse(text, {
       now: true, ...(queued.length > 0 ? { queued: true } : {}), ...(attachments.length > 0 ? { attachments } : {}),
     });
+    if (!outcome.ok && outcome.unsent) {
+      // The session never had it, and still holds its own queue: that goes from there, and given back it would go twice.
+      this.conversation.returnQueued();
+      this.conversation.unsent(text, attachments, whole);
+      return;
+    }
     if (!outcome.ok && sendNowGivesBack(outcome.code)) this.conversation.giveBack(whole, [...queued.flatMap((p) => p.attachments ?? []), ...attachments]);
     await this.turnEnded();
   }

@@ -174,7 +174,7 @@ export interface DaemonSessionHostOptions {
 }
 
 /** How often, and how far apart, a new session that may have started is looked for before it is said not to have. */
-const START_LOOKS = 5;
+const START_LOOKS = 10;
 const START_LOOK_MS = 1000;
 
 /** A first message the computer may have: its answer never came, or the answer is that the session is there. */
@@ -1353,14 +1353,16 @@ export class DaemonSessionHost {
             ...(enabledRunners ? { enabledRunners: [...enabledRunners] } : {}), ...attachments,
           });
         } catch (error) {
+          let unknown: LostCall | undefined;
           if (this.options.startOnce && mayHaveStarted(error)) {
             if (await this.startStands(sessionId, planner)) return;
             heldRunners.unsend();
+            unknown = new LostCall(messageOf(error), 'unanswered');
           } else if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
           this.unsent(sessionId, heldPlanner, heldRunners);
-          throw error;
+          throw unknown ?? error;
         } finally {
           if (sessionId === this.sessionId) this.firstMessage = null;
         }
@@ -2289,7 +2291,7 @@ export class DaemonSessionHost {
       type: 'showError', error: messageOf(error),
       ...(noPlanner ? { code: 'planner_not_ready' as const }
         // The words are back in the composer, or what was asked may be done: sending again is the person's to choose.
-        : error instanceof LostCall ? { code: 'connection_lost' as const } : resend !== undefined ? { resend } : {}),
+        : error instanceof LostCall ? { code: 'connection_lost' as const, ...(error.lost === 'unanswered' ? { mayBeDone: true as const } : {}) } : resend !== undefined ? { resend } : {}),
       ...(signIn ? { signIn } : {}),
     });
   }

@@ -158,6 +158,23 @@ describe('a message whose answer never came', () => {
     expect(returned(seen)).toEqual([]);
   });
 
+  it('is known in the one message the computer made of its queue', async () => {
+    const computer = phone();
+    const { host, seen } = await opened(computer);
+    computer.frame({ type: 'planner_turn_started', turnId: 'turn-1', prompt: 'First' });
+    computer.answers.set('plans.queueMessage', UNANSWERED);
+    const sent = host.handle({ type: 'holdPrompt', text: 'And then this' });
+    await settle();
+    computer.drop();
+    // The turn ended while the phone was away, and the next took all that waited.
+    computer.held.history = [user('First'), user('Something else\nAnd then this')];
+    computer.back();
+    await sent;
+    await settle();
+    expect(returned(seen)).toEqual([]);
+    expect(errors(seen)).toEqual([]);
+  });
+
   it('gives back what was held here for a turn it could not follow, and sends none of it', async () => {
     const computer = phone();
     const { host, seen } = await opened(computer);

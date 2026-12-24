@@ -42,7 +42,10 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
     // As a chat does when it can draw: the host reads the planner and runners for it.
     const port = host.port('start');
     const off = port.subscribe((msg) => {
-      if (msg.type === 'showError') setProblem(msg.code === 'connection_lost' ? `${msg.error} Nothing was started.` : msg.error);
+      if (msg.type !== 'showError') return;
+      // One the computer is still getting ready for is in no list yet: Start asks after it, and starts it once.
+      if (msg.code !== 'connection_lost') setProblem(msg.error);
+      else setProblem(msg.mayBeDone ? 'The computer has not said whether this started. Tap Start to look again: it cannot start twice.' : `${msg.error} Nothing was started.`);
     });
     port.post({ type: 'ready' });
     let gone = false;

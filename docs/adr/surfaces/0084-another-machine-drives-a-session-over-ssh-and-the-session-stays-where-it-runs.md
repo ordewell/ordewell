@@ -463,7 +463,8 @@ Later steps, each to get its own GitHub issue:
   holds the relay link judges it, and it never hands such a request to another
   daemon, which would take the phone for a local client. A saved session is what
   counts, since only the daemon writes one: a phone cannot make a folder a
-  project. A phone starts each session id once; a second start is refused with
+  project, nor name a project's own `.ordewell` or `.git` as a workspace, which
+  would let the file routes write one. A phone starts each session id once; a second start is refused with
   `session_exists`. Accounts and container settings are computer-only to read
   too, and of the run settings a phone may not turn on the claude.ai connectors
   of the user's account. `DAEMON_CONTRACT` is 13.

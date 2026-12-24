@@ -86,14 +86,19 @@ export function offeredToPhone<T extends { path: string }>(listed: readonly T[])
  * file routes serve a workspace's files, so naming that folder would let a
  * phone's own request read or write what the routes marked computer-only
  * refuse it. A workspace above it needs no check: `.ordewell` is never served
- * from one (`allowedPath`).
+ * from one (`allowedPath`). That rule reads the path inside the workspace alone,
+ * so a workspace that is itself some project's `.ordewell` or `.git`, or lies in
+ * one, is refused here: a phone could write a session's file through it, and so
+ * make any folder a project (`knownProjects`).
  */
 function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
   for (const workspace of workspaces) {
     if (workspace && !opensAsRead(workspace)) return refuse('Refused: a phone must name a workspace by its full path, with no ".." in it.');
-    const real = existing(resolve(workspace));
+    const named = resolve(workspace);
+    const real = existing(named);
     if (real === undefined) return refuse('Refused: where that workspace really is cannot be read.');
     if (inOrdewellsFolder(real)) return refuse("Refused: Ordewell's own folder is not a workspace a phone may open.");
+    if (inStateFolder(named) || inStateFolder(real)) return refuse("Refused: a project's .ordewell or .git folder is not a workspace a phone may open.");
   }
   return ALLOW;
 }
@@ -106,6 +111,11 @@ function decideWorkspaces(workspaces: readonly string[]): PhoneDecision {
  */
 function opensAsRead(workspace: string): boolean {
   return isAbsolute(workspace) && !workspace.split(/[\\/]/).includes('..');
+}
+
+/** In any case: macOS and Windows find `.git` under `.GIT` too. */
+function inStateFolder(path: string): boolean {
+  return path.split(/[\\/]/).some((part) => /^\.(git|ordewell)$/i.test(part));
 }
 
 function inOrdewellsFolder(real: string): boolean {

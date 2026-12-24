@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bearerHeaderValue, getSessionsDir, saveSession, type LegacyPlanState } from '@ordewell/core';
@@ -139,8 +139,27 @@ describe('a session started from a phone', () => {
     await send('POST', `/api/sessions/session-x/open?${at}`);
     await send('POST', `/api/sessions/session-x/load?${at}`);
     await send('PATCH', '/api/settings', { workspace: target, sessionId: 'session-x', run: { autorun: false } });
-    await send('PUT', '/api/files/content', { workspace: target, repo: '.', path: '.ordewell/sessions/x.json', content: '{}', baseHash: null });
+    await send('PUT', '/api/files/content', { workspace: target, repo: '.', path: '.ordewell/sessions/x.json', text: '{}', baseHash: null });
     await send('POST', `/api/plans/session-x/converse/message?${at}`, { message: 'hi' });
+    expect((await startIn(target)).status).toBe(403);
+    expect(starts).toEqual([]);
+  });
+
+  // The file routes refuse a path with `.ordewell` in it, and saw none when the folder itself was the workspace.
+  it.each(['.ordewell', '.ORDEWELL', '.ordewell/sessions', '.git'])('cannot write a session into a folder by naming its %s as the workspace', async (inside) => {
+    const target = join(root, 'target');
+    const sessions = getSessionsDir(target);
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(join(target, '.git'));
+    const from = getSessionsDir(project);
+    const text = readFileSync(join(from, readdirSync(from).find((name) => name.endsWith('.json'))!), 'utf8');
+    const path = inside.endsWith('sessions') ? 'evil.json' : 'sessions/evil.json';
+    for (const workspace of [join(target, inside), join(target, inside, 'gone')]) {
+      expect((await send('PUT', '/api/files/content', { workspace, repo: '.', path, text, baseHash: null })).status).toBe(403);
+      expect((await send('GET', `/api/files/tree?repo=.&workspace=${encodeURIComponent(workspace)}`)).status).toBe(403);
+    }
+    expect(existsSync(join(sessions, 'evil.json'))).toBe(false);
+    await send('POST', `/api/sessions/session-earlier/load?workspace=${encodeURIComponent(target)}`);
     expect((await startIn(target)).status).toBe(403);
     expect(starts).toEqual([]);
   });

@@ -123,9 +123,30 @@ private struct SessionPageView: UIViewRepresentable {
     /// Past this the screen is too narrow in the page's own pixels to lay a plan out.
     private static let largest = 1.9
 
-    func makeUIView(context: Context) -> WKWebView { web.view }
+    func makeUIView(context: Context) -> Holder { Holder(web.view) }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
+    func updateUIView(_ view: Holder, context: Context) {
         web.setScale(Self.base * min(max(textScale, 0.85), Self.largest))
+    }
+
+    /// Gives the page a size only once there is one to give. A screen that comes
+    /// back after a lock starts out empty, and a page laid out in no width at all
+    /// has lost its place in the conversation by the time it has one again.
+    final class Holder: UIView {
+        private let page: UIView
+
+        init(_ page: UIView) {
+            self.page = page
+            super.init(frame: .zero)
+            page.autoresizingMask = []
+            addSubview(page)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if bounds.width > 0, bounds.height > 0 { page.frame = bounds }
+        }
     }
 }

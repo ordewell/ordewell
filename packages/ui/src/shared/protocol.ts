@@ -362,9 +362,9 @@ export type HostToWebview =
    * signed out, with its ways in, so the error offers that agent's sign-in and
    * never the planner picked since (ADR-0052). `connection_lost`: the way to the
    * daemon went under a call, whose words are back in the composer or which may
-   * have been done, so nothing here offers to send it again.
+   * have been done, so nothing here offers to send it again; `mayBeDone` says it was the second.
    */
-  | { type: 'showError'; error: string; code?: 'planner_not_ready' | 'connection_lost'; resend?: string; signIn?: RunnerSignIn }
+  | { type: 'showError'; error: string; code?: 'planner_not_ready' | 'connection_lost'; mayBeDone?: true; resend?: string; signIn?: RunnerSignIn }
   | { type: 'setModels'; models: DiscoveredModel[] }
   /** `platform`: the `process.platform` the host runs its agents on; absent from a daemon that predates it. */
   | { type: 'setRunners'; runners: RunnerMeta[]; platform?: string }

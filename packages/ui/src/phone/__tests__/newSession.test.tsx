@@ -209,6 +209,26 @@ describe('a new session', () => {
     expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('does not say nothing was started while the computer may still be starting it, and looks again on Start', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => ({ lost: 'unanswered', error: 'The connection ended.' })];
+    goal('Ship it');
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(startButton());
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole('alert').textContent).toMatch(/has not said whether this started/);
+    // It was: the same id is refused a second time, and the session shown.
+    pc.sessions.set('s1', 'Ship it');
+    fireEvent.click(startButton());
+    await chat();
+    expect(pc.of('plans.converseStart').map(({ params }) => params?.sessionId)).toEqual(['s1', 's1']);
+  });
+
   it('opens the session when the computer says it has it already', async () => {
     const pc = computer();
     await show(pc);
