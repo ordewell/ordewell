@@ -116,6 +116,15 @@ describe('HttpWebFetcher.fetch', () => {
     }
   });
 
+  it('reads each character reference once, by any name or number', async () => {
+    const html = '<p>if (a &#60; b &amp;&amp; s == &#34;x&#34;) &mdash; it&#x2019;s&#160;&copy;</p><p>write &amp;lt; for &lt; and &amp;#34; for &quot;</p><p>&nosuch; &#x110000; AT&T;</p>';
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output).toBe('if (a < b && s == "x") — it’s ©\nwrite &lt; for < and &#34; for "\n&nosuch; &#x110000; AT&T;');
+  });
+
   it('leaves non-HTML content alone', async () => {
     const json = '{"name":"tokio"}';
     const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(json, { contentType: 'application/json' }) });

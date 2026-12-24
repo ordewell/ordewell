@@ -1,4 +1,5 @@
 import type { ISearchProvider, SearchHit, SearchOutcome, SearchTransport } from '../interfaces/ISearchProvider';
+import { decodeEntities } from '../utils/htmlEntities';
 
 /**
  * DuckDuckGo's lite endpoint: no API key, no account, and stable enough for
@@ -32,18 +33,6 @@ const CHALLENGE_MARKERS: RegExp[] = [
 
 export function looksLikeChallenge(html: string): boolean {
   return CHALLENGE_MARKERS.some((marker) => marker.test(html));
-}
-
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
 }
 
 function plainText(html: string): string {

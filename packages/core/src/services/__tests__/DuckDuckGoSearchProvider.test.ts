@@ -64,6 +64,12 @@ describe('parseSearchHits markup tolerance', () => {
     ]);
   });
 
+  it('keeps a reference to a number past Unicode as written instead of failing the search', () => {
+    const html = '<a class="result-link" href="https://a.example/">Bad &#9999999999; caf&eacute;</a>';
+
+    expect(parseSearchHits(html).map((h) => h.title)).toEqual(['Bad &#9999999999; café']);
+  });
+
   it('unwraps both protocol-relative and absolute redirect links', () => {
     const html = `
       <a class='result-link' href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2Fp%3Fq%3D1%26r%3D2&amp;rut=abc">A</a>
