@@ -10,6 +10,7 @@ import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 export type RedetectState = 'idle' | 'running' | 'none-found';
 
 interface GetStartedProps {
+  hostPlatform?: string;
   /** Display names of the runners the host knows, in picker order. */
   runnerNames: string[];
   onConfigure: () => void;
@@ -31,7 +32,7 @@ interface GetStartedProps {
  * route with the exact install command, after which the chat looks for the agent
  * by itself, and the key route with the key entry.
  */
-export default function GetStarted({ runnerNames, onConfigure, onDetectAgain, redetect, onOpenLink, runSettings, isolationPreview }: GetStartedProps) {
+export default function GetStarted({ runnerNames, hostPlatform, onConfigure, onDetectAgain, redetect, onOpenLink, runSettings, isolationPreview }: GetStartedProps) {
   // Named above with their commands, which are all a platform changes.
   const offered = agentInstallRoutes('posix').map((route) => route.label);
   const others = runnerNames.filter((name) => !offered.includes(name));
@@ -46,7 +47,7 @@ export default function GetStarted({ runnerNames, onConfigure, onDetectAgain, re
       <p className="get-started-copy">
         Ordewell works on the subscription you already have. No API key needed.
       </p>
-      <InstallAgent onOpenLink={onOpenLink} />
+      <InstallAgent platform={hostPlatform} onOpenLink={onOpenLink} />
       {others.length > 0 && <p className="get-started-alt">Ordewell also works with {orNames(others)}.</p>}
       {redetect === 'none-found' && (
         <p className="get-started-status" role="status">

@@ -76,6 +76,13 @@ describe('the runner list on a slow host', () => {
     pool.destroyAll();
   });
 
+  it('says which system the daemon runs its agents on', async () => {
+    const { pool } = slowHost(0);
+
+    expect((await pool.getRunnerList(workspace)).platform).toBe(process.platform);
+    pool.destroyAll();
+  });
+
   it('answers a cached list from what the last list found, spawning nothing', async () => {
     const { pool, commands } = slowHost();
     const fresh = await pool.getInstalledRunners(workspace);

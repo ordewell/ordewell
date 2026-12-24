@@ -366,7 +366,8 @@ export type HostToWebview =
    */
   | { type: 'showError'; error: string; code?: 'planner_not_ready' | 'connection_lost'; resend?: string; signIn?: RunnerSignIn }
   | { type: 'setModels'; models: DiscoveredModel[] }
-  | { type: 'setRunners'; runners: RunnerMeta[] }
+  /** `platform`: the `process.platform` the host runs its agents on; absent from a daemon that predates it. */
+  | { type: 'setRunners'; runners: RunnerMeta[]; platform?: string }
   /**
    * The answer to one `setRunnerEnabled`, saved, refused or failed: `enabled`
    * is what the session's list holds for that runner now. Only this settles a

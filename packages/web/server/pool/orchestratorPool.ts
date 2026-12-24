@@ -1817,6 +1817,7 @@ export class OrchestratorPool {
     return {
       runners,
       orchestratorModel: this.getRunnerState(workspace).orchestratorModel,
+      platform: process.platform,
       ...(pending.length > 0 ? { pendingRunners: pending } : {}),
     };
   }

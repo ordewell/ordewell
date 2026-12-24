@@ -157,6 +157,10 @@ export class AgentDetection {
     return this.heldRunners?.()?.shownOn(rows) ?? rows;
   }
 
+  private emitRunners(data: RunnersResponse): void {
+    this.emit({ type: 'setRunners', runners: this.runnerRows(data), ...(data.platform ? { platform: data.platform } : {}) });
+  }
+
   /**
    * Draw the last list again, after a toggle held for a new session: no
    * daemon frame says it changed. A list read for a session left since is
@@ -164,7 +168,7 @@ export class AgentDetection {
    */
   showRunners(): void {
     const drawn = this.runnersDrawn;
-    if (drawn && drawn.run === this.run) this.emit({ type: 'setRunners', runners: this.runnerRows(drawn.data) });
+    if (drawn && drawn.run === this.run) this.emitRunners(drawn.data);
   }
 
   /** The planner model the pickers show: a held pick's over the catalog's, which answers for the daemon's default. */
@@ -446,7 +450,7 @@ export class AgentDetection {
       if (!last && data.runners.length === 0 && data.pendingRunners?.length) return;
       runners = data;
       this.runnersDrawn = { run, data };
-      this.emit({ type: 'setRunners', runners: this.runnerRows(data) });
+      this.emitRunners(data);
       publish();
     };
     // Detached from the detection, which has its answer: the slow agents land on their own.

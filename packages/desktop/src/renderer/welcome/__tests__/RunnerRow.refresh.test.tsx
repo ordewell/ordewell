@@ -19,6 +19,18 @@ const CONNECTED: DaemonStatus = { state: 'connected', port: 7878, owned: true, d
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('the welcome runner row', () => {
+  it('gives a Windows window the install command for the Linux machine its daemon runs on', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows NT 10.0');
+    const call = vi.fn(async () => ({ ok: true, status: 200, data: { platform: 'linux', runners: [] } }));
+    Object.defineProperty(window, 'ordewell', {
+      configurable: true,
+      value: { daemon: { call }, shell: { openExternal: vi.fn() } } as unknown as OrdewellBridge,
+    });
+
+    render(<RunnerRow status={CONNECTED} />);
+    expect(await screen.findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
+  });
+
   it('re-reads the agents when a login says it finished, and draws the new verdict', async () => {
     let reads = 0;
     const call = vi.fn(async () => {
