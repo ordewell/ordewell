@@ -53,6 +53,8 @@ export class ConversationViewHost {
   private held: PromptHold = EMPTY_HOLD;
   /** The queue the session's clients share, as last told; empty where the host holds prompts alone. */
   private shared: readonly QueuedPrompt[] = [];
+  /** The queue as it stood before a Send now took from it, until the session says how it stands. */
+  private takenFrom: readonly QueuedPrompt[] | null = null;
   /** The open turn produced output since the last flush; see `plannerTurnAlive`. */
   private alive = false;
   /** The planner is parked on the agent probe; a webview that opens now was never told. */
