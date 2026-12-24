@@ -7,6 +7,7 @@ import { settleReachedVerdicts } from '../models/settleFromLog';
 import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from './taskLogStore';
 import { listedPlanStatus, type SessionMeta, type SessionData } from '../models/Session';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
+import { lookAtDeletionClock } from './deletionClock';
 import { ensureDir, ensureStateDirIgnored, getStateDir, writeFileAtomic } from './fsHelpers';
 import { mintSessionId } from './sessionId';
 import { lastOpenedTimes } from './sessionOpened';
@@ -217,6 +218,7 @@ export function saveSession(plan: LegacyPlanState, goal: string, baseDir?: strin
   const sessionsDir = getSessionsDir(baseDir);
   ensureDir(sessionsDir);
   ensureStateDirIgnoredOnce(baseDir);
+  lookAtDeletionClock();
 
   const { meta, researchLog, session } = sessionData(plan, goal, id);
   saveResearchLog(researchLog, researchLogPath(meta.id, baseDir));

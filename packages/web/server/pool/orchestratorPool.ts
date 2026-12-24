@@ -67,6 +67,9 @@ import {
   appendUserAction,
   processLeaseHost,
   SessionHeldError,
+  leaseFile,
+  readLeaseRecord,
+  processAlive,
   keepDeletionClock,
   describeHolder,
   type SessionLeaseRecord,
@@ -645,14 +648,17 @@ export class OrchestratorPool {
    * again at each step whether a window here did. Throws to keep the session.
    */
   private async removeUnused(sessionId: string, workspace: string, assertUnused: () => void): Promise<void> {
+    // A program that was asleep, or a computer that just woke, has not refreshed its lease yet and still has the session open.
+    const holder = readLeaseRecord(leaseFile(sessionId, workspace));
+    if (holder && holder.pid !== process.pid && processAlive(holder.pid)) throw new SessionHeldError({ holder });
     const lease = (this.leaseHost ?? processLeaseHost()).lease(() => undefined);
     lease.claim(sessionId, workspace);
     try {
       const check = (): void => {
         const taken = lease.hold(sessionId, workspace);
         if (taken) throw new SessionHeldError(taken);
-        // A window can follow a saved session this daemon has not opened.
-        if ([...this.clients.get(sessionId) ?? []].some((ws) => this.hears(ws, workspace))) throw new Error('A window has the session open.');
+        // Whatever workspace they name: a symlink gives the same project another path. A window can follow a saved session this daemon has not opened.
+        if (this.sessions.has(sessionId) || this.clients.has(sessionId)) throw new Error('A window has the session open.');
         assertUnused();
       };
       const step = async (): Promise<void> => check();

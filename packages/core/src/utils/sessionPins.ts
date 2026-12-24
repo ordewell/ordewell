@@ -45,31 +45,35 @@ function strings(value: unknown, valid: (item: unknown) => item is string): stri
 
 const anyString = (item: unknown): item is string => typeof item === 'string' && item.length > 0;
 
-/** The list as saved, none for no file, or `malformed` for one that is not a pin list; a file that cannot be read at all is raised. */
-function readRecord(workspace: string): PinsRecord | 'malformed' {
+/** The list as saved, none for no file, or `malformed` for one that is not a pin list; `whole` unless a pin in it is no session id. A file that cannot be read at all is raised. */
+function readRecord(workspace: string): PinsRecord & { whole: boolean } | 'malformed' {
   let parsed: unknown;
   try {
     parsed = JSON.parse(fs.readFileSync(pinsPath(workspace), 'utf8'));
   } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { pins: [], migrated: [] };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { pins: [], migrated: [], whole: true };
     if (err instanceof SyntaxError) return 'malformed';
     throw err;
   }
   const record = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {};
   if (!Array.isArray(record.pins)) return 'malformed';
-  return { pins: strings(record.pins, isPinnableId), migrated: strings(record.migrated, anyString) };
+  return { pins: strings(record.pins, isPinnableId), migrated: strings(record.migrated, anyString), whole: record.pins.every(isPinnableId) };
 }
 
 /**
  * The list, read holding the file's lock. A damaged file is moved aside rather
  * than written over: its bytes may be the only record of what was pinned.
  */
-function readLocked(workspace: string, logger: ILogger): PinsRecord {
+function readLocked(workspace: string, logger: ILogger): PinsRecord & { whole: boolean } {
   const record = readRecord(workspace);
   if (record !== 'malformed') return record;
+  setAside(workspace, logger);
+  return { pins: [], migrated: [], whole: true };
+}
+
+function setAside(workspace: string, logger: ILogger): void {
   const aside = moveAsideDamaged(pinsPath(workspace), new Date());
   logger.warn('sessionPins', `${PINS_FILE} is not a valid list of pins; moved aside to ${aside} rather than overwritten`);
-  return { pins: [], migrated: [] };
 }
 
 /**
@@ -83,7 +87,12 @@ function update(workspace: string, logger: ILogger, change: (record: PinsRecord)
   ensureStateDirIgnored(workspace);
   return withFileLock(pinsPath(workspace), () => {
     const record = readLocked(workspace, logger);
-    if (change(record)) writeFileAtomic(pinsPath(workspace), `${JSON.stringify(record, null, 2)}\n`);
+    if (change(record)) {
+      // The write drops a pin that could not be read, so the file that held it is kept.
+      if (!record.whole) setAside(workspace, logger);
+      const { pins, migrated } = record;
+      writeFileAtomic(pinsPath(workspace), `${JSON.stringify({ pins, migrated }, null, 2)}\n`);
+    }
     return record;
   }, 'save the pinned sessions');
 }
@@ -102,14 +111,15 @@ export function listPins(workspace: string, logger: ILogger = defaultLogger): st
 
 /**
  * Whether every pin in force since `since` is on record, as a trim must know
- * before it judges a session unpinned: not while the list cannot be read, nor
+ * before it judges a session unpinned: not while the list or a pin in it cannot be read, nor
  * while a damaged one was moved aside at or after `since`. That ends by
  * itself once the window has passed the damage, as `opensRecordedSince` does:
  * by then the user has had the whole window to pin those sessions again.
  */
 export function pinsRecordedSince(workspace: string, since: Date): boolean {
   try {
-    if (readRecord(workspace) === 'malformed') return false;
+    const record = readRecord(workspace);
+    if (record === 'malformed' || !record.whole) return false;
   } catch {
     return false;
   }

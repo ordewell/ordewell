@@ -6,8 +6,8 @@ import type { IsolationRun } from '../../interfaces/IWorktreeIsolation';
 import { createEmptyPlan, type LegacyPlanState, type Task } from '../../models/Task';
 import { FakeWorktreeIsolation, removeDir } from '../../testing';
 import { daysSeenSince, deletionClockFile, keepDeletionClock } from '../../utils/deletionClock';
-import { markSessionOpened } from '../../utils/sessionOpened';
-import { pinSession, unpinSession } from '../../utils/sessionPins';
+import { lastOpenedTimes, markSessionOpened } from '../../utils/sessionOpened';
+import { listPins, pinSession, unpinSession } from '../../utils/sessionPins';
 import { deleteSession, listSessions, saveChildSession, saveSession, sessionDataDir, sessionFileOf } from '../../utils/sessionStore';
 import { LeftoverSweep, type LeftoverSweepDeps } from '../leftoverSweep';
 import { RUN_SETTINGS_DEFAULTS } from '../runSettingsDefaults';
@@ -32,6 +32,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await removeDir(dir);
 });
@@ -434,6 +435,26 @@ describe('what a sweep deletes', () => {
     expect((await sweep()).deleted).toEqual({ sessions: 1, days: 90 });
   });
 
+  it.each<[string, object, () => void]>([
+    ['opened.json', { opened: daysAgo(100).toISOString(), old: 'some day' }, () => { markSessionOpened(dir, 'other'); }],
+    ['pins.json', { pins: ['pinned', { id: 'old' }], migrated: [] }, () => { pinSession(dir, 'other'); }],
+  ])('deletes nothing while an entry of %s cannot be read, nor once the next change has dropped it', async (record, held, change) => {
+    old();
+    turnedOn();
+    const file = join(dir, '.ordewell', record);
+    const bytes = JSON.stringify(held);
+    writeFileSync(file, bytes);
+    await expectNothingDeleted();
+    expect(readFileSync(file, 'utf8')).toBe(bytes);
+
+    change();
+    await expectNothingDeleted();
+    // The entries that could be read stay, and the file with the one that could not is kept.
+    expect(record === 'pins.json' ? listPins(dir) : Object.keys(lastOpenedTimes(dir))).toEqual([record === 'pins.json' ? 'pinned' : 'opened', 'other']);
+    const aside = readdirSync(join(dir, '.ordewell')).filter((name) => name.startsWith(record) && name.endsWith('.corrupt'));
+    expect(aside.map((name) => readFileSync(join(dir, '.ordewell', name), 'utf8'))).toEqual([bytes]);
+  });
+
   it('keeps a session the delete refuses, and goes on to the next one', async () => {
     saved('refused', 150);
     old();
@@ -491,6 +512,42 @@ describe('the clock the days are counted by', () => {
     expect(daysSeenSince(clock(), day(500), 30)).toBeNull();
     watch(505, 530);
     expect(daysSeenSince(clock(), day(530), 30)).toEqual(day(500));
+  });
+
+  it.each<[string, () => void]>([
+    ['saved', () => { saveSession(createEmptyPlan(), 'Goal used', dir, 'used'); }],
+    ['opened', () => { markSessionOpened(dir, 'used'); }],
+  ])('does not delete a session %s today by a clock that was behind, which no daemon saw', async (_what, use) => {
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', settingsFile);
+    saved('used', 500);
+    turnedOn();
+    // This process looked while the clock was right, a moment before it went back.
+    saveSession(createEmptyPlan(), 'Goal other', dir, 'other');
+    at(daysAgo(365), use);
+    await expectNothingDeleted();
+  });
+
+  it('is looked at by a save at most once an hour, unless it went back', () => {
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', settingsFile);
+    const lookAt = (when: number): number => {
+      at(new Date(when), () => saveSession(createEmptyPlan(), 'Goal', dir, 's1'));
+      return (JSON.parse(readFileSync(clock(), 'utf8')) as { seen: number }).seen;
+    };
+    const [t, minute] = [START.getTime(), 60_000];
+    keepDeletionClock(clock(), new Date(t - minute));
+    expect(lookAt(t)).toBe(t);
+    expect(lookAt(t + 59 * minute)).toBe(t);
+    expect(lookAt(t + 60 * minute)).toBe(t + 60 * minute);
+    expect(lookAt(t - 2 * DAY)).toBe(t - 2 * DAY);
+  });
+
+  it('is not kept by a save where deleting was never turned on, and stops no save when it cannot be', () => {
+    vi.stubEnv('ORDEWELL_SETTINGS_PATH', settingsFile);
+    saveSession(createEmptyPlan(), 'Goal', dir, 's1');
+    expect(existsSync(clock())).toBe(false);
+    mkdirSync(clock());
+    saveSession(createEmptyPlan(), 'Goal', dir, 's2');
+    expect(left()).toEqual(['s1', 's2']);
   });
 
   it('deletes nothing while the record cannot be read', async () => {

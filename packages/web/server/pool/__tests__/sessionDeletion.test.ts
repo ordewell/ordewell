@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
@@ -25,8 +26,7 @@ beforeEach(() => {
   settings = join(root, 'settings.json');
   clock = join(root, 'session-deletion-clock.json');
   writeFileSync(settings, JSON.stringify({ sessionDeletionDays: 90, sessionDeletionSince: daysAgo(100).toISOString() }));
-  // The days this computer's clock was seen to pass, which a jump of it does not add to.
-  writeFileSync(clock, JSON.stringify({ start: daysAgo(100).getTime(), seen: Date.now(), unseen: [] }));
+  seen();
   vi.stubEnv('ORDEWELL_SETTINGS_PATH', settings);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -38,11 +38,18 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** The days this computer's clock was seen to pass, which a jump of it does not add to. */
+function seen(): void {
+  writeFileSync(clock, JSON.stringify({ start: daysAgo(100).getTime(), seen: Date.now(), unseen: [] }));
+}
+
 function saved(id: string, days: number): void {
   const when = daysAgo(days);
   vi.useFakeTimers({ toFake: ['Date'], now: when });
   saveSession({ ...createEmptyPlan(), generatedAt: when.toISOString() }, `Goal ${id}`, root, id);
   vi.useRealTimers();
+  // The save saw the clock set back; these tests need one that never was.
+  if (existsSync(clock)) seen();
 }
 
 function pool(deps: ConstructorParameters<typeof OrchestratorPool>[0] = {}): OrchestratorPool {
@@ -100,6 +107,46 @@ describe('the daemon deleting unused sessions', () => {
     expect(loadSession('open', root)).not.toBeNull();
     expect(daemon.holds('open', root)).toBe(true);
     expect(loadSession('followed', root)).not.toBeNull();
+  });
+
+  it('keeps a session open here, and one a window only follows, when the project is reached through a symlink', async () => {
+    for (const id of ['old', 'open', 'followed']) saved(id, 200);
+    const link = join(root, 'link');
+    symlinkSync(root, link, 'junction');
+    // The sweep a window starts by itself comes later than this one.
+    const daemon = pool({ leftovers: { isolation: new FakeWorktreeIsolation(), delayMs: 60_000 } });
+    daemon.adoptSavedSession('open', root);
+    daemon.subscribe('followed', socket().ws, root);
+
+    expect((await daemon.leftovers(link).run()).deleted).toEqual({ sessions: 1, days: 90 });
+    expect(loadSession('old', root)).toBeNull();
+    expect(daemon.holds('open', root)).toBe(true);
+    expect(loadSession('open', root)).not.toBeNull();
+    expect(loadSession('followed', root)).not.toBeNull();
+  });
+
+  it('keeps a session whose program was asleep, its lease not refreshed, but not one whose program is gone', async () => {
+    const leftBy = (id: string, pid: number): void => {
+      saved(id, 200);
+      mkdirSync(sessionDataDir(id, root), { recursive: true });
+      const beat = new Date(Date.now() - 10 * 60_000).toISOString();
+      writeFileSync(join(sessionDataDir(id, root), 'lease.json'), JSON.stringify({ hostId: `host-${id}`, pid, since: beat, heartbeatAt: beat, runnerGroups: [] }));
+    };
+    leftBy('asleep', process.ppid);
+    leftBy('gone', spawnSync(process.execPath, ['-e', '']).pid);
+
+    expect((await pool().leftovers(root).run()).deleted).toEqual({ sessions: 1, days: 90 });
+    expect(loadSession('gone', root)).toBeNull();
+    expect(loadSession('asleep', root)).not.toBeNull();
+    expect(JSON.parse(readFileSync(join(sessionDataDir('asleep', root), 'lease.json'), 'utf8'))).toMatchObject({ hostId: 'host-asleep' });
+  });
+
+  it('keeps a session made while the clock was behind, the project opened again with it set right', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: daysAgo(365) });
+    saveSession(createEmptyPlan(), 'Goal today', root, 'today');
+    vi.useRealTimers();
+    expect((await pool().leftovers(root).run()).deleted).toBeUndefined();
+    expect(loadSession('today', root)).not.toBeNull();
   });
 
   it('keeps a session open in another window, whose host is told nothing', async () => {

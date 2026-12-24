@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { withFileLock } from './fileLock';
 import { writeFileAtomic } from './fsHelpers';
+import { getSettingsPath } from './globalDataDir';
 
 /*
  * The days a deletion of unused sessions counts (ADR-0030). A computer's clock
@@ -20,6 +21,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * wrong by more than this is caught.
  */
 const LONGEST_SEEN_MS = 10 * DAY_MS;
+
+/** A look this process took less than this ago stands for the next one, unless the clock went back. */
+const LOOK_AGAIN_MS = 60 * 60 * 1000;
 
 /** How far back the clock may move and still be the same clock, set right by the network. */
 const SET_RIGHT_MS = DAY_MS;
@@ -72,6 +76,30 @@ export function keepDeletionClock(file: string, now: Date): ClockRecord {
     writeFileAtomic(file, `${JSON.stringify(record)}\n`);
     return record;
   }, 'record the time');
+}
+
+/** When this process last looked for {@link lookAtDeletionClock}, by the file it wrote it in. */
+const looked = new Map<string, number>();
+
+/**
+ * Look at the clock before writing a session's time down, once the user has
+ * ever had unused sessions deleted. A daemon looks only now and then, so it
+ * can miss the whole time a clock was behind, and a session used then would
+ * say it was last used long ago. Never raised: a session is saved all the
+ * same, and the next one saved looks again.
+ */
+export function lookAtDeletionClock(): void {
+  try {
+    const file = deletionClockFile(getSettingsPath());
+    const now = new Date();
+    const last = looked.get(file);
+    if (last !== undefined && now.getTime() >= last && now.getTime() - last < LOOK_AGAIN_MS) return;
+    if (!fs.existsSync(file)) return;
+    keepDeletionClock(file, now);
+    looked.set(file, now.getTime());
+  } catch {
+    // A record that cannot be read or written lets no session be deleted either.
+  }
 }
 
 /**

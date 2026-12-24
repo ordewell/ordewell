@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { globalDataDir, migrateOldConfigDir } from '../utils/globalDataDir';
+import { getSettingsPath, migrateOldConfigDir } from '../utils/globalDataDir';
 import { withFileLock } from '../utils/fileLock';
 import type { SupervisorLevel } from '../models/Execution';
 import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings } from './runSettingsDefaults';
@@ -13,7 +13,7 @@ import { readLimitSetting } from './plannerReadLimit';
 import { configuredProviderRunners, moveOffLegacyBuiltinSettings } from './providerRunners';
 import { withHostCredentials } from './hostCredentials';
 
-export { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings };
+export { getSettingsPath, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings };
 
 export class RunSettingsError extends Error {
   constructor(message: string) {
@@ -188,18 +188,6 @@ export interface UserSettings {
    * it, through `changeContainers`.
    */
   containers?: unknown;
-}
-
-/**
- * The model allowlist, remembered planner models and enabled runners are shared
- * across processes by default. `ORDEWELL_SETTINGS_PATH` lets independent runs
- * use separate files: otherwise a write in one run would change another's
- * settings when `getAll()` detects the new mtime.
- */
-export function getSettingsPath(): string {
-  const override = process.env.ORDEWELL_SETTINGS_PATH;
-  if (override && override.trim()) return override.trim();
-  return path.join(globalDataDir(), 'settings.json');
 }
 
 /**

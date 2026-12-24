@@ -157,7 +157,9 @@ unreadable means off.
   time, whichever is later. A changed number saves a new time, the same number
   does not, and 0 removes it. A number with no valid time beside it is off.
 - **The days are ones a daemon saw pass.** `session-deletion-clock.json`, beside
-  the settings file, records when a daemon last looked at the clock. A stretch of
+  the settings file, records when a daemon last looked at the clock, and any
+  program that saves or opens a session looks too, at most once an hour unless
+  the clock went back. A stretch of
   more than ten days between two looks, which a clock set far ahead and a
   computer switched off both leave, counts for nothing, and a clock set back by
   more than a day starts the record again. So a wrong clock can only delay a
@@ -166,8 +168,8 @@ unreadable means off.
   unpinned within the days; one open or running anywhere; one whose plan names a
   run, so no unmerged work is ever touched; one with a task or subtask at work,
   waiting for the user or for approval, or with a message unanswered; one with
-  child plans. A record of opens or pins lost within the days stops every
-  deletion until they have passed.
+  child plans. A record of opens or pins lost within the days, or one with an
+  entry that cannot be read, stops every deletion until they have passed.
 - **How it goes.** The workspace's sweep (ADR-0013) deletes it, through the same
   removal as a delete by hand but never past its refusals. The daemon holds the
   session's lease while it does and asks all of the above again just before the
