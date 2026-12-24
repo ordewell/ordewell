@@ -53,14 +53,14 @@ describe('a script task at any depth, before the user approves it (ADR-0035)', (
     await handleRun(['--session-id', 's1'], api);
 
     expect(shown.filter((l) => l.includes('Script #') || l.includes('echo'))).toEqual([
-      '  Script #0001 "Tag":',
+      '  Script #1 "Tag":',
       '        echo TOP',
-      '  Script #0021 "Publish":',
+      '  Script #2.1 "Publish":',
       '        echo NESTED',
       '            echo TABBED',
-      '  Script #0211 "Announce":',
+      '  Script #2.1.1 "Announce":',
       '        echo DEEP',
-      '  Script #0003 "Clean up":',
+      '  Script #3 "Clean up":',
       '        echo LAST',
     ]);
   });

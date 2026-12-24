@@ -272,6 +272,7 @@ export {
 } from './services/SkillsService';
 export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
+export { withFileLock } from './utils/fileLock';
 export { ensureSealKey } from './utils/sessionSeal';
 export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionFileOpening, type SessionOpening } from './utils/sessionRestore';
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
@@ -394,7 +395,7 @@ export {
 } from './utils/daemonProcess';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive } from './utils/processTree';
-export { listLiveHolders } from './utils/leaseRecord';
+export { listLiveHolders, readLiveHolder } from './utils/leaseRecord';
 export type { KillTreeDeps } from './utils/processTree';
 export { augmentedPath, clearAugmentedPathCache, withPath, wellKnownBinDirs } from './utils/shellPath';
 export {
@@ -426,6 +427,7 @@ export { inProcessProvider } from './plugins/types';
 export * from './utils/fsHelpers';
 export * from './utils/stateStore';
 export * from './utils/sessionStore';
+export { qrCode } from './utils/qrCode';
 export { isPinnableId, listPins, migratePins, pinnedFirst, pinSession, pinsRecordedSince, unpinSession } from './utils/sessionPins';
 export { watchSessionList, type SessionListChange } from './utils/sessionListWatch';
 export { lastOpenedTimes, markSessionOpened } from './utils/sessionOpened';
@@ -434,7 +436,7 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';

@@ -832,6 +832,66 @@
         "error": "bad-relay-url"
       },
       {
+        "name": "a relay host with an underscore",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Fmy_relay.example.com&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay on an IPv6 address that is not loopback",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2F%5B2001%3Adb8%3A%3A1%5D%3A8443&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay host ending in a dot",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com.&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay host whose last label starts as a hexadecimal number",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.0xg&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay on port 0",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%3A0&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay path with an escape",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2Fa%2520b&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay path with an empty segment",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2F%2Fx&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay path with an @",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2Fa%40b&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay path with a |",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2Fa%7Cb&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
+        "name": "a relay path with a [",
+        "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.example.com%2Fa%5Bb&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk8&exp=1797500300",
+        "now": 1797500000,
+        "error": "bad-relay-url"
+      },
+      {
         "name": "a short secret",
         "uri": "ordewell://pair?v=1&relay=wss%3A%2F%2Frelay.ordewell.ai&room=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ&noise=iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc&id=EBESExQVFhcYGRobHB0eHw&secret=MDEyMzQ1Njc4OTo7PD0-Pw&exp=1797500300",
         "now": 1797500000,

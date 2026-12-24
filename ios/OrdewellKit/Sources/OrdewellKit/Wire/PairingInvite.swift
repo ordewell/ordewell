@@ -105,9 +105,9 @@ public struct PairingInvite: Equatable, Sendable {
     /// Why `url` is not a relay base URL, or nil when it is one: `wss://`
     /// (plain `ws://` to loopback only, for development), a host and an
     /// optional path, with no credentials, query, fragment or trailing slash,
-    /// written as the WHATWG URL parser writes it. This check is stricter than
-    /// core's in places (no IPv6 host but `[::1]`, no `%` or empty segment in
-    /// the path), never looser.
+    /// written as the WHATWG URL parser writes it: no IPv6 host but `[::1]`,
+    /// and no `%` or empty segment in the path. Core's `relayUrlProblem`
+    /// refuses the same, so a computer never shows a code this app refuses.
     public static func relayURLProblem(_ url: String) -> String? {
         let secure: Bool
         let rest: Substring

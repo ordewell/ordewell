@@ -39,7 +39,7 @@ export { checkpointCommand, checkpointNotWaiting } from './services/checkpointAn
 // The run settings' own defaults, for a surface that restores them; pure, so a renderer may read them.
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET, MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
 export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';
-export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TREE_BUDGET_SUGGESTION, supervisorPausedLine, keptDelegationBudget, parseCount, plural, rememberDelegationBudget, treeBudgetHint, treeBudgetWarning } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, supervisorPausedLine, keptDelegationBudget, parseCount, plural, rememberDelegationBudget, treeBudgetHint, treeBudgetWarning } from './services/runSettingsText';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 // The empty planner composer's tips (#137), one table for both planner chats.
 export { COMPOSER_TIPS, composerTip, keyTipContext, type ComposerTip, type ComposerTipContext } from './services/composerTips';
@@ -112,6 +112,10 @@ export { pinnedFirst } from './utils/pinnedFirst';
 export { DAEMON_ROUTES, type DaemonRoute, type DaemonRouteId, type HttpMethod, type PhoneAccess, type RouteBody, type RouteResponse, type RouteSpec } from './daemonRoutes';
 // *Control from another machine* and the setup helper's steps (ADR-0084 M12, M13), which a renderer draws.
 export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type GuideSection, type RemoteGuideInput } from './remote/controlGuide';
+// The phones list and the pairing code a renderer draws (ADR-0088).
+export { lastSeenWords } from './remote/phoneWords';
+export { RELAY_LIMITS } from './remote/relay/codec';
+export { qrCode } from './utils/qrCode';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';
 // The attachment contract and its caps, so a renderer checks a file the way the daemon does before it sends it.

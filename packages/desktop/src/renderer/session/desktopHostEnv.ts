@@ -11,7 +11,8 @@ function windowStorage(): Storage | undefined {
   return window.localStorage;
 }
 
-const storage: HostStorage = {
+/** What every window of the app keeps in one place. */
+export const windowStore: HostStorage = {
   get: (key) => windowStorage()?.getItem(key) ?? remembered.get(key) ?? null,
   set: (key, value) => {
     windowStorage()?.setItem(key, value);
@@ -38,7 +39,7 @@ export function desktopHostEnv(dialogs: DesktopDialogs): HostEnv {
     openLogin: dialogs.openLogin ?? openLoginTerminal,
     // main opens https pages only, and answers with why it did not.
     openExternal: (url) => { void window.ordewell.shell.openExternal(url); },
-    storage,
+    storage: windowStore,
     onFocus: (listener) => {
       window.addEventListener('focus', listener);
       return () => window.removeEventListener('focus', listener);

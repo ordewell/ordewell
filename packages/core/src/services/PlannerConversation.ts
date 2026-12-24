@@ -387,6 +387,14 @@ export interface PlannerConversationHost {
   autorun(): boolean;
   /** The SURFACE AND SETTINGS block as it stands now (ADR-0030); none for a planner with no user, which is told no controls. */
   surfaceFacts?(): string | null;
+  /**
+   * What a conversation opened now would be told of the Subplanners setting,
+   * to compare with what the open one was (ADR-0055 D21). Absent for a planner
+   * no change of it reaches.
+   */
+  delegationSetting?(): string;
+  /** A change of it no longer waits: the context it had not reached is gone, and the next one opens on it. */
+  delegationTold?(): void;
   /** The enabled runners and allowlist as of now; the planner is told in the turn after either changes. */
   assignmentScope(): AssignmentScope;
   tasks(): readonly Task[];
@@ -713,6 +721,8 @@ export class PlannerConversation {
   private openTurn: UserTurn | null = null;
   /** When the live context's newest turn opened; null with no live context. */
   private requestedAt: number | null = null;
+  /** The Subplanners setting the live context opened on; null with no live context. */
+  private toldDelegation: string | null = null;
   /**
    * What an API planner's chat condenses its context through during a turn
    * (ADR-0002): the open turn, the history that landed before it, and the
@@ -1156,6 +1166,18 @@ export class PlannerConversation {
     this.host.aiService().reset();
     this.blocks.forget();
     this.requestedAt = null;
+    const waited = this.delegationPending;
+    this.toldDelegation = null;
+    if (waited) this.host.delegationTold?.();
+  }
+
+  private delegationSetting(): string {
+    return this.host.delegationSetting?.() ?? '';
+  }
+
+  /** Whether the live context opened on another Subplanners setting than the one that stands: the user's next message opens it again. */
+  get delegationPending(): boolean {
+    return this.toldDelegation !== null && this.toldDelegation !== this.delegationSetting();
   }
 
   /**
@@ -1438,8 +1460,11 @@ export class PlannerConversation {
     return this.userTurn('supersede', goal, signal, async (userTurn) => {
       // The goal was saved as it was sent: the save that lands it in the transcript drops it from there.
       userTurn.onCommit = onCommit;
+      // Read before the opening is: a change made while it is read leaves the planner behind, never the reverse.
+      const delegation = this.delegationSetting();
       const opening = await prepare();
       this.assertCurrent(userTurn);
+      this.toldDelegation = delegation;
       // Held like any turn's input: an opening that never lands — a usage
       // limit, then its goal waits to be sent again — leaves no goal behind.
       const now = new Date().toISOString();
@@ -1535,7 +1560,10 @@ export class PlannerConversation {
     // and the runners itself, so the briefing says neither again. A paused
     // turn taken up again from the transcript starts on a replay, whatever
     // live context is left: its held input is not this turn's to send.
-    const reopened = this.canContinueLive() && !userTurn.recovery ? null : await this.reopen(userTurn);
+    // The user's message alone opens it again for a change of the Subplanners
+    // setting: a wake-up goes on as the planner was told (ADR-0055 D21).
+    const live = this.canContinueLive() && !(fromUser && this.delegationPending);
+    const reopened = live && !userTurn.recovery ? null : await this.reopen(userTurn);
     const saved = userTurn.recovery ? undefined : this.requirePlan().plannerSession;
     const native = saved && saved.heard <= priorHistory.length ? saved : undefined;
     // Before the briefing: what the replay says of the supervisor's advice,
@@ -1884,6 +1912,7 @@ export class PlannerConversation {
    * backend may be its successor's by now.
    */
   private async reopen(userTurn?: UserTurn): Promise<ConversationOpening> {
+    const delegation = this.delegationSetting();
     const opening = await this.host.opening(this.requirePlan().runners);
     if (userTurn) this.assertCurrent(userTurn);
     // Explicit rather than left to each backend's start: a replay begins from
@@ -1891,6 +1920,7 @@ export class PlannerConversation {
     // session id goes too — otherwise the agent's own memory of the old
     // dialogue could ride along under the replayed one.
     this.dropContext();
+    this.toldDelegation = delegation;
     this.briefing.opened(opening.autorun ?? false);
     return opening;
   }

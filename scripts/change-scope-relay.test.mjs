@@ -45,6 +45,18 @@ describe('relay/', () => {
     assert.ok(scope.checks.relay);
   });
 
+  it('is owed by either end of a phone\'s connection, which the phone e2e joins through it', () => {
+    for (const path of [
+      'packages/web/server/phone/relayLink.ts', 'packages/web/server/phone/__tests__/testPhone.ts', 'packages/web/server/security/phoneGate.ts',
+      'packages/core/src/remote/noise/session.ts', 'packages/core/src/remote/relay/frames.ts', 'packages/core/src/remote/channel/channel.ts',
+    ]) {
+      const scope = selectScope([path], workspaces);
+      assert.ok(scope.checks.relay, path);
+      assert.ok(owedSteps(scope).some((step) => step.job === 'build-and-test' && step.id === 'phone-e2e'), path);
+    }
+    assert.equal(selectScope(['packages/core/src/remote/ssh.ts'], workspaces).checks.relay, false);
+  });
+
   it('is not owed by a change that cannot reach it', () => {
     for (const path of ['packages/core/src/services/createSession.ts', 'packages/cli/src/tui/view.ts', 'protocol/README.md']) {
       assert.equal(selectScope([path], workspaces).checks.relay, false, path);

@@ -409,8 +409,8 @@ describe('the daemon contract', () => {
   // a contract-7 one holds one planner for every session (ADR-0085), a contract-8 one ignores the `sessionId`
   // a runner toggle names and switches the runner for every session (ADR-0086), and a contract-9 one drops the
   // `inheritedPlanner` that `AI_PROVIDER=… ordewell plan` sends, planning with the saved default instead. A
-  // contract-10 one serves no Resume run (ADR-0081).
-  it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session, the runner list per session, the inherited planner and Resume run', () => {
-    expect(DAEMON_CONTRACT).toBe(11);
+  // contract-10 one serves no Resume run (ADR-0081), and a contract-11 one no phones (ADR-0088).
+  it('is past the daemons that lack plans.start, the planner queue, the shared pin list, the planner per session, the runner list per session, the inherited planner, Resume run and the phones', () => {
+    expect(DAEMON_CONTRACT).toBe(12);
   });
 });

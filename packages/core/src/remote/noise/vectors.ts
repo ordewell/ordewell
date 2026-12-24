@@ -6,7 +6,7 @@
  */
 import { NoiseError } from './crypto';
 import { noisePrologue } from './handshakes';
-import { FRAME_KIND } from './session';
+import { FRAME_KIND, openFrame } from './session';
 import { type CipherState, type HandshakeResult, HandshakeState } from './state';
 
 /** One entry of the cacophony/snow format, as published.json copies it. */
@@ -151,16 +151,6 @@ function handshakeFor(transcript: OrdewellNoiseTranscript, party: Party): Handsh
   });
 }
 
-/** Reads one transport frame as a session would: a REKEY frame rekeys the receiving key after it. */
-function readFrame(receiver: CipherState, ciphertext: Buffer): Buffer {
-  if (ciphertext.length < 17) throw new NoiseError('short', `a frame of ${ciphertext.length} bytes`);
-  const plain = receiver.decryptWithAd(new Uint8Array(0), ciphertext);
-  const kind = plain[0];
-  if (kind === FRAME_KIND.rekey && plain.length === 1) receiver.rekey();
-  else if (kind !== FRAME_KIND.end && kind !== FRAME_KIND.more) throw new NoiseError('bad-frame', `a frame of kind ${kind}`);
-  return plain;
-}
-
 function sendFrame(sender: CipherState, payload: Buffer): Buffer {
   const frame = sender.encryptWithAd(new Uint8Array(0), payload);
   if (payload[0] === FRAME_KIND.rekey) sender.rekey();
@@ -197,7 +187,7 @@ export function checkOrdewellNoiseTranscript(transcript: OrdewellNoiseTranscript
       } else {
         if (!sending.send || !receiving.receive) throw new NoiseError('state', `message ${index + 1} has no CipherState to travel in`);
         written = sendFrame(sending.send, payload);
-        read = readFrame(receiving.receive, ciphertext);
+        read = openFrame(receiving.receive, ciphertext);
       }
       if (written.toString('hex') !== message.ciphertext) problems.push(`message ${index + 1}'s ciphertext differs`);
       if (!read.equals(payload)) problems.push(`message ${index + 1}'s decryption differs`);
@@ -230,7 +220,7 @@ export function checkOrdewellNoiseRefusal(refusal: OrdewellNoiseRefusal, transcr
         if (handshake.complete) result = handshake.finish();
       } else {
         if (!result.receive) throw new NoiseError('state', 'this party only sends');
-        readFrame(result.receive, ciphertext);
+        openFrame(result.receive, ciphertext);
       }
     } catch (err) {
       const code = err instanceof NoiseError ? err.code : String(err);

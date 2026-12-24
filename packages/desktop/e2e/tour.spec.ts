@@ -1791,7 +1791,7 @@ test('the visual tour', async () => {
     await page.getByRole('checkbox', { name: /Subplanners/ }).click();
     const ask = page.getByRole('group', { name: 'Turn Subplanners on' });
     await expect(ask).toBeVisible();
-    await ask.getByRole('textbox', { name: /Tree budget/ }).fill('500000');
+    await ask.getByRole('textbox', { name: /Tree budget/ }).fill('40');
     await expect(ask.getByRole('button', { name: 'Turn on' })).toBeEnabled();
     // The box is taller than a short window's spare room: its buttons are what must show.
     await ask.getByRole('button', { name: 'Cancel' }).scrollIntoViewIfNeeded();

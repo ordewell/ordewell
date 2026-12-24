@@ -80,6 +80,9 @@ describe('a phone-origin request to the daemon', () => {
       ['adding a runner account', 'POST', '/api/accounts', { runner: 'claude-code', label: 'work' }],
       ['signing a runner account in', 'POST', '/api/accounts/claude-code:work/login', undefined],
       ['removing a runner account', 'DELETE', '/api/accounts/claude-code:work', undefined],
+      ['pairing a phone', 'POST', '/api/phones/pair', undefined],
+      ['listing phones', 'GET', '/api/phones', undefined],
+      ['removing a phone', 'DELETE', '/api/phones/p1', undefined],
       ['changing the container image', 'PATCH', '/api/settings/containers', { image: 'evil/image' }],
     ])('is refused with 403 and its reason: %s', async (_what, method, path, body) => {
       const res = await s.send(true, path, { method, body });
@@ -92,9 +95,7 @@ describe('a phone-origin request to the daemon', () => {
 
   describe('to a route no row of the table names', () => {
     it.each([
-      ['pairing a phone', 'POST', '/api/phones/pair'],
-      ['listing phones', 'GET', '/api/phones'],
-      ['removing a phone', 'DELETE', '/api/phones/p1'],
+      ['changing the relay', 'PUT', '/api/phones/relay'],
       ['installing an update', 'POST', '/api/server/update'],
       ['a path nothing serves', 'GET', '/nothing'],
     ])('is refused with 403, since a route added later starts closed: %s', async (_what, method, path) => {

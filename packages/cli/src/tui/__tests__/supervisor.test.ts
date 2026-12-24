@@ -38,6 +38,9 @@ describe('run settings in the TUI (ADR-0030)', () => {
   it('shows them on the status line, and the run\'s own level where it differs', () => {
     expect(frame(plan())).toContain('● Guarded · supervisor Watch');
     expect(frame(loaded(plan(), { supervisorLevel: 'act', mergeAtGatesAutomatically: true, autorun: true }))).toContain('● Guarded · supervisor Act · auto-merge · autorun');
+    const waiting = (delegationTokens: number) => frame({ ...loaded(plan(), { delegationTokens }), delegationOffered: true, delegationPending: true });
+    expect(waiting(5_000_000)).toContain('delegation applies with your next message');
+    expect(waiting(0)).toContain('delegation off applies with your next message');
 
     const lowered = apply(loaded(plan({ status: 'executing' }), { supervisorLevel: 'act' }), { type: 'planUpdated', sessionId: 's1', plan: {
       tasks: [task], runSettings: { mergeAtGatesAutomatically: false, supervisorLevel: 'watch' },

@@ -84,6 +84,7 @@ async function daemon() {
     fsAdapter: fakeFileSystem(),
     broadcast: (message) => internals.broadcast(ID, home, message),
     onNotice: (notice) => internals.broadcast(ID, home, notice),
+    onDelegationTold: () => (pool as unknown as { delegationTold(): void }).delegationTold(),
     modelResolver: new ModelResolver(registry, config, { execImpl: async () => ({ stdout: '' }) }),
     settings: () => ({}),
     sessionId: ID,
@@ -208,6 +209,14 @@ describe('Stop on one client', () => {
 });
 
 describe('a settings change on one client', () => {
+  const answered = async (planner: ReturnType<typeof heldPlanner>, session: Session, text: string): Promise<void> => {
+    const at = planner.asked.length;
+    const sent = session.continueConversation(text);
+    await vi.waitFor(() => expect(planner.asked).toHaveLength(at + 1));
+    planner.end();
+    await sent;
+  };
+
   it('reaches the other\'s socket', async () => {
     const { join, app } = await daemon();
     const [laptop, desktop] = [await join('laptop'), await join('desktop')];
@@ -218,6 +227,30 @@ describe('a settings change on one client', () => {
     await vi.waitFor(() => expect([laptop.count('settings_changed'), desktop.count('settings_changed')]).toEqual([1, 1]));
     expect((laptop.frames.find((frame) => frame.type === 'settings_changed') as { changedKeys?: string[] }).changedKeys)
       .toEqual(['mergeAtGatesAutomatically']);
+  });
+
+  it('says it waits for the next message while the planner is not told of Subplanners, and tells both once it is', async () => {
+    const { join, app, session, planner } = await daemon();
+    const [laptop, desktop] = [await join('laptop'), await join('desktop')];
+    const read = async () => (await (await app.request(`/api/settings?sessionId=${ID}`)).json()) as { delegationPending?: boolean; run: { delegationTokens: number } };
+    await answered(planner, session, 'hello');
+    expect((await read()).delegationPending).toBeUndefined();
+
+    const written = await app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { delegationTokens: 5_000_000 }, sessionId: ID }) });
+    expect(await written.json()).toMatchObject({ delegationPending: true, run: { delegationTokens: 5_000_000 } });
+    await vi.waitFor(() => expect([laptop.count('settings_changed'), desktop.count('settings_changed')]).toEqual([1, 1]));
+
+    await answered(planner, session, 'split it');
+    await vi.waitFor(() => expect([laptop.count('settings_changed'), desktop.count('settings_changed')]).toEqual([2, 2]));
+    expect((await read()).delegationPending).toBeUndefined();
+  });
+
+  it('leaves an open session as it was when Subplanners change with no session named, as from the command line', async () => {
+    const { app, session, planner } = await daemon();
+    await answered(planner, session, 'hello');
+    await app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { delegationTokens: 5_000_000 } }) });
+    expect(session.runSettings().delegationTokens).toBe(0);
+    expect(session.delegationPending).toBe(false);
   });
 
   it('reaches them when another process writes the settings file', async () => {

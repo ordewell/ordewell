@@ -6,6 +6,7 @@ describe('phoneAccessFor', () => {
     expect(phoneAccessFor('GET', '/api/server')).toBe('allowed');
     expect(phoneAccessFor('POST', '/api/server/shutdown')).toBe('computer-only');
     expect(phoneAccessFor('POST', '/api/accounts/claude-code:work/login')).toBe('computer-only');
+    expect(phoneAccessFor('POST', '/api/phones/pair')).toBe('computer-only');
     expect(phoneAccessFor('PATCH', '/api/settings')).toBe('by-key');
   });
 
@@ -15,8 +16,7 @@ describe('phoneAccessFor', () => {
   });
 
   it('names no row for a path no row has, so nothing new is allowed by default', () => {
-    expect(phoneAccessFor('GET', '/api/phones')).toBeUndefined();
-    expect(phoneAccessFor('POST', '/api/phones/pair')).toBeUndefined();
+    expect(phoneAccessFor('PUT', '/api/phones')).toBeUndefined();
     expect(phoneAccessFor('GET', '/api/sessions/abc/unheard-of')).toBeUndefined();
     expect(phoneAccessFor('GET', '/health')).toBeUndefined();
   });

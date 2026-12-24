@@ -257,6 +257,22 @@ jobs:
         id: repo-guards
         run: npm run test:guards
 
+      # The relay Worker's own install (relay/), for the step after it to run
+      # with wrangler beside the workspaces' node_modules.
+      - name: Install the relay for the phone e2e
+        if: needs.scope.outputs.relay != 'false'
+        run: npm --prefix relay ci
+
+      # The daemon's relay link, the real relay under `wrangler dev` and a phone
+      # in the test: it needs no account and no network. The coverage job runs
+      # the same file without the relay, where it skips.
+      - name: A phone through the real relay, offline e2e
+        id: phone-e2e
+        if: needs.scope.outputs.relay != 'false'
+        env:
+          ORDEWELL_REQUIRE_RELAY: '1'
+        run: npm exec -w packages/web -- vitest run server/phone/__tests__/phoneLink.relay.test.ts
+
       - name: Planner conversation loop — offline e2e (mock model, no API key)
         id: planner-loop
         if: needs.scope.outputs.planner != 'false'

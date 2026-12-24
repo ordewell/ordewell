@@ -67,8 +67,10 @@ export const DAEMON_CALL_TIMEOUT_MS = 15 * 60 * 1000;
  * default: another planner, and maybe another account billed.
  * 11: a surface's Resume run goes to `plans.resumeRun`, or `resume_run` on
  * `plans.executeCommand` (ADR-0081), which no contract-10 daemon serves.
+ * 12: `ordewell pair` and Desktop's Phones go to `phones.list`, `phones.pair`
+ * and `phones.remove` (ADR-0088), which no contract-11 daemon serves.
  */
-export const DAEMON_CONTRACT = 11;
+export const DAEMON_CONTRACT = 12;
 
 /**
  * The oldest contract of a phone app this daemon still answers (ADR-0090). A

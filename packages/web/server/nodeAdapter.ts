@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import type { Hono } from 'hono';
 import { MAX_ATTACHMENT_UPLOAD_BODY_BYTES, type ErrorBody } from '@ordewell/core';
 import { decideAdmission, type AdmissionContext } from './security/admission';
+import { isPhoneOrigin, markPhoneOrigin } from './security/phoneOrigin';
 
 /**
  * How much of a request body the daemon will hold in memory. Plans, task edits
@@ -22,13 +23,13 @@ interface BodyCap {
 }
 
 /**
- * The cap `req`'s body is read at. An attachment upload takes a PDF of 20 MiB,
+ * The cap a request's body is read at. An attachment upload takes a PDF of 20 MiB,
  * which base64 makes larger than any other body: that one route is read up to
  * `MAX_ATTACHMENT_UPLOAD_BODY_BYTES`, and refused past it as an attachment
  * too large, the code the route itself refuses one with.
  */
-function bodyCap(req: IncomingMessage, maxBodyBytes: number): BodyCap {
-  if (req.method === 'POST' && ATTACHMENT_UPLOAD_PATH.test(req.url ?? '')) {
+export function bodyCap(method: string | undefined, target: string | undefined, maxBodyBytes = MAX_BODY_BYTES): BodyCap {
+  if (method === 'POST' && ATTACHMENT_UPLOAD_PATH.test(target ?? '')) {
     const max = Math.max(maxBodyBytes, MAX_ATTACHMENT_UPLOAD_BODY_BYTES);
     return { max, code: 'attachment_too_large', message: `An attachment upload must be at most ${max} bytes, its file in base64.` };
   }
@@ -108,7 +109,7 @@ export function createRequestListener(app: Hono, admission: AdmissionContext, ma
       return;
     }
 
-    const cap = bodyCap(req, maxBodyBytes);
+    const cap = bodyCap(req.method, req.url, maxBodyBytes);
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > cap.max) {
       refuse(req, res, 413, cap.message, cap.code);
@@ -141,6 +142,7 @@ export function createRequestListener(app: Hono, admission: AdmissionContext, ma
       headers,
       body: req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
     });
+    if (isPhoneOrigin(req)) markPhoneOrigin(webReq);
 
     try {
       const webRes = await app.fetch(webReq);

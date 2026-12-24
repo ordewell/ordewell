@@ -116,6 +116,7 @@ export interface SessionOverrides {
   eventLog?: SessionDeps['eventLog'];
   notifications?: INotification;
   delegationOffered?: SessionDeps['delegationOffered'];
+  onDelegationTold?: SessionDeps['onDelegationTold'];
   childDeps?: SessionDeps['childDeps'];
 }
 
@@ -244,6 +245,7 @@ export function makeSession(overrides: SessionOverrides = {}): Session {
     execution: overrides.execution,
     eventLog: overrides.eventLog,
     delegationOffered: overrides.delegationOffered,
+    onDelegationTold: overrides.onDelegationTold,
     childDeps: overrides.childDeps,
     spawnEnv: overrides.spawnEnv,
   });

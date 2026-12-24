@@ -22,6 +22,7 @@ import NumberField from './NumberField';
 import { atRunDefaults, runDefaultsChange } from './runDefaults';
 import { ModelAllowlist } from './ModelAllowlist';
 import { OpenFilesWith } from './OpenFilesWith';
+import { Phones } from './Phones';
 import { Subplanners } from './Subplanners';
 import { runnerRowsFor, useSettings, type RunnerRow } from './useSettings';
 import './settings.css';
@@ -214,7 +215,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
  * desktop's own preferences), over the daemon's existing settings routes. No
  * value is held here: every write answers with the settings as they now stand.
  */
-function SettingsTab({ host, platform }: { host: DaemonHost; platform: string }): JSX.Element {
+function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: string; /** The machine the window is on, when it is another. */ machine?: string }): JSX.Element {
   const { sessionId, state, readOnly } = useSession(host);
   const frame = useFrameStore();
   // The palette command's own keys, as the activity bar reads them, so the Theme hint names this computer's shortcut.
@@ -474,6 +475,8 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
         />
       </section>
 
+      <Phones host={machine} />
+
       <section className="settings-section" aria-labelledby="settings-desktop">
         <h3 id="settings-desktop">This app</h3>
         <OpenFilesWith />
@@ -562,7 +565,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
           {settings.delegationOffered === true && (
             <div className="settings-group">
               <h4>Experimental</h4>
-              <Subplanners run={settings.run} busy={busy} onChange={updateRun} />
+              <Subplanners run={settings.run} pending={settings.delegationPending === true} busy={busy} onChange={updateRun} />
             </div>
           )}
         </div>
@@ -574,7 +577,7 @@ function SettingsTab({ host, platform }: { host: DaemonHost; platform: string })
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
   return all(
-    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} platform={api.platform} /> }),
+    api.registerTabKind({ kind: 'settings', render: () => <SettingsTab host={host} platform={api.platform} machine={api.host} /> }),
     // The key entry is one dialog for every surface: Settings' rows, each
     // signed-out agent's Log in, and this command all reach the host's path.
     api.registerCommand({

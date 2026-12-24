@@ -38,6 +38,23 @@ export interface ListStep extends StepBase {
   number?: undefined;
 }
 
+export interface NumberFormat {
+  /** What the box's text comes to; null for none. */
+  read(text: string): number | null;
+  /** The number as the box shows it, which {@link read} reads back as that number. */
+  show(n: number): string;
+  /** What may be typed. */
+  typing: RegExp;
+  /** What an arrow adds or takes. */
+  step: number;
+  /** Follows the text in the box. */
+  unit: string;
+  /** What the box takes, in place of the step's bounds. */
+  takes: string;
+  /** A key that fills the box with a number the hint suggests, for the user to confirm. */
+  offer: { key: string; number: number };
+}
+
 /** A whole number typed in, for a setting with no useful short list of values. */
 export interface NumberStep extends StepBase {
   number: {
@@ -46,6 +63,8 @@ export interface NumberStep extends StepBase {
     max?: number;
     /** The value to pre-fill; null leaves the box empty, for a setting whose number only the user can say. */
     current(state: TuiState, choices: StepChoices): number | null;
+    /** How the box holds the number where it is not typed as it is kept: a tree budget, in millions. The choice stays the number itself. */
+    as?: NumberFormat;
   };
   typed?: undefined;
 }
@@ -83,6 +102,14 @@ export interface StepperDefinition {
 export function countFor(text: string | undefined, number: NumberStep['number']): number | null {
   const n = parseCount(text, number.min);
   return n !== null && (number.max === undefined || n <= number.max) ? n : null;
+}
+
+/** The box's text as the number it comes to, and a number as the box's text. */
+function typedNumber(text: string | undefined, number: NumberStep['number']): number | null {
+  return number.as ? number.as.read(text ?? '') : countFor(text, number);
+}
+function shownNumber(choice: string, number: NumberStep['number']): string {
+  return number.as && choice !== '' ? number.as.show(Number(choice)) : choice;
 }
 
 /** One step in the header. `value` is the chosen row's label, on a step already passed. */
@@ -161,7 +188,7 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   const reopen = (next: StepperState): Step => step({ ...state, overlay: { kind: 'stepper', stepper: next } });
   const { definition, current, entry, choices } = stepper;
   const def = definition.steps[current];
-  const typed = def.number && entry ? countFor(entry.text, def.number) : null;
+  const typed = def.number && entry ? typedNumber(entry.text, def.number) : null;
   const { lists } = settle(state, definition, choices);
   const items = matchingItems(stepper.items, stepper.filter, stepper.typed);
   const before = lastIndexBefore(lists, current);
@@ -176,20 +203,22 @@ export function handleStepperKey(state: TuiState, stepper: StepperState, key: Ke
   if (key.name === 'tab' || key.name === 'right') return after === -1 ? reopen(stepper) : reopen(show(state, definition, choices, after));
   if (key.name === 'shift-tab' || key.name === 'left') return before === -1 ? reopen(stepper) : reopen(show(state, definition, choices, before));
   if (def.number) {
-    const { min, max } = def.number;
-    const shown = entry ?? { text: choices[def.id], pristine: true };
+    const { min, max, as } = def.number;
+    const shown = entry ?? { text: shownNumber(choices[def.id], def.number), pristine: true };
     if (key.name === 'enter') return typed === null ? reopen(stepper) : choose(state, stepper, String(typed));
     if (key.name === 'up' || key.name === 'down') {
       // An empty box has no number to step from: the arrows never choose one for the user.
-      if (!/^\d+$/.test(shown.text) && !/^\d+$/.test(choices[def.id])) return reopen(stepper);
-      const from = /^\d+$/.test(shown.text) ? Number(shown.text) : Number(choices[def.id]);
-      const to = Math.min(max ?? Infinity, Math.max(min, from + (key.name === 'up' ? 1 : -1)));
-      return reopen({ ...stepper, entry: { text: String(to), pristine: true } });
+      const from = as ? as.read(shown.text) ?? parseCount(choices[def.id], 0) : parseCount(/^\d+$/.test(shown.text) ? shown.text : choices[def.id], 0);
+      if (from === null) return reopen(stepper);
+      const by = as?.step ?? 1;
+      const to = Math.min(max ?? Infinity, Math.max(min, from + (key.name === 'up' ? by : -by)));
+      return reopen({ ...stepper, entry: { text: shownNumber(String(to), def.number), pristine: true } });
     }
+    if (as && key.name === 'char' && key.char === as.offer.key) return reopen({ ...stepper, entry: { text: as.show(as.offer.number), pristine: true } });
     const replacing = shown.pristine && (key.name === 'char' || key.name === 'paste');
     const text = editText(replacing ? '' : shown.text, key);
     const unchanged = text === shown.text && !replacing;
-    return unchanged || !/^\d*$/.test(text) ? reopen(stepper) : reopen({ ...stepper, entry: { text, pristine: false } });
+    return unchanged || !(as?.typing ?? /^\d*$/).test(text) ? reopen(stepper) : reopen({ ...stepper, entry: { text, pristine: false } });
   }
   if (key.name === 'up' || key.name === 'scrollup') return reopen({ ...stepper, index: Math.max(0, stepper.index - 1) });
   if (key.name === 'down' || key.name === 'scrolldown') {
@@ -306,7 +335,7 @@ function show(state: TuiState, definition: StepperDefinition, wanted: StepChoice
   const trail = lists.flatMap((list, i): StepTrail[] => {
     if (list === null) return [];
     const def = definition.steps[i];
-    const value = i >= current ? undefined : def.number ? choices[def.id] : list.find((item) => item.id === choices[def.id])?.label;
+    const value = i >= current ? undefined : def.number ? shownNumber(choices[def.id], def.number) : list.find((item) => item.id === choices[def.id])?.label;
     return [{ label: def.label, active: i === current, ...(value !== undefined ? { value } : {}) }];
   });
   const def = definition.steps[current];
@@ -320,7 +349,7 @@ function show(state: TuiState, definition: StepperDefinition, wanted: StepChoice
     filter: '',
     ...(def.typed ? { typed: def.typed(state, choices).id } : {}),
     trail,
-    ...(def.number ? { entry: { text: id, pristine: true } } : {}),
+    ...(def.number ? { entry: { text: shownNumber(id, def.number), pristine: true } } : {}),
   };
 }
 

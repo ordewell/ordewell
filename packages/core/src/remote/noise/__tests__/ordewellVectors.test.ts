@@ -95,11 +95,27 @@ describe('the daemon\'s handshakes, held to the transcripts', () => {
     expect(phone.receive(welcome)?.toString()).toBe('paired');
   });
 
+  const listPhone = () => writeFileSync(join(home, '.ordewell', 'e2e', 'devices.json'), encodePairedPhones({ v: 1, phones: [{
+    id: 'EBESExQVFhcYGRobHB0eHw', name: 'Alex’s iPhone', noise: wire.keys.phoneNoise.public, relay: wire.keys.phoneRelay.public, pairedAt: '2026-12-19T00:00:00.000Z',
+  }] }));
+
+  it('ends a session at the frame a refusal ends with, and reads nothing after it', () => {
+    listPhone();
+    const frames = vectors.refusals.filter((r) => r.transcript === 'connect' && r.party === 'responder' && r.received.length > 1);
+    expect(frames.map((r) => r.error)).toContain('bad-frame');
+    for (const { name, received, error } of frames) {
+      const [first, ...rest] = received.map(hex);
+      const { session } = acceptConnect({ store, peer: raw(wire.keys.phoneRelay.public), message: first, ephemeral: hex(transcript('connect').resp_ephemeral as string) });
+      const last = rest.pop() as Buffer;
+      for (const frame of rest) session.receive(frame);
+      expect(() => session.receive(last), name).toThrow(expect.objectContaining({ code: error }));
+      expect(() => session.receive(last), name).toThrow(expect.objectContaining({ code: 'state' }));
+    }
+  });
+
   it('connects as the connect transcript does, frames, pieces and rekeys included', () => {
     const t = transcript('connect');
-    writeFileSync(join(home, '.ordewell', 'e2e', 'devices.json'), encodePairedPhones({ v: 1, phones: [{
-      id: 'EBESExQVFhcYGRobHB0eHw', name: 'Alex’s iPhone', noise: wire.keys.phoneNoise.public, relay: wire.keys.phoneRelay.public, pairedAt: '2026-12-19T00:00:00.000Z',
-    }] }));
+    listPhone();
     const started = startConnect(phoneSide(t));
     const fromPhone = sent(t, 'initiator');
     const fromComputer = sent(t, 'responder');
