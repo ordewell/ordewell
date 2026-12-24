@@ -3,7 +3,7 @@ import { listDurableObjectIds } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import vectors from '../../protocol/vectors/wire.json';
 import {
-  HOST, connect, connectHeader, freshNonce, identity, nowSeconds, open, request,
+  HOST, connect, connectHeader, freshNonce, identity, nowSeconds, open, request, withinOneMinute,
 } from './helpers';
 
 const rooms = async () => (await listDurableObjectIds(env.ROOM)).length;
@@ -110,6 +110,7 @@ describe('the front Worker', () => {
   });
 
   it('rate-limits by key before it touches a room, and not another key', async () => {
+    await withinOneMinute();
     const { signer, room } = await computer();
     const statuses: number[] = [];
     for (let i = 0; i < 30; i++) {

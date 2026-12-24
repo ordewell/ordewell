@@ -46,7 +46,21 @@ export interface HeaderOptions {
   host?: string;
   /** What the signature covers when a test signs for something other than the header's role. */
   signedRole?: 'computer' | 'phone';
+  /** The client's address. One of its own for each request unless a test says otherwise. */
+  from?: string;
 }
+
+/**
+ * Waits for the next minute when this one is nearly over. The local rate limits
+ * count by the clock's minute, so a test that fills one must not cross into the next.
+ */
+export async function withinOneMinute(): Promise<void> {
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 15_000) await new Promise((resume) => setTimeout(resume, left + 50));
+}
+
+/** An address nobody else in the run is likely to have. */
+export const freshAddress = () => `10.${crypto.getRandomValues(new Uint8Array(3)).join('.')}`;
 
 /** A connect header, signed. */
 export async function connectHeader(options: HeaderOptions): Promise<string> {
@@ -68,12 +82,14 @@ export async function connectHeader(options: HeaderOptions): Promise<string> {
 }
 
 /** A request to the front Worker, as the relay sees it. */
-export async function request(init: { header?: string; upgrade?: boolean; method?: string; path?: string; host?: string }): Promise<Response> {
-  const headers = new Headers();
+export async function request(init: {
+  header?: string; upgrade?: boolean; method?: string; path?: string; host?: string; from?: string; env?: Partial<Env>;
+}): Promise<Response> {
+  const headers = new Headers({ 'CF-Connecting-IP': init.from ?? freshAddress() });
   if (init.upgrade ?? true) headers.set('Upgrade', 'websocket');
   if (init.header !== undefined) headers.set(AUTH_HEADER, init.header);
   const url = `https://${init.host ?? HOST}${init.path ?? '/v1/connect'}`;
-  return worker.fetch(new Request(url, { method: init.method ?? 'GET', headers }), env);
+  return worker.fetch(new Request(url, { method: init.method ?? 'GET', headers }), { ...env, ...init.env });
 }
 
 /** One end of a socket the relay accepted: what it was sent, and how it closed. */
@@ -108,8 +124,11 @@ export class Peer {
     while (!ready()) {
       if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
       await new Promise<void>((resume) => {
-        this.waiting.push(resume);
-        setTimeout(resume, 25);
+        const timer = setTimeout(resume, 25);
+        this.waiting.push(() => {
+          clearTimeout(timer);
+          resume();
+        });
       });
     }
   }
@@ -154,7 +173,7 @@ export class Peer {
 
 /** Opens a socket with a signed header; a refusal is returned as its response. */
 export async function connect(options: HeaderOptions): Promise<{ peer: Peer } | { refused: Response }> {
-  const response = await request({ header: await connectHeader(options) });
+  const response = await request({ header: await connectHeader(options), from: options.from });
   if (response.status !== 101 || !response.webSocket) return { refused: response };
   return { peer: new Peer(response.webSocket) };
 }
