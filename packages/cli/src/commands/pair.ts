@@ -1,4 +1,4 @@
-import { globalEnvFile, lastSeenWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
+import { DaemonRefusal, globalEnvFile, groupTypedCode, lastSeenWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { DEFAULT_PORT, resolvePort } from '../daemon';
 import { terminalQr, terminalQrColumns } from '../terminalQr';
@@ -91,7 +91,12 @@ async function pair(api: ApiClient, subArgs: string[], { sleep, now, terminal, s
   void stop.asked.then(() => { stopping = true; });
   try {
     const invite = await api.pairPhone();
-    show(invite.uri, invite.expires, terminal());
+    const screen = terminal();
+    const tall = showScan(invite.uri, screen);
+    // Stopping does not wait for the relay either.
+    const typed = await Promise.race([typedLines(api, invite.id), stop.asked.then(() => [])]);
+    for (const line of typed) console.log(line);
+    showTerms(invite.expires, screen, tall && tall + typed.length);
     const paired = await watch(api, known, invite.expires, now, async () => {
       await Promise.race([sleep(LOOK_MS), stop.asked]);
       return !stopping;
@@ -175,15 +180,37 @@ async function reachRelay(api: ApiClient, subArgs: string[], sleep: (ms: number)
   }
 }
 
-function show(uri: string, expires: number, terminal: { columns: number; rows: number } | undefined): void {
+/**
+ * The code to type, under the one to scan. Plain ASCII, which every console
+ * draws. A relay that takes no typed codes is said in a line; a daemon that
+ * makes none, being older, is not worth one.
+ */
+async function typedLines(api: ApiClient, id: string): Promise<string[]> {
+  try {
+    const { code, relay } = await api.typedCode(id);
+    return [
+      'No camera? Type this code in the app:', '', `    ${groupTypedCode(code).join('  ')}`, '',
+      ...(relay === undefined ? [] : [`The app also needs your relay's address: ${relay}`, '']),
+    ];
+  } catch (error) {
+    return error instanceof DaemonRefusal && error.code === 'typed_code_unavailable' ? [error.message, ''] : [];
+  }
+}
+
+/** The code to scan, or its text alone. Answers how many lines of the screen it takes, if it was drawn. */
+function showScan(uri: string, terminal: { columns: number; rows: number } | undefined): number | undefined {
   const code = terminal && terminalQr(uri, terminal.columns);
   console.log(`\nIn Ordewell on your iPhone, choose Pair a computer. ${code ? 'Scan the code or paste this' : 'Paste this'}:\n`);
   // On a line of its own and unbroken, however the terminal wraps it: that is how it is copied whole.
   console.log(`${uri}\n`);
   if (code) console.log(code.join('\n'));
   else if (terminal) console.log(`The code to scan needs a window ${terminalQrColumns(uri)} columns wide; this one has ${terminal.columns}. Widen it and run \`ordewell pair\` again to scan.`);
+  return code?.length;
+}
+
+function showTerms(expires: number, terminal: { rows: number } | undefined, tall: number | undefined): void {
   // The three lines printed under it are on the screen with it.
-  if (code && code.length + 3 > terminal.rows) console.log(`If the code does not fit on the screen, make the window ${code.length + 3} lines tall or its text smaller.`);
+  if (terminal && tall && tall + 3 > terminal.rows) console.log(`If the code does not fit on the screen, make the window ${tall + 3} lines tall or its text smaller.`);
   console.log(`It works once, until ${clock(expires)}. The phone gets full control of your sessions.`);
   console.log('Waiting for a phone. Ctrl+C stops waiting and ends the code.');
 }
