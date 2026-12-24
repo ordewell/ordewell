@@ -13,8 +13,9 @@
 - **A first run that says what to do next.** With no coding agent installed, the
   chat gives the command that installs Claude Code or Codex, with a **Copy**
   button, and a link to a film if you are just looking. The chat moves on by
-  itself once an agent is installed and signed in, without **Detect again**
-  (#731).
+  itself once an agent is installed and signed in, without **Detect again**. In a
+  window connected to WSL, SSH or a container, the command is for that system
+  (#731, #744).
 - The daily version check is not sent by the extension in development or test
   mode, or where `CI` is set (#738).
 

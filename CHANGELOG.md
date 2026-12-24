@@ -27,7 +27,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   Claude Code or Codex, with a **Copy** button, and a link to a film if you are
   just looking. A signed-out agent has **Log in** right under the question. You no
   longer need **Detect again**: the screen moves on by itself once an agent is
-  installed and signed in (#731).
+  installed and signed in. The command is for the system the agents run on, also
+  when you sit at another one, as with VS Code connected to WSL, SSH or a
+  container (#731, #744).
 - The daily version check is now sent only by an installed copy. A copy run from
   source, or anywhere `CI` is set, sends nothing (#738).
 
