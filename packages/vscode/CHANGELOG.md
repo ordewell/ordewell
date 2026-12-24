@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-24
+
+### Changed
+
+- **Turning Subplanners on or off now reaches the session you have open.** It
+  applies with your next message, and until then the chat says so. A change made
+  in another session still does not reach an open one (#747).
+- **Subplanner budgets are in millions of tokens.** Type `200` for 200 million.
+  The suggested first budget is now 200 million, and below 30 million you get a
+  warning with a one-click suggestion. A budget you already saved is not changed
+  (#747).
+
 ## [0.18.4] - 2026-12-24
 
 ### Changed
