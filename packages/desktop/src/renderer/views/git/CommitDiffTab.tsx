@@ -4,6 +4,7 @@ import { Button, EmptyState } from '@ordewell/ui/design';
 import type { FrameApi, Tab, Unregister } from '../../frame/api';
 import { createDiffEditor, loadMonaco, type DiffEditorHandle } from '../../monaco';
 import { messageOf } from '../../session/daemon';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { all } from '../Stub';
 import { EditorSkeleton } from '../explorer/fileView';
 import { diffSides, parsePatch, type DiffSides } from '../changes/changesModel';
@@ -30,6 +31,7 @@ function CommitDiff({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const sideBySideNow = useRef(sideBySide);
   sideBySideNow.current = sideBySide;
 
+  const returns = useDaemonReturns(read.kind === 'error');
   useEffect(() => {
     let live = true;
     setRead({ kind: 'loading' });
@@ -44,7 +46,7 @@ function CommitDiff({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
       (error: unknown) => { if (live) setRead({ kind: 'error', message: messageOf(error) }); },
     );
     return () => { live = false; };
-  }, [api, repo, sha, path, round]);
+  }, [api, repo, sha, path, round, returns]);
 
   const sides = read.kind === 'text' ? read.sides : undefined;
   useEffect(() => {

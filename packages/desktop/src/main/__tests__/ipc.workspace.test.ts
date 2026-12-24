@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
   shell: {},
 }));
 
-import { CHANNELS } from '../../shared/bridge';
+import { CHANNELS, type DaemonStatus } from '../../shared/bridge';
 import { registerIpc, type IpcDeps } from '../ipc';
 import { RemoteMachines } from '../remote/RemoteMachines';
 
@@ -504,5 +504,48 @@ describe('a joined session\'s machine-wide settings writes', () => {
     await invoke(CHANNELS.daemonCall, 'settings.update', undefined, { env: { OPENAI_API_KEY: 'sk-test' }, workspace: '/b', sessionId: 'mine' });
     expect(local).toHaveLength(1);
     expect(held).toEqual([]);
+  });
+});
+
+/** A window restored at launch asks before its daemon is up: the read waits for it rather than failing the view. */
+describe('a window\'s reads while its daemon is on its way', () => {
+  const read = [CHANNELS.daemonCall, 'files.tree', { workspace: '/b', repo: '.', scope: 'checkout', dir: '' }] as const;
+  const register = (host: string | undefined, status: () => DaemonStatus, listen: (listener: (status: DaemonStatus) => void) => void, call: () => Promise<unknown>): void => {
+    handlers.clear();
+    const inert = (): unknown => new Proxy(() => inert(), { get: (_target, key) => (key === 'then' ? undefined : inert()) });
+    registerIpc({
+      appVersion: '0', contract: 1, devOrigin: undefined,
+      daemon: host === undefined ? { current: status, onStatus: (listener: (status: DaemonStatus) => void) => { listen(listener); return () => undefined; } } : inert(),
+      recents: inert(), projects: inert(), prefs: inert(), updates: inert(), notifications: inert(), terminals: inert(),
+      windows: { contextOf: () => ({ kind: 'workspace', path: '/b', ...(host !== undefined ? { host } : {}) }), all: () => [], broadcast: () => undefined },
+      proxy: { call },
+      holders: { route: () => undefined },
+      remotes: host === undefined ? inert() : {
+        status, proxy: () => ({ call }),
+        onStatus: (listener: (host: string, status: DaemonStatus) => void) => { listen((next) => listener(host, next)); return () => undefined; },
+      },
+      sshHosts: () => [],
+    } as unknown as IpcDeps);
+  };
+  const event = { senderFrame: { parent: null, url: 'app://renderer/index.html' }, sender: { id: 3, on: () => undefined, isDestroyed: () => false, send: () => undefined } } as unknown as IpcMainInvokeEvent;
+  const invoke = (...[channel, ...args]: readonly [string, ...unknown[]]) => handlers.get(channel)!(event, ...args) as Promise<unknown>;
+
+  it.each([undefined, 'devbox'])('answers with the files once the daemon is connected (host %s)', async (host) => {
+    let status: DaemonStatus = { state: 'connecting', port: 3700 };
+    const listeners: Array<(status: DaemonStatus) => void> = [];
+    register(host, () => status, (listener) => { listeners.push(listener); }, async () => (status.state === 'connected'
+      ? { ok: true, status: 200, data: { entries: [] } }
+      : { ok: false, error: 'The daemon is not running.' }));
+    const answer = invoke(...read);
+    status = { state: 'connected', port: 3700, owned: true, daemon: { contract: 1 } };
+    for (const listener of listeners) listener(status);
+    expect(await answer).toEqual({ ok: true, status: 200, data: { entries: [] } });
+  });
+
+  it('answers at once that a machine is offline, and asks it nothing more', async () => {
+    const call = vi.fn(async () => ({ ok: false, error: 'Not connected to devbox.' }));
+    register('devbox', () => ({ state: 'failed', port: 0, message: 'No route to host', logPath: '', host: 'devbox' }), () => undefined, call);
+    expect(await invoke(...read)).toEqual({ ok: false, error: 'Not connected to devbox.' });
+    expect(call).toHaveBeenCalledTimes(1);
   });
 });

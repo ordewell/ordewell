@@ -4,6 +4,7 @@ import { FileX, GitCompare } from 'lucide-react';
 import { Button, EmptyState } from '@ordewell/ui/design';
 import type { FrameApi, Tab } from '../../frame/api';
 import { createDiffEditor, loadMonaco, type DiffEditorHandle } from '../../monaco';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { stageHunks, unstageHunks, stagePaths, unstagePaths, readCheckoutDiff, describeGitError, type CheckoutDiff as CheckoutDiffData } from './checkoutData';
 import { onCheckoutChange, notifyCheckoutChange } from './checkoutEvents';
 import { hunkAfterLine, sliceHunk } from './checkoutModel';
@@ -59,13 +60,14 @@ function CheckoutFileDiff({ api, tab, repo, path, kind }: {
 
   useEffect(() => onCheckoutChange(() => setRound((n) => n + 1)), []);
 
+  const returns = useDaemonReturns(diff?.kind === 'error');
   useEffect(() => {
     let live = true;
     setDiff(undefined);
     setProblem(undefined);
     void readCheckoutDiff(api.workspace, repo, path, kind).then((next) => { if (live) setDiff(next); });
     return () => { live = false; };
-  }, [api.workspace, repo, path, kind, round]);
+  }, [api.workspace, repo, path, kind, round, returns]);
 
   const sides = diff?.kind === 'text' ? diff.sides : undefined;
   const hunks = diff?.kind === 'text' && !diff.untracked ? diff.patch.hunks : [];

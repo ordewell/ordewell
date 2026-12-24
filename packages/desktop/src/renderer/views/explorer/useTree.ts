@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeError, filesApi, FilesError, type ReadTarget } from '../../files/api';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { sortEntries, type DirState } from './treeModel';
 
 export interface TreeController {
@@ -68,6 +69,13 @@ export function useTree(target: ReadTarget, scopeId: string, onGone: (message: s
   const reload = useCallback((): void => {
     for (const dir of requested.current) load(dir);
   }, [load]);
+
+  // Only what failed: the folders that were read stay as they are.
+  const failed = [...dirs].filter(([, state]) => state.error !== undefined).map(([dir]) => dir);
+  const failedNow = useRef(failed);
+  failedNow.current = failed;
+  const returns = useDaemonReturns(failed.length > 0);
+  useEffect(() => { if (returns > 0) for (const dir of failedNow.current) load(dir); }, [returns, load]);
 
   useEffect(() => {
     if (target.scope.kind !== 'checkout') return;

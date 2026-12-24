@@ -8,8 +8,10 @@ import type { Prefs } from '../../../shared/bridge';
 import type { RouteParams } from '../../../shared/routes';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { onThemePref, setThemePref, type ThemePref } from '../../frame/themePref';
-import { followPendingModels, modelsQuery, plannerBackendsFor } from '@ordewell/ui/host';
+import { followPendingModels, modelsQuery, plannerBackendsFor, withinDaemonTime } from '@ordewell/ui/host';
 import { callDaemon, messageOf } from '../../session/daemon';
+import { electronTransport } from '../../session/electronTransport';
+import { useDaemonReturns } from '../../useDaemonReturns';
 
 export type RunnerSetting = RunnersResponse['runners'][number];
 
@@ -33,12 +35,9 @@ export const SETTINGS_TIMEOUT_MS = 15_000;
 /** A window focus often follows another within a moment; one re-read per this long is enough. */
 export const FOCUS_REFRESH_MS = 5_000;
 
+/** `promise`, or a failure once the daemon, or main, has had `ms` to answer. */
 function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the daemon did not answer with ${what} within ${Math.round(ms / 1000)} seconds`)), ms);
-  });
-  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  return withinDaemonTime(electronTransport, promise, ms, `the daemon did not answer with ${what} within ${Math.round(ms / 1000)} seconds`);
 }
 
 /** A write that changes who plans, or with what, so the chat's catalog must be read again. */
@@ -325,6 +324,11 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   const reread = useCallback(() => read('quiet'), [read]);
 
   useEffect(() => { void refresh(); return () => { readSequence.current++; }; }, [refresh]);
+  // Any part that failed while the daemon was away is read again when it is back; the page stays drawn where it was.
+  const returns = useDaemonReturns((view.error ?? view.modelsError ?? view.runnersError ?? view.accountsError) !== undefined);
+  const drawn = useRef(false);
+  drawn.current = view.settings !== undefined;
+  useEffect(() => { if (returns > 0) void read(drawn.current ? 'quiet' : 'load'); }, [returns, read]);
   // A sign-in or a saved key changed the daemon's catalog: re-read it without
   // blanking the page, so the row that asked shows the answer where it stands.
   // A settings or account change is read with no loading line at all: the

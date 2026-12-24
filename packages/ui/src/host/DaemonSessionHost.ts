@@ -1414,6 +1414,12 @@ export class DaemonSessionHost {
       this.unconfirmed = sessionId;
       return heldRunners.unsend();
     }
+    // No answer at all: the daemon died in the turn. The one started in its place could say the session is
+    // saved, but does not hold it: the next send loads it first.
+    if (error instanceof DaemonRefusal && error.status === undefined) {
+      if (sessionId === this.sessionId) this.unconfirmed = sessionId;
+      return heldRunners.unsend();
+    }
     try {
       await this.call('sessions.get', { id: sessionId, workspace: this.workspace });
     } catch (lookup) {
@@ -2639,6 +2645,8 @@ export class DaemonSessionHost {
       for (const log of this.taskLogs.values()) log.refresh();
       return;
     }
+    // The logs are read from disk, so a daemon that restarted answers them before it holds the session.
+    if (frame.type === 'connected') for (const log of this.taskLogs.values()) log.followedAgain();
     if (frame.type === 'connected' || frame.type === 'child_tree' || frame.type === 'account_limits' || frame.type === 'notice') {
       if (frame.type === 'account_limits') for (const log of this.taskLogs.values()) log.pushAccountLimits();
       return;

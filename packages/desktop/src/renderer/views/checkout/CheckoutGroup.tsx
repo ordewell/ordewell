@@ -10,6 +10,7 @@ import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { confirm as askInWindow } from '../../session/ConfirmDialog';
 import { DaemonRefusal } from '@ordewell/core/plan-utils';
 import { useSession } from '../../session/useSession';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import {
   commitCheckout, describeGitError, discardPaths, readCheckout, readStatus, stagePaths, unstagePaths,
 } from './checkoutData';
@@ -71,6 +72,10 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
       reading.current = false;
     }
   }, [api.workspace]);
+
+  // At once rather than at the next poll.
+  const returns = useDaemonReturns(loaded?.error !== undefined);
+  useEffect(() => { if (returns > 0) void refresh(); }, [returns, refresh]);
 
   useEffect(() => {
     void refresh();

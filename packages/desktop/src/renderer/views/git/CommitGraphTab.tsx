@@ -3,6 +3,7 @@ import { GitCommitHorizontal, RefreshCw, X } from 'lucide-react';
 import { Button, EmptyState, IconButton, LoadingState } from '@ordewell/ui/design';
 import type { FrameApi, Tab, Unregister } from '../../frame/api';
 import { messageOf } from '../../session/daemon';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { all } from '../Stub';
 import { MiddleText, Notice } from '../sidebarKit';
 import { openRun } from './gitActions';
@@ -58,13 +59,14 @@ function landedFor(commit: CommitSummary, links: readonly Linked[]): { task: Lan
 function Detail({ api, repo, sha, summary, linked, close }: { api: FrameApi; repo: string; sha: string; summary?: CommitSummary; linked?: { task: LandedTask; sessionId: string }; close?(): void }): JSX.Element {
   const [detail, setDetail] = useState<CommitDetail>();
   const [error, setError] = useState<string>();
+  const returns = useDaemonReturns(error !== undefined);
   useEffect(() => {
     let live = true;
     setDetail(undefined);
     setError(undefined);
     readCommit(api.workspace, repo, sha).then((read) => { if (live) setDetail(read); }, (e: unknown) => { if (live) setError(messageOf(e)); });
     return () => { live = false; };
-  }, [api, repo, sha]);
+  }, [api, repo, sha, returns]);
   const shown = summary ?? detail?.commit;
 
   const open = (path: string, preview: boolean): void => {
@@ -144,6 +146,7 @@ function Graph({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
   const [selected, setSelected] = useState<string>();
   const [nonce, setNonce] = useState(0);
 
+  const returns = useDaemonReturns(error !== undefined);
   // A fetch or a switch in the sidebar moves the labels and may add commits: both are read again.
   useEffect(() => {
     let live = true;
@@ -171,7 +174,7 @@ function Graph({ api, tab }: { api: FrameApi; tab: Tab }): JSX.Element {
       }
     })();
     return () => { live = false; };
-  }, [api, repo, ref, round, nonce]);
+  }, [api, repo, ref, round, nonce, returns]);
 
   const loadMore = useCallback(async () => {
     if (!cursor) return;

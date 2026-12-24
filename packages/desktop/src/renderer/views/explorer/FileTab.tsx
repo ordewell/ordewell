@@ -5,6 +5,7 @@ import { describeError, filesApi, FilesError, type FileContent, type FileLink, t
 import type { FrameApi, Tab, Unregister, ViewScope } from '../../frame/api';
 import type { EditorHandle } from '../../monaco';
 import { useEditors } from '../../editors';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { daemonHost } from '../../session/DaemonHost';
 import { scopeName } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
@@ -137,11 +138,12 @@ function SourceTab({ api, tab, toggle, focus = false }: SourceTabProps): JSX.Ele
     }
   }, [editable, path, repo, store, tab.key]);
 
+  const returns = useDaemonReturns(load.status === 'error');
   useEffect(() => {
     setLoad({ status: 'loading' });
     void read();
     // A tab is one file in one scope; a change of either is a different tab.
-  }, [read]);
+  }, [read, returns]);
 
   // The checkout changes under the user's feet; look again when they come back to the window.
   useEffect(() => {
@@ -369,6 +371,7 @@ function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: st
   const handle = useRef<EditorHandle>();
   const targetRef = useRef(target);
   targetRef.current = target;
+  const returns = useDaemonReturns(content?.kind === 'failed');
   useEffect(() => {
     let live = true;
     filesApi.content(targetRef.current, path).then(
@@ -376,7 +379,7 @@ function SourceFallback({ target, path, tabKey }: { target: ReadTarget; path: st
       (error: unknown) => { if (live) setContent({ kind: 'failed', message: describeError(error) }); },
     );
     return () => { live = false; };
-  }, [path]);
+  }, [path, returns]);
   if (content === undefined) return <EditorSkeleton label="Loading…" />;
   if (content.kind === 'failed') return <div className="fv-state"><EmptyState icon={FileWarning} title="The file could not be read" body={<span role="alert">{content.message}</span>} /></div>;
   if (content.kind !== 'text') return <FileNotice content={content} />;
@@ -427,6 +430,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
     if (asked) setAnchor({ fragment: asked });
   }), [tab.key]);
 
+  const returns = useDaemonReturns(load.status === 'error');
   useEffect(() => {
     let live = true;
     setLoad({ status: 'loading' });
@@ -467,7 +471,7 @@ function PreviewTab({ api, tab, entry, toggle, focus = false }: PreviewTabProps)
       }
     })();
     return () => { live = false; };
-  }, [entry, path, repo, store, editable, tab.key]);
+  }, [entry, path, repo, store, editable, tab.key, returns]);
 
   if (load.status === 'source') return <SourceTab api={api} tab={tab} />;
 

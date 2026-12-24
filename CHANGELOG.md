@@ -8,6 +8,10 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop: a view opened while the daemon is still starting now loads by itself**, instead of keeping "The daemon is not running." until you clicked Try again.
+
 ## [0.18.6] - 2026-12-24
 
 ### Fixed

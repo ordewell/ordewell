@@ -28,6 +28,7 @@ export {
   type DaemonCallResult, type DaemonConnection, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult, type StreamEvent,
 } from './host/daemonTransport';
 export type { Confirm, HostEnv, HostStorage, LoginSession } from './host/hostEnv';
+export { withinDaemonTime } from './host/daemonLimit';
 export { AgentDetection, DETECTION_TIMEOUT_MS, VENDOR_REREAD_CAP_MS, VENDOR_REREAD_MS } from './host/AgentDetection';
 export { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange } from './host/plannerChoice';
 export { HeldRunnerList, type RunnerSwitch } from './host/runnerChoice';

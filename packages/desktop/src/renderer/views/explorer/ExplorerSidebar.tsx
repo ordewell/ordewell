@@ -8,6 +8,7 @@ import { openRun } from '../git/gitActions';
 import { folderIsView, scopeName, viewRepos, WORKSPACE, type ScopeSession } from '../scope/scopeStore';
 import { useScope } from '../scope/useScope';
 import { useEditors } from '../../editors';
+import { useDaemonReturns } from '../../useDaemonReturns';
 import { openFile } from './fileTabs';
 import { linkTitle, openLink, placeName } from './links';
 import { revealRequests } from './reveal';
@@ -381,6 +382,7 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
   const [failed, setFailed] = useState<string>();
   const [chosen, setChosen] = useState(0);
   const scopeId = JSON.stringify([target.repo, target.scope]);
+  const returns = useDaemonReturns(failed !== undefined);
 
   useEffect(() => {
     let live = true;
@@ -389,12 +391,12 @@ function Results({ api, target, query, mode, onError, onSay, keys }: ResultsProp
     const timer = setTimeout(() => {
       filesApi.find(target, query, { text: mode === 'text', limit: 100 }).then(
         (found) => { if (live) { setMatches(found.matches); setTruncated(found.truncated); setChosen(0); } },
-        (error: unknown) => { if (live) { setFailed(describeError(error)); setMatches([]); onError(error); } },
+        (error: unknown) => { if (live) { setFailed(describeError(error)); setMatches(undefined); onError(error); } },
       );
     }, 200);
     return () => { live = false; clearTimeout(timer); };
     // `target` is rebuilt every render; its identity is the repo and scope.
-  }, [scopeId, query, mode]);
+  }, [scopeId, query, mode, returns]);
 
   const open = (match: FindMatch, keep: boolean): void => {
     if (match.link) openLink(api, target, match.path, match.link, keep, onSay);
