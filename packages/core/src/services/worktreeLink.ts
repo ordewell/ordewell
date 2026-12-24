@@ -70,19 +70,64 @@ export interface MirrorOptions {
 export const TOOL_CACHES: ReadonlySet<string> = new Set(['.cache', '.vite', '.vite-temp', '.vitest']);
 
 /**
- * A package manager's record of the install it made, kept at the install's top
- * level. An install in the worktree rewrites it, and through a link would
- * rewrite the main checkout's, whose next install would then trust a tree
- * that is not on disk (ADR-0013). Left out, the manager reads the worktree's
- * tree from disk.
+ * A package manager's record of the install it made, a file of its own at the
+ * install's top level: `.package-lock.json`, `.modules.yaml`,
+ * `.pnpm-workspace-state-v1.json`, `.yarn-integrity`, `.package-map.json` and
+ * the next one to come. An install in the worktree rewrites it, and through a
+ * link would rewrite the main checkout's, whose next install would then trust
+ * a tree that is not on disk (ADR-0013). Left out, the manager reads the
+ * worktree's tree from disk. A package is never a file there.
  */
-const INSTALL_RECORDS: ReadonlySet<string> = new Set(['.package-lock.json', '.modules.yaml', '.yarn-integrity', '.yarn-state.yml']);
+const isInstallRecord = (entry: fs.Dirent): boolean => entry.isFile() && entry.name.startsWith('.');
+
+/**
+ * Where a package manager keeps the packages themselves, each beside links to
+ * its dependencies: pnpm's `.pnpm`, `.store` of Yarn's pnpm linker and npm's
+ * linked strategy, Bun's `.bun`; and the folder `pnpm patch` edits in. The
+ * manager writes in there on any install, and pnpm 12 installs before a mere
+ * `pnpm run`, so nothing in a worktree may be a way in (ADR-0013). Left out,
+ * the links that led through it lead to the main checkout's packages one by
+ * one, which a manager replaces and never writes through, and an install in
+ * the worktree makes a store of its own.
+ */
+const PACKAGE_STORES: ReadonlySet<string> = new Set(['.pnpm', '.store', '.bun', '.pnpm_patches']);
+
+const leftOut = (entry: fs.Dirent): boolean => TOOL_CACHES.has(entry.name) || PACKAGE_STORES.has(entry.name) || isInstallRecord(entry);
+
+/** The line of a command's shim that starts it, `sh`'s, `cmd`'s or PowerShell's, leading from the shim's folder into a package store. */
+const RUNS_FROM_STORE = /\.\.[\\/](?:[^\\/'"\s]+[\\/])*\.(?:pnpm|store|bun)[\\/].*(?:"\$@"|%\*|\$args)/;
+
+/** No shim a manager writes comes near this; a larger file is a program. */
+const MAX_SHIM_BYTES = 64 * 1024;
+
+/**
+ * Write at `target` a shim that runs the one at `source`, where that one leads
+ * into a store by a path from its own folder, as pnpm 12's do: from the
+ * worktree's `.bin` the store is not there. False when it is no such shim. The
+ * way to `source` is relative in the Windows ones, which are not read as UTF-8.
+ */
+function forwardShim(source: string, target: string): boolean {
+  if (fs.statSync(source).size > MAX_SHIM_BYTES || !RUNS_FROM_STORE.test(fs.readFileSync(source, 'utf8'))) return false;
+  const rel = path.relative(path.dirname(target), source);
+  const extension = path.extname(source).toLowerCase();
+  const text = extension === '.cmd'
+    ? `@"${path.isAbsolute(rel) ? '' : '%~dp0'}${rel.replace(/\//g, '\\').replace(/%/g, '%%')}" %*\r\n`
+    : extension === '.ps1'
+      ? [
+        `$shim=${path.isAbsolute(rel) ? '' : '"$PSScriptRoot/"+'}'${rel.replace(/\\/g, '/').replace(/'/g, "''")}'`,
+        'if ($MyInvocation.ExpectingInput) { $input | & $shim @args } else { & $shim @args }',
+        'exit $LASTEXITCODE', '',
+      ].join('\n')
+      : `#!/bin/sh\nexec '${source.replace(/\\/g, '/').replace(/'/g, "'\\''")}' "$@"\n`;
+  fs.writeFileSync(target, text, { mode: 0o755 });
+  return true;
+}
 
 /**
  * Make `source`'s entries appear in a real directory at `target`, one link per
  * entry, going one level into `@scope` and `.bin` directories, and leaving out
- * {@link TOOL_CACHES} and {@link INSTALL_RECORDS}. Returns the entries that had to be copied, relative to
- * `target`.
+ * {@link TOOL_CACHES}, {@link PACKAGE_STORES} and every {@link isInstallRecord}.
+ * Returns the entries that had to be copied, relative to `target`.
  */
 export function mirrorDir(source: string, target: string, opts: MirrorOptions): string[] {
   const copied: string[] = [];
@@ -90,11 +135,12 @@ export function mirrorDir(source: string, target: string, opts: MirrorOptions): 
   const mirror = (from: string, to: string, prefix: string, top: boolean): void => {
     fs.mkdirSync(to, { recursive: true });
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-      if (top && (TOOL_CACHES.has(entry.name) || INSTALL_RECORDS.has(entry.name))) continue;
+      if (top && leftOut(entry)) continue;
       const name = path.join(prefix, entry.name);
       const at = { from: path.join(from, entry.name), to: path.join(to, entry.name), name };
       if (entry.isSymbolicLink()) links.push(at);
       else if (top && entry.isDirectory() && (entry.name.startsWith('@') || entry.name === '.bin')) mirror(at.from, at.to, name, false);
+      else if (path.basename(from) === '.bin' && entry.isFile() && forwardShim(at.from, at.to)) continue;
       else if (linkPath(at.from, at.to, opts.platform, opts.hardLink) === 'copy') copied.push(name);
     }
   };
@@ -121,7 +167,9 @@ export function mirrorDir(source: string, target: string, opts: MirrorOptions): 
  * in the task checkout, except into a node_modules, which is the shared install.
  * A relative link leading nowhere in the task checkout gets the same place
  * there as the task has, since a package gone from the main checkout is not
- * something a task without it resolves anything through.
+ * something a task without it resolves anything through. One into a
+ * {@link PACKAGE_STORES} store leads nowhere there and stays in the main
+ * checkout's.
  */
 function relink(from: string, to: string, opts: MirrorOptions): LinkKind | null {
   const text = fs.readlinkSync(from);

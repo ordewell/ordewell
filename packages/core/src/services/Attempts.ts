@@ -29,7 +29,7 @@ import {
   composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
-import { checkoutGuard, delegatedGuard, worktreeGuard, type InstallGuard } from './sharedInstall';
+import { checkoutGuard, delegatedGuard, installEnv, worktreeGuard, type InstallGuard } from './sharedInstall';
 import { resolveTaskSkills, TaskSkillsError, type SkillLookup } from './taskSkills';
 import { workspaceSkillRoots } from './SkillsService';
 import type { WorkspaceEnv } from './workspaceEnv';
@@ -1523,6 +1523,7 @@ export class Attempts implements AttemptReads {
     const handed = place && task.attachments ? turnFiles(place, task.attachments) : [];
     const files = handed.filter(fileOnDisk);
     const removedFiles = handed.filter((file) => !files.includes(file));
+    const guard = this.installGuard(task, cwd, worktree);
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1534,13 +1535,13 @@ export class Attempts implements AttemptReads {
       previousRound: this.host.previousRound(task.id),
       ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
       ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
-      ...this.installGuard(task, cwd, worktree),
+      ...guard,
       ...(files.length ? { files } : {}),
       ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
-    const env = await this.envForTask(cwd);
+    const env = { ...installEnv(guard.installs, cwd), ...await this.envForTask(cwd) };
     attempt.env = env;
     if (landsNothing(kind)) {
       // Each repo worktree's `.git` must stay the repository's, so a sealed run
@@ -1697,7 +1698,7 @@ export class Attempts implements AttemptReads {
     if (refused) throw new UnsealedScriptError(refused);
     const placement = attempt.opened?.placement;
     // A container holds it in a seal's place, and the workspace's variables stay on this host (ADR-0059 L5).
-    const env = placement ? {} : await this.envForTask(cwd);
+    const env = placement ? {} : { ...installEnv(this.installGuard(task, cwd, attempt.worktree).installs, cwd), ...await this.envForTask(cwd) };
     if (landsNothing(attempt.kind) && !placement) attempt.shell = this.sealedShell(task, cwd, writable);
     return this.deps.scriptRunner.spawn({
       taskId: task.id,

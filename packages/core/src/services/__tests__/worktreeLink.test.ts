@@ -98,12 +98,71 @@ describe('mirrorDir', () => {
 
   it("leaves package managers' records of the install out, so an install in the worktree cannot rewrite the main checkout's (ADR-0013)", () => {
     const { main, task } = checkouts();
-    const records = ['.package-lock.json', '.modules.yaml', '.yarn-integrity', '.yarn-state.yml'];
+    // Any file of a manager's own: the last two are what pnpm 10 and later and Yarn 4's pnpm linker write.
+    const records = ['.package-lock.json', '.modules.yaml', '.yarn-integrity', '.yarn-state.yml', '.pnpm-workspace-state-v1.json', '.package-map.json'];
     for (const record of records) writeFileSync(join(main, 'node_modules', record), 'record\n');
 
     mirrorDir(join(main, 'node_modules'), join(task, 'node_modules'), { platform: 'linux', from: main, to: task });
 
     expect(readdirSync(join(task, 'node_modules'))).toEqual(['left-pad']);
+  });
+
+  // pnpm's layout, Yarn's and npm's linked one and Bun's isolated one: the packages in a store, and links into it.
+  it.each([
+    ['pnpm', '.pnpm', 'a@1.0.0/node_modules/a'],
+    ["Yarn's pnpm linker and npm's linked strategy", '.store', 'a-npm-1.0.0/package'],
+    ['Bun', '.bun', 'a@1.0.0/node_modules/a'],
+  ])('leaves the store %s keeps packages in out, and links each package to the main copy (ADR-0013, #756)', (_manager, store, inside) => {
+    const { main, task } = checkouts();
+    const real = join(main, 'node_modules', store, ...inside.split('/'));
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'index.js'), 'module.exports = 1;\n');
+    symlinkSync(join(store, ...inside.split('/')), join(main, 'node_modules', 'a'));
+    mkdirSync(join(main, 'packages', 'a', 'node_modules'));
+    symlinkSync(join('..', '..', '..', 'node_modules', store, ...inside.split('/')), join(main, 'packages', 'a', 'node_modules', 'a'));
+
+    for (const platform of ['linux', 'win32'] as const) {
+      for (const dir of ['node_modules', join('packages', 'a', 'node_modules')]) {
+        mirrorDir(join(main, dir), join(task, platform, dir), { platform, from: main, to: join(task, platform) });
+        expect(readdirSync(join(task, platform, dir)).filter((name) => name.startsWith('.'))).toEqual([]);
+        expect(readlinkSync(join(task, platform, dir, 'a'))).toBe(real);
+      }
+    }
+  });
+
+  it('gives a command whose shim leads into the store a shim of its own that runs the main one, and links any other', () => {
+    const { main, task } = checkouts();
+    const bin = join(main, 'node_modules', '.bin');
+    const tool = join(main, 'node_modules', '.pnpm', 'tool@1.0.0', 'node_modules', 'tool');
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(tool, { recursive: true });
+    writeFileSync(join(tool, 'cli.js'), 'console.log(JSON.stringify([__dirname, process.argv.slice(2)])); process.exit(3);\n');
+    // The lines pnpm 12's shims start the command with, whose base is the folder the shim is called in.
+    writeFileSync(join(bin, 'tool'), `#!/bin/sh\nbasedir=$(dirname "$(echo "$0" | sed -e 's,\\\\,/,g')")\nexec node  "$basedir"/'../.pnpm/tool@1.0.0/node_modules/tool/cli.js' "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'tool.cmd'), '@node  "%~dp0\\..\\.pnpm\\tool@1.0.0\\node_modules\\tool\\cli.js" %*\r\n');
+    writeFileSync(join(bin, 'tool.ps1'), '$basedir=Split-Path $MyInvocation.MyCommand.Definition -Parent\n& "node$exe"  "$basedir/../.pnpm/tool@1.0.0/node_modules/tool/cli.js" $args\nexit $LASTEXITCODE\n');
+    // A workspace package's command, which must run the task's own: only its NODE_PATH names the store.
+    writeFileSync(join(bin, 'own'), `#!/bin/sh\nexport NODE_PATH="$basedir"/'../.pnpm/node_modules'\nexec node  "$basedir"/'../../packages/a/index.js' "$@"\n`, { mode: 0o755 });
+    const before = Object.fromEntries(readdirSync(bin).map((name) => [name, readFileSync(join(bin, name), 'utf8')]));
+
+    mirrorDir(join(main, 'node_modules'), join(task, 'node_modules'), { platform: process.platform, from: main, to: task });
+
+    const mirrored = join(task, 'node_modules', '.bin');
+    expect(readdirSync(mirrored).sort()).toEqual(['own', 'tool', 'tool.cmd', 'tool.ps1']);
+    const calls: Array<[string, string[]]> = process.platform === 'win32'
+      ? [['cmd.exe', ['/d', '/c', join(mirrored, 'tool.cmd')]], ['powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(mirrored, 'tool.ps1')]], ['sh', [join(mirrored, 'tool').replace(/\\/g, '/')]]]
+      : [[join(mirrored, 'tool'), []]];
+    for (const [command, args] of calls) {
+      const ran = spawnSync(command, [...args, 'a b', '--c'], { encoding: 'utf8' });
+      expect([command, ran.status, ran.stderr]).toEqual([command, 3, '']);
+      const [dir, argv] = JSON.parse(ran.stdout) as [string, string[]];
+      expect(realpathSync.native(dir)).toBe(realpathSync.native(tool));
+      expect(argv).toEqual(['a b', '--c']);
+    }
+    // A manager that rewrites a shim in place reaches only the task's.
+    for (const name of ['tool', 'tool.cmd', 'tool.ps1']) writeFileSync(join(mirrored, name), 'rewritten\n');
+    expect(Object.fromEntries(readdirSync(bin).map((name) => [name, readFileSync(join(bin, name), 'utf8')]))).toEqual(before);
+    expect(readFileSync(join(mirrored, 'own'), 'utf8')).toBe(before.own);
   });
 
   // The incident's shape with a real npm, offline: a task upgrades a package in

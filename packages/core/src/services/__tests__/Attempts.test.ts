@@ -18,7 +18,7 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
-import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homeEnv, setEnv } from '../../testEnv';
@@ -36,7 +36,7 @@ type Spawn = (opts: RunnerSpawnOptions) => Promise<IRunnerSession>;
  * hands out {@link FakeRunnerSession}s, and a host that records every ending
  * it is told of instead of scheduling anything.
  */
-function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repairs?: string[]; landPassed?: () => Promise<LandingOutcome>; settle?: (ended: AttemptEnded) => Promise<void> } = {}) {
+function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repairs?: string[]; landPassed?: () => Promise<LandingOutcome>; settle?: (ended: AttemptEnded) => Promise<void>; workspaceEnv?: AttemptsDeps['workspaceEnv'] } = {}) {
   const store = new PlanStore();
   store.load(opts.tasks ?? [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' })], opts.runners ?? ['claude-code']);
   const sessions: FakeRunnerSession[] = [];
@@ -118,7 +118,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     landing,
     registry: null,
     workspaceRoot: () => '/repo',
-    workspaceEnv: async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null }),
+    workspaceEnv: opts.workspaceEnv ?? (async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null })),
     skillsAt: (roots) => new SkillsService(roots),
     previousAttemptFromLog: () => null,
     previousHandoffFromLog: () => undefined,
@@ -179,6 +179,22 @@ describe('Attempts: the shared install a first message guards (ADR-0013)', () =>
     // The task's folder holds a worktree per repo: an install there has no repo to make.
     expect(guardOf(env)).toContain('then run it from the folder of the repository it is for (`cd api && <install command>`, `cd web && <install command>`), never from this folder, which holds one worktree per repository.');
     expect(guardOf(env)).not.toContain('this worktree\'s root');
+  });
+
+  it('starts an attempt whose packages are links into a pnpm install with pnpm\'s own install before a script off, unless the workspace says otherwise (#756)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ordewell-pnpm-'));
+    const linking = (linked: string[], workspaceEnv?: Record<string, string>) => {
+      const env = setup(workspaceEnv ? { workspaceEnv: async () => ({ env: workspaceEnv, blockedEnvrc: null, refused: [], trackedEnvFile: null }) } : {});
+      env.runs.taskRepos = () => [{ path: '.', root, baseRef: 'b', worktree: '/wt', branch: 'x', integrationBranch: 'i', linked }];
+      return env;
+    };
+    const given = async (env: ReturnType<typeof setup>) => { await env.start(); return env.runner.spawn.mock.calls.at(-1)?.[0].env; };
+
+    expect(await given(linking(['node_modules']))).toEqual({});
+    writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+    expect(await given(linking(['node_modules']))).toEqual({ pnpm_config_verify_deps_before_run: 'false' });
+    expect(await given(linking(['.env']))).toEqual({});
+    expect(await given(linking(['node_modules'], { pnpm_config_verify_deps_before_run: 'error' }))).toEqual({ pnpm_config_verify_deps_before_run: 'error' });
   });
 
   it('starts the attempt without the guard when what it reads cannot be read', async () => {

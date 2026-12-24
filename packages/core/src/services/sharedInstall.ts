@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { lexists, NEVER_SCANNED, readJson, workspaceGlobs } from './worktreeBootstrap';
 import { SELF_REPO } from './repoPath';
+import { STATE_DIR } from '../utils/fsHelpers';
 import { TOOL_CACHES } from './worktreeLink';
 
 /**
@@ -141,11 +142,46 @@ export function renderInstallGuard(guard: InstallGuard, sealed: boolean): string
   ].join('\n');
 }
 
+/** The folder of the nearest pnpm-workspace.yaml from `cwd` up, where pnpm 10 takes its workspace to be. */
+function pnpmWorkspace(cwd: string): string | undefined {
+  for (let at = cwd; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, 'pnpm-workspace.yaml'))) return at;
+    if (path.dirname(at) === at) return undefined;
+  }
+}
+
+/** Whether the way from `folder` to `at` goes through a task's worktree. */
+const throughWorktree = (folder: string, at: string): boolean => path.relative(folder, at).split(path.sep).join('/').includes(`${STATE_DIR}/worktrees/`);
+
+/**
+ * The variables an attempt working at `cwd` is started with where its packages
+ * are links into a pnpm install, the second line behind the layout, which
+ * keeps an install made in a worktree out of the user's (ADR-0013).
+ *
+ * pnpm 11 and later install before `pnpm run`, `test` and `exec` unless told
+ * not to, and take a worktree's links for no install: each task would wait
+ * for one, which a sealed one has no network for. And a worktree sits inside
+ * the user's checkout, so where it has no pnpm-workspace.yaml of its own (git
+ * does not track the user's, or the workspace is a larger one around the
+ * repository) pnpm 10 works in the user's: it is told the worktree is its
+ * workspace.
+ */
+export function installEnv(guard: InstallGuard | undefined, cwd: string): Record<string, string> {
+  if (guard?.in !== 'worktree' || !guard.links.some((l) => path.posix.basename(l) === 'node_modules')) return {};
+  const workspace = pnpmWorkspace(cwd);
+  if (workspace === undefined && !guard.checkouts.some((root) => fs.existsSync(path.join(root, 'pnpm-lock.yaml')))) return {};
+  return {
+    pnpm_config_verify_deps_before_run: 'false',
+    ...(workspace !== undefined && !guard.folders && throughWorktree(workspace, cwd) ? { NPM_CONFIG_WORKSPACE_DIR: cwd } : {}),
+  };
+}
+
 /** What the probe reads through: `fs` itself, or a test's counting stand-in. */
 export interface ProbeFs {
   existsSync(target: string): boolean;
   readFileSync(target: string, encoding: 'utf8'): string;
   readdirSync(target: string): string[];
+  readlinkSync(target: string): string;
 }
 
 /**
@@ -157,6 +193,7 @@ export type InstallHealth =
   | { readonly state: 'whole' }
   | { readonly state: 'unchecked' }
   | { readonly state: 'incomplete'; readonly missing: readonly string[]; readonly declared: number; readonly command: string }
+  | { readonly state: 'harmed'; readonly at: string; readonly links: readonly string[]; readonly command: string }
   | { readonly state: 'not-installed'; readonly lockfile: string; readonly command: string };
 
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'] as const;
@@ -215,6 +252,7 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
     existsSync: (target) => { spent++; return given.existsSync(target); },
     readFileSync: (target, encoding) => { spent++; return given.readFileSync(target, encoding); },
     readdirSync: (target) => { spent++; return given.readdirSync(target); },
+    readlinkSync: (target) => { spent++; return given.readlinkSync(target); },
   };
   const spentAll = (): boolean => spent >= MAX_CHECKS;
   const pnp = (dir: string): boolean => io.existsSync(path.join(dir, '.pnp.cjs')) || io.existsSync(path.join(dir, '.pnp.loader.mjs'));
@@ -282,7 +320,40 @@ export function installHealth(root: string, given: ProbeFs = fs): InstallHealth 
     }
   }
   if (missing.length > 0) return { state: 'incomplete', missing, declared: declared.size, command: installCommand(root, given) };
-  return stopped ? { state: 'unchecked' } : { state: 'whole' };
+  if (stopped) return { state: 'unchecked' };
+  const made = base ?? root;
+  const links = harmedLinks(path.join(made, 'node_modules', '.pnpm'), io, spentAll);
+  if (links === undefined) return { state: 'unchecked' };
+  return links.length > 0 ? { state: 'harmed', at: made, links, command: installCommand(root, given) } : { state: 'whole' };
+}
+
+/**
+ * The hoisted links of pnpm's `store` that lead nowhere or into a task's
+ * worktree, which is how pnpm 12 left them where a worktree led it into the
+ * user's store (#756). What a package loads without declaring it is found
+ * through them, so every declared name still resolves, and pnpm's own check
+ * says the install is up to date. A link to a package of the store costs one
+ * read: the store's listing says whether that is there. Undefined once
+ * `spent` says the reads ran out.
+ */
+function harmedLinks(store: string, io: ProbeFs, spent: () => boolean): string[] | undefined {
+  const listed = (dir: string): string[] => { try { return io.readdirSync(dir); } catch { return []; } };
+  const hoisted = path.join(store, 'node_modules');
+  const names = listed(hoisted);
+  if (names.length === 0) return [];
+  const packages = new Set(listed(store));
+  // From the checkout, which may itself be a task's worktree with an install of its own.
+  const checkout = path.dirname(path.dirname(store));
+  const harmed: string[] = [];
+  for (const name of names.flatMap((n) => (n.startsWith('@') ? listed(path.join(hoisted, n)).map((inner) => `${n}/${inner}`) : n === '.bin' ? [] : [n]))) {
+    if (spent()) return undefined;
+    const at = path.join(hoisted, name);
+    let leadsTo: string;
+    try { leadsTo = path.resolve(path.dirname(at), io.readlinkSync(at)); } catch { continue; }
+    const [entry] = path.relative(store, leadsTo).split(path.sep);
+    if (throughWorktree(checkout, leadsTo) || !(packages.has(entry) || io.existsSync(leadsTo))) harmed.push(name);
+  }
+  return harmed;
 }
 
 /** A glob's segments, as `worktreeLinks` patterns have them: `*` and `?` match within one, and `**` in {@link globsInclude} any number. */
@@ -377,7 +448,7 @@ export class InstallWatch {
     for (const root of roots) {
       const health = this.probe(root);
       const was = this.whole.get(root);
-      const now = health.state !== 'incomplete' && health.state !== 'not-installed';
+      const now = health.state === 'whole' || health.state === 'unchecked';
       const since = new Set(now ? running.filter((task) => task !== ended) : [...this.since.get(root) ?? [], ...running, ...(ended ? [ended] : [])]);
       this.since.set(root, since);
       this.whole.set(root, now);
@@ -389,11 +460,16 @@ export class InstallWatch {
 }
 
 /** The warning for an install not whole; `during` lists the tasks running since it was whole. */
-function installNotice(root: string, health: Extract<InstallHealth, { state: 'incomplete' | 'not-installed' }>, during?: readonly string[]): string {
+function installNotice(root: string, health: Extract<InstallHealth, { state: 'incomplete' | 'not-installed' | 'harmed' }>, during?: readonly string[]): string {
   const tasks = during?.length ? ` Tasks running since it was last whole: ${during.join(', ')}.` : '';
   if (health.state === 'not-installed') {
     const went = during ? ` It was there earlier in this run.${tasks} An install you ran yourself does this too.` : '';
     return `\`${root}\` has a ${health.lockfile} but no node_modules, so tasks have no dependencies.${went} Run \`${health.command}\` in \`${root}\` (it uses the network).`;
+  }
+  if (health.state === 'harmed') {
+    const dir = path.join(health.at, 'node_modules');
+    const one = health.links.length === 1;
+    return `\`${dir}\` is damaged: ${health.links.length} ${one ? 'link that pnpm made there leads' : 'links that pnpm made there lead'} nowhere or into a task's worktree (${named(health.links)}).${tasks} To repair it, delete \`${dir}\` and run \`${health.command}\` in \`${health.at}\` (it uses the network) when no task is running.`;
   }
   const dir = path.join(root, 'node_modules');
   if (!during) {

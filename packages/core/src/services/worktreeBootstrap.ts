@@ -128,7 +128,8 @@ export async function bootstrap(repo: IsolationRepo, cwd: string, opts: Bootstra
     const target = path.join(cwd, name);
     if (lexists(target) || !fs.existsSync(path.dirname(target))) return;
     const source = path.join(repo.root, name);
-    if (!fs.lstatSync(source).isDirectory()) return link(name);
+    // Followed: an install the user keeps elsewhere behind a link is as much theirs, and a whole link would let a manager into it.
+    if (!fs.statSync(source).isDirectory()) return link(name);
     const mirrored = mirrorDir(source, target, { platform: opts.platform, from: repo.root, to: cwd });
     copied.push(...mirrored.map((entry) => path.join(name, entry)));
     linked.push(name);

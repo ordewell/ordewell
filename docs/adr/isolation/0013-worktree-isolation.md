@@ -316,11 +316,37 @@ everything below applies per repo of the group.
   directory removal do not run. The worktree stays, its record with it, and
   the refusal names the path, since Git for Windows empties what a junction
   leads to. A package
-  manager's record of the install at its top level (`.package-lock.json`,
-  `.modules.yaml`, `.yarn-integrity`, `.yarn-state.yml`) is not linked: an
+  manager's record of the install, any file at its top level whose name starts
+  with a dot (`.package-lock.json`, `.modules.yaml`,
+  `.pnpm-workspace-state-v1.json`, `.yarn-integrity`), is not linked: an
   install in the worktree rewrites it, and through a link it would rewrite the
   main checkout's, so the user's next install would trust a tree that is not on
-  disk.
+  disk. An install the user keeps elsewhere, behind a link at `node_modules`, is
+  mirrored the same way.
+- **A package manager's store is never reachable by its own path.** pnpm keeps
+  the packages in `node_modules/.pnpm`, Yarn's pnpm linker and npm's linked
+  strategy in `.store`, Bun's isolated installs in `.bun`, and every install
+  writes there: hoisted links, the commands inside the packages, its records.
+  pnpm 12 installs before a mere `pnpm run`. Linked, that folder was the user's:
+  pnpm pointed its hoisted links at the worktree, which broke once the worktree
+  was removed, and neither `pnpm install` nor `--force` repaired them (#756). So
+  the store is left out, and each link that led through it leads to the user's
+  package itself. A manager replaces such a link and never writes through it, so
+  an install in the worktree makes a store of the worktree's own, and the
+  user's stays as it was whatever the command. A command's shim that finds its
+  program by a path into the store (pnpm 12's) is replaced by one that runs the
+  user's. The folder of a repo group is mirrored too when it holds a
+  `node_modules`, that of a pnpm workspace its repositories are packages of
+  (ADR-0014).
+  An attempt whose links lead into a pnpm install also starts with
+  `pnpm_config_verify_deps_before_run=false`, so `pnpm run` uses the links at
+  once, a sealed task's included, instead of installing first; and, where the
+  nearest `pnpm-workspace.yaml` up from its worktree is one outside it (git does
+  not track the user's, or it belongs to a larger workspace around the
+  repository), with `NPM_CONFIG_WORKSPACE_DIR` naming the worktree, as pnpm 10
+  would work in the user's checkout. A variable the workspace sets itself wins.
+  What this does not cover: a linked package's folder is still the user's, so a
+  program that writes into a package writes theirs.
 - **The shared install is checked, never repaired.** When a run starts, and
   after each attempt, each repo's install is checked: every name in the
   dependencies and devDependencies of the root and workspace manifests, optional
@@ -333,7 +359,11 @@ everything below applies per repo of the group.
   few more. One that runs out
   before it has looked at all says the install is unchecked, never whole. Yarn
   PnP is not checked, and a node_modules holding only tools' caches is no
-  install. A miss is a warning notice
+  install. Every name can resolve while pnpm's hoisted links, which packages
+  that load what they do not declare depend on, are broken: one in
+  `.pnpm/node_modules` that leads nowhere or into a task's worktree, as #756
+  left them, makes the install damaged, and the notice says to delete
+  `node_modules` and install again, the one repair pnpm has. A miss is a warning notice
   that names the packages and the install command for the user to run, that
   of the folder the install is made in: the workspace's own when it holds a
   lockfile, else the nearest one up holding one whose workspaces take it in.
@@ -751,6 +781,15 @@ literal git command lines or private fields.
   where, for every package manager that writes them; reading them avoids a
   second, drifting model of the workspace. Links inside a real package (pnpm's
   `.pnpm` store) still resolve to the main checkout.
+- **Turn pnpm's own install before a script off, and link the store.** Rejected
+  as the protection: an install typed in the worktree, or a shell that drops the
+  variable, still writes the user's. Kept as the second line.
+- **Give the worktree a store of its own: a clone, or its folders one level
+  deeper with links in them.** A clone is safe, and a large one takes seconds
+  and tens of thousands of files for each task; links one level deeper still
+  lead into the packages, where an install writes commands.
+- **Link nothing for pnpm and install from its store.** Rejected: each task
+  waits for an install, which a sealed one has no network for.
 - **Install for the user when the check finds damage, or name the task that
   did it.** Rejected: an install reaches the network and changes the user's
   checkout unasked, and races their own; and a check at one attempt's end sees
@@ -856,3 +895,4 @@ literal git command lines or private fields.
 - 2026-12-22 — the days before that trim are the user's `logCleanupDays`, 60 unless changed and 0 for off (ADR-0030), and a session pinned or opened while a sweep runs keeps its logs.
 - 2026-12-23 — where the user turned it on, the same sweep deletes sessions unused for their `sessionDeletionDays` (ADR-0030), counts them in `leftovers_swept` as `deleted`, and says `sessions_changed`; a session whose plan still names a run is never one.
 - 2026-12-24 — the packages of a pnpm workspace get their `node_modules` too: only `package.json`'s `workspaces` was read, so in a pnpm monorepo a task found no package's dependencies.
+- 2026-12-24 — a package manager's store (`.pnpm`, `.store`, `.bun`) and records are out of the mirror: pnpm 12 installs before `pnpm run`, and through the linked store a task rewrote the user's hoisted links, which broke with its worktree (#756). The install check sees that damage.

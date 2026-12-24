@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import * as fs from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { InstallWatch, delegatedGuard, installCommand, installHealth, worktreeGuard, type InstallHealth, type ProbeFs } from '../sharedInstall';
+import { InstallWatch, delegatedGuard, installCommand, installEnv, installHealth, worktreeGuard, type InstallHealth, type ProbeFs } from '../sharedInstall';
 import { removeDir } from '../../testing';
 
 const dirs: string[] = [];
@@ -38,6 +38,30 @@ describe('the guard names as links what Ordewell linked, or in a child plan what
   it('a worktree: every install entry Ordewell\'s record says it linked, a nested one whose links stay within the worktree included', () => {
     expect(worktreeGuard([{ path: '.', root: '/work', linked: ['node_modules', 'packages/a/node_modules', 'vendor', 'dist'] }]))
       .toEqual({ in: 'worktree', checkouts: ['/work'], links: ['node_modules', 'packages/a/node_modules', 'vendor'] });
+  });
+});
+
+describe('installEnv: a worktree\'s pnpm, told what the layout alone cannot (#756)', () => {
+  const at = (root: string, under = '') => join(root, '.ordewell', 'worktrees', 'run', '1-t', under);
+  const guard = (root: string) => worktreeGuard([{ path: '.', root, linked: ['node_modules'] }]);
+  const noInstall = { pnpm_config_verify_deps_before_run: 'false' };
+
+  it('names the worktree as pnpm\'s workspace only where the nearest pnpm-workspace.yaml up is the user\'s', () => {
+    const untracked = checkout({ 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.ordewell/worktrees/run/1-t/package.json': pkg('app') });
+    expect(installEnv(guard(untracked), at(untracked))).toEqual({ ...noInstall, NPM_CONFIG_WORKSPACE_DIR: at(untracked) });
+    const around = checkout({ 'pnpm-workspace.yaml': '', 'api/.ordewell/worktrees/run/1-t/package.json': pkg('api') });
+    expect(installEnv(guard(join(around, 'api')), at(join(around, 'api')))).toEqual({ ...noInstall, NPM_CONFIG_WORKSPACE_DIR: at(join(around, 'api')) });
+    // Its own, at its root, seen from the folder of the repository the workspace is.
+    const tracked = checkout({ 'pnpm-lock.yaml': '', 'pnpm-workspace.yaml': '', '.ordewell/worktrees/run/1-t/pnpm-workspace.yaml': '', '.ordewell/worktrees/run/1-t/web/package.json': pkg('web') });
+    expect(installEnv(guard(tracked), at(tracked, 'web'))).toEqual(noInstall);
+  });
+
+  it('says nothing to a task in the user\'s checkout, or whose install is no pnpm one', () => {
+    const root = checkout({ 'package-lock.json': '{}', '.ordewell/worktrees/run/1-t/package.json': pkg('app') });
+    expect(installEnv(guard(root), at(root))).toEqual({});
+    fs.writeFileSync(join(root, 'pnpm-lock.yaml'), '');
+    expect(installEnv({ in: 'checkout', installs: ['node_modules'] }, root)).toEqual({});
+    expect(installEnv(undefined, at(root))).toEqual({});
   });
 });
 
@@ -231,6 +255,7 @@ describe('installHealth: its cost', () => {
       existsSync: (p) => { calls++; return fs.existsSync(p); },
       readFileSync: (p, enc) => { calls++; return fs.readFileSync(p, enc); },
       readdirSync: (p) => { calls++; return fs.readdirSync(p); },
+      readlinkSync: (p) => { calls++; return fs.readlinkSync(p); },
     };
     return { io, calls: () => calls };
   };
@@ -312,6 +337,47 @@ describe('installCommand: what the user runs to make the install whole', () => {
   ];
   it.each(cases)('%s', (_name, files, command) => {
     expect(installCommand(checkout(files))).toBe(command);
+  });
+});
+
+describe('installHealth: a pnpm install a task\'s own pnpm harmed (#756)', () => {
+  /** pnpm's layout: `a` declared, `b` only hoisted, for what loads it without declaring it. */
+  const pnpm = (hoisted: string, files: Record<string, string | object> = {}) => checkout({
+    'package.json': pkg('app', { dependencies: { a: '^1' } }), 'pnpm-lock.yaml': 'lockfileVersion: 9\n',
+    'node_modules/.pnpm/a@1.0.0/node_modules/a/package.json': pkg('a'), 'node_modules/a': 'link:.pnpm/a@1.0.0/node_modules/a',
+    'node_modules/.pnpm/b@1.0.0/node_modules/b/package.json': pkg('b'), 'node_modules/.pnpm/node_modules/b': `link:${hoisted}`,
+    'node_modules/.pnpm/@s+c@1.0.0/node_modules/@s/c/package.json': pkg('@s/c'),
+    'node_modules/.pnpm/node_modules/@s/c': 'link:../../@s+c@1.0.0/node_modules/@s/c',
+    ...files,
+  });
+
+  it('is whole while every hoisted link leads to a package of its own store, or to a workspace package', () => {
+    expect(installHealth(pnpm('../b@1.0.0/node_modules/b'))).toEqual({ state: 'whole' });
+    expect(installHealth(pnpm('../../../packages/b', { 'packages/b/package.json': pkg('b') }))).toEqual({ state: 'whole' });
+  });
+
+  it('is harmed by a link into a task worktree, removed or still there, and by one that leads nowhere', () => {
+    const into = '../../../.ordewell/worktrees/run/1-t/node_modules/.pnpm/b@1.0.0/node_modules/b';
+    const harmed = (at: string) => ({ state: 'harmed', at, links: ['b'], command: 'pnpm install --frozen-lockfile' });
+    for (const root of [
+      pnpm(into),
+      pnpm(into, { '.ordewell/worktrees/run/1-t/node_modules/.pnpm/b@1.0.0/node_modules/b/package.json': pkg('b') }),
+      pnpm('../b@0.9.0/node_modules/b'),
+      pnpm('../../../packages/gone'),
+    ]) expect(installHealth(root)).toEqual(harmed(root));
+    // Seen from a workspace in a folder of the repository, the install to repair is still the repository's.
+    const above = pnpm(into, { 'pnpm-workspace.yaml': 'packages:\n  - web\n', 'web/package.json': pkg('web', { dependencies: { a: '^1' } }), 'web/node_modules/a': 'link:../../node_modules/.pnpm/a@1.0.0/node_modules/a' });
+    expect(installHealth(join(above, 'web'))).toEqual(harmed(above));
+  });
+
+  it('looks into a scope, and says once in a run how to repair it', () => {
+    const root = pnpm('../b@1.0.0/node_modules/b', { 'node_modules/.pnpm/node_modules/@s/d': 'link:../../../../.ordewell/worktrees/run/1-t/node_modules/.pnpm/@s+d@1/node_modules/@s/d' });
+    const watch = new InstallWatch();
+    const at = join(root, 'node_modules');
+    expect(watch.start([root], [])).toEqual([
+      `\`${at}\` is damaged: 1 link that pnpm made there leads nowhere or into a task's worktree (@s/d). To repair it, delete \`${at}\` and run \`pnpm install --frozen-lockfile\` in \`${root}\` (it uses the network) when no task is running.`,
+    ]);
+    expect(watch.after([root], [], '#1 (codex)')).toEqual([]);
   });
 });
 
