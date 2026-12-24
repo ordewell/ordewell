@@ -84,6 +84,7 @@ export function SendKeyHint({ held = false }: { held?: boolean }) {
  * composer. The planner chat and a task's chat draw the same stack.
  */
 export default function PendingMessages({ messages, onSendAllNow }: { messages: readonly PendingMessage[]; onSendAllNow?: () => void }) {
+  const touch = useTouch();
   if (messages.length === 0) return null;
   return (
     <ul className="pending-messages" aria-label="Pending messages">
@@ -116,7 +117,7 @@ export default function PendingMessages({ messages, onSendAllNow }: { messages: 
         <li className="pending-messages-actions">
           <button type="button" className="pending-messages-now" onClick={onSendAllNow}
             title={`Interrupt the running turn and send everything queued now, as one message (${SEND_NOW_KEY.name})`}>
-            Send all now <kbd aria-hidden="true">{SEND_NOW_KEY.glyph}</kbd>
+            Send all now{!touch && <> <kbd aria-hidden="true">{SEND_NOW_KEY.glyph}</kbd></>}
           </button>
         </li>
       )}

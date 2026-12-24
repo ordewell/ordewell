@@ -84,7 +84,7 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
   const { done, total } = planProgressCount(tasks);
 
-  // A session that waits on the person opens on what it waits for, until they choose for themselves.
+  // A session that waits on the person opens on what it waits for, until they choose for themselves: writing here is choosing.
   const chosen = useRef(false);
   useEffect(() => {
     if (!chosen.current && waiting > 0) setView('needs');
@@ -147,7 +147,7 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
           {session.disconnected !== null && (
             <p className="phone-notice" role="status">{session.disconnected}. <button type="button" className="phone-link" onClick={() => host.reconnectSession()}>Connect again</button></p>
           )}
-          <section className="phone-view" id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden={view !== 'chat'}>
+          <section className="phone-view" id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden={view !== 'chat'} onInput={() => { chosen.current = true; }}>
             <Surface host={host} layout="conversation" onOpenTask={openTask} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>

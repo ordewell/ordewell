@@ -1139,7 +1139,8 @@ export default function App({ layout = 'chat', selection, goal }: {
     if (!plan) return null;
     return (
       <>
-      {checkpoint && (
+      {/* A phone asks it under Needs you, a tab away, and shows the plan here. */}
+      {checkpoint && !touch && (
         <CheckpointPanel
           taskId={checkpoint.taskId}
           taskTitle={checkpoint.taskTitle}

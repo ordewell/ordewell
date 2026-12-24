@@ -115,7 +115,7 @@ over 1 MiB, a large plan's snapshot, still goes whole.
 
 The computer also limits what it holds for one phone in all, since 64 whole
 answers nobody reads would take the daemon's memory. A call whose answer does not
-fit is closed with `unavailable`, and a stream whose frame does not with
+fit is closed with `failed`, since the daemon did it, and a stream whose frame does not with
 `behind`: the phone asks again once it has read what came before. The daemon
 does four of a phone's GETs at once, and one while a whole answer more would not
 fit; the others wait their turn, and no other call waits.
@@ -136,8 +136,8 @@ loopback. CLOSE is for what has no answer:
 | `refused` | Not something a phone may open. | Says so; does not retry. |
 | `behind` | The phone read the stream too slowly. | Opens it again. |
 | `too-large` | A response or a frame over the limit. | Says so. |
-| `unavailable` | The daemon that holds the session did not answer, or too much already waits for the phone. | Retries later. |
-| `failed` | Anything else, and any code the reader does not know. | Retries later. |
+| `unavailable` | The daemon that holds the session was not reached: a call was not made. | Retries later. |
+| `failed` | Anything else, and any code the reader does not know. A call may have been carried out. | Reads the state first. |
 
 With id 0 a CLOSE ends the channel: `protocol` (the peer broke it, `detail` says
 how), `version`, `contract`, or `going-away` (the daemon stops, or another took

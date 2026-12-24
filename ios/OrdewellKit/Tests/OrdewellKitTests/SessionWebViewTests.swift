@@ -211,7 +211,7 @@ struct SessionWebViewTests {
     func aStartThatMayStandHoldsItsProject(status: Int, stands: Bool) async throws {
         phone.daemon.answers = { _ in (status, "{}") }
         let web = try await Self.page(on: phone, projects: ["/work", "/other"])
-let told = try await begun(web) ?? ""
+        let told = try await begun(web) ?? ""
         #expect(told.contains(#""begun":false"#) && told.contains(#""projects":["/work","/other"]"#))
         _ = try await post(Self.start, in: web)
         #expect(try await begun(web)?.contains(#""begun":\#(stands)"#) == true)
@@ -225,6 +225,18 @@ let told = try await begun(web) ?? ""
         #expect(await waitUntil { phone.daemon.calls.count == 1 })
         phone.relay.setComputerOnline(false)
         #expect(try await answer?.contains("unanswered") == true)
+        #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
+    }
+
+    /// One session in two folders otherwise: the second try never reached the computer, and the first may have.
+    @Test func aSecondTryThatWasNotMadeSaysNothingOfTheFirst() async throws {
+        phone.daemon.answers = { _ in nil }
+        let web = try await Self.page(on: phone, projects: ["/work", "/other"])
+        async let answer = post(Self.start, in: web)
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        phone.relay.setComputerOnline(false)
+        #expect(try await answer?.contains("unanswered") == true)
+        #expect(try await post(Self.start, in: web)?.contains("not-made") == true)
         #expect(try await post("{ type: 'project', workspace: '/other' }", in: web) == "refused")
     }
 

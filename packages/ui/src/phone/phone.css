@@ -171,7 +171,9 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-row-value { flex: 1 1 0; min-width: 6em; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
 .phone-row > svg { flex: none; color: var(--ow-fg-muted); margin-inline-start: calc(-1 * var(--ow-space-2)); }
 .phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
-.phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill); }
+.phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill);
+  /* Its row takes the touch: WebKit's switch follows a drag, so a scroll that begins on one would flip it. */
+  pointer-events: none; }
 .phone-step { display: inline-flex; align-items: center; gap: var(--ow-space-2); }
 .phone-step .ow-button { min-width: var(--phone-hit); font-size: 16px; }
 .phone-step output { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }

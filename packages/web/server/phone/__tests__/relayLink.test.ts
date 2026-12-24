@@ -343,7 +343,8 @@ describe('a phone that does not read what it asked for', () => {
 
     await until(() => ends.length >= 4, 'the answers there was no room for', 20_000);
     await settled();
-    expect(ends).toEqual(['unavailable', 'unavailable', 'unavailable', 'unavailable']);
+    // The daemon did take each, so none may say it was never asked: a phone would offer to send it again.
+    expect(ends).toEqual(['failed', 'failed', 'failed', 'failed']);
     // A short answer still fits, and a frame that does not ends its stream.
     expect((await phone.call('GET', '/api/server')).status).toBe(200);
     computer.sockets.get('s1')?.[0].send(JSON.stringify({ type: 'text', text: 'x'.repeat(12 * 1024 * 1024) }));
@@ -517,7 +518,8 @@ describe('removing a phone', () => {
     relay.dishonest = true;
     const phone = await computer.pairedPhone();
     const stream = phone.follow('/ws/session/s1');
-    await until(() => computer.sockets.get('s1')?.length === 1, 'the stream');
+    // Its first frame, and not only its socket: one still on its way would count as heard after the removal.
+    await until(() => stream.frames.length === 1, 'the stream');
     const heard = stream.frames.length;
     const [socket] = computer.sockets.get('s1') ?? [];
     const asked = computer.requests.length;

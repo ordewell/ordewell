@@ -214,7 +214,7 @@ export class PhoneSession {
   }
 
   /** The daemon's answer, or why the phone gets none. */
-  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'unavailable'> {
+  private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'failed'> {
     const headers: Record<string, string> = {
       Host: `127.0.0.1:${door.port}`, Accept: 'application/json', Authorization: bearerHeaderValue(door.token), ...machineHeaders(this.phone),
     };
@@ -246,7 +246,8 @@ export class PhoneSession {
             chunks.push(chunk);
             return;
           }
-          resolve(fits ? 'unavailable' : 'too-large');
+          // Not `unavailable`: the daemon did what was asked, and that code tells the phone it did not.
+          resolve(fits ? 'failed' : 'too-large');
           request.destroy();
         });
         response.on('end', () => resolve({ status: response.statusCode ?? 502, body: Buffer.concat(chunks) }));

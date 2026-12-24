@@ -87,6 +87,27 @@ describe('the session screen on a phone', () => {
     expect(phone.count('plans.answerEscalation')).toBe(1);
   });
 
+  it('stays in the chat for someone writing there when something comes to wait', async () => {
+    const phone = await show();
+    type('half a tho');
+    fireEvent.input(screen.getByRole('textbox', { name: /message/i }));
+    phone.held.run = runView([waits]);
+    act(() => phone.transport.events.frame(1, JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: phone.held.run, stream: 'd1', seq: 1 })));
+    await waitFor(() => expect(tab(/^Needs you, 1 waiting/)).toBeTruthy());
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('asks a checkpoint under Needs you, and leaves the plan its own tab', async () => {
+    const phone = computer();
+    const paused = { ...TASK, status: 'running' as const, checkpoint: { summary: 'Publish the numbers?', pausedAt: '2026-01-01T00:00:00.000Z' } };
+    phone.held.run = { ...runView([{ ...waits, id: 'checkpoint:t1:1', kind: 'checkpoint', reason: 'Checkpoint: Publish the numbers?', options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }] }]), tasks: [paused] } as unknown as RunView;
+    await show(phone);
+    expect(screen.getAllByText(/Publish the numbers\?/)).toHaveLength(1);
+    fireEvent.click(tab(/^Plan/));
+    expect(document.querySelector('#view-plan')?.textContent).toContain('Parse the config');
+    expect(document.querySelector('#view-plan')?.textContent).not.toContain('Publish the numbers?');
+  });
+
   it('runs the plan', async () => {
     const phone = await show();
     fireEvent.click(tab(/^Plan/));

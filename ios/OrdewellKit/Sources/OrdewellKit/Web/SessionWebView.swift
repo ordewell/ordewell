@@ -240,12 +240,13 @@ public final class SessionWebView: NSObject {
         guard let id = message["route"] as? String, let params = message["params"] as? [String: String]? else { throw BridgeRefusal.malformed }
         let request = try routes.request(id, params ?? [:], body: message["body"] as? String, for: session)
         let starts = id == Self.startRoute
+        let begunBefore = starting?.begun == true
         if starts {
             guard starting != nil else { throw BridgeRefusal.malformed }
             starting?.begun = true
         }
         let outcome = await channel.call(request.method, request.path, body: request.body)
-        if starts, !Self.mayStand(outcome) { starting?.begun = false }
+        if starts { starting?.begun = Self.mayStand(outcome, begunBefore) }
         switch outcome {
         case .answer(let status, let body): return ["status": status, "body": String(decoding: body, as: UTF8.self)]
         case .notMade(let why): return ["lost": "not-made", "error": why]
@@ -256,10 +257,12 @@ public final class SessionWebView: NSObject {
     private static let startRoute = "plans.converseStart"
 
     /// Whether a start came to a session as far as this phone knows: only a refusal says it did not, and 409 may be that it is there.
-    private static func mayStand(_ outcome: ComputerChannel.Outcome) -> Bool {
+    /// What was turned away before the computer looked for the session says nothing of an `earlier` start that got no answer.
+    private static func mayStand(_ outcome: ComputerChannel.Outcome, _ earlier: Bool) -> Bool {
         switch outcome {
+        case .answer(403, _), .answer(413, _), .answer(429, _): return earlier
         case .answer(let status, _): return !(400..<500).contains(status) || status == 409
-        case .notMade: return false
+        case .notMade: return earlier
         case .unanswered: return true
         }
     }
