@@ -142,28 +142,44 @@ function boolean(value: string): boolean | undefined {
 /** What a block scalar opens with: `>` or `|`, its indicators, and maybe a comment. */
 const BLOCK_SCALAR = /^[|>][-+\d]{0,2}(?:\s+#.*)?$/;
 
+const TEXT_FIELDS = ['name', 'description', 'applies-to'] as const;
+const FLAG_FIELDS = ['disable-model-invocation', 'user-invocable'] as const;
+const FIELD_LINE = new RegExp(`^(?:${[...TEXT_FIELDS, ...FLAG_FIELDS].join('|')})\\s*:(?:\\s|$)`);
+
+/**
+ * A value no `key: value` line can belong to: plain text, or a quote or a
+ * bracket closed on its own line. An empty value, a block, an open quote or
+ * bracket and a tag or an anchor can all have one under them.
+ */
+const CLOSED_VALUE = /^(?:[^\s'"[{|>&!].*|(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[[{](?:[^[\]{}'"#]|'[^']*'|"(?:[^"\\]|\\.)*")*[\]}])(?:\s+#.*)?)$/;
+
 /**
  * The frontmatter's `key: value` lines and the body after it; null when the file has none.
  * Lines indented under a key belong to its value, joined with spaces since every
  * surface shows a field on one line; a key nested in `metadata` is no field either.
+ * A field Ordewell reads, indented by mistake under a finished value, is still a
+ * field: read as text, a `disable-model-invocation` there would be lost.
  */
 function splitFrontmatter(raw: string): { fields: Map<string, string>; body: string } | null {
   if (!raw.startsWith('---\n')) return null;
   const end = raw.indexOf('\n---', 4);
   if (end === -1) return null;
-  const entries: { key: string; indent: number; value: string[] }[] = [];
+  const entries: { key: string; indent: number; value: string[]; closed: boolean }[] = [];
   for (const line of raw.slice(4, end).split('\n')) {
     const text = line.trim();
     const indent = line.search(/\S/);
     const open = entries.at(-1);
-    if (open && indent > open.indent) {
+    if (open && indent > open.indent && !(open.closed && FIELD_LINE.test(text))) {
+      // A block's sign may stand on the line under its key.
+      if (open.value.length === 1 && open.value[0] === '' && BLOCK_SCALAR.test(text)) { open.value = [text]; continue; }
       // A `#` line is a comment, but text in a block scalar.
       if (!text.startsWith('#') || BLOCK_SCALAR.test(open.value[0])) open.value.push(text);
       continue;
     }
     const idx = text.indexOf(':');
     if (idx === -1) continue;
-    entries.push({ key: text.slice(0, idx).trim(), indent, value: [text.slice(idx + 1).trim()] });
+    const value = text.slice(idx + 1).replace(/^\s+#.*$/, '').trim();
+    entries.push({ key: text.slice(0, idx).trim(), indent, value: [value], closed: CLOSED_VALUE.test(value) });
   }
   const fields = new Map(entries.map(({ key, value: [first, ...rest] }) => [key, BLOCK_SCALAR.test(first) ? rest.join(' ') : scalar([first, ...rest].join(' '))]));
   return { fields, body: raw.slice(end + 4).replace(/^\n+/, '') };
@@ -175,11 +191,11 @@ function parseSkillFile(filePath: string, name: string, source: SkillSource): Sk
   const frontmatter: Frontmatter = {};
   if (split) {
     const { fields } = split;
-    for (const key of ['name', 'description', 'applies-to'] as const) {
+    for (const key of TEXT_FIELDS) {
       const value = fields.get(key);
       if (value !== undefined) frontmatter[key] = value;
     }
-    for (const key of ['disable-model-invocation', 'user-invocable'] as const) {
+    for (const key of FLAG_FIELDS) {
       const value = fields.get(key);
       const flag = value === undefined ? undefined : boolean(value);
       if (flag !== undefined) frontmatter[key] = flag;
