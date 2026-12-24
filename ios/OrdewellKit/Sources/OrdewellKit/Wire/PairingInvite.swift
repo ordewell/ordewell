@@ -14,7 +14,7 @@ public struct PairingInvite: Equatable, Sendable {
     public var noise: String
     /// 16 random bytes naming this pending pairing. The relay sees it.
     public var pairing: String
-    /// 32 random bytes, the Noise psk. Only the QR code carries it.
+    /// 32 random bytes, the Noise psk. Only the QR code carries it, or an invite sealed under a typed code.
     public var secret: String
     /// Unix seconds; the invite is refused from this second on.
     public var expires: Int
