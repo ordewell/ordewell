@@ -15,6 +15,7 @@ import {
 } from '@ordewell/core';
 import { OrchestratorPool, scanWorkspaces } from '../pool/orchestratorPool';
 import { offeredToPhone } from '../security/phoneGate';
+import { isPhoneOrigin } from '../security/phoneOrigin';
 import { failure, refuse } from './errors';
 
 export function workspacesRoute(pool: OrchestratorPool) {
@@ -79,7 +80,7 @@ export function workspacesRoute(pool: OrchestratorPool) {
   // Where a phone may start a session; what it could not is not offered.
   router.get('/projects', (c) => {
     try {
-      return c.json({ projects: offeredToPhone(pool.projects()) } satisfies ProjectsResponse);
+      return c.json({ projects: offeredToPhone(pool.projects(), 'new-session') } satisfies ProjectsResponse);
     } catch (err) {
       return failure(c, err, 'list projects');
     }
@@ -87,7 +88,8 @@ export function workspacesRoute(pool: OrchestratorPool) {
 
   router.get('/', (c) => {
     try {
-      const workspaces = scanWorkspaces();
+      // A phone is told of no folder it may not ask about, and of the run's worktrees it may follow a session in.
+      const workspaces = isPhoneOrigin(c.req.raw) ? offeredToPhone(pool.projects(), 'in-project').map(({ path }) => path).sort() : scanWorkspaces();
       return c.json({ workspaces } satisfies WorkspacesResponse);
     } catch (err) {
       return failure(c, err, 'list workspaces');

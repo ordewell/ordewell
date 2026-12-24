@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { bearerHeaderValue, tokenSubprotocols } from '@ordewell/core';
 import { phoneConnection } from '../phoneConnection';
-import { startDaemon } from './linkHarness';
+import { AT, startDaemon } from './linkHarness';
 import { until } from './testPhone';
 
 // Without the link's own rules in front: what a phone's connection meets in the daemon itself.
@@ -37,6 +37,8 @@ it('serves a phone by its rules with no help from the link', async () => {
   expect(await ask('POST', '/api/server/shutdown')).toMatchObject({ status: 403, text: expect.stringMatching(/not from a phone/) });
   expect(await ask('POST', '/api/phones/pair')).toMatchObject({ status: 403 });
   expect(await ask('PATCH', '/api/settings', { body: '{"env":{"OPENAI_API_KEY":"sk-x"}}' })).toMatchObject({ status: 403 });
+  expect(await ask('GET', '/api/files/tree?workspace=%2Fetc&repo=.')).toMatchObject({ status: 403 });
+  expect(await ask('POST', '/api/git/push', { body: '{"workspace":"/etc"}' })).toMatchObject({ status: 403 });
   expect(daemon.local).toEqual([]);
 });
 
@@ -46,9 +48,9 @@ it('is admitted by the token like any client', async () => {
 
 it('carries a body larger than either end buffers, and the answer to one the daemon would not read', async () => {
   const granted = JSON.stringify({ granted: true, pad: 'x'.repeat(2 * 1024 * 1024) });
-  expect((await ask('POST', '/api/approvals/s1/ap-1', { body: granted })).status).toBe(200);
+  expect((await ask('POST', `/api/approvals/s1/ap-1?${AT}`, { body: granted })).status).toBe(200);
   expect(daemon.session.resolveApproval).toHaveBeenCalledWith('ap-1', true);
-  const over = await ask('POST', '/api/approvals/s1/ap-1', { body: 'x'.repeat(11 * 1024 * 1024) });
+  const over = await ask('POST', `/api/approvals/s1/ap-1?${AT}`, { body: 'x'.repeat(11 * 1024 * 1024) });
   expect(over).toMatchObject({ status: 413, text: expect.stringMatching(/at most/) });
 });
 
@@ -61,7 +63,7 @@ it('opens a session stream and no other socket, and leaves the session when it c
   refused.on('error', () => undefined);
   expect(status).toBe(403);
 
-  const followed = open('/ws/session/s1');
+  const followed = open(`/ws/session/s1?${AT}`);
   await until(() => daemon.sockets.get('s1')?.length === 1, 'the stream');
   followed.terminate();
   await until(() => daemon.sockets.get('s1')?.length === 0, 'the session to be left');

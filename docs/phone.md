@@ -24,6 +24,9 @@ delay or drop them. On Cloudflare, so can Cloudflare. The details are in
 runs, answer approvals and change run settings, and a run works as you, on your
 files. Pair only your own phone, and remove one you lose.
 
+A phone works only in folders this computer already has Ordewell sessions in. It
+cannot open another folder, or the files and git of your home folder itself.
+
 A phone cannot itself add or remove API keys or runner accounts, pair or remove
 phones, or stop or update Ordewell. A run it starts can do whatever a task's
 agent can do on your computer.

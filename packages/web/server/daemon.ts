@@ -108,7 +108,7 @@ export function runDaemon(args: string[]): void {
       ownsPidFile = true;
     }
     const admission = { port, token, tokenFile };
-    relay = startRelayLink(server, admission);
+    relay = startRelayLink(server, admission, (folder) => pool.isProject(folder));
     const app = createApp(pool, admission, undefined, undefined, shutdown, relay.phones);
     app.get('/', (c) => c.json({ message: 'Ordewell API', docs: '/api/workspaces' }));
     server.on('request', createRequestListener(app, admission));
