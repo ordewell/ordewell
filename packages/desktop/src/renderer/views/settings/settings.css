@@ -62,12 +62,12 @@
 /* A runner's own name leads its row; its sign-in state and reason below it stay in the small secondary hint. */
 .settings-runner .settings-toggle > input + span { font: var(--ow-type-body-strong); overflow-wrap: anywhere; }
 .settings-toggle-label { display: inline-flex; align-items: center; gap: var(--ow-space-2); }
-/* Subplanners' fields and its confirmation sit under the switch's label, so they read as its, not as the group's. */
+/* Subplanners' fields, and the question a switch asks before it turns on, sit under the switch's label, so they read as its, not as the group's. */
 .settings-subplanners,
-.settings-subplanners-confirm { margin-inline-start: calc(16px + var(--ow-space-2)); }
+.settings-asks-first { margin-inline-start: calc(16px + var(--ow-space-2)); }
 .settings-subplanners { display: flex; flex-direction: column; gap: var(--ow-space-3); padding-top: var(--ow-space-2); }
 .settings-subplanners > .ow-button { align-self: flex-start; }
-.settings-subplanners-confirm { flex-direction: column; align-items: flex-start; max-width: 620px; margin-top: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-md); background: var(--ow-surface-inset); }
+.settings-asks-first { flex-direction: column; align-items: flex-start; max-width: 620px; margin-top: var(--ow-space-2); padding: var(--ow-space-2) var(--ow-space-3); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-md); background: var(--ow-surface-inset); }
 .settings-confirm-actions { display: flex; gap: var(--ow-space-2); }
 .settings-runners { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--ow-space-2); }
 .settings-runner { display: flex; flex-direction: column; gap: var(--ow-space-2); min-width: 0; padding: var(--ow-space-2) var(--ow-space-3); border: 1px solid var(--ow-surface-card-border); border-radius: var(--ow-radius-md); background: var(--ow-surface-inset); }

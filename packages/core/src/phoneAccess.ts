@@ -53,6 +53,8 @@ const PHONE_RUN_SETTINGS: Readonly<Record<keyof GlobalRunSettings, boolean>> = {
   wakeUpReadBudget: true,
   plannedWithTrailer: true,
   logCleanupDays: true,
+  // It deletes work for good, and a phone does not ask first as the desktop does.
+  sessionDeletionDays: false,
   delegationTokens: true,
   delegationBudget: true,
   delegationDepth: true,

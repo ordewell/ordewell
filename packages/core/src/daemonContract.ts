@@ -575,15 +575,15 @@ export interface SettingsChangedFrame {
  * Sent unstamped on every socket that hears the workspace when what its
  * session list says changed with no session's own frame to say it: a pin or
  * an unpin (`pins`), a session opened (`opened`, which moves its
- * `lastOpenedAt`), or sessions' logs trimmed by the sweep (`trimmed`, which
- * sets their `trimmedAt` and shrinks their `dataBytes`). A surface reads the
- * list, or the pins, again: the frame carries neither, as `settings_changed`
- * carries no settings.
+ * `lastOpenedAt`), sessions' logs trimmed by the sweep (`trimmed`, which
+ * sets their `trimmedAt` and shrinks their `dataBytes`), or sessions deleted
+ * by it (`deleted`). A surface reads the list, or the pins, again: the frame
+ * carries neither, as `settings_changed` carries no settings.
  */
 export interface SessionsChangedFrame {
   type: 'sessions_changed';
   workspace: string;
-  change: 'pins' | 'opened' | 'trimmed';
+  change: 'pins' | 'opened' | 'trimmed' | 'deleted';
 }
 
 /**
@@ -593,7 +593,8 @@ export interface SessionsChangedFrame {
  * of one. `freed` is what the sweep removed on its own, nothing after an
  * action: whole runs, and with `worktrees` the worktrees of landed tasks in
  * runs it kept; `trimmed` the logs of sessions unopened for the configured
- * days it removed in the same pass; `unmerged` and `unreadable` count what
+ * days it removed in the same pass; `deleted` the whole sessions it deleted,
+ * unused for the days the user chose; `unmerged` and `unreadable` count what
  * waits for the user, which `workspaces.leftovers` lists.
  */
 export interface LeftoversSweptFrame {
@@ -603,6 +604,8 @@ export interface LeftoversSweptFrame {
   freed: { bytes: number; runs: number; worktrees?: number };
   /** Absent from a daemon older than the trim; `days` is absent from one older than the setting. */
   trimmed?: { bytes: number; sessions: number; days?: number };
+  /** Absent when no session was deleted. */
+  deleted?: { sessions: number; days: number };
   unmerged: number;
   unreadable: number;
 }

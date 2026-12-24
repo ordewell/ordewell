@@ -91,7 +91,7 @@ function TurnOn({ kept, onCancel, onTurnOn }: { kept: number | null; onCancel():
   const [held, setHeld] = useState(kept);
   const tokens = held ?? parseTreeBudget(typed);
   return (
-    <div className="settings-confirm settings-subplanners-confirm" role="group" aria-label="Turn Subplanners on">
+    <div className="settings-confirm settings-asks-first" role="group" aria-label="Turn Subplanners on">
       <span className="settings-confirm-text">Turn Subplanners on?</span>
       <p className="settings-hint">{SUBPLANNER_CHILD} {DELEGATION_NETWORK_RISK}</p>
       <p className="settings-hint">{SUBPLANNER_ACCOUNTING}</p>

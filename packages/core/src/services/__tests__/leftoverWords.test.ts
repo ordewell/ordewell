@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesWord, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from '../leftoverWords';
+import { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from '../leftoverWords';
 
 describe('leftoverWords', () => {
   it('formats byte sizes across units', () => {
@@ -34,6 +34,15 @@ describe('leftoverWords', () => {
     expect(trimmedWords({ bytes: 3 * 1024 ** 2, sessions: 2, days: 90 }))
       .toBe('Removed 3.0 MB of logs from 2 sessions unopened for 90 days.');
     expect(TRIMMED_LOGS_NOTE).toBe('Logs removed after a period of inactivity.');
+  });
+
+  it('words the sessions deleted, with singular and plural counts, and says it in the notice', () => {
+    expect(deletedWords(undefined)).toBeNull();
+    expect(deletedWords({ sessions: 0, days: 90 })).toBeNull();
+    expect(deletedWords({ sessions: 1, days: 30 })).toBe('Deleted 1 session unused for 30 days.');
+    expect(deletedWords({ sessions: 3, days: 90 })).toBe('Deleted 3 sessions unused for 90 days.');
+    expect(leftoversNotice({ freed: { bytes: 0, runs: 0 }, trimmed: { bytes: 1024 ** 2, sessions: 1 }, deleted: { sessions: 3, days: 90 }, unmerged: 0, unreadable: 0 }))
+      .toBe(`Removed 1.0 MB of logs from 1 session unopened for ${TRIM_AFTER_DAYS} days. Deleted 3 sessions unused for 90 days.`);
   });
 
   it('points to ordewell leftovers and the desktop Left over list when items wait for the user', () => {

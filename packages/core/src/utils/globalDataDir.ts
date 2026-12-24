@@ -11,6 +11,18 @@ export function globalDataDir(): string {
   return path.join(os.homedir(), '.ordewell');
 }
 
+/**
+ * The model allowlist, remembered planner models and enabled runners are shared
+ * across processes by default. `ORDEWELL_SETTINGS_PATH` lets independent runs
+ * use separate files: otherwise a write in one run would change another's
+ * settings when `getAll()` detects the new mtime.
+ */
+export function getSettingsPath(): string {
+  const override = process.env.ORDEWELL_SETTINGS_PATH;
+  if (override && override.trim()) return override.trim();
+  return path.join(globalDataDir(), 'settings.json');
+}
+
 let migrated = false;
 
 /**

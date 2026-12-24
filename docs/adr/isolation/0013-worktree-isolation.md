@@ -513,7 +513,11 @@ everything below applies per repo of the group.
   of days (60 by default; 0 turns cleanup off), unpinned and
   held by nobody ([ADR-0018](../runners/0018-structured-runner-transport.md)
   P1), counted in the frame's `trimmed`, and a sweep that trimmed any says
-  `sessions_changed` (`trimmed`) so every list reads its sizes again.
+  `sessions_changed` (`trimmed`) so every list reads its sizes again. Where the
+  user turned it on, it deletes a session unused for their chosen days instead,
+  one whose plan names no run
+  ([ADR-0030](../supervision/0030-global-run-settings.md)), counted in the
+  frame's `deleted` and said as `sessions_changed` (`deleted`).
 - **Crash recovery.** `pruneOrphans` runs when a session is adopted, in every
   repo: it drops worktrees of tasks that were `active` when the process died,
   directories and branches under the run that no record owns, and stale
@@ -850,4 +854,5 @@ literal git command lines or private fields.
 - 2026-12-12 — in a run the sweep keeps for the user, a passed, landed task's worktree still left is removed once it is clean and its commits are on the integration branch; its branch, commits and record stay, and `leftovers_swept` counts it in `freed.worktrees`.
 - 2026-12-12 — a file a group task wrote in its task folder outside every repo, which no git status sees, is work: a kept record holding one keeps a merged run from clearing up and from the sweep, as it keeps a landed worktree (the run's own shared links aside). The sweep also judges all else a discard would keep on a branch: a landed task's worktree left behind holding an edit or a later commit, and a task folder or branch of the run no record names. Such a run is listed for the user's Merge or Discard, which names the branches it keeps, rather than freed with that work moved to a branch no one is told of, or deleted.
 - 2026-12-22 — the days before that trim are the user's `logCleanupDays`, 60 unless changed and 0 for off (ADR-0030), and a session pinned or opened while a sweep runs keeps its logs.
+- 2026-12-23 — where the user turned it on, the same sweep deletes sessions unused for their `sessionDeletionDays` (ADR-0030), counts them in `leftovers_swept` as `deleted`, and says `sessions_changed`; a session whose plan still names a run is never one.
 - 2026-12-24 — the packages of a pnpm workspace get their `node_modules` too: only `package.json`'s `workspaces` was read, so in a pnpm monorepo a task found no package's dependencies.

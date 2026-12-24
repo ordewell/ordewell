@@ -1,17 +1,19 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { globalDataDir, migrateOldConfigDir } from '../utils/globalDataDir';
+import { getSettingsPath, migrateOldConfigDir } from '../utils/globalDataDir';
 import { withFileLock } from '../utils/fileLock';
 import type { SupervisorLevel } from '../models/Execution';
-import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings } from './runSettingsDefaults';
+import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings } from './runSettingsDefaults';
 import { parseAutonomyFlag } from './ModeResolver';
 import { containersOffered, rememberDelegationBudget } from './runSettingsText';
+import type { SessionDeletion } from './sessionDeletion';
+import { deletionClockFile } from '../utils/deletionClock';
 import type { TaskRunnerConfig } from './harness/AgentAdapter';
 import { readLimitSetting } from './plannerReadLimit';
 import { configuredProviderRunners, moveOffLegacyBuiltinSettings } from './providerRunners';
 import { withHostCredentials } from './hostCredentials';
 
-export { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings };
+export { getSettingsPath, RUN_SETTINGS_DEFAULTS, type GlobalRunSettings };
 
 export class RunSettingsError extends Error {
   constructor(message: string) {
@@ -49,6 +51,10 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
   logCleanupDays: {
     valid: (v): v is number => Number.isInteger(v) && ((v as number) === 0 || ((v as number) >= MIN_LOG_CLEANUP_DAYS && (v as number) <= MAX_LOG_CLEANUP_DAYS)),
     refusal: `The log cleanup days must be 0 (off), or a whole number from ${MIN_LOG_CLEANUP_DAYS} to ${MAX_LOG_CLEANUP_DAYS}.`,
+  },
+  sessionDeletionDays: {
+    valid: (v): v is number => Number.isInteger(v) && ((v as number) === 0 || ((v as number) >= MIN_SESSION_DELETION_DAYS && (v as number) <= MAX_SESSION_DELETION_DAYS)),
+    refusal: `The session deletion days must be 0 (off), or a whole number from ${MIN_SESSION_DELETION_DAYS} to ${MAX_SESSION_DELETION_DAYS}.`,
   },
   autorun: {
     valid: (v): v is boolean => typeof v === 'boolean',
@@ -93,6 +99,16 @@ export interface UserSettings {
   plannedWithTrailer?: boolean;
   tasksUseClaudeAiConnectors?: boolean;
   logCleanupDays?: number;
+  sessionDeletionDays?: number;
+  /**
+   * When the user chose the number `sessionDeletionDays` holds: a session's
+   * days count from it at the earliest, so turning deletion on, or changing
+   * the number, deletes nothing at once. Without it a saved number reads as
+   * off, since nothing then says from when to count. Written by the write that
+   * changes the number, removed by the one that turns it off; no run setting,
+   * so a session never reads it.
+   */
+  sessionDeletionSince?: string;
   autorun?: boolean;
   supervisorRetryLimit?: number;
   wakeUpReadBudget?: number;
@@ -175,18 +191,6 @@ export interface UserSettings {
 }
 
 /**
- * The model allowlist, remembered planner models and enabled runners are shared
- * across processes by default. `ORDEWELL_SETTINGS_PATH` lets independent runs
- * use separate files: otherwise a write in one run would change another's
- * settings when `getAll()` detects the new mtime.
- */
-export function getSettingsPath(): string {
-  const override = process.env.ORDEWELL_SETTINGS_PATH;
-  if (override && override.trim()) return override.trim();
-  return path.join(globalDataDir(), 'settings.json');
-}
-
-/**
  * A remembered planner model is spawned verbatim by whichever agent becomes the
  * planner, so a hand-edited or older file is read entry by entry rather than
  * trusted: an entry without a real id would restore a planner that cannot start.
@@ -236,7 +240,15 @@ export function runSettingsOf(settings: UserSettings): GlobalRunSettings {
   if (out.delegationBudget === 0) out.delegationBudget = out.delegationTokens;
   // Off until confirmed, its budget kept, so turning on asks as it always does.
   if (settings.delegationConfirmed !== true) out.delegationTokens = 0;
+  if (settings.sessionDeletionSince === undefined) out.sessionDeletionDays = 0;
   return out;
+}
+
+/** A time exactly as a save writes one: `Date.parse` alone reads "1" as a day in 2001, and an early time deletes sooner. */
+function isSavedTime(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const at = new Date(raw);
+  return !Number.isNaN(at.getTime()) && at.toISOString() === raw;
 }
 
 /** How many times a save is made afresh when another process keeps saving under it. */
@@ -513,6 +525,18 @@ export class SettingsService {
     return runSettingsOf(this.getAll());
   }
 
+  /**
+   * The user's choice to delete unused sessions, or null for off, which is
+   * what a file that is missing, damaged or unreadable means. Read from the
+   * file as it is now, never from the copy held here: one that can no longer
+   * be read keeps the stamp that copy was taken at.
+   */
+  sessionDeletion(): SessionDeletion | null {
+    const settings = new SettingsService(this.filePath).getAll();
+    const { sessionDeletionDays: days } = runSettingsOf(settings);
+    return days > 0 ? { days, since: new Date(settings.sessionDeletionSince!), clock: deletionClockFile(this.filePath) } : null;
+  }
+
   /** Checks every value before writing any, so a refused change saves nothing. */
   updateRunSettings(given: Partial<GlobalRunSettings>): GlobalRunSettings {
     const changes = rememberDelegationBudget(given);
@@ -522,6 +546,7 @@ export class SettingsService {
       }
     }
     this.save(() => {
+      const deletionDays = runSettingsOf(this.cache!).sessionDeletionDays;
       for (const key of RUN_SETTING_KEYS) {
         if (changes[key] !== undefined) (this.cache as Record<keyof GlobalRunSettings, unknown>)[key] = changes[key];
       }
@@ -530,6 +555,9 @@ export class SettingsService {
         if (changes.delegationTokens > 0) this.cache!.delegationConfirmed = true;
         else delete this.cache!.delegationConfirmed;
       }
+      // Against the number in force, not the one written: a number that read as off starts its days now.
+      if (changes.sessionDeletionDays === 0) delete this.cache!.sessionDeletionSince;
+      else if (changes.sessionDeletionDays !== undefined && changes.sessionDeletionDays !== deletionDays) this.cache!.sessionDeletionSince = new Date().toISOString();
     });
     return this.getRunSettings();
   }
@@ -584,6 +612,9 @@ export class SettingsService {
     }
     if (raw.delegationConfirmed === true) {
       settings.delegationConfirmed = true;
+    }
+    if (isSavedTime(raw.sessionDeletionSince)) {
+      settings.sessionDeletionSince = raw.sessionDeletionSince;
     }
     if (typeof raw.plannerAutoCompaction === 'boolean') {
       settings.plannerAutoCompaction = raw.plannerAutoCompaction;

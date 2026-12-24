@@ -69,6 +69,10 @@ describe('phoneSettingsRefusal', () => {
     expect(phoneSettingsRefusal({ orchestratorModel: 'm', plannerThinkingEffort: 'low', persist: false })).toBeUndefined();
   });
 
+  it('refuses the days after which unused sessions are deleted, which the desktop asks about first', () => {
+    expect(phoneSettingsRefusal({ run: { sessionDeletionDays: 30 } })).toMatch(/sessionDeletionDays/);
+  });
+
   it('refuses the account\'s connectors, and a run setting it does not know', () => {
     expect(phoneSettingsRefusal({ run: { autorun: true, tasksUseClaudeAiConnectors: true } })).toMatch(/tasksUseClaudeAiConnectors/);
     expect(phoneSettingsRefusal({ run: { somethingNew: 1 } })).toMatch(/somethingNew/);

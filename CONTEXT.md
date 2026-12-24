@@ -4360,21 +4360,26 @@ which holds a task until a merge has run.
 **Run settings** — the user settings that say how a run is
 started, watched and merged: **Supervisor level**, **Auto-merge at gates**,
 **Autorun**, **Delegation**, the supervisor's retry limit (ADR-0030), the
-wake-up read budget (`wakeUpReadBudget`) and unused-session log cleanup
-(`logCleanupDays`; desktop Settings > Advanced and `settings.json` only). The
+wake-up read budget (`wakeUpReadBudget`), unused-session log cleanup
+(`logCleanupDays`) and unused-session deletion (`sessionDeletionDays`; both in
+desktop Settings > Advanced and `settings.json` only). The
 budget has no row in the UI: it is set only by `ordewell supervisor reads <n>`
 or in `settings.json`, never by `/settings`. Log cleanup is 60 days by default,
 7 to 3650 whole days, or 0 to turn it off; it is one global value read by each
-sweep. All of them are saved in `settings.json` beside the Planned-with trailer,
-which is not a panel value; the rows `/settings` shows are changed only by the
+sweep. Session deletion is too, but off (0) by default, 30 to 3650 whole days:
+it takes the whole session, so the desktop asks first, and the days count from
+when the number was chosen (`sessionDeletionSince`) at the earliest. All of them
+are saved in `settings.json` beside the Planned-with trailer, which is not a
+panel value; the rows `/settings` shows are changed only by the
 user there, a headless command, or `PATCH /api/settings`, never by the planner.
 Every open session holds its own copy of the per-session values, seeded from
 the file when it opens (`Session.runSettings()`); a change applies at once to
 the session it is made in, and every other open session keeps the values it
 opened with, its next run included. The file is the default a new session (or
 one reopened after closing) starts from, so the last change made anywhere is
-what the next session opens with. The Planned-with line and log cleanup days
-are read from the file on each write or sweep, not copied onto sessions or runs.
+what the next session opens with. The Planned-with line, the log cleanup days
+and the session deletion days are read from the file on each write or sweep, not
+copied onto sessions or runs.
 A run's own copy is `runSettings` on the plan, which only **Run supervision**
 writes; the plan stores no other copy.
 *Avoid:* "autonomy" or "autonomy settings" for them — *autonomy* is the

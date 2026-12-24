@@ -36,7 +36,7 @@ describe('run settings over /api/settings', () => {
   it('answers the run settings, each at its default until the user sets it', async () => {
     const body = await (await app.request('/api/settings')).json() as SettingsResponse;
 
-    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
+    expect(body.run).toEqual({ supervisorLevel: 'watch', mergeAtGatesAutomatically: false, plannedWithTrailer: true, tasksUseClaudeAiConnectors: false, logCleanupDays: 60, sessionDeletionDays: 0, autorun: false, supervisorRetryLimit: 2, wakeUpReadBudget: 12, delegationTokens: 0, delegationBudget: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
   });
 
   it('says whether this daemon offers delegation: in any build, unless ORDEWELL_DELEGATION=0 (ADR-0055 D21)', async () => {
@@ -84,6 +84,21 @@ describe('run settings over /api/settings', () => {
 
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ logCleanupDays: 3 }));
     expect(new SettingsService().getRunSettings().logCleanupDays).toBe(60);
+  });
+
+  it('saves the days before an unused session is deleted, and refuses a number under 30', async () => {
+    expect((await patch({ run: { sessionDeletionDays: 90 } })).status).toBe(200);
+    expect(new SettingsService().getRunSettings().sessionDeletionDays).toBe(90);
+
+    for (const sessionDeletionDays of [9, 29, 3651, 45.5, '90']) {
+      const refused = await patch({ run: { sessionDeletionDays } });
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/30 to 3650/);
+    }
+    expect(new SettingsService().getRunSettings().sessionDeletionDays).toBe(90);
+
+    expect((await patch({ run: { sessionDeletionDays: 0 } })).status).toBe(200);
+    expect(new SettingsService().getRunSettings().sessionDeletionDays).toBe(0);
   });
 
   it('lets tasks use the claude.ai connectors once the user says so, and refuses anything but on or off', async () => {

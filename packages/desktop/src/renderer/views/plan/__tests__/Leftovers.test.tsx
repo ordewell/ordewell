@@ -136,4 +136,17 @@ describe('Left over', () => {
 
     expect(await screen.findByText('Freed 2.0 MB from 1 landed task\'s worktree.')).toBeInTheDocument();
   });
+
+  it('says how many unused sessions the sweep deleted, and still says so after a sweep that deleted none', async () => {
+    const daemon = await open({ 'workspaces.leftovers': () => ok({ unmerged: [], unreadable: [] }) });
+    expect(await screen.findByText(/Nothing earlier runs left needs you/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Deleted/)).toBeNull();
+    const swept = { type: 'leftovers_swept', workspace: '/work/acme', freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 };
+
+    await act(async () => { daemon.push('s1', { type: 'connected', sessionId: 's1' }, { ...swept, deleted: { sessions: 3, days: 90 } }); });
+    expect(await screen.findByText('Deleted 3 sessions unused for 90 days.')).toBeInTheDocument();
+
+    await act(async () => { daemon.push('s1', swept); });
+    expect(screen.getByText('Deleted 3 sessions unused for 90 days.')).toBeInTheDocument();
+  });
 });

@@ -46,7 +46,8 @@ on one machine can disagree.
 ## Decision
 
 **Full/Guarded, the supervisor level, merge at gates automatically, autorun,
-the retry limit, the wake-up read budget, log cleanup days, whether tasks use
+the retry limit, the wake-up read budget, log cleanup days, session deletion
+days, whether tasks use
 the claude.ai connectors and delegation are
 the user's settings, saved machine-wide in `settings.json`.** Full/Guarded, the
 supervisor level, the merge setting, autorun, the retry limit, the connectors
@@ -61,11 +62,11 @@ through `/settings` is saved to the file and applies at once to the session it
 is made in. Every other open session keeps the values it opened with; the file
 is the default a new session (or one reopened after closing) starts from, so the
 last change made anywhere is what the next session opens with. The Planned-with
-line and the log cleanup days are exceptions: every session reads the line from
-the user's setting as it writes a commit, and every workspace sweep reads the
-cleanup days from the file, so either change reaches the next landing or sweep
-in any session; every surface shows the file's cleanup days for an open session
-too. The connectors choice is one too: each Claude Code task and subplanner
+line, the log cleanup days and the session deletion days are exceptions: every
+session reads the line from the user's setting as it writes a commit, and every
+workspace sweep reads both numbers of days from the file, so a change reaches
+the next landing or sweep in any session; every surface shows the file's days
+for an open session too. The connectors choice is one too: each Claude Code task and subplanner
 reads it from the file as it starts
 ([ADR-0028](../planner-envelope/0028-planners-never-run-repository-config.md)),
 and every surface shows the file's value for an open session. Autorun, a new setting, starts the plan when the planner submits it.
@@ -118,6 +119,7 @@ There is no per-plan value and no per-workspace override.
 | Planned-with line in commits Ordewell writes (not in the panels) | on, off | **on** |
 | tasks use the claude.ai connectors (`tasksUseClaudeAiConnectors`, ADR-0028), shown in the desktop's Settings, under Advanced | on, off | **off** |
 | unused-session log cleanup (`logCleanupDays`, desktop Settings Advanced only) | whole number of days, 7 to 3650; 0 turns it off | **60** |
+| unused-session deletion (`sessionDeletionDays`, desktop Settings Advanced only) | whole number of days, 30 to 3650; 0 is off | **0** |
 | supervisor retry limit | whole number ≥ 0 | 2 |
 | wake-up read budget (not in the panels) | whole number ≥ 1 | 12 |
 | delegation (ADR-0055 D21), shown as Subplanners | off, or a tree's budget in tokens | **off** |
@@ -138,8 +140,40 @@ the TUI and the Run block of the chat's Settings panel in VS Code. A change is
 saved as it is made; there is no one-slash-command-per-setting on either surface.
 The headless CLI keeps one command per value for scripts, where no panel exists.
 The Planned-with line and the wake-up read budget have the command and no panel
-row. Unused-session log cleanup has neither a `/settings` row nor a headless
-command: the desktop's Settings > Advanced and `settings.json` set it.
+row. Unused-session log cleanup and deletion have neither a `/settings` row nor
+a headless command: the desktop's Settings > Advanced and `settings.json` set
+them.
+
+### Deleting unused sessions
+
+A session is never deleted unless the user chose it: `sessionDeletionDays` is 0
+until they do, and the desktop asks before it turns on. The delete takes the
+conversation, the reports and the saved patches for good, so whatever cannot be
+checked keeps the session, and a settings file that is missing, damaged or
+unreadable means off.
+
+- **The days count from the choice.** Saving a number saves the time beside it
+  (`sessionDeletionSince`), and a session's days count from its last use or that
+  time, whichever is later. A changed number saves a new time, the same number
+  does not, and 0 removes it. A number with no valid time beside it is off.
+- **The days are ones a daemon saw pass.** `session-deletion-clock.json`, beside
+  the settings file, records when a daemon last looked at the clock, and any
+  program that saves or opens a session looks too, at most once an hour unless
+  the clock went back. A stretch of
+  more than ten days between two looks, which a clock set far ahead and a
+  computer switched off both leave, counts for nothing, and a clock set back by
+  more than a day starts the record again. So a wrong clock can only delay a
+  deletion, and so can a long holiday.
+- **What stays.** A session that is pinned, or was opened, saved, created or
+  unpinned within the days; one open or running anywhere; one whose plan names a
+  run, so no unmerged work is ever touched; one with a task or subtask at work,
+  waiting for the user or for approval, or with a message unanswered; one with
+  child plans. A record of opens or pins lost within the days, or one with an
+  entry that cannot be read, stops every deletion until they have passed.
+- **How it goes.** The workspace's sweep (ADR-0013) deletes it, through the same
+  removal as a delete by hand but never past its refusals. The daemon holds the
+  session's lease while it does and asks all of the above again just before the
+  files go.
 
 | headless command | sets |
 |---|---|
@@ -672,3 +706,4 @@ the daemon reads it from there at generation.
 - 2026-12-23 — Parallel does not count a script marked `outsideCheckout`, which only waits (ADR-0059 L1), and every surface says what it counts; they had said "AI tasks", which left out scripts and subplanners' turns.
 - 2026-12-24: a change of Subplanners reaches that session's open planner with the user's next message (ADR-0055 D21); every other open session keeps its own, as before, and each surface now says so.
 - 2026-12-24: a tree's budget is typed and shown in millions of tokens on every surface and stored as a count; the first one offered is 200,000,000, and each warns under 30,000,000 (ADR-0055 D19).
+- 2026-12-23 — unused sessions can be deleted whole (`sessionDeletionDays`), off by default, 30 to 3650 days counted from the choice at the earliest ([#658](https://github.com/ordewell/ordewell/issues/658)). Only the desktop's Settings > Advanced and `settings.json` set it, and the desktop asks first.

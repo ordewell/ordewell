@@ -2279,7 +2279,10 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   Restore defaults. Whether it is open is a desktop preference
   (`settingsAdvancedOpen`), so it comes back as it was left. It holds
   "Clean up logs of unused sessions" (on by default, with its "Clean up after"
-  Count field, 7 to 3650 days, while on), "Planned-with line in commits",
+  Count field, 7 to 3650 days, while on), "Delete unused sessions" (off by
+  default, with its "Delete after" Count field, 30 to 3650 days, while on; it
+  asks inline before it turns on, in the same box as Subplanners, and Cancel
+  saves nothing), "Planned-with line in commits",
   "Let tasks use my claude.ai connectors" (off by default),
   "Wake-up reads" (only while the supervisor is on) and the Experimental group,
   for settings that are not ready for everyone.

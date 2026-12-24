@@ -1419,6 +1419,59 @@ describe('the Settings view', () => {
       await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { logCleanupDays: 7 } }));
     });
 
+    it('asks before it deletes unused sessions, right below the log cleanup, and Cancel changes nothing', async () => {
+      const { w } = await mount('dark', { advancedOpen: true });
+      const box = (): HTMLElement => screen.getByRole('checkbox', { name: /Delete unused sessions/ });
+      await screen.findByRole('checkbox', { name: /Delete unused sessions/ });
+      expect(box()).not.toBeChecked();
+      expect(box().closest('label')).toHaveTextContent('Deletes the whole session: its conversation, reports and saved patches go too. This cannot be undone. Pinned sessions are never deleted.');
+      expect(screen.getByRole('textbox', { name: /Clean up after/ }).compareDocumentPosition(box())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.queryByRole('textbox', { name: /Delete after/ })).toBeNull();
+
+      fireEvent.click(box());
+      const asks = screen.getByRole('group', { name: 'Turn on deleting unused sessions' });
+      expect(asks).toHaveTextContent('Delete sessions unused for 90 days?');
+      expect(asks).toHaveTextContent('Their conversation, reports and saved patches are deleted too, and this cannot be undone. Pinned sessions are never deleted. The days count from today at the earliest, so nothing is deleted for the first 90 days.');
+      fireEvent.click(within(asks).getByRole('button', { name: 'Cancel' }));
+      expect(box()).not.toBeChecked();
+      expect(screen.queryByRole('group', { name: 'Turn on deleting unused sessions' })).toBeNull();
+
+      // Unticking the box while it asks is a Cancel too.
+      fireEvent.click(box());
+      fireEvent.click(box());
+      expect(screen.queryByRole('group', { name: 'Turn on deleting unused sessions' })).toBeNull();
+      expect(w.daemon.calls('settings.update')).toEqual([]);
+
+      fireEvent.click(box());
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { sessionDeletionDays: 90 } }));
+      expect(await screen.findByRole('textbox', { name: /Delete after/ })).toHaveValue('90');
+      expect(screen.queryByRole('group', { name: 'Turn on deleting unused sessions' })).toBeNull();
+
+      // Off again needs no question.
+      await waitFor(() => expect(box()).toBeEnabled());
+      fireEvent.click(box());
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { sessionDeletionDays: 0 } }));
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: /Delete after/ })).toBeNull());
+    });
+
+    it('saves changed session deletion days within 30 to 3650', async () => {
+      const { w } = await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, sessionDeletionDays: 90 } } });
+      const days = await screen.findByRole('textbox', { name: /Delete after/ });
+      expect(screen.getByText('Sessions are deleted after 90 days without use. A new number starts the days again, from today.')).toBeInTheDocument();
+      fireEvent.change(days, { target: { value: '9' } });
+      fireEvent.blur(days);
+      await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ run: { sessionDeletionDays: 30 } }));
+    });
+
+    it('shows no session deletion control for a daemon older than the setting, which would delete nothing', async () => {
+      const run = { ...RUN_SETTINGS_DEFAULTS, sessionDeletionDays: undefined as unknown as number };
+      await mount('dark', { advancedOpen: true, settings: { run } });
+      expect(await screen.findByRole('checkbox', { name: /Clean up logs/ })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /Delete unused sessions/ })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: /Delete after/ })).toBeNull();
+    });
+
     it('holds Subplanners in its Experimental group, no containers setting, and no Restore defaults', async () => {
       await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5000, delegationBudget: 5000 } } });
       const group = (await screen.findByRole('heading', { name: 'Experimental', level: 4 })).closest('.settings-group') as HTMLElement;

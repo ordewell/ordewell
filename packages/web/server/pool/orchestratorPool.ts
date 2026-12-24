@@ -66,6 +66,11 @@ import {
   loadSession,
   appendUserAction,
   processLeaseHost,
+  SessionHeldError,
+  leaseFile,
+  readLeaseRecord,
+  processAlive,
+  keepDeletionClock,
   describeHolder,
   type SessionLeaseRecord,
   savedRunLooksLive,
@@ -280,6 +285,9 @@ export interface SessionStart {
  */
 const LEFTOVER_FORGET_MS = 30_000;
 
+/** Often enough that a daemon left running never leaves a stretch the deletion clock would not count. */
+const DELETION_TICK_MS = 12 * 60 * 60 * 1000;
+
 export class OrchestratorPool {
   // A daemon serves several workspaces; login selection must never follow
   // whichever session was opened most recently (ADR-0051).
@@ -323,6 +331,8 @@ export class OrchestratorPool {
   private cachedProviderLists: Record<string, string[]> | undefined;
   private settingsService = new SettingsService();
   private settingsWatch: { dispose(): void } | null = null;
+  /** The timer behind {@link keepDeletionTime}: a window left open for weeks starts no sweep that would note the time. */
+  private deletionTicks: ReturnType<typeof setInterval> | null = null;
   /** Each workspace a socket names, its pins and opens heard from disk: VS Code writes them in its own process. */
   private readonly sessionListWatches = new Map<string, { dispose(): void }>();
   /**
@@ -625,7 +635,52 @@ export class OrchestratorPool {
       // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
       runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
       trimAfterDays: () => this.settingsService.getRunSettings().logCleanupDays,
+      deletion: () => this.settingsService.sessionDeletion(),
+      remove: (sessionId, assertUnused) => this.removeUnused(sessionId, ws, assertUnused),
     });
+  }
+
+  /**
+   * Delete a session the sweep found unused, as a delete by hand does but
+   * never past anything: work the user's branch lacks refuses it, and so does
+   * a session in anyone's hands. It is never stopped or closed: this daemon
+   * takes its lease first, so no other host can open it meanwhile, and asks
+   * again at each step whether a window here did. Throws to keep the session.
+   */
+  private async removeUnused(sessionId: string, workspace: string, assertUnused: () => void): Promise<void> {
+    // A program that was asleep, or a computer that just woke, has not refreshed its lease yet and still has the session open.
+    const holder = readLeaseRecord(leaseFile(sessionId, workspace));
+    if (holder && holder.pid !== process.pid && processAlive(holder.pid)) throw new SessionHeldError({ holder });
+    const lease = (this.leaseHost ?? processLeaseHost()).lease(() => undefined);
+    lease.claim(sessionId, workspace);
+    try {
+      const check = (): void => {
+        const taken = lease.hold(sessionId, workspace);
+        if (taken) throw new SessionHeldError(taken);
+        // Whatever workspace they name: a symlink gives the same project another path. A window can follow a saved session this daemon has not opened.
+        if (this.sessions.has(sessionId) || this.clients.has(sessionId)) throw new Error('A window has the session open.');
+        assertUnused();
+      };
+      const step = async (): Promise<void> => check();
+      const { removed } = await removeSession(sessionId, workspace, step, step, () => this.reclaim(sessionId, workspace), {
+        // The last word before the files go: no host is told to close it, as a delete by hand does.
+        markDeleted: () => { check(); return null; },
+      });
+      if (!removed) throw new Error('Its files could not be removed.');
+    } finally {
+      lease.release();
+    }
+  }
+
+  /** Write the time down while the user has unused sessions deleted, whose days only count while a daemon saw them pass (`deletionClock`). */
+  private keepDeletionTime(): void {
+    try {
+      const chosen = this.settingsService.sessionDeletion();
+      if (chosen) keepDeletionClock(chosen.clock, new Date());
+    } catch (err) {
+      // Time not written down only delays a deletion.
+      console.warn(`Could not record the time: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /**
@@ -650,6 +705,7 @@ export class OrchestratorPool {
           this.tellLeftovers(ws, result);
           // A trimmed session's row says so, and is smaller: every list reads again.
           if (result.trimmed.sessions > 0) this.sessionsChanged(ws, 'trimmed');
+          if (result.deleted) this.sessionsChanged(ws, 'deleted');
         },
         (err: unknown) => console.warn(`Could not sweep what earlier runs left in ${ws}: ${err instanceof Error ? err.message : String(err)}`),
       );
@@ -692,7 +748,7 @@ export class OrchestratorPool {
 
   /** Every socket that hears `workspace` reads its leftovers again: what went, and how many wait for the user. */
   private tellLeftovers(workspace: string, result: LeftoverSweepResult): void {
-    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, trimmed: result.trimmed, unmerged: result.unmerged.length, unreadable: result.unreadable.length };
+    const frame: LeftoversSweptFrame = { type: 'leftovers_swept', workspace, freed: result.freed, trimmed: result.trimmed, ...(result.deleted ? { deleted: result.deleted } : {}), unmerged: result.unmerged.length, unreadable: result.unreadable.length };
     const payload = JSON.stringify(frame);
     const sockets = new Set([...this.clients.values()].flatMap((set) => [...set]));
     for (const ws of sockets) {
@@ -703,9 +759,14 @@ export class OrchestratorPool {
   /** Another process writes the same file (the CLI, a TUI, another daemon): watched while anyone is connected to hear it. */
   private watchSettings(): void {
     this.settingsWatch ??= this.settingsService.watch((keys) => this.settingsChanged(keys));
+    if (this.deletionTicks) return;
+    this.deletionTicks = setInterval(() => this.keepDeletionTime(), DELETION_TICK_MS);
+    this.deletionTicks.unref?.();
   }
 
   private stopWatchingSettings(): void {
+    if (this.deletionTicks) clearInterval(this.deletionTicks);
+    this.deletionTicks = null;
     this.settingsWatch?.dispose();
     this.settingsWatch = null;
   }
@@ -1286,8 +1347,8 @@ export class OrchestratorPool {
       plannerModels: userSettings.plannerModels,
       // An open session shows what it was opened with; a closed or unknown id
       // falls back to the file, which is what a new session starts from (ADR-0030).
-      // Cleanup is one setting for every session, so it always comes from the file.
-      run: live ? { ...live.runSettings(), logCleanupDays: savedRun.logCleanupDays } : savedRun,
+      // Cleanup and deletion are one setting for every session, so they always come from the file.
+      run: live ? { ...live.runSettings(), logCleanupDays: savedRun.logCleanupDays, sessionDeletionDays: savedRun.sessionDeletionDays } : savedRun,
       // Read here, where the kill switch lives: a renderer or webview cannot read this process's environment (ADR-0055 D21).
       delegationOffered: delegationOffered(),
       ...(live?.delegationPending ? { delegationPending: true } : {}),
@@ -1305,6 +1366,8 @@ export class OrchestratorPool {
     // Looked up first, so a change refused for another workspace's session saves nothing either.
     const live = sessionId ? this.live(sessionId, workspace) : undefined;
     this.settingsService.updateRunSettings(changes);
+    // The days count from now, so their record starts now.
+    if (changes.sessionDeletionDays) this.keepDeletionTime();
     live?.applyRunSettings(changes);
     this.settingsChanged(Object.keys(changes));
     return this.getSettings(sessionId, workspace);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { IsolationMergeResult, LeftoversResponse, UnmergedLeftover, UnreadableLeftover } from '@ordewell/core';
-import { DaemonRefusal, freedWords } from '@ordewell/core/plan-utils';
+import { DaemonRefusal, deletedWords, freedWords } from '@ordewell/core/plan-utils';
 import { Button } from '@ordewell/ui/design';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
@@ -106,9 +106,11 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
   });
 
   const freed = leftovers.freed && freedWords(leftovers.freed);
+  const deleted = leftovers.deleted && deletedWords(leftovers.deleted);
   const notes = (
     <>
       {freed && <p className="leftovers-freed muted">{freed}</p>}
+      {deleted && <p className="leftovers-freed muted">{deleted}</p>}
       {said && <p className="leftovers-said" role="status">{said}</p>}
     </>
   );
