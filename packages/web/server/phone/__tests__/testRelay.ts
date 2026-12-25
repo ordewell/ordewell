@@ -49,6 +49,8 @@ export class TestRelay {
     server.on('request', (request, response) => { void relay.answer(request, response); });
     const wss = new WebSocketServer({ noServer: true });
     server.on('upgrade', (request, socket, head) => {
+      // One it refuses may hang up with a reset, which is no fault of the test's.
+      socket.on('error', () => undefined);
       relay.asked += 1;
       const auth = decodeRelayAuth(String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]));
       const status = relay.refuseWith ?? (auth.ok ? relay.judge(auth.value, String(request.headers.host)) : 400);
