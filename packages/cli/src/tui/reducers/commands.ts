@@ -263,6 +263,7 @@ export function updatePlanned(state: TuiState, plan: Extract<Action, { type: 'up
 }
 
 function requestNewSession(state: TuiState): Step {
+  if (state.openingLast) return fail(state, STILL_OPENING);
   const hasContent = state.tasks.length > 0 || state.conversation.blocks.length > 0 || state.goal !== '' || state.status !== 'idle' || plannerInFlight(state);
   if (!state.sessionId || !hasContent) return newSession(state);
   return step({
@@ -276,6 +277,9 @@ function requestNewSession(state: TuiState): Step {
   });
 }
 
+/** Nothing takes back a load on its way: a session started meanwhile would lose the screen to it. */
+export const STILL_OPENING = 'The last session is opening: try again once it shows.';
+
 export function newSession(state: TuiState): Step {
   // Without this, the outgoing session's execution stream stays open and its
   // task updates keep landing on whatever id matches in the fresh state below.
@@ -284,7 +288,9 @@ export function newSession(state: TuiState): Step {
   // and its pending requests deny on their own timeout. The welcome it opens
   // onto names the commit runs fork from, which a merge may have moved.
   // With no session to leave, a pick held for the next one stays held.
-  return step(leaveSession(state, state.sessionId ? [] : ['pickedPlanner', 'pickedRunners']), [...closeEffects, { type: 'loadIsolationPreview' }]);
+  const left = leaveSession(state, state.sessionId ? [] : ['pickedPlanner', 'pickedRunners']);
+  // The session left is the last one now: its close reads that again once it is done.
+  return step(state.sessionId ? { ...left, lastGoal: undefined, lastGoalHeld: undefined } : left, [...closeEffects, { type: 'loadIsolationPreview' }]);
 }
 
 function setPlanner(state: TuiState, args: string[]): Step {

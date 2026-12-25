@@ -45,14 +45,14 @@ describe('leftoverWords', () => {
       .toBe(`Removed 1.0 MB of logs from 1 session unopened for ${TRIM_AFTER_DAYS} days. Deleted 3 sessions unused for 90 days.`);
   });
 
-  it('points to ordewell leftovers and the desktop Left over list when items wait for the user', () => {
+  it('points to ordewell leftovers, a command of the terminal itself, when items wait for the user', () => {
     expect(leftoversNotice({ freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 })).toBeNull();
 
     expect(leftoversNotice({ freed: { bytes: 0, runs: 0 }, unmerged: 1, unreadable: 0 }))
-      .toBe('Left for you: 1 earlier run with unmerged work (run `ordewell leftovers`, or see the desktop\'s Left over list).');
+      .toBe('Left for you: 1 earlier run with unmerged work (run `ordewell leftovers`).');
 
     expect(leftoversNotice({ freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 2 }))
-      .toBe('Left for you: 2 folders git can no longer read (run `ordewell leftovers`, or see the desktop\'s Left over list).');
+      .toBe('Left for you: 2 folders git can no longer read (run `ordewell leftovers`).');
 
     expect(leftoversNotice({
       freed: { bytes: 5 * 1024 ** 2, runs: 3 },
@@ -61,7 +61,7 @@ describe('leftoverWords', () => {
       unreadable: 1,
     })).toBe(
       `Freed 5.0 MB from 3 earlier runs. Removed 1.0 MB of logs from 1 session unopened for ${TRIM_AFTER_DAYS} days. `
-      + 'Left for you: 2 earlier runs with unmerged work and 1 folder git can no longer read (run `ordewell leftovers`, or see the desktop\'s Left over list).',
+      + 'Left for you: 2 earlier runs with unmerged work and 1 folder git can no longer read (run `ordewell leftovers`).',
     );
   });
 });

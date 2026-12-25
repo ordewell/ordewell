@@ -32,6 +32,7 @@ describe('the daemon route table', () => {
     const computerOnly = rows.filter(([, spec]) => (spec as { phone?: string }).phone === 'computer-only').map(([id]) => id);
     expect(computerOnly).toEqual([
       'server.shutdown',
+      'sessions.last',
       'accounts.list',
       'accounts.add',
       'accounts.rename',

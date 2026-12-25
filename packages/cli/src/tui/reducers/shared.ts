@@ -1,4 +1,4 @@
-import type { ConnectedMachine } from '@ordewell/core';
+import type { ConnectedMachine, LastGoal } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
 import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
@@ -154,6 +154,8 @@ export type Effect =
   | { type: 'loadScope'; sessionId?: string }
   /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. */
   | { type: 'loadIsolationPreview' }
+  /** The session changed last in this workspace, for the start screen. */
+  | { type: 'loadLastGoal' }
   /** Opens a child plan's own socket, then reads it (ADR-0055 D20). A child that has one keeps it. */
   | { type: 'followChild'; rootId: string; childId: string }
   | { type: 'closeChild'; childId: string }
@@ -305,6 +307,9 @@ export type Action =
   | { type: 'isolationPreviewLoading'; read: number }
   | { type: 'isolationPreviewLoaded'; preview: IsolationPreview; read: number }
   | { type: 'isolationPreviewFailed'; message: string; read: number }
+  | { type: 'lastGoalLoaded'; last: LastGoal | null }
+  /** A load ended with nothing drawn and nothing failed: its link was closed under it. */
+  | { type: 'loadAbandoned' }
   /** The daemon answered again after a revive: what it serves for this workspace may have changed with it. */
   | { type: 'daemonReconnected' }
   /** Another surface saved the settings file the runners and the allowlist live in. */
