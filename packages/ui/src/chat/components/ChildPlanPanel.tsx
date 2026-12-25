@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task, TreePlanRow } from '@ordewell/core';
-import { formatTokenCount, planProgressCount } from '@ordewell/core/plan-utils';
+import { spendCount, planProgressCount } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
 import { StatusIndicator } from '../../design/status';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
@@ -133,7 +133,7 @@ export function withGoal(blocks: DisplayBlock[], goal: string | undefined): Disp
 export function PlanFacts({ row }: { row: TreePlanRow }) {
   if (!row.tokens && !row.waitsFor) return null;
   return <div className="child-plan-facts">
-    {row.tokens && <p>{formatTokenCount(row.tokens.spent)} tokens spent, {formatTokenCount(row.tokens.left)} left</p>}
+    {row.tokens && <p>{spendCount(row.tokens.spent, row.tokens.estimated)} tokens spent, {spendCount(row.tokens.left, row.tokens.estimated)} left</p>}
     {row.waitsFor && <p>Waits for {row.waitsFor}</p>}
   </div>;
 }

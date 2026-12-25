@@ -292,7 +292,7 @@ describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
   });
 
   it('wakes it for a done child whose check cannot be started, while unrelated work goes on', async () => {
-    const inner = writingRunner({ a: ['a.txt'] });
+    const inner = writingRunner({ a: ['a.txt'] }, { usage: 1_000_000 });
     const runner: typeof inner = {
       ...inner,
       spawn: vi.fn(async (opts) => {
@@ -313,6 +313,8 @@ describe('what a child plan ending wakes its parent for (ADR-0057 R4)', () => {
     await endsDone(parent);
     await vi.waitFor(() => expect(wakes).toHaveLength(1), { timeout: WAKE_DEBOUNCE_MS + 5_000 });
     expect(wakes[0]).toContain('Both files are written.');
+    // The plan above hears what each child spent where it hears of the child (ADR-0056 M5).
+    expect(wakes[0]).toContain('Tokens spent: #1 1M of 4M, 3M left');
     expect(taskOf(parent, 'd')?.reportTo).toBeUndefined();
     expect(taskOf(parent, 'c')?.status).toBe('pending');
     expect(taskOf(parent, 'long')?.status).toBe('in_progress');

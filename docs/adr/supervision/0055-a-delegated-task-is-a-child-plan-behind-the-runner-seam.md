@@ -137,7 +137,9 @@ the child cannot reach follows it in the parent's plan.**
      none failed, blocked or waiting;
   2. the child did work, and what landed is merged into the delegated task's branch
      (D10): at least one of its tasks `completed`, and that branch changed since its
-     base unless the delegated task is `readOnly`;
+     base, unless the delegated task is `readOnly` or its report says the branch is empty
+     on purpose and names, in its artifacts, where the work is: a URL, or a commit git has and
+     that branch does not;
   3. the changes on that branch since its base touch no protected path;
   4. the call came on the attempt's token.
 
@@ -148,7 +150,9 @@ the child cannot reach follows it in the parent's plan.**
   paths named, and nothing lands. `blocked` and `failed` are taken at any time:
   that is how a subtree gives up, and how a child that found nothing to change says
   so, for its parent to decide. `readOnly` is on the parent's plan, which the child
-  cannot edit, so a child cannot excuse itself from 2. A subplanner may skip a task
+  cannot edit, so a child cannot excuse itself from 2. An unchanged branch taken as done is never
+  silent: Ordewell writes on the report that nothing landed and where its author says the
+  work is, and the check still judges it. A subplanner may skip a task
   under its grants, as a supervisor does, so skipped work can end a child, though
   never all of it; the skips are counted in its report (ADR-0057 R2), and the check
   is what judges the result. A turn that ends with the run settled and no call gets
@@ -524,7 +528,7 @@ the child cannot reach follows it in the parent's plan.**
   once does (D18). A count that kept finished tasks refused a long session its next
   delegated task for good. What bounds a subplanner that keeps adding work is its budget,
   charged for each of its turns and asked before each AI task and child starts (ADR-0056 M5),
-  its time, and the tree's slots. A runner that reports no tokens is charged nothing, so a
+  its time, and the tree's slots. A runner that reports no tokens is charged an estimate (ADR-0056 M5), and a
   child plan also holds at most 500 tasks not finished yet: a bound on a runaway plan, not a
   setting, which real work never meets. The root's own turns are charged nothing, so what
   bounds its delegating is what its children spend. An older client may still send the two
@@ -932,3 +936,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25 — from review: D17: a Continue holds a script that was stopped in the child, as one a restart cut. It ran it again before its subplanner had a turn, a push a person had just stopped among them, which under Full with autorun runs unsealed (ADR-0056 M9).
 - 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.
 - 2026-12-25 — D19: the limits on delegated tasks per plan and tasks per child plan are gone, with their settings. They counted finished tasks too, so a long session was refused its ninth delegated task for good. A child plan holds at most 500 unfinished tasks instead, since from review a runner that reports no tokens is never stopped by its budget.
+- 2026-12-25 — D6: a delegated task may end `done` with its branch unchanged where its report says so on purpose and names the work. Refused, three subplanners whose work was in a pull request landed notes nobody needed.
