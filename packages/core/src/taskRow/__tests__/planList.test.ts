@@ -21,7 +21,7 @@ const entry = (sessionId: string, over: Partial<ChildPlanEntry> = {}): ChildPlan
 const delegated = (id: string, order: number, over: Over = {}): Task => task(id, order, { type: 'delegated', goal: id, status: 'in_progress', attempted: true, ...over });
 
 /** The plan with a run that says the same of each task, as a live session's does. */
-const list = (tasks: Task[], over: Partial<PlanListInput<Task>> & { run?: Partial<RunView> } = {}) =>
+const list = (tasks: Task[], over: Omit<Partial<PlanListInput<Task>>, 'run'> & { run?: Partial<RunView> } = {}) =>
   planList<Task>({ plans: [], ...over, tasks, run: { ...EMPTY_RUN, tasks: tasks as unknown as RunTask[], ...over.run } });
 const drawn = (view: ReturnType<typeof list>): Partial<Record<PlanGroupId, string[]>> =>
   Object.fromEntries(view.groups.filter(({ rows }) => rows.length > 0).map(({ id, rows }) => [id, rows.map((row) => row.task.id)]));
@@ -111,7 +111,7 @@ describe('the four groups of a plan', () => {
   });
 
   it('calls a plan started once anything of it has', () => {
-    expect(list([task('a', 1), task('b', 2, { status: 'blocked' })]).started).toBe(false);
+    expect(list([task('a', 1), task('b', 2, { status: 'approved' })]).started).toBe(false);
     expect(list([task('a', 1, { attempted: true })]).started).toBe(true);
     expect(list([task('a', 1, { subtasks: [task('s', 1, { status: 'completed' })] })]).started).toBe(true);
   });
