@@ -48,6 +48,8 @@ export type RunEvent = {
   /** Epoch ms, on the same clock the host passes to `poll`. */
   at: number;
   detail?: string;
+  /** `waiting_input` and `waiting_approval`: the id of the one wait `detail` is the words of ({@link QuestionsShown}). */
+  asked?: string;
   /** `usage_limit` only: the runner whose limit paused the task. */
   runner?: string;
   /** `usage_limit`: when its tasks resume on their own (ISO time), null when they wait for a manual retry; `turn_retry`: the task's first try. */

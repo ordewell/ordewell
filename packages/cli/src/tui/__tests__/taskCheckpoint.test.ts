@@ -119,43 +119,43 @@ describe('a delegated task\'s card', () => {
 describe('answering from the task view', () => {
   it('ctrl-y approves, carrying no note', () => {
     const { state, effects } = reduce(withDraft(opened(), 'half-typed message'), key('ctrl-y'));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve' }]);
     expect(state.editor.text).toBe('half-typed message');
   });
 
   it('ctrl-y on a delegated task takes a number in the composer as a raise, and empties it', () => {
     const delegated = opened({ tasks: [task({ type: 'delegated' })] });
     const { state, effects } = reduce(withDraft(delegated, ' 800000 '), key('ctrl-y'));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve', raiseTokens: 800000 }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve', raiseTokens: 800000 }]);
     expect(state.editor.text).toBe('');
   });
 
   it('ctrl-y leaves a number alone on any other task, and words alone on a delegated one', () => {
-    expect(reduce(withDraft(opened(), '800000'), key('ctrl-y')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }]);
+    expect(reduce(withDraft(opened(), '800000'), key('ctrl-y')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve' }]);
     const delegated = opened({ tasks: [task({ type: 'delegated' })] });
     const { state, effects } = reduce(withDraft(delegated, 'more please'), key('ctrl-y'));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve' }]);
     expect(state.editor.text).toBe('more please');
   });
 
   it('enter on a delegated task answers with an approval, so its subplanner does not read the answer as a refusal', () => {
     const { effects } = run(' Round half away from zero. ', opened({ tasks: [task({ type: 'delegated' })] }));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve', reason: 'Round half away from zero.' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve', reason: 'Round half away from zero.' }]);
   });
 
   it('ctrl-g rejects with the composer text as the reason, and empties the composer', () => {
     const { state, effects } = reduce(withDraft(opened(), '  keep the table, add a column  '), key('ctrl-g'));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'keep the table, add a column' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'keep the table, add a column' }]);
     expect(state.editor.text).toBe('');
   });
 
   it('ctrl-g with an empty composer rejects without a reason', () => {
-    expect(reduce(opened(), key('ctrl-g')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject' }]);
+    expect(reduce(opened(), key('ctrl-g')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject' }]);
   });
 
   it('enter with text answers the checkpoint with it, and empties the composer', () => {
     const { state, effects } = run('  keep the table, add a column  ', opened());
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'keep the table, add a column' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'keep the table, add a column' }]);
     expect(state.editor.text).toBe('');
     expect(state.editor.history.at(-1)).toBe('keep the table, add a column');
   });
@@ -195,7 +195,7 @@ describe('answering from the task view', () => {
     expect(card).toContain('enter   reply');
 
     const settled = opened({}, log(asked('ap-1'), { type: 'approval_decided', approvalId: 'ap-1', decision: 'allow' }));
-    expect(reduce(settled, key('ctrl-y')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }]);
+    expect(reduce(settled, key('ctrl-y')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve' }]);
   });
 
   it('keeps ctrl-t for tool requests: it has nothing to grant at a checkpoint', () => {
@@ -310,15 +310,15 @@ describe('/checkpoint', () => {
 
   it('approves by number or id', () => {
     for (const token of ['2', 't1']) {
-      expect(run(`/checkpoint ${token} approve`, planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }]);
+      expect(run(`/checkpoint ${token} approve`, planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve' }]);
     }
   });
 
   it('rejects with the rest of the line as the reason, case kept', () => {
     expect(run('/checkpoint 2 reject Keep the Users table', planned()).effects).toEqual([
-      { type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'Keep the Users table' },
+      { type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'Keep the Users table' },
     ]);
-    expect(run('/checkpoint 2 reject', planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject' }]);
+    expect(run('/checkpoint 2 reject', planned()).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject' }]);
   });
 
   it('refuses an approval that carries a note, rather than dropping the note', () => {
@@ -355,11 +355,11 @@ describe('the answer effect', () => {
     const rejectTaskCheckpoint = vi.fn().mockResolvedValue({ ok: true });
     const { effectDeps, actions } = deps({ approveTaskCheckpoint, rejectTaskCheckpoint });
 
-    await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve' }, effectDeps);
-    await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'keep it' }, effectDeps);
+    await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve', question: QUESTION }, effectDeps);
+    await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'keep it', question: QUESTION }, effectDeps);
 
-    expect(approveTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', {});
-    expect(rejectTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', 'keep it');
+    expect(approveTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', { question: QUESTION });
+    expect(rejectTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', 'keep it', QUESTION);
     expect(actions).toEqual([]);
   });
 });

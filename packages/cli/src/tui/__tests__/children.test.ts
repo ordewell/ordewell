@@ -697,21 +697,21 @@ describe('a subplanner\'s question', () => {
   it('enter replies on the root\'s route at depth one: the words are the answer', () => {
     const { state, effects } = reduce(typed(asking(), 'yes, go on'), key('enter'));
 
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', answer: 'approve', reason: 'yes, go on', below: true }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'approve', reason: 'yes, go on', below: true }]);
     expect(state.editor.text).toBe('');
   });
 
   it('ctrl-y approves and ctrl-g rejects with the draft', () => {
-    expect(effectsOf(asking(), key('ctrl-y'))).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', answer: 'approve', below: true }]);
+    expect(effectsOf(asking(), key('ctrl-y'))).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'approve', below: true }]);
     expect(effectsOf(typed(asking(), 'not that table'), key('ctrl-g'))).toEqual([
-      { type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', answer: 'reject', reason: 'not that table', below: true },
+      { type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'reject', reason: 'not that table', below: true },
     ]);
   });
 
   it('ctrl-y with a count raises the budget at depth one, where the root holds it', () => {
     const { state, effects } = reduce(typed(asking(), '5000'), key('ctrl-y'));
 
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', answer: 'approve', raiseTokens: 5000, below: true }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 'root', taskId: 'd', question: QUESTION, answer: 'approve', raiseTokens: 5000, below: true }]);
     expect(state.editor.text).toBe('');
   });
 

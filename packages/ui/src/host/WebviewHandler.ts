@@ -166,11 +166,11 @@ export class WebviewHandler {
    * cancelling the task. A delegated task's approval carries words and a raise
    * of its budget too (ADR-0056 M5, M8); the seam refuses them for any other.
    */
-  async answerCheckpoint({ answerId, taskId, approved, reason, raiseTokens }: CheckpointAnswerMessage): Promise<void> {
+  async answerCheckpoint({ answerId, taskId, approved, reason, raiseTokens, question }: CheckpointAnswerMessage): Promise<void> {
     const { port } = this;
     const outcome = port.session.awaitsCheckpoint(taskId) === false
       ? { ok: false as const, message: checkpointNotWaiting() }
-      : await settled(() => port.session.execute(checkpointCommand(taskId, approved ? 'approve' : 'reject', approved ? { reason, raiseTokens } : { reason })));
+      : await settled(() => port.session.execute(checkpointCommand(taskId, approved ? 'approve' : 'reject', approved ? { reason, raiseTokens, question } : { reason, question })));
     if (!outcome.ok) port.refused?.(outcome.message);
     // Said on success too: the card closed when the answer was given, and the
     // same question can be asked again, so the webview must know this one is

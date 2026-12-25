@@ -15,7 +15,7 @@ import type { IRunner } from '../../interfaces/IRunner';
 import type { PlannerToolHandler } from '../mcp';
 import { createTask, type Task } from '../../models/Task';
 import { FakeRunnerSession, patient, removeDir } from '../../testing';
-import { closeSessions, type PlannerTurn as Turn } from './sessionTestKit';
+import { closeSessions, showsWaits, type PlannerTurn as Turn } from './sessionTestKit';
 import { git, roots, writingRunner, heldTasks, delegated, check, SUBMIT, childTask, NOTHING_THEN_BLOCKED, failingCheck, heldChecks, DONE, CALL_BLOCKED, tree, statusOf } from './delegatedTaskKit';
 
 afterEach(async () => {
@@ -308,6 +308,7 @@ describe('a question (ADR-0056 M8)', () => {
     const { parent, planner } = tree([asks('Which one?'), SUBMIT([childTask('a', 1)]), DONE], { tokens: () => 5_000_000 });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(awaiting(parent, 'd')?.awaitingReason).toBe('checkpoint'), { timeout: 20_000 });
+    showsWaits(parent);
     expect(await parent.execute({ command: 'answer_checkpoint', task: 'd', answer: 'approve' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
     expect(planner.asked[1]).toContain('approved');

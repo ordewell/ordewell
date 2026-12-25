@@ -3,6 +3,7 @@ import type { LegacyPlanState, PendingPlanTurn, PlannerContextPause, PlanSender,
 import type { QueuedPlannerMessage } from './SessionMessage';
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError } from './PlannerConversation';
 import { PlannerResend, type PlannerLimit } from './PlannerResend';
+import { QuestionsShown } from './QuestionsShown';
 import type { TurnFailure } from './runnerExit';
 import type { TryAdmission } from './TurnGate';
 import type { SkillInvocation } from './skillInvocation';
@@ -41,6 +42,8 @@ export interface PlanTurnInput {
   tasks?: readonly string[];
   /** The tasks whose waiting question a supervisor input carries; see {@link PendingPlanTurn.asks}. */
   asks?: readonly string[];
+  /** The waits a supervisor input says whole; see {@link PendingPlanTurn.shows}. */
+  shows?: readonly string[];
   /** A wake-up of what a load gave back: nothing new happened, so while the session stays as loaded it waits with the saved inputs (ADR-0029). */
   idle?: true;
   /** Goes with the next turn and opens none: a line Ordewell owes, which is no reason to wake a model (ADR-0057 R6). */
@@ -227,6 +230,8 @@ function authorityOf(input: PendingPlanTurn | undefined): TurnAuthority {
 export class PlanTurns {
   private readonly waiters = new Map<string, Waiter>();
   private running: Running | null = null;
+  /** What this planner may answer, and what was asked since it last read. */
+  readonly shown = new QuestionsShown();
   /** When the last turn that took a task's question began, by task; in memory only, as its deadline is. */
   private readonly questionsTaken = new Map<string, number>();
   /** A turn is due but waits at the gate: for the planner to be found, or its signed-out agent to be asked again. */
@@ -656,6 +661,7 @@ export class PlanTurns {
       ...(input.report ? { report: input.report } : {}),
       ...(input.tasks?.length ? { tasks: [...input.tasks] } : {}),
       ...(input.asks?.length ? { asks: [...input.asks] } : {}),
+      ...(input.shows?.length ? { shows: [...input.shows] } : {}),
       ...(input.rides ? { rides: true } : {}),
       ...(input.aside ? { aside: input.aside } : {}),
     };
@@ -720,6 +726,11 @@ export class PlanTurns {
     if (!plan.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return false;
     if (this.running) return Date.now() - this.running.startedAt < QUESTION_BEHIND_TURN_MS;
     return this.resend.holds() ? plan.plannerResend?.at !== undefined : this.awaitingSlot || this.detecting;
+  }
+
+  /** The run updates the turn under way is sent: one left out for room showed the planner nothing. */
+  updatesSent(updates: readonly string[]): void {
+    this.shown.sent((this.running?.batch ?? []).flatMap((t) => (t.shows && updates.includes(t.text) ? t.shows : [])));
   }
 
   /** When the last turn that took the task's question began; undefined when none did. */
@@ -853,6 +864,7 @@ export class PlanTurns {
   abandon(): void {
     this.openingGoal = null;
     this.questionsTaken.clear();
+    this.shown.clear();
     this.resend.reset();
     if (this.reportWake) clearTimeout(this.reportWake);
     this.reportWake = null;

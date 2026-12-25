@@ -396,6 +396,24 @@ level to Act starts the deadline for what already waits. The planner's own
 requests in a wake-up turn at Act are denied at once with a note instead of
 raising a card nobody would see.
 
+**A planner answers only what it was shown whole.** A runner can ask again
+while the turn that read its last question still runs: a person turns the first
+one down, and the planner's yes to it would approve the second, unread. So each
+wait has an id of its own (the one [ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)
+tells it from the next by), and `answer_checkpoint`, `answer_approval` and a
+`message_task` to a task waiting for input are refused while this planner was
+not shown that wait's words to their end: in a run update its turn was sent, by
+`task_query`, or by such a refusal, which says them whole so that the planner can
+answer again in the same turn. An update cut or left out for room, or still
+waiting behind the turn, showed nothing, and what a tool's answer says counts
+from the next round of calls, not for a call made beside it. The refusal costs
+nothing in the ordinary case, where the update that wakes the planner says the
+question. In the user's own turn what waited as they wrote is theirs to speak of,
+so only a later question is refused. A person's answer carries the question they
+were shown, and lands on no other: from a task's card, the terminal and, at a
+terminal, `ordewell checkpoint`, which shows it first; from Needs you by the
+wait's id.
+
 **`answer_checkpoint` is the supervisor's at Act, and the user's.** A runner at
 a checkpoint asks a person to approve its work before it goes on, and the
 answer is the user's judgement unless they let the supervisor act. In a
@@ -1034,3 +1052,4 @@ approval card.
 - 2026-12-11 — a merge gate is merged automatically whether or not the scheduler drives the run (a usage-limit hold, single starts, a script queued at its gate), turning the setting on merges an open gate, and a task added since the plan was approved waits at its gate for the user's Start, which approves it. Seen: a gate in a held or single-start run waited until the run ended, an added task at a gate was listed nowhere, and replies promised a merge that did not come.
 - 2026-12-11 — a stopped automatic merge no longer stops automatic merging for the run: below Act too, a block the user's checkout clears is waited out, and a conflict, partial landing or git error is tried again once the user's checked-out HEAD moves where it stopped, each stop said once. Seen: one refused merge (a dirty overlap on 2 Dec, a repo on the wrong branch on 24-25 Nov) left whole runs unmerged.
 - 2026-12-22 — a checkpoint's ten minutes at Act wait while the planner that must answer it waits on the plan above, and end with the attempt that asked: a retry inherited what was left of its last attempt's ([ADR-0056](0056-a-mandate-narrows-down-the-tree.md) M8).
+- 2026-12-25 — a planner's answer to a checkpoint, a request or a task waiting for input counts only for what it was shown whole, and a person's checkpoint answer only for the question they were shown. Seen: a person rejected a question, the runner asked "May I drop the users table?", and the approval meant for the first landed on it.

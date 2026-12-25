@@ -43,14 +43,14 @@ const PLAN = {
 };
 
 /** A daemon that answers the checkpoint routes with `status`, recording what it was sent. */
-async function daemon(status = 200, body: unknown = { ok: true }) {
+async function daemon(status = 200, body: unknown = { ok: true }, session: unknown = PLAN) {
   const hits: string[] = [];
   const srv = await startServer((req, res) => {
     let sent = '';
     req.on('data', (chunk) => { sent += String(chunk); });
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (wireRoute(req.url).includes('/sessions/')) return res.end(JSON.stringify(PLAN));
+      if (wireRoute(req.url).includes('/sessions/')) return res.end(JSON.stringify(session));
       hits.push(`${req.method} ${wireRoute(req.url)} ${sent}`.trim());
       res.statusCode = status;
       res.end(JSON.stringify(body));
@@ -66,6 +66,28 @@ describe('ordewell checkpoint', () => {
     const { stdout } = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve'], api));
     expect(hits).toEqual(['POST /api/plans/session-1/tasks/3/checkpoint/approve']);
     expect(stdout).toContain('Checkpoint approved.');
+    srv.close();
+  });
+
+  it('shows a person at a terminal the question first, and approves that one only', async () => {
+    const run = { tasks: [{ id: 'task-abc-123', order: 3, title: 'Third', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Drop the\nusers table?', subtasks: [] }] };
+    const { srv, hits, api } = await daemon(200, { ok: true }, { ...PLAN, run });
+    const { handleCheckpoint } = await import('../task-control');
+    const approve = (yes: boolean, ...more: string[]) => {
+      const confirm = vi.fn(async () => yes);
+      return capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve', ...more], api, confirm)).then((said) => ({ ...said, confirm }));
+    };
+
+    const no = await approve(false);
+    expect(no.confirm).toHaveBeenCalledWith('3 asks: Drop the users table?\nApprove it?');
+    expect(no.exitCode).toBe(1);
+    expect(hits).toEqual([]);
+    await approve(true);
+    expect((await approve(true, '--yes')).confirm).not.toHaveBeenCalled();
+    expect(hits).toEqual([
+      'POST /api/plans/session-1/tasks/3/checkpoint/approve {"question":"Drop the\\nusers table?"}',
+      'POST /api/plans/session-1/tasks/3/checkpoint/approve',
+    ]);
     srv.close();
   });
 

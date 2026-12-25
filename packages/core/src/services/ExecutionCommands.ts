@@ -89,9 +89,10 @@ export type ExecutionCommand =
   /**
    * The answer to the checkpoint a task waits at: it goes on, or is told `reason`
    * to act on, which anyone but the user must give. The user's, or the
-   * supervisor's at Act (ADR-0029).
+   * supervisor's at Act (ADR-0029). `question` is the one a person was shown:
+   * given, the answer lands on no other.
    */
-  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number }
+  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; question?: string }
   /** The user signs off the plan's review: every task in it is approved, as executing it approves them, and it runs. */
   | { command: 'approve_review' }
   /**
@@ -231,6 +232,10 @@ export interface ExecutionHost {
   heldRefusal(): string | null;
   /** The runner requests waiting on a task for an answer. */
   waitingRequests(taskId: string): readonly WaitingRequest[];
+  /** The one wait a task is in now, by its id, and the words it waits with; undefined while it waits on nobody. */
+  waitAsked(taskId: string): { asked: string; words: string } | undefined;
+  /** Whether this planner has not been shown that wait's or request's words whole (ADR-0029). True is said once: the refusal it leads to shows them. */
+  unread(asked: string, actor: ExecutionActor): boolean;
   /**
    * A start is told who asked: whether a run it opens continues the last one
    * depends on it (ADR-0029). `keep` is what the run leaves as it is, failed or
@@ -1564,6 +1569,10 @@ export class ExecutionCommands {
     if (!this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
       return { refusal: checkpointNotWaiting(capitalize(label)) };
     }
+    const waits = this.host.waitAsked(located.task.id);
+    if (command.question !== undefined && waits && command.question.trim() !== waits.words) return { refusal: `${capitalize(label)} no longer asks what you answered, so nothing was done. It now asks: ${waits.words}` };
+    const unread = waits && this.unread(label, waits, actor);
+    if (unread) return { refusal: unread };
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
     if (!approve && !reason && actor.kind !== 'user') return { refusal: 'A rejection needs a reason: the runner is told it, and acts on it. Say what it should do instead.' };
@@ -1575,6 +1584,7 @@ export class ExecutionCommands {
         // Carved at the call: one the parent cannot pay for leaves the question waiting, and says so.
         const refused = raise === undefined ? null : await this.host.raiseChild(located.task.id, raise);
         if (refused) throw new Error(refused);
+        if (raise !== undefined && this.host.waitAsked(located.task.id)?.asked !== waits?.asked) throw new Error(`The budget was raised, but ${label} no longer asks what you answered, so nothing was approved.`);
         // A child's question wants an answer, not a yes: only a rejection carries words to a runner.
         const said = located.task.type === 'delegated' ? reason : undefined;
         const note = [said, raise === undefined ? undefined : `Your budget was raised by ${raise} tokens.`].filter(Boolean).join(' ') || undefined;
@@ -1586,6 +1596,18 @@ export class ExecutionCommands {
         return { message: approve ? `Approved the checkpoint of ${label}: it goes on${raise === undefined ? '' : `, with ${raise} more tokens`}.` : `Rejected the checkpoint of ${label}: the runner is told${reason ? ` ${told}` : ''}.` };
       },
     };
+  }
+
+  /**
+   * Why a planner's answer to what a task waits with is not given: it was not
+   * shown those words whole, and is here (ADR-0029). The words are what it
+   * answers, whoever decided the question before them. A person's own answer is
+   * held to the words they sent with it.
+   */
+  private unread(label: string, { asked, words }: { asked: string; words: string }, actor: ExecutionActor): string | null {
+    if (actor.kind === 'user' || actor.kind === 'autorun' || (actor.kind === 'subplanner' && actor.person)) return null;
+    if (!this.host.unread(asked, actor)) return null;
+    return `Your answer was not given: ${label} waits with something you had not been shown whole. Read it, then answer again if you still would. ${words ? `It says: ${words}` : 'It said nothing with it.'}`;
   }
 
   private prepareContinue(located: Located, actor: ExecutionActor, message: string | undefined, raise?: number): Prepared {
@@ -1739,6 +1761,10 @@ export class ExecutionCommands {
     if (asks && located.task.type !== 'delegated') {
       return { refusal: `${capitalize(label)} is at a checkpoint${actor.kind === 'user' ? ':' : ', which a message does not answer:'} ${this.voiceOf(actor).atCheckpoint}` };
     }
+    // Its next turn reads the message as the answer to what it stopped on.
+    const waits = !asks && located.task.awaitingReason === 'input' ? this.host.waitAsked(located.task.id) : undefined;
+    const unread = waits && this.unread(label, waits, actor);
+    if (unread) return { refusal: unread };
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
     const { status } = located.task;
     if (actor.kind !== 'user' && located.task.attempted && (status === 'pending' || status === 'approved') && !this.running(located.task.id)) {
@@ -1818,6 +1844,8 @@ export class ExecutionCommands {
           : `No request "${command.approval}" waits on ${label}. Its requests: ${listed}.`,
       };
     }
+    const unread = this.unread(label, { asked: request.id, words: `${request.id} (${request.subject})` }, actor);
+    if (unread) return { refusal: unread };
     if (acts && decision !== 'escalate') {
       const shape = this.host.requestShape(request.id);
       if (decision.decision === 'allow' && shape?.verdict !== 'allow') return { refusal: classifierRefused(shape?.hint ?? 'it is no longer waiting') };

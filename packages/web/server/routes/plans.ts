@@ -363,6 +363,7 @@ export function plansRoute(pool: OrchestratorPool) {
       try {
         const body: unknown = await c.req.json().catch(() => ({}));
         const reason = typeof body === 'object' && body !== null && 'reason' in body && typeof body.reason === 'string' ? body.reason.trim() : '';
+        const question = typeof body === 'object' && body !== null && 'question' in body && typeof body.question === 'string' ? body.question : undefined;
         const raiseTokens = typeof body === 'object' && body !== null && 'raiseTokens' in body ? body.raiseTokens : undefined;
         const raise = typeof raiseTokens === 'number' && Number.isSafeInteger(raiseTokens) && raiseTokens > 0 ? raiseTokens : undefined;
         if (raiseTokens !== undefined && raise === undefined) return refuse(c, 400, 'A raise is a whole number of tokens, 1 or more.', 'refused');
@@ -371,7 +372,7 @@ export function plansRoute(pool: OrchestratorPool) {
         // Resolved once: the pre-check and the seam judge the same task, the
         // user's unique id prefix included (ADR-0029).
         if (!session.awaitsCheckpoint(taskId)) return refuse(c, 409, checkpointNotWaiting(), 'checkpoint_not_waiting');
-        const { message } = await runUserCommand(session, checkpointCommand(taskId, answer, { reason, raiseTokens: raise }), callerMachine(c, pool));
+        const { message } = await runUserCommand(session, checkpointCommand(taskId, answer, { reason, raiseTokens: raise, question }), callerMachine(c, pool));
         return c.json({ ok: true, message } satisfies OkResponse);
       } catch (err) {
         return failure(c, err, 'task edit');

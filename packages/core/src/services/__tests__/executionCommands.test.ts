@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, type Mock } from 'vitest';
-import { makeSession, FakeRunnerSession, taskOf, fakeConfig, testWorkspace, type SessionOverrides } from './sessionTestKit';
+import { makeSession, showsWaits, FakeRunnerSession, taskOf, fakeConfig, testWorkspace, type SessionOverrides } from './sessionTestKit';
 import { FakeWorktreeIsolation } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -53,7 +53,10 @@ function setup(opts: { autonomous?: boolean; isolation?: FakeWorktreeIsolation; 
   const spawned = (taskId: string) => r.spawn.mock.calls.map(([o]) => o).filter((o) => o.taskId === taskId);
   const timeline = () => messages.flatMap((m) => (m.type === 'execution_action' ? [m] : []));
   const cards = () => messages.flatMap((m) => (m.type === 'approval_request' && m.kind === 'task_start' ? [m] : []));
-  const run = (command: ExecutionCommand, actor: ExecutionActor = PLANNER) => session.execute(command, actor);
+  const run = (command: ExecutionCommand, actor: ExecutionActor = PLANNER) => {
+    showsWaits(session);
+    return session.execute(command, actor);
+  };
   return { session, messages, timeline, cards, latest, spawned, run, ...r };
 }
 
@@ -1217,7 +1220,7 @@ describe('the command seam\'s extension points', () => {
     const tasks = [task('t1', 1)];
     const host: ExecutionHost = {
       tasks: () => tasks, autonomous: () => true, userControls: () => SURFACE_CONTROLS.tui, mergesByThemselves: () => false, autorun: () => false,
-      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [],
+      submittedStartWaits: () => false, maxParallel: () => 3, runBlocked: () => false, heldRefusal: () => null, waitingRequests: () => [], waitAsked: () => undefined, unread: () => false,
       runPlan: vi.fn(), joinRun: vi.fn(async () => ''), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
       requestShape: () => undefined, answerRequest: vi.fn(), noteDenial: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
       draftScript: () => ({ ok: false, errors: ['not here'] }), addScript: vi.fn(), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,

@@ -631,14 +631,15 @@ export class ApiClient {
     return this.call('plans.taskCommands', 'Command failed', { params: { sessionId, taskId }, body: { name, args } });
   }
 
+  // `question`: the one the person was shown, so the answer lands on no later one.
   /** Let a task go on from the checkpoint it waits at, a delegated task's child with an answer's words and a raise; refused, with the reason, when none waits. */
-  approveTaskCheckpoint(sessionId: string, taskId: string, child: { reason?: string; raiseTokens?: number } = {}): Promise<OkResponse> {
+  approveTaskCheckpoint(sessionId: string, taskId: string, child: { reason?: string; raiseTokens?: number; question?: string } = {}): Promise<OkResponse> {
     return this.call('plans.checkpointApprove', 'Approve checkpoint failed', { params: { sessionId, taskId }, body: Object.keys(child).length > 0 ? child : undefined });
   }
 
   /** Turn a task back at its checkpoint; `reason` is what the agent is told. */
-  rejectTaskCheckpoint(sessionId: string, taskId: string, reason?: string): Promise<OkResponse> {
-    return this.call('plans.checkpointReject', 'Reject checkpoint failed', { params: { sessionId, taskId }, body: reason ? { reason } : {} });
+  rejectTaskCheckpoint(sessionId: string, taskId: string, reason?: string, question?: string): Promise<OkResponse> {
+    return this.call('plans.checkpointReject', 'Reject checkpoint failed', { params: { sessionId, taskId }, body: { ...(reason ? { reason } : {}), ...(question ? { question } : {}) } });
   }
 
   // `revision`: the plan the edit was made on, refused once it has changed (ADR-0084 M8). A one-shot command names none.

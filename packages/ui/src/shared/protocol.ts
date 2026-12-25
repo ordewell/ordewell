@@ -187,7 +187,7 @@ export type WebviewToHost =
   /** Remove a message from the queue every client of the session shares, whoever queued it. */
   | { type: 'unqueuePrompt'; id: string; toComposer: boolean }
   /** The user's answer to a task paused at a checkpoint; a rejection resumes the agent with the reason. A delegated task's approval may carry words and a raise of its budget (ADR-0056 M5, M8). */
-  | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; reason?: string; raiseTokens?: number }
+  | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; reason?: string; raiseTokens?: number; /** The one the person was shown: the answer lands on no other. */ question?: string }
   /** A user message to a structured task (ADR-0018): queued behind its turn, or delivered at once if it waits for input. */
   | { type: 'sendTaskMessage'; taskId: string; text: string }
   /** Take back a message still queued behind a structured task's turn. */

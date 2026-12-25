@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
 import { readSavedPatch } from './taskDiffRead';
@@ -986,6 +987,8 @@ export class Session {
     taskLog: (taskId, attempt) => this.taskLog(taskId, attempt),
     readHandoff: (args) => this.reading.read(args),
     checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
+    waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
+    questionsSaid: (asked) => this.turns.shown.answered(asked),
     below: () => this.reading.subtree(),
     post: (args) => this.reading.post(args),
     taskDiff: (taskId, options) => {
@@ -1115,6 +1118,7 @@ export class Session {
       mutate: (op, notify) => this.mutatePlan(op, notify),
       broadcast: (msg) => this.broadcast(msg),
       broadcastPlan: (turnId) => this.announcePlan(turnId),
+      updatesSent: (updates) => this.turns.updatesSent(updates),
       turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
@@ -1172,7 +1176,8 @@ export class Session {
 
     this.turns = new PlanTurns({
       // A planner turn's start and end move no task, yet a wake-up's reply waiting on the user comes and goes with them.
-      turnStarting: () => {
+      turnStarting: (inputs) => {
+        this.turns.shown.turnStarts(inputs.some((t) => t.source === 'user') ? this.waitsNow() : []);
         this.saves.after();
         this.events.waitsMayHaveChanged(this.plan);
       },
@@ -1248,10 +1253,11 @@ export class Session {
       workStopped: () => this.funds.workStoppedFor() !== null,
       plannerCache: () => ({ ttlMs: this.backend.current().promptCacheTtlMs?.(), requestAt: this.conversation.lastRequestAt }),
       checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
+      waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
       landedWork: () => (this.runMergeView() ? 'pending' : this.runs.mergedRun ? 'merged' : null),
       mergeTarget: () => this.position.mergeTarget(),
       landingError: (taskId) => this.runs.landingErrorOf(taskId),
-      recentOutput: (taskId) => this.orchestrator.attemptReads.liveTail(taskId, { maxLines: 3 })?.text.trim(),
+      recentOutput: (taskId) => this.lastSaid(taskId),
       reportTail: (taskId) => this.reportTail(taskId),
       reported: (taskId, to) => {
         this.store.update(taskId, { reportTo: undefined });
@@ -1271,17 +1277,17 @@ export class Session {
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
-      deliver: async (digest, report, idle, tasks, asks) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}) }),
+      deliver: async (digest, report, idle, tasks, asks, shows) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}), ...(shows ? { shows } : {}) }),
       pump: () => this.turns.pump(),
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
       notice: (level, message) => this.notice(level, message),
       notify: (id, reason) => this.escalationNotifier.announce({ id, kind: 'supervisor-paused', reason }),
     });
-    this.unlistenApprovals = this.approvals.listen(({ request }) => {
+    this.unlistenApprovals = this.approvals.listen(({ id, request }) => {
       if (isRunnerApproval(request) && request.taskId) {
         // Denied by the time this hears of it, below the root (ADR-0056 M8).
-        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: request.subject });
+        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: request.subject, asked: id });
       }
     });
 
@@ -1494,6 +1500,14 @@ export class Session {
       waitingRequests: (taskId) => this.approvals.outstanding()
         .filter(({ request }) => isRunnerApproval(request) && request.taskId === taskId)
         .map(({ id, request }) => ({ id, subject: request.subject })),
+      waitAsked: (taskId) => this.waitAsked(taskId),
+      unread: (asked, actor) => {
+        const { shown } = this.turns;
+        // The user speaks of what they saw waiting as they wrote.
+        if (shown.read(asked) || (actor.kind === 'planner-turn' && shown.stoodAtStart(asked))) return false;
+        shown.answered([asked]);
+        return true;
+      },
       runPlan: (actor, keep) => {
         const left = this.failuresLeftBy(actor);
         return this.runWholePlan(runOrigin(actor), keep ? new Set([...(left ?? []), ...keep]) : left);
@@ -1542,6 +1556,29 @@ export class Session {
       stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
       answerBelow: (id, answer, reason) => this.children.answerWait(id, answer, reason),
     };
+  }
+
+  /**
+   * The one wait the task is in, as its escalation tells it from the next
+   * (ADR-0053), and what it waits with. The words are in the id too: a plan
+   * taken over may use a task's id and count again.
+   */
+  private waitAsked(taskId: string): { asked: string; words: string } | undefined {
+    const task = this.store.get(taskId);
+    if (task?.status !== 'awaiting_user') return undefined;
+    const { attemptReads } = this.orchestrator;
+    const question = attemptReads.liveAttempt(taskId)?.facts.checkpoint;
+    const asked = [task.awaitingReason, task.id, attemptReads.latestAttempt(task), task.waitsEnded ?? 0, createHash('sha256').update(question ?? '').digest('hex').slice(0, 12)].join(':');
+    return { asked, words: question ?? this.lastSaid(taskId) ?? '' };
+  }
+
+  /** Every wait and runner request open now, by its id. */
+  private waitsNow(): string[] {
+    return [...this.store.allTasks.flatMap((task) => this.waitAsked(task.id)?.asked ?? []), ...this.approvals.outstanding().map(({ id }) => id)];
+  }
+
+  private lastSaid(taskId: string): string | undefined {
+    return this.orchestrator.attemptReads.liveTail(taskId, { maxLines: 3 })?.text.trim();
   }
 
   /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */

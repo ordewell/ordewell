@@ -181,6 +181,21 @@ describe('a control from the daemon lands one execution_action line, worded by t
     expect(await json(none)).toMatchObject({ code: 'checkpoint_not_waiting' });
   });
 
+  it('refuses an answer to a question the task no longer asks, naming the one it asks now', async () => {
+    const h = start([task('t1', 1)]);
+    await h.session.execute({ command: 'run_plan' }, { kind: 'user' });
+    void h.latest('t1').callCheckpoint('Drop the table?');
+    await vi.waitFor(() => expect(h.session.awaitsCheckpoint('t1')).toBe(true));
+
+    for (const answer of ['approve', 'reject']) {
+      const stale = await h.post(`tasks/t1/checkpoint/${answer}`, { question: 'Rename the column?', reason: 'No.' });
+      expect(stale.status).toBe(400);
+      expect(await json(stale)).toMatchObject({ code: 'refused', error: expect.stringContaining('Drop the table?') });
+    }
+    expect(h.session.awaitsCheckpoint('t1')).toBe(true);
+    expect((await h.post('tasks/t1/checkpoint/approve', { question: 'Drop the table?' })).status).toBe(200);
+  });
+
   it('hands a raise on an approval to the seam, and leaves a bare approval without one', async () => {
     const h = start([task('t1', 1)]);
     await h.session.execute({ command: 'run_plan' }, { kind: 'user' });

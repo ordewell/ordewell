@@ -451,6 +451,8 @@ export interface PlannerConversationHost {
   turnClaiming?(): void;
   /** A planner turn let the conversation go, so the next one may take it. */
   turnReleased?(): void;
+  /** The run updates a turn is about to be sent, less those left out for room. */
+  updatesSent?(updates: readonly string[]): void;
   /** A turn was let go without ending: abandoned with its plan, or hung. */
   turnDropped?(): void;
   /**
@@ -1660,6 +1662,7 @@ export class PlannerConversation {
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
     const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), account?.length);
+    this.host.updatesSent?.(updates);
     userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates, reopened ? native?.above : undefined);
     // The persisted transcript keeps the raw user message; the model gets the
     // catalog and the current plan (tasks, statuses, edit protocol — once

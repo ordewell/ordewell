@@ -36,6 +36,10 @@ import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChai
 export interface PlannerToolsHost {
   /** What a task waits at a checkpoint with, whole. */
   checkpointQuestion?(taskId: string): string | undefined;
+  /** The id of the one wait the task is in now (ADR-0053). */
+  waitAsked?(taskId: string): string | undefined;
+  /** These waits' questions were said whole in a tool's answer. */
+  questionsSaid?(asked: readonly string[]): void;
   skills(): readonly SkillInfo[];
   /** The open planner turn's id: a call commits its plan or edit only in the turn it was made in. */
   turnId(): string | undefined;
@@ -260,11 +264,13 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       return await host.post?.(args) ?? { text: 'This session has no board.', isError: true };
     },
 
-    async taskQuery({ tasks, fields, catalog, closedRecord }) {
+    async taskQuery({ tasks, fields, catalog, closedRecord }, context) {
       const query: TaskQuery = { tasks: (tasks ?? []).map(String), fields: fields ?? [...TASK_QUERY_TASK_FIELDS], catalog: catalog === true, ...(closedRecord ? { closedRecord } : {}) };
-      return read(host, taskQuerySignature(query), async () => {
+      let said: string[] = [];
+      const reply = await read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
         const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? []), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
+        said = reads.flatMap((one) => ('question' in one && 'id' in one ? host.waitAsked?.(one.id) ?? [] : []));
         return {
           tasks: reads,
           ...(unread ? { unread } : {}),
@@ -272,6 +278,9 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
           ...(query.closedRecord ? closedRecordDetail(host.decisionRecord?.() ?? []) : {}),
         };
       });
+      // What a subagent read, the planner has not.
+      if (!context?.caller?.subagent) host.questionsSaid?.(said);
+      return reply;
     },
 
     async readTask(args) {

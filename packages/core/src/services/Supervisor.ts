@@ -92,9 +92,10 @@ export interface SupervisorHost {
    * (ADR-0037, R2, R3). `idle` marks what a load gave back: it asks for no
    * turn, and waits with the saved inputs while the session stays as loaded
    * (ADR-0029). `tasks` are the tasks it is wholly about, absent when any of it
-   * is about the run. `asks` are those whose waiting question it carries.
+   * is about the run. `asks` are those whose waiting question it carries,
+   * and `shows` the waits whose words it says whole.
    */
-  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[], asks?: readonly string[]): Promise<unknown>;
+  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[], asks?: readonly string[], shows?: readonly string[]): Promise<unknown>;
   /** Start whatever planner turn is now due. */
   pump(): void;
   /** Save what the supervisor gathered: a restart must still deliver a debounced batch (ADR-0029). */
@@ -754,7 +755,8 @@ export class Supervisor {
   private deliver(batch: WakeBatch): void {
     const { own, theirs } = turnsOf(batch);
     const { describe, blockedBy, role } = this.host.digestReader();
-    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role);
+    const shows: string[] = [];
+    const digest = (part: WakeBatch) => wakeUpDigest(part, describe, blockedBy, role, (asked) => shows.push(asked));
     // A failure is the wake-up turn's to handle, in {@link turn}; the batch stays pending meanwhile.
     this.endTold = [...own, ...theirs].find((e) => e.kind === 'run_finished')?.detail ?? this.endTold;
     if (own.length > 0) {
@@ -764,7 +766,7 @@ export class Supervisor {
       const tasks = tasksOf(own);
       const asks = own.flatMap((e) => (e.kind === 'waiting_input' && e.taskId !== undefined ? [e.taskId] : []));
       if (this.idle(own)) void this.host.deliver(text, undefined, true, tasks).catch(() => {});
-      else void this.host.deliver(text, asked, undefined, tasks, ...(asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
+      else void this.host.deliver(text, asked, undefined, tasks, ...(shows.length > 0 ? [asks, shows] : asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
         if (runEnd) this.runEndPending = false;
         this.host.wakeUpEnded(tasks, runEnd, stopped);
       });
@@ -930,6 +932,8 @@ interface DigestItem {
   line: string;
   rank: 0 | 1 | 2;
   taskId?: string;
+  /** The wait whose words the line says whole. */
+  asked?: string;
 }
 
 /** How the overflow line counts each kind of event: read after a number, one or many. */
@@ -983,6 +987,7 @@ export function wakeUpDigest(
   describe: (taskId: string) => string,
   blockedBy: (taskId: string) => string[] = () => [],
   role: (taskId: string) => string | undefined = () => undefined,
+  said: (asked: string) => void = () => undefined,
 ): string {
   const name = (taskId: string) => {
     const whole = describe(taskId);
@@ -1021,6 +1026,7 @@ export function wakeUpDigest(
   }
   const left = items.filter((item) => !shown.has(item));
   const passes = items.filter((item) => item.kind === 'task_passed' && shown.has(item));
+  for (const { asked } of shown) if (asked !== undefined) said(asked);
   return [
     'Run update:',
     ...items.filter((item) => item.kind !== 'task_passed' && shown.has(item)).map((item) => item.line),
@@ -1045,7 +1051,7 @@ function attentionItem(event: RunEvent, describe: (taskId: string) => string, bl
   // The call it hangs in takes nothing from the facts beside it, however long its command.
   const room = RUNNING_LONG_CHARS + hungCall(event.runningLong).length;
   // A task holding work back is why the wake came, whatever else it was held for; so is work every reporter builds on.
-  if (!isHeldEvent(event) || blocked.length > 0 || event.kind === 'landed_blocker') return { kind: event.kind, rank: 0, line: `- ${line}` };
+  if (!isHeldEvent(event) || blocked.length > 0 || event.kind === 'landed_blocker') return { kind: event.kind, rank: 0, line: `- ${line}`, ...(event.asked !== undefined && saidWhole(event) ? { asked: event.asked } : {}) };
   return { kind: event.kind, rank: 1, line: `- ${cut(line, (event.kind === 'running_long' ? room : RIDE_ALONG_CHARS) - 2)}` };
 }
 
@@ -1123,6 +1129,11 @@ function hungCall(facts: RunningLongEvent | undefined): string {
   if (!facts?.openCall || facts.reason === 'open_call') return '';
   const { name, detail, openMs } = facts.openCall;
   return `; its tool call ${name}${detail ? ` (${detail})` : ''} has been open for ${formatElapsed(openMs)} with no result`;
+}
+
+/** Whether a waiting task's words fit its line, which cuts longer ones. */
+function saidWhole({ kind, detail = '' }: RunEvent): boolean {
+  return detail.replace(/\s+/g, ' ').trim().length <= (kind === 'waiting_input' ? QUESTION_CHARS : DETAIL_CHARS);
 }
 
 /** What a waiting task asks, whole up to {@link QUESTION_CHARS} and then with what reads it. */
@@ -1218,7 +1229,7 @@ const refIn = (taskId: string, describe: (taskId: string) => string): string => 
 function shortened(item: DigestItem, describe: (taskId: string) => string): DigestItem {
   if (item.line.length <= SHORT_CHARS) return item;
   const rest = item.taskId === undefined ? 'Ordewell cut this here' : `Ordewell cut this here: task_query ${refIn(item.taskId, describe)} reads the rest`;
-  return { ...item, line: `${textHead(item.line, SHORT_CHARS - rest.length - 6).trimEnd()}…\n  (${rest})` };
+  return { ...item, asked: undefined, line: `${textHead(item.line, SHORT_CHARS - rest.length - 6).trimEnd()}…\n  (${rest})` };
 }
 
 /** One line, cut to fit a digest. */

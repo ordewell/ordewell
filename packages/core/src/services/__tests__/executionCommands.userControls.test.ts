@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { makeSession, FakeRunnerSession, taskOf, fakeConfig, testWorkspace } from './sessionTestKit';
+import { makeSession, showsWaits, FakeRunnerSession, taskOf, fakeConfig, testWorkspace } from './sessionTestKit';
 import { FakeWorktreeIsolation } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -56,7 +56,10 @@ function setup(opts: { isolation?: FakeWorktreeIsolation; maxParallel?: number }
   const latest = (taskId: string) => r.sessions.filter((s) => s.taskId === taskId).at(-1)!;
   const spawned = (taskId: string) => r.spawn.mock.calls.map(([o]) => o).filter((o) => o.taskId === taskId);
   const timeline = () => messages.flatMap((m) => (m.type === 'execution_action' ? [m] : []));
-  const run = (command: ExecutionCommand, actor: ExecutionActor = USER) => session.execute(command, actor);
+  const run = (command: ExecutionCommand, actor: ExecutionActor = USER) => {
+    if (actor.kind !== 'user') showsWaits(session);
+    return session.execute(command, actor);
+  };
   const load = (tasks: Task[], over: Partial<LegacyPlanState> = {}) => session.loadPlan(plan(tasks, over), 'goal', testWorkspace, { persist: false });
   return { session, messages, timeline, latest, spawned, run, load, ...r };
 }

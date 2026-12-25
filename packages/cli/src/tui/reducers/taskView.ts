@@ -168,10 +168,11 @@ function answerApproval(state: TuiState, tv: TaskLogState, sessionId: string, de
  */
 export function answerCheckpoint(state: TuiState, sessionId: string, taskId: string, answer: 'approve' | 'reject', reason = '', raiseTokens?: number): Step {
   const task = findTask(state.tasks, taskId);
-  if (!waitingCheckpoint(task)) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
+  const question = waitingCheckpoint(task);
+  if (!question) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
   // A delegated task's approval reaches its subplanner, and only there does one carry words (ADR-0056 M8).
   const note = answer === 'reject' || task?.type === 'delegated' ? reason.trim() : '';
-  return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, ...(note ? { reason: note } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }]);
+  return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question, ...(note ? { reason: note } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }]);
 }
 
 /**

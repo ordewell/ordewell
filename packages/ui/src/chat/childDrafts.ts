@@ -349,7 +349,7 @@ export function useChildAnswers(bridge: ChatBridge, notify: (notice: ChildNotice
           return { ...current, [key]: { childId, taskId, question, title, draft: root ? EMPTY_ANSWER_DRAFT : form, deliveries: [...(kept?.deliveries ?? []), delivery] } };
         });
         bridge.post(root
-          ? { type: 'answerCheckpoint', answerId, taskId, approved: answer === 'approve', ...(words ? { reason: words } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
+          ? { type: 'answerCheckpoint', answerId, taskId, question, approved: answer === 'approve', ...(words ? { reason: words } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
           : { type: 'answerChildCheckpoint', answerId, childId, taskId, question, answer, ...(words ? { reason: words } : {}) });
         return answerId;
       },

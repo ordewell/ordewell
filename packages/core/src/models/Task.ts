@@ -1139,6 +1139,8 @@ export interface PendingPlanTurn {
   tasks?: string[];
   /** The tasks whose waiting question a supervisor input carries: until a turn takes it, the planner has not read them (ADR-0056 M8). */
   asks?: string[];
+  /** The waits whose question or request its text says whole: a turn that takes it may answer those and no later one (ADR-0029). */
+  shows?: string[];
   /** It goes with the next turn and opens none (ADR-0057 R6). */
   rides?: true;
   /** Who a message comes from where the conversation cannot tell (ADR-0055 D20): it stands or falls with its message, and a turn says it once. */
