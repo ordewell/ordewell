@@ -4,6 +4,13 @@
 import Combine
 import Foundation
 
+/// What a screen holds that works on by itself, and must stop once the screen
+/// is left: whatever else still refers to it may keep it alive.
+@MainActor
+public protocol KeptScreen: AnyObject {
+    func close()
+}
+
 @MainActor
 public final class ScreenKeeper<Route: Hashable>: ObservableObject {
     private struct Key: Hashable {
@@ -27,6 +34,8 @@ public final class ScreenKeeper<Route: Hashable>: ObservableObject {
     /// Lets go of every screen that is not on `path` any more.
     public func keep(only path: [Route]) {
         let open = Set(path)
+        let left = held.filter { !open.contains($0.key.route) }
         held = held.filter { open.contains($0.key.route) }
+        for case let screen as KeptScreen in left.values { screen.close() }
     }
 }

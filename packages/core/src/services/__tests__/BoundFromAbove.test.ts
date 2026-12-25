@@ -68,6 +68,34 @@ describe('what binds from above', () => {
     expect(turn()).toBeNull();
   });
 
+  it('says again within a turn only what a compaction took: not the turn\'s own message, nor what stayed from before it', async () => {
+    const ledger = await open();
+    const { bound, now, turn } = planner(ledger, child(ledger, ROOT_NODE));
+    await pin(ledger, ROOT_NODE, 'First');
+    turn();
+    await pin(ledger, ROOT_NODE, 'Second');
+    bound.news();
+    await pin(ledger, ROOT_NODE, 'Third');
+    bound.unread();
+
+    // Its older rounds went, and with them the answer that said the third.
+    const rounds = bound.restate({ landed: false, rounds: true }).text;
+    expect(rounds).toContain('Third');
+    expect(rounds).not.toMatch(/First|Second/);
+    // The history before it went: its own message still holds the second.
+    const landed = bound.restate({ landed: true, rounds: true }).text;
+    expect(landed).toMatch(/First[^]*Third/);
+    expect(landed).not.toContain('Second');
+    // An agent's own compaction leaves neither.
+    now.compactions = 1;
+    const all = bound.restate('all');
+    expect(all.text).toMatch(/First[^]*Second[^]*Third/);
+    all.sent();
+    expect(bound.unread()).toBeNull();
+    all.told();
+    expect(turn()).toBeNull();
+  });
+
   it('says a pin ended to a context that lost it, once', async () => {
     const ledger = await open();
     const above = boardOf(ledger, ROOT_NODE);

@@ -15,6 +15,7 @@ export class PhoneTransport implements DaemonTransport {
   private readonly streams = new Map<number, (event: StreamEvent) => void>();
   private readonly statusListeners = new Set<(status: { state: string }) => void>();
   private lastStream = 0;
+  private broken = 0;
   private there: boolean;
 
   constructor(private readonly bridge: PhoneBridge, private readonly session: PhoneSessionStart) {
@@ -44,7 +45,21 @@ export class PhoneTransport implements DaemonTransport {
     closed: (stream, code, reason) => this.end(stream, code, reason),
   };
 
+  /** Loads of the session in a row that got no answer, the connection having gone or the answer being too large. */
+  get lostLoads(): number {
+    return this.broken;
+  }
+
   async call(route: string, params?: Readonly<Record<string, string>>, body?: unknown): Promise<DaemonCallResult> {
+    const answer = await this.ask(route, params, body);
+    if (route === 'sessions.load') {
+      if (answer.ok || answer.lost === undefined) this.broken = 0;
+      else if (answer.lost === 'unanswered') this.broken += 1;
+    }
+    return answer;
+  }
+
+  private async ask(route: string, params?: Readonly<Record<string, string>>, body?: unknown): Promise<DaemonCallResult> {
     if (!isSessionRoute(route)) return { ok: false, error: 'That is done on the computer, not from this phone.' };
     let answer;
     try {

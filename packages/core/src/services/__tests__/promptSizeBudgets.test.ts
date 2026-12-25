@@ -61,7 +61,7 @@ function planTrailer({ running, tools, first = false }: { running: boolean; tool
   };
   const conversation = new PlannerConversation(host as unknown as ConstructorParameters<typeof PlannerConversation>[0]);
   const view = () => (conversation as unknown as { planView(): PlanView }).planView();
-  const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => heldOf([]) });
+  const blocks = new PromptBlocks({ catalog: () => null, plan: view, compactions: () => 0, record: () => [], seeded: () => heldOf([]), skills: () => ({ loaded: [], replayed: [], message: [], called: [] }) });
   blocks.next().heard();
   executing = running;
   if (!first) blocks.next().heard();

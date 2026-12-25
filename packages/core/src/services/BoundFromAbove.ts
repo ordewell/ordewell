@@ -2,6 +2,7 @@ import { namedFew } from '../models/Board';
 import type { TaskScope } from '../models/Delegation';
 import { flattenTasksWithParents, type Task } from '../models/Task';
 import type { NodeBoard } from './Board';
+import type { LostContext } from './PromptBlocks';
 
 /** What a subplanner's context is told of the plans above it, read afresh each time. */
 export interface AboveSource {
@@ -65,6 +66,8 @@ export class BoundFromAbove {
   private held: Held;
   /** What the open turn's own message brings its context to, before that turn lands: null outside one. */
   private sent: Held | null = null;
+  /** The newest turn's message, which a compaction of what came before it leaves: what it said itself, and what it left its context holding in all. */
+  private message: { own: Held; all: Held } | null = null;
   /** Counts what was read, so a turn that lands does not take back what was told during it. */
   private readings = 0;
   private lastTold = 0;
@@ -83,6 +86,7 @@ export class BoundFromAbove {
     this.prompt = { goal: this.source.goal(), scope: scopeText(this.scope) };
     this.held = this.bare();
     this.sent = null;
+    this.message = null;
   }
 
   /** What the live context was told, for a process that takes its session up; undefined where a compaction may have taken it out. */
@@ -96,9 +100,31 @@ export class BoundFromAbove {
    * it up: whichever of the two messages is sent, the context ends up level.
    */
   news(saved?: AboveHeld): AboveNews | null {
-    const news = this.since(saved ? { ...this.prompt, scope: saved.scope, pins: new Set(saved.pins), handoffs: true, compactions: this.compactions() } : this.live(this.held));
-    this.sent = news.now;
+    const before = saved ? { ...this.prompt, scope: saved.scope, pins: new Set(saved.pins), handoffs: true, compactions: this.compactions() } : this.live(this.held);
+    const news = this.since(before);
+    const { now } = news;
+    this.sent = now;
+    this.message = {
+      all: now,
+      own: {
+        ...now, handoffs: !before.handoffs, pins: new Set([...now.pins].filter((pin) => !before.pins.has(pin))),
+        ...(now.goal === before.goal ? { goal: this.prompt.goal } : {}), ...(now.scope === before.scope ? { scope: this.prompt.scope } : {}),
+      },
+    };
     return news.text ? { text: news.text, told: news.told } : null;
+  }
+
+  /**
+   * What a compaction in the middle of the open turn took out of its context
+   * (ADR-0002), as it stands now, for the note that says the rest again. An
+   * answer that turn read since the compaction is not said twice. Reading it
+   * changes nothing: `sent` is for a note that reached the planner, and `told`
+   * for its turn once that lands.
+   */
+  restate(lost: LostContext): AboveNews & { sent(): void } {
+    const kept = lost === 'all' || !this.message ? this.live(this.sent ?? this.held) : lost.landed ? this.message.own : this.message.all;
+    const { text, now, told } = this.since(kept);
+    return { text, told, sent: () => { this.sent = now; } };
   }
 
   /** What a turn under way has not read, its own message counted, for the answer to a call it makes: from then on its context holds it. */

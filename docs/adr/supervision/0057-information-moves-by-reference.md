@@ -442,6 +442,8 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   below have it and which run or ended without it, after a restart too. What a context holds is kept apart
   from it, and starts from its prompt: one that lost the rest, by a compaction or a replay, is told all of
   it again, and which pins its planner once read have ended, since what it made of them may remain. A
+  compaction in the middle of a turn has it told within that turn, in the one note that says the plan and
+  the record again ([ADR-0002](../planner/0002-planner-as-conversation-loop.md)), which counts it as binding. A
   native session taken up again is sent a message that leaves out what it was told. Its runner may refuse
   it, so the replay that follows is sent the other, whole.
 

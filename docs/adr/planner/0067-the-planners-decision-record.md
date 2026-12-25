@@ -248,4 +248,5 @@ the summary alone.
 - 2026-12-23 — a second review's fix: where a failed or stopped turn dropped the message a constraint came from, "later" is judged by when a message was sent, so the next one can replace it.
 - 2026-12-23 — a constraint keeps a mark of the message it came from, in place of working it out from the transcript: that message sent again after a limit or a pause no longer closes it, and a correction that repeats its words does.
 - 2026-12-23 — a review's fixes: a correction that repeats its source as a line of its own can be quoted whole, and a message keeps one place before and after it lands, also after a rewind to a message a wake-up rode with.
+- 2026-12-25 — a compaction in the middle of a turn has the record said again in that turn, and a turn that fails after one no longer counts as having told it ([ADR-0002](0002-planner-as-conversation-loop.md)). Before it, the record came back only with the next turn, and not at all after a failed one.
 - 2026-12-25 — from review: a child plan's goal no longer passes for the user's words.

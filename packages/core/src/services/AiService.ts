@@ -149,6 +149,8 @@ export interface ContextCondenseRequest {
   record?: string | null;
   /** The images the user's messages were sent with, as placeholders: the live context holds only those messages' words. Unset with `replay`, whose messages carry them. */
   images?: readonly string[];
+  /** The user's own words from before the last summary (`earlierWords`). */
+  words?: readonly string[];
   /** Liveness and spend: each summary call's usage, which measures nothing of the planner's context. */
   onProgress: (progress: ResearchProgress) => void;
   signal?: AbortSignal;

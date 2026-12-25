@@ -2454,7 +2454,8 @@ export class DaemonSessionHost {
         return;
       }
       if (!isFrame(event.frame)) return;
-      this.rejoinBackoff.reset();
+      // A socket that greets and then closes, each time, is no success: the pause goes on growing.
+      if (event.frame.type !== 'connected') this.rejoinBackoff.reset();
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }

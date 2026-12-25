@@ -4,6 +4,7 @@ import { DAEMON_CONTRACT, encodePairedPhones, encodeRelayFrame, generateEd25519,
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { removeDir } from '@ordewell/core/testing';
 import { AT, PROJECT, startComputer, startDaemon, type Computer } from './linkHarness';
 import { encodeRaw } from './rawCall';
@@ -223,6 +224,20 @@ describe('a paired phone', () => {
     // And it may come back.
     await phone.connect();
     expect((await phone.call('GET', '/api/server')).status).toBe(200);
+  });
+
+  it('is sent a large answer in frames iOS still takes once the relay has compressed them', async () => {
+    const phone = await computer.pairedPhone();
+    computer.pool.getSettings.mockReturnValue({ note: 'x'.repeat(400_000) });
+    relay.passed.length = 0;
+
+    const answer = await phone.call('GET', `/api/settings?${AT}`);
+
+    expect(answer.body.note).toHaveLength(400_000);
+    // Ciphertext does not shrink: deflate adds to it, most with its smallest tables, and iOS holds what arrives to the relay's largest frame.
+    const compressed = relay.passed.filter(({ from }) => from === 'computer').map(({ payload }) => deflateRawSync(encodeRelayFrame({ kind: 'data', peer: phone.key, payload }), { memLevel: 1 }).length);
+    expect(compressed.length).toBeGreaterThan(5);
+    expect(Math.max(...compressed)).toBeLessThanOrEqual(65_568);
   });
 
   it("is held to the daemon's body cap", async () => {

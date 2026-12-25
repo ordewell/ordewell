@@ -68,6 +68,7 @@ public final class ComputerChannel: ObservableObject {
     // MARK: - What a screen asks
 
     /// One daemon route. Answered once: with what the daemon said, or with what is known of a call that got no answer.
+    /// A cancelled task gives it up: its answer is not sent, or stops coming, and what the computer already took it still does.
     public func call(_ method: ChannelMethod, _ path: String, body: Data = Data()) async -> Outcome {
         guard let channel, state == .open else { return .notMade(Self.away) }
         let id: UInt32
@@ -78,10 +79,24 @@ public final class ComputerChannel: ObservableObject {
         } catch {
             return .notMade("This phone has too much under way. Try again in a moment.")
         }
-        return await withCheckedContinuation {
-            calls[id] = $0
-            pump()
+        let session = generation
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation {
+                calls[id] = $0
+                pump()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.giveUp(id, session) }
         }
+    }
+
+    /// `session`: ids start again in each, so one of the last is not this one's to close.
+    private func giveUp(_ id: UInt32, _ session: Int) {
+        guard session == generation, let call = calls.removeValue(forKey: id) else { return }
+        let left = departed.remove(id) != nil
+        channel?.close(id, ChannelClose(code: ChannelClose.cancelled))
+        pump()
+        call.resume(returning: left ? .unanswered(Self.givenUp) : .notMade(Self.givenUp))
     }
 
     /// Follows one of the daemon's sockets until it closes, which is always told, or `unfollow`.
@@ -226,12 +241,13 @@ public final class ComputerChannel: ObservableObject {
         // The link said so before it asked the daemon anything.
         case ChannelClose.unavailable: return .notMade("The Ordewell that holds this session did not answer. Try again in a moment.")
         case ChannelClose.refused: return .notMade("The computer does not take that from a phone.")
-        case ChannelClose.tooLarge: return .unanswered("The computer’s answer was too large to send here.")
+        case ChannelClose.tooLarge: return .unanswered("The computer’s answer is too large to send to a phone. Trying again will not change that: open it on the computer.")
         default: return .unanswered(broke)
         }
     }
 
     private static let broken = 1006
     private static let away = "The computer is not connected."
-    private static let broke = "The connection ended before the computer answered."
+    static let broke = "The connection broke before the computer’s whole answer arrived."
+    private static let givenUp = "This was given up before the computer answered."
 }

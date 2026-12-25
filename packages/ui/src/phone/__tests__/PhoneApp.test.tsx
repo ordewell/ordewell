@@ -180,6 +180,47 @@ describe('the session screen on a phone', () => {
     expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
   });
 
+  it('stops asking for a session that broke the connection twice, says so, and opens it when the person tries again', async () => {
+    const phone = computer();
+    phone.answers.set('sessions.load', { lost: 'unanswered', error: 'The connection broke.' });
+    await show(phone);
+    const returns = async () => { await act(async () => { phone.transport.events.status(false); phone.transport.events.status(true); await new Promise((resolve) => { setTimeout(resolve, 0); }); }); };
+    for (let i = 0; i < 5; i++) await returns();
+    expect(phone.count('sessions.load')).toBe(2);
+    expect(screen.getByRole('alert').textContent).toMatch(/^The connection broke\..*tried twice/);
+
+    // Asked for while the connection is away, it opens as soon as it is back.
+    act(() => phone.transport.events.status(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('alert').textContent).toContain('opens when the connection is back');
+    phone.answers.delete('sessions.load');
+    await act(async () => { phone.transport.events.status(true); });
+    expect(await screen.findByRole('tab', { name: /^Chat/ })).toBeTruthy();
+  });
+
+  it('goes on reading a session that is on screen, however often the connection broke under it', async () => {
+    const phone = await show();
+    phone.answers.set('sessions.load', { lost: 'unanswered', error: 'The connection broke.' });
+    const again = async () => { await act(async () => { await phone.transport.call('sessions.load', { id: 's1' }); }); };
+    await again(); await again(); await again();
+    phone.answers.delete('sessions.load');
+    const before = phone.count('sessions.load');
+    await act(async () => { phone.host.refreshPlan(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    await waitFor(() => expect(phone.count('sessions.load')).toBeGreaterThan(before));
+    expect(phone.host.leftAlone).toBe(false);
+  });
+
+  it('says that it is loading while a session that did not load is tried again', async () => {
+    const phone = computer();
+    phone.answers.set('sessions.load', { lost: 'unanswered', error: 'The connection broke.' });
+    await show(phone);
+    expect(screen.getByRole('alert').textContent).toContain('The connection broke.');
+    phone.bridge.call.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Loading the session…')).toBeTruthy();
+  });
+
   it('opens a link in a message only when it is tapped, through the app', async () => {
     const phone = computer();
     phone.held.history = [{ role: 'assistant', content: 'See [the docs](https://example.com/docs) <img src="https://example.com/x.png">', timestamp: '2026-01-01T00:00:00.000Z' }];
