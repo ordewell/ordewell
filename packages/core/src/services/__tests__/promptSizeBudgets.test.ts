@@ -99,9 +99,9 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
   ['planner tools: flat', () => listing(PLANNER_TOOLS), 26_710],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_350],
-  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_300],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_700],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_250],
+  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_230],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_620],
   ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 27_810],
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
   ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 24_100],
