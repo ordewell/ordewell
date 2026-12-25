@@ -136,7 +136,7 @@ Judgment stays the planner's.
   |---|---|---|
   | token budget | the tree's, from the delegation setting | carved (M5) |
   | wall-clock time | none | carved; a day when the task states none |
-  | depth, delegated tasks per plan, tasks per plan | ADR-0055 D19 | the same or lower |
+  | depth | ADR-0055 D19 | one level less |
   | allowed runners and models | what `SessionCatalog` allows | a subset |
 
   A child's `SessionCatalog` assigns inside the runners and models its mandate holds
@@ -145,8 +145,8 @@ Judgment stays the planner's.
   from a running child and never hand one back; one set back to the empty list that
   allows any stays the list the child was carved with. A delegated task's fields ask
   for grants, tokens, wall-clock time and protected paths and nothing else, so a child
-  holds these limits at its parent's values until a field asks for fewer, and depth
-  and the two task limits bind at ADR-0055 D19's numbers.
+  holds these limits at its parent's values until a field asks for fewer. None counts the
+  tasks a plan holds over its life (ADR-0055 D19).
 
   Wall-clock time stops while the tree is held on a usage limit, a task's or a
   subplanner's own, up to that limit's reset: a resume waiting on a slot past it
@@ -166,7 +166,6 @@ Judgment stays the planner's.
   | `autonomy` | the lower |
   | tokens, wall-clock time | carved from what the parent has left |
   | depth | the parent's less one, refused at 0 |
-  | delegated tasks, tasks per plan | the lesser |
   | runners, models | intersect, refused where nothing is kept: a model list left empty allows any, so an empty result would be the widest answer |
   | exclusions | accumulate |
   | `effectRules` | append: a command must match at every level, so no rule is widened by a wildcard, a `!` rule holds below its level, and no rules are intersected as text |
@@ -670,3 +669,4 @@ Judgment stays the planner's.
 - 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
+- 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.

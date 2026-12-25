@@ -18,7 +18,7 @@ const PR = { commands: [['gh', 'pr', 'create', '--title', 'It works', '--body', 
 const rootOf = (over: Partial<RootSettings> & { excludes?: string[]; rules?: string[] } = {}): Mandate => {
   const { excludes = [], rules = [], ...settings } = over;
   return rootMandate({
-    level: 'off', autorun: true, autonomous: true, delegationTokens: 100_000_000, runners: ['claude-code'], models: {}, shape: { depth: 3 },
+    level: 'off', autorun: true, autonomous: true, delegationTokens: 100_000_000, runners: ['claude-code'], models: {}, depth: 3,
     // As a session reads them: the built-in reads and their exclusions, then the user's own.
     effects: parseEffectAllowlist(rules, [...DEFAULT_PLANNER_ALLOWLIST, ...excludes], 'linux', excludes),
     ...settings,

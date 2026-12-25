@@ -255,7 +255,7 @@ export { ExecutionCommands } from './services/ExecutionCommands';
 export { checkpointCommand, checkpointNotWaiting, type CheckpointCommand } from './services/checkpointAnswer';
 export { approvalCommand, APPROVAL_NOT_OUTSTANDING, type ApprovalCommand } from './services/approvalAnswer';
 export type { ExecutionCommand, CommandOutcome, CommandPayload, Consent, LoopGuard, ExecutionHost } from './services/ExecutionCommands';
-export { FLOOR_GRANTS, GRANTS, SHAPE_LIMITS, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
+export { FLOOR_GRANTS, GRANTS, DEPTH_LIMIT, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';
 export { parseExecutionCommand, type ParsedCommand } from './services/executionCommandShape';
 export { DEFAULT_AUTONOMOUS_MODE, DEFAULT_SUPERVISOR_RETRY_LIMIT, DEFAULT_WAKE_UP_READ_BUDGET } from './services/runSettingsDefaults';
 export type { GuardTrip, GuardTarget } from './services/LoopGuards';
@@ -444,11 +444,11 @@ export * from './utils/attachmentStore';
 export { mintSessionId } from './utils/sessionId';
 export { extractPrdBlock, savePrdMarkdown, sanitizeSlug } from './utils/prdStore';
 export type { PrdBlock } from './utils/prdStore';
-export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeShapeSummary } from './services/runSettingsText';
+export { ACT_RISK, AUTORUN_RISK, delegationOffered, containersOffered, DELEGATION_NETWORK_RISK, DELEGATION_RISK, PLANNED_WITH_LABEL, parallelHint, parallelScope, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, automergeSummary, autorunSummary, delegationSummary, keptDelegationBudget, rememberDelegationBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, NOT_A_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, parseTreeBudget, treeBudgetField, treeTokens, parseCount, parseDelegation, parseSwitch, supervisorSummary, trailerSummary, treeBudgetWarning, treeDepthSummary } from './services/runSettingsText';
 export { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS } from './services/Supervisor';
 export { CLIENT_SURFACES, SURFACE_CONTROLS, clientSurface, type ClientSurface, type Surface } from './services/surfaceControls';
 export { SettingsService, getSettingsPath, runSettingsOf, RunSettingsError, type UserSettings } from './services/SettingsService';
-export { MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings, type TreeShape } from './services/runSettingsDefaults';
+export { MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SUGGESTED_SESSION_DELETION_DAYS, type GlobalRunSettings } from './services/runSettingsDefaults';
 export {
   PlannerModelMemory,
   type PlannerModelChoice,

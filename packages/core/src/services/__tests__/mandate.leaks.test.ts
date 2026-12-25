@@ -24,7 +24,7 @@ function mandateOf(grants: readonly Grant[], over: Partial<Mandate> = {}): Manda
     grants: new Set(grants),
     grantable: new Set(grants),
     autonomy: 'full',
-    limits: { tokens: 1000, wallClockMs: 1000, depth: 1, delegatedTasks: 2, tasksPerPlan: 5, runners: ['claude-code'], models: {} },
+    limits: { tokens: 1000, wallClockMs: 1000, depth: 1, runners: ['claude-code'], models: {} },
     exclusions: { protectedPaths: [] },
     effectRules: [],
     ownEffectRules: [],

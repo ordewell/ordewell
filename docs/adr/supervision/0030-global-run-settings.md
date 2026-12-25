@@ -108,7 +108,7 @@ There is no per-plan value and no per-workspace override.
 - **A save keeps what this build cannot read.** A key it does not know, or a
   value it cannot parse, goes back to the file as it was, so an older build
   sharing `~/.ordewell` does not undo a newer one. A key this build sets is its
-  own. Only the retired `tdd`, `verification` and `runnerTransport` are dropped.
+  own. Only the retired `tdd`, `verification`, `runnerTransport`, `delegatedTasksPerPlan` and `tasksPerChildPlan` are dropped.
 
 | setting | values | default |
 |---|---|---|
@@ -125,8 +125,6 @@ There is no per-plan value and no per-workspace override.
 | delegation (ADR-0055 D21), shown as Subplanners | off, or a tree's budget in tokens | **off** |
 | kept tree budget (`delegationBudget`, not in the panels) | whole number ≥ 0; 0 is none entered | 0 |
 | a tree's depth (`delegationDepth`, ADR-0055 D19) | whole number, 1 to 4 | 2 |
-| delegated tasks per plan (`delegatedTasksPerPlan`, D19) | whole number, 1 to 30 | 8 |
-| tasks per child plan (`tasksPerChildPlan`, D19) | whole number, 1 to 100 | 30 |
 
 Watch becomes the default because it only reads and writes notes to the user:
 it never acts, and it makes the planner's watching of a run something a new
@@ -187,7 +185,7 @@ unreadable means off.
 | `ordewell autorun [on\|off]` | autorun |
 | `ordewell connectors [on\|off]` | whether tasks use the claude.ai connectors |
 | `ordewell delegation [on\|off\|<tokens>]` | Subplanners on or off (`on` uses the kept budget), and a tree's token budget: a plain count, or millions as `200M` |
-| `ordewell delegation depth\|tasks\|child-tasks <n>` | a tree's depth, delegated tasks per plan and tasks per child plan |
+| `ordewell delegation depth <n>` | a tree's depth; `tasks` and `child-tasks`, which set removed limits, say so |
 | `ordewell parallel [<n>]` | tasks that run at once |
 
 Parallel is the exception to the one store: the TUI keeps it in `.env` and
@@ -211,10 +209,10 @@ that turns nothing on and that the mandate never reads: turning on again uses it
 With none ever entered, a surface with a box offers 200 million tokens in it and one
 without says so (ADR-0055 D19), but the user confirms the budget, as typed or
 changed, before anything is saved, so no default stands in for it and cancelling
-saves nothing. Every surface warns of a budget under 30,000,000, and takes and shows it in millions of tokens. A tree's three shape limits (ADR-0055 D19) are kept
+saves nothing. Every surface warns of a budget under 30,000,000, and takes and shows it in millions of tokens. A tree's depth (ADR-0055 D19) is kept
 the same way, and set wherever the switch is: the desktop's Settings beside it while
 it is on, the TUI's `/settings`, the chat's Run block in the desktop and VS Code, the
-phone's session settings, and `ordewell delegation depth|tasks|child-tasks <n>`. A value past its cap is refused
+phone's session settings, and `ordewell delegation depth <n>`. A value past its cap is refused
 when saved.
 The plan pane's `G`, `W` and `L` and VS
 Code's plan-card controls are removed: one route per setting. `L` had no job
@@ -708,4 +706,5 @@ the daemon reads it from there at generation.
 - 2026-12-24: a change of Subplanners reaches that session's open planner with the user's next message (ADR-0055 D21); every other open session keeps its own, as before, and each surface now says so.
 - 2026-12-24: a tree's budget is typed and shown in millions of tokens on every surface and stored as a count; the first one offered is 200,000,000, and each warns under 30,000,000 (ADR-0055 D19).
 - 2026-12-23 — unused sessions can be deleted whole (`sessionDeletionDays`), off by default, 30 to 3650 days counted from the choice at the earliest ([#658](https://github.com/ordewell/ordewell/issues/658)). Only the desktop's Settings > Advanced and `settings.json` set it, and the desktop asks first.
-- 2026-12-25: the phone's session settings hold Subplanners, its tree budget and the shape limits, and refuse a typed budget under the 3,000,000 tokens a delegated task needs at least (ADR-0055 D19).
+- 2026-12-25: the phone's session settings hold Subplanners, its tree budget and depth, and refuse a typed budget under the 3,000,000 tokens a delegated task needs at least (ADR-0055 D19).
+- 2026-12-25 — `delegatedTasksPerPlan` and `tasksPerChildPlan` are removed (ADR-0055 D19): a saved one is dropped, one an older client sends is ignored, and their two `ordewell delegation` words say the limit is gone.

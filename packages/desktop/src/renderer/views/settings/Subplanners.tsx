@@ -1,14 +1,14 @@
 import { useState } from 'react';
-import { Badge, Button, childTasksHint, delegatedTasksHint, depthHint, SUBPLANNERS_HINT } from '@ordewell/ui/design';
+import { Badge, Button, depthHint, SUBPLANNERS_HINT } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, DEPTH_LIMIT, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
 import TreeBudgetField, { TreeBudgetInput, UseSuggestedBudget } from './TreeBudgetField';
 
 /**
  * Subplanners (ADR-0055 D19, ADR-0056 M9): one switch, a tree budget of 0 being off.
  * Turning off writes only the budget, so the daemon keeps it and the tree's
- * shape for next time. Turning on asks first, and a first budget is the
+ * depth for next time. Turning on asks first, and a first budget is the
  * user's to confirm: the box offers core's suggestion, and nothing is saved
  * until Turn on.
  */
@@ -56,28 +56,10 @@ export function Subplanners({ run, pending, busy, onChange }: {
             label="Maximum depth"
             value={run.delegationDepth}
             min={1}
-            max={SHAPE_LIMITS.depth.hard}
+            max={DEPTH_LIMIT.hard}
             busy={busy}
-            hint={(n) => depthHint(n, SHAPE_LIMITS.depth.hard)}
+            hint={(n) => depthHint(n, DEPTH_LIMIT.hard)}
             onCommit={(delegationDepth) => { void onChange({ delegationDepth }); }}
-          />
-          <NumberField
-            label="Delegated tasks per plan"
-            value={run.delegatedTasksPerPlan}
-            min={1}
-            max={SHAPE_LIMITS.delegatedTasks.hard}
-            busy={busy}
-            hint={(n) => delegatedTasksHint(n, SHAPE_LIMITS.delegatedTasks.hard)}
-            onCommit={(delegatedTasksPerPlan) => { void onChange({ delegatedTasksPerPlan }); }}
-          />
-          <NumberField
-            label="Tasks per child plan"
-            value={run.tasksPerChildPlan}
-            min={1}
-            max={SHAPE_LIMITS.tasksPerPlan.hard}
-            busy={busy}
-            hint={(n) => childTasksHint(n, SHAPE_LIMITS.tasksPerPlan.hard)}
-            onCommit={(tasksPerChildPlan) => { void onChange({ tasksPerChildPlan }); }}
           />
         </div>
       )}

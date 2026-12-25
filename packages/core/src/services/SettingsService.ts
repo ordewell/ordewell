@@ -3,7 +3,7 @@ import * as path from 'path';
 import { getSettingsPath, migrateOldConfigDir } from '../utils/globalDataDir';
 import { withFileLock } from '../utils/fileLock';
 import type { SupervisorLevel } from '../models/Execution';
-import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RUN_SETTINGS_DEFAULTS, SHAPE_LIMITS, type GlobalRunSettings } from './runSettingsDefaults';
+import { DEFAULT_AUTONOMOUS_MODE, MAX_LOG_CLEANUP_DAYS, MAX_SESSION_DELETION_DAYS, MIN_LOG_CLEANUP_DAYS, MIN_SESSION_DELETION_DAYS, RETIRED_RUN_SETTINGS, RUN_SETTINGS_DEFAULTS, DEPTH_LIMIT, type GlobalRunSettings } from './runSettingsDefaults';
 import { parseAutonomyFlag } from './ModeResolver';
 import { containersOffered, rememberDelegationBudget } from './runSettingsText';
 import type { SessionDeletion } from './sessionDeletion';
@@ -23,12 +23,6 @@ export class RunSettingsError extends Error {
 }
 
 const SUPERVISOR_LEVELS: readonly SupervisorLevel[] = ['off', 'watch', 'act'];
-
-/** A shape limit's check: at least 1, and never past the cap a node is refused at (ADR-0055 D19). */
-const shapeCheck = (limit: keyof typeof SHAPE_LIMITS, refusal: string) => ({
-  valid: (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= SHAPE_LIMITS[limit].hard,
-  refusal: `${refusal}, 1 to ${SHAPE_LIMITS[limit].hard}.`,
-});
 
 /** Each value's own check, so a hand-edited file and a refused update agree on what is usable. */
 const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown) => v is GlobalRunSettings[K]; refusal: string } } = {
@@ -76,9 +70,11 @@ const RUN_SETTING_CHECKS: { [K in keyof GlobalRunSettings]: { valid: (v: unknown
     valid: (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0,
     refusal: 'The kept delegation budget must be a whole number of tokens.',
   },
-  delegationDepth: shapeCheck('depth', 'The tree\'s depth must be a whole number of levels'),
-  delegatedTasksPerPlan: shapeCheck('delegatedTasks', 'Delegated tasks per plan must be a whole number'),
-  tasksPerChildPlan: shapeCheck('tasksPerPlan', 'Tasks per child plan must be a whole number'),
+  // Never past the cap a node is refused at (ADR-0055 D19).
+  delegationDepth: {
+    valid: (v): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= DEPTH_LIMIT.hard,
+    refusal: `The tree's depth must be a whole number of levels, 1 to ${DEPTH_LIMIT.hard}.`,
+  },
 };
 
 const RUN_SETTING_KEYS = Object.keys(RUN_SETTING_CHECKS) as (keyof GlobalRunSettings)[];
@@ -124,8 +120,6 @@ export interface UserSettings {
   delegationConfirmed?: boolean;
   delegationBudget?: number;
   delegationDepth?: number;
-  delegatedTasksPerPlan?: number;
-  tasksPerChildPlan?: number;
   /**
    * Whether an API planner prunes its own context ahead of a call that would
    * pass 90% of its model's window. Absent means on. Set in the file only:
@@ -267,7 +261,7 @@ const WATCH_CATCH_UP_MS = [500, 2_000, 10_000];
 const warnedSettingsProblems = new Set<string>();
 
 /** Settings older builds wrote that this project removed; a save drops them rather than keeping them for a newer build. */
-const RETIRED_SETTINGS = new Set(['tdd', 'verification', 'runnerTransport']);
+const RETIRED_SETTINGS = new Set(['tdd', 'verification', 'runnerTransport', ...RETIRED_RUN_SETTINGS]);
 
 export class SettingsService {
   private filePath: string;

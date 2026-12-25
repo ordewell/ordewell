@@ -1,9 +1,9 @@
 import type { ExecutionCommandName, SupervisorLevel } from '../models/Execution';
 import type { RunnerId, Task } from '../models/Task';
 import type { EffectRules } from './effectAllowlist';
-import { SHAPE_LIMITS, type TreeShape } from './runSettingsDefaults';
+import { DEPTH_LIMIT } from './runSettingsDefaults';
 
-export { SHAPE_LIMITS, type TreeShape };
+export { DEPTH_LIMIT };
 
 /**
  * The mandate (ADR-0056): what a node may do without a person, and within what
@@ -34,8 +34,6 @@ export interface MandateLimits {
   wallClockMs: number | null;
   /** How many levels may still open below this node. */
   depth: number;
-  delegatedTasks: number;
-  tasksPerPlan: number;
   runners: readonly RunnerId[];
   /** The models a runner is held to; a runner not named may use any it offers, as the user's allowlist reads. */
   models: Readonly<Record<RunnerId, readonly string[]>>;
@@ -77,8 +75,8 @@ export interface RootSettings {
   autonomous: boolean;
   /** The tree's budget; 0 is delegation off (ADR-0055 D21). */
   delegationTokens: number;
-  /** The tree's shape as the user set it; what it leaves out is at its default (ADR-0055 D19). */
-  shape?: Partial<TreeShape>;
+  /** How deep the user lets the tree go; absent is the default (ADR-0055 D19). */
+  depth?: number;
   /** The effect allowlist, absent where nothing was read. */
   effects?: EffectRules;
   runners: readonly RunnerId[];
@@ -97,8 +95,6 @@ export interface MandateRequest {
   tokens?: number;
   wallClockMs?: number;
   depth?: number;
-  delegatedTasks?: number;
-  tasksPerPlan?: number;
   runners?: readonly RunnerId[];
   models?: Readonly<Record<RunnerId, readonly string[]>>;
   protectedPaths?: readonly string[];
@@ -128,11 +124,9 @@ const LEVEL_GRANTS: Record<SupervisorLevel, readonly Grant[]> = {
 /** What delegation on lets a subplanner hold, whatever the root's level: the level is what the root planner does in its own turns (M2). */
 const DELEGATED_GRANTS: readonly Grant[] = [...FLOOR_GRANTS, 'research', 'delegate'];
 
-/** A root's shape limit: the user's, held within 1 and D19's hard cap, as a child's is held within its parent's (ADR-0055 D19). */
-function rootShape(shape: Partial<TreeShape> | undefined, limit: keyof TreeShape): number {
-  const { default: fallback, hard } = SHAPE_LIMITS[limit];
-  const set = shape?.[limit];
-  return set === undefined || !Number.isFinite(set) ? fallback : Math.min(hard, Math.max(1, Math.floor(set)));
+/** A root's depth: the user's, held within 1 and the hard cap, as a child's is held within its parent's (ADR-0055 D19). */
+function rootDepth(set: number | undefined): number {
+  return set === undefined || !Number.isFinite(set) ? DEPTH_LIMIT.default : Math.min(DEPTH_LIMIT.hard, Math.max(1, Math.floor(set)));
 }
 
 /**
@@ -159,9 +153,7 @@ export function rootMandate(settings: RootSettings): Mandate {
     limits: {
       tokens: settings.delegationTokens,
       wallClockMs: null,
-      depth: rootShape(settings.shape, 'depth'),
-      delegatedTasks: rootShape(settings.shape, 'delegatedTasks'),
-      tasksPerPlan: rootShape(settings.shape, 'tasksPerPlan'),
+      depth: rootDepth(settings.depth),
       runners: settings.runners,
       models: settings.models,
     },
@@ -198,13 +190,6 @@ type Rules<Of, From> = { [K in keyof Of]-?: (parent: From, request: MandateReque
 
 const listed = (grants: Iterable<Grant>): string => [...grants].sort().join(', ') || 'nothing';
 
-const lesser = (limit: 'delegatedTasks' | 'tasksPerPlan') => (parent: MandateLimits, request: MandateRequest): Ruled<number> => {
-  const { hard } = SHAPE_LIMITS[limit];
-  const asked = request[limit];
-  if (asked !== undefined && asked > hard) return { refused: { field: `limits.${limit}`, asked: String(asked), there: `a hard limit of ${hard}` } };
-  return { value: Math.min(parent[limit], asked ?? parent[limit]) };
-};
-
 /**
  * An empty list allows any model, as the user's allowlist reads, so a set that
  * keeps nothing is refused here: written down, it would be the widest answer.
@@ -235,12 +220,10 @@ const LIMIT_RULES: Rules<MandateLimits, MandateLimits> = {
   },
   depth: ({ depth }, { depth: asked }) => {
     if (depth <= 0) return { refused: { field: 'limits.depth', asked: 'a child', there: 'no depth left' } };
-    const { hard } = SHAPE_LIMITS.depth;
+    const { hard } = DEPTH_LIMIT;
     if (asked !== undefined && asked > hard) return { refused: { field: 'limits.depth', asked: String(asked), there: `a hard limit of ${hard}` } };
     return { value: childDepth(depth, asked) };
   },
-  delegatedTasks: lesser('delegatedTasks'),
-  tasksPerPlan: lesser('tasksPerPlan'),
   runners: ({ runners }, { runners: asked }) => {
     if (!asked) return { value: runners };
     const kept = runners.filter((runner) => asked.includes(runner));
