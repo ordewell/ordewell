@@ -13,7 +13,7 @@ const place = (node: string): string => node.split('/').slice(1).join('/');
 const ENDS: Partial<Record<TreePlanRow['status'], StatusId>> = { completed: 'passed', failed: 'failed', skipped: 'skipped' };
 
 /** How a plan's line is marked, and where it stands in its page: what waits, failed or runs before what needs no eye. */
-function lookOf(row: TreePlanRow, asksPerson: boolean): { status: StatusId; label: string; rank: number } {
+export function lookOf(row: TreePlanRow, asksPerson: boolean): { status: StatusId; label: string; rank: number } {
   if (asksPerson) return { status: 'needs-you', label: 'Needs you', rank: 0 };
   if (row.state === 'ended') {
     const status = ENDS[row.status] ?? 'not-started';

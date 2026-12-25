@@ -1,5 +1,7 @@
 import type { AccountLimitSnapshot, ChildPlanEntry, ChildPlanView, SessionMessage, StreamStamp } from '@ordewell/core';
 import { walkPlan, type DaemonFrame } from '@ordewell/core/plan-utils';
+import { applyConversationPatch, EMPTY_PATCHED_VIEW, type PatchedView } from '../shared/conversationPatch';
+import type { ChildCheckpointAnswer } from '../shared/protocol';
 import { childTaskSilence } from './childTask';
 import { asSaid, DaemonChildHost, type DaemonChildPorts } from './DaemonChildHost';
 import { TaskLogViewHost } from './TaskLogViewHost';
@@ -15,17 +17,49 @@ export interface FollowedChildState {
   gone?: string;
 }
 
+/** The planner's conversation of the child, apart from its view: it moves with each piece of a reply, and a task's tab draws none of it. */
+class FollowedConversation {
+  private view: PatchedView = EMPTY_PATCHED_VIEW;
+  private readonly listeners = new Set<() => void>();
+  /** What comes next is a conversation read from the start: what is on screen stays until then. */
+  anew = true;
+
+  readonly getSnapshot = (): PatchedView => this.view;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  patch(patch: Parameters<typeof applyConversationPatch>[1]): void {
+    this.show(applyConversationPatch(this.anew ? EMPTY_PATCHED_VIEW : this.view, patch));
+    this.anew = false;
+  }
+
+  clear(): void {
+    this.anew = true;
+    this.show(EMPTY_PATCHED_VIEW);
+  }
+
+  private show(view: PatchedView): void {
+    this.view = view;
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
 /**
- * One child plan followed for the task tabs open on it (ADR-0055 D20), beside
- * whatever the chat's pane shows: a tab outlives the pane, so it holds a
- * socket of its own, from its first subscriber to its last. Its runners take
- * a person's words alone, on the child's own routes (ADR-0056 M8).
+ * One child plan followed for the screens open on it (ADR-0055 D20): a task's
+ * tab, beside whatever the chat's pane shows, or on a phone the plan itself. A
+ * tab outlives the pane, so it holds a socket of its own, from its first
+ * subscriber to its last. Its runners take a person's words alone, on the
+ * child's own routes (ADR-0056 M8).
  */
 export class FollowedChild {
   private state: FollowedChildState = {};
   private readonly listeners = new Set<() => void>();
   private readonly logs = new Map<string, TaskLogViewHost>();
   private readonly host: DaemonChildHost;
+  readonly conversation = new FollowedConversation();
   private following = false;
   private leaving: ReturnType<typeof setTimeout> | undefined;
 
@@ -36,6 +70,8 @@ export class FollowedChild {
       rootId: ports.rootId,
       post: (message) => {
         if (message.type === 'childView') this.update({ view: message.view });
+        else if (message.type === 'childOpening') this.conversation.anew = true;
+        else if (message.type === 'childConversation') this.conversation.patch(message.message);
         // What was read stays, and what a person was writing with it: the reason follows the close.
         else if (message.type === 'childNotice' && !this.host.holding) this.update({ ...this.state, gone: message.message });
       },
@@ -58,6 +94,12 @@ export class FollowedChild {
       if (this.listeners.size === 0) this.leaving = setTimeout(() => this.close(), 0);
     };
   };
+
+  /** A person's words to its subplanner. A refusal is thrown as a surface says it. */
+  message(text: string): Promise<'woken' | 'queued'> { return this.host.message(this.childId, text); }
+
+  /** A person's answer to a question of one of its tasks. */
+  answer(answer: ChildCheckpointAnswer): Promise<void> { return this.host.answer(answer); }
 
   /** The log of one of its tasks, with its place in it, for as long as a tab is open on the plan. */
   log(taskId: string): TaskLogViewHost {
@@ -113,6 +155,7 @@ export class FollowedChild {
     this.host.close();
     this.logs.clear();
     this.state = {};
+    this.conversation.clear();
   }
 
   private placed(taskId: string) {

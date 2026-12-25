@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } fro
 import type { TaskType } from '@ordewell/core';
 import { taskRowView, walkPlan } from '@ordewell/core/plan-utils';
 import { OpenLinkContext, OpenPatchContext, TaskLogApp, TaskLogBridgeContext, useFocusAfter } from '@ordewell/ui';
-import { RESUMES_ITSELF, taskRefBelow } from '@ordewell/ui/host';
+import { childTaskStoppable, RESUMES_ITSELF, taskRefBelow } from '@ordewell/ui/host';
 import { Button, RunnerBadge, StatusIndicator, Tabs, statusLineOf, statusOf } from '@ordewell/ui/design';
 import type { FrameApi, Tab, TabRef } from '../../frame/api';
 import type { DaemonHost } from '../../session/DaemonHost';
@@ -73,7 +73,7 @@ export function ChildTaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; a
   const ref = taskRefBelow(view.child.node, `#${placed.label} ${task.title}`);
   const plan = view.child.title;
   const resumes = view.child.state !== 'ended' && row.actions.includes('cancel-resume');
-  const stoppable = view.child.state !== 'ended' && !resumes && task.type !== 'user' && (subject.status === 'in_progress' || subject.status === 'awaiting_user');
+  const stoppable = childTaskStoppable(view.child, row, subject);
   const openPlan = (): void => { void host.handle({ type: 'openChild', childId }); };
   const panelId = `child-task-view-${tab.id}`;
 
