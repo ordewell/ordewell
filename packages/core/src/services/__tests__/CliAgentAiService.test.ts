@@ -1119,18 +1119,18 @@ describe('CliAgentAiService — streamed events (#47)', () => {
 
   it('estimates a turn whose agent reported no tokens, its instructions and the whole conversation included', async () => {
     const svc = scripted(
-      [{ type: 'assistant_text', runId: 'r1', text: 'abc'.repeat(100) }, { type: 'turn_end' }],
+      [{ type: 'tool_call', id: 'c1', name: 'read', args: {} }, { type: 'tool_result', id: 'c1', name: 'read', output: '', success: true }, { type: 'assistant_text', runId: 'r1', text: 'abc'.repeat(100) }, { type: 'turn_end' }],
       [{ type: 'assistant_text', runId: 'r2', text: 'abc'.repeat(100) }, { type: 'turn_end' }],
     );
     const { events, onProgress } = collector();
     const spent = () => events.reduce((sum, e) => sum + (e.record?.estimate?.tokens ?? 0), 0);
     await svc.startConversation(request({ onProgress }));
     const first = spent();
-    expect(first).toBeGreaterThan(20_000);
+    expect(first).toBeGreaterThan(40_000);
     await svc.continueConversation('Go on.', onProgress);
-    // The second call reads what the first left, the reply with it.
-    expect(spent() - first).toBeGreaterThan(first);
-    expect(spent() - first).toBeLessThan(first + 200);
+    // Two calls, then one more that reads what they left, the reply with it.
+    expect(spent() - first).toBeGreaterThan(first / 2);
+    expect(spent() - first).toBeLessThan(first / 2 + 300);
   });
 
   it('settles a reply that looks like a botched plan as prose, with no corrective re-emit', async () => {

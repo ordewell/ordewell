@@ -39,6 +39,8 @@ export interface NodeFunding {
   closeChild(sessionId: string): Promise<void>;
   /** A delegated task's tokens as its row shows them, read afresh (ADR-0055 D20). */
   rowTokens(task: Readonly<Task>): DelegatedRow['tokens'];
+  /** What a delegated task's children have spent of what it was given, past it too; undefined with no tree or budget. */
+  childSpend(task: Readonly<Task>): { spent: number; limit: number; estimated: boolean } | undefined;
   /** What everything under this node has spent of its limit; undefined with no tree. */
   ownSpend(): { spent: number; limit: number; estimated: boolean } | undefined;
   /** Why this node's next planner turn may not start, or null. */
@@ -202,16 +204,22 @@ abstract class Funding implements NodeFunding {
     return tree ? { spent: tree.subtreeSpent(path), limit: tree.numbers(path).limit, estimated: tree.subtreeSpent(path, 'estimated') > 0 } : undefined;
   }
 
-  rowTokens(task: Readonly<Task>): DelegatedRow['tokens'] {
+  childSpend(task: Readonly<Task>): { spent: number; limit: number; estimated: boolean } | undefined {
     const { tree, path } = this;
     const stated = task.budget?.tokens;
-    if (stated === undefined) return undefined;
-    // Spending is the log's, read when something first asks: before that a task that ran would read as untouched.
-    if (tree === null) return task.attempted ? undefined : { budget: stated, left: stated };
-    const budget = stated + tree.raisedOn(path, task.id);
+    if (tree === null || stated === undefined) return undefined;
     const open = tree.nodeOf(this.host.seats().childSession(task.id) ?? '');
     const sum = (of: 'spent' | 'estimated') => (open ? tree.taskSpent(open.path, of) : tree.spentOn(path, task.id, of));
-    return { budget, left: Math.max(0, budget - sum('spent')), ...(sum('estimated') > 0 ? { estimated: true as const } : {}) };
+    return { spent: sum('spent'), limit: stated + tree.raisedOn(path, task.id), estimated: sum('estimated') > 0 };
+  }
+
+  rowTokens(task: Readonly<Task>): DelegatedRow['tokens'] {
+    const stated = task.budget?.tokens;
+    if (stated === undefined) return undefined;
+    const spend = this.childSpend(task);
+    // Spending is the log's, read when something first asks: before that a task that ran would read as untouched.
+    if (!spend) return task.attempted ? undefined : { budget: stated, left: stated };
+    return { budget: spend.limit, left: Math.max(0, spend.limit - spend.spent), ...(spend.estimated ? { estimated: true as const } : {}) };
   }
 }
 

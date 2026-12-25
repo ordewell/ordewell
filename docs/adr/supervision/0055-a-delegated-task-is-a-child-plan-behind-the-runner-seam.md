@@ -138,7 +138,8 @@ the child cannot reach follows it in the parent's plan.**
   2. the child did work, and what landed is merged into the delegated task's branch
      (D10): at least one of its tasks `completed`, and that branch changed since its
      base, unless the delegated task is `readOnly` or its report says the branch is empty
-     on purpose and names, in its artifacts, the URL or commit where the work is;
+     on purpose and names, in its artifacts, where the work is: a URL, or a commit git has and
+     that branch does not;
   3. the changes on that branch since its base touch no protected path;
   4. the call came on the attempt's token.
 

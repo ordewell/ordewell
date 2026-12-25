@@ -12,6 +12,10 @@ describe('what a planner is told of its spending (ADR-0056 M5)', () => {
     expect(news.line([yours(15_000_000)])).toBe('Tokens spent: yours 15M of 30M, 15M left');
   });
 
+  it('says nothing of a budget of nothing', () => {
+    expect(new SpendNews().line([{ id: 'd', name: '#3', spent: 0, limit: 0 }])).toBeUndefined();
+  });
+
   it('names only the child that moved, and marks an estimate', () => {
     const news = new SpendNews();
     news.line([yours(12_000_000)]);

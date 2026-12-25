@@ -2219,8 +2219,8 @@ export class Session {
   private spending(): SpendReading[] {
     const own = this.position.answersToParent ? this.funds.ownSpend() : undefined;
     const children = this.store.allTasks.flatMap((task): SpendReading[] => {
-      const tokens = task.type === 'delegated' ? this.funds.rowTokens(task) : undefined;
-      return tokens ? [{ id: task.id, name: taskRefOf(this.store.planTasks, task.id) ?? task.id, spent: tokens.budget - tokens.left, limit: tokens.budget, ...(tokens.estimated ? { estimated: true } : {}) }] : [];
+      const spend = task.type === 'delegated' ? this.funds.childSpend(task) : undefined;
+      return spend ? [{ id: task.id, name: taskRefOf(this.store.planTasks, task.id) ?? task.id, ...spend }] : [];
     });
     return [...(own ? [{ id: '', name: 'yours', ...own }] : []), ...children];
   }

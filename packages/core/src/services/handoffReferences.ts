@@ -4,6 +4,22 @@ import { spawnSync } from 'child_process';
 import type { HandoffArtifact, HandoffDigest, HandoffEvidence } from '../models/Handoff';
 import { cleanEnv } from './gitExec';
 
+const readGit = (repo: string, ...args: string[]) => spawnSync('git', ['--no-optional-locks', '--no-replace-objects', ...args], {
+  cwd: repo, encoding: 'utf8', timeout: 1000,
+  env: { ...cleanEnv(), GIT_NO_LAZY_FETCH: '1' }, windowsHide: true,
+});
+
+/**
+ * The commits among `artifacts` that are work beside what the checkout at
+ * `workspace` holds: one that is not there names nothing, and one its branch
+ * already has was not done for this task (ADR-0055 D6).
+ */
+export function commitsBeside(artifacts: readonly HandoffArtifact[], workspace: string): HandoffArtifact[] {
+  const { artifacts: read = [] } = resolveHandoffReferences({ summary: '', findings: [], findingCount: 0, artifacts: [...artifacts] }, workspace);
+  return read.filter((ref) => ref.kind === 'commit' && ref.resolved === true
+    && readGit(path.resolve(workspace, ref.repo ?? '.'), 'merge-base', '--is-ancestor', ref.sha, 'HEAD').status === 1);
+}
+
 /** Resolve claims at the read, never on acceptance or in the saved handoff (ADR-0047). */
 export function resolveHandoffReferences<H extends HandoffDigest>(handoff: H, workspace: string): H {
   const checked = new Map<string, HandoffEvidence>();
@@ -32,10 +48,7 @@ export function resolveHandoffReferences<H extends HandoffDigest>(handoff: H, wo
       const repo = contained(ref.repo ?? '.');
       // A group root is not a repository; do not let git discover an ancestor outside it.
       if (repo && fs.existsSync(path.join(repo, '.git'))) {
-        const result = spawnSync('git', ['--no-optional-locks', '--no-replace-objects', 'cat-file', '-t', ref.sha], {
-          cwd: repo, encoding: 'utf8', timeout: 1000,
-          env: { ...cleanEnv(), GIT_NO_LAZY_FETCH: '1' }, windowsHide: true,
-        });
+        const result = readGit(repo, 'cat-file', '-t', ref.sha);
         resolved = result.status === 0 && result.stdout.trim() === 'commit';
       }
     }

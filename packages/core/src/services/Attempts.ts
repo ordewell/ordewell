@@ -1311,12 +1311,12 @@ export class Attempts implements AttemptReads {
     const estimated = (used: UsageRecord | null | undefined): void => { if (used && spends()) record(used); };
     session.onEvent((event) => {
       if (event.type === 'compaction' && attempt.planScope === this.planScope) notePoint();
+      // Ahead of what the runner says itself, which stands in the place of what was estimated for it.
+      estimated(estimator?.observe(event));
       if (event.type === 'usage' && spends()) {
         notePoint();
         record(event.record);
       }
-      // After what the runner itself said, which it is judged by.
-      estimated(estimator?.observe(event));
     });
     session.onExit(() => {
       estimated(estimator?.finish());

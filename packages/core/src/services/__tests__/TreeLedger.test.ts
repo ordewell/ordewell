@@ -124,6 +124,19 @@ describe('what no agent reported (ADR-0056 M5)', () => {
     expect([again.subtreeSpent(ROOT_NODE), again.subtreeSpent(ROOT_NODE, 'estimated')]).toEqual([80, 50]);
   });
 
+  it('goes again once the agent reported after all, leaving the report alone, and reads so from the log', async () => {
+    const store = new FakeEventStore();
+    const ledger = await open(1000, store);
+    const budget = child(ledger, ROOT_NODE, 400);
+    budget.turnSpent(guess(50));
+    budget.turnSpent({ source: 'cline', estimate: { tokens: -50, context: 50 } });
+    budget.turnSpent(used(30));
+    await ledger.flushed();
+    for (const one of [ledger, await open(1000, store)]) {
+      expect([one.taskSpent(budget.path), one.taskSpent(budget.path, 'estimated')]).toEqual([30, 0]);
+    }
+  });
+
   it('ends a node\'s work at its limit, saying which part is an estimate', async () => {
     const ledger = await open(1000);
     const budget = child(ledger, ROOT_NODE, 100);

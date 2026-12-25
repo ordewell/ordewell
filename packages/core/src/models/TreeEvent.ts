@@ -71,7 +71,7 @@ export type TreeFact = OfNode & (
   | { kind: 'node_opened'; sessionId: string; taskId?: string; limit: number; kept: number }
   /** `node` confirmed closed: its parent holds its `limit` no longer, and is charged what it spent. */
   | { kind: 'node_closed' }
-  /** Tokens as a runner or planner reported them, `estimated` of them Ordewell's own estimate where it reported none. A turn spends what its node kept first. `call`: one model call of `node`'s own sessions, not a sum, which sizes its reserve. */
+  /** Tokens as a runner or planner reported them, `estimated` of them Ordewell's own estimate where it reported none; both below zero as a late report replaces one. A turn spends what its node kept first. `call`: one model call of `node`'s own sessions, not a sum, which sizes its reserve. */
   | { kind: 'tokens_spent'; tokens: number; estimated?: number; turn?: true; call?: true; taskId?: string; attempt?: number }
   /** A raise: `tokens` more on `node`'s limit, from its parent's room. */
   | { kind: 'budget_raised'; tokens: number }

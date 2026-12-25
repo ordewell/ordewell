@@ -50,7 +50,9 @@ function parentOf(tree: TreeState, node: NodePath): TreeNode | undefined {
 }
 
 function addEstimate(node: TreeNode, tokens = 0): void {
-  if (tokens > 0) node.estimated = (node.estimated ?? 0) + tokens;
+  const estimated = (node.estimated ?? 0) + tokens;
+  if (estimated > 0) node.estimated = estimated;
+  else delete node.estimated;
 }
 
 /** One fact on `tree`. It only does arithmetic: what to take from whom was decided as the fact was written. */
@@ -644,6 +646,11 @@ export class TreeLedger {
     const tokens = spentTokens(record);
     // One model call, not a sum across several, so it can size its node's reserve.
     const oneCall = record.aggregate !== true;
+    if (tokens < 0 && record.estimate) {
+      // The agent reported what was estimated: the estimate goes, and nothing it stopped starts by itself.
+      this.write({ kind: 'tokens_spent', node: this.nearestOpen(path), tokens, estimated: tokens });
+      return;
+    }
     if (tokens <= 0) return;
     // A runner winds down after its attempt: what it reports still has to be paid for, and not from a turn's share.
     const node = this.nearestOpen(path);
@@ -688,7 +695,7 @@ export class TreeLedger {
     if (left <= 0 || left > node.limit * LOW_SHARE) return;
     this.toldLow.add(path);
     const listener = this.lowListeners.get(path);
-    if (listener) queueMicrotask(() => listener(`${left} of its ${node.limit} tokens are left for tasks`));
+    if (listener) queueMicrotask(() => listener(`${node.estimated ? 'about ' : ''}${left} of its ${node.limit} tokens are left for tasks`));
   }
 
   /** Its tasks have spent all but what its report is kept: they stop, and its subplanner has one turn left. */

@@ -6,7 +6,7 @@ import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
-import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
 import { shellEnvValue } from '../utils/env';
@@ -76,10 +76,11 @@ type PlannerUsageEvent = Extract<WsEvent, { type: 'planner_usage' }>;
  */
 export function failedPlanSpend(usage: PlannerUsageEvent | undefined): string | null {
   if (!usage) return null;
-  const { inputTokens, outputTokens } = usage.totals;
+  const { inputTokens, outputTokens, estimatedTokens } = usage.totals;
   const parts = [
     inputTokens !== undefined ? `${formatTokenCount(inputTokens)} tokens in` : null,
     outputTokens !== undefined ? `${formatTokenCount(outputTokens)} out` : null,
+    estimatedTokens ? `${spendCount(estimatedTokens, true)} tokens not reported by it` : null,
     costText(usage.totals),
   ].filter((p): p is string => p !== null);
   return parts.length > 0 ? `The planner had spent ${parts.join(', ')} when it failed.` : null;

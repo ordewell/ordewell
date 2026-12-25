@@ -88,6 +88,7 @@ export interface UsageRecord {
    * can show it as one. Only a budget counts it, and says so (ADR-0056 M5).
    */
   estimate?: {
+    /** Below zero where the agent has since reported what was estimated: its report stands in the estimate's place. */
     tokens: number;
     /** What the session's context is thought to hold, for a resume of it to go on from. */
     context: number;
@@ -457,8 +458,8 @@ export function resumedSessionWindow(attempts: readonly AttemptUsage[] | undefin
  * estimate's. A resumed session holds all it held, and reads it again each call.
  */
 export function resumedContext(attempts: readonly AttemptUsage[] | undefined, attempt: number, sessionId: string): number | undefined {
-  const last = [...attempts ?? []].reverse().find((usage) => usage.attempt !== attempt && usage.sessionId === sessionId);
-  return last && contextHeld(last);
+  // One that measured nothing is skipped: it did not empty the session.
+  return [...attempts ?? []].reverse().flatMap((usage) => (usage.attempt !== attempt && usage.sessionId === sessionId ? contextHeld(usage) ?? [] : []))[0];
 }
 
 /** The larger of what a session's context was reported to hold and what it is thought to; undefined with neither. */

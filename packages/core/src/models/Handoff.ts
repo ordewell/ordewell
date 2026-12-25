@@ -715,16 +715,21 @@ const PROMOTED_HEADING = 'Promoted (each in its author\'s words):';
 /** How many of the places a report names for work that is not on its branch are kept. */
 const ELSEWHERE_NAMED = 3;
 
-/** An author can say in many ways that a branch holds nothing; "on purpose" is the part no report says by accident. */
-const EMPTY_ON_PURPOSE = /\b(?:empty|unchanged)\b[^.\n]*\bon purpose\b/i;
+/** One sentence that says it of the branch: "unchanged on purpose" is also said of an API, and "the branch is not empty" of the opposite. */
+function saysEmptyOnPurpose(sentence: string): boolean {
+  return /\bbranch(?:es)?\b/i.test(sentence) && /\b(?:empty|unchanged)\b/i.test(sentence) && /\b(?:on purpose|purposely|intentional(?:ly)?|deliberate(?:ly)?)\b/i.test(sentence)
+    && !/(?:\b(?:not|never|no longer|cannot)|n't)\s+(?:\w+\s+){0,3}(?:empty|unchanged|on purpose|intentional|deliberate)/i.test(sentence);
+}
 
 /**
  * Where a report says the work is that its unchanged branch does not hold, or
  * null: it must both say the branch is empty on purpose and name a URL or a
- * commit, since either alone is how an empty result would pass unseen.
+ * commit, since either alone is how an empty result would pass unseen. Whether
+ * a commit it names is there is the caller's to check first.
  */
 export function workElsewhere({ summary, report, commit, artifacts = [] }: Pick<Handoff, 'summary' | 'report' | 'commit' | 'artifacts'>): string[] | null {
-  if (![summary, report, commit?.body].some((text) => text !== undefined && EMPTY_ON_PURPOSE.test(text))) return null;
+  const sentences = [summary, report, commit?.body].flatMap((text) => (text ?? '').split(/[.!?](?=\s|$)|\n\s*\n/));
+  if (!sentences.some(saysEmptyOnPurpose)) return null;
   const named = artifacts.flatMap((ref) => (ref.kind === 'url' ? [ref.url] : ref.kind === 'commit' ? [`commit ${ref.sha}${ref.repo ? ` in ${ref.repo}` : ''}`] : []));
   return named.length > 0 ? named.slice(0, ELSEWHERE_NAMED) : null;
 }
@@ -846,7 +851,7 @@ export function handoffPreviewLines(handoff: HandoffDigest, options: HandoffPrev
   const artifacts = others.length ? artifactLines({ ...handoff, artifacts: others }, options.taskName) : [];
   const authored = (text: string) => (holdsWords(handoff) ? heldWords(text) : text.split('\n'));
   return [
-    ...(handoff.subtree ? [subtreeCountLine(handoff.subtree)] : []),
+    ...(handoff.subtree ? [subtreeCountLine(handoff.subtree), ...(handoff.subtree.elsewhere ? [elsewhereLine(handoff.subtree.elsewhere)] : [])] : []),
     ...(commit ? [...authored(`Commit: ${onOneLine(commit.subject)}`), ...(commit.body ? authored(commit.body) : [])] : []),
     ...(summary ? authored(summary) : []),
     ...shown.map((f) => `${f.id} [${f.severity}] ${onOneLine(f.title)}`),

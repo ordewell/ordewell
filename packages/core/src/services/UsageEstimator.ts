@@ -29,11 +29,14 @@ interface Context {
 export interface UsageEstimatorOptions {
   /** The runner the estimate is reported under. */
   source: string;
-  /** Known to report no tokens, so each call is charged as it starts: a turn can be the whole attempt. Otherwise a turn is judged as it ends. */
+  /** Known to report no tokens, so each call is charged as it starts: a turn can be the whole attempt. Any other agent's turn is judged as it ends. */
   silent: boolean;
   /** What the session already holds, where it is resumed. */
   context?: number;
 }
+
+/** How many times what an agent reported an estimate may come to and still be of the same work: recorded short sessions reach eleven. */
+const SAME_WORK = 25;
 
 /**
  * Estimates what an agent spends where it reports nothing (ADR-0056 M5), from
@@ -42,37 +45,46 @@ export interface UsageEstimatorOptions {
  * whole context, so the count of calls times the context is nearly all of it,
  * and what the agent wrote is the rest. Hidden reasoning cannot be seen.
  *
- * A turn the agent reported is its own to state, and is never estimated.
+ * What the agent reports of a turn stands in the estimate's place, whenever it
+ * comes, unless it is far too little to be of the same work. So the two never
+ * add up, and the sum is never under what was reported.
  */
 export class UsageEstimator {
   private readonly contexts = new Map<string, Context>();
-  private silent: boolean;
-  /** Estimated and not handed on yet. */
-  private owed = 0;
-  /** Model calls behind {@link owed}. */
+  /** Charge each call as it starts: this agent is known to report nothing. */
+  private live: boolean;
+  /** A turn is under way; between turns only a late report of the last one counts. */
+  private open = false;
+  /** All that this turn is thought to have taken. */
+  private estimate = 0;
+  /** What of it was handed on. */
+  private charged = 0;
+  /** Model calls not handed on yet. */
   private calls = 0;
-  /** The main context's calls charged at a size the agent has not confirmed since. */
+  /** This turn used a tool, or made room: a model was at work, and what it said is no notice of its program's own. */
+  private worked = false;
+  /** Its process ended in this turn. */
+  private died = false;
+  /** The main context's calls sized without the agent having confirmed that size since. */
   private unconfirmed = 0;
-  /** It named what it read at least once: one turn without that is an odd turn, not a silent agent. */
+  /** It reported a turn once: one without is an odd turn, not a silent agent. */
   private hasReported = false;
-  /** What the agent reported this turn, and whether that covers what it read. */
+  /** What the agent reported of this turn, and whether that named what it read. */
   private reported = { tokens: 0, input: false };
 
   constructor(private readonly options: UsageEstimatorOptions) {
-    this.silent = options.silent;
+    this.live = options.silent;
     this.contexts.set('', this.fresh(options.context));
   }
 
-  /** What `event` adds to the estimate, to be charged now, or null. */
+  /** What `event` changes of the estimate, to be charged now and ahead of a usage event's own record, or null. */
   observe(event: StructuredEvent | AgentEvent): UsageRecord | null {
     switch (event.type) {
       case 'turn_start':
+        this.begin();
         // The agent's own command, a `/clear` say, may ask no model: one that does is counted by its first words.
-        if ('command' in event && event.command) {
-          this.main.begun = false;
-          return null;
-        }
-        this.read('', event.text);
+        if ('command' in event && event.command) this.main.begun = false;
+        else this.read('', event.text);
         return null;
       case 'message_delivered':
         if ('text' in event) this.read('', event.text);
@@ -81,29 +93,33 @@ export class UsageEstimator {
       case 'assistant_text': return this.wrote('', 'text', event.text, false);
       case 'thinking_delta': return this.wrote(event.subagentId, 'thinking', event.text, true);
       case 'thinking': return this.wrote(event.subagentId, 'thinking', event.text, false);
-      case 'tool_call': return this.wrote(event.subagentId, 'text', `${event.name}${JSON.stringify(event.args)}`, null);
+      case 'tool_call':
+        this.worked = true;
+        return this.wrote(event.subagentId, 'text', `${event.name}${JSON.stringify(event.args)}`, null);
       case 'tool_result':
+        this.worked = true;
         this.read(event.subagentId, event.output);
         return null;
       case 'compaction': return this.compacted(event.postTokens);
       case 'usage': return this.told(event.record);
       case 'error':
-        // The call that failed was refused: one that answered had begun to.
-        this.main.unread = false;
+        // A call that failed was refused, unless the agent died waiting for it.
+        if (event.died) this.died = true;
+        else this.main.unread = false;
         return null;
-      case 'turn_end': return this.settle('reason' in event ? event.reason === 'completed' : !event.interrupted);
+      case 'turn_end': return this.settle('reason' in event ? event.reason === 'interrupted' : event.interrupted === true);
       default: return null;
     }
   }
 
-  /** The agent is gone: a call on its way was sent all the same. */
+  /** The agent is gone, or its turn is over without saying so: a call on its way was sent all the same. */
   finish(): UsageRecord | null {
-    return this.settle(false);
+    return this.open ? this.settle(true) : null;
   }
 
-  /** Whether anything of this session was estimated, or will be: an agent that reports needs no such thing remembered. */
+  /** Whether an estimate stands in for this session's usage, so its context is worth remembering: an agent that reports needs none. */
   get estimates(): boolean {
-    return this.silent;
+    return this.live;
   }
 
   /** What the session's context is thought to hold. */
@@ -126,7 +142,18 @@ export class UsageEstimator {
     return known;
   }
 
+  private begin(): void {
+    this.open = true;
+    this.estimate = 0;
+    this.charged = 0;
+    this.calls = 0;
+    this.worked = false;
+    this.died = false;
+    this.reported = { tokens: 0, input: false };
+  }
+
   private read(id: string | undefined, text: string): void {
+    if (!this.open) this.begin();
     const context = this.context(id);
     context.tokens += textTokens(text);
     context.unread = true;
@@ -134,6 +161,7 @@ export class UsageEstimator {
 
   /** `delta`: a piece of a text whose whole copy follows; null for what has no pieces. */
   private wrote(id: string | undefined, kind: 'text' | 'thinking', text: string, delta: boolean | null): UsageRecord | null {
+    if (!this.open) this.begin();
     const context = this.context(id);
     let tokens = textTokens(text);
     if (delta === true) context.streamed[kind] += tokens;
@@ -145,73 +173,92 @@ export class UsageEstimator {
     const started = context.unread || !context.begun;
     if (started) this.call(context);
     context.tokens += tokens;
-    this.owed += tokens;
+    this.estimate += tokens;
     return started ? this.charge() : null;
   }
 
   private call(context: Context): void {
     context.begun = true;
     context.unread = false;
-    this.owed += context.tokens;
+    this.estimate += context.tokens;
     this.calls += 1;
     if (context === this.main) this.unconfirmed += 1;
   }
 
   private compacted(postTokens: number | undefined): UsageRecord | null {
+    if (!this.open) this.begin();
+    this.worked = true;
     this.call(this.main);
-    this.main.tokens = postTokens ?? STARTING_CONTEXT_TOKENS;
+    this.main.tokens = postTokens || STARTING_CONTEXT_TOKENS;
     this.unconfirmed = 0;
     return this.charge();
   }
 
   private told(record: UsageRecord): UsageRecord | null {
     this.reported.tokens += spentTokens(record);
-    if ((record.inputTokens ?? 0) > 0) {
-      this.reported.input = true;
-      this.hasReported = true;
-      this.silent = false;
+    if ((record.inputTokens ?? 0) > 0) this.reported.input = true;
+    // A size of 0 is said as a session opens, before the agent has read its own: no context is empty.
+    if (record.contextTokens && !record.subagentId) {
+      const short = record.contextTokens - this.main.tokens;
+      this.main.tokens = record.contextTokens;
+      if (short > 0) {
+        this.estimate += short * this.unconfirmed;
+        this.calls += this.unconfirmed;
+      }
+      this.unconfirmed = 0;
     }
-    if (record.contextTokens === undefined || record.subagentId) return null;
-    const short = record.contextTokens - this.main.tokens;
-    this.main.tokens = record.contextTokens;
-    if (short > 0) {
-      this.owed += short * this.unconfirmed;
-      this.calls += this.unconfirmed;
-    }
-    this.unconfirmed = 0;
-    return this.charge();
+    if (this.open) return this.charge();
+    // Late, of the turn that was settled without it.
+    return this.charged > 0 ? this.handOn(Math.ceil(this.due)) : null;
   }
 
-  private settle(ended: boolean): UsageRecord | null {
+  /** The agent's own count of this turn is there, and large enough to be all of it. */
+  private get covered(): boolean {
+    return this.reported.input && this.reported.tokens * SAME_WORK >= this.estimate;
+  }
+
+  /** What the estimate still adds to what was reported. */
+  private get due(): number {
+    return this.covered ? 0 : Math.max(0, this.estimate - this.reported.tokens);
+  }
+
+  /** `cut`: the turn was stopped, so what the agent would have said of it at its end never comes. */
+  private settle(cut: boolean): UsageRecord | null {
+    if (!this.open) return null;
     for (const context of this.contexts.values()) {
       if (context.unread) this.call(context);
       context.streamed = { text: 0, thinking: 0 };
     }
-    const { reported } = this;
-    this.reported = { tokens: 0, input: false };
-    if (reported.input) {
-      this.owed = 0;
-      this.calls = 0;
+    this.open = false;
+    const reports = this.covered;
+    if (reports) {
+      this.hasReported = true;
+      this.live = false;
       this.unconfirmed = 0;
-      return null;
+    } else if (!this.live) {
+      const over = !cut && !this.died;
+      // An agent that does report left out a turn of words alone: its program wrote them, a limit's notice or a command's answer, and no model was asked.
+      if (over && !this.worked && this.reported.tokens === 0) {
+        this.estimate = 0;
+        this.unconfirmed = 0;
+        return null;
+      }
+      if (over && this.estimate > 0 && !this.hasReported) this.live = true;
     }
-    if (this.owed > 0) {
-      this.owed = Math.max(0, this.owed - reported.tokens);
-      // A finished turn that said nothing is how a runner nobody listed is found out.
-      if (ended && !this.hasReported) this.silent = true;
-    }
-    return this.record(Math.ceil(this.owed));
+    return this.handOn(Math.ceil(this.due));
   }
 
   /** Whole tokens only, the rest waiting for the turn's end, so rounding adds nothing per step. */
   private charge(): UsageRecord | null {
-    return this.silent ? this.record(Math.floor(this.owed)) : null;
+    return this.live ? this.handOn(Math.floor(this.due)) : null;
   }
 
-  private record(tokens: number): UsageRecord | null {
-    if (tokens <= 0) return null;
+  /** `due`: what this turn's estimate should now stand at. */
+  private handOn(due: number): UsageRecord | null {
+    const tokens = due - this.charged;
+    if (tokens === 0) return null;
     const { calls } = this;
-    this.owed = Math.max(0, this.owed - tokens);
+    this.charged = due;
     this.calls = 0;
     return { source: this.options.source, ...(calls > 1 ? { aggregate: true as const } : {}), estimate: { tokens, context: this.held } };
   }

@@ -25,7 +25,7 @@ export class SpendNews {
 
   /** One line, or undefined with nothing new; what it names counts as said. */
   line(readings: readonly SpendReading[]): string | undefined {
-    const moved = readings.filter(({ id, spent, limit }) => Math.abs(spent - (this.said.get(id) ?? 0)) >= limit * WORTH_SAYING);
+    const moved = readings.filter(({ id, spent, limit }) => limit > 0 && Math.abs(spent - (this.said.get(id) ?? 0)) >= limit * WORTH_SAYING);
     if (moved.length === 0) return undefined;
     for (const { id, spent } of moved) this.said.set(id, spent);
     const words = moved.map(({ name, spent, limit, estimated }) => `${name} ${spendCount(spent, estimated)} of ${spendCount(limit, false)}, ${spendCount(Math.max(0, limit - spent), estimated)} left`);

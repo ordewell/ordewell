@@ -988,8 +988,8 @@ export class CliAgentAiService implements IAiService {
     const estimated = (record: UsageRecord | null) => { if (record) onProgress({ type: 'usage', record }); };
     estimated(estimator.observe({ type: 'turn_start', text: message }));
     const heard = (event: AgentEvent) => {
-      onEvent(event);
       estimated(estimator.observe(event));
+      onEvent(event);
     };
     // A turn that was the attach check is already running: this listens to it from its start.
     const check = checks.find((candidate) => candidate.adapter === adapter);
@@ -1211,6 +1211,8 @@ export class CliAgentAiService implements IAiService {
   private bookUsageBetweenTurns(adapter: AgentAdapter, session: PlannerSession): void {
     adapter.onUsage?.((record) => {
       if (session.adapter === adapter) session.sessionCost = adapter.sessionCost?.() ?? session.sessionCost;
+      const replaced = session.estimator?.observe({ type: 'usage', record });
+      if (replaced) session.onUsage?.(replaced);
       session.onUsage?.(record);
     });
   }

@@ -245,12 +245,14 @@ Judgment stays the planner's.
     reads, from the text in and out at three bytes a token over a start of 20,000, or from
     the size the agent states, and what it wrote. A known silent agent is charged as each
     call starts, since its turn can be the whole attempt; any other agent's turn is
-    estimated once it ended, or was stopped, with no input reported. What an agent did
-    report is charged as reported and never replaced. An estimate is kept apart in the log
+    estimated once it ended, or was cut, with no input reported, but not a turn of words
+    alone, which are its program's own notice. What the agent reports takes the
+    estimate's place, late too, so the two never add up and nothing is charged under what
+    was reported. An estimate is kept apart in the log
     and in totals, never moves a context meter, and shows as `≈`. It errs high: replayed
     over recorded short sessions of agents that do report it came to 1.4 to 8 times what
-    they reported, the start weighing most where a session is short, and to 1.2 times over
-    one long Claude Code session. Hidden reasoning, and what an agent does
+    they reported, the start weighing most where a session is short, and to 1.05 and 1.5
+    times over two long Claude Code sessions. Hidden reasoning, and what an agent does
     without showing it, are not seen.
   - A planner is told what was spent where it hears of its tasks, in the run update: a
     subplanner its own plan's, and any planner each child's, each only once it moved by a
