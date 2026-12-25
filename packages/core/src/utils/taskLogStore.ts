@@ -68,7 +68,8 @@ function closeLog(file: string): void {
 function stillThere(file: string, log: OpenLog): boolean {
   try {
     const now = fs.statSync(file, { bigint: true });
-    return now.ino === log.ino && now.dev === log.dev;
+    // Node's two stats may name one Windows volume differently, so there the file's own number decides, as in `openConfined`.
+    return now.ino === log.ino && (process.platform === 'win32' || now.dev === log.dev);
   } catch {
     return false;
   }

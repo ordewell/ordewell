@@ -11,7 +11,7 @@ import { deleteSession } from '../sessionStore';
  * descriptors held on `.jsonl` files, which nothing else shows on every system.
  */
 
-const handles = vi.hoisted(() => ({ open: new Map<number, string>(), opened: 0, closedAfterDelete: 0, failWrite: null as Error | null }));
+const handles = vi.hoisted(() => ({ open: new Map<number, string>(), opened: 0, closedAfterDelete: 0, otherVolumeName: false, failWrite: null as Error | null }));
 
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof fs>();
@@ -28,6 +28,11 @@ vi.mock('fs', async (importOriginal) => {
       actual.closeSync(fd);
       handles.open.delete(fd);
     }) as typeof actual.closeSync,
+    fstatSync: ((...args: Parameters<typeof actual.fstatSync>) => {
+      const stat = actual.fstatSync(...args);
+      if (handles.otherVolumeName && stat) Object.assign(stat, { dev: BigInt(stat.dev) + 1n });
+      return stat;
+    }) as typeof actual.fstatSync,
     appendFileSync: ((...args: Parameters<typeof actual.appendFileSync>) => {
       const failure = handles.failWrite;
       handles.failWrite = null;
@@ -48,7 +53,7 @@ describe('taskLogStore keeping a running attempt’s log open', () => {
     handles.open.clear();
     handles.opened = 0;
   });
-  afterEach(() => { fs.rmSync(baseDir, { recursive: true, force: true }); });
+  afterEach(() => { vi.unstubAllGlobals(); handles.otherVolumeName = false; fs.rmSync(baseDir, { recursive: true, force: true }); });
 
   it('opens the file once for every append, each on disk as it returns, and closes it with the attempt', () => {
     const log = openTaskLog(where(), 'task-1');
@@ -143,5 +148,17 @@ describe('taskLogStore keeping a running attempt’s log open', () => {
     expect([...handles.open.values()].map((file) => path.relative(path.join(baseDir, '.ordewell', 'sessions'), file).split(path.sep)[0])).toEqual(['session-abcd']);
     expect(handles.closedAfterDelete).toBe(0);
     for (const log of logs) log.close?.();
+  });
+
+  it('keeps the file open on Windows too, where a path and a descriptor may name one volume differently', () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+    handles.otherVolumeName = true;
+    const log = openTaskLog(where(), 'task-1');
+
+    log.append([text(1)]);
+    log.append([text(2)]);
+
+    expect(handles.opened).toBe(1);
+    log.close?.();
   });
 });
