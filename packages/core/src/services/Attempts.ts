@@ -294,8 +294,8 @@ export interface LiveAttempt {
 export interface AttemptReads {
   /** The task's live attempt; undefined when none is. */
   liveAttempt(taskId: string): LiveAttempt | undefined;
-  /** Since when the checkpoint the task waits at is on its deadline, however often that was put off; undefined while none runs. */
-  checkpointSince(taskId: string): number | undefined;
+  /** The deadline of the checkpoint the task waits at: since when, however often it was put off, and whether half of it is over. Undefined while none runs. */
+  checkpointDeadline(taskId: string): { readonly since: number; readonly halfOver: boolean } | undefined;
   /** The number of the task's latest attempt, live or ended; 0 before any ran. */
   latestAttempt(task: Readonly<Task>): number;
   /** Recent clean output of the task's latest attempt, running or ended; null if it never ran. */
@@ -576,7 +576,7 @@ export class Attempts implements AttemptReads {
   private readonly envWarnings = new Set<string>();
   private readonly host: AttemptsHost;
   /** At Act, when each waiting checkpoint is rejected if nobody has answered it (ADR-0029); in memory only. */
-  private readonly checkpointDeadlines = new Map<string, { since: number; timer: ReturnType<typeof setTimeout>; persons: ReturnType<typeof setTimeout> }>();
+  private readonly checkpointDeadlines = new Map<string, { since: number; halfOver: boolean; timer: ReturnType<typeof setTimeout>; half: ReturnType<typeof setTimeout> }>();
   /** This plan's own planner waits on the plan above, so no checkpoint here is on a deadline: see {@link holdQuestions}. */
   private questionsHeld = false;
 
@@ -653,7 +653,7 @@ export class Attempts implements AttemptReads {
     return [...this.live.values()].filter((a) => mergeExcludes(a.kind)).map((a) => a.taskId);
   }
 
-  checkpointSince(taskId: string): number | undefined { return this.checkpointDeadlines.get(taskId)?.since; }
+  checkpointDeadline(taskId: string): { readonly since: number; readonly halfOver: boolean } | undefined { return this.checkpointDeadlines.get(taskId); }
 
   liveAttempt(taskId: string): LiveAttempt | undefined {
     const live = this.live.get(taskId);
@@ -976,10 +976,15 @@ export class Attempts implements AttemptReads {
    */
   private armCheckpointDeadline(taskId: string): void {
     if (!this.deps.actsForUser?.() || this.questionsHeld || this.checkpointDeadlines.has(taskId)) return;
-    // Nothing else moves as it becomes a person's too, and the list is told of what moves.
-    const persons = setTimeout(() => this.host.emit('onTaskChanged'), PLANNER_DECISION_MS);
-    (persons as unknown as { unref?: () => void }).unref?.();
-    this.checkpointDeadlines.set(taskId, { since: Date.now(), timer: this.checkpointTimer(taskId, ACT_DECISION_MS), persons });
+    // Nothing else moves as it becomes a person's too, and the list is told of what moves. The timer
+    // decides: a clock set back meanwhile would have the one telling come too soon to say it.
+    const half = setTimeout(() => {
+      const deadline = this.checkpointDeadlines.get(taskId);
+      if (deadline) deadline.halfOver = true;
+      this.host.emit('onTaskChanged');
+    }, PLANNER_DECISION_MS);
+    (half as unknown as { unref?: () => void }).unref?.();
+    this.checkpointDeadlines.set(taskId, { since: Date.now(), halfOver: false, timer: this.checkpointTimer(taskId, ACT_DECISION_MS), half });
   }
 
   /**
@@ -1028,7 +1033,7 @@ export class Attempts implements AttemptReads {
     const deadline = this.checkpointDeadlines.get(taskId);
     if (!deadline) return;
     clearTimeout(deadline.timer);
-    clearTimeout(deadline.persons);
+    clearTimeout(deadline.half);
     this.checkpointDeadlines.delete(taskId);
   }
 

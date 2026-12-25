@@ -7,7 +7,6 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { patient, removeDir } from '../../testing';
-import { RunSupervision } from '../RunSupervision';
 import { Session } from '../createSession';
 import { closeSessions, type PlannerTurn } from './sessionTestKit';
 import { roots, heldTasks, childTask, deferred, SUBMIT, REPLY, DONE, tree, WAIT, type TreeOptions } from './childNavigationKit';
@@ -75,14 +74,24 @@ describe('a question its planner does not get to', () => {
     expect(waits()).toEqual([]);
   }, patient(60_000));
 
-  it('is on the list at once where the wake-up guard holds its planner past the deadline', async () => {
-    const { held, waits } = await running([REPLY, DONE]);
-    vi.spyOn(RunSupervision.prototype, 'pausedUntil', 'get').mockReturnValue(Date.now() + 30 * 60_000);
+  it('is on the list at once where its planner was woken too often to be woken before the deadline', async () => {
+    const { parent, planners, held, waits } = await running(Array.from({ length: 8 }, () => REPLY));
+    // Each wakes its planner, which leaves it, until the guard on wake-ups trips.
+    for (let i = 1; i <= 6; i += 1) {
+      void held.sessions.get('a')!.callCheckpoint(`Question ${i}?`).catch(() => undefined);
+      await minutes(1);
+      expect(waits()).toEqual(['1:#1']);
+      expect(await parent.answerEscalation(parent.escalations()[0].id, 'approve')).toMatchObject({ ok: true });
+      await minutes(0.1);
+    }
+    const woken = planners.d.asked.length;
     void held.sessions.get('a')!.callCheckpoint(QUESTION).catch(() => undefined);
     await minutes(1);
+    expect(planners.d.asked).toHaveLength(woken);
     expect(waits()).toEqual(['1:#1']);
     // The deadline waits for the planner's return, and the question stays where the person saw it.
     await minutes(12);
+    expect(planners.d.asked).toHaveLength(woken);
     expect(waits()).toEqual(['1:#1']);
   }, patient(60_000));
 });

@@ -49,7 +49,7 @@ import type { EventStore } from './eventStore';
 import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
-import { ACT_DECISION_MS, PLANNER_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
+import { ACT_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
 import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
@@ -3725,13 +3725,13 @@ export class Session {
    */
   private questionWithPlanner(taskId: string): boolean {
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
-    const since = this.orchestrator.attemptReads.checkpointSince(taskId) ?? Date.now();
-    if (stands === 'left' || Date.now() - since >= PLANNER_DECISION_MS) return false;
+    const deadline = this.orchestrator.attemptReads.checkpointDeadline(taskId);
+    if (stands === 'left' || deadline?.halfOver) return false;
     if (stands === 'reading') return true;
     if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;
     const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervisorAwayUntil;
-    if (opensAt !== undefined) return opensAt <= since + ACT_DECISION_MS;
+    if (opensAt !== undefined) return opensAt <= (deadline?.since ?? Date.now()) + ACT_DECISION_MS;
     return this.turns.turnRunning || this.isPlannerBusy || this.supervision.mayWake();
   }
 
