@@ -147,9 +147,9 @@ function scriptCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null
  */
 function delegatedCheck(target: Task, changes: Partial<Task>): TaskEditCheck | null {
   if (target.type !== 'delegated') return null;
-  // Carved into its child's mandate as it started: a change here would hold nobody to it, and read as though it did (ADR-0056 M4, M5).
+  // Carved into its child's mandate as it started: a change here would hold nobody to it, and read as though it did (ADR-0056 M2, M4, M5).
   const live = target.status === 'in_progress' || waitsMidAttempt(target);
-  const carved = live ? (['budget', 'protectedPaths'] as const).filter((field) => field in changes && JSON.stringify(changes[field]) !== JSON.stringify(target[field])) : [];
+  const carved = live ? (['budget', 'grants', 'protectedPaths'] as const).filter((field) => field in changes && JSON.stringify(changes[field]) !== JSON.stringify(target[field])) : [];
   if (carved.length > 0) {
     return { ok: false, error: `"${target.title}" has a child plan at work, which was given its ${carved.map((field) => `"${field}"`).join(' and ')} as it started: ${carved.includes('budget') ? 'raise its tokens with "raiseTokens" as you answer its question, or ' : ''}stop it, change this, and Continue it` };
   }

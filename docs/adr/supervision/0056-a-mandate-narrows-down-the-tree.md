@@ -127,7 +127,9 @@ Judgment stays the planner's.
   `effect` is grantable only by name: a child holds it only where its delegated
   task's `grants` names it, so a subtree reaches out only where its parent wrote
   that down, or where the root is Full with autorun and no parent wrote a list that
-  leaves it out (M9).
+  leaves it out (M9). The list is read as the child is carved, so an edit of it is
+  refused while the child is at its question, as one of its budget or its protected
+  paths is: it holds once the child is stopped and continued.
 - **Limits (M3).**
 
   | limit | root | child |
@@ -667,3 +669,4 @@ Judgment stays the planner's.
 - 2026-12-25 — a child's approvals are its parent's, where they were allowlist mode whatever the parent's were (M8).
 - 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
+- 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
