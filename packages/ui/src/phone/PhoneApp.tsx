@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
+import type { SurfaceTask } from '@ordewell/core';
+import { planList, planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
 import { useChildAnswers, useChildDrafts } from '../chat/childDrafts';
-import { ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from '../chat/components/ChildPlanPanel';
+import { NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from '../chat/components/ChildPlanPanel';
 import EscalationInbox from '../chat/components/EscalationInbox';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
 import { OpenLinkContext } from '../chat/openLink';
-import { planStatusCounts } from '../chat/planFilter';
 import { runActions } from '../chat/runActions';
 import { TouchContext, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
@@ -122,6 +122,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   const waiting = state.run.escalations?.length ?? 0;
   const tasks = withRunStatus(state.plan?.tasks ?? [], state.run.tasks);
   const { done, total } = planProgressCount(tasks);
+  const offered = state.runSettings?.delegationOffered === true;
+  const listed = useMemo(() => planList<SurfaceTask>({ tasks: state.plan?.tasks ?? [], run: state.run, plans: offered ? tree : undefined }), [state.plan, state.run, offered, tree]);
 
   // A session that waits on the person opens on what it waits for, until they choose for themselves: writing here is choosing.
   const chosen = useRef(was !== undefined);
@@ -174,8 +176,6 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
     if (current) openChild(current.sessionId);
     else go({ ...(holder === undefined ? {} : { childId: holder }), taskId: task.id });
   };
-  /** A question waiting below is on one of the plan's tasks: land on the first. */
-  const openWaiting = (childId: string): void => openChild(childId, tree.find(({ sessionId }) => sessionId === childId)?.leftToPerson?.[0]);
 
   // A subplanner's own word on where it hangs, until the tree is told: a page made anew has nothing else to go up by.
   const { childId: at } = place;
@@ -270,9 +270,8 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
             <Surface host={host} layout="conversation" onOpenTask={openTask} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>
-            <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
+            <FilteredPlan list={listed} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
               <div className="phone-waits">
-                <ChildQuestions tree={tree} onOpen={openWaiting} />
                 <UndeliveredAnswers named items={answers.stranded({ inTree: (childId) => tree.some(({ sessionId }) => sessionId === childId), offered: () => false })} onDismiss={answers.dismiss} />
               </div>
               <Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} />

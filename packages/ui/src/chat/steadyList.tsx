@@ -1,0 +1,149 @@
+import { Component, useEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
+import type { PlanGroupId } from '@ordewell/core';
+
+/** How long after the last touch a list keeps its order: what a person is about to press stays where they saw it. */
+const HOLD_MS = 1_200;
+
+const EDITS = 'input, textarea, select, [contenteditable="true"]';
+
+interface Group<R> { id: PlanGroupId; rows: readonly R[] }
+type Layout = readonly { id: PlanGroupId; ids: readonly string[] }[];
+
+/**
+ * The groups with each row where it stood while the person's pointer, finger,
+ * wheel or keys are on the list, or a field in it is being written in. The
+ * rows themselves are always the newest; only their places wait. `now` is what
+ * the person changed themselves, which is never held back.
+ */
+export function useHeldGroups<R extends { task: { id: string } }>(root: RefObject<HTMLElement>, groups: readonly Group<R>[], now: string): readonly Group<R>[] {
+  const next: Layout = groups.map(({ id, rows }) => ({ id, ids: rows.map(({ task }) => task.id) }));
+  const key = JSON.stringify(next);
+  const held = useRef({ key, layout: next, now });
+  const until = useRef(0);
+  const down = useRef(false);
+  const [, look] = useState(0);
+
+  useEffect(() => {
+    const list = root.current;
+    if (!list) return undefined;
+    const touch = (): void => { until.current = Date.now() + HOLD_MS; };
+    const press = (): void => { down.current = true; touch(); };
+    const lift = (): void => { if (down.current) { down.current = false; touch(); } };
+    const leave = (event: PointerEvent): void => { if (event.pointerType === 'mouse' && !down.current) until.current = 0; };
+    const scrolled = (event: Event): void => { if (event.target instanceof Node && event.target.contains(list)) touch(); };
+    const on = { passive: true } as const;
+    list.addEventListener('pointermove', touch, on);
+    list.addEventListener('pointerdown', press, on);
+    list.addEventListener('pointerleave', leave, on);
+    list.addEventListener('keydown', touch, on);
+    window.addEventListener('pointerup', lift, on);
+    window.addEventListener('pointercancel', lift, on);
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    return () => {
+      list.removeEventListener('pointermove', touch);
+      list.removeEventListener('pointerdown', press);
+      list.removeEventListener('pointerleave', leave);
+      list.removeEventListener('keydown', touch);
+      window.removeEventListener('pointerup', lift);
+      window.removeEventListener('pointercancel', lift);
+      document.removeEventListener('scroll', scrolled, { capture: true });
+    };
+  }, [root]);
+
+  const busy = (): boolean => {
+    const at = document.activeElement;
+    return down.current || Date.now() < until.current || Boolean(at?.matches(EDITS) && root.current?.contains(at));
+  };
+  if (key !== held.current.key) {
+    const members = (layout: Layout): string => layout.flatMap(({ ids }) => ids).sort().join('\n');
+    if (now !== held.current.now || !busy() || members(next) !== members(held.current.layout)) held.current = { key, layout: next, now };
+  } else held.current.now = now;
+
+  const waiting = held.current.key !== key;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(() => look((n) => n + 1), HOLD_MS / 4);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
+  if (!waiting) return groups;
+  const byId = new Map(groups.flatMap(({ rows }) => rows.map((row) => [row.task.id, row] as const)));
+  return held.current.layout.map(({ id, ids }) => ({ id, rows: ids.flatMap((one) => byId.get(one) ?? []) }));
+}
+
+const ROWS = '[data-task-id], [data-child-task]';
+
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let at = element.parentElement; at; at = at.parentElement) {
+    if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  }
+  return null;
+}
+
+interface Place { scroller: HTMLElement | null; focused: HTMLElement | null; own: [HTMLElement, number][]; seen: [HTMLElement, number][] }
+
+interface SteadyProps extends Pick<HTMLAttributes<HTMLElement>, 'className' | 'onKeyDown'> {
+  as: 'div' | 'ul';
+  root: RefObject<HTMLElement>;
+  /** What is drawn, in order: as it changes, the person's place in it is kept. */
+  order: string;
+  /** What the person changed themselves: that is meant to move the list. */
+  now: string;
+  /** The row whose card is open. */
+  open: string | null;
+  children: ReactNode;
+}
+
+/**
+ * A list whose rows change places on their own without the person losing
+ * theirs: the row under the pointer, with the focus or open stays at its
+ * height on the screen, else what was in view does, and the focus stays on its
+ * control. At the very top with none of these, the newest is let in.
+ *
+ * A class for getSnapshotBeforeUpdate, which no hook stands for: both are read
+ * before the rows move.
+ */
+export class SteadyList extends Component<SteadyProps> {
+  private pointed: HTMLElement | null = null;
+
+  override getSnapshotBeforeUpdate(before: SteadyProps): Place | null {
+    const list = this.props.root.current;
+    if (!list || before.order === this.props.order || before.now !== this.props.now) return null;
+    const scroller = scrollerOf(list);
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && active !== list && list.contains(active) ? active : null;
+    const rows = [...list.querySelectorAll<HTMLElement>(ROWS)];
+    const topOf = (row: HTMLElement): [HTMLElement, number] => [row, row.getBoundingClientRect().top];
+    const open = rows.find(({ dataset }) => (dataset.taskId ?? dataset.childTask) === this.props.open);
+    const own = [focused?.closest<HTMLElement>(ROWS), this.pointed, open].flatMap((row) => (row?.isConnected ? [topOf(row)] : []));
+    if (!scroller) return { scroller, focused, own: [], seen: [] };
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const inView = ([row, at]: [HTMLElement, number]): boolean => at < bottom && at + row.offsetHeight > top;
+    return { scroller, focused, own: own.filter(inView), seen: scroller.scrollTop > 0 ? rows.map(topOf).filter(inView) : [] };
+  }
+
+  override componentDidUpdate(_props: SteadyProps, _state: unknown, place: Place | null): void {
+    if (!place) return;
+    const { scroller, focused, own, seen } = place;
+    const moved = ([row, at]: [HTMLElement, number]): number[] => (row.isConnected ? [row.getBoundingClientRect().top - at] : []);
+    // Of all that was in view, what most of it did: one row that went far away takes nobody along.
+    const drift = seen.flatMap(moved).sort((a, b) => a - b);
+    const by = own.flatMap(moved)[0] ?? drift[drift.length >> 1] ?? 0;
+    if (scroller && by !== 0) scroller.scrollTop += by;
+    if (!focused || document.activeElement === focused) return;
+    // A moved node lets go of the focus; one folded away leaves it on the fold that took it.
+    if (focused.isConnected) focused.focus({ preventScroll: true });
+    else if (document.activeElement === null || document.activeElement === document.body) this.props.root.current?.querySelector<HTMLElement>('.plan-group-fold, .task-heading')?.focus({ preventScroll: true });
+  }
+
+  override render(): ReactNode {
+    const { as: Tag, root, className, onKeyDown, children } = this.props;
+    return (
+      <Tag className={className} onKeyDown={onKeyDown} ref={root as RefObject<HTMLDivElement & HTMLUListElement>}
+        onPointerOver={(event) => { this.pointed = event.pointerType === 'mouse' && event.target instanceof Element ? event.target.closest<HTMLElement>(ROWS) : null; }}
+        onPointerLeave={() => { this.pointed = null; }}>
+        {children}
+      </Tag>
+    );
+  }
+}

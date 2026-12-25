@@ -1,6 +1,8 @@
-import type { KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
 import { PanelRightClose, PanelRightOpen, Workflow, X } from 'lucide-react';
-import { PlanFilterActiveContext, planFilters } from '@ordewell/ui';
+import type { PlanListFilter } from '@ordewell/core';
+import { PLAN_FILTER_LABELS, planListFilters } from '@ordewell/core/plan-utils';
+import { LiftPlanFilterContext, PlanFilterBar, PlanFilterContext, SubplannerMark } from '@ordewell/ui';
 import { EmptyState, IconButton, PlanGlyph, SectionHeader, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { PlanProgress } from './api';
 import { formatChord, isMac, parseChord } from './keys';
@@ -8,7 +10,7 @@ import { PLAN_GRAPH_TAB, paneSizes } from './layout';
 import { useFrameState, useFrameStore } from './store';
 
 function progressStatus(progress: PlanProgress): StatusId {
-  if ((progress.counts.running ?? 0) > 0) return 'running';
+  if (progress.counts.running > 0) return 'running';
   return progress.total > 0 && progress.done === progress.total ? 'passed' : 'not-started';
 }
 
@@ -44,11 +46,11 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
     </span>
   );
 
-  // data-filter drives the CSS that reveals a collapsed row's descendants; the
-  // same fact reaches the cards through context so their disclosure buttons
-  // report expanded while that content is visible. Only a drawer carries a
-  // rail filter, exactly as data-filter is set below.
-  const filterActive = drawer && layout.planFilter !== undefined;
+  // Until something has started there is nothing to tell apart, and a filter left from another session narrows nothing.
+  const filter = planProgress?.started ? layout.planFilter : undefined;
+  const lift = useCallback(() => store.dispatch({ type: 'planFilter', filter: undefined }), [store]);
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [filter]);
 
   return (
     <aside
@@ -57,7 +59,6 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
       hidden={hidden}
       // The rail is the plan's region while this is hidden: F6 and focusRegion take the first one drawn.
       data-region={hidden ? undefined : 'plan'}
-      data-filter={drawer ? layout.planFilter : undefined}
       style={{ width: paneSizes(layout).plan }}
       onKeyDown={onKeyDown}
     >
@@ -76,19 +77,25 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
           </>
         )}
       />
-      <PlanFilterActiveContext.Provider value={filterActive}>
-        <div className="frame-plan-body">
+      {planProgress?.started && <PlanFilterBar counts={planProgress.counts} filter={filter} onFilter={(next) => store.dispatch({ type: 'planFilter', filter: next })} />}
+      <LiftPlanFilterContext.Provider value={lift}>
+      <PlanFilterContext.Provider value={filter}>
+        <div className="frame-plan-body" ref={body}>
           {views.length === 0
             ? <EmptyState icon={PlanGlyph} title="No plan yet." body="Describe a goal to the planner." />
             : views.map((view) => <div key={view.id} className="frame-plan-view">{view.render()}</div>)}
         </div>
-      </PlanFilterActiveContext.Provider>
+      </PlanFilterContext.Provider>
+      </LiftPlanFilterContext.Provider>
     </aside>
   );
 }
 
+/** Each filter's shape on the rail, where there is no room for its word: a group's is that of what it mostly holds. */
+const RAIL_SHAPE: Record<Exclude<PlanListFilter, 'subplanners'>, StatusId> = { 'needs-you': 'needs-you', running: 'running', next: 'not-started', done: 'passed' };
+
 /**
- * The plan panel folded to 44 px: the way back, and a count per status that
+ * The plan panel folded to 44 px: the way back, and a count per filter that
  * opens the plan over the centre showing those tasks (Collapse order).
  */
 export function PlanRail(): JSX.Element {
@@ -104,21 +111,22 @@ export function PlanRail(): JSX.Element {
         aria-expanded={open}
         onClick={() => store.dispatch(open && !layout.planFilter ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan' })}
       />
-      {planFilters(planProgress?.counts ?? {}).map(({ status, label: name, count }) => {
-        const label = `${count} ${name.toLowerCase()}`;
-        const selected = open && layout.planFilter === status;
+      {planProgress && planListFilters(planProgress.counts).filter((id) => planProgress.counts[id] > 0).map((id) => {
+        const count = planProgress.counts[id];
+        const label = `${PLAN_FILTER_LABELS[id]}, ${count}`;
+        const selected = open && layout.planFilter === id;
         return (
           <button
-            key={status}
+            key={id}
             type="button"
             className={['frame-rail-count', selected ? 'frame-rail-count-active' : ''].filter(Boolean).join(' ')}
             aria-label={label}
             aria-pressed={selected}
             title={label}
-            data-status={status}
-            onClick={() => store.dispatch(selected ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan', filter: status })}
+            data-filter-id={id}
+            onClick={() => store.dispatch(selected ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan', filter: id })}
           >
-            <StatusIndicator status={status} size={12} />
+            {id === 'subplanners' ? <SubplannerMark /> : <StatusIndicator status={RAIL_SHAPE[id]} size={12} />}
             <span aria-hidden="true">{count}</span>
           </button>
         );

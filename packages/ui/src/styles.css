@@ -419,100 +419,104 @@ body:is(.vscode-light, .vscode-high-contrast-light) .child-plan-view :is(.task-r
   padding: 0 var(--child-plan-gutter) var(--ow-space-1);
 }
 
-/* ---- The plans below (TreePlans.tsx) ----
-   Folded to a count. Open, a plan takes a line where there is room and two in
-   a narrow panel, cut rather than wrapped: the whole is on hover, and in the
-   button's name. */
-.tree-plans {
-  container: tree-plans / inline-size;
-  margin-top: var(--ow-space-2);
-  padding: 0 var(--ow-space-1);
+/* ---- The plans under a row (PlanBranch.tsx) ----
+   A line each, indented under the plan they hang from: a second line says its
+   state, cut rather than wrapped, with the whole on hover and in its name. */
+.plan-branch {
+  margin: 0 0 var(--ow-space-1) calc(var(--ow-space-3) + var(--ow-icon-secondary) / 2);
+  padding-left: var(--ow-space-2);
+  border-left: 1px solid var(--ow-border);
 }
 
-.child-plan-scroll > .tree-plans { padding: 0 var(--child-plan-gutter); }
+.plan-branch ul { list-style: none; margin: 0; padding: 0; }
+.plan-branch .plan-branch { margin-left: var(--ow-space-3); }
 
-.tree-plans > ul { list-style: none; }
-
-.tree-plans-head {
-  appearance: none;
+.plan-branch-row {
   display: flex;
   align-items: center;
-  gap: var(--ow-space-2);
-  min-height: var(--ow-hit);
-  /* Its ring stands clear of the words, which stay in line with the rows. */
-  margin-left: calc(-1 * var(--ow-space-1));
-  padding: 0 var(--ow-space-2) 0 var(--ow-space-1);
-  border: 0;
   border-radius: var(--ow-radius-sm);
-  background: none;
-  color: var(--ow-fg-secondary);
-  font: var(--ow-type-small);
-  font-weight: 600;
-  cursor: pointer;
 }
 
-.tree-plans-head:hover { color: var(--ow-fg); }
+.plan-branch-row:hover { background: var(--ow-bg-hover); }
 
-.tree-plans-count {
-  color: var(--ow-fg-secondary);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.tree-plans-head:focus-visible,
-.tree-plan:focus-visible {
-  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
-  outline-offset: calc(-1 * var(--ow-focus-width));
-}
-
-.tree-plans-note {
-  font: var(--ow-type-small);
-  color: var(--ow-fg-secondary);
-}
-
-.tree-plan {
+.plan-branch-open {
   appearance: none;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--ow-space-2);
-  width: 100%;
-  min-height: var(--ow-row);
+  flex: 1 1 auto;
+  min-width: 0;
   padding: var(--ow-space-1);
   border: 0;
   border-radius: var(--ow-radius-sm);
   background: none;
   color: var(--ow-fg);
-  font: var(--ow-type-small);
+  font: var(--ow-type-body);
   text-align: left;
   cursor: pointer;
 }
 
-.tree-plan:hover { background: var(--ow-bg-hover); }
+.plan-branch-status { display: flex; }
 
-.tree-plan > span:first-child { display: flex; }
-
-.tree-plan-node {
-  color: var(--ow-fg-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.tree-plan-title,
-.tree-plan-facts {
+.plan-branch-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tree-plan-facts {
-  grid-column: 3;
+.plan-branch-line {
+  grid-column: 2 / -1;
+  font: var(--ow-type-caption);
   color: var(--ow-fg-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
-@container tree-plans (min-width: 560px) {
-  .tree-plan { grid-template-columns: auto 3.5em minmax(0, 2fr) minmax(0, 3fr); }
-  .tree-plan-facts { grid-column: 4; }
+.plan-branch-note {
+  margin: 0;
+  padding: var(--ow-space-1);
+  font: var(--ow-type-small);
+  color: var(--ow-fg-secondary);
+}
+
+.plan-branch-toggle {
+  appearance: none;
+  flex: none;
+  min-width: var(--ow-hit);
+  min-height: var(--ow-hit);
+  padding: 0 var(--ow-space-1);
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: none;
+  color: var(--ow-fg-secondary);
+  font: var(--ow-type-caption);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Under a row, its line starts where the title's order does. */
+.plan-branch-words { display: block; width: fit-content; margin-left: calc(var(--ow-space-3) + var(--ow-icon-secondary) + var(--ow-space-1)); }
+
+.plan-branch-toggle:hover { background: var(--ow-bg-hover); color: var(--ow-fg); }
+
+.plan-branch-open:focus-visible,
+.plan-branch-toggle:focus-visible,
+.plan-group-fold:focus-visible {
+  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
+  outline-offset: calc(-1 * var(--ow-focus-width));
+}
+
+.subplanner-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--ow-fg-secondary);
+}
+
+.plan-progress {
+  flex: none;
+  font: var(--ow-type-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--ow-fg-secondary);
+  white-space: nowrap;
 }
 
 /* The composer without its highlight layer: the box grows with its words where the browser can size it, and scrolls past the chat's own cap. */
@@ -3607,29 +3611,71 @@ section.isolation-notice {
   background: currentColor;
 }
 
-.plan-head-counts {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--ow-space-1) var(--ow-space-3);
-  font: var(--ow-type-small);
-  color: var(--ow-fg-secondary);
-}
-
-.plan-head-needs {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ow-space-1);
-  color: var(--ow-status-attention);
-}
-
-.plan-stage-head {
+.plan-stage-head,
+.plan-group-head {
   margin: var(--ow-space-3) 0 0;
   padding: 0 var(--ow-space-1);
   font: var(--ow-type-overline);
   letter-spacing: var(--ow-overline-tracking);
   text-transform: uppercase;
   color: var(--ow-fg-muted);
+}
+
+.plan-group-head { list-style: none; }
+.plan-group-head > h3 { margin: 0; font: inherit; letter-spacing: inherit; }
+.plan-group-head[data-group='needs-you'] { color: var(--ow-status-attention); }
+.plan-group-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.plan-group-fold {
+  appearance: none;
+  min-height: var(--ow-hit);
+  margin: 0;
+  padding: 0 var(--ow-space-1) 0 0;
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.plan-group-fold:hover { color: var(--ow-fg); }
+.plan-group-more { padding: var(--ow-space-1); }
+
+/* Its places are kept by steadyList.tsx: the browser's own anchoring would move it a second time. */
+.task-list-grouped { overflow-anchor: none; list-style: none; }
+
+/* ---- The plan's filter (PlanFilterBar.tsx) ---- */
+.plan-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ow-space-1);
+}
+
+.plan-filter {
+  appearance: none;
+  flex: none;
+  min-height: var(--ow-hit);
+  padding: 0 var(--ow-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ow-radius-pill);
+  background: none;
+  color: var(--ow-fg);
+  font: var(--ow-type-caption);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.plan-filter:hover { background: var(--ow-bg-hover); }
+.plan-filter[data-empty] { color: var(--ow-fg-muted); }
+.plan-filter[aria-pressed='true'] { border-color: var(--ow-border-control); background: var(--ow-bg-selected); color: var(--ow-fg); font-weight: 600; }
+.plan-filter-count { font-weight: 400; color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
+
+.plan-filter:focus-visible {
+  outline: var(--ow-focus-width) solid var(--ow-focus-ring);
+  outline-offset: var(--ow-focus-offset);
 }
 
 .task-list-rows {
@@ -3767,6 +3813,9 @@ section.isolation-notice {
   white-space: nowrap;
 }
 
+/* Where the question is gives way before the two ways to it do. */
+.task-row-status:has(> .task-row-answer) > .task-row-status-text { flex-basis: 6em; }
+
 .task-row-running .task-row-status-text {
   color: var(--ow-fg-secondary);
 }
@@ -3800,6 +3849,11 @@ section.isolation-notice {
 .task-row-action.primary {
   border-color: var(--ow-accent);
   color: var(--ow-fg-link);
+}
+
+.task-row-answer {
+  border-color: var(--ow-status-attention);
+  color: var(--ow-status-attention);
 }
 
 .task-row-action:focus-visible {
@@ -8800,22 +8854,3 @@ body.vscode-high-contrast-light .pending-message {
   display: block;
   margin-top: 8px;
 }
-
-/*
- * The plan's filter (chat/planFilter.ts): `data-filter` around a list of rows
- * shows only the tasks in that status, and a task that holds one. A folded
- * row draws what it holds all the same, so :has() finds a counted nested task
- * and a filter can show it. A stage heading would head a gap.
- */
-/* Its class twice: over the desktop's own fold, whichever of the two sheets comes last. */
-[data-filter] .task-row-item.task-row-item:not(.expanded) .task-row-subtasks-folded { display: block; }
-[data-filter] .plan-stage-head,
-[data-filter='needs-you'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='needs-you'])),
-[data-filter='failed'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='failed'])),
-[data-filter='stalled'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='stalled'])),
-[data-filter='running'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='running'])),
-[data-filter='blocked'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='blocked'])),
-[data-filter='waiting-for-merge'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='waiting-for-merge'])),
-[data-filter='not-started'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='not-started'])),
-[data-filter='passed'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='passed'])),
-[data-filter='skipped'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='skipped'])) { display: none; }

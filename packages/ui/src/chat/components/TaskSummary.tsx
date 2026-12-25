@@ -7,6 +7,7 @@ import { RunnerBadge, useRunnerName } from '../../design/runners';
 import { effortLabel, modelLabel } from '../../design/assignment';
 import { StatusIndicator, statusLineOf, statusOf, type StatusLook } from '../../design/status';
 import TaskAssignment, { assignmentLabel } from './TaskAssignment';
+import { SubplannerMark } from './PlanBranch';
 
 /**
  * Comfortable is the two-line header a card opens from: the title, then the
@@ -44,6 +45,8 @@ export interface TaskSummaryProps {
   className?: string;
   /** A row's status, when the host knows more than core: a done task whose work is not merged yet waits for merge. */
   status?: StatusLook;
+  /** A row's words on its state, where its list says more than the task alone: what it waits for, or who asks below it. */
+  line?: string;
   /** Since when a quiet task has been quiet, for a row's status line. */
   idleSince?: string | null;
 }
@@ -138,10 +141,11 @@ function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
  * reader, worded as the graph names its node ("#2 Add the route, needs you"),
  * so the panel and the graph never describe one task differently.
  */
-function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', badges = true, children, className, status, idleSince }: TaskSummaryProps) {
+function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', badges = true, children, className, status, line: said, idleSince }: TaskSummaryProps) {
   const look = status ?? statusOf(row.status);
-  const line = statusLineOf(row, look, idleSince);
-  const name = `#${row.orderLabel} ${task.title}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+  const line = [said ?? statusLineOf(row, look, idleSince), row.delegated?.failed ? `${row.delegated.failed} failed inside` : null].filter(Boolean).join(' · ');
+  const progress = row.delegated?.progress;
+  const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? `subplanner, ${progress ? `${progress} done, ` : ''}` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
   const assignment = rowAssignment(task, row);
@@ -151,7 +155,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
       <div className="task-row-line task-row-head">
         <StatusIndicator status={look.id} size={14} label={line} />
         <span className="task-order">{row.orderLabel}</span>
-        <KindBadges task={task} row={row} ai={false} />
+        {row.kind === 'delegated' ? <SubplannerMark /> : <KindBadges task={task} row={row} ai={false} />}
         {onToggle ? (
           <button type="button" className="task-heading" aria-expanded={expandedForAria} aria-label={name} title={task.title}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}>
@@ -160,6 +164,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
         ) : (
           <span className="task-heading" aria-label={name}><span className="task-title-text">{task.title}</span></span>
         )}
+        {progress && <span className="plan-progress" aria-hidden="true">{progress}</span>}
       </div>
       {assignment && <div className="task-row-line task-row-assignment">{assignment}</div>}
       <div className="task-row-line task-row-status">

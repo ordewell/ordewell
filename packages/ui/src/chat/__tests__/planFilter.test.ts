@@ -1,34 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { createTask, EMPTY_RUN, type RunTask, type RunView } from '@ordewell/core';
-import { planFilters, planStatusCounts, statusLookOf } from '../planFilter';
+import { createTask, EMPTY_RUN, type RunTask, type RunView, type Task } from '@ordewell/core';
+import { planList } from '@ordewell/core/plan-utils';
+import { planRowLine, planRowLook } from '../planFilter';
 
-const task = (id: string, order: number, over: object = {}) => ({ ...createTask({ id, order, title: id }), subtasks: [], ...over }) as unknown as RunTask;
+const NOW = Date.now();
+const read = (over: object, run: Partial<RunView> = {}) => {
+  const task = { ...createTask({ id: 'a', order: 1, title: 'a' }), subtasks: [], ...over } as unknown as Task;
+  const row = planList<Task>({ tasks: [task], run: { ...EMPTY_RUN, tasks: [task as unknown as RunTask], ...run } }).groups.flatMap(({ rows }) => rows)[0]!;
+  const look = planRowLook(row);
+  return [look.id, planRowLine(row, look, (over as { idleSince?: string }).idleSince)];
+};
 
-describe('the plan\'s filter, one for the rail of the desktop and the chips of the phone', () => {
-  it('offers the statuses there are, what wants the person first, in the words of the rows', () => {
-    const tasks = [task('a', 1, { status: 'completed' }), task('b', 2, { status: 'in_progress' }), task('c', 3, { status: 'awaiting_user' }), task('d', 4), task('e', 5, { status: 'completed' })];
-    expect(planFilters(planStatusCounts(tasks))).toEqual([
-      { status: 'needs-you', label: 'Needs you', count: 1 },
-      { status: 'running', label: 'Running', count: 1 },
-      { status: 'not-started', label: 'Not started', count: 1 },
-      { status: 'passed', label: 'Passed', count: 2 },
-    ]);
-  });
+describe('a row\'s mark and words agree with its group', () => {
+  it.each([
+    ['a quiet task runs on, calmly', { status: 'in_progress', idleSince: new Date(NOW - 12.5 * 60_000).toISOString() }, ['stalled', 'Running · quiet for 12 min']],
+    ['one that waits for an answer', { status: 'awaiting_user', awaitingReason: 'checkpoint' }, ['needs-you', 'Needs you · Checkpoint']],
+    ['a failure', { status: 'failed' }, ['failed', 'Failed']],
+  ])('%s', (_name, over, said) => { expect(read(over)).toEqual(said); });
 
-  it('counts a task inside a task, which its row is found by', () => {
-    const tasks = [task('a', 1, { status: 'in_progress', subtasks: [task('a1', 1, { status: 'failed' })] })];
-    expect(planStatusCounts(tasks)).toEqual({ running: 1, failed: 1 });
-  });
-
-  it('keeps the filter that is on, at none, once nothing is in it any more', () => {
-    expect(planFilters({ passed: 3 }, 'running')).toEqual([{ status: 'running', label: 'Running', count: 0 }, { status: 'passed', label: 'Passed', count: 3 }]);
-  });
-
-  it('says a finished task waits for its merge, as its row does, while the run has work to merge', () => {
-    const done = task('a', 1, { status: 'completed', isolation: { state: 'integrated' } });
-    const open: RunView = { ...EMPTY_RUN, tasks: [done], runMerge: { landed: ['a'] } } as unknown as RunView;
-    expect(statusLookOf('done', done, open).id).toBe('waiting-for-merge');
-    expect(statusLookOf('done', done, EMPTY_RUN).id).toBe('passed');
-    expect(planStatusCounts([done], open)).toEqual({ 'waiting-for-merge': 1 });
+  it('says finished work waits for its merge', () => {
+    expect(read({ status: 'completed', isolation: { state: 'integrated' } }, { runMerge: { landed: ['a'] } as unknown as RunView['runMerge'] })).toEqual(['waiting-for-merge', 'Waiting for merge']);
   });
 });

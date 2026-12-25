@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { PlanFilterActiveContext } from '@ordewell/ui';
+import { PlanFilterContext } from '@ordewell/ui';
 import type { FrameApi } from '../../../frame/api';
 import { DaemonHost } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan, surfaceTask } from '../../../session/__tests__/fakeDaemon';
@@ -97,7 +97,19 @@ describe('planProgress', () => {
       surfaceTask({ id: 'b', order: 2, title: 'Two', status: 'failed' }),
       surfaceTask({ id: 'c', order: 3, title: 'Three' }),
     ]);
-    expect(planProgress(host)).toEqual({ done: 1, total: 3, counts: { passed: 1, failed: 1, 'not-started': 1 } });
+    expect(planProgress(host)).toEqual({ done: 1, total: 3, started: true, counts: { all: 3, 'needs-you': 1, running: 0, next: 1, done: 1, subplanners: 0 } });
+  });
+
+  it('counts finished work that is not merged as its row is drawn, so the count finds it', async () => {
+    const plan = surfacePlan([surfaceTask({ id: 'a', order: 1, title: 'One', status: 'completed' })]);
+    const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan, goal: 'Ship' }) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    await act(() => host.open('s1'));
+    await act(async () => daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', stream: 'd1', seq: 0, view: { tasks: [{ ...plan.tasks[0], isolation: { state: 'integrated', branch: 'b', worktree: '/w', repos: [] } }], runMerge: { landed: [{ taskId: 'a', title: 'One' }], repos: [] }, handoff: null, mergeResult: null } }));
+    render(<PlanFilterContext.Provider value="done"><PlanList host={host} /></PlanFilterContext.Provider>);
+    expect(planProgress(host)?.counts.done).toBe(1);
+    expect(document.querySelector('[data-task-id="a"] [data-status="waiting-for-merge"]')).not.toBeNull();
   });
 
   it('shows the live running status on a retried task', async () => {

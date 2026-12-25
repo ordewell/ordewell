@@ -9,8 +9,7 @@ import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, Undeliv
 import { useTouch } from '../touch';
 import { childNames, type ChildOwner } from '../childAttempts';
 import { ConversationBlocks } from './ChatMessage';
-import ChildPlanTasks, { childTaskRows, findTask, StopPlanButton } from './ChildPlanTasks';
-import TreePlans from './TreePlans';
+import ChildPlanTasks, { childPlanList, childPlanLooks, findTask, StopPlanButton } from './ChildPlanTasks';
 import PlanHeader, { goalTitle } from './PlanHeader';
 
 /** The questions this plan draws a form for, as task id and question: a refused answer to any other has no form to return to. */
@@ -180,13 +179,15 @@ interface ChildPlanPanelProps {
   listed?: ReadonlySet<string>;
   /** `from` is the child under it that a person goes up from. */
   onOpen: (childId: string, from?: string) => void;
+  /** Open a plan below at the question it left to the person. */
+  onAnswer: (childId: string, taskId: string) => void;
   onBack: () => void;
   onRoot: () => void;
   onRootQuestion: () => void;
 }
 
 /** One child plan. App keys it by session, so another child starts clean, and holds what is written or answered to it. */
-export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, land, listed, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
+export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, land, listed, post, onOpen, onAnswer, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
   const { child } = view;
   const childId = child.sessionId;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -204,9 +205,7 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
   const undelivered = answers.undelivered((taskId, question) => offered.has(JSON.stringify([taskId, question])));
 
   const plan = (view.plan?.tasks ?? []) as Task[];
-  const rows = useMemo(() => childTaskRows(plan, view.run.tasks), [view]);
-  // An older daemon sends no row, and has no view of the tree either.
-  const below = view.row?.below ?? 0;
+  const list = useMemo(() => childPlanList(view, tree), [view, tree]);
   const progress = planProgressCount<Task | RunTask>(view.run.tasks.length > 0 ? view.run.tasks : plan);
   const { above, whole } = plansAbove(child, tree);
   const rootTitle = goalTitle(rootGoal);
@@ -239,13 +238,12 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
           {progress.total > 0 && <span className="child-plan-count">{progress.done} of {progress.total} done</span>}
           <StopPlanButton child={child} post={post} />
         </div>
-        {rows.length > 0 && <PlanHeader looks={rows.map(({ look }) => look)} />}
+        {plan.length > 0 && <PlanHeader looks={childPlanLooks(list)} />}
         {view.row && <PlanFacts row={view.row} />}
       </header>
-      {below > 0 && <TreePlans heading="Plans below" count={below} under={view.row?.node ?? child.node} tree={tree} onOpen={onOpen} />}
       <section className="child-plan-tasks" ref={tasks} tabIndex={-1} aria-label="Tasks">
-        <ChildPlanTasks view={view} rows={rows} tree={tree} answers={answers} post={post} onOpen={onOpen} />
-        {rows.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}
+        <ChildPlanTasks view={view} list={list} tree={tree} answers={answers} post={post} onOpen={onOpen} onAnswer={onAnswer} />
+        {plan.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}
       </section>
       <UndeliveredAnswers items={undelivered} onDismiss={(item, part) => answers.dismiss(item.taskId, item.question, part)} />
       <section className="child-plan-conversation" aria-label="Conversation">

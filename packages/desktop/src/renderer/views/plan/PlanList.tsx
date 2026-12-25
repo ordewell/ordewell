@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
+import { LiftPlanFilterContext } from '@ordewell/ui';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { settleReveal, useRevealRequest } from '../../session/selection';
 import { ChatSurface } from '../../session/useSession';
@@ -17,8 +18,11 @@ const REVEAL_FRAMES = 30;
 export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const reveal = useRevealRequest(host);
+  const lift = useContext(LiftPlanFilterContext);
   useEffect(() => {
     if (!reveal) return undefined;
+    // Asked for by name from elsewhere: it is shown in its place, whatever the list was narrowed to.
+    lift();
     let frame = 0;
     let tries = 0;
     let gone = false;
@@ -53,7 +57,7 @@ export function PlanList({ host }: { host: DaemonHost }): JSX.Element {
     };
     seek();
     return () => { gone = true; cancelAnimationFrame(frame); };
-  }, [host, reveal]);
+  }, [host, reveal, lift]);
   return (
     // Drawn as if absent, so the chat keeps its place in the panel's column.
     <div ref={root} className="plan-list-host" style={{ display: 'contents' }}>

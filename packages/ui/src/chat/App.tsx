@@ -13,9 +13,9 @@ import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
 import { findTask } from './components/ChildPlanTasks';
 import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice, type PanelLanding } from './components/ChildPlanPanel';
-import TreePlans, { standingPlans } from './components/TreePlans';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
+import { usePlanFilter } from './planFilter';
 import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
@@ -1147,6 +1147,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   /** The plans below whose waits the list of what needs the person already holds. */
   const listedPlans = useMemo(() => new Set((run.escalations ?? []).flatMap(({ plan: below }) => (below ? [below.sessionId] : []))), [run.escalations]);
 
+  const filter = usePlanFilter();
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
   const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
@@ -1160,7 +1161,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     return (
       <>
       {/* A phone asks it under Needs you, a tab away, and shows the plan here. */}
-      {checkpoint && !touch && (
+      {checkpoint && !touch && (filter === undefined || filter === 'needs-you') && (
         <CheckpointPanel
           taskId={checkpoint.taskId}
           taskTitle={checkpoint.taskTitle}
@@ -1238,9 +1239,8 @@ export default function App({ layout = 'chat', selection, goal }: {
         rows={layout === 'plan'}
         goal={goal}
         runControls={layout !== 'plan'}
-        subplanners={delegationOffered && childTree.children.length > 0
-          ? <TreePlans key={childTree.rootId} heading="Subplanners" count={standingPlans(childTree.children)} tree={childTree.children} onOpen={(childId) => openChild(childId)} />
-          : undefined}
+        tree={delegationOffered ? childTree.children : undefined}
+        onOpenPlan={(childId, task) => openChild(childId, task === undefined ? {} : { task })}
       />
       {run.handoff && !isExecuting && !run.runMerge?.waitingAtGate && (
         <HandoffCard
@@ -1328,7 +1328,7 @@ export default function App({ layout = 'chat', selection, goal }: {
   const openChild = (childId: string, on: PanelLanding = {}) => {
     expectChild();
     setLand({ childId, ...on });
-    bridge.post({ type: 'openChild', childId });
+    bridge.post({ type: 'openChild', childId, ...(on.task === undefined ? {} : { taskId: on.task }) });
   };
   const leaveChild = () => {
     childLeft.current = true;
@@ -1410,6 +1410,7 @@ export default function App({ layout = 'chat', selection, goal }: {
       {...(land ? { land } : {})}
       {...(layout === 'conversation' ? { listed: listedPlans } : {})}
       onOpen={(childId, from) => openChild(childId, from === undefined ? {} : { opens: from })}
+      onAnswer={(childId, task) => openChild(childId, { task })}
       onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
       onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent, { opens: childView.child.sessionId }); }}

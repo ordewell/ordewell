@@ -11,7 +11,7 @@ import { useSession } from '../../session/useSession';
 import { pinnedFirst, type SessionRow } from '../../sessions';
 import { useDaemonStatus } from '../../useDaemonStatus';
 import { all } from '../Stub';
-import { planProgress } from './PlanTab';
+import { planDone } from './PlanTab';
 import { pinKey, useSessionPins } from './sessionPins';
 import { useSessionList } from './useSessionList';
 
@@ -107,7 +107,7 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   const ownId = readOnly ? undefined : sessionId;
   const planStatus = state.plan?.status;
   // The saved plan says approved (Started) for as long as its run lasts, so the open session's row reads its live run instead.
-  const progress = state.isExecuting || state.activity.advancesOnItsOwn ? planProgress(host) : undefined;
+  const progress = state.isExecuting || state.activity.advancesOnItsOwn ? planDone(host) : undefined;
   // The saved status cannot say the planner is at work (a first message, a reply, a compaction), so the open session's row does, whatever its plan holds.
   const planning = !progress && state.isResearchActive ? { status: 'planning' as const, word: 'Planning' } : undefined;
   const live = progress ? { status: 'running' as const, word: `Running ${progress.done}/${progress.total}` } : planning;
