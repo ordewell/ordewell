@@ -4,7 +4,7 @@ import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Tas
 import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { settleReachedVerdicts } from '../models/settleFromLog';
-import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from './taskLogStore';
+import { listTaskLogAttempts, readTaskLog, releaseTaskLogs, type TaskLogLocation } from './taskLogStore';
 import { listedPlanStatus, type SessionMeta, type SessionData } from '../models/Session';
 import { defaultLogger, type ILogger } from '../interfaces/ILogger';
 import { lookAtDeletionClock } from './deletionClock';
@@ -661,6 +661,7 @@ export function getLatestSession(baseDir?: string, logger: ILogger = defaultLogg
 /** A record that tells the session's holder of this delete stays for it to read, and to remove (ADR-0049 L9). */
 function removeSessionData(sessionId: string, baseDir?: string): void {
   const dir = sessionDataDir(sessionId, baseDir);
+  releaseTaskLogs(dir);
   const lease = leaseFile(sessionId, baseDir);
   if (!readLeaseRecord(lease)?.deleted) {
     fs.rmSync(dir, { recursive: true, force: true });
