@@ -14,7 +14,7 @@ describe('EmptyState — hero', () => {
     expect(container.querySelector('h2')?.textContent).toBe('What would you like to build?');
     expect(container.querySelector('.empty-state-lead')?.textContent).toBe('Describe your goal.');
     expect(container.querySelector('.empty-state-support')?.textContent)
-      .toBe('Ordewell researches your codebase and plans it.');
+      .toBe('Ordewell researches your codebase and writes a plan.');
   });
 });
 

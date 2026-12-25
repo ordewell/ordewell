@@ -158,7 +158,7 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
         <h2>What would you like to build?</h2>
         <p className="empty-state-lead">Describe your goal.</p>
         <p className="empty-state-support">
-          Ordewell researches your codebase and plans it.
+          Ordewell researches your codebase and writes a plan.
         </p>
       </div>
       {signInFirst && signIns}

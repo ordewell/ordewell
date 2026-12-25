@@ -3,6 +3,7 @@ import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
 import GetStarted, { type RedetectState } from './components/GetStarted';
 import { useLookForAgents } from '../design/agentReady';
+import { PLANNER_HINT, RUNNERS_HINT } from '../design/runSettings';
 import { orNames } from './runnerNames';
 import ChatInput from './components/ChatInput';
 import ElapsedTime from './components/ElapsedTime';
@@ -1466,7 +1467,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         <section className="setup-block">
           <div className="setup-block-title">Planner</div>
           <div className="setup-block-hint">
-            Writes the plan. A coding agent uses its own subscription.
+            {PLANNER_HINT}
           </div>
           {offeredBackends.length > 0 ? (
             <>
@@ -1558,7 +1559,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         <section className="setup-block">
           <div className="setup-block-title">Runners</div>
           <div className="setup-block-hint">
-            The planner assigns tasks only to the ones switched on.
+            {RUNNERS_HINT}
           </div>
           <div className="runner-pills" data-runners={runnersKnown ? 'known' : 'checking'}>
             {orderByChoice(runnerList, (r) => choiceByRunner[r.id] ?? READY_CHOICE).map((r) => {

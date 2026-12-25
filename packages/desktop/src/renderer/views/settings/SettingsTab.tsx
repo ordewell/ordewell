@@ -284,7 +284,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
       <header className="settings-head">
         <h2>Settings</h2>
         <p>
-          The planner, runners and run rules are the open session's; your last change is the default for new ones.
+          The planner, runners and run rules apply to this session and new ones.
           Keys, accounts, Autonomy, Parallel tasks and runner models apply to every session on this computer.
         </p>
       </header>
@@ -333,7 +333,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           </span>
         </div>
         <p className="settings-hint">
-          {RUNNERS_HINT}{rowsShown && runnerRows.some((row) => !row.installed) ? ' Not installed? Install the agent, then Refresh.' : ''}
+          {RUNNERS_HINT} A provider's runner needs its API key.{rowsShown && runnerRows.some((row) => !row.installed) ? ' Not installed? Install the agent, then Refresh.' : ''}
         </p>
         {runnersError && (
           <p className="settings-error" role="alert">

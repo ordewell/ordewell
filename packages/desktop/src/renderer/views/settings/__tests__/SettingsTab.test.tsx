@@ -865,8 +865,8 @@ describe('the Settings view', () => {
       await screen.findByRole('checkbox', { name: /Gemini CLI/ });
 
       expect(screen.queryByText(/Every surface shares them/)).toBeNull();
-      expect(screen.getByText(/The planner, runners and run rules are the open session's/)).toHaveTextContent(/runner models apply to every session on this computer\./);
-      expect(screen.getByText(/Which runners this session's tasks may run on/)).toBeInTheDocument();
+      expect(screen.getByText(/The planner, runners and run rules apply to this session and new ones\./)).toHaveTextContent(/runner models apply to every session on this computer\./);
+      expect(screen.getByText(/The planner assigns tasks only to the ones switched on\. A provider's runner needs its API key\./)).toBeInTheDocument();
     });
 
     it('shows the open session\'s list, and again after a switch', async () => {
