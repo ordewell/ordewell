@@ -55,7 +55,7 @@ export const PLAN_KEYS = {
     hint: (task) => (task && taskRowView(task).waitsForApproval ? 'f approve' : 'f start'),
   },
   runPlan: { keys: 'E', meaning: 'run the whole plan', group: 'Run', hint: 'E run plan' },
-  stop: { keys: 'S', meaning: 'stop the run', group: 'Run', hint: 'S stop' },
+  stop: { keys: 'S', meaning: "stop the run; in a subplanner's plan it asks first, since every plan stops", group: 'Run', hint: 'S stop' },
   cancel: {
     keys: 'c',
     meaning: "cancel the task's runner, withdraw a conflict repair waiting to start, or keep a task paused on a usage limit from resuming on its own",
@@ -140,5 +140,5 @@ export function planFooterHints(task: TaskView | undefined, runActive: boolean, 
   const ids = taskKeyIds(task, runActive).flatMap((id): PlanKeyId[] => (id === 'log' && task?.type === 'delegated' ? ['log', 'delegatedLog'] : [id]));
   const all: PlanKeyId[] = [...ids, 'expand', 'keys', 'chat'];
   if (!belowRoot) return all.map((id) => hintOf(id, task));
-  return all.filter((id) => CHILD_PLAN_KEYS.has(id)).map((id) => (id === 'delegatedLog' ? 'l log' : hintOf(id, task)));
+  return all.filter((id) => CHILD_PLAN_KEYS.has(id)).map((id) => (id === 'delegatedLog' ? 'l log' : id === 'stop' ? 'S stop whole run' : hintOf(id, task)));
 }

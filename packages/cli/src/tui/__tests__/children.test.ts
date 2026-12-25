@@ -363,18 +363,48 @@ describe('no root route takes a child\'s id', () => {
 });
 
 describe('stopping from below the root', () => {
-  it('/stop stops the whole run, and says that is what it did', () => {
-    const { state, effects } = reduce(typed(inChild(), '/stop'), key('enter'));
+  const bySlash = (state: TuiState): { state: TuiState; effects: Effect[] } => reduce(typed(state, '/stop'), key('enter'));
+  const byKey = (state: TuiState): { state: TuiState; effects: Effect[] } => reduce({ ...state, focus: 'plan' }, key('char', 'S'));
+  const deeper = (): TuiState => {
+    const at = { ...inChild(entry({ sessionId: 'c2', parent: 'c1', taskId: 'n', title: 'Nested', depth: 2 })), focus: 'plan' as const };
+    return step({ ...at, selectedTask: at.tasks.findIndex((task) => task.id === 'n') }, key('enter'));
+  };
 
-    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
-    expect(said(state)).toMatch(/whole run/);
+  it.each([['/stop', bySlash], ['S', byKey]])('%s asks before it stops the whole run, naming it, and stops nothing yet', (_name, stop) => {
+    const { state, effects } = stop(inChild());
+
+    expect(effects).toEqual([]);
+    expect(render(state).join('\n')).toMatch(/Stop the whole run\?/);
+    expect(render(state).join('\n')).toMatch(/not only "Delegated"/);
   });
 
-  it('/stop leaves the composer as the root\'s does, so a second Enter stops nothing', () => {
-    const { state } = reduce(typed(inChild(), '/stop'), key('enter'));
+  it.each([['/stop', bySlash], ['S', byKey]])('%s then Enter keeps the run: the answer it starts on stops nothing', (_name, stop) => {
+    const { state, effects } = reduce(stop(inChild()).state, key('enter'));
 
-    expect(state.editor.text).toBe('');
-    expect(effectsOf(state, key('enter'))).toEqual([]);
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
+    expect(state.sessionId).toBe('c1');
+  });
+
+  it('Esc keeps the run', () => {
+    expect(reduce(byKey(inChild()).state, key('escape'))).toMatchObject({ effects: [], state: { overlay: null, sessionId: 'c1' } });
+  });
+
+  it.each([['one level down', inChild], ['two levels down', deeper]])('the yes stops the root\'s run and leaves the person where they are: %s', (_name, at) => {
+    const asked = byKey(at());
+    const { state, effects } = reduce(asked.state, key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(state.overlay).toBeNull();
+    expect(state.sessionId).toBe(asked.state.sessionId);
+  });
+
+  it('/stop leaves the composer as the root\'s does', () => {
+    expect(bySlash(inChild()).state.editor.text).toBe('');
+  });
+
+  it('at the root the key still stops the run at once', () => {
+    expect(byKey(atRoot()).effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
   });
 });
 
@@ -984,10 +1014,10 @@ describe('the keys a child plan offers', () => {
 
   it('offers the run\'s stop by what the root is doing', () => {
     const idle = step(inChild(), key('tab'));
-    expect(footerHints(step(idle, key('down')))).not.toContain('S stop');
+    expect(footerHints(step(idle, key('down')))).not.toContain('S stop whole run');
 
     const executing: TuiState = { ...idle, child: { ...idle.child!, parent: { ...idle.child!.parent, status: 'executing' } } };
-    expect(footerHints(step(executing, key('down')))).toContain('S stop');
+    expect(footerHints(step(executing, key('down')))).toContain('S stop whole run');
   });
 
   it('names a delegated task\'s subplanner and its log, and where a Continue is', () => {

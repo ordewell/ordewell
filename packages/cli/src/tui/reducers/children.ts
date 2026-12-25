@@ -31,7 +31,6 @@ const NO_ROUTE = 'That has no route to a plan below the root: go back with Esc a
 const RAISE_ABOVE = 'A raise is the plan above this one to give: answer without it here.';
 const QUESTION_MOVED = 'That question has moved on: reading the plan again.';
 const WORDS_KEPT = 'Your words are kept: Esc takes them to the composer of the plan above.';
-const STOPS_THE_RUN = 'Stopping the whole run: a plan below the root has no stop of its own. A message waiting on a pause goes with it.';
 const COMMANDS_HERE = new Set(['help', 'decisions', 'stop', 'quit']);
 
 /** Whose stream a plan's frame came down: the root, whichever plan is viewed. */
@@ -166,8 +165,6 @@ function routed(frame: TuiState, effect: Effect): Routed {
       const { taskId, answer, reason } = effect;
       return { effects: [{ type: 'answerChildCheckpoint', rootId: root, childId, taskId, answer, question, ...(reason ? { reason } : {}) }] };
     }
-    case 'stopExecution':
-      return { effects: [{ ...effect, sessionId: root }], note: STOPS_THE_RUN };
     case 'reconcileTurn':
       return { effects: [{ type: 'readChild', rootId: root, childId }] };
     case 'saveSettings':
@@ -220,7 +217,7 @@ function answerKey(state: TuiState, key: Key): Step | null {
   return answerAbove(raiseTokens === undefined ? state : emptied(state), 'approve', '', raiseTokens);
 }
 
-const PLAN_LETTERS = new Set(['?', 'S', 'l']);
+const PLAN_LETTERS = new Set(['?', 'l']);
 const NO_ROUTE_KEYS = new Set<Key['name']>(['ctrl-s', 'ctrl-x', 'ctrl-r', 'ctrl-t']);
 const ATTEMPT_KEYS = new Set<Key['name']>(['alt-left', 'alt-right']);
 
@@ -232,6 +229,7 @@ const ATTEMPT_KEYS = new Set<Key['name']>(['alt-left', 'alt-right']);
 export function childKey(state: TuiState, key: Key): Step | null {
   if (!state.child) return null;
   if (state.focus === 'plan') {
+    if (key.name === 'char' && key.char === 'S') return askStopRun(state);
     return key.name === 'char' && !PLAN_LETTERS.has(key.char ?? '') ? step(reportError(state, BELONGS_ABOVE)) : null;
   }
   if (!viewOnly(state)) {
@@ -288,11 +286,29 @@ export function takeBackHeld(state: TuiState): TuiState | null {
   return { ...state, queuedPrompts: newest.rest, editor };
 }
 
+/**
+ * A stop below the root ends work the person is not looking at, so it is asked
+ * first, and starts on the answer that keeps the run: the same Enter that sent
+ * `/stop` must not also say yes.
+ */
+function askStopRun(state: TuiState): Step {
+  return step({
+    ...state,
+    overlay: {
+      kind: 'confirm',
+      title: 'Stop the whole run?',
+      message: `This stops every task and every plan of the run, not only "${state.child?.entry.title ?? state.goal}". A message waiting on a pause goes with it.`,
+      action: { kind: 'stop-run', rootId: rootId(state) },
+      choice: { options: [{ label: 'Keep it running', confirms: false }, { label: 'Stop the whole run', confirms: true }], index: 0 },
+    },
+  });
+}
+
 /** Whether a built-in command means anything on a plan below the root. */
 export function commandInChild(state: TuiState, name: string): Step | null {
   if (!state.child || !state.sessionId) return null;
   // Not `stopPlanning`: a subplanner's turn is not this surface's to cancel, and the run's stop reaches it.
-  if (name === 'stop') return step(state, [{ type: 'stopExecution', sessionId: state.sessionId }]);
+  if (name === 'stop') return askStopRun(state);
   return COMMANDS_HERE.has(name) ? null : step(reportError(state, `/${name} acts on a whole session: Esc goes back to the root to run it.`));
 }
 

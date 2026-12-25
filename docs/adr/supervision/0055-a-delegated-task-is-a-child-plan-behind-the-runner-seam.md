@@ -605,7 +605,8 @@ the child cannot reach follows it in the parent's plan.**
   everything held at once, the composer last, without interrupting the turn. A child's
   task view keeps no queue keys: a child runner's messages have no take-back or force
   route. Its root's run keeps its keys: an overlay the root raises shows over a
-  child and answers on the root, and a Stop reaches the whole run from any depth. A
+  child and answers on the root, and a Stop below the root is the whole run's, so it is
+  asked first there, naming that every plan ends. A
   child's branch comes in through its task, so nothing below the root offers a merge.
   The subplanner's own question shows on its conversation and is answered from there, on
   the route of the plan that holds it, and only a root's carries a raise. Usage rolls up: each record its planner or
@@ -898,3 +899,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).
 - 2026-12-24: D21: a change of Subplanners reaches an open planner with the user's next message, on or off, where it had waited for a restart, a compaction or a change of model; the daemon says while it waits (`delegationPending`). A change made in another session or from the command line still reaches no open one (ADR-0030).
 - 2026-12-24: D19: the suggested tree budget is 200,000,000 and the warning is below 30,000,000, from what real tasks used; the surfaces take and show a tree's budget in millions of tokens, stored as before.
+- 2026-12-25: D18: Stop inside a child plan in the TUI is asked first, starting on the answer that keeps the run. It ended every plan of the run on one key, S or `/stop`.

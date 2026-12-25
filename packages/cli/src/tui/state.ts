@@ -420,6 +420,8 @@ export type ConfirmAction =
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
   | { kind: 'remove-task'; taskId: string }
+  /** Asked from a plan below the root: the run is the root's, and every plan in it ends (ADR-0055). */
+  | { kind: 'stop-run'; rootId: string }
   | { kind: 'delete-session'; sessionId: string }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
