@@ -52,6 +52,7 @@ const URL_ATTRIBUTES = new Set([
   'data',
   'ping',
   'srcset',
+  'background',
 ]);
 
 const SAFE_FRAGMENT_REF = /^#[A-Za-z0-9_.:-]+$/;

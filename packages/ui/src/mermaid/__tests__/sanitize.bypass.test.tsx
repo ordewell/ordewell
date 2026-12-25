@@ -37,6 +37,12 @@ describe('sanitizeMermaidSvg bypasses', () => {
     expect(`${rect?.getAttribute('style')} ${rect?.getAttribute('fill')}`).not.toMatch(/(?:url|image-set)\(/i);
   });
 
+  it('drops the background attribute, which loads an image on a table', () => {
+    const out = sanitizeMermaidSvg(`<svg ${NS}><foreignObject>${DIV}<table background="https://evil.test/x"><tbody><tr><td background="https://evil.test/y">a</td></tr></tbody></table></div></foreignObject></svg>`);
+    expect(out).toContain('<td>a</td>');
+    expect(out).not.toContain('evil.test');
+  });
+
   it('keeps internal references and labels', () => {
     const out = sanitizeMermaidSvg(`<svg ${NS}><style>.a{fill:url(#g)}</style><path marker-end="url(#m)"/><foreignObject>${DIV}a &lt;b&gt;<br/>c</div></foreignObject></svg>`);
     expect(out).toContain('.a{fill:url(#g)}');
