@@ -26,8 +26,10 @@ Dokumen ini adalah terjemahan Bahasa Indonesia dari README.md. Jika terdapat per
 </p>
 
 <p align="center">
-  Ordewell adalah alat open-source yang mengubah satu tujuan menjadi rencana tugas
-  yang dijalankan secara paralel oleh agen coding Anda, untuk Anda tinjau dan merge.
+  Ordewell adalah orkestrator agen (agent orchestrator) open source. Berikan satu
+  tujuan besar: planner memecahnya menjadi rencana, lalu Claude Code, Codex, dan
+  agen coding lain mengerjakan bagian-bagiannya secara paralel. Anda meninjau dan
+  me-merge hasilnya.
 </p>
 
 <p align="center">
