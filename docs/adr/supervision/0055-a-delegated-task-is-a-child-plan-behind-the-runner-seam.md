@@ -799,8 +799,9 @@ the child cannot reach follows it in the parent's plan.**
   prune and the swept `.gitignore`. Rejected, not patched: a state root removes both.
 - **Passing on a settled child alone.** Dropped: a child settles by skipping
   everything, and its check then reads an unchanged tree and goes green.
-- **Every due turn past the limit while the slots wait on planners.** Dropped: it
-  bounds nothing, and the tree needs only one turn to move.
+- **A subplanner's turn as one of the slots.** What D18 first did, with one turn let
+  past the limit when all it held waited on a planner. Dropped: an answer waited
+  behind long tasks, and a planner costs a machine little beside what a task runs.
 - **A declared check on the delegated task.** Rejected: a check is a task (#39,
   ADR-0045), with a log, a verdict and a loop.
 - **A `readOnly` delegated task's script check run on its branch.** Rejected: that

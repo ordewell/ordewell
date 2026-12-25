@@ -365,7 +365,7 @@ Judgment stays the planner's.
 - **Questions go up one level at a time (M8).** A subplanner's `checkpoint` wakes its
   parent, which answers it (`steer`) or asks its own parent. The call answers at once
   that the question is asked, its turn ends and it parks, and the answer opens its next
-  turn: a blocking call would hold a process and a slot for as long as a person takes
+  turn: a blocking call would hold a process and a place for as long as a person takes
   (ADR-0055 D18), where a runner's `checkpoint` waits as
   [ADR-0022](../runners/0022-ordewell-mcp-server.md) V5 says. A question wants an
   answer and not a yes, so on a delegated task an approval's `reason` reaches the

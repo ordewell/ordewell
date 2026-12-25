@@ -13,6 +13,7 @@ import type { IFileSystem } from '../../interfaces/IFileSystem';
 import type { SkillsService } from '../SkillsService';
 import type { TaskOutputSource } from '../../interfaces/TaskOutputSource';
 import type { IWorktreeIsolation } from '../../interfaces/IWorktreeIsolation';
+import { MAX_TURNS_AT_ONCE, type PoolNode, type SlotPool } from '../SlotPool';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { flattenTasks, type Task } from '../../models/Task';
@@ -262,4 +263,34 @@ export function makeSession(overrides: SessionOverrides = {}): Session {
 /** One task by id, nested subtasks included — read through the public plan tree. */
 export function taskOf(session: Pick<Session, 'planTasks'>, taskId: string): Readonly<Task> | undefined {
   return flattenTasks(session.planTasks).find((t) => t.id === taskId);
+}
+
+/**
+ * Take every place the tree of `session` has for a subplanner's turn, as
+ * siblings in long turns would, a place freed soon after included. `taken`
+ * counts them; `free` ends one of those turns, and `freeAll` the rest.
+ */
+export function takeEveryTurn(session: Session): { taken: () => number; free: () => void; freeAll: () => void } {
+  const pool = (session as unknown as { orchestrator: { slotPool: SlotPool } }).orchestrator.slotPool;
+  const turns: (() => void)[] = [];
+  const leaves: (() => void)[] = [];
+  for (let i = 0; i < MAX_TURNS_AT_ONCE; i++) {
+    const node: PoolNode = {
+      tick: async () => undefined, asked: () => false, limitFound: () => undefined,
+      openTurn: () => {
+        const turn = pool.take(node, { role: 'planner' });
+        if (!('refused' in turn)) turns.push(turn.free);
+      },
+    };
+    leaves.push(pool.join(node));
+    node.openTurn();
+  }
+  return {
+    taken: () => turns.length,
+    free: () => turns.shift()?.(),
+    freeAll: () => {
+      for (const leave of leaves) leave();
+      for (const end of turns.splice(0)) end();
+    },
+  };
 }
