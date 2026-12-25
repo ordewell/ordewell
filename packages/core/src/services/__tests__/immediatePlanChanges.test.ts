@@ -92,16 +92,15 @@ describe('a submit_plan call over a finished task that waits on an unfinished on
   }
   const spec = (id: string, dependencies: string[] = []) => ({ id, title: `Task ${id}`, description: id, type: 'ai', prompt: `do ${id}`, dependencies, sliceType: 'AFK', autonomy: 'AFK', assignedRunner: 'claude-code' });
 
-  it('is refused for listing it ahead of its dependency, and leaves the plan open to the next edit', async () => {
+  it('lands in the order it was written, the finished task ahead of its dependency', async () => {
     const { session, planner } = await restating();
 
     const submitted = await planner.tools().submitPlan!({ tasks: [spec('x'), spec('y')] } as never, ctx);
-    const edited = await planner.tools().editPlan!({ ops: [{ op: 'update', taskId: 'y', changes: { title: 'Again' } }] }, ctx);
 
-    expect(submitted.isError).toBe(true);
-    expect(edited.isError).toBeFalsy();
-    expect(session.planTasks.map((t) => [t.id, t.title])).toEqual([['y', 'Again'], ['x', 'Task x']]);
-    expect(session.planTasks[1].status).toBe('completed');
+    expect(submitted.isError).toBeFalsy();
+    await until(() => session.planTasks[0].id === 'x');
+    expect(session.planTasks.map((t) => [t.order, t.id, t.dependencies])).toEqual([[1, 'x', ['y']], [2, 'y', []]]);
+    expect(session.planTasks[0].status).toBe('completed');
   });
 
   it('is refused for the cycle the kept dependency closes', async () => {

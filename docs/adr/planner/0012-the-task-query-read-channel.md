@@ -170,6 +170,21 @@ than cached or replayed.
   another thread's, and a vendor planner's pruning or condensing of its
   history, a turn's own rounds included (`IAiService.compactions`). A vendor
   planner's model switch keeps its message list, so it is none of these.
+- **Adding a dependency moves no task (T11).** `#order` is how the planner, a
+  task's brief, a handoff, a message and the user name a task, so a number that
+  comes to mean another task misleads all of them with no error. Dependencies
+  decide when a task starts and the list only displays it, so an edit that adds
+  an edge or a new prerequisite, and a park (ADR-0074 P3), leave every task
+  where it is: the new one takes the next number, and a task may be listed
+  ahead of what it waits for, which a user's own edit always allowed. Only a
+  first plan, whose tasks have no number yet, is listed with dependencies
+  first (`PlanGraph.listDependenciesFirst`); a rewrite that keeps any task
+  lands in the order it was written. Numbers still move where the list itself
+  changes: a removal, a merge, a split, a rewrite, the planner's `reorder`. The
+  planner is then sent the whole plan (T10), and a runner's `wait_for` refuses
+  a number that means another task than when its session began, naming both. A
+  brief written before such a change and started after it is not covered: it
+  still says the old number.
 
 ## Live output field
 
@@ -317,6 +332,17 @@ ADR-0008's exploration envelope is unchanged.
   added another whole copy while a run went on. A change block costs a turn
   only what changed, and the whole block still goes wherever the planner's
   view may be stale (T10).
+- **Sort dependencies first after every edit (M8).** The design until
+  2026-12-25. Dropped: adding "Resolve" ahead of a waiting "Release" gave
+  "Release" the number 500 and "Resolve" the 499 it had held; a park then
+  moved tasks again, and a task that called `wait_for` with "#499" waited for a
+  third one. The sort also refused any edit it could not make without moving a
+  task that had started.
+- **Numbers that are never given twice, with gaps after a removal (M9).** Not
+  chosen here, not ruled out: it alone keeps a number's meaning through a
+  removal, a merge, a split and a reorder. But every surface sorts by `order`
+  and reads it as a place in the list, and the user would see gaps, and numbers
+  out of sequence after a reorder.
 
 ## History
 
@@ -334,3 +360,4 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-11-02 — T4: one answer is bounded, stopping at a task and naming what it left unread, and a task named twice is read once.
 - 2026-12-08 — a completed task is still read after its run closes, from its landing merges, and a task with no diff to give answers `available: false` instead of an error. Seen live: an Act supervisor asked after the automatic Merge all, and the user was shown a red "this session has no isolated run".
 - 2026-12-23 — T10: a change block's fixed wording goes whole once per context, then in a few words.
+- 2026-12-25 — T11: adding a dependency moves no task, so a number keeps its meaning (M8, M9).

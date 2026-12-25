@@ -274,10 +274,10 @@ export class PlanChangeCheck {
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
       const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
-      // Dependencies first, as an edit leaves them: a settled task keeps its slot, so a rewrite that lists it ahead of what it waits on is refused.
-      const repaired = PlanGraph.repairOrder(tasks);
-      if ('error' in repaired) return this.refused(change, [{ field: 'tasks', message: repaired.error }]);
-      return { ok: true, tasks: renumberTasks(repaired.tasks), adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
+      // A rewrite that keeps any of the plan's tasks lands in the order it was written: a sort would move their numbers past what the planner asked (ADR-0012 T11).
+      const had = new Set(before.map((t) => t.id));
+      const listed = tasks.some((t) => had.has(t.id)) ? tasks : PlanGraph.listDependenciesFirst(tasks);
+      return { ok: true, tasks: renumberTasks(listed), adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
     }
 
     if (skillErrors.length > 0) return this.refused(change, skillErrors);

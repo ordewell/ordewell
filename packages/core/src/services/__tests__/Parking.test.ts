@@ -65,7 +65,7 @@ describe('parkDecision', () => {
   });
 
   it('refuses the whole call when one task is refused, so nothing changes', () => {
-    expect(parkDecision(plan(), 'a', ['b', 'nope'], ok)).toEqual({ ok: false, refusal: 'Not waiting; nothing changed.\n"nope" names no task in the plan.' });
+    expect(parkDecision(plan(), 'a', ['b', 'nope'], ok)).toEqual({ ok: false, refusal: 'Not waiting.\n"nope" names no task in the plan.' });
   });
 });
 

@@ -27,6 +27,14 @@ describe('dependencyCandidates', () => {
     expect(dependencyCandidates(chain(), 'a')).toEqual([]);
   });
 
+  it('offers a dependency the task already has, though it is listed later, so it can be seen and taken off', () => {
+    const plan = chain();
+    plan[0].dependencies = ['c'];
+    plan[1].dependencies = [];
+    plan[2].dependencies = [];
+    expect(dependencyCandidates(plan, 'a').map((t) => t.id)).toEqual(['c']);
+  });
+
   it('offers every task for one that does not exist yet', () => {
     expect(dependencyCandidates(chain()).map((t) => t.id)).toEqual(['a', 'b', 'c']);
   });

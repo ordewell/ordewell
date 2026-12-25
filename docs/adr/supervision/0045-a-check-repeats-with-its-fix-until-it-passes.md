@@ -247,7 +247,7 @@ as check or body; a user editing a loop's `loop` field by hand from a surface.
   at every level and the supervisor hears once, at the end.
 - **Dependency back-edges: the check depends on its fix, the fix on the
   check.** Rejected: every consumer of the plan — the blocked rule, the start
-  rule, order repair, every surface's tree — assumes an acyclic graph, and
+  rule, a first plan's listing, every surface's tree — assumes an acyclic graph, and
   `checkPlanInvariants` refuses cycles. The loop is one declaration on one
   task over an acyclic graph.
 - **Unrolling each round into new rows.** Rejected: the plan grows each round

@@ -6,7 +6,7 @@ import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation } from '../../testing';
 import { fakeNotification, makeSession, saves, taskOf } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
-import { applyTaskOps, type TaskOp } from '../TaskOps';
+import { applyTaskOps } from '../TaskOps';
 
 /**
  * A change task that needs a sibling's unlanded work parks with `wait_for`
@@ -371,14 +371,116 @@ describe('a granted park stands however the attempt then ends', () => {
     expect(h.stored('c').verdict).toBeUndefined();
     expect(h.notifications.error).not.toHaveBeenCalled();
   });
+});
 
-  it('refuses a second wait in the same attempt', async () => {
-    const h = setup();
-    h.orchestrator.loadPlan([task('a', 1), task('b', 2), task('c', 3)]);
+describe('a wait on the wrong task is put right in the same turn (ADR-0074 P1)', () => {
+  const start = async (tasks: Task[], maxParallel = 2) => {
+    const h = setup({ maxParallel });
+    h.orchestrator.loadPlan(tasks);
     await h.orchestrator.approveReview();
-    await vi.waitFor(() => expect(h.spawnsOf('b')).toHaveLength(1));
-    await h.waitFor('b', ['a']);
-    expect(await h.waitFor('b', ['a'])).toEqual({ isError: true, text: 'This attempt already waits for that work: end your turn now.' });
+    await vi.waitFor(() => expect(h.requests).toHaveLength(maxParallel));
+    return h;
+  };
+
+  it('takes a second call in place of the first, naming both, and waits only for what it named last', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('b', 3)]);
+    expect((await h.waitFor('c', ['#1'])).text).toContain('#1 "Task a"');
+
+    const reply = await h.waitFor('c', ['Task b'], 'the other module');
+    expect(reply.isError).toBeUndefined();
+    expect(reply.text).toContain('Waiting for #3 "Task b"');
+    expect(reply.text).toContain('no longer for #1 "Task a"');
+
+    h.latest('c').emitTurnEnd('completed');
+    await vi.waitFor(() => expect(h.stored('c').status).toBe('pending'));
+    expect(h.stored('c')).toMatchObject({ dependencies: ['b'], parked: { waitsOn: ['b'], added: ['b'], count: 1 } });
+  });
+
+  it('takes the wait back where the second call is refused, so the task goes on instead of waiting for the wrong one', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('done', 3, { status: 'completed' })]);
+    await h.waitFor('c', ['#1']);
+
+    const reply = await h.waitFor('c', ['#3']);
+    expect(reply.isError).toBe(true);
+    expect(reply.text).toContain('#3 "Task done" has landed');
+    expect(reply.text).toContain('no longer waits for #1 "Task a"');
+
+    h.pass('c');
+    await vi.waitFor(() => expect(h.stored('c').status).toBe('completed'));
+    expect(h.stored('c').dependencies).toEqual([]);
+    expect(h.stored('c').parked).toBeUndefined();
+  });
+
+  it('refuses a number that has come to mean another task since the session began, naming both', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
+    h.orchestrator.storeInstance.remove('x');
+
+    const moved = await h.waitFor('c', ['#4']);
+    expect(moved.isError).toBe(true);
+    expect(moved.text).toContain('"#4" was "Task b" when this session began and is "Task d" now');
+    const gone = await h.waitFor('c', ['5']);
+    expect(gone.text).toContain('"5" was "Task d" when this session began and is no task now');
+
+    // By title, by id, and by a number that means what it did.
+    expect((await h.waitFor('c', ['Task b', 'd', '#1'])).isError).toBeUndefined();
+  });
+
+  it('watches a task\'s silence again once its wait is let go, but not while a checkpoint waits on a person', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('done', 3, { status: 'completed' })]);
+    const idle = () => h.orchestrator.attemptReads.liveAttempt('c')!.facts.idleSince;
+    vi.useFakeTimers();
+    try {
+      await h.waitFor('c', ['a']);
+      void h.latest('c').callCheckpoint('May I?');
+      await h.waitFor('c', ['done']);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(idle()).toBeNull();
+
+      h.orchestrator.approveCheckpoint('c');
+      await h.waitFor('c', ['a']);
+      await h.waitFor('c', ['done']);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(idle()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a corrected wait the whole grace period, so the answer reaches the session', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('b', 3)]);
+    vi.useFakeTimers();
+    try {
+      await h.waitFor('c', ['a']);
+      await vi.advanceTimersByTimeAsync(29_000);
+      await h.waitFor('c', ['b']);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(h.stored('c').status).toBe('in_progress');
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(h.stored('c')).toMatchObject({ status: 'pending', dependencies: ['b'] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names a moved number by the title its task had when the session began, a rename before that included', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
+    h.orchestrator.storeInstance.update('d', { title: 'Renamed d' });
+    h.pass('a');
+    await vi.waitFor(() => expect(h.spawnsOf('x')).toHaveLength(1));
+    h.orchestrator.storeInstance.remove('b');
+    expect((await h.waitFor('x', ['#5'])).text).toContain('"#5" was "Renamed d" when this session began');
+  });
+
+  it('reads a number a continued session was told at its first start as it was then', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
+    await h.waitFor('c', ['a']);
+    h.latest('c').emitTurnEnd('completed');
+    await vi.waitFor(() => expect(h.stored('c').status).toBe('pending'));
+    h.orchestrator.storeInstance.remove('x');
+    h.pass('a');
+    await vi.waitFor(() => expect(h.spawnsOf('c')).toHaveLength(2));
+
+    expect((await h.waitFor('c', ['#4'])).text).toContain('"#4" was "Task b" when this session began');
   });
 });
 
@@ -393,79 +495,29 @@ describe('only a change task parks', () => {
   });
 });
 
-describe('a park keeps the plan editable (ADR-0074 P3)', () => {
+describe('a park moves no task (ADR-0074 P3)', () => {
   const order = (h: ReturnType<typeof setup>) => h.orchestrator.storeInstance.planTasks.map((t) => `${t.order}:${t.id}`);
-  // An edit as the supervisor's edit_plan applies it, to the plan as it stands.
-  const edit = (h: ReturnType<typeof setup>, ops: TaskOp[]) => applyTaskOps(h.orchestrator.storeInstance.planTasks, ops, ['claude-code']);
 
-  it('moves a task that parks on one ordered after it to after that task, so a later edit is not refused', async () => {
-    const h = setup({ maxParallel: 2 });
-    h.orchestrator.loadPlan([task('c', 1), task('b', 2)]);
-    await h.orchestrator.approveReview();
-    await vi.waitFor(() => { expect(h.spawnsOf('c')).toHaveLength(1); expect(h.spawnsOf('b')).toHaveLength(1); });
-
-    await h.waitFor('c', ['b']);
-    h.latest('c').emitTurnEnd('completed');
-    await vi.waitFor(() => expect(h.stored('c')).toMatchObject({ status: 'pending', dependencies: ['b'] }));
-
-    expect(order(h)).toEqual(['1:b', '2:c']);
-    const fix = edit(h, [{ op: 'add', task: { title: 'Fix b', prompt: 'fix b', dependencies: ['b'] } }]);
-    expect(fix.errors).toEqual([]);
-    expect(fix.tasks.map((t) => t.title)).toEqual(['Task b', 'Task c', 'Fix b']);
-  });
-
-  it('moves each of several tasks parked at once to after what it waits for', async () => {
+  it('keeps every number between a wait and the next one, and leaves the plan editable', async () => {
     const h = setup({ maxParallel: 3 });
-    h.orchestrator.loadPlan([task('x', 1), task('y', 2), task('z', 3)]);
+    h.orchestrator.loadPlan([task('c', 1), task('e', 2), task('b', 3), task('d', 4)]);
     await h.orchestrator.approveReview();
     await vi.waitFor(() => expect(h.requests).toHaveLength(3));
 
-    await h.waitFor('x', ['z']);
-    await h.waitFor('y', ['z']);
-    h.latest('x').emitTurnEnd('completed');
-    h.latest('y').emitTurnEnd('completed');
-    await vi.waitFor(() => { expect(h.stored('x').status).toBe('pending'); expect(h.stored('y').status).toBe('pending'); });
-
-    // Each park settles on the plan as the one before left it: Y moves the least it can, to just after Z, where X already went.
-    expect(order(h)).toEqual(['1:z', '2:y', '3:x']);
-    expect(edit(h, [{ op: 'add', task: { title: 'Fix z', prompt: 'fix z', dependencies: ['z'] } }]).errors).toEqual([]);
-  });
-
-  it('moves a task after work that landed while its park was ending, and it goes on at once', async () => {
-    const h = setup({ maxParallel: 2 });
-    h.orchestrator.loadPlan([task('c', 1), task('b', 2)]);
-    await h.orchestrator.approveReview();
-    await vi.waitFor(() => expect(h.requests).toHaveLength(2));
-
-    await h.waitFor('c', ['b']);
-    h.pass('b');
-    await vi.waitFor(() => expect(h.stored('b').status).toBe('completed'));
+    await h.waitFor('c', ['#3']);
     h.latest('c').emitTurnEnd('completed');
+    await vi.waitFor(() => expect(h.stored('c')).toMatchObject({ status: 'pending', dependencies: ['b'] }));
+    expect(order(h)).toEqual(['1:c', '2:e', '3:b', '4:d']);
 
-    await vi.waitFor(() => expect(h.spawnsOf('c')).toHaveLength(2));
-    expect(order(h)).toEqual(['1:b', '2:c']);
-    expect(edit(h, [{ op: 'add', task: { title: 'Docs', prompt: 'docs' } }]).errors).toEqual([]);
+    expect((await h.waitFor('e', ['#3'])).text).toContain('Waiting for #3 "Task b"');
+
+    // An edit as the supervisor's edit_plan applies it, to the plan as it stands.
+    const edit = applyTaskOps(h.orchestrator.storeInstance.planTasks, [{ op: 'add', task: { title: 'Fix b', prompt: 'fix b', dependencies: ['b'] } }], ['claude-code']);
+    expect(edit.errors).toEqual([]);
+    expect(edit.tasks.map((t) => t.title)).toEqual(['Task c', 'Task e', 'Task b', 'Task d', 'Fix b']);
   });
 
-  it('places a task an edit adds on the parked task after it, and leaves alone what neither constrains', async () => {
-    const h = setup({ maxParallel: 2 });
-    h.orchestrator.loadPlan([task('c', 1), task('b', 2), task('d', 3), task('e', 4)]);
-    await h.orchestrator.approveReview();
-    await vi.waitFor(() => expect(h.requests).toHaveLength(2));
-
-    await h.waitFor('c', ['b']);
-    h.latest('c').emitTurnEnd('completed');
-    await vi.waitFor(() => expect(h.spawnsOf('d')).toHaveLength(1));
-
-    // B runs where it was, as close to it as the edge allows; C follows it, and D and E keep their order.
-    expect(order(h)).toEqual(['1:d', '2:b', '3:c', '4:e']);
-    expect(h.notifications.info).toHaveBeenCalledWith(expect.stringContaining('Task "Task c" waits for #2 "Task b"'));
-    const next = edit(h, [{ op: 'add', task: { title: 'After c', prompt: 'after c', dependencies: ['c'] } }]);
-    expect(next.errors).toEqual([]);
-    expect(next.tasks.map((t) => t.title)).toEqual(['Task d', 'Task b', 'Task c', 'Task e', 'After c']);
-  });
-
-  it('leaves the order valid and editable when the edge is taken back because the work will not land (P7)', async () => {
+  it('goes on once what it waits for lands, though that is listed after it', async () => {
     const h = setup({ maxParallel: 2 });
     h.orchestrator.loadPlan([task('c', 1), task('b', 2)]);
     await h.orchestrator.approveReview();
@@ -474,11 +526,8 @@ describe('a park keeps the plan editable (ADR-0074 P3)', () => {
     h.latest('c').emitTurnEnd('completed');
     await vi.waitFor(() => expect(h.stored('c').status).toBe('pending'));
 
-    h.latest('b').reportComplete({ status: 'failed', summary: 'could not build', reason: 'broken' });
+    h.pass('b');
     await vi.waitFor(() => expect(h.spawnsOf('c')).toHaveLength(2));
-
-    expect(h.stored('c').dependencies).toEqual([]);
-    expect(order(h)).toEqual(['1:b', '2:c']);
-    expect(edit(h, [{ op: 'add', task: { title: 'Fix b', prompt: 'fix b', dependencies: ['b'] } }]).errors).toEqual([]);
+    expect(order(h)).toEqual(['1:c', '2:b']);
   });
 });
