@@ -78,6 +78,7 @@ describe('stopping below the first level', () => {
 
 describe('a stop from above that lands during the subplanner\'s turn', () => {
   const never = { signal: new AbortController().signal };
+  const DONE_CALL = { status: 'done' as const, summary: 'All written.', commit: { subject: 'Write it' } };
 
   /** A child whose second turn, opened by a person's message, waits for `stopped` and then does `acts`. */
   async function stoppedMidTurn(acts: Turn, after: Turn[] = []) {
@@ -99,33 +100,46 @@ describe('a stop from above that lands during the subplanner\'s turn', () => {
 
   it('is named by the refused done, and a person\'s holds against the subplanner starting the task again until someone asks', async () => {
     const said: { text: string; isError?: boolean }[] = [];
-    const { parent, planners, runner, child, stopped, over } = await stoppedMidTurn(async (tools) => {
-      said.push(await tools.taskComplete!({ status: 'done', summary: 'All written.', commit: { subject: 'Write it' } }, never));
+    const { parent, runner, child, stopped, over } = await stoppedMidTurn(async (tools) => {
+      // Asked from the press on: the task is pending before the stop has let its worktree go.
+      let refused = await tools.taskComplete!(DONE_CALL, never);
+      while (!refused.text.includes('is pending')) {
+        await new Promise((next) => setImmediate(next));
+        refused = await tools.taskComplete!(DONE_CALL, never);
+      }
+      said.push(refused);
       said.push(await tools.retryTask!({ task: '#1', from: 'fresh' }, never));
       said.push(await tools.runTask!({ task: '#1' }, never));
       said.push(await tools.runPlan!({}, never));
-    }, [async (tools) => { said.push(await tools.retryTask!({ task: '#1', from: 'fresh' }, never)); }]);
+    }, [async (tools) => {
+      await tools.retryTask!({ task: '#1', from: 'fresh' }, never);
+      said.push(await tools.taskComplete!(DONE_CALL, never));
+    }]);
 
-    expect(await child.control('a', { kind: 'stop' })).toMatchObject({ ok: true });
+    const pressed = child.control('a', { kind: 'stop' });
     stopped.resolve();
+    expect(await pressed).toMatchObject({ ok: true });
     await over.promise;
 
     expect(said[0]).toMatchObject({ isError: true, text: expect.stringContaining('#1 "Write a" is pending, stopped by a person') });
-    expect(said[0].text).toContain('do not start it again unless asked to');
+    expect(said[0].text).toContain('Do not start again what was stopped from above unless asked to');
     expect(said[1].text).toContain('a person stopped task #1');
     expect(said[2].text).toContain('a person stopped task #1');
     expect(runner.spawned).toEqual(['a']);
 
     expect(child.message('start #1 again')).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(runner.spawned).toEqual(['a', 'a']), WAIT);
-    expect(planners.d.asked.join('\n')).not.toContain('put there by the subplanner');
+    // Started again, it is nobody's stop any more.
+    await vi.waitFor(() => expect(said).toHaveLength(5), WAIT);
+    expect(said[4].text).toMatch(/^Not done yet: /);
+    expect(said[4].text).not.toContain('stopped by');
     parent.destroy();
   });
 
   it('names a plan above as well', async () => {
     const said: { text: string }[] = [];
     const { parent, stopped, over } = await stoppedMidTurn(async (tools) => {
-      said.push(await tools.taskComplete!({ status: 'done', summary: 'All written.', commit: { subject: 'Write it' } }, never));
+      said.push(await tools.taskComplete!(DONE_CALL, never));
     });
 
     expect(await parent.execute({ command: 'stop_task', task: '1:#1' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: true });
@@ -136,15 +150,28 @@ describe('a stop from above that lands during the subplanner\'s turn', () => {
     parent.destroy();
   });
 
-  it.each([['person', 'a person'], ['above', 'a plan above']] as const)('tells an idle plan its hold was put there by who stopped it: %s', async (by, who) => {
-    const { parent, planners, child, stopped } = await stoppedMidTurn(REPLY);
+  it.each([
+    ['person', 'during its turn', 'a person'], ['above', 'during its turn', 'a plan above'],
+    ['person', 'between its turns', 'a person'], ['above', 'between its turns', 'a plan above'],
+  ] as const)('tells an idle plan who put its task on hold, and never to retry it: %s, %s', async (by, when, who) => {
+    const { parent, planners, child, stopped, over } = await stoppedMidTurn(REPLY);
+    const settled = async () => (await parent.children.list())[0].state === 'parked';
+    if (when === 'between its turns') {
+      stopped.resolve();
+      await over.promise;
+      await vi.waitFor(async () => expect(await settled()).toBe(true), WAIT);
+    }
 
     if (by === 'person') await child.control('a', { kind: 'stop' });
     else await parent.execute({ command: 'stop_task', task: '1:#1' }, { kind: 'supervisor', level: 'act' });
     stopped.resolve();
 
     await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('put there by '), WAIT);
-    expect(planners.d.asked.join('\n')).toContain(`put there by ${who},`);
+    const wake = planners.d.asked.find((text) => text.includes('put there by '))!;
+    expect(wake).toContain(`put there by ${who},`);
+    expect(wake).toContain('Do not start again what was stopped from above unless asked to');
+    expect(wake).not.toContain('starts again once it is retried');
+    expect(wake).not.toContain('Release it:');
     parent.destroy();
   });
 });

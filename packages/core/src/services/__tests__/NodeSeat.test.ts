@@ -97,6 +97,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     turnUnderWay: () => turns.turnRunning,
     limitWaits: () => false,
     opened: () => state.plan !== null,
+    stopperAbove: () => undefined,
     turns: () => turns,
     follow: (input) => state.follow(input),
     unread: () => null,

@@ -10,7 +10,7 @@ import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
 import { PERSON_SPOKE, type PlanTurnInput } from './PlanTurns';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
-import { stoppedFromAbove } from './runHolds';
+import { STOPPED_ABOVE } from './runHolds';
 import type { SlotPool } from './SlotPool';
 import { taskRefOf } from './TaskRefs';
 
@@ -63,6 +63,8 @@ export interface ChildSeatHost {
   turnUnderWay(): boolean;
   /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
   limitWaits(): boolean;
+  /** Who stopped this task of its plan from above it, while it has not been started again. */
+  stopperAbove(taskId: string): string | undefined;
   /** Its conversation is under way, or opening. */
   opened(): boolean;
   turns(): SeatTurns;
@@ -103,9 +105,6 @@ export interface ChildSeatHost {
 
 /** How many tasks a wait names before it counts them. */
 const WAITS_NAMED = 3;
-
-/** Beside each task a `done` was refused for that was stopped from above. */
-const STOPPED_ABOVE = 'what was stopped from above is not yours to run again, so do not start it again unless asked to: take it out with edit_plan and go on without it, or say in your report or a question what is missing';
 
 const STOPPED_UNANSWERED = 'This child plan stopped before its subplanner answered your message.';
 
@@ -321,15 +320,14 @@ export class ChildSeat implements NodeSeat {
     const live = host.runIsLive();
     const open = tasks.filter((task) => task.status !== 'completed' && task.status !== 'skipped');
     // The line that tells of a stop waits for the next turn, and this one may ask before that.
-    const history = host.plan()?.conversationHistory;
-    const stoppers = new Map(open.flatMap((task) => { const by = stoppedFromAbove(history, task); return by ? [[task.id, by] as const] : []; }));
+    const stoppers = new Map(open.flatMap((task) => { const by = host.stopperAbove(task.id); return by ? [[task.id, by] as const] : []; }));
     return {
       unfinished: [
         ...(tasks.length === 0 ? ['the child plan holds no tasks'] : []),
         ...(live ? ['its run has not settled'] : []),
         ...open.map((task) => `${label(task)} is ${task.status}${stoppers.has(task.id) ? `, stopped by ${stoppers.get(task.id)}` : ''}`),
-        ...(stoppers.size > 0 ? [STOPPED_ABOVE] : []),
         ...(host.unmerged() ? ['what landed is not merged into the delegated task\'s branch'] : []),
+        ...(stoppers.size > 0 ? [STOPPED_ABOVE] : []),
       ],
       completed: tasks.filter((task) => task.status === 'completed').length,
       live,

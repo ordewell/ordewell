@@ -2,7 +2,6 @@ import { flattenTasks, resumesOnItsOwn, type AwaitingReason, type ConversationMe
 import type { ExecutionCommandName, ExecutionRecord } from '../models/Execution';
 import { repeatingChecks } from './blocking';
 import { afterAllReader } from './AfterAll';
-import { STARTS_A_TASK } from './LoopGuards';
 import type { StartWait } from './readiness';
 import { isCheckoutConfigHold, isChildPlanConfigHold, isConfigHold, isFolderConfigHold } from './taskStartConfig';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
@@ -188,36 +187,19 @@ const ACTOR_NAMES: Record<ExecutionRecord['actor'], string> = {
   subplanner: 'the subplanner',
 };
 
-/** The call that last put a task on hold, by the plan's record of calls; undefined once a start of it went through. */
-function lastHold(history: readonly ConversationMessage[] | undefined, taskId: string): ExecutionRecord | undefined {
+/** Who stopped a child plan's task from above it, which its record keeps under its subplanner (ADR-0055 D20). */
+export const FROM_ABOVE = { person: 'a person', above: 'a plan above' } as const;
+
+/** What a subplanner does about a task stopped from above it, wherever it reads of one. */
+export const STOPPED_ABOVE = 'Do not start again what was stopped from above unless asked to: take it out with edit_plan and go on without it, or say in your report or a question what is missing';
+
+/** Who last put a task on hold, by the plan's record of calls; Ordewell when no call did (a start that could not reach its runner). A stop from above that still stands is `RunSupervision.stopperAbove`'s to name: past it the task was started again, and the hold is no longer theirs. */
+export function heldBy(history: readonly ConversationMessage[] | undefined, taskId: string): string {
   for (let i = (history?.length ?? 0) - 1; i >= 0; i--) {
     const record = history![i].execution;
-    if (record?.outcome !== 'done' || record.task?.id !== taskId) continue;
-    if (STARTS_A_TASK.has(record.command)) return undefined;
-    if (heldByCall(record)) return record;
+    if (record && heldByCall(record) === taskId) return record.person || record.above ? 'Ordewell' : ACTOR_NAMES[record.actor];
   }
-  return undefined;
-}
-
-/** Who stopped a child plan's task from above it, which its record keeps under its subplanner (ADR-0055 D20). */
-const fromAbove = (record: ExecutionRecord): string | undefined => (record.person ? 'a person' : record.above ? 'a plan above' : undefined);
-
-/** Who last put a task on hold; Ordewell when no call did (a start that could not reach its runner). */
-export function heldBy(history: readonly ConversationMessage[] | undefined, taskId: string): string {
-  const record = lastHold(history, taskId);
-  return record ? fromAbove(record) ?? ACTOR_NAMES[record.actor] : 'Ordewell';
-}
-
-/** Who stopped this task from above its plan and left it so; undefined for a task that is not held, or that its own plan holds. */
-export function stoppedFromAbove(history: readonly ConversationMessage[] | undefined, task: Readonly<Task>): string | undefined {
-  const record = task.status === 'pending' ? lastHold(history, task.id) : undefined;
-  return record && fromAbove(record);
-}
-
-/** Whether a person stopped this child plan's task and nobody has spoken to its subplanner since `askedAt` (ADR-0055 D20). */
-export function personHolds(history: readonly ConversationMessage[] | undefined, taskId: string, askedAt: number): boolean {
-  const record = lastHold(history, taskId);
-  return record?.person === true && Date.parse(record.at) > askedAt;
+  return 'Ordewell';
 }
 
 const WAITING_WORDS: Record<AwaitingReason, string> = {
@@ -255,8 +237,10 @@ export function runHeldDetail(holds: readonly RunHold[], describe: (taskId: stri
   });
   const onHold = holds.filter((h) => h.hold.kind === 'on-hold');
   const forConfig = onHold.filter((h) => isConfigHold(h.hold.reason));
+  const fromAbove = onHold.filter((h) => !isConfigHold(h.hold.reason) && Object.values<string>(FROM_ABOVE).includes(by(h.taskId)));
   const release = [
-    ...(onHold.length > forConfig.length ? [' A task on hold starts again once it is retried or force started; the user can also skip it, which releases what needs it.'] : []),
+    ...(fromAbove.length > 0 ? [` ${STOPPED_ABOVE}.`] : []),
+    ...(onHold.length > forConfig.length + fromAbove.length ? [' A task on hold starts again once it is retried or force started; the user can also skip it, which releases what needs it.'] : []),
     ...[...new Set(forConfig.map((h) => configRelease(h.hold.reason)))].map((line) => ` ${line}`),
   ].join('');
   return `the run is idle: nothing is running and nothing can start. ${sentences.join(' ')}${release}`;

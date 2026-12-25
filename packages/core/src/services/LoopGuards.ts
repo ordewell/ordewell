@@ -102,7 +102,7 @@ export interface SupervisionMemorySnapshot {
 }
 
 /** What starts one task: a task the user stopped is theirs to start, as a run they stopped is (ADR-0029). */
-export const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
+const STARTS_A_TASK: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCommandName>(['run_task', 'retry_task', 'force_start']);
 
 /**
  * Past `limit` retries of one task this run, a retry is refused and the task
