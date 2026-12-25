@@ -67,14 +67,15 @@ function readViewBoxWidth(svgEl: SVGSVGElement): number | null {
   return parts[2];
 }
 
-function computeMaxZoom(svgEl: SVGSVGElement, currentZoom: number): number {
+/** The zoom limit, or null while the diagram has no width to measure (a hidden tab). */
+function computeMaxZoom(svgEl: SVGSVGElement, currentZoom: number): number | null {
   const viewBoxWidth = readViewBoxWidth(svgEl);
   if (viewBoxWidth === null) return BASE_MAX_ZOOM;
   const rectWidth = svgEl.getBoundingClientRect().width;
   const fittedWidth = rectWidth > 0 && currentZoom > 0
     ? rectWidth / currentZoom
     : svgEl.clientWidth;
-  if (!Number.isFinite(fittedWidth) || fittedWidth <= 0) return BASE_MAX_ZOOM;
+  if (!Number.isFinite(fittedWidth) || fittedWidth <= 0) return null;
   return Math.round(Math.max(BASE_MAX_ZOOM, (2 * viewBoxWidth) / fittedWidth) * 100) / 100;
 }
 
@@ -174,6 +175,8 @@ export default function MermaidDiagram({
     const measure = (): void => {
       const svgEl = canvasRef.current?.querySelector('svg');
       const nextMax = svgEl ? computeMaxZoom(svgEl, zoomRef.current) : BASE_MAX_ZOOM;
+      // Hosts hide unselected tabs with display: none; keep the reader's zoom until it is shown again.
+      if (nextMax === null) return;
       setMaxZoom(nextMax);
       setZoom((prev) => (prev > nextMax ? nextMax : prev));
     };

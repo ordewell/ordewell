@@ -280,4 +280,29 @@ describe('MermaidDiagram', () => {
     expect(status).toHaveTextContent('400%');
     expect(zoomIn).toBeDisabled();
   });
+
+  it('keeps a zoom above 400% while its tab is hidden', async () => {
+    let resized = (): void => undefined;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resized = callback; }
+      observe(): void { /* driven by the test */ }
+      disconnect(): void { /* driven by the test */ }
+    });
+    try {
+      const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect);
+      const wideSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 100"><rect width="2000" height="100"/></svg>';
+      const renderer = vi.fn<MermaidRenderer>().mockResolvedValue(wideSvg);
+      const { container } = render(<MermaidDiagram source="flowchart LR\nE-->F" renderer={renderer} />);
+      await waitFor(() => expect(container.querySelector('.mermaid-stage svg')).not.toBeNull());
+      for (let i = 0; i < 7; i++) fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+      const status = screen.getByRole('status', { name: 'Zoom' });
+      expect(status).toHaveTextContent('1000%');
+
+      rect.mockReturnValue({ width: 0 } as DOMRect);
+      act(() => resized());
+      expect(status).toHaveTextContent('1000%');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
