@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json). Not built: the push endpoint, push, Open at login, and the iOS app's push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -37,8 +37,8 @@ ciphertext and stores no message.**
   runs there is no default: a daemon with no relay set connects to nothing and
   offers nothing about phones. The daemon connects
   out, so nothing on the computer listens on the network. The relay stores
-  only each room's allowed phone keys and, on the official relay, push
-  registrations. Nothing is buffered for a peer that is offline: a frame for an
+  only each room's allowed phone keys, for five minutes an invite sealed under
+  a typed code, and, on the official relay, push registrations. Nothing is buffered for a peer that is offline: a frame for an
   absent phone is dropped and reported, and a phone reloads state when it
   reconnects.
 - **End to end.** Noise rev 34, suite `25519_AESGCM_SHA256`. Pairing is
@@ -356,7 +356,7 @@ only it lists the phone. What else travels inside the session is
    restart too.
 
 The terminal and Desktop show the same code. Desktop draws it and nothing more;
-`ordewell pair` also prints the URI, to paste where there is no camera. Both draw
+`ordewell pair` also prints the URI, to paste in the app. Each shows the code to type under it, unless the relay takes none. Both draw
 it dark on light whatever the theme, and watch `phones.list` for a phone that was
 not there before. A code is good only while someone would be told who used it:
 closing the dialog, or stopping the command, ends it (`phones.endInvite`), unless
@@ -418,8 +418,8 @@ invite where it is, so a phone whose answer was lost may ask again. A relay from
 before this answers 404 with another reason, or none, and its zone may answer
 403; both sides then say that this relay takes no typed codes, and offer the scan.
 
-One Durable Object, `CodeDesk`, holds what was left, for five minutes by its own
-clock, and counts in itself what everyone and each address may still do
+One Durable Object, `CodeDesk`, holds what was left, gives it out for five minutes by
+its own clock, deletes it within a minute after, and counts in itself what everyone and each address may still do
 (*Limits*). Codes left are counted in what it stores, one row for each code left,
 so sleep forgives none; codes asked for are counted in memory, as the frames of
 an address are, since those counts are whole again after ten idle seconds.
