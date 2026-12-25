@@ -763,7 +763,14 @@ export class PlannerConversation {
     record: () => this.recordText(),
     cleanup: () => this.autoCleanup(),
     restate: (lost) => this.restate(lost),
+    promptCut: (model, text) => {
+      if (this.cutsTold.has(model)) return;
+      this.cutsTold.add(model);
+      this.host.notice('warn', text);
+    },
   };
+  /** The models this conversation's user was told of, whose server reads only part of a prompt. */
+  private readonly cutsTold = new Set<string>();
   /** The cleanup turn a harness planner is in, which its `record` calls answer to; null outside one. */
   private cleanup: OpenCleanup | null = null;
 
@@ -1228,6 +1235,7 @@ export class PlannerConversation {
    */
   reset(): void {
     this.dropContext();
+    this.cutsTold.clear();
     this.blocks.restart();
     this.briefing.clear();
   }
@@ -1300,7 +1308,8 @@ export class PlannerConversation {
     if (!plan) throw new ConversationEditError('No planning conversation to condense');
     const cut = compactionCut(this.transcript);
     if (cut === null) {
-      throw new ConversationEditError('The conversation is too short to condense: it takes more than two exchanges since the last summary before a new one saves anything.');
+      const again = this.host.aiService().measureContextAgain?.() ? ' How much the planner\'s server reads is measured again.' : '';
+      throw new ConversationEditError(`The conversation is too short to condense: it takes more than two exchanges since the last summary before a new one saves anything.${again}`);
     }
     // A planner turn, so a message sent while it runs is refused: the reply
     // would share the summary turn's live context, which the compaction resets
@@ -1316,6 +1325,7 @@ export class PlannerConversation {
       const summary = this.redactSummary(await this.summarize(turn.signal));
       if (this.host.plan() !== plan || compactionCut(this.transcript) !== cut) throw new ConversationEditError('The conversation changed while it was being condensed: nothing was condensed.');
       this.commitCheckpoint(condensedNotice(summary, 'manual', this.recordText()), cut, 'manual', compaction.id);
+      this.host.aiService().measureContextAgain?.();
       outcome = 'condensed';
       return { summary, keptMessages: modelContext(this.transcript).length - 1 };
     } catch (err) {

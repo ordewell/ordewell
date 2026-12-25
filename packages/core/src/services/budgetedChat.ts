@@ -9,7 +9,9 @@ import { condensedNotice } from './conversationSummary';
 import { CLEANUP_LIMITS, runCleanup, type RecordCleanup, type RecordCleanupCall } from './recordCleanup';
 import { callKey, condense, effectLedger, effectReceipts, summaryLimits, turnProgressNote, ContextSummaryError, type SummaryCall, type SummarySubject } from './contextSummary';
 import type { LostContext, RestatedBlocks } from './PromptBlocks';
-import { CONTEXT_BUDGET, PlannerContextExhaustedError, callBudget, replyTokens, type CallBudget, type ChatBudget, type ContextExhaustion, type ContextSummaryAttempt, type ModelLimits } from './plannerContextBudget';
+import type { PromptCut } from './promptCut';
+import { estimateTokens } from '../utils/tokenEstimate';
+import { CONTEXT_BUDGET, PlannerContextExhaustedError, callBudget, promptCutText, replyTokens, type CallBudget, type ChatBudget, type ContextExhaustion, type ContextSummaryAttempt, type ModelLimits } from './plannerContextBudget';
 
 /** What one call sends after the history: a user message, or the results of the last call's tools. */
 export interface CallInput<M> {
@@ -51,6 +53,8 @@ export interface ConversationCompactionHost {
    * nothing was lost, it was said already, or no turn is open.
    */
   restate(lost: LostContext): ContextRestatement | null;
+  /** Tell the user that `model`'s server cuts the planner's prompts: once a conversation and model, however often it is seen. */
+  promptCut(model: string, text: string): void;
 }
 
 export interface ContextRestatement extends Pick<RestatedBlocks, 'binding' | 'sent'> {
@@ -112,6 +116,8 @@ interface OpenChatTurn {
   failed?: Partial<Record<SummarySubject, number>>;
   /** What was condensed away since it opened. */
   gone?: { landed: boolean; rounds: boolean };
+  /** How the one compaction the turn pays for fared, on a server that cuts prompts. */
+  paid?: ContextSummaryAttempt;
 }
 
 /** What one stage of condensing would do, decided before any call is made. */
@@ -140,6 +146,8 @@ interface Fitting {
   plain: number | undefined;
   /** The user's Retry, which sends once whatever the estimate. */
   explicit: boolean;
+  /** The length the model's server was seen to cut prompts at, where that is the window budgeted on. */
+  cutAt?: number;
 }
 
 /**
@@ -239,10 +247,14 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
   /**
    * The user's Retry compaction (ADR-0002): condense what can be condensed,
    * with their consent whatever the settings file says, then send the held
-   * input once. Nothing else is retried: refused again, it is held again.
+   * input once. Nothing else is retried: refused again, it is held again. A
+   * server seen to cut prompts is measured again from there, as the pause asked
+   * for a longer context on it and a prompt kept short never shows one.
    */
   async retry(signal?: AbortSignal): Promise<ResearchTurn> {
-    return this.sendHeld(signal, true);
+    const reply = await this.sendHeld(signal, true);
+    this.chat.budget?.gauge.measureCutsAgain();
+    return reply;
   }
 
   private async sendHeld(signal: AbortSignal | undefined, explicit: boolean): Promise<ResearchTurn> {
@@ -327,6 +339,9 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
   private async send(input: CallInput<M>, signal: AbortSignal | undefined, explicit = false): Promise<ResearchTurn> {
     this.held = null;
     const model = this.chat.model();
+    // One found in an earlier conversation on this service holds in this one, whose user was not told of it.
+    const cut = this.chat.budget?.gauge.cutOf(model);
+    if (cut) this.tellCut(model, cut);
     const auto = explicit || (this.chat.budget?.autoCompaction() ?? false);
     let summary: ContextSummaryAttempt = 'not_tried';
     const fitted = async (): Promise<void> => {
@@ -397,9 +412,16 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     return this.chat.budget?.gauge.limits(model, catalog, explicit || callBudget(catalog, this.wantedReply) !== undefined) ?? catalog;
   }
 
-  /** The reply a call asks for. A window only guessed from a refusal sizes the Retry it was guessed for, and no call after it. */
+  /**
+   * The reply a call asks for. A window only guessed from a refusal sizes the
+   * Retry it was guessed for, and no call after it. The length a server cuts
+   * prompts at sizes it only while the context is kept under that: elsewhere a
+   * shorter reply would make no room, and only cut the answer too.
+   */
   private replyFor(model: string, explicit: boolean): number {
     const budget = this.chat.budget;
+    const cut = budget?.gauge.cutOf(model) && this.fitting(model, explicit);
+    if (budget && cut && (this.noRoom(cut) || !(explicit || budget.autoCompaction()))) return replyTokens(budget.gauge.stating(model, budget.limits(model)), this.wantedReply);
     return replyTokens(explicit ? this.limitsFor(model, true) : budget?.gauge.known(model, budget.limits(model)), this.wantedReply);
   }
 
@@ -411,7 +433,8 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     if (!budget || !gauge) return undefined;
     const perToken = gauge.charsPerToken(model);
     const plain = gauge.plainCharsPerToken(model);
-    return { limits, budget: this.belowRefused(model, budget, plain ?? perToken), perToken, plain, explicit };
+    const cut = gauge.cutOf(model);
+    return { limits, budget: this.belowRefused(model, budget, plain ?? perToken), perToken, plain, explicit, ...(cut && budget.contextWindow === cut.at ? { cutAt: cut.at } : {}) };
   }
 
   /**
@@ -422,11 +445,14 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * with none, the estimate the condensing was planned on: summaries were
    * paid for to bring it under the budget, and one still past it is not sent
    * on the chance the model takes it. Any other call is held only past what
-   * the model takes, and only on a measurement.
+   * the model takes, and only on a measurement. On a server that cuts
+   * prompts every call is held past the length it reads, as it refuses none.
    */
   private holdLimit(fitting: Fitting, condensed: boolean): { chars: number; basis: number } | undefined {
-    const { budget, perToken, plain, explicit } = fitting;
+    const { budget, perToken, plain, explicit, cutAt } = fitting;
     if (explicit) return undefined;
+    // A one-shot plan has no user to pause for: what pruning leaves of it is sent, and its log says the server cuts it.
+    if (cutAt !== undefined) return this.chat.compaction ? { chars: cutAt * perToken, basis: perToken } : undefined;
     if (condensed) return { chars: budget.ceiling * (plain ?? perToken), basis: plain ?? perToken };
     return plain === undefined ? undefined : { chars: budget.promptLimit * plain, basis: plain };
   }
@@ -455,12 +481,15 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * enough, the rounds of turns before this one — and where even that leaves
    * the call over, condense by summary. Still past what {@link holdLimit}
    * allows, the call is not made: the input is held and the turn ends on a
-   * typed error.
+   * typed error. On a server that cuts prompts a turn pays for one compaction;
+   * where the instructions alone leave no room under the length it reads, for
+   * none, and the call goes out as it is: the user was told, and the first
+   * count past that length, once the server reads more, undoes it.
    */
   private async fit(input: CallInput<M>, model: string, fitting: Fitting, signal?: AbortSignal): Promise<ContextSummaryAttempt> {
-    const { budget, perToken } = fitting;
+    const { budget, perToken, cutAt } = fitting;
     const over = (): boolean => this.charsWith(input) / perToken > budget.ceiling;
-    if (!over()) return 'not_tried';
+    if (!over() || (cutAt !== undefined && this.noRoom(fitting))) return 'not_tried';
     const toLowWater = (): number => this.charsWith(input) - budget.lowWater * perToken;
     let freed = this.prune(toLowWater(), 0);
     if (over()) freed += this.prune(toLowWater(), this.turnStart(input));
@@ -470,21 +499,55 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     // A summary that failed is tried once more in the turn, and only where the call cannot be made without it.
     const unsent = this.holdLimit(fitting, false);
     const last = fitting.explicit || (unsent !== undefined && this.charsWith(input) > unsent.chars);
-    if (over()) ({ summary, cause } = await this.condense(input, model, fitting, last, signal));
+    const paid = cutAt !== undefined && !fitting.explicit ? this.turn?.paid : undefined;
+    if (paid) summary = paid;
+    else if (over()) {
+      ({ summary, cause } = await this.condense(input, model, fitting, last, signal));
+      if (this.turn && cutAt !== undefined && summary !== 'not_tried') this.turn = { ...this.turn, paid: summary };
+    }
     const hold = this.holdLimit(fitting, summary === 'condensed');
     if (hold && this.charsWith(input) > hold.chars) {
       this.held = input;
       // What a Retry cannot send either: past what the model takes, not past the budget.
-      const tooLong = this.tooLong(input, budget.promptLimit * hold.basis);
-      throw new PlannerContextExhaustedError(model, false, { cause, summary, done: this.turnLedger(), ...(tooLong ? { tooLong } : {}) });
+      const tooLong = this.tooLong(input, cutAt !== undefined ? hold.chars : budget.promptLimit * hold.basis);
+      throw new PlannerContextExhaustedError(model, false, { cause, summary, done: this.turnLedger(), ...(tooLong ? { tooLong } : {}), ...(cutAt !== undefined ? { cutAt } : {}) });
     }
     return summary;
   }
 
+  /** The instructions and tools, which every call carries and no compaction shortens. */
+  private fixedChars(): number {
+    const head = this.history.view()[0];
+    return (head ? this.history.sizeOf(head) : 0) + this.toolsChars;
+  }
+
+  private noRoom({ budget, perToken }: Fitting): boolean {
+    return this.fixedChars() > budget.ceiling * perToken;
+  }
+
+  /**
+   * Reads the provider's count of a call it answered, `chars` long without
+   * what only its adapter reads. The lines for the research log, where no
+   * conversation is there to tell the user that the server cuts prompts.
+   * `thoughtsMayGo`: see `PromptCutDetector.counted`.
+   */
+  protected counted(model: string, chars: number, promptTokens: number | undefined, thoughtsMayGo: boolean): string[] {
+    const cut = this.chat.budget?.gauge.counted(model, chars, promptTokens, this.chat.budget.limits(model), thoughtsMayGo);
+    return cut ? this.tellCut(model, cut) : [];
+  }
+
+  private tellCut(model: string, cut: PromptCut): string[] {
+    const fitting = this.fitting(model, false);
+    const then = fitting && this.noRoom(fitting) ? 'no_room' : this.chat.budget?.autoCompaction() ? 'kept' : 'off';
+    const text = promptCutText(model, cut, then, estimateTokens(this.fixedChars()), this.chat.compaction !== undefined);
+    if (!this.chat.compaction) return [text];
+    this.chat.compaction.host.promptCut(model, text);
+    return [];
+  }
+
   /** What no compaction can shorten that is by itself past `limit` characters: the instructions and tools, or with them the input. */
   private tooLong(input: CallInput<M>, limit: number): 'instructions' | 'message' | 'results' | undefined {
-    const head = this.history.view()[0];
-    const fixed = (head ? this.history.sizeOf(head) : 0) + this.toolsChars;
+    const fixed = this.fixedChars();
     if (fixed > limit) return 'instructions';
     return fixed + this.history.charsOf(input.messages) > limit ? input.kind : undefined;
   }

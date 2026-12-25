@@ -293,6 +293,13 @@ export interface IAiService {
   condenseContext?(request: ContextCondenseRequest): Promise<string>;
 
   /**
+   * Optional: a server seen to read only part of the planner's prompts is
+   * measured again from the next one past that length, as its user may have
+   * given it a longer context since. Whether one was seen.
+   */
+  measureContextAgain?(): boolean;
+
+  /**
    * Optional: the cleanup of the decision record `/compact` opens with
    * (ADR-0067), in calls that offer the `record` tool alone. Absent on a
    * harness planner, whose cleanup is a hidden turn of its own agent.
