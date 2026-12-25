@@ -21,10 +21,10 @@ afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
 });
 
-/** A child at work on `a`, watched, with the worktree its run merges into. */
-async function watchedChild() {
+/** A child at work on `a`, watched, with the worktree its run merges into. `atEnd` is its subplanner's turn once that run ends. */
+async function watchedChild(atEnd: PlannerTurn) {
   const { runner, release } = heldTasks(['a']);
-  const { parent } = tree({ d: [SUBMIT([childTask('a', 1)]), DONE, REPLY, REPLY] }, { runner });
+  const { parent } = tree({ d: [SUBMIT([childTask('a', 1)]), atEnd, REPLY, REPLY] }, { runner });
   await parent.execute({ command: 'run_plan' }, { kind: 'user' });
   await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
   const [entry] = await parent.children.list();
@@ -42,7 +42,7 @@ const waits = (child: ChildPlanHandle): string => (child.view().run.escalations 
 
 describe('a child plan\'s own merge, as whoever watches it reads it', () => {
   it('says the work went into its delegated task\'s branch', async () => {
-    const { parent, said, release } = await watchedChild();
+    const { parent, said, release } = await watchedChild(DONE);
 
     release();
     await vi.waitFor(() => expect(parent.planTasks[0].status).toBe('completed'), WAIT);
@@ -53,7 +53,9 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
   });
 
   it('names that branch and worktree when the merge conflicts', async () => {
-    const { parent, child, said, worktree, release } = await watchedChild();
+    // The subplanner stays in its next turn: once its turns are over the child closes, and its waiting list with it.
+    const turn = deferred();
+    const { parent, child, said, worktree, release } = await watchedChild(() => turn.promise);
     writeFileSync(join(worktree, 'a.txt'), 'written beside the run\n');
     git(worktree, 'add', '-A');
     git(worktree, 'commit', '-q', '-m', 'beside the run');
@@ -67,11 +69,14 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     await vi.waitFor(() => expect(waits(child)).toContain('merging into its delegated task\'s branch conflicts in a.txt'), WAIT);
     expect(waits(child)).not.toMatch(USERS);
     expect(told(child)).not.toMatch(YOURS);
+    turn.resolve();
     parent.destroy();
   });
 
   it('names that worktree when something in it keeps the merge back', async () => {
-    const { parent, child, said, worktree, release } = await watchedChild();
+    // The subplanner stays in its next turn: once its turns are over the child closes, and its waiting list with it.
+    const turn = deferred();
+    const { parent, child, said, worktree, release } = await watchedChild(() => turn.promise);
     writeFileSync(join(worktree, 'a.txt'), 'left there, uncommitted\n');
 
     release();
@@ -81,6 +86,7 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     expect(said.filter((line) => USERS.test(line))).toEqual([]);
     await vi.waitFor(() => expect(waits(child)).toContain('It is held back because its delegated task\'s worktree has uncommitted changes to a.txt'), WAIT);
     expect(waits(child)).not.toMatch(USERS);
+    turn.resolve();
     parent.destroy();
   });
 });
