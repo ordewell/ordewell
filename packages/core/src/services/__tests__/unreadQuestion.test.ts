@@ -191,12 +191,24 @@ describe('answer_approval', () => {
     expect(reasonOf(await allow())).not.toContain('had not been shown');
   });
 
-  it('is refused for a command of several lines, which the update named by its first, and says them all', async () => {
+  const deny = (env: Env) => env.planner.tools().answerApproval!({ task: '1', answer: 'deny', note: 'No.', approval: undefined }, ctx);
+
+  it('answers a command of several lines at once, since the update says them all', async () => {
     const env = await act();
     env.run.of('t1').requestPermission('p1', 'Bash', { command: 'git status\nrm -rf build' });
     await woken(env);
 
-    const refused = await env.planner.tools().answerApproval!({ task: '1', answer: 'deny', note: 'No.', approval: undefined }, ctx);
+    expect(env.planner.calls[0].message).toContain('git status\\nrm -rf build');
+    expect((await deny(env)).isError).toBeFalsy();
+  });
+
+  it('is refused for a command too long for the update, and says it to the end', async () => {
+    const env = await act();
+    env.run.of('t1').requestPermission('p1', 'Bash', { command: `${'git status\n'.repeat(60)}rm -rf build` });
+    await woken(env);
+    expect(env.planner.calls[0].message).not.toContain('rm -rf build');
+
+    const refused = await deny(env);
 
     expect(refused.isError).toBe(true);
     expect(reasonOf(refused)).toContain('rm -rf build');

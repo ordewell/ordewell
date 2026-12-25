@@ -1842,7 +1842,7 @@ export class ExecutionCommands {
       else return { refusal: `"${command.answer}" is not an answer: use "deny" or "escalate".` };
     }
     const waiting = this.host.waitingRequests(located.task.id);
-    const listed = waiting.map((r) => `${r.id} (${r.subject})`).join('; ');
+    const listed = waiting.map((r) => `${r.id} (${r.words})`).join('; ');
     if (waiting.length === 0) return { refusal: `${capitalize(label)} has no request waiting for an answer.` };
     const request = command.approval === undefined && waiting.length === 1 ? waiting[0] : waiting.find((r) => r.id === command.approval);
     if (!request) {
@@ -1850,7 +1850,7 @@ export class ExecutionCommands {
         refusal: command.approval === undefined
           ? `${capitalize(label)} has ${waiting.length} requests waiting: ${listed}. Name one with "approval".`
           : `No request "${command.approval}" waits on ${label}. Its requests: ${listed}.`,
-        shows: waiting.filter((r) => r.words === r.subject).map((r) => r.id),
+        shows: waiting.map((r) => r.id),
       };
     }
     const unread = this.unread(label, { asked: request.id, words: `${request.id} (${request.words})` }, actor);

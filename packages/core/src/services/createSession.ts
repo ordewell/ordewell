@@ -1289,7 +1289,7 @@ export class Session {
     this.unlistenApprovals = this.approvals.listen(({ id, request }) => {
       if (isRunnerApproval(request) && request.taskId) {
         // Denied by the time this hears of it, below the root (ADR-0056 M8).
-        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: request.subject, ...(requestWords(request) === request.subject ? { asked: id } : {}) });
+        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: requestWords(request), asked: id });
       }
     });
 
