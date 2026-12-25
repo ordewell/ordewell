@@ -41,6 +41,8 @@ export interface TaskTokenScope {
   readOnly?: boolean;
   /** Its plan has a board (ADR-0057 R8): its token lists `post`, and a flat task's does not. */
   board?: boolean;
+  /** A loop's check (ADR-0045 L2): its `task_complete` says what its status means. */
+  check?: boolean;
 }
 
 export interface PlannerTokenScope {

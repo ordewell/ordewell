@@ -1,3 +1,4 @@
+import { bindingOf, composeCompactionReminder } from '../compactionReminder';
 import { describe, it, expect } from 'vitest';
 import { createTask, type DiscoveredModel, type RunnerId, type TaskStatus } from '../../models/Task';
 import type { PromptPartKind } from '../../models/PromptPart';
@@ -7,7 +8,7 @@ import { taskCompletionContract, plannerToolSet, taskToolSet, toolListing, PLANN
 import { buildConversationSystemPrompt, buildPlanWithResults, buildResearchToolsPrompt, CORE_PLANNER_PROMPT, type ConversationVariant } from '../PlanPrompts';
 import { DEFAULT_PLANNER_MODES, type IsolatedExecution } from '../plannerModes';
 import { PlannerConversation } from '../PlannerConversation';
-import { composeCompactionNudge, composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
+import { composeContinuationPrompt, composePromptParts, type ComposeOptions } from '../promptAugment';
 import { PromptBlocks, type PlanView } from '../PromptBlocks';
 import { plannerToolDefinitions } from '../researchTools';
 import { SEALED_RUN_AGAIN, sealedRunHeader } from '../sandbox/plannerSandbox';
@@ -133,7 +134,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: loop check', () => part('loop check, next round', 'loopCheck'), 810],
   ['task message: completion contract', () => taskCompletionContract({}), 2_440],
   ['task message: completion contract, commits', () => taskCompletionContract({ commits: true }), 3_050],
-  ['task message: compaction nudge', () => composeCompactionNudge(BRIEF_TASK, { lands: true }), 360],
+  ['task message: compaction nudge', () => composeCompactionReminder(bindingOf(BRIEF_TASK, { job: { kind: 'brief' }, brief: BRIEF_TASK.prompt ?? '', lands: true, situation: [], rules: '', skills: [], priorTasks: [], pinned: false }), [], { withRules: false }), 480],
   ['task message: continue reminder', () => composeContinuationPrompt(BRIEF_TASK, 'Go on.'), 180],
 
   ['task tools: change task', () => listing(TASK_TOOLS), 9_600],

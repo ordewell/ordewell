@@ -442,6 +442,7 @@ function withheld(servers: readonly string[]): Record<string, { enabled: false }
  * hang, because the base class watches the process as well as the protocol.
  */
 export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
+  readonly holdsRules = true as const;
   readonly agentId = 'codex';
 
   private threadId: string | null = null;
@@ -754,7 +755,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
       // instructions carry only the tools and what this host does to the mode.
       const { approvalPolicy, approvalsReviewer } = opts.flags.modeSettings;
       const developerInstructions = [
-        opts.mcp ? CODEX_ORDEWELL.taskInstructions({ readOnly: readOnlyTask(opts), ...(opts.commits ? { commits: true } : {}), ...(opts.mcp.extraTools ? { extra: opts.mcp.extraTools } : {}) }) : '',
+        opts.mcp ? CODEX_ORDEWELL.taskInstructions({ readOnly: readOnlyTask(opts), ...(opts.commits ? { commits: true } : {}), ...(opts.rules ? { rules: opts.rules } : {}), ...(opts.mcp.extraTools ? { extra: opts.mcp.extraTools } : {}) }) : '',
         this.onWindowsHost() && !this.ownShellOff ? CODEX_WINDOWS_SHELL_ADVICE : '',
         noWindowsSandbox ? CODEX_WINDOWS_READ_ONLY_ADVICE : '',
       ].filter(Boolean).join('\n\n');

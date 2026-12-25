@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createTask, type Task, type TaskSkillSnapshot } from '../../models/Task';
 import type { HandoffDigest, HandoffFinding } from '../../models/Handoff';
 import { TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../mcp';
-import { augmentPromptWithPriorOutputs, composeAugmentedPrompt, composeCompactionNudge, composeContinuationPrompt, READ_ONLY_PATCH_NOTE, READ_ONLY_WEB_NOTE, summarizeOutput, UNATTENDED_INSTRUCTION, ACT_REQUEST_INSTRUCTION } from '../promptAugment';
+import { augmentPromptWithPriorOutputs, composeAugmentedPrompt, composeContinuationPrompt, READ_ONLY_PATCH_NOTE, READ_ONLY_WEB_NOTE, summarizeOutput, UNATTENDED_INSTRUCTION, ACT_REQUEST_INSTRUCTION } from '../promptAugment';
 
 describe('summarizeOutput', () => {
   it('clips output to last 500 chars', () => {
@@ -516,19 +516,9 @@ describe('composeAugmentedPrompt', () => {
     expect(TASK_COMPLETION_CONTRACT).toContain('Once your brief\'s done criterion holds, commit (if your work lands as a commit) and call `task_complete`: work beyond your brief belongs to other tasks, so name it in your handoff (an open question or a follow-up) instead of doing it.');
   });
 
-  it('tells the runner to leave content its brief does not name, and to say so in its handoff if it removes any, in the contract and again after a compaction', () => {
+  it('tells the runner to leave content its brief does not name, and to say so in its handoff if it removes any', () => {
     const sentence = 'Leave content your brief does not name as it is; if you remove any, say so in your handoff.';
     expect(TASK_COMPLETION_CONTRACT).toContain(sentence);
-    const task = createTask({ id: 'a', title: 'Docs', prompt: 'Add a line to the README.' });
-    expect(composeCompactionNudge(task, { lands: true })).toContain('Leave content the brief does not name as it is; if you removed any, say so in your handoff.');
-  });
-
-  it('words the post-compaction nudge by whether the task lands a commit', () => {
-    const task = createTask({ id: 'a', title: 'Audit', prompt: 'Read the parser.' });
-    expect(composeCompactionNudge(task, { lands: true })).toContain('commit and call `task_complete` now');
-    const readOnly = composeCompactionNudge(task, { lands: false });
-    expect(readOnly).toContain('call `task_complete` now');
-    expect(readOnly).not.toContain('commit');
   });
 
   it('tells the runner to wait on the PID of a process it started, never on a match by command name', () => {

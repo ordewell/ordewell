@@ -108,6 +108,7 @@ interface PlanSetting {
  * a message for a running task waits for the turn's end.
  */
 export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
+  readonly holdsRules = true as const;
   readonly agentId: string;
   private readonly name: string;
   private readonly profile: AcpProfile;
@@ -176,6 +177,12 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private answerTurn: ((answered: boolean) => void) | null = null;
   /** The completion contract still owed to this process's first prompt, under the `prompt` route. */
   private preamble: string | null = null;
+  /** The contract of an agent with no lasting place for it, which each compaction takes away again (ADR-0018 C3). */
+  private promptContract: string | null = null;
+  /** The agent says itself when it compacts (ACP's `compaction_update`), so its meter is not read for one too. */
+  private saysCompactions = false;
+  /** Compactions already announced, since each is updated under one id. */
+  private readonly compactions = new Set<string>();
   /** The agent refused `session/new`, so it never got the server it would attach to. */
   private sessionRefused = false;
   /** What the agent said it can do at initialize; nothing until then. */
@@ -376,7 +383,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     }
     // Every process starts without the contract, a resumed one included, so
     // its first prompt carries it again.
-    this.preamble = instructions.kind === 'prompt' ? contract : null;
+    this.promptContract = instructions.kind === 'prompt' ? contract : null;
+    this.preamble = this.promptContract;
     if (this.restricted && restricted?.untestedBuild) await this.refuseUntestedBuild(restricted.untestedBuild, started, env, credential ?? {}, grant?.env ?? {});
     if (this.restricted && restricted?.check && dir) await this.checkRestriction(restricted.check.args, started, dir.path, env, credential ?? {}, grant?.env ?? {});
     return { command: spawnedCommand(this.profile.manifest), args, env, ...(files.length ? { files } : {}), ...(this.startDir ? { cwd: this.startDir } : {}) };
@@ -754,7 +762,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         ].join(' '),
       ].join('\n\n');
     }
-    const contract = taskCompletionContract(started.commits ? { commits: true } : {});
+    const contract = taskCompletionContract(started.kind === 'task' ? started : {});
     if (!this.restricted) return contract;
     const note = `This task is read-only: your own file edits, shell and web tools are off. Read files, search the repository and run tests with \`${toolName('run_command')}\`, read web pages with \`${toolName('fetch')}\` and search the web with \`${toolName('web_search')}\`.`;
     // Started outside its worktree, the agent loads none of the repository's
@@ -799,8 +807,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       const data = takesImages && file.kind === 'image' ? fileBase64(file) : undefined;
       return data === undefined ? undefined : { type: 'image', mimeType: file.mime, data };
     });
-    const text = this.preamble ? `${this.preamble}\n\n${placed.text}` : placed.text;
-    this.preamble = null;
+    // A command is one only at the start of its prompt, so what is owed waits for the next message.
+    const preamble = this.commandTurn ? null : this.preamble;
+    const text = preamble ? `${preamble}\n\n${placed.text}` : placed.text;
+    if (preamble) this.preamble = null;
     const prompt = [...placed.parts, ...(text !== '' || placed.parts.length === 0 ? [{ type: 'text', text }] : [])];
     return this.rpc.frame('session/prompt', { sessionId: this.sessionId, prompt }, (response) => this.promptAnswered(response));
   }
@@ -906,6 +916,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
         this.fail(`${this.name} reported a call of its own tool "${foreign}", which this start does not register`);
         return;
       }
+    }
+    if (update.sessionUpdate === 'compaction_update') {
+      if ((this.turn || this.trailing) && parentCall(update) === undefined) this.noteCompaction(update);
+      return;
     }
     const trailing = this.trailing;
     if (trailing && update.sessionUpdate === 'usage_update' && parentCall(update) === undefined) {
@@ -1032,15 +1046,30 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * An agent's compaction reaches Ordewell only as its meter falling, so the
-   * fall is announced as one (ADR-0018 W1) and the runner is reminded of its
+   * An agent that does not say when it compacts shows it only as its meter
+   * falling, so the fall is announced as one (ADR-0018 W1) and the runner is reminded of its
    * brief as on every other harness. Only readings in a turn count: those a
    * `session/load` replays measure the history, not the context resumed.
    */
   private noteContext(reading: AcpContextReading): void {
-    const compaction = this.commandTurn ? null : compactionBetween(this.context, reading);
+    const compaction = this.saysCompactions ? null : compactionBetween(this.context, reading, this.commandTurn ? 'manual' : 'auto');
     this.context = reading;
-    if (compaction) this.announce(compaction);
+    if (compaction) this.compacted(compaction);
+  }
+
+  /** The agent's own word for a compaction, once it is done (ACP's `session.compaction`). */
+  private noteCompaction({ compactionId, status }: { compactionId: string; status: string }): void {
+    this.saysCompactions = true;
+    if (status !== 'completed' || this.compactions.has(compactionId)) return;
+    this.compactions.add(compactionId);
+    // Its next reading is the compacted context's own, not a fall from this one.
+    this.context = null;
+    this.compacted({ type: 'compaction', trigger: this.commandTurn ? 'manual' : 'auto' });
+  }
+
+  private compacted(event: AgentEvent): void {
+    this.preamble = this.promptContract;
+    this.announce(event);
   }
 
   private modelRef(model: string, option: AcpConfigOption | undefined): RunnerModelRef {
