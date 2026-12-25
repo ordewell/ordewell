@@ -234,9 +234,11 @@ is one runner per API provider, under the provider's own id and name.**
     of up to a quarter of the window. The messages stand between the task message
     and the summary and may take a fifth of the window: past it the newest that
     fit stay, and the summary says how many it alone holds. Ordewell's own notes
-    and counts, and the brief it repeats after a compaction, are not kept. The
-    tail starts at the earliest user or assistant message that fits, and
-    never at a tool result, so a call stays with its result.
+    and counts are not kept, and the brief it says again after a compaction
+    ([ADR-0018](0018-structured-runner-transport.md) C3) reaches the model without
+    the parts the task message still holds. The tail starts at the earliest user or assistant message that fits, and
+    never at a tool result, so a call stays with its result. Results the model
+    has not read yet stay, whatever their size, until a provider refuses them.
   - **Restored.** The summary message names the files the attempt's `edit` and
     `write` calls changed, read from the calls and carried from one compaction to
     the next, whatever the summary says. The shell runs no command past its call,
@@ -249,7 +251,8 @@ is one runner per API provider, under the provider's own id and name.**
     that writes no summary costs one call a compaction and the task goes on. A
     usage limit or a refused key is the step's to report. Every call is billed,
     a failed one's too. After any compaction the next waits for the context to
-    grow by 15% of the start (4k tokens at least, half the room left at most), so
+    grow by 15% of the start (at least 4k tokens, or a twentieth of a small
+    window, and otherwise half the room left at most), so
     kept parts that alone pass the start do not buy a summary on every step.
   - **Persisted.** A `compaction` transcript line names the replaced range, the
     messages of it that stay and the files changed, and holds the summary message; the lines before it stay on disk and the fold
@@ -267,11 +270,13 @@ is one runner per API provider, under the provider's own id and name.**
     Groq and compatible servers), Anthropic's and Gemini's own wording, any 413,
     and on a bare 400 the wording OpenAI, xAI, LM Studio and llama.cpp use.
   - **A prompt cut without an error.** Some servers read only their context length
-    of a longer prompt (Ollama's `num_ctx`), and the brief goes first. Two counts
-    in a row under half the estimate and near the most ever counted are taken as
-    that length: it becomes the window in force, the log says so once, and the
-    prompt is estimated whole from then on. A count far under the most ever
-    counted leaves out what a cache served, and only stops counts being trusted.
+    of a longer prompt (Ollama's `num_ctx`), and the brief goes first. A count
+    that stands still while the estimate grows by half of it is taken as that
+    length: it becomes the window in force, the log says so, and the prompt is
+    estimated whole from then on. The requests until then went out cut, since no
+    single count shows it. A count no larger than what was just added leaves out
+    what a cache served, and only stops counts being trusted. A later count above
+    the length taken puts the window back.
   - **Cache hints.** Every request marks breakpoints after the tool list, after
     the system prompt and at the last message. The tool list and the system prompt
     are fixed for the attempt (the prompt is read back from the transcript, never

@@ -35,6 +35,8 @@ export interface CompactionEntry {
   kept?: number[];
   /** Every file the attempt's file tools changed up to `tailFrom`, earlier compactions' included. */
   files?: string[];
+  /** How many messages sent to the task no compaction could keep whole, this one's included. */
+  left?: number;
   message: Extract<ModelMessage, { role: 'user' }>;
   preTokens: number;
   postTokens: number;
@@ -59,6 +61,8 @@ export interface LoadedTranscript {
   compactions: number;
   /** The files changed in what the last compaction replaced, and before it. */
   files?: string[];
+  /** How many messages sent to the task are only in the summary. */
+  left?: number;
 }
 
 /**
@@ -195,6 +199,7 @@ export function foldTranscript(entries: readonly TranscriptEntry[]): LoadedTrans
       const kept = (entry.kept ?? []).filter((i) => i >= head && i < tailFrom).map((i) => out.messages[i] as ModelMessage);
       out.messages = [...out.messages.slice(0, head), ...kept, entry.message, ...out.messages.slice(tailFrom)];
       if (entry.files) out.files = entry.files;
+      if (entry.left) out.left = entry.left;
       out.steps = Math.max(out.steps, entry.step);
       out.compactions += 1;
       delete out.measured;

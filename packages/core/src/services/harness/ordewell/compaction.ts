@@ -60,6 +60,9 @@ const WORTH_REPLACING_TOKENS = 2_000;
 /** Below this a provider's low count of a prompt says nothing: a short prompt's estimate is mostly error. */
 const CUT_MIN_TOKENS = 4_000;
 
+/** A count this much above the highest is a prompt read further, not the noise of a server that cuts by whole messages. */
+const PEAK_MARGIN = 1.05;
+
 /** The changed files a summary names, the latest: a task that changed more has them in its working tree. */
 const FILES_NAMED = 100;
 
@@ -183,8 +186,9 @@ export interface TailSplit {
  * apart from its result. The earliest such start that leaves the tail within
  * `tailBudget` is taken, to keep the most: preferring a user message kept only
  * a note that had just arrived, and summarized the steps before it that fit.
- * Unless `allowEmptyTail`, the newest start is kept even over budget: the
- * model is acting on its last step, and a summary is no substitute for it.
+ * Unless `allowEmptyTail`, the newest start is kept even over budget, and with
+ * it the calls whose results the model has not read yet, though a message came
+ * after them: a summary is no substitute for the step it is acting on.
  * Nothing between head and tail means there is nothing to compact.
  */
 export function splitForCompaction(
@@ -197,7 +201,10 @@ export function splitForCompaction(
   for (let i = messages.length - 1; i >= 0; i--) suffix[i] = (suffix[i + 1] ?? 0) + estimateMessageTokens(messages[i] as ModelMessage);
 
   const starts = messages.flatMap((message, i) => (i >= head && message.role !== 'tool' ? [i] : []));
-  const tailFrom = starts.find((i) => (suffix[i] ?? 0) <= tailBudget) ?? (options.allowEmptyTail ? messages.length : starts.at(-1) ?? head);
+  const fits = starts.find((i) => (suffix[i] ?? 0) <= tailBudget);
+  const lastReply = messages.map((message) => message.role).lastIndexOf('assistant');
+  const unread = messages[lastReply + 1]?.role === 'tool' && lastReply >= head ? lastReply : Infinity;
+  const tailFrom = options.allowEmptyTail ? fits ?? messages.length : Math.min(fits ?? starts.at(-1) ?? head, unread);
   return tailFrom > head ? { head, tailFrom } : undefined;
 }
 
@@ -208,6 +215,21 @@ export function splitForCompaction(
  * this keeps its messages too.
  */
 const OWN_NOTE = /^(?:\[Ordewell\]|\[calls: |\[context: |\(Ordewell\)[^\n]*\bcompacted\b)/;
+const BRIEF_AGAIN = /^\(Ordewell\)[^\n]*\bcompacted\b/;
+
+/**
+ * The message that says the brief again after a compaction (ADR-0018 C3),
+ * without the parts `task`, the task message, holds: on this runner that one is
+ * still whole above the summary, and a long brief said twice filled the room the
+ * compaction had made and brought on the next. Any other message is returned
+ * as it is.
+ */
+export function withoutRepeatedBrief(text: string, task: string): string {
+  if (!BRIEF_AGAIN.test(text)) return text;
+  const parts = text.split('\n\n');
+  const repeated = parts.map((part) => part.trim() !== '' && task.includes(part));
+  return parts.flatMap((part, i) => (!repeated[i] ? [part] : repeated[i - 1] ? [] : ['(as the task message above gives it, still whole)'])).join('\n\n');
+}
 
 /** Whether a message was sent to the task: by the user, the planner, or as the opening of a continued attempt. */
 function sentToTask(message: ModelMessage): boolean {
@@ -458,11 +480,22 @@ export async function summarize(
         { role: 'assistant', text: reply.text },
         { role: 'user', text: `Your summary is missing these headings: ${missing.join(', ')}. Write the whole summary again, with every required heading in order.` },
       ];
-    const second = await ask([opening, ...again], reply.cutOff ? Math.min(maxOutputTokens * 2, model.maxOutputTokens) : maxOutputTokens);
+    let second: SummaryReply = { text: '', cutOff: false };
+    try {
+      second = await ask([opening, ...again], reply.cutOff ? Math.min(maxOutputTokens * 2, model.maxOutputTokens) : maxOutputTokens);
+    } catch (err) {
+      // The first reply is paid for, and lacking a heading or its end is better than no summary.
+      if (reply.text.trim() === '' || options.signal?.aborted || endsEveryCall(err)) throw err;
+    }
     if (second.text.trim() !== '' && (reply.text.trim() === '' || !second.cutOff || missingHeadings(second.text).length <= missing.length)) reply = second;
   }
   if (reply.text.trim() === '') throw new Error('The model returned an empty summary.');
   return { summary: normalizeSummary(reply.text, maxOutputTokens * CHARS_PER_TOKEN), ...(usage ? { usage } : {}) };
+}
+
+/** A refused key or a usage limit: no call would go through, so it is the step's to report and says nothing of the summary. */
+function endsEveryCall(err: unknown): boolean {
+  return isModelError(err) && (err.kind === 'usage-limit' || err.kind === 'auth');
 }
 
 /**
@@ -505,7 +538,7 @@ export function summaryMessage(summary: string, fill: ContextFill, kept: KeptBes
       // Said as the routine it is: a model that read compaction as a sign it was running out ended a task with most of its window free.
       `${SUMMARY_PREFIX} ${exact} and the most recent messages below are exact; this summary, written from the messages between them, replaces them and gives way where it differs. Work continues with room restored: your context now holds about ${fillOfWindow(fill.tokens, fill.window)}${again}.`,
       ...(kept.messages > 0 ? ['The messages sent to you still hold, but you have read them before: the summary says what was done about each.'] : []),
-      ...(kept.left > 0 ? [`${kept.left} more of them, too long to keep whole, ${kept.left === 1 ? 'is' : 'are'} only in the summary.`] : []),
+      ...(kept.left > 0 ? [`${kept.left} more sent to you, too long to keep whole, ${kept.left === 1 ? 'is' : 'are'} only in the summary.`] : []),
       '<summary>',
       summary,
       '</summary>',
@@ -559,12 +592,13 @@ export class Compactor {
    * refused (ADR-0070).
    */
   private effectiveWindow: number;
-  /** What the shrinks of a refused step are shares of: the window, or the prompt refused where that was smaller. */
+  /** What the shrinks of a refused step are shares of: the window in force, or the prompt refused where that was smaller. */
   private refusedSize: number;
-  /** The most prompt tokens the provider has counted in one request. */
-  private mostRead = 0;
-  /** Requests in a row counted at under half their estimate, near the most ever read. */
-  private shortCounts = 0;
+  /** The most prompt tokens the provider has counted since the prompt last shrank, and the estimate of the request it did so on. */
+  private peak = { read: 0, sent: 0 };
+  private lastSent = 0;
+  /** The length the provider was seen to cut prompts at, and the window it took the place of. */
+  private cut: { at: number; before: number } | undefined;
   /** A count left out much of its request, so the prompt is estimated whole from then on. */
   private countsShort = false;
 
@@ -648,7 +682,7 @@ export class Compactor {
     if (!first && stated === undefined) return;
     // The larger of the count and the estimate: dense text runs to more tokens than its characters say.
     const sent = Math.max(this.fillTokens(transcript), this.fixedTokens(transcript) + sumTokens(transcript.messages.map(shownPart)));
-    this.refusedSize = Math.min(stated ?? this.options.model.contextWindow, sent);
+    this.refusedSize = Math.min(this.effectiveWindow, sent);
   }
 
   /**
@@ -657,35 +691,40 @@ export class Compactor {
    * a smaller fraction.
    */
   shrink(transcript: LoadedTranscript, step: number, signal: AbortSignal, fraction: number): Promise<LoadedTranscript | undefined> {
-    const target = Math.floor(this.refusedSize * fraction);
-    // One no smaller than the window an earlier overflow left in force would retry a size already refused.
-    if (target >= this.effectiveWindow && this.effectiveWindow < this.options.model.contextWindow) return Promise.resolve(undefined);
-    return this.compact(transcript, step, signal, { target, preTokens: this.fillTokens(transcript) });
+    return this.compact(transcript, step, signal, { target: Math.floor(this.refusedSize * fraction), preTokens: this.fillTokens(transcript) });
   }
 
   /**
    * Reads the provider's count of a request it answered. Some servers cut a
    * prompt past their context length without a word (Ollama's `num_ctx`), and
-   * what goes first is the brief. Their count then stops at that length while
-   * what is sent grows, so two counts in a row under half the estimate and near
-   * the most ever read are taken as the window. A count far under the most ever
-   * read is one that leaves out what a cache served: no window, only no measure.
+   * what goes first is the brief. Between two compactions the prompt only grows,
+   * so a count that stands still while the estimate grows by half of it is that
+   * length, and becomes the window. A count no larger than what was just added
+   * leaves out what a cache served: it says nothing of a window, only that the
+   * counts are no measure. A later count above the length taken undoes it.
    */
   counted(request: ModelRequest, inputTokens: number | undefined): void {
     if (inputTokens === undefined) return;
-    this.mostRead = Math.max(this.mostRead, inputTokens);
     const sent = estimateFixedTokens(request.system, request.tools) + sumTokens(request.messages.map(shownPart));
-    if (sent < CUT_MIN_TOKENS || inputTokens * 2 >= sent) {
-      this.shortCounts = 0;
+    const added = sent - this.lastSent;
+    this.lastSent = sent;
+    if (this.cut && inputTokens > this.cut.at * PEAK_MARGIN) {
+      if (this.effectiveWindow === this.cut.at) this.effectiveWindow = this.cut.before;
+      this.cut = undefined;
+    }
+    if (sent >= CUT_MIN_TOKENS && inputTokens * 2 < sent) this.countsShort = true;
+    if (added < 0 || inputTokens > this.peak.read * PEAK_MARGIN) {
+      this.peak = { read: inputTokens, sent };
       return;
     }
+    const standsStill = sent - this.peak.sent >= Math.max(CUT_MIN_TOKENS / 2, this.peak.read / 2) && inputTokens >= this.peak.read * 0.75;
+    if (!standsStill || inputTokens < CUT_MIN_TOKENS / 4 || inputTokens <= added * 1.5 || this.peak.read >= this.effectiveWindow) return;
+    this.cut = { at: this.peak.read, before: this.effectiveWindow };
+    this.effectiveWindow = this.peak.read;
     this.countsShort = true;
-    this.shortCounts = inputTokens >= CUT_MIN_TOKENS / 4 && inputTokens >= this.mostRead * 0.75 ? this.shortCounts + 1 : 0;
-    if (this.shortCounts < 2 || this.mostRead >= this.effectiveWindow) return;
-    this.effectiveWindow = this.mostRead;
     this.options.emit({
       type: 'command_output',
-      text: `[Ordewell] The provider reads only about ${formatTokens(this.mostRead)} tokens of a prompt estimated at ${formatTokens(sent)}, so it cuts the rest without an error. The task's context is now kept under that. A longer context length on the server (Ollama's num_ctx) gives the task more room.`,
+      text: `[Ordewell] The provider reads only about ${formatTokens(this.peak.read)} tokens of a prompt estimated at ${formatTokens(sent)}, so it cuts the rest without an error. The task's context is now kept under that. A longer context length on the server (Ollama's num_ctx) gives the task more room.`,
     });
   }
 
@@ -734,7 +773,7 @@ export class Compactor {
     const { summary, usage } = await this.write(middle, messages[0], { window, maxOutputTokens: summaryAllowance, shrinking }, signal);
 
     const files = [...new Set([...(transcript.files ?? []), ...filesChanged(middle)].reverse())].reverse();
-    const beside: KeptBeside = { messages: kept.length, left: middle.filter(sentToTask).length - kept.length, files };
+    const beside: KeptBeside = { messages: kept.length, left: (transcript.left ?? 0) + middle.filter(sentToTask).length - kept.length, files };
     // The window and start in force once this compaction stands: an overflow's shrink moves both.
     const startAfter = (tokens: number): number | undefined => (this.options.startAt === undefined ? undefined : Math.max(this.startUnder(window), this.regrownFrom(tokens, window)));
     const sized = (tokens: number): { message: ReturnType<typeof summaryMessage>; postTokens: number } => {
@@ -754,6 +793,7 @@ export class Compactor {
       head: split.head,
       tailFrom: split.tailFrom,
       ...(kept.length > 0 ? { kept } : {}),
+      ...(beside.left > 0 ? { left: beside.left } : {}),
       ...(files.length > 0 ? { files } : {}),
       message,
       preTokens: plan.preTokens,
@@ -798,7 +838,7 @@ export class Compactor {
       this.failures = 0;
       return written;
     } catch (err) {
-      if (signal.aborted || (isModelError(err) && (err.kind === 'usage-limit' || err.kind === 'auth'))) throw err;
+      if (signal.aborted || endsEveryCall(err)) throw err;
       this.failures += 1;
       const goesOn = size.shrinking || this.failures >= SUMMARY_TRIES;
       const reason = err instanceof Error ? err.message : String(err);

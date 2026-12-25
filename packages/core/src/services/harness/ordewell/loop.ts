@@ -5,7 +5,7 @@ import type { EffortLevel, EffortSent, ModelClient, ModelMessage, ModelRequest, 
 import { ordewellTools, runTool, type OrdewellTool, type ToolContext, type ToolGate } from './tools';
 import type { ModelInfo } from './models';
 import type { TaskTools } from './taskTools';
-import { Compactor, fillOfWindow, OVERFLOW_FRACTIONS } from './compaction';
+import { Compactor, fillOfWindow, OVERFLOW_FRACTIONS, withoutRepeatedBrief } from './compaction';
 import type { LoadedTranscript, TranscriptStore } from './transcript';
 import { reasoningHintOf, type TaskReasoningKept } from './reasoningWindow';
 import { REPEAT_FAIL_AT, REPEAT_NUDGE_AT, RepeatGuard, repeatFailure, repeatNudge } from './repeatGuard';
@@ -290,7 +290,8 @@ export class OrdewellLoop {
       if (plan.stop) return { interrupted: false };
       if (plan.inject?.length) {
         this.reported = false;
-        for (const text of plan.inject) await this.recordMessage(step, { role: 'user', text });
+        const [task] = transcript.messages;
+        for (const text of plan.inject) await this.recordMessage(step, { role: 'user', text: task?.role === 'user' ? withoutRepeatedBrief(text, task.text) : text });
       }
       let toolChoice = plan.toolChoice;
       const lastCall = this.isLastCall() && this.options.taskTools.has('task_complete');

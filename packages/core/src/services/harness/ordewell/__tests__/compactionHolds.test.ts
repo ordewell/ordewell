@@ -110,14 +110,15 @@ describe('what binds a task, after its context was compacted', () => {
 
 describe('messages too many to keep whole', () => {
   it('keeps the newest that fit, and says how many are only in the summary', async () => {
-    const client = provider({ step: steps(12) });
+    const client = provider({ step: steps(40) });
     // Three of 6k tokens against a fifth of a 60k window: one stays.
     const long = [1, 2, 3].map((n) => `Message ${n}. ${prose(26_000)}`);
     const { loop } = run(client, { resultChars: 8_000, onStepBoundary: ({ step }) => (step >= 2 && step <= 4 ? { inject: [long[step - 2]!] } : undefined) });
     await loop.runTurn(BRIEF, never());
     const last = client.main.at(-1);
     expect(userTexts(last).filter((t) => long.includes(t))).toEqual([long[2]]);
-    expect(summaryIn(last)).toContain('2 more of them, too long to keep whole, are only in the summary.');
+    expect(summaryIn(last)).toContain('2 more sent to you, too long to keep whole, are only in the summary.');
+    expect(client.summaries.length).toBeGreaterThan(1);
   });
 });
 
@@ -156,6 +157,36 @@ describe('what a compaction restores and what it tells the summary', () => {
     await loop.runTurn(BRIEF, never());
     expect(compactions(store)).toBe(1);
     expect(client.main[9]?.messages.some((m) => m.role === 'tool' && m.results.some((r) => r.callId === 'c9'))).toBe(true);
+  });
+});
+
+describe('what the model is acting on', () => {
+  it('keeps results it has not read yet, over budget and with a message after them', async () => {
+    const client = provider({ step: (n) => (n === 2 ? Array.from({ length: 6 }, (_, i) => call(`b${i}`, 'note', { big: i })) : steps(3)(n)) });
+    const { loop, store } = run(client, { resultChars: 32_000, onStepBoundary: ({ step }) => (step === 3 ? { inject: ['A short word.'] } : undefined) });
+    await loop.runTurn(BRIEF, never());
+    expect(compactions(store)).toBeGreaterThan(0);
+    expect(client.main[2]?.messages.some((m) => m.role === 'tool' && m.results.some((r) => r.callId === 'b5'))).toBe(true);
+  });
+
+  it('is told the brief again after a compaction without a second copy of it', async () => {
+    const brief = `${BRIEF}\n\n${prose(60_000)}`;
+    const store = new MemoryTranscriptStore();
+    let told = 0;
+    const client = provider({ step: steps(30) });
+    const { loop } = run(client, {
+      resultChars: 6_000,
+      onStepBoundary: () => {
+        if (compactions(store) === told) return undefined;
+        told = compactions(store);
+        return { inject: [`(Ordewell) Your context was just compacted. Your task is:\n\n${brief}\n\nIf what the brief asks is done, commit.`] };
+      },
+    }, store);
+    await loop.runTurn(`${brief}\n\nMore of the prompt.`, never());
+    const again = store.entries.flatMap((e) => (e.kind === 'message' && e.message.role === 'user' && e.message.text.startsWith('(Ordewell)') ? [e.message.text] : []));
+    expect(again.length).toBeGreaterThan(0);
+    for (const words of again) expect(words).toBe('(Ordewell) Your context was just compacted. Your task is:\n\n(as the task message above gives it, still whole)\n\nIf what the brief asks is done, commit.');
+    expect(told).toBeLessThanOrEqual(2);
   });
 });
 
@@ -208,6 +239,18 @@ describe('a summary that cannot be had', () => {
     expect(compactions(store)).toBe(0);
   });
 
+  it('is taken from the first reply when the call for its missing heading fails', async () => {
+    const client = provider({
+      step: steps(11),
+      summary: (request, i) => {
+        if (i > 0) throw new ModelError({ kind: 'transient', message: 'overloaded' });
+        return [text('## Objective\nThe first reply.'), usage(tokensOf(request)), STOP];
+      },
+    });
+    await run(client).loop.runTurn(BRIEF, never());
+    expect(summaryIn(client.main.at(-1))).toContain('The first reply.');
+  });
+
   it('is asked for once more, shorter and with more room, when the output limit cut it off', async () => {
     const client = provider({ step: steps(11), summary: (request, i) => (i === 0 ? [text('## Objective\nhalf'), usage(tokensOf(request), 4_096), { type: 'finish', reason: 'length' }] : [text(SUMMARY), usage(100), STOP]) });
     const { loop } = run(client, { model: { ...defaultModelInfo('openrouter', 'mock/test'), contextWindow: 60_000, maxOutputTokens: 32_000 } });
@@ -228,6 +271,14 @@ describe('a summary that cannot be had', () => {
 });
 
 describe('a window that is not what was expected', () => {
+  it('shrinks a refused step from the smaller window already in force, however much one step added', async () => {
+    let calls = 0;
+    const client = provider({ step: (n) => (n === 20 ? Array.from({ length: 6 }, (_, i) => call(`b${i}`, 'note', { big: i })) : steps(30)(n)), window: 16_000 });
+    const { loop } = run(client, { window: 128_000, taskTools: fakeTaskTools(['note'], async (_name, args) => { calls += 1; return { text: prose('big' in (args as object) ? 40_000 : 8_000) }; }) });
+    await expect(loop.runTurn(BRIEF, never())).resolves.toEqual({ interrupted: false });
+    expect(calls).toBeGreaterThan(30);
+  });
+
   it('takes the window a refusal states, rather than paying for a summary at every size above it', async () => {
     const client = provider({ step: steps(20), window: 32_768, refusal: 'This model\'s maximum context length is 32768 tokens. However, you requested 40000 tokens.' });
     const { loop } = run(client, { window: 128_000 });
@@ -267,6 +318,36 @@ describe('a provider that silently cuts the prompt', () => {
     expect(eventsOf(events, 'command_output').filter((e) => /reads only/.test(e.text))).toHaveLength(1);
     expect(client.main.slice(20).filter((r) => tokensOf(r) > 16_000)).toEqual([]);
     expect(client.main.at(-1)?.messages[0]).toEqual({ role: 'user', text: BRIEF });
+  });
+
+  it('is noticed below a start set under twice what it reads', async () => {
+    const client = provider({ step: steps(40), cutsAt: 16_000 });
+    const { loop, events } = run(client, { window: 128_000, compactAt: 32_000, resultChars: 4_000 });
+    await loop.runTurn(BRIEF, never());
+    expect(eventsOf(events, 'command_output').filter((e) => /reads only/.test(e.text))).toHaveLength(1);
+    expect(client.main.slice(26).filter((r) => tokensOf(r) > 16_000)).toEqual([]);
+  });
+
+  it.each([
+    // A server that counts only what its cache did not serve, from a short first request on.
+    ['only what is new', (sent: number, before: number) => sent - before],
+    // Rules and padding: many characters to a token.
+    ['few tokens for repetitive output', (sent: number) => Math.ceil(sent / 4)],
+  ])('is not suspected of a count of %s', async (_what, count) => {
+    const client = provider({ step: steps(30) });
+    let before = 0;
+    const counted: ModelClient = {
+      ...client,
+      async *stream(request, signal) {
+        const sent = tokensOf(request);
+        for await (const event of client.stream(request, signal)) yield event.type === 'usage' && request.tools.length > 0 ? usage(count(sent, before)) : event;
+        if (request.tools.length > 0) before = sent;
+      },
+    };
+    const { loop, events, store } = run(counted, { window: 200_000 });
+    await loop.runTurn(BRIEF, never());
+    expect(eventsOf(events, 'command_output').filter((e) => /reads only/.test(e.text))).toEqual([]);
+    expect(compactions(store)).toBeLessThanOrEqual(1);
   });
 
   it('is not suspected of a count that leaves out what its cache read', async () => {
