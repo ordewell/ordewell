@@ -136,7 +136,7 @@ describe('run settings in the Settings panel', () => {
       expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
       const block = screen.getByRole('region', { name: 'Run' });
       expect(block).toHaveTextContent(SUBPLANNER_SCOPE);
-      expect(block).toHaveTextContent(SUBPLANNER_CHILD);
+      expect(block).toHaveTextContent(`${SUBPLANNER_CHILD} Turning it on asks you to confirm.`);
       expect(block).not.toHaveTextContent(SUBPLANNER_ACCOUNTING);
     });
 

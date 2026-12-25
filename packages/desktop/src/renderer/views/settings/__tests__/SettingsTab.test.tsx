@@ -571,7 +571,7 @@ describe('the Settings view', () => {
 
     const parallel = screen.getByRole('textbox', { name: /Parallel tasks/ });
     fireEvent.change(parallel, { target: { value: '4' } });
-    expect(screen.getByText(/^Up to 4 tasks at once in each run\. .*scripts that only wait outside the checkout don't( count)?\.$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Up to 4 tasks at once in each run\. .*scripts that only wait outside the checkout don't\.$/)).toBeInTheDocument();
     fireEvent.blur(parallel);
     await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_MAX_PARALLEL: '4' } }));
 

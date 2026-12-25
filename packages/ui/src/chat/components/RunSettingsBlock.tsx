@@ -170,7 +170,7 @@ const AUTOMERGE: PillOption<boolean>[] = [
 ];
 
 // Both sides say what the setting is, so the hint does not change under the click; the host asks to confirm turning it on.
-const SUBPLANNER_HINT = `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD}`;
+const SUBPLANNER_HINT = `${SUBPLANNER_SCOPE} ${SUBPLANNER_CHILD} Turning it on asks you to confirm.`;
 const SUBPLANNERS: PillOption<boolean>[] = [
   { label: 'On', value: true, hint: SUBPLANNER_HINT },
   { label: 'Off', value: false, hint: SUBPLANNER_HINT },

@@ -335,7 +335,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
         <div className="task-log-checkpoint" role="note">
-          <span>{touch ? 'This task has a question for you.' : 'The run waits until you approve or reject this in the plan. Another task\'s checkpoint may come first.'}</span>
+          <span>{touch ? 'This task has a question for you.' : 'This task waits until you approve or reject it in the plan. Another task\'s checkpoint may come first.'}</span>
           {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}

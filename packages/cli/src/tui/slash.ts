@@ -79,7 +79,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // Models & providers
   { name: 'planner', usage: '/planner [<provider>]', description: 'Pick the planner, model and effort', category: 'models' },
   { name: 'key-set', usage: '/key-set [<provider> [<key>]]', description: 'Set API keys; search: brave, searxng', category: 'models' },
-  { name: 'allowlist', usage: '/allowlist [set <runner> <ids> | clear <runner>]', description: "Limit the planner's models per runner", category: 'models' },
+  { name: 'allowlist', usage: '/allowlist [set <runner> <ids> | clear <runner>]', description: "Limit models the planner may assign", category: 'models' },
   { name: 'runners', usage: '/runners [<id> on|off]', description: 'Turn runners on or off', category: 'models' },
   { name: 'accounts', usage: '/accounts', description: 'Extra agent sign-ins', category: 'models' },
   { name: 'login', usage: '/login [<runner>]', description: 'Sign in the planner, or a named agent', category: 'models' },
