@@ -8800,3 +8800,22 @@ body.vscode-high-contrast-light .pending-message {
   display: block;
   margin-top: 8px;
 }
+
+/*
+ * The plan's filter (chat/planFilter.ts): `data-filter` around a list of rows
+ * shows only the tasks in that status, and a task that holds one. A folded
+ * row draws what it holds all the same, so :has() finds a counted nested task
+ * and a filter can show it. A stage heading would head a gap.
+ */
+/* Its class twice: over the desktop's own fold, whichever of the two sheets comes last. */
+[data-filter] .task-row-item.task-row-item:not(.expanded) .task-row-subtasks-folded { display: block; }
+[data-filter] .plan-stage-head,
+[data-filter='needs-you'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='needs-you'])),
+[data-filter='failed'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='failed'])),
+[data-filter='stalled'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='stalled'])),
+[data-filter='running'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='running'])),
+[data-filter='blocked'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='blocked'])),
+[data-filter='waiting-for-merge'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='waiting-for-merge'])),
+[data-filter='not-started'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='not-started'])),
+[data-filter='passed'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='passed'])),
+[data-filter='skipped'] .task-list-rows > :is([data-task-id], [data-child-task]):not(:has([data-status='skipped'])) { display: none; }

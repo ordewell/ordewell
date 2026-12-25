@@ -5,7 +5,7 @@
  * out, and would pass a header that fills the screen or a line cut in half.
  *
  *   npm run build:core && npm run build:web && npm run build:phone
- *   node bench/live/webview-phone.mjs [output folder] [--only=320-large]     # .scratch/phone-screens
+ *   node bench/live/webview-phone.mjs [output folder] [--only=320-large] [--tasks=500]     # .scratch/phone-screens
  *
  * It starts an Ordewell of its own in a throwaway home, with the session of
  * webview-phone-session.mjs, and stands where the app's native half does: it
@@ -59,7 +59,7 @@ const VARIANTS = [
 /** How long each load of the session is held, so a wait can be seen: a phone's are longer. */
 const LOAD_MS = 250;
 
-const session = phoneSession();
+const session = phoneSession(Date.now(), Number(args.find((arg) => arg.startsWith('--tasks='))?.slice('--tasks='.length) ?? 28));
 const { live } = session;
 
 /** A home and a project of its own. Left where it is when done, with its path printed. */
@@ -113,6 +113,8 @@ function withLive(route, params, body) {
   if (route === 'models.list') return { ...body, modelsByRunner: live.modelsByRunner };
   if (route === 'children.list') return { children: live.children };
   if (route === 'children.get') return live.childPlans[params.childId];
+  if (route === 'children.tree') return live.tree;
+  if (route === 'children.taskDiff') return { available: true, text: '[repo .] src/import/form.tsx: +48 -12\n[repo .] src/import/fields.tsx: +96 -0' };
   if (route === 'sessions.taskLog' || route === 'children.taskLog') return { attempts: live.attempts(params.taskId) };
   if (route === 'sessions.taskLogAttempt' || route === 'children.taskLogAttempt') return live.log(Number(params.attempt));
   return body;
@@ -308,6 +310,34 @@ async function draw(variant) {
     await app.tell('back');
     await settled();
   }
+
+  // The plan under a filter, then down through a subplanner, the one inside it and a task of that.
+  const inPlan = (name) => page.locator('#view-plan').getByRole('button', { name }).first();
+  await inPlan(/^Running,/).tap();
+  await shoot('Plan, running');
+  await inPlan(/^All,/).tap();
+  await inPlan(/^Subplanners/).tap();
+  await shoot('Subplanners');
+  await inPlan(/^Subplanners/).tap();
+  await inPlan(/#11 Rework the import screen/).tap();
+  await page.locator('.phone-session:not([hidden]) .chat-msg').first().waitFor();
+  await shoot('Subplanner');
+  const onScreen = page.locator('.phone-session:not([hidden])');
+  await onScreen.getByRole('tab', { name: /^Plan/ }).tap();
+  await shoot('Subplanner, its plan');
+  await tapIf(onScreen.locator('button.phone-task-status'));
+  await shoot('Subplanner, more');
+  await tapIf(onScreen.locator('button.phone-task-status'));
+  await onScreen.getByRole('button', { name: /#2 Rework the import form/ }).tap();
+  await onScreen.getByRole('tab', { name: 'Details' }).tap();
+  await shoot('Subplanner inside it, details');
+  await onScreen.getByRole('button', { name: 'Answer' }).tap();
+  await shoot('Subplanner inside it, its question');
+  await onScreen.getByRole('button', { name: /^All,/ }).tap();
+  await onScreen.getByRole('button', { name: /#2 Check each field/ }).tap();
+  await shoot('Task of a subplanner');
+  await onScreen.getByRole('tab', { name: 'Changes' }).tap();
+  await shoot('Task of a subplanner, changes');
   app.close();
   await context.close();
 }

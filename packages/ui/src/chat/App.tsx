@@ -1238,7 +1238,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         rows={layout === 'plan'}
         goal={goal}
         runControls={layout !== 'plan'}
-        subplanners={delegationOffered && !touch && childTree.children.length > 0
+        subplanners={delegationOffered && childTree.children.length > 0
           ? <TreePlans key={childTree.rootId} heading="Subplanners" count={standingPlans(childTree.children)} tree={childTree.children} onOpen={(childId) => openChild(childId)} />
           : undefined}
       />
@@ -1420,7 +1420,8 @@ export default function App({ layout = 'chat', selection, goal }: {
     <RemoveAttachmentsContext.Provider value={removeAttachments}>
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
-      {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
+      {/* A phone says it on the subplanner's own screen. */}
+      {!inChild && !touch && childNotice.message && <p role="status">{childNotice.message}</p>}
       <ChildQuestions tree={childTree.children} {...(touch || inboxView.enabled || layout === 'conversation' ? { listed: listedPlans } : {})} onOpen={(childId) => openChild(childId)} />
       {/* A refusal can come after the child plan has closed, with no panel left to read the words in. */}
       {!inChild && <UndeliveredAnswers

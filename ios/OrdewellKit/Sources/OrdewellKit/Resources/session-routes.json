@@ -146,6 +146,38 @@
       "session": "id",
       "screen": "session"
     },
+    "children.tree": {
+      "method": "GET",
+      "path": "/api/sessions/:id/tree",
+      "query": [
+        "workspace",
+        "under",
+        "from"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.taskStop": {
+      "method": "POST",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/stop",
+      "query": [
+        "workspace"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
+    "children.taskDiff": {
+      "method": "GET",
+      "path": "/api/sessions/:id/children/:childId/tasks/:taskId/diff",
+      "query": [
+        "workspace",
+        "repo",
+        "path",
+        "names"
+      ],
+      "session": "id",
+      "screen": "session"
+    },
     "plans.converseStart": {
       "method": "POST",
       "path": "/api/plans/:sessionId/converse/start",

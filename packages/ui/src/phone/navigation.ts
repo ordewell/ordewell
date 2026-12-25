@@ -12,9 +12,9 @@ export class PhoneNavigation {
   constructor(private readonly bridge: Pick<PhoneBridge, 'screen'>) {}
 
   /** The session's own screen with no `inner`. */
-  show(inner?: { title: string; back: () => void }): void {
+  show(inner?: { title: string; back: () => void }, place?: string): void {
     this.back = inner?.back ?? null;
-    void this.bridge.screen(inner?.title).catch(() => undefined);
+    void this.bridge.screen(inner?.title, place).catch(() => undefined);
   }
 
   /** The app's back button, or its swipe from the edge. */
@@ -41,8 +41,8 @@ export function barTitle(title: string): string {
 }
 
 /** Says where the page is each time that changes; nothing while `shown` is false, since the app covers a page with nothing to show. */
-export function useScreen(navigation: PhoneNavigation, shown: boolean, title?: string, back?: () => void): void {
+export function useScreen(navigation: PhoneNavigation, shown: boolean, title?: string, back?: () => void, place?: string): void {
   useEffect(() => {
-    if (shown) navigation.show(title !== undefined && back ? { title, back } : undefined);
-  }, [navigation, shown, title, back]);
+    if (shown) navigation.show(title !== undefined && back ? { title, back } : undefined, place);
+  }, [navigation, shown, title, back, place]);
 }

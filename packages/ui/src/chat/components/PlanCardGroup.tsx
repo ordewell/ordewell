@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import TaskCard, { cardRowView } from './TaskCard';
 import PlanHeader from './PlanHeader';
-import { statusOf } from '../../design/status';
+import { statusLookOf } from '../planFilter';
 import NewTaskCard from './NewTaskCard';
 import type { TaskDraft } from './NewTaskCard';
 import type { RunnerMode, RunnerOption, RunnerSignInView } from './TaskCard';
@@ -238,9 +238,7 @@ export default function PlanCardGroup({
   });
   const showExecute = runControls && !finished && !isStarting && !isExecuting && !runActive && !!onExecutePlan;
   const showApproveAll = !!onApproveAll && anyWaitsForApproval && !isStarting;
-  const looks = rows ? rowTasks.map((task) => statusOf(cardRowView(task, runByTask.get(task.id), { tasks: rowTasks }).status, {
-    unmerged: runByTask.get(task.id)?.isolation?.state === 'integrated' && (!!run.handoff || (run.runMerge?.landed.length ?? 0) > 0),
-  })) : [];
+  const looks = rows ? rowTasks.map((task) => statusLookOf(cardRowView(task, runByTask.get(task.id), { tasks: rowTasks }).status, runByTask.get(task.id), run)) : [];
 
   const dependentCountMap = useMemo(() => {
     const m = new Map<string, number>();

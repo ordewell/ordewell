@@ -400,3 +400,7 @@ stream at once.
 - 2026-12-25: the first real iPhone lost its connection at every answer over one
   frame: smaller pieces from the computer, a snapshot no longer counted as a phone
   that is behind, and the recent part of "A very large session".
+- 2026-12-25: a subplanner and its tasks are screens inside the session at any
+  depth, back leads up one level, and the app keeps where the page is (`place`)
+  for the page it makes anew. A child plan's task has a diff route of its own,
+  marked as the root's is.

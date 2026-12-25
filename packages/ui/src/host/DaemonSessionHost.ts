@@ -35,7 +35,7 @@ import { HeldPlannerChoice, plannerBody, splitPlannerChange, type PlannerChange 
 import { HeldRunnerList } from './runnerChoice';
 import { SessionView, type SessionCue } from './SessionView';
 import { TaskLogViewHost } from './TaskLogViewHost';
-import { isolationFailed, type RunBlock } from './WebviewHandler';
+import { isolationFailed, type ChildPlanPort, type RunBlock } from './WebviewHandler';
 
 /** What the frame shows of the session; the chat instances read their own state off the messages instead. */
 export interface SessionSnapshotView {
@@ -100,6 +100,8 @@ export interface SessionNavigator {
   openTask(taskId: string, view: 'chat' | 'changes', options?: { preview?: boolean }): void;
   /** Show the log of a task of the child plan `childId`; absent where the frame has no place for one. */
   openChildTask?(childId: string, taskId: string, title: string): void;
+  /** Show the child plan `childId` on a screen of its own, at one of its tasks where one is named; only a surface whose chat has no pane for it. */
+  openChild?(childId: string, taskId?: string): void;
   openFile(path: string): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow for it. */
   showPlan(): void;
@@ -1345,9 +1347,14 @@ export class DaemonSessionHost {
       openFile: (path) => this.navigator?.openFile(path),
       openLink: (url) => this.env.openExternal(url),
       setPlanDockHeight: (height) => this.env.storage.set(PLAN_DOCK_HEIGHT_KEY, String(height)),
-      children: this.children,
+      children: this.childPort(this.children),
       failed: (_what, error) => this.showError(error),
     };
+  }
+
+  /** What the chat's child plans go through: the pane's own, but for a surface that shows a child on a screen of its own. */
+  protected childPort(pane: ChildPlanPort): ChildPlanPort {
+    return pane;
   }
 
   private get generating(): boolean {
