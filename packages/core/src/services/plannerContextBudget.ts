@@ -12,6 +12,8 @@
  */
 
 import type { ImageMemory } from './model';
+import { PromptCutDetector, type PromptCut } from './promptCut';
+import { CHARS_PER_TOKEN, estimateTokens, formatTokens } from '../utils/tokenEstimate';
 
 /** What a provider's own catalog states about a model; either may be unknown. */
 export interface ModelLimits {
@@ -138,6 +140,10 @@ export class TokenGauge {
   private readonly stated = new Map<string, ModelLimits>();
   /** The smallest prompt, in characters, a provider refused per model: whatever its window says, it takes less. */
   private readonly refusals = new Map<string, number>();
+  /** Whether each model's server cuts prompts without an error, from its counts. */
+  private readonly cuts = new Map<string, PromptCutDetector>();
+  /** The fewest characters to a token measured per model: a count of a cut prompt only ever makes them more. */
+  private readonly densest = new Map<string, number>();
 
   /** A call of `chars` was refused as too long, with the window the provider stated, if it did. Kept with the measurements, so a chat opened after a `/compact` knows it too. */
   learnRefusal(model: string, chars: number, stated?: ModelLimits): void {
@@ -149,9 +155,53 @@ export class TokenGauge {
     return this.refusals.get(model);
   }
 
-  /** The catalog's limits, with the window a provider stated in their place: nothing guessed. */
-  known(model: string, catalog: ModelLimits | undefined): ModelLimits {
+  /**
+   * Reads the count of a call whose own words are `chars` long: the cut it
+   * shows, if this is the call that shows one. From then on the length read is
+   * the model's window, and its characters to a token are the densest measured,
+   * as the counts of the prompts cut on the way there said too few tokens.
+   */
+  counted(model: string, chars: number, promptTokens: number | undefined, catalog: ModelLimits | undefined, thoughtsMayGo = false): PromptCut | undefined {
+    if (!promptTokens || promptTokens <= 0) return undefined;
+    let detector = this.cuts.get(model);
+    if (!detector) this.cuts.set(model, detector = new PromptCutDetector());
+    detector.undone(promptTokens);
+    const known = this.known(model, catalog);
+    const cut = detector.counted(estimateTokens(chars), promptTokens, positive(known.inputTokenLimit) ?? positive(known.contextWindow) ?? Infinity, thoughtsMayGo);
+    if (cut) this.measured.set(model, Math.min(this.densest.get(model) ?? Infinity, CHARS_PER_TOKEN));
+    return cut;
+  }
+
+  /** The length `model`'s server was seen to cut prompts at, while no later count undid it. */
+  cutOf(model: string): PromptCut | undefined {
+    return this.cuts.get(model)?.cut;
+  }
+
+  /** The next prompt past a length seen says whether the server still stops there ({@link PromptCutDetector.measureAgain}). Whether any was seen. */
+  measureCutsAgain(): boolean {
+    return [...this.cuts.values()].filter((detector) => detector.measureAgain()).length > 0;
+  }
+
+  /** Nothing seen of any server holds: a new conversation measures from nothing. */
+  forgetCuts(): void {
+    this.cuts.clear();
+  }
+
+  /** The length read in place of a window it is under: prompt and reply share it, as they do a server's context length. */
+  private underCut(model: string, limits: ModelLimits | undefined): ModelLimits | undefined {
+    const at = this.cutOf(model)?.at;
+    if (at === undefined || at >= (positive(limits?.inputTokenLimit) ?? positive(limits?.contextWindow) ?? Infinity)) return limits;
+    return { ...(limits?.maxOutputTokens !== undefined ? { maxOutputTokens: limits.maxOutputTokens } : {}), contextWindow: at };
+  }
+
+  /** The catalog's limits, with the window a provider stated in their place: nothing guessed, and nothing of a cut. */
+  stating(model: string, catalog: ModelLimits | undefined): ModelLimits {
     return { ...catalog, ...this.stated.get(model) };
+  }
+
+  /** {@link stating}, with the length the model's server was seen to read in place of a longer window. */
+  known(model: string, catalog: ModelLimits | undefined): ModelLimits {
+    return this.underCut(model, this.stating(model, catalog)) ?? {};
   }
 
   /**
@@ -161,7 +211,7 @@ export class TokenGauge {
    * goes well below the last.
    */
   limits(model: string, catalog: ModelLimits | undefined, asked: boolean): ModelLimits | undefined {
-    if (!asked) return catalog;
+    if (!asked) return this.underCut(model, catalog);
     const known = this.known(model, catalog);
     const refused = this.refusals.get(model);
     if (callBudget(known) !== undefined || refused === undefined) return known;
@@ -170,8 +220,11 @@ export class TokenGauge {
 
   record(model: string, chars: number, promptTokens: number | undefined): void {
     if (!promptTokens || promptTokens <= 0 || chars <= 0) return;
-    const ratio = Math.min(chars / promptTokens, CONTEXT_BUDGET.maxCharsPerToken);
+    // A server that cuts prompts counts what it read, so its count of one still too long would make the next look shorter than it is.
+    const most = this.cutOf(model) ? Math.min(this.densest.get(model) ?? Infinity, CHARS_PER_TOKEN) : CONTEXT_BUDGET.maxCharsPerToken;
+    const ratio = Math.min(chars / promptTokens, most);
     this.measured.set(model, ratio);
+    this.densest.set(model, Math.min(this.densest.get(model) ?? Infinity, ratio));
     this.last = ratio;
   }
 
@@ -203,6 +256,7 @@ export class TokenGauge {
     const bound = Math.min(chars / tokens, CONTEXT_BUDGET.maxCharsPerToken);
     const own = this.measured.get(model);
     if (own === undefined || bound < own) this.measured.set(model, bound);
+    this.densest.set(model, Math.min(this.densest.get(model) ?? Infinity, bound));
   }
 }
 
@@ -226,6 +280,8 @@ export interface ContextExhaustion {
    * the user's message, or what the last call's tools returned.
    */
   tooLong?: 'instructions' | 'message' | 'results';
+  /** The length the model's server was seen to cut prompts at, when that is the window the call does not fit. */
+  cutAt?: number;
   /** The calls the turn made that changed something or reached out (`effectLedger`), for a recovery that cannot continue the live context. */
   done?: readonly string[];
 }
@@ -255,8 +311,30 @@ export class PlannerContextExhaustedError extends Error {
   }
 }
 
+/** Where to give a server that cuts prompts a longer context, by the names its own settings have. */
+const RAISE_CONTEXT = 'raise the context length on the server (num_ctx in Ollama, Context Length in LM Studio)';
+
+/**
+ * What the user is told of a server seen to read only part of a prompt.
+ * `kept`: the planner's context is now held under that length; `off`: the
+ * settings file turns that off; `no_room`: the planner's own instructions and
+ * tools, `fixedTokens` long, leave no room under it for a conversation.
+ * `conversation`: there is one, for its user to compact.
+ */
+export function promptCutText(model: string, cut: PromptCut, then: 'kept' | 'off' | 'no_room', fixedTokens: number, conversation: boolean): string {
+  const seen = `The server running ${model} reads only about ${formatTokens(cut.at)} tokens of a prompt (the planner's last was about ${formatTokens(cut.sent)}) and drops the rest without an error.`;
+  if (then === 'no_room') return `${seen} The planner's own instructions and tools take about ${formatTokens(fixedTokens)}, which leaves no room for the conversation, so condensing cannot help and its answers may be unreliable. To fix it, ${RAISE_CONTEXT}, or switch the planner to another model.`;
+  if (then === 'off') return `${seen} Automatic compaction is off in the settings file, so its context is not kept under that. To fix it, ${RAISE_CONTEXT}.`;
+  return `${seen} The planner's context is now kept under that. For more room, ${RAISE_CONTEXT}${conversation ? ', then run /compact or start a new conversation, so it is measured again' : ''}.`;
+}
+
 /** Why the call could not be made, in what was tried, worded as estimates where they are. */
-function exhaustionText(model: string, refused: boolean, { summary, untried, tooLong }: ContextExhaustion): string {
+function exhaustionText(model: string, refused: boolean, exhaustion: ContextExhaustion): string {
+  const why = unfitText(model, refused, exhaustion);
+  return exhaustion.cutAt === undefined ? why : `${why} Its server reads only about ${formatTokens(exhaustion.cutAt)} tokens of a prompt: ${RAISE_CONTEXT} for more room.`;
+}
+
+function unfitText(model: string, refused: boolean, { summary, untried, tooLong, cutAt }: ContextExhaustion): string {
   if (tooLong === 'instructions') return `${model}'s window is too small for the planner's own instructions and tools, before any of the conversation.`;
   if (tooLong === 'message') return `Your message is too long for ${model}'s window by itself, so it was not sent; nothing was cut from it.`;
   if (tooLong === 'results') return `What the planner's last tool calls returned is too long for ${model}'s window by itself, so it was not sent.`;
@@ -267,7 +345,7 @@ function exhaustionText(model: string, refused: boolean, { summary, untried, too
     : summary === 'failed' ? 'pruning older file reads, and no summary could be had to condense the rest' : 'pruning older file reads';
   if (refused) return `${model} refused the planner's call as too long for its window, even after ${tried}.`;
   // A condensed call is held past the share of the window it was condensed for, which may be short of the window itself.
-  return summary === 'condensed'
+  return summary === 'condensed' && cutAt === undefined
     ? `The planner's context is estimated past the ${Math.round(CONTEXT_BUDGET.fillShare * 100)}% of ${model}'s window it is kept to, even after ${tried}.`
     : `The planner's context is estimated not to fit ${model}'s window, even after ${tried}.`;
 }
