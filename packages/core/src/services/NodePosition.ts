@@ -60,7 +60,7 @@ export interface BuiltChild {
 export type SeatHost = Omit<ChildSeatHost, 'link' | 'depth' | 'directory' | 'pool' | 'funds' | 'nodeRefusal' | 'withdrawn'>;
 
 /** The parts of a reading's host only the Session has; the position adds the ledger and the state root. */
-export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot' | 'directory'>;
+export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot' | 'directory' | 'tellAbove'>;
 
 /** What a position reads of the Session it places, afresh each time, once that Session has bound it. */
 export interface NodeHost {
@@ -185,6 +185,7 @@ export abstract class NodePosition {
       delegationOffered: host.delegationOffered,
       stateRoot: () => this.stateRoot(host.workspace()),
       directory: () => this.children,
+      ...(this.link ? { tellAbove: (line: string) => this.link?.tell(line) } : {}),
     });
     this.bound = { host, funds, reading, seat: this.seating(host, funds) };
   }
@@ -286,6 +287,11 @@ export abstract class NodePosition {
   /** Its parent's attempt hears something changed that a verdict or the completion reminder may read; nobody above the root does. */
   changed(): void {
     this.link?.changed();
+  }
+
+  /** Work below it went on: every level above reads it as life. */
+  alive(): void {
+    this.link?.alive();
   }
 
   /** What a child below it spent, rolled up to its parent's attempt (ADR-0055 D20). */
@@ -733,6 +739,8 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {
+      // Its own state changing is no life: a child flagged quiet would else put off its parent's flag for good.
+      if (message.type === 'task_log' || message.type === 'planner_text_delta') link.alive();
       link.changed();
       placement.directory.publish(placement.sessionId, message);
     },

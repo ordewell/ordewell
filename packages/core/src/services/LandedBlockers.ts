@@ -68,10 +68,10 @@ export type LandedPaths = (taskId: string) => readonly string[] | undefined;
  * as the file signal is: a closing check's "the merged tree does not build"
  * citing every slice is one defect, not a fix owed by each.
  */
-function ownerNamed(finding: HandoffFinding, reporter: Task, byId: ReadonlyMap<string, Task>, landedPaths?: LandedPaths): string | undefined {
-  if (finding.severity !== 'blocker' || waitsOn(finding, reporter, byId)) return undefined;
+function ownerNamed(finding: HandoffFinding, reporter: Task, byId: ReadonlyMap<string, Task>, here: readonly string[], landedPaths?: LandedPaths): string | undefined {
+  if (finding.severity !== 'blocker' || waitsOn(finding, reporter, byId, here)) return undefined;
   for (const ref of finding.evidence ?? []) {
-    const owner = ref.kind === 'task' ? landedOwner(ref, reporter, byId) : undefined;
+    const owner = ref.kind === 'task' ? landedOwner(ref, reporter, byId, here) : undefined;
     if (owner) return owner;
   }
   return landedPaths ? fileOwner(finding, reporter, byId, landedPaths) : undefined;
@@ -86,15 +86,20 @@ function ownerNamed(finding: HandoffFinding, reporter: Task, byId: ReadonlyMap<s
  * that waits for the reporter, as the closing check the slice note names as
  * the one the work is for does, runs after it.
  */
-function waitsOn(finding: HandoffFinding, reporter: Task, byId: ReadonlyMap<string, Task>): boolean {
+function waitsOn(finding: HandoffFinding, reporter: Task, byId: ReadonlyMap<string, Task>, here: readonly string[]): boolean {
   const reportedAt = settledAt(reporter) ?? Infinity;
   return (finding.evidence ?? []).some((ref) => {
-    if (ref.kind !== 'task' || ref.finding !== undefined || (ref.node !== undefined && ref.node !== ROOT_NODE)) return false;
+    if (ref.kind !== 'task' || ref.finding !== undefined || elsewhere(ref, here)) return false;
     const cited = byId.get(ref.task);
     if (!cited || cited.id === reporter.id || !landsOnBranch(cited) || waitsFor(cited, reporter.id, byId)) return false;
     if (cited.status === 'completed') return (settledAt(cited) ?? -Infinity) > reportedAt;
     return cited.status !== 'skipped' && cited.status !== 'failed';
   });
+}
+
+/** Whether a reference is pinned to a plan that is not this one. */
+function elsewhere(ref: TaskEvidence, here: readonly string[]): boolean {
+  return ref.node !== undefined && !here.includes(ref.node);
 }
 
 /** Whether `task` depends, directly or not, on the task `id`. */
@@ -171,9 +176,9 @@ function settledAt(task: Task): number | undefined {
  * the attempt's start, since a reporter that names a task has its work, taken
  * in mid-attempt as the slice note asks once it lands.
  */
-function landedOwner(ref: TaskEvidence, reporter: Task, byId: ReadonlyMap<string, Task>): string | undefined {
+function landedOwner(ref: TaskEvidence, reporter: Task, byId: ReadonlyMap<string, Task>, here: readonly string[]): string | undefined {
   // A plan below this one is its own supervisor's: its tasks are not this plan's to fix.
-  if (ref.node !== undefined && ref.node !== ROOT_NODE) return undefined;
+  if (elsewhere(ref, here)) return undefined;
   // A finding named cites that report, which may be about anyone's work: a recorded run's slices cited one on unlanded code.
   if (ref.finding !== undefined) return undefined;
   const owner = byId.get(ref.task);
@@ -188,16 +193,17 @@ function landedOwner(ref: TaskEvidence, reporter: Task, byId: ReadonlyMap<string
  * The `landed_blocker` facts that `reporterId`'s handoff, as it settles,
  * raises: one per landed task its findings name whose count of reporters has just
  * reached a power of two. `plan` is the plan tree as it stands, with the
- * reporter's handoff on it.
+ * reporter's handoff on it, and `here` the node it is of: a reference pinned
+ * below the root names that node, not the root's.
  */
-export function landedBlockers(plan: readonly Task[], reporterId: string, landedPaths?: LandedPaths): LandedBlockerFacts[] {
+export function landedBlockers(plan: readonly Task[], reporterId: string, landedPaths?: LandedPaths, here: readonly string[] = [ROOT_NODE]): LandedBlockerFacts[] {
   const tasks = flattenTasks([...plan]);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const reporter = byId.get(reporterId);
   // A loop's check between rounds has its fix in hand: the loop's body is that fix, and runs again (ADR-0045 L3).
   const { repeating } = planBlocks([...plan]);
   if (!reporter || repeating.has(reporterId)) return [];
-  const ownerOf = (f: HandoffFinding, by: Task) => ownerNamed(f, by, byId, landedPaths);
+  const ownerOf = (f: HandoffFinding, by: Task) => ownerNamed(f, by, byId, here, landedPaths);
   const named = new Set((reporter.handoff?.findings ?? []).flatMap((f) => ownerOf(f, reporter) ?? []));
   if (named.size === 0) return [];
   const closer = fanOutShape(plan as Task[]).closers[0]?.id;

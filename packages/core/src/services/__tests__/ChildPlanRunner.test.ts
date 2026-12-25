@@ -25,7 +25,7 @@ function child(wallClockMs: number) {
     takeReport: (report) => ({ ok: true, handoff: report }),
   };
   const links: SubplannerLink[] = [];
-  const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: async () => [], stopped: () => false, passUp: () => undefined, moved: () => undefined };
+  const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: async () => [], stopped: () => false, passUp: () => undefined, moved: () => undefined, alive: () => undefined, told: () => undefined };
   return { held, node, state, links, runner: new ChildPlanRunner(host) };
 }
 
@@ -166,7 +166,7 @@ describe('the verdict a subplanner\'s report takes', () => {
     const { node, links, state } = child(60_000);
     Object.assign(node, { protectedPaths: ['tests/'] });
     Object.assign(state, { live: false, completed: 1 });
-    const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: branch, stopped: () => false, passUp: () => undefined, moved: () => undefined };
+    const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: branch, stopped: () => false, passUp: () => undefined, moved: () => undefined, alive: () => undefined, told: () => undefined };
     const session = await new ChildPlanRunner(host).spawn({ taskId: 'd', runner: 'claude-code', prompt: '', cwd: '/w', delegated: createTask({ id: 'd', order: 1, title: 'D', type: 'delegated', goal: 'g' }) } as never);
     const verdicts: unknown[] = [];
     session.onTaskComplete?.((_report, refuted) => verdicts.push(refuted));

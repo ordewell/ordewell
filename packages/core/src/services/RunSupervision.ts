@@ -85,6 +85,14 @@ const STARTING_COMMANDS: ReadonlySet<ExecutionCommandName> = new Set<ExecutionCo
 const WHY_CHARS = 240;
 
 /** Why a task failed, as a run update says it. A task that failed before its runner started has no verdict; its output summary says why, and what to do. */
+/** Whether a done child's report holds what its parent must decide on: what it lists as open, a blocker it reports or passes up, and a task it gave up. */
+function leftOpen(handoff: Task['handoff']): boolean {
+  const { subtree } = handoff ?? {};
+  const blocks = ({ severity }: { severity: string }) => severity === 'blocker';
+  return (subtree?.open.length ?? 0) > 0 || (subtree?.dropped?.length ?? 0) > 0
+    || handoff?.findings.some(blocks) === true || subtree?.promoted.some(({ finding }) => blocks(finding)) === true;
+}
+
 function failureWhy(task: Readonly<Task>): string {
   const why = task.verdict ? task.verdict.reason : task.outputSummary?.reviewReason ?? '';
   return `${outOfRoundsNote(task)} ${why}`.trim();
@@ -165,6 +173,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
    * broken file and never the task. Rejects where the run cannot say.
    */
   landedPaths?(taskId: string): Promise<readonly string[]>;
+  /** Every node this plan has been in its tree, which its tasks' references are pinned to: a Continue opens another. Absent at a root with no tree. */
+  nodes?(): readonly string[];
   /** Tell the user's notify command of something the run did that no escalation lists, once for each `id`. */
   notify?(id: string, reason: string): void;
 }
@@ -523,7 +533,7 @@ export class RunSupervision {
    * work goes on.
    */
   private waitsForChecks(task: Readonly<Task>): boolean {
-    if (task.type !== 'delegated' || task.status !== 'completed' || (task.handoff?.subtree?.open.length ?? 0) > 0) return false;
+    if (task.type !== 'delegated' || task.status !== 'completed' || leftOpen(task.handoff)) return false;
     const tasks = this.host.tasks();
     const repeating = repeatingChecks(tasks);
     const pending = this.host.checksOf(task).filter((check) => check.status !== 'skipped' && (!reportEnded(check) || repeating.has(check.id)));
@@ -574,7 +584,7 @@ export class RunSupervision {
     const reporter = flattenTasks([...this.host.tasks()]).find((t) => t.id === reporterId);
     const citesFile = reporter?.handoff?.findings.some((f) => f.severity === 'blocker' && f.evidence?.some((ref) => ref.kind === 'file'));
     const paths = citesFile && this.host.landedPaths ? await this.landedPathsOf() : undefined;
-    for (const landedBlocker of landedBlockers(this.host.tasks(), reporterId, paths && ((id) => paths.get(id)))) {
+    for (const landedBlocker of landedBlockers(this.host.tasks(), reporterId, paths && ((id) => paths.get(id)), this.host.nodes?.())) {
       this.gather({ kind: 'landed_blocker', taskId: landedBlocker.owner, landedBlocker });
     }
   }

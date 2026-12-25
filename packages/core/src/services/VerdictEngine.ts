@@ -300,6 +300,10 @@ export class VerdictEngine {
     session.onOutput(() => {
       if (this.generations.get(task.id) === gen) this.touchIdle(task.id, gen);
     });
+    // A delegated task's work is further down, and prints nothing here.
+    session.onActivity?.(() => {
+      if (this.generations.get(task.id) === gen) this.touchIdle(task.id, gen);
+    });
     this.sessions.set(task.id, session);
     session.onTurnEnd(() => {
       if (this.generations.get(task.id) !== gen) return;

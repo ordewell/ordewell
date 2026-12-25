@@ -929,6 +929,7 @@ interface DigestItem {
   kind: RunEventKind;
   line: string;
   rank: 0 | 1 | 2;
+  taskId?: string;
 }
 
 /** How the overflow line counts each kind of event: read after a number, one or many. */
@@ -993,7 +994,7 @@ export function wakeUpDigest(
     return words ? { ...item, line: `${item.line}; it is ${cut(words, ROLE_CHARS)}` } : item;
   };
   const items: DigestItem[] = [
-    ...batch.attention.map((e) => withRole(e, attentionItem(e, name, blockedBy))),
+    ...batch.attention.map((e) => ({ ...withRole(e, attentionItem(e, name, blockedBy)), ...(e.taskId !== undefined ? { taskId: e.taskId } : {}) })),
     ...batch.sinceLast.filter((e) => e.kind === 'approval_denied').map((e): DigestItem => ({ kind: e.kind, rank: 1, line: `- ${cut(attentionLine(e, name, []), RIDE_ALONG_CHARS - 2)}` })),
     ...passed.map((taskId): DigestItem => ({ kind: 'task_passed', rank: 2, line: `- ${cut(`task ${name(taskId)} passed`, RIDE_ALONG_CHARS - 2)}` })),
   ];
@@ -1001,11 +1002,22 @@ export function wakeUpDigest(
   const advised = items.some((item) => item.kind === 'running_long');
   const fixable = items.some((item) => item.kind === 'landed_blocker');
   let used = 'Run update:'.length + SINCE_LAST.length + OVERFLOW_ROOM + (advised ? RUNNING_LONG_ADVICE.length + 1 : 0) + (fixable ? LANDED_BLOCKER_ADVICE.length + 1 : 0);
-  // Whole items by rank, stopping at the first that does not fit: a smaller one past it would read as more important than it.
-  for (const item of [...items].sort((a, b) => a.rank - b.rank)) {
-    if (used + item.line.length + 1 > WAKE_MAX_CHARS) break;
-    used += item.line.length + 1;
-    shown.add(item);
+  // By rank, each whole where the ones beside it still fit at their shortest, and else its head: one that is large takes no other's place.
+  const ranked = [...items.keys()].sort((a, b) => items[a].rank - items[b].rank);
+  const short = items.map((item) => shortened(item, name));
+  const size = (item: DigestItem) => item.line.length + 1;
+  let owed = 0;
+  let rank = -1;
+  for (const [at, i] of ranked.entries()) {
+    if (items[i].rank !== rank) {
+      rank = items[i].rank;
+      owed = ranked.slice(at).filter((j) => items[j].rank === rank).reduce((sum, j) => sum + size(short[j]), 0);
+    }
+    owed -= size(short[i]);
+    if (used + size(items[i]) + owed > WAKE_MAX_CHARS) items[i] = short[i];
+    if (used + size(items[i]) > WAKE_MAX_CHARS) break;
+    used += size(items[i]);
+    shown.add(items[i]);
   }
   const left = items.filter((item) => !shown.has(item));
   const passes = items.filter((item) => item.kind === 'task_passed' && shown.has(item));
@@ -1043,7 +1055,7 @@ function attentionLine(event: RunEvent, describe: (taskId: string) => string, bl
   const colon = detail ? `: ${detail}` : '';
   switch (event.kind) {
     case 'task_failed': return `${task} failed${colon}${blocks(blocked, describe)}`;
-    case 'waiting_input': return `${task} is waiting for input${colon}`;
+    case 'waiting_input': return `${task} is waiting for input${event.detail ? `: ${questionText(event, describe)}` : ''}`;
     case 'waiting_approval': return `${task} is waiting for approval${colon}`;
     case 'approval_denied': return `${task}'s runner asked for something nobody here may allow, and was denied${colon}`;
     case 'task_idle': return `${task} has gone quiet${detail ? ` (${detail})` : ''}`;
@@ -1111,6 +1123,13 @@ function hungCall(facts: RunningLongEvent | undefined): string {
   if (!facts?.openCall || facts.reason === 'open_call') return '';
   const { name, detail, openMs } = facts.openCall;
   return `; its tool call ${name}${detail ? ` (${detail})` : ''} has been open for ${formatElapsed(openMs)} with no result`;
+}
+
+/** What a waiting task asks, whole up to {@link QUESTION_CHARS} and then with what reads it. */
+function questionText({ detail = '', taskId }: RunEvent, describe: (taskId: string) => string): string {
+  const line = detail.replace(/\s+/g, ' ').trim();
+  if (line.length <= QUESTION_CHARS) return line;
+  return `${textHead(line, QUESTION_CHARS).trimEnd()}… (cut here${taskId === undefined ? '' : `: task_query ${refIn(taskId, describe)} reads all ${line.length} characters`})`;
 }
 
 /** The facts of a running-long flag, worded for the supervisor to weigh (ADR-0018 W1). */
@@ -1184,6 +1203,22 @@ function listed(items: readonly string[]): string {
 export function namedFirst(ids: readonly string[], describe: (taskId: string) => string): string {
   if (ids.length <= NAMED_TASKS) return listed(ids.map(describe));
   return `${ids.slice(0, NAMED_TASKS).map(describe).join(', ')} and ${ids.length - NAMED_TASKS} more`;
+}
+
+/** The most of a question a wake carries: a few pages, as a question cut short is answered wrong or not at all. */
+const QUESTION_CHARS = 4_000;
+
+/** What a too large item keeps when a wake has no room for it whole. */
+const SHORT_CHARS = 600;
+
+/** A task's reference, as `describe` starts its name with it. */
+const refIn = (taskId: string, describe: (taskId: string) => string): string => describe(taskId).split(' ')[0];
+
+/** An item cut to its head, saying what reads the rest: never dropped without a word because it is large. */
+function shortened(item: DigestItem, describe: (taskId: string) => string): DigestItem {
+  if (item.line.length <= SHORT_CHARS) return item;
+  const rest = item.taskId === undefined ? 'Ordewell cut this here' : `Ordewell cut this here: task_query ${refIn(item.taskId, describe)} reads the rest`;
+  return { ...item, line: `${textHead(item.line, SHORT_CHARS - rest.length - 6).trimEnd()}…\n  (${rest})` };
 }
 
 /** One line, cut to fit a digest. */

@@ -1,7 +1,8 @@
 import { flattenTasks, type Task } from '../models/Task';
-import { checkHandoff, handoffReferenceText, pinReference, type BelowPlan, type FindingSeverity, type Handoff, type HandoffCheck, type HandoffDigest, type HandoffEvidence, type HandoffFinding, type HandoffPins, type ReportItem, type SubtreeReport, type TaskEvidence } from '../models/Handoff';
+import { checkHandoff, DROPPED_LIMITS, handoffReferenceText, nodeText, pinReference, type BelowPlan, type DroppedTask, type FindingSeverity, type Handoff, type HandoffCheck, type HandoffDigest, type HandoffEvidence, type HandoffFinding, type HandoffPins, type ReportItem, type SubtreeReport, type TaskEvidence } from '../models/Handoff';
 import { onOneLine } from '../models/lineBreaks';
-import { isWithin, parentPath, ROOT_NODE, type NodePath } from '../models/TreeEvent';
+import { ambiguousPath, nodesNamed, parentPath, type NodePath } from '../models/TreeEvent';
+import { textHead } from '../utils/textCut';
 import { handoffAttempt, handoffLogs, loggedHandoff, type TaskLogReader } from './readTask';
 import { taskRefOf } from './TaskRefs';
 
@@ -18,7 +19,13 @@ export interface NodePlan {
   node: NodePath;
   tasks: readonly Task[];
   logs: TaskLogReader;
+  /** It hangs from a task that something else made good or that was not needed, so what failed in it is nobody's to decide. */
+  superseded?: true;
 }
+
+/** A skip that gave nothing up: a loop's own, a resolver's, or a task another one redid. */
+const gaveNothingUp = ({ status, skipOrigin }: Task): boolean =>
+  status === 'skipped' && skipOrigin !== undefined && skipOrigin !== 'user' && skipOrigin !== 'supervisor';
 
 export interface SubtreeSource {
   /** The node reading: what is below it is what this reads. */
@@ -95,7 +102,15 @@ export class Subtree {
   /** Every plan the tree stands on that has been saved, nearest first. */
   plans(): NodePlan[] {
     const nodes = this.indexed();
-    return this.plansOf(this.nodes().filter((node) => this.stands(node, nodes)));
+    return this.plansOf(this.nodes().filter((node) => this.stands(node, nodes)))
+      .map((plan) => (this.superseded(nodes.get(plan.node), nodes) ? { ...plan, superseded: true } : plan));
+  }
+
+  private superseded(node: SubtreeNode | undefined, nodes: ReadonlyMap<NodePath, SubtreeNode>): boolean {
+    if (!node) return false;
+    const above = nodes.get(parentPath(node.path) ?? '');
+    const tasks = above ? this.source.plan(above) : this.source.tasks();
+    return flattenTasks(tasks ?? []).some((task) => task.id === node.taskId && gaveNothingUp(task)) || this.superseded(above, nodes);
   }
 
   /** The plans a report from `node` stood on, whether or not that child still stands: a reference to the report means what it meant (ADR-0057 R1). */
@@ -114,16 +129,23 @@ export class Subtree {
   /**
    * The plan a written path names. A report shows a path from the root and an
    * author writes one from its own plan, so a path that starts at this node
-   * and goes on is read as shown; anything else is read from here.
+   * and goes on is read as shown; anything else is read from here. One that
+   * names a plan both ways names neither ({@link unclear}).
    */
   at(path: string): NodePlan | undefined {
-    const { here } = this.source;
-    const absolute = `${ROOT_NODE}/${path}`;
-    const relative = `${here}/${path}`;
+    const found = this.named(path);
+    return found.length === 1 ? this.planOf(found[0]) : undefined;
+  }
+
+  /** Why a path that names more than one plan is not read, or null. */
+  unclear(path: string): string | null {
+    const found = this.named(path);
+    return found.length > 1 ? ambiguousPath(path, found.map((node) => node.path)) : null;
+  }
+
+  private named(path: string): SubtreeNode[] {
     const nodes = this.nodes();
-    const found = (absolute !== here && isWithin(absolute, here) ? nodes.find((node) => node.path === absolute) : undefined)
-      ?? nodes.find((node) => node.path === relative);
-    return found && this.planOf(found);
+    return nodesNamed(path, this.source.here).flatMap((at) => nodes.find((node) => node.path === at) ?? []);
   }
 
   /** The same as a reference is pinned against it. */
@@ -163,6 +185,42 @@ function countsOf(plans: readonly NodePlan[], tokens: number): Pick<SubtreeRepor
     }
   }
   return { counts, findings };
+}
+
+/** One line of an author's reason, as a report quotes it. */
+const reasonHead = (text: string | undefined): string | undefined => {
+  const line = onOneLine(text ?? '').trim();
+  return line.length > DROPPED_LIMITS.reason ? `${textHead(line, DROPPED_LIMITS.reason - 1)}…` : line || undefined;
+};
+
+/** What the plans ended without, nearest first: a loop's own skips, a resolver's and a replaced task's gave nothing up. */
+function droppedOf(plans: readonly NodePlan[]): Pick<SubtreeReport, 'dropped' | 'droppedMore'> {
+  const dropped: DroppedTask[] = plans.filter((plan) => !plan.superseded).flatMap(({ node, tasks }) => flattenTasks(tasks).flatMap((task): DroppedTask[] => {
+    const { status, verdict } = task;
+    if ((status !== 'failed' && status !== 'skipped') || gaveNothingUp(task)) return [];
+    const failure = reasonHead(verdict?.outcome === 'fail' ? verdict.reason : undefined);
+    const failed = status === 'failed' || verdict?.outcome === 'fail';
+    const reason = status === 'failed' ? failure ?? reasonHead(task.outputSummary?.reviewReason) : reasonHead(task.skipReason);
+    return [{ ref: `${nodeText(node)}:${taskRefOf(tasks, task.id) ?? task.id}`, title: reasonHead(task.title) ?? '', status, failed, ...(reason ? { reason } : {}), ...(status === 'skipped' && failure ? { failure } : {}) }];
+  }));
+  if (dropped.length === 0) return {};
+  const more = dropped.length - DROPPED_LIMITS.named;
+  return { dropped: dropped.slice(0, DROPPED_LIMITS.named), ...(more > 0 ? { droppedMore: more } : {}) };
+}
+
+/** How many findings a report Ordewell wrote names. */
+const SERIOUS_NAMED = 10;
+
+/** The blockers and then the majors below, by title and pinned reference: what nobody was left to promote. */
+function seriousBelow(plans: readonly NodePlan[]): ReportItem[] {
+  const all = plans.filter((plan) => !plan.superseded).flatMap((plan) => flattenTasks(plan.tasks).flatMap((task) => {
+    const handoff = handoffOf(plan, task.id, undefined);
+    return (handoff?.findings ?? []).filter(({ severity }) => severity === 'blocker' || severity === 'major').map(({ id, severity, title }): ReportItem => ({
+      ref: { kind: 'task', node: plan.node, task: task.id, label: taskRefOf(plan.tasks, task.id) ?? task.id, ...(handoff?.attempt !== undefined ? { attempt: handoff.attempt } : {}), finding: id },
+      finding: { id, severity, title },
+    }));
+  }));
+  return [...all.filter((one) => one.finding.severity === 'blocker'), ...all.filter((one) => one.finding.severity === 'major')].slice(0, SERIOUS_NAMED);
 }
 
 export interface ReportInput {
@@ -213,7 +271,8 @@ export function takeReport<H extends Handoff & { promote?: string[]; open?: stri
   const promoted = (report.promote ?? []).flatMap((written, i) => pin(written, `promote[${i}]`) ?? []);
   const open = (report.open ?? []).flatMap((written, i) => (OWN_FINDING.test(written) ? own(written, `open[${i}]`) : pin(written, `open[${i}]`)) ?? []);
   if (refusals.length > 0) return { ok: false, refusal: [...refusals, 'Fix or drop each reference named, then call task_complete again; nothing was recorded.'].join('\n') };
-  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf([plan, ...below], tokens), open, promoted } } };
+  const plans = [plan, ...below];
+  return { ok: true, handoff: { ...checked.handoff, subtree: { node: plan.node, ...countsOf(plans, tokens), open, promoted: report.byOrdewell ? seriousBelow(plans) : promoted, ...droppedOf(plans) } } };
 }
 
 /** How many findings one page of a listing holds. */

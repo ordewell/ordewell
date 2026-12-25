@@ -161,6 +161,8 @@ export interface IRunnerSession {
    * once it is gone, after {@link onExit}; at once when it already is.
    */
   stop(): Promise<void>;
+  /** Work went on that this session's own output does not show: a child plan's, further down. */
+  onActivity?(listener: () => void): void;
   getOutput(): string;
   write(text: string): void;
   /** `working` while a turn runs; `idle` between turns, waiting for a message. */

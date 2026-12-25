@@ -6,7 +6,6 @@ import { CHILD_ENDED, type ChildDirectory } from './ChildDirectory';
 import type { ChildNode, NodeEnd, NodeState, SubplannerLink, TakenReport } from './ChildPlanRunner';
 import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
 import type { Mandate } from './Mandate';
-import type { TaskCompleteArgs } from './mcp';
 import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
 import type { PlanTurnInput } from './PlanTurns';
@@ -91,7 +90,7 @@ export interface ChildSeatHost {
   unmerged(): boolean;
   wakeOwed(): boolean;
   supervisorLevel(): SupervisorLevel;
-  takeReport(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
+  takeReport(report: TakenReport): HandoffCheck<TakenReport>;
   notice(level: SessionNotice['level'], message: string): void;
   stopSubtree(): Promise<void>;
   /** Destroy the Session; resolves once everything under it has gone. */
@@ -310,7 +309,7 @@ export class ChildSeat implements NodeSeat {
     const { host } = this;
     const planTasks = host.tasks();
     const tasks = flattenTasks(planTasks);
-    const label = (task: Task) => `${taskRefOf(planTasks, task.id) ?? `#${task.order}`} "${task.title}"`;
+    const label = (task: Task) => `${taskRefOf(planTasks, task.id) ?? `#${task.order}`} ${JSON.stringify(onOneLine(task.title))}`;
     const live = host.runIsLive();
     const open = tasks.filter((task) => task.status !== 'completed' && task.status !== 'skipped');
     return {

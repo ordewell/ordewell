@@ -431,9 +431,18 @@ export class TreeLedger {
     return entry;
   }
 
+  has(path: NodePath): boolean {
+    return this.tree.has(path);
+  }
+
   /** The session `path` opened. */
   sessionOf(path: NodePath): string {
     return this.at(path).sessionId;
+  }
+
+  /** Every node the session at `path` has had, oldest first. */
+  openingsOf(path: NodePath): NodePath[] {
+    return (this.openings.get(this.sessionOf(path)) ?? []).map((node) => node.path);
   }
 
   /** What `path` and everything under it spent: a closed child is in its parent's `spent`, an open one still its own (M5). */

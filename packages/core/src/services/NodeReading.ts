@@ -8,7 +8,7 @@ import { loadChildSession } from '../utils/sessionStore';
 import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from '../utils/taskLogStore';
 import { blobsIn, NodeBoard, type BoardGit } from './Board';
 import type { TakenReport } from './ChildPlanRunner';
-import type { McpToolReply, PostArgs, ReadTaskArgs, TaskCompleteArgs } from './mcp';
+import type { McpToolReply, PostArgs, ReadTaskArgs } from './mcp';
 import type { NodeFunding } from './NodeFunding';
 import { readTask, type TaskLogReader } from './readTask';
 import { Subtree, takeReport } from './Subtree';
@@ -36,7 +36,7 @@ export interface NodeReading {
   /** A planner's `read`: its whole plan, and what is below it (ADR-0057 R11). */
   read(args: ReadTaskArgs): Promise<McpToolReply>;
   /** A subplanner's report, read against its own plan and what is below it (ADR-0057 R1, R2). */
-  report(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
+  report(report: TakenReport): HandoffCheck<TakenReport>;
 }
 
 /** What a node's reading reads of its Session, afresh each time it asks. */
@@ -59,6 +59,8 @@ export interface ReadingHost {
   childSession(taskId: string): string | undefined;
   /** The tree's plans, one directory at every depth (ADR-0055 D20). */
   directory(): Pick<ChildDirectory, 'overview'>;
+  /** A line for the plan above's next turn, which it does not open; absent at the root. */
+  readonly tellAbove?: (line: string) => void;
   /** The lines a landing owes this plan's running tasks (ADR-0057 R6). */
   addressed(task: Readonly<Task>): Promise<void>;
 }
@@ -93,7 +95,7 @@ abstract class Reading implements NodeReading {
 
   private boardOn(log: TreeLedger): NodeBoard {
     return new NodeBoard({
-      log,
+      log: { post: (node, draft) => log.post(node, draft), board: (node) => log.board(node), boardBelow: (node) => (log.has(node) ? log.board(node) : []) },
       node: this.host.funds.path,
       git: this.host.git,
       checks: () => checkWords(this.host.tasks()),
@@ -109,7 +111,7 @@ abstract class Reading implements NodeReading {
   async post(args: PostArgs): Promise<McpToolReply> {
     const board = await this.board();
     if (!board) return { text: 'This plan has no board: it gains one with its first delegated task. Nothing was posted.', isError: true };
-    return board.post(args, {}, blobsIn(this.host.workspaceRoot()));
+    return board.post(args, {}, blobsIn(this.host.workspaceRoot()), this.host.tellAbove);
   }
 
   /**
@@ -139,7 +141,7 @@ abstract class Reading implements NodeReading {
   }
 
   /** A child's ledger is its root's, so nothing here waits. */
-  report(report: TaskCompleteArgs): HandoffCheck<TakenReport> {
+  report(report: TakenReport): HandoffCheck<TakenReport> {
     const { tree, path: node } = this.host.funds;
     return takeReport(report, {
       plan: { node, tasks: this.host.tasks(), logs: this.host.logs },
