@@ -80,6 +80,32 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
   one more writable directory as a parameter, none by default: a read-only
   task's sealed commands get its own throwaway worktree
   ([ADR-0046](0046-a-read-only-task-reads-natively-runs-sealed-and-lands-nothing.md)).
+  **A child plan's sealed runs read two things more** (`delegatedReads`). Its
+  workspace is its delegated task's worktree, whose git directory and installed
+  packages stay in the user's checkout, so without them its reviews could read
+  no history and run no test. They get, read-only and never under the overlay,
+  each repository's `.git` and the install folders a worktree holds links into
+  (`node_modules`, a workspace package's too, `.venv` and an untracked
+  `vendor`), as a flat plan's do through its workspace. Ordewell names them
+  from the tree's state root down. A link anywhere on the way, one that is the
+  folder itself included, leaves it out, and so does a `.git` that is a file,
+  since a repository can commit the first and a task can write the second. The
+  rest of the checkout stays closed: its source, a linked `.env`, and all of
+  `.ordewell/`, which holds saved sessions and other tasks' worktrees. A git
+  directory's `config` is read with the rest, since git reads nothing without
+  it, so a token a user wrote into a remote's URL there is as readable as it
+  is to a flat plan, in a run with no network. What that `config` names (a
+  `core.fsmonitor`, a diff driver) git starts inside the seal, with no more
+  reach than the command itself, and nothing outside it (ADR-0028). A git
+  directory outside the state root, as of a checkout that is itself a linked
+  worktree or a subfolder of its repository, stays unreadable at every depth.
+  **On macOS with Xcode selected**, `/usr/bin/git`, `make` and `python3` are
+  shims that start `xcodebuild` to find the tool, which loads frameworks from
+  across `Xcode.app`. The read list is not widened for that: `usr/bin` of the
+  selected developer folder, already on it, goes on the run's `PATH` just
+  before `/usr/bin` (`SandboxProfile.shimmedTools`), so a command by name finds
+  the tool itself and a tool the user put earlier still wins. `/usr/bin/git`
+  named in full, `xcrun` and the compilers behind it still fail there.
   The launcher that sets the limits runs before the sandbox, so it reads no
   startup file: on macOS `/bin/bash` starts with `--norc --noprofile -p`, which
   also keeps it from taking functions or options from the environment, and on
@@ -493,6 +519,16 @@ shell.
   macOS already can, from a run with no way to send it anywhere.
 - **`/etc/resolv.conf` beside `/etc/hosts`.** Rejected: a run has no resolver to
   ask, so the file could only name one it cannot reach.
+- **Let a sealed run read what Xcode's shims read.** Rejected: opening
+  `Info.plist` and the first framework leads to the next library, and in the
+  end to most of `Xcode.app`, for a program whose only work is to name a path.
+- **`DEVELOPER_DIR` set to the command-line tools.** Rejected: a Mac with Xcode
+  need not have them, and it would swap the toolchain the user selected.
+- **The whole checkout readable to a child plan.** Rejected: its `.ordewell/`
+  holds every saved session, and a deny laid over it would have to be right
+  about each file Ordewell ever keeps there.
+- **The targets of the worktree's own links.** Rejected: a repository can commit
+  a link, and a task can make one, to anywhere on the disk.
 - **Bubblewrap's `--info-fd`, to tell the watcher its child's pid.** Rejected: it
   writes the pid after the `clone`, so a kill between the two leaves a child no
   one was told of, blocked for good. It also needs a pipe to the watcher, which
@@ -582,3 +618,4 @@ shell.
 - 2026-11-28 — S4: a sealed run that fails also says why it did not run unsealed (the classifier's reason, or in Full that the planner allowlist does not cover it, with no entry proposed), and a single command is not told to split itself up.
 - 2026-12-23 — S4: the sealed header is said once in a context, and a failed run says what it cannot do only where its output shows a sandbox denial.
 - 2026-12-23 — S4: from review: a refused connection and a silent curl's exit 6 or 7 are denials, and a task's context ends as its runner compacts or clears it.
+- 2026-12-25 — S1: a child plan's sealed runs read their repositories' git directories and installed packages, named from the state root; on macOS with Xcode selected, a sealed run finds the tools behind the `/usr/bin` shims on its `PATH`, where every sealed `git` failed.

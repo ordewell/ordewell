@@ -141,7 +141,9 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
   result; a `.git` it could not remove stops the task's shell too, and every
   later command of the task is refused.
 - **No link out of the worktree.** A sealed run may leave no link leading out
-  of its worktree and the workspace. The runner's native reads run as the
+  of its worktree and the workspace, but in a child plan for one into the
+  install folders its sealed runs may read (ADR-0036 S1): those are the links
+  its packages are reached by. The runner's native reads run as the
   user, outside the sealed profile, and would follow it. On macOS the profile
   is `linkless` for the writable directory (`sealedShellProfile`, only on
   darwin), and Seatbelt denies creating a symlink there, or moving one in, by
@@ -541,3 +543,4 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
 - 2026-11-28 — a read-only task's native reads also read its attempt's own sealed scratch directory, never write it.
 - 2026-12-23 — the sealed header is said once in an attempt, and the failure note only where the output shows a sandbox denial.
 - 2026-12-23 — from review: the header is said again after the runner compacts or clears its context and in full to its subagents, and a refused connection or a silent curl's exit 6 or 7 is a sandbox denial.
+- 2026-12-25 — in a child plan, a worktree's links into the installed packages survive the sweep after a sealed run, which now reads them and the repository's history (ADR-0036 S1).
