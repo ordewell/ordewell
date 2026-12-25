@@ -42,7 +42,7 @@ describe('the welcome repositories and branches', () => {
 
     expect(out).toContain('Repositories and branches');
     expect(out).toContain('This workspace · on main (a1b2c3d)');
-    expect(out).toContain('Code tasks run in isolated git worktrees based on the repositories and branches below.');
+    expect(out).toContain('Code tasks run in isolated git worktrees from the branches below.');
   });
 
   it('lists every repository of a group with its own branch or detached HEAD', () => {
@@ -92,7 +92,7 @@ describe('the welcome repositories and branches', () => {
 
     expect(out).toContain('api · on main (a1b2c3d) · uncommitted changes to tracked files');
     expect(out).toContain('web · on main (a1b2c3d)');
-    expect(out).toContain('stash them or run without isolation');
+    expect(out).toContain('asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation');
     expect(out).toContain('Shared live between tasks: web');
   });
 

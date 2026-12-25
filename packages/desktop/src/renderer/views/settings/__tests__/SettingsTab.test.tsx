@@ -1542,7 +1542,7 @@ describe('the Settings view', () => {
     it('says that a change reaches this session with the next message, and no other open one', async () => {
       await mount('dark', { advancedOpen: true });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle().closest('label')).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
+      expect(toggle().closest('label')).toHaveTextContent('A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.');
       expect(toggle().closest('label')).not.toHaveTextContent('Your change applies with your next message.');
     });
 

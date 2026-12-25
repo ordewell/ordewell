@@ -125,14 +125,14 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 }
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, how it is counted, and what runs unread. */
-export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner working on its own branch. A subplanner stays inside the mandate it is given and cannot widen it; this setting grants nothing else.';
+export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner on its own branch, within a mandate it cannot widen.';
 /** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
-export const SUBPLANNER_APPLIES = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+export const SUBPLANNER_APPLIES = 'A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.';
 /** What a surface says while a change of it waits for that message (`delegationPending`). */
 export const SUBPLANNER_PENDING = 'applies with your next message';
 export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;
-export const SUBPLANNER_ACCOUNTING = 'The budget is one allowance of tokens for the whole tree, counted approximately from what runners report: usage arrives after a call, so a tree can pass it a little.';
-export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it. You confirm once, when you turn Subplanners on.';
+export const SUBPLANNER_ACCOUNTING = 'The whole tree shares one token budget, counted approximately after each call, so a tree can pass it a little.';
+export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it.';
 
 /**
  * The tree budget a surface offers the first time Subplanners is turned on
@@ -185,8 +185,8 @@ export function parseTreeBudget(typed: string): number | null {
 }
 
 /** What a tree budget buys (ADR-0055 D19), measured on real runs, for wherever a surface has the user choose one. */
-export const TREE_BUDGET_BUYS = 'A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.';
-export const TREE_BUDGET_SUGGESTION = `${treeTokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget for a tree. ${TREE_BUDGET_BUYS}`;
+export const TREE_BUDGET_BUYS = 'A median task attempt uses about 4 million tokens, a large one 10 to 30 million, plus planning. Most of it is cached context read again.';
+export const TREE_BUDGET_SUGGESTION = `${treeTokens(SUGGESTED_TREE_BUDGET)} is a reasonable first budget. ${TREE_BUDGET_BUYS}`;
 /** The button beside a budget warned of: the suggestion in one click, never taken by itself. */
 export const USE_SUGGESTED_BUDGET = `Use ${treeTokens(SUGGESTED_TREE_BUDGET)}`;
 

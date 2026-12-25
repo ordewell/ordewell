@@ -667,7 +667,7 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     const refused = await capture(() => handleDelegation(['on'], new ApiClient(none.port)));
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain('ordewell delegation <tokens>');
-    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget for a tree');
+    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget');
     expect(none.sent).toEqual([]);
     none.close();
   });

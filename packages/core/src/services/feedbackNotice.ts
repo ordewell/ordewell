@@ -21,7 +21,7 @@ export const FIRST_RUN_FEEDBACK: {
   readonly actions: readonly [feedback: FeedbackAction, star: FeedbackAction];
 } = {
   title: 'How did it go?',
-  text: 'Ordewell is open source and built in the open, and feedback from a first run is what it needs most.',
+  text: 'Feedback from a first run is what Ordewell needs most.',
   shareTip: 'Share this run: ordewell report',
   actions: [
     { label: 'Tell us how it went', url: FEEDBACK_DISCUSSION_URL },

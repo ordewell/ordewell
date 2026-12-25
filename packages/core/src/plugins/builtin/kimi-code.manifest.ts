@@ -14,10 +14,10 @@ export const KIMI_COMMUNITY_GUIDELINES = 'https://www.kimi.com/code/docs/en/kimi
  * Moonshot's guidelines hold to interactive use (ADR-0060).
  */
 export const KIMI_SUBSCRIPTION_NOTICE =
-  'Kimi Code is running on its own sign-in, not on a provider key Ordewell hands it. If that is a Kimi Code subscription (`kimi login`), Moonshot\'s Community Guidelines say: '
-  + '"Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes, such as scripted batch execution or data annotation pipelines, goes beyond normal use." '
-  + `Enforcing them is Moonshot's, and use beyond them can limit your account: ${KIMI_COMMUNITY_GUIDELINES}. `
-  + 'A pay-as-you-go key saved with /key-set runs Kimi Code with no subscription.';
+  'Kimi Code is using its own sign-in, not a key from Ordewell. If that is a subscription (`kimi login`), Moonshot\'s Community Guidelines say: '
+  + '"Kimi Code subscriptions are for personal interactive use only. Using it for non-interactive purposes […] goes beyond normal use." '
+  + `Moonshot can limit your account for use beyond them: ${KIMI_COMMUNITY_GUIDELINES}. `
+  + 'A pay-as-you-go key saved with /key-set runs it without a subscription.';
 
 /**
  * Moonshot's Kimi Code CLI over ACP (`kimi acp`). Its id is `kimi-code`, the

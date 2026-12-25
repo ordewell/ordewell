@@ -316,7 +316,7 @@ describe('/settings', () => {
     });
 
     it('says a change reaches this session with the next message, and that one not there yet still waits', () => {
-      const apply = 'A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.';
+      const apply = 'A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.';
       expect(hint(atSubplanners())).toContain(apply);
       expect(hint(atSubplanners())).not.toContain('Your change applies');
       const loaded = (delegationPending?: boolean) => reduce(base(), { type: 'settingsLoaded', sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true, ...(delegationPending ? { delegationPending } : {}) } }).state;

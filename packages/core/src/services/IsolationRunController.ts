@@ -219,9 +219,9 @@ const SHARED_ROOT_TAIL = 'tasks run in the workspace root without worktree isola
 
 const NO_SEAT = 'A delegated task needs an isolated run, with a worktree of its own: this one has none, and a child plan never runs in the user\'s checkout.';
 
-const FOREIGN_RUN = 'This plan was copied from another session, whose worktrees and branches stay as they are for it: this session leaves them alone and starts a run of its own.';
+const FOREIGN_RUN = 'This plan was copied from another session, whose worktrees and branches stay as they are: this session starts a run of its own.';
 
-const UNNAMED_RUN = 'This plan holds a worktree run saved before runs named their session, and it did not come from this session\'s own file alone (another session\'s file may hold the same run), so Ordewell could not tell which session made it: its worktrees and branches stay as they are, and this session starts a run of its own.';
+const UNNAMED_RUN = 'Ordewell could not tell which session made this plan\'s saved run, since an older version saved it. Its worktrees and branches stay as they are, and this session starts a run of its own.';
 
 const PLAN_REPLACED_REVERT = 'Another plan was loaded while this revert was under way, so nothing was reverted.';
 

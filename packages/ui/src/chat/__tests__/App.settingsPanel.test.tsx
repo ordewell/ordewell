@@ -227,7 +227,7 @@ describe('run settings in the Settings panel', () => {
 
     it('says a change reaches this session with the next message, and no other open one', () => {
       const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent('A change of Subplanners applies to this session with your next message and is the default for new ones; other open sessions keep their own.');
+      expect(block).toHaveTextContent('A change of Subplanners applies to this session with your next message, and to new sessions; other open ones keep theirs.');
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 

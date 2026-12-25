@@ -191,7 +191,7 @@ describe('the delegation setting (ADR-0055 D21)', () => {
   // A tree sized from the planner's old example spent its budget planning: each surface offers a first budget and warns below a floor, in these words.
   it('suggests a first tree budget, and warns of one too small to get past planning, for every surface (ADR-0055 D19)', () => {
     expect(SUGGESTED_TREE_BUDGET).toBe(200_000_000);
-    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget for a tree. A median task attempt uses about 4 million tokens, large ones 10 to 30 million, and planning comes on top. Most of these are cached context read again, not new text.');
+    expect(TREE_BUDGET_SUGGESTION).toBe('200 million tokens is a reasonable first budget. A median task attempt uses about 4 million tokens, a large one 10 to 30 million, plus planning. Most of it is cached context read again.');
     expect(treeBudgetWarning(29_999_999)).toBe('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked: each delegated task needs at least 3 million.');
     expect(treeBudgetWarning(30_000_000)).toBeNull();
     expect(treeBudgetWarning(0)).toBeNull();
