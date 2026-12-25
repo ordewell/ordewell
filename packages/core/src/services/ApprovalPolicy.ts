@@ -61,6 +61,12 @@ export interface ApprovalPolicyOptions {
   autonomous?: () => boolean;
   /** Allowlist entries granted up front from config (ADR-0026). */
   preApproved?: readonly string[] | (() => readonly string[]);
+  /**
+   * The policy of the plan above, for a child plan (ADR-0056 M8): it decides
+   * as it stands now, its standing grants and refusals with it, and what it
+   * would ask about is refused here, since nobody is at a child.
+   */
+  above?: Pick<ApprovalPolicy, 'peek' | 'grantsUnasked' | 'commandPolicy'>;
   /** The human channel. Absent means there is nobody to ask. */
   ask?: (req: ApprovalRequest, signal?: AbortSignal) => Promise<boolean>;
   /** Why nobody may be asked now, read per request: a request that would ask is denied at once with this note instead. */
@@ -88,6 +94,7 @@ export class ApprovalPolicy implements IApproval {
   private parsed: { key: string; list: PlannerAllowlist } | null = null;
   private readonly asker?: (req: ApprovalRequest, signal?: AbortSignal) => Promise<boolean>;
   private readonly unattendedOf: () => string | undefined;
+  private readonly above: ApprovalPolicyOptions['above'];
   private readonly onDecision?: ApprovalPolicyOptions['onDecision'];
 
   private readonly granted = new Set<string>();
@@ -110,6 +117,7 @@ export class ApprovalPolicy implements IApproval {
     this.asker = opts.ask;
     this.unattendedOf = opts.unattended ?? (() => undefined);
     this.onDecision = opts.onDecision;
+    this.above = opts.above;
   }
 
   async request(req: ApprovalRequest, opts: { signal?: AbortSignal } = {}): Promise<boolean> {
@@ -117,6 +125,13 @@ export class ApprovalPolicy implements IApproval {
       this.onDecision?.(req, granted, source);
       return granted;
     };
+
+    if (this.above) {
+      // Approved each time by a person, and there is none here.
+      if (req.perInvocation) return decide(false, 'no-channel');
+      const { decision, source } = this.peek(req);
+      return decide(decision === 'allow', source);
+    }
 
     const list = this.allowlist();
     if (approvalScopes(req).some((scope) => scopeExcluded(list, scope))) return decide(false, 'excluded');
@@ -192,7 +207,9 @@ export class ApprovalPolicy implements IApproval {
   }
 
   commandPolicy(): Pick<PolicyInputs, 'autonomous' | 'approvalMode'> {
-    return { autonomous: this.autonomousOf(), approvalMode: this.modeOf('shell_command') };
+    if (!this.above) return { autonomous: this.autonomousOf(), approvalMode: this.modeOf('shell_command') };
+    const above = this.above.commandPolicy();
+    return above.approvalMode === 'ask' ? { ...above, approvalMode: 'deny' } : above;
   }
 
   /**
@@ -201,6 +218,10 @@ export class ApprovalPolicy implements IApproval {
    * refusals and mode the interactive path uses, stopping at `ask`.
    */
   peek(req: ApprovalRequest): StandingDecision {
+    if (this.above) {
+      const above = this.above.peek(req);
+      return above.decision === 'ask' ? { decision: 'deny', source: 'no-channel' } : above;
+    }
     const list = this.allowlist();
     if (approvalScopes(req).some((scope) => scopeExcluded(list, scope))) return { decision: 'deny', source: 'excluded' };
     const { scopes, key, open } = this.standing(req);
@@ -232,6 +253,7 @@ export class ApprovalPolicy implements IApproval {
   }
 
   grantsUnasked({ kind, scope }: Pick<ApprovalRequest, 'kind' | 'scope'>): boolean {
+    if (this.above) return this.above.grantsUnasked({ kind, scope });
     const list = this.allowlist();
     if (scopeExcluded(list, scope)) return false;
     if (this.granted.has(scope) || scopeAllowed(list, scope)) return true;

@@ -292,6 +292,8 @@ export interface SessionSignIn {
  * toggle between operations takes effect.
  */
 export interface SessionDeps {
+  /** Below the root, the approvals of the plan above, which decide here too (ADR-0056 M8). */
+  approvalAbove?: ApprovalPolicy;
   config: IConfig;
   notifications: INotification;
   runner: IRunner;
@@ -616,6 +618,7 @@ export function createSession(deps: SessionDeps): Session {
   });
 
   const approvalPolicy = new ApprovalPolicy({
+    ...(deps.approvalAbove ? { above: deps.approvalAbove } : {}),
     autonomous: () => deps.config.autonomousMode,
     // Read per request, so a change of autonomy level or allowlist applies to the next call.
     mode: (kind) => effectiveApprovalMode(deps.config.approvalMode, deps.config.autonomousMode, kind),
@@ -732,7 +735,7 @@ export function createSession(deps: SessionDeps): Session {
     delegationOffered: deps.delegationOffered ?? delegationOffered(),
     onDelegationTold: deps.onDelegationTold,
     childPlans,
-    childSession: (spec) => createSession(childSessionDeps({ ...deps, ...(execution ? { execution } : {}), settings }, spec)),
+    childSession: (spec) => createSession(childSessionDeps({ ...deps, approvalAbove: approvalPolicy, ...(execution ? { execution } : {}), settings }, spec)),
   });
   built.session = session;
   return session;

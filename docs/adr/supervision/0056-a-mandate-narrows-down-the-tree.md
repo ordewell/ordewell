@@ -377,10 +377,15 @@ Judgment stays the planner's.
   - Whether a question concerns an outward effect stays judgment: a question is free
     text, so ADR-0029's rule that the supervisor never approves one on an irreversible
     or outward effect stays in the brief. What code holds is where an effect can run (M9).
-  - A subplanner never prompts. Anything that would ask a person is refused, as a
-    research subagent's is
-    ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md) T6): its
-    approval mode is `allowlist`, so what would ask runs sealed
+  - A child works under its parent's approval settings. Each request of its planner and
+    of its read-only tasks is decided by the policy of the plan above as it stands at
+    that moment: its mode for that kind of request, the user's standing approvals and
+    exclusions, and what the person allowed or declined in that conversation. So a web
+    read the parent's settings let through unasked passes at any depth, and one they
+    refuse is refused at every depth. What they would ask about is refused below, since
+    a subplanner never prompts, as a research subagent's is
+    ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md) T6): a command
+    that would ask runs sealed
     ([ADR-0036](../planner-envelope/0036-the-planners-shell-sealed-runs-and-native-opt-in.md)
     S5), and is refused where nothing can seal. A runner's approval below the root is
     denied at once with a note and told in the next run update: nobody there may allow
@@ -516,6 +521,13 @@ Judgment stays the planner's.
   call it counts, so a real run went past its grant by a call and could never have
   stopped in time. A stop at `limit` less the whole reserve was too early the other way,
   giving up work a node could pay for.
+- **Allowlist mode for every child.** Dropped: it was there so that what would ask ran
+  sealed, and it also refused every web search and page that a flat read-only task of
+  the same session read unasked, so three research children worked without the web. The
+  danger it answers is a prompt nobody would see, which refusing only what would ask
+  answers as well. A web page is data at every depth, and the outbound secret check, the
+  private-address guard, the exclusions and the count of web reads hold in a child as
+  they do above.
 - **Refusing a child's plan its budget would not carry.** Rejected: one attempt's spend
   varies several times over, so a refusal would turn away plans that fit.
 - **One reserve for a node's work and its report.** Dropped: only claims left it alone, so
@@ -582,3 +594,4 @@ Judgment stays the planner's.
 - 2026-12-22 — from a live run: a question's ten minutes at Act do not run while the planner that must answer it has its own question open, and start whole once that is over (M8). A question two levels down was rejected after ten minutes while a person still had it in front of them, asked again one level up.
 - 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.
 - 2026-12-25 — from the first real trial, where two of three children ended with no report after 24 and 26 million tokens: what the report needs is kept from the node's own tasks, its subplanner is told early and has one last turn, a child that ended for its budget is raised as it is continued, its plan is weighed against its budget as it is written, and a wait for budget or a place is shown (M5).
+- 2026-12-25 — a child's approvals are its parent's, where they were allowlist mode whatever the parent's were (M8).

@@ -5,7 +5,6 @@ import type { INotification } from '../interfaces/INotification';
 import type { IConfig } from '../interfaces/IConfig';
 import type { IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { PlannerToolsOffer } from './AiService';
-import type { ApprovalModeSetting } from './ApprovalPolicy';
 import { ChildDirectory } from './ChildDirectory';
 import { ownedRunner, type ChildNode, type SubplannerLink } from './ChildPlanRunner';
 import type { ChildPlacement, SaveSession, SessionDeps, SessionRuntimeSettings, SessionSignIn } from './createSession';
@@ -631,19 +630,16 @@ const SILENT: INotification = { info() {}, warn() {}, error() {}, confirm: async
 
 /**
  * The planner a child runs is the runner its delegated task names (ADR-0055
- * D5): an API planner is none, and has no Ordewell token. Its approvals go by
- * the allowlist, so what would ask runs sealed: nobody is there (ADR-0056 M8).
+ * D5): an API planner is none, and has no Ordewell token. Its approvals are
+ * not set here: they are its parent's, handed down as `approvalAbove` (ADR-0056 M8).
  */
 function subplannerConfig(config: IConfig, task: Task): IConfig {
   const provider = providerForRunner(task.assignedRunner);
   if (!provider) throw new Error(`Task "${task.title}" names runner "${task.assignedRunner}", and a subplanner is a harness planner: no planner runs on it.`);
-  // `allowlist` is only the setting's spelling. A policy reads it as neither allow nor deny, and asks.
-  const approvalMode: ApprovalModeSetting = 'deny';
   return Object.create(config, {
     aiProvider: { value: provider, enumerable: true },
     orchestratorModel: { value: task.assignedModel?.modelId ?? '', enumerable: true },
     plannerThinkingEffort: { value: task.assignedModel?.thinkingEffort, enumerable: true },
-    approvalMode: { value: approvalMode, enumerable: true },
     notifyCommand: { value: [], enumerable: true },
   }) as IConfig;
 }
@@ -724,6 +720,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     // A child's processes are the root session's work, so they name its planner as the root's do (ADR-0085).
     ...(deps.spawnEnv ? { spawnEnv: deps.spawnEnv } : {}),
     ...(signIn ? { signIn } : {}),
+    ...(deps.approvalAbove ? { approvalAbove: deps.approvalAbove } : {}),
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {
