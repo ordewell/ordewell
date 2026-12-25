@@ -86,6 +86,8 @@ describe('a pairing code to type (ADR-0088)', () => {
     ['a relay from before typed codes', () => { relay.codes = undefined; }, 'No code to type: this relay does not offer them yet.'],
     ['a relay whose zone lets only connects by', () => { relay.refuseCodeWith = [403]; }, 'No code to type: this relay does not offer them yet.'],
     ['a relay that takes no more', () => { relay.refuseCodeWith = [429, 'code-limit']; }, 'No code to type: the relay takes no more for now. Try again in a minute.'],
+    ['a relay that takes no more this minute', () => { relay.refuseCodeWith = [429, 'code-limit', '60']; }, 'No code to type: the relay takes no more for now. Try again in a minute.'],
+    ['a relay whose day is used up', () => { relay.refuseCodeWith = [429, 'day-full', '3600']; }, 'No code to type: the relay takes no more for now. Try again in 60 minutes.'],
     ['a relay that is stopped', () => { relay.refuseCodeWith = [503, 'stopped']; }, 'No code to type: the relay did not answer.'],
   ])('says so in one calm line on %s, and the QR code still pairs', async (_name, change, message) => {
     change();

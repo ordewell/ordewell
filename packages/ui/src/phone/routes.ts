@@ -12,8 +12,8 @@ import { DAEMON_ROUTES, type DaemonRouteId, type RouteSpec } from '@ordewell/cor
 export const PHONE_CONTRACT = 13;
 export const OLDEST_DAEMON_CONTRACT = 13;
 
-/** The native sessions list, and where a new session may start. */
-const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list'] as const satisfies readonly DaemonRouteId[];
+/** The app's own calls, which its web view cannot make: the sessions list, where a new session may start, and the phone's push credential. */
+const LIST_ROUTES = ['workspaces.list', 'workspaces.projects', 'sessions.list', 'phones.push', 'phones.setPush', 'phones.dropPush'] as const satisfies readonly DaemonRouteId[];
 
 /**
  * The session screen: starting one session, reading it, acting in it and
