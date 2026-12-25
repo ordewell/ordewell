@@ -56,13 +56,15 @@ const wait = (id: string, kind: EscalationKind = 'checkpoint', over: Partial<Esc
 class Open {
   waits: Escalation[];
   plannerAtWork = false;
-  constructor(readonly id = 's1', readonly currentGoal = 'Add push', waits: Escalation[] = [], readonly to = notices) {
+  supervisorActs = false;
+  constructor(readonly id = 's1', public currentGoal = 'Add push', waits: Escalation[] = [], readonly to = notices) {
     this.waits = waits;
     to.opened(id, '/work', this);
   }
   escalations() { return this.waits; }
   say(message: SessionMessage) { this.to.said(this.id, message); }
   now(...waits: Escalation[]) { this.waits = waits; this.say({ type: 'status_update', tasks: [], escalations: waits }); }
+  works(on: boolean) { this.say({ type: 'status_update', tasks: [], activity: { starting: false, running: false, scheduled: on, resumable: false, advancesOnItsOwn: on } }); }
   starts() { this.say({ type: 'task_started', taskId: 't', order: 1, title: 'T', runner: 'codex' }); }
   ends() { this.say({ type: 'run_concluded', summary: { total: 1, completed: 1, failed: 0, blocked: 0, skipped: 0 } }); }
 }
@@ -129,6 +131,42 @@ describe('what is told', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it.each(['failed', 'out-of-rounds', 'conflict', 'landing-failed', 'files-changed', 'input'] as const)('is %s at Act only once the planner is done with what it is at', async (kind) => {
+    new NoticePhone(store, 'mine');
+    const session = new Open();
+    session.supervisorActs = true;
+    session.plannerAtWork = true;
+    session.now(wait('1', kind));
+    await pass(5 * MIN);
+    expect(sent).toEqual([]);
+    session.plannerAtWork = false;
+    await pass(10 * S);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('is a failure at Act after ten minutes whatever the planner is at, and below Act at once', async () => {
+    new NoticePhone(store, 'mine');
+    const [act, below] = [new Open('s1', 'Act'), new Open('s2', 'Below')];
+    act.supervisorActs = act.plannerAtWork = below.plannerAtWork = true;
+    act.now(wait('1', 'failed'));
+    below.now(wait('2', 'failed'));
+    await pass(10 * S);
+    expect(sent.map(({ words }) => words.title)).toEqual(['Below']);
+    await pass(10 * MIN);
+    expect(sent.map(({ words }) => words.title)).toEqual(['Below', 'Act']);
+  });
+
+  it('is what a runner asks at Act once the planner had half its time for it', async () => {
+    new NoticePhone(store, 'mine');
+    const session = new Open();
+    session.supervisorActs = true;
+    session.now(wait('1', 'approval'));
+    await pass(4 * MIN + 50 * S);
+    expect(sent).toEqual([]);
+    await pass(20 * S);
+    expect(sent).toHaveLength(1);
+  });
+
   it('is one notice for what comes at once', async () => {
     new NoticePhone(store, 'mine');
     const [a, b] = [new Open('s1', 'Add push'), new Open('s2', 'Tidy the docs')];
@@ -167,6 +205,62 @@ describe('a run\'s end', () => {
     session.ends();
     await pass(10 * S);
     expect(bodies()).toEqual(['The run ended. Its work waits for you to merge it.']);
+  });
+
+  it('says so only while it does', async () => {
+    new NoticePhone(store, 'one');
+    const session = new Open();
+    session.starts();
+    session.now(wait('m', 'merge-all'));
+    session.ends();
+    await pass(10 * S);
+    session.now();
+    new NoticePhone(store, 'two');
+    await pass(2 * MIN);
+    expect(bodies()).toEqual(['The run ended. Its work waits for you to merge it.', 'The run ended.']);
+  });
+
+  it('is told of one that spawned no runner, and not once it goes on', async () => {
+    new NoticePhone(store, 'mine');
+    const session = new Open();
+    session.works(true);
+    session.works(false);
+    session.ends();
+    session.works(true);
+    await pass(MIN);
+    expect(sent).toEqual([]);
+    session.works(false);
+    session.ends();
+    await pass(10 * S);
+    expect(bodies()).toEqual(['The run ended.']);
+  });
+
+  it('is not told of a stopped one that is still winding down', async () => {
+    new NoticePhone(store, 'mine');
+    const session = new Open();
+    session.works(true);
+    session.say({ type: 'execution_stopped' });
+    session.works(true);
+    session.works(false);
+    session.ends();
+    await pass(HOUR);
+    expect(sent).toEqual([]);
+  });
+
+  it('is never told under the name of the next goal', async () => {
+    new NoticePhone(store, 'mine');
+    const session = new Open();
+    session.starts();
+    session.plannerAtWork = true;
+    session.ends();
+    session.currentGoal = 'Another goal';
+    await pass(HOUR);
+    // A new goal ends the run before it, once it is the session's own.
+    session.starts();
+    session.currentGoal = 'A third';
+    session.ends();
+    await pass(HOUR);
+    expect(sent).toEqual([]);
   });
 
   it('is not told beside what waits, nor once that is answered', async () => {
@@ -281,6 +375,31 @@ describe('silence', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('not for as long as a clock was put back', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [{ kind: 'wait', ms: 2 * MIN }];
+    const session = new Open();
+    session.now(wait('1'));
+    await pass(6 * S);
+    vi.setSystemTime(Date.now() - 24 * HOUR);
+    await pass(3 * HOUR);
+    expect(sent).toHaveLength(2);
+    session.now(wait('1'), wait('2'));
+    vi.setSystemTime(Date.now() - 24 * HOUR);
+    await pass(2 * MIN);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('for the first minute after the computer slept: its person may be opening it', async () => {
+    new NoticePhone(store, 'mine');
+    new Open().now(wait('1'));
+    vi.setSystemTime(Date.now() + 8 * HOUR);
+    await pass(50 * S);
+    expect(sent).toEqual([]);
+    await pass(30 * S);
+    expect(sent).toHaveLength(1);
+  });
+
   it('of a session that was closed', async () => {
     new NoticePhone(store, 'mine');
     const session = new Open();
@@ -377,6 +496,28 @@ describe('after an answer', () => {
     store.setPush(phone.id, `${phone.credential}new`);
     await pass(2 * MIN);
     expect(sent[1]).toMatchObject({ phone: { push: `${phone.credential}new` }, words: { body: '#1 Task 1: It asks you a question.' } });
+  });
+
+  it('leaves a phone alone whose dead credential cannot be taken out', async () => {
+    new NoticePhone(store, 'mine');
+    vi.spyOn(store, 'dropPush').mockImplementation(() => { throw new Error('read-only'); });
+    answers = Array.from({ length: 50 }, () => ({ kind: 'gone' }));
+    new Open().now(wait('1'));
+    await pass(10 * MIN);
+    expect(sent.length).toBeLessThan(6);
+  });
+
+  it('replaces a notice whose answer was lost, whatever waits by then', async () => {
+    new NoticePhone(store, 'mine');
+    answers = [{ kind: 'failed', why: 'it did not answer' }];
+    const session = new Open();
+    session.now(wait('1'), wait('2'));
+    await pass(10 * S);
+    session.now(wait('2'));
+    await pass(2 * MIN);
+    session.now(wait('2'), wait('3'));
+    await pass(10 * S);
+    expect(sent.map(({ about }) => about.wait)).toEqual(['1', '1', '3']);
   });
 
   it('keeps the credential the phone handed over while the old one was refused', async () => {

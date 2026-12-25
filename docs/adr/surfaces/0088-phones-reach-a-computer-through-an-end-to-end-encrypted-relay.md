@@ -583,7 +583,7 @@ Under `~/.ordewell/e2e/`, a 0700 directory, each file 0600 and written whole:
   Only the lists of phones read it. It is not in `devices.json`, which says who may
   come in and is rewritten only when that changes.
 - `active.json`: `{ v: 1, at: <ISO time> }`, when a person last used Ordewell on this
-  computer (*Push*). Not built yet.
+  computer (*Push*).
 - `link.json`: `{ v: 1, host, pid, relay, link, problem?, heartbeatAt }`, the
   daemon that holds the relay link. It holds no secret.
 
@@ -739,7 +739,8 @@ nothing more goes to a removed phone.
 | `finished` | A run ended by itself and nothing above waits. |
 
 Never: progress, a task that passed, a message, what waits where the person put
-it (`on-hold`, `unapproved`, `no-prompt`), Merge all (`merge-all`), which the
+it (`on-hold`, `unapproved`, `no-prompt`), what the planner itself asks leave
+for in its own turn, which its person is there for, Merge all (`merge-all`), which the
 end of the run says, a run a person stopped, or what already waited when a
 session was opened. The title is the session's goal, cut to fit; the body names
 the task and says its guide's line (`Escalation.guide.why`), "Its runner asks
@@ -759,6 +760,11 @@ endpoint, #3 Test it". Of several it is titled "2 sessions", has a line for each
 and carries no `session`, so a tap opens the computer's list. Its `kind` is the
 first of the table's that is in it, and its `collapse` that of the first thing
 in it.
+
+**At Act the planner comes first.** A runner's request is told once half the
+planner's ten minutes for it are over, as a question is. A failure, a conflict,
+a change that could not land or was not asked for, and a wait for input are held
+while the planner is at work or about to be, for at most ten minutes.
 
 The end of a run waits, for at most ten minutes, while the planner answers or is
 about to: what it says may be a question, which is then told in its place. It is
@@ -789,7 +795,8 @@ active, or somebody was before the phone could be told. There is no other queue.
 Every wait is made up to a quarter longer at random, or all would return
 together at midnight. Each try is a notice of its own, with a new `id`, `ts` and
 nonce: the phone may have the one whose answer was lost, and `collapse` replaces
-it.
+it. A try after one with no answer has that one's `collapse`, whatever it is about
+by then.
 
 **How a computer gets a credential.** The phone registers once for each computer
 it is paired with, so it can take one back and keep the others, and hands the

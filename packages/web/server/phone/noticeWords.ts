@@ -26,6 +26,7 @@ const OWN_WORDS: { readonly [K in EscalationKind]?: string } = {
 
 const TITLE_BYTES = 120;
 const BODY_BYTES = 400;
+const READ_CHARS = 4_000;
 /** What one session's goal gets of a notice that is about several. */
 const GOAL_BYTES = 60;
 /** Which of several kinds a notice is, the first that is in it. */
@@ -72,7 +73,8 @@ function nameOf(one: News): string {
 
 /** One line without control or bidi characters, and without what looks like a secret. */
 function plain(text: string): string {
-  return redactAgentText(text).replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+  // A goal can be a whole document, and only its start is ever shown.
+  return redactAgentText(text.slice(0, READ_CHARS)).replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
 }
 
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
