@@ -116,6 +116,7 @@ export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type Gu
 // The phones list and the pairing code a renderer draws (ADR-0088).
 export { lastSeenWords } from './remote/phoneWords';
 export { RELAY_LIMITS } from './remote/relay/codec';
+export { groupTypedCode } from './remote/relay/typedCode';
 export { qrCode } from './utils/qrCode';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';

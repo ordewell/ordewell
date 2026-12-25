@@ -647,7 +647,10 @@ and completion evidence.
   the read is skipped even if its socket delivers it later; a newer
   attempt's batch is kept because it belongs to another file. The view
   follows newer attempts unless the reader picks an earlier one, and
-  ignores late batches from older attempts. Earlier attempts are kept,
+  ignores late batches from older attempts. The file stays open while its
+  attempt runs, a bounded number at once, each batch written as it comes, and
+  closes with the attempt, its host or its session: Windows cannot delete a
+  folder with an open file in it. Earlier attempts are kept,
   and the log is deleted with the session. A session nobody has opened or saved for
   the configured number of days (60 by default; 0 turns cleanup off; the latest of
   `lastOpenedAt`, `updatedAt` and `createdAt`), unpinned and held

@@ -72,6 +72,7 @@ import type {
   OkResponse,
   EndInviteResponse,
   PairPhoneResponse,
+  TypedCodeResponse,
   PhonesResponse,
   PlanEditResponse,
   QueueMessageResponse,
@@ -357,6 +358,8 @@ export const DAEMON_ROUTES = {
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
+  // The same invite as a code to type, as secret. A call of its own, since it asks the relay: the QR code waits for nothing.
+  'phones.typedCode': row<TypedCodeResponse>()({ method: 'POST', path: '/api/phones/pair/:id/code', phone: 'computer-only' }),
   // Whoever showed the code puts it away once nobody watches for the phone that takes it.
   'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),

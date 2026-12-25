@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bearerHeaderValue, type PairPhoneResponse, type PhonesResponse } from '@ordewell/core';
+import { bearerHeaderValue, type PairPhoneResponse, type PhonesResponse, type TypedCodeResponse } from '@ordewell/core';
 import { patient, removeDir, unusedPort } from '@ordewell/core/testing';
 import { daemonBuild, daemonBuildFailure } from '../../__tests__/daemonBuild';
 import { TestPhone, until } from './testPhone';
@@ -169,9 +169,14 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     await linkUp(0);
     await local(0, 'POST', `/api/plans/s1/converse/start${at}`, { goal: 'What does this project do?', workspace });
 
-    // Pairs, with the code a person would scan.
+    // Pairs, with the code a person would type: a wrong one finds nothing, and the right one the QR code's own invite.
     const phone = new TestPhone();
-    await phone.pair((await local<PairPhoneResponse>(0, 'POST', '/api/phones/pair')).uri, 'Pocket');
+    const { id, uri } = await local<PairPhoneResponse>(0, 'POST', '/api/phones/pair');
+    const typed = await local<TypedCodeResponse>(0, 'POST', `/api/phones/pair/${id}/code`);
+    expect(typed.relay).toBe(relay);
+    await expect(phone.type(relay, `${typed.code.slice(1)}${typed.code[0] === '7' ? '8' : '7'}`)).rejects.toThrow('refused with 404 no-code');
+    expect(await phone.type(relay, typed.code)).toBe(uri);
+    await phone.pair(uri, 'Pocket');
     await phone.connect();
     const [listed] = (await local<PhonesResponse>(0, 'GET', '/api/phones')).phones;
     expect(listed.name).toBe('Pocket');
@@ -247,7 +252,7 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
 
     // Neither daemon said a word of what passed.
     const log = daemons.map(({ output }) => output()).join('\n');
-    for (const secret of [phone.invite.secret, phone.invite.pairing, phone.invite.noise, phone.invite.room, phone.key, 'Pocket', 'run the tests']) {
+    for (const secret of [typed.code, phone.invite.secret, phone.invite.pairing, phone.invite.noise, phone.invite.room, phone.key, 'Pocket', 'run the tests']) {
       expect(log).not.toContain(secret);
     }
   }, patient(180_000));

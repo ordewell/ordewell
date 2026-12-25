@@ -160,6 +160,13 @@ export interface TaskShell {
   end(): void;
 }
 
+/** Where a child plan's worktrees come from: the user's checkout, which holds their git directories and installs (ADR-0055 D11). */
+export interface DelegatedFrom {
+  stateRoot: string;
+  /** The repositories of the child's code root, relative to it and so to the state root. */
+  repos(): readonly string[];
+}
+
 export interface IFileSystem {
   readFile(path: string, opts?: ReadFileOpts): Promise<ToolOutcome>;
   readFiles(paths: string[]): Promise<ToolOutcome>;
@@ -202,8 +209,12 @@ export interface IFileSystem {
   endSession?(): void;
   /** Whether a command can run sealed on this host (ADR-0036 S6); where it cannot, the session's one notice says so. */
   canSeal?(): Promise<boolean>;
-  /** The same adapter at another workspace: what a child's planner reads, its code root being a task's worktree (ADR-0055 D5). */
-  rootedAt?(workspace: string): IFileSystem;
+  /**
+   * The same adapter at another workspace: what a child's planner reads, its
+   * code root being a task's worktree (ADR-0055 D5). `from` is what its sealed
+   * runs also read, of the checkout that worktree was cut from (ADR-0036 S1).
+   */
+  rootedAt?(workspace: string, from?: DelegatedFrom): IFileSystem;
   /** A read-only task's shell at `site`, held to this session's allowlist and never asking (ADR-0046). */
   taskShell?(site: TaskShellSite): TaskShell;
 }

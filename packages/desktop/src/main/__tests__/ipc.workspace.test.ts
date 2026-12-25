@@ -212,8 +212,9 @@ describe('a remote window', () => {
   it('lists, pairs and removes the phones of its machine, never this one\'s (ADR-0088)', async () => {
     await invoke(CHANNELS.daemonCall, 'phones.list');
     await invoke(CHANNELS.daemonCall, 'phones.pair');
+    await invoke(CHANNELS.daemonCall, 'phones.typedCode', { id: 'EBESExQVFhcYGRobHB0eHw' });
     await invoke(CHANNELS.daemonCall, 'phones.remove', { id: 'ICEiIyQlJicoKSorLC0uLw' });
-    expect(remoteCalls).toEqual(['/api/phones', '/api/phones/pair', '/api/phones/ICEiIyQlJicoKSorLC0uLw'].map((path) => ({ host: 'me@devbox', path })));
+    expect(remoteCalls).toEqual(['/api/phones', '/api/phones/pair', '/api/phones/pair/EBESExQVFhcYGRobHB0eHw/code', '/api/phones/ICEiIyQlJicoKSorLC0uLw'].map((path) => ({ host: 'me@devbox', path })));
     expect(local.call).not.toHaveBeenCalled();
   });
 

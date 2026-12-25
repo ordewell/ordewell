@@ -4962,6 +4962,14 @@ daemon's snapshot.
 *Avoid:* "tunnel" (no HTTP or socket bytes pass), "resume" for a stream opened
 again, "phone API" (there is no second one).
 
+**Typed code** (`makeTypedCode`, `sealUnderCode`; ADR-0088): twelve characters that
+stand for an open pairing invite, shown under its QR code for a phone with no camera
+at hand. The computer leaves the invite at the relay's **code desk** (`CodeDesk`),
+sealed under a key only the code gives; the phone takes it from there and pairs as if
+it had scanned.
+*Avoid:* "PIN", "confirmation code" (nothing is compared), "pairing code" for the
+typed one alone (the QR code is one too).
+
 **Relay link** (`RelayLink`, `web/server/phone/`; ADR-0088): the computer's one
 connection to the relay, held by whichever of its daemons holds the **link
 lease** (`link.json`), and what each paired phone reaches that daemon through.
@@ -5121,7 +5129,8 @@ command run where it can compute anything and change nothing, so that no
 classifier has to vouch for it: the workspace read-only (a throwaway overlay on
 a bubblewrap that has one), its own *scratch directory* writable and its `HOME`,
 nothing else readable but the system's executables, libraries and minimal
-configuration, no network, none of the host's environment beyond `PATH` and
+configuration (and for a child plan, whose workspace is a task's worktree, the
+git directories and installed packages of the checkout it was cut from), no network, none of the host's environment beyond `PATH` and
 the locale, a `/tmp` of its own, limits on processes, memory and wall time, and
 dying with its parent. That holds as written on Linux. On macOS three things
 no Seatbelt rule closes stay open to it: what the user's other processes hold

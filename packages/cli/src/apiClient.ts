@@ -86,6 +86,7 @@ import type {
   OkResponse,
   EndInviteResponse,
   PairPhoneResponse,
+  TypedCodeResponse,
   PhonesResponse,
   GlobalRunSettings,
   PlanResponse,
@@ -548,6 +549,11 @@ export class ApiClient {
   /** An invite for one phone. Its `uri` is a secret: it is shown, and never logged or kept. */
   pairPhone(): Promise<PairPhoneResponse> {
     return this.call('phones.pair', 'Failed to make a pairing code', {});
+  }
+
+  /** The invite `id` as a code to type, as secret as its `uri`. The daemon asks the relay first, so this can take seconds. */
+  typedCode(id: string): Promise<TypedCodeResponse> {
+    return this.call('phones.typedCode', 'Failed to make a code to type', { params: { id } });
   }
 
   /** Ends the invite `id`, unless a phone has taken it already. */

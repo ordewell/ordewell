@@ -160,6 +160,9 @@ process.
   sandbox's own processes.
 - A tool that must write to read fails, such as `cargo metadata` on a crate
   without a committed `Cargo.lock`. The planner is told the sandbox stopped it.
+- On macOS with Xcode selected, a sealed run finds `git`, `make` and `python3`
+  by name. `/usr/bin/git` in full, `xcrun` and the compilers fail in one, since
+  Apple's stand-ins there start Xcode itself.
 - A sealed run sees only the workspace and the system's own files: a tool
   installed under your home directory (`~/.nvm`, `~/.cargo/bin`) does not
   start in one, and nothing it needs from the network or your accounts works.

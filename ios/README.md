@@ -12,7 +12,7 @@ shows a pairing code yet.
 |---|---|
 | `Signing.xcconfig` | The team and bundle id the app is signed with, and where your own go (below). |
 | `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, `App/Info.plist` and `App/Ordewell.entitlements` are generated from it and never committed. |
-| `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner and pairing, demo mode and settings, with the icon and the privacy manifest. |
+| `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner, the code to type and pairing, demo mode and settings, with the icon and the privacy manifest. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
 OrdewellKit holds:
@@ -39,7 +39,8 @@ OrdewellKit holds:
   connect for every attempt, only while the app is in the foreground,
   WebSocket pings, and a jittered reconnect that a network change skips. A phone
   the computer removed (HTTP 403, or close code 4003) stops asking.
-- `Pairing/`: the phone's side of the pairing handshake, the list of paired
+- `Pairing/`: a typed code's invite taken from the relay (`TypedCodeLookup`, with
+  `Wire/TypedCode`), the phone's side of the pairing handshake, the list of paired
   computers, and a `ComputerLink` for each: it handshakes with the computer when
   the relay says it is there, and says *connected* only once the computer has
   answered. `ComputerLink.send` and `onMessage` carry whole messages inside the
@@ -179,8 +180,9 @@ open Ordewell.xcodeproj
 ```
 
 Run the `Ordewell` scheme on an iPhone or iPad simulator, and tap *Try the
-demo*. The simulator has no camera, so *Pair a computer* takes a link from the
-clipboard, `ordewell://pair?...`; the vectors in `protocol/vectors/wire.json` under
+demo*. The simulator has no camera, so *Pair a computer* offers to type the code, and takes
+a link from the clipboard, `ordewell://pair?...`. The app asks `relay.ordewell.ai` for
+a typed code: for a relay of your own, tap *I run my own relay* first. For the link, the vectors in `protocol/vectors/wire.json` under
 `pairingUri` are valid ones, though each has long expired.
 
 From the command line, as CI builds it:

@@ -13,6 +13,10 @@ no port. With no relay set, Ordewell connects to nothing.
 Messages between your phone and your computer are end-to-end encrypted. The
 relay cannot read them, and it stores none. A changed message is refused.
 
+The one thing it holds for you is a pairing code you may type: for five minutes, the
+same details as in the QR code, encrypted with a key made from the twelve characters
+on your screen, which the relay does not have.
+
 The relay can see which computer and phone keys connect, when, from which IP
 address, and how large the messages are and when they are sent. It can also
 delay or drop them. On Cloudflare, so can Cloudflare. The details are in
@@ -72,8 +76,13 @@ Or in the desktop app: **Settings > Phones > Pair a phone**. In a window on
 another machine, this pairs the phone with that machine.
 
 On the iPhone, choose **Pair a computer** and scan the code. The phone asks
-which computer it is before it pairs. The terminal also prints the code as text,
-to paste in the app instead.
+which computer it is before it pairs.
+
+No camera at hand? Under the QR code are twelve letters and digits. Tap **Type a
+code** in the app and type them: capitals, spaces and dashes do not matter. If the
+computer shows your relay's address beside the code, tap **I run my own relay** and
+type that too. A relay from before typed codes has to be deployed again first. The
+terminal also prints the code as a link, to paste in the app instead.
 
 The code works once, for five minutes, and only until you close it or stop the
 command. Anyone who sees it in that time can pair their own phone, so do not

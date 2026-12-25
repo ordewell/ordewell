@@ -83,6 +83,7 @@ function host(isolation: FakeWorktreeIsolation, sessionId?: string, opts: { fail
           if (opts.failVerdictAppend && events.some((e) => e.type === 'verdict')) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
           if (!dead) { appended.push(events.map((e) => e.type)); file.append(events); }
         },
+        close: () => file.close?.(),
       };
     },
   });

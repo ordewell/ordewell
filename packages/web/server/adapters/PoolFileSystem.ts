@@ -19,6 +19,7 @@ import {
   type ReadFileOpts,
   type ShellLaunch,
   type ToolOutcome,
+  type DelegatedFrom,
 } from '@ordewell/core';
 import { promises as fs } from 'fs';
 import * as path from 'path';
@@ -38,9 +39,9 @@ const SEARCH_TIMEOUT_MS = 20_000;
 const BASH_TIMEOUT_MS = 120_000;
 
 export class PoolFileSystem extends BaseFileSystem {
-  constructor(private workspaceRoot: string) { super(); }
+  constructor(private workspaceRoot: string, from?: DelegatedFrom) { super(undefined, undefined, from); }
   getWorkspaceRoot(): string { return this.workspaceRoot; }
-  rootedAt(workspace: string): PoolFileSystem { return new PoolFileSystem(workspace); }
+  rootedAt(workspace: string, from?: DelegatedFrom): PoolFileSystem { return new PoolFileSystem(workspace, from); }
 
   /**
    * PATH for the search subprocesses. `execFile` starts them with no shell, so

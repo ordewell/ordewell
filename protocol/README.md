@@ -48,6 +48,25 @@ Adding a vector: edit the JSON by hand, and re-sign an `auth` entry with its
 `signer`'s seed from `keys` if you change its signed fields. Run core's tests
 (`npm exec -w packages/core -- vitest run src/remote/relay`).
 
+## vectors/code.json
+
+A pairing code to type (ADR-0088, "A typed code"). The computer's half is
+`packages/core/src/remote/noise/typedCode.ts`, the phone's OrdewellKit's
+`TypedCode`, and the relay's `relay/src/codec.ts`.
+
+| Key | What |
+|---|---|
+| `typed` | What a person types and the characters of a `code` a reader takes from it, whole or not. |
+| `days` | The days whose key a phone tries at `now`. |
+| `sealed` | A `code` and the invite's `uri` with each step: the `day` it `expires` on, `slow` (PBKDF2's 32 bytes), the `address`, the `key` and the `sealed` bytes. |
+| `refused` | Sealed bytes that `code` does not open on `day`. |
+| `requests` | The bodies of `POST /v1/code`, as the relay reads them. |
+| `answers` | The body of its 200, as the phone reads it. |
+
+`slow` and `key` are lower-case hex; `address` and `sealed` are unpadded base64url,
+as on the wire. The values were made with Python's `hashlib` and `cryptography`
+from the ADR's steps, not with our code. Make a new one the same way.
+
 ## vectors/noise/
 
 The end-to-end layer inside DATA frames: Noise rev 34 on

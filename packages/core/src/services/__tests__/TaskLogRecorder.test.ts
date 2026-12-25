@@ -129,6 +129,66 @@ describe('TaskLogRecorder', () => {
     expect(recorder.note('s2', 't1', note)).toBe(false);
   });
 
+  it('closes an attempt\'s log once its runner exits, after the last of it is written, and never before (#789)', async () => {
+    const steps: string[] = [];
+    const log = (attempt: number): TaskLogFile => ({
+      attempt,
+      append: (events) => { steps.push(`${attempt}: ${events.map((e) => e.type).join(' ')}`); },
+      close: () => { steps.push(`${attempt}: closed`); },
+    });
+    const files = [log(1), log(2)];
+    const recorder = new TaskLogRecorder({ broadcast: () => {}, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open: () => files.shift()! });
+    const first = new FakeRunnerSession('s1', 't1');
+    const second = new FakeRunnerSession('s2', 't1');
+    await recorder.wrap(handing(first)).spawn(spawnOpts);
+    first.emitEvent({ type: 'turn_start', text: 'Do it' });
+    await recorder.wrap(handing(second)).spawn(spawnOpts);
+    second.emitEvent({ type: 'turn_start', text: 'Again' });
+
+    first.emitEvent({ type: 'assistant_text', runId: 'r0', text: 'last words' });
+    first.emitExit(0);
+    second.emitEvent({ type: 'assistant_text', runId: 'r0', text: 'still at it' });
+    second.emitExit(1);
+
+    expect(steps).toEqual(['1: turn_start', '2: turn_start', '1: text runner_ended', '1: closed', '2: text runner_ended', '2: closed']);
+  });
+
+  it('closes every log still open as its host goes, an attempt a later one replaced too, once each is written (#789)', async () => {
+    const steps: string[] = [];
+    let opened = 0;
+    const open = (): TaskLogFile => {
+      const attempt = ++opened;
+      return { attempt, append: (events) => { steps.push(`${attempt}: ${events.map((e) => e.type).join(' ')}`); }, close: () => { steps.push(`${attempt}: closed`); } };
+    };
+    const recorder = new TaskLogRecorder({ broadcast: () => {}, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), open });
+    await recorder.wrap(handing(new FakeRunnerSession('s1', 't1'))).spawn(spawnOpts);
+    const latest = new FakeRunnerSession('s2', 't1');
+    await recorder.wrap(handing(latest)).spawn(spawnOpts);
+    latest.emitEvent({ type: 'assistant_text', runId: 'r0', text: 'held back' });
+
+    recorder.leave();
+    latest.emitExit(0);
+
+    expect(steps.slice(0, 1)).toEqual(['2: text']);
+    expect(steps.slice(1).sort()).toEqual(['1: closed', '2: closed']);
+  });
+
+  it('closes the log it opened for a note alone, written or not (#789)', () => {
+    const close = vi.fn();
+    let full = false;
+    const recorder = new TaskLogRecorder({
+      broadcast: () => {}, location: () => ({ baseDir: '/ws', sessionId: 'sess' }), logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
+      open: () => ({ attempt: 1, append: () => { if (full) throw new Error('no space left on device'); }, close }),
+    });
+    const note: TaskLogEvent = { type: 'handoff', handoff: { summary: 'Completed by the user', findings: [], findingCount: 0 } };
+
+    expect(recorder.note(undefined, 'u1', note)).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    full = true;
+    expect(recorder.note(undefined, 'u1', note)).toBe(false);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
   it('opens a log of its own for a note made with no session, as a user task\'s completion is, and sends it', () => {
     const file = memoryFile(3);
     const open = vi.fn(() => file);

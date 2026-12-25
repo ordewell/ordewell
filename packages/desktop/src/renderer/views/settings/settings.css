@@ -108,8 +108,14 @@
 .settings-phones-problem { color: var(--ow-status-failed); }
 /* The dialog holds focus only until a button takes it: no ring round the whole of it. */
 .phone-pair:focus { outline: none; }
-/* White in every theme, and sized so each module is a few pixels: a camera reads it from an arm's length. */
-.phone-pair-code { display: block; flex: none; align-self: center; width: min(340px, 100%); aspect-ratio: 1; margin: var(--ow-space-2) 0; border-radius: var(--ow-radius-md); background: #fff; }
+/* White in every theme, and sized so each module is a few pixels: a camera reads it from an arm's length. In a short window, or with large text, it gives way so the code to type is seen without scrolling. */
+.phone-pair-code { display: block; flex: none; align-self: center; width: min(340px, 100%, max(220px, 100vh - 370px)); aspect-ratio: 1; margin: var(--ow-space-2) 0; border-radius: var(--ow-radius-md); background: #fff; }
 div.phone-pair-code { background: var(--ow-surface-inset); }
+/* As tall as it will be before the code is there. */
+.phone-pair-typed { display: flex; flex-direction: column; align-items: center; gap: var(--ow-space-1); min-height: 64px; margin-bottom: var(--ow-space-1); text-align: center; }
+.phone-pair-typed p { margin: 0; }
+/* Evenly spaced, so that no group reads as one with the next, and wrapped between them only. */
+.phone-pair-groups { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.75em; font-family: var(--ow-font-mono); font-size: 26px; font-weight: 600; line-height: 1.4; letter-spacing: 0.06em; user-select: text; }
+.phone-pair-relay { overflow-wrap: anywhere; user-select: text; }
 .phone-pair-left { text-align: center; font-variant-numeric: tabular-nums; }
 .phone-pair .session-confirm-actions { padding-top: var(--ow-space-3); }

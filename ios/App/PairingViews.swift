@@ -1,11 +1,13 @@
 import OrdewellKit
 import SwiftUI
 
-/// A scanned, pasted or opened pairing link. It asks which computer this is
+/// A scanned, typed, pasted or opened pairing link. It asks which computer this is
 /// before it pairs, wherever the link came from: any web page or message can
 /// open one.
 struct InviteView: View {
     let uri: String
+    /// A typed code stood for it, so what is said of a new one is to type it.
+    let typed: Bool
     @Binding var path: [Route]
     @EnvironmentObject private var computers: ComputerStore
     @EnvironmentObject private var links: ComputerLinks
@@ -91,11 +93,15 @@ struct InviteView: View {
         Notice(problem.title, symbol: "exclamationmark.circle", text: problem.detail) {
             if problem.canRetry {
                 Button("Try again") { self.problem = nil }.mainAction()
-                Button("Scan a new code") { path = [.scan] }.buttonStyle(.borderless)
+                newCode.buttonStyle(.borderless)
             } else {
-                Button("Scan a new code") { path = [.scan] }.mainAction()
+                newCode.mainAction()
             }
         }
+    }
+
+    private var newCode: some View {
+        Button(typed ? "Type a new code" : "Scan a new code") { path = [typed ? .typeCode : .scan] }
     }
 
     private func computerName(_ invite: PairingInvite) -> String? {
@@ -131,7 +137,7 @@ struct InviteView: View {
         case PairingError.noAnswer:
             return Problem(
                 title: "The computer did not answer",
-                detail: "It may have refused the code, or already pair with as many phones as it can. Show a new code and scan that.", canRetry: true
+                detail: "It may have refused the code, or already pair with as many phones as it can. Show a new code there and use that.", canRetry: true
             )
         case PairingError.connection(.clock):
             return Problem(title: "Check this phone’s clock", detail: "It is more than a minute off, so this phone cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
@@ -153,7 +159,7 @@ struct InviteView: View {
         case .expiryTooFar:
             return Problem(title: "Check this phone’s clock", detail: "It does not agree with the computer’s. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: false)
         case .unsupportedVersion:
-            return Problem(title: "This code is from a newer Ordewell", detail: "Update this app, then scan the code again.", canRetry: false)
+            return Problem(title: "This code is from a newer Ordewell", detail: "Update this app, then pair again.", canRetry: false)
         case .badRelayURL:
             return Problem(title: "Unknown relay", detail: "The code names a relay this app will not connect to.", canRetry: false)
         default:
