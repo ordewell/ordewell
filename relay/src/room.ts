@@ -236,17 +236,26 @@ export class RelayRoom extends DurableObject<Env> {
     const spent = this.spend(who, message.byteLength);
     const lot = this.countFrame(who);
     ws.serializeAttachment(who);
+    try {
+      await this.read(ws, who, new Uint8Array(message), spent);
+    } finally {
+      // Whatever came of the frame, or a bad one in this place would leave all that follow unpaid. Last, and
+      // after the frame went on: a wait before it would let the next one pass it.
+      if (lot) await this.payLot(ws, who.from);
+    }
+  }
+
+  /** Passes one frame on or acts on it, or closes a socket that may not send it. */
+  private async read(ws: WebSocket, who: Attachment, message: Uint8Array, spent: 'frames' | 'bytes' | undefined): Promise<void> {
     if (this.dayOver()) return this.endDay();
     if (spent) return this.cut(ws, spent, CLOSE.rateLimited, `too many ${spent}`);
 
-    const frame = decodeFrame(new Uint8Array(message), who.role);
+    const frame = decodeFrame(message, who.role);
     if (!frame.ok) return this.cut(ws, 'bad-frame', CLOSE.badFrame, frame.error);
 
     if (frame.value.kind === 'control') await this.control(ws, frame.value.message);
     else if (who.role === 'phone') this.fromPhone(ws, who, frame.value);
     else this.fromComputer(ws, frame.value);
-    // Last, and after the frame went on: a wait before it would let the next one pass it.
-    if (lot) await this.payLot(ws, who.from);
   }
 
   /** Counts a frame, in the room's day and in the lot its address has paid for. True when that was the lot's last. */
@@ -312,7 +321,11 @@ export class RelayRoom extends DurableObject<Env> {
     const lot = who !== undefined && this.countFrame(who);
     if (who) ws.serializeAttachment({ ...who, late } satisfies Attachment);
     // A frame before the reset, which loses what is counted as it happens.
-    if (late === MAX_FRAMES_AFTER_CLOSE) count(this.env, 'cut', 'ignored-close');
+    if (late === MAX_FRAMES_AFTER_CLOSE) {
+      count(this.env, 'cut', 'ignored-close');
+      // The reset takes the sockets, and with them what the room has used of its day.
+      this.save();
+    }
     if (late <= MAX_FRAMES_AFTER_CLOSE) return lot ? this.payLot(ws, who.from) : undefined;
     // There is no way to drop one socket. Those the room still serves dial again.
     this.ctx.abort('a closed socket went on sending');
@@ -484,7 +497,7 @@ export class RelayRoom extends DurableObject<Env> {
   private left(ws: WebSocket): void {
     const who = attachmentOf(ws);
     if (!who) return;
-    this.lastLeft();
+    this.keepToday();
     if (who.role === 'computer') {
       if (this.live(DAEMON).length > 0) return;
       for (const phone of this.phones()) send(phone, presence(who.room, false));
@@ -494,9 +507,11 @@ export class RelayRoom extends DurableObject<Env> {
     }
   }
 
-  /** What the room used is with its sockets. When none is left it is written, if that is worth a row. */
-  private lastLeft(): void {
-    if (!this.record || this.ctx.getWebSockets().some((ws) => ws.readyState === OPEN)) return;
+  /** What the room used of its day was with the socket that left: another takes it, or it is written if that is worth a row. */
+  private keepToday(): void {
+    const other = this.ctx.getWebSockets().find((ws) => ws.readyState === OPEN);
+    if (other) return amend(other, { today: this.today });
+    if (!this.record) return;
     const written = usedToday(this.record.today, Date.now()).used;
     if (usedToday(this.today, Date.now()).used - written >= budgets(this.env).lot) this.save();
   }

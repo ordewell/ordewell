@@ -67,8 +67,12 @@ export const ADDRESS_FRAMES: Rate = { burst: 51_200, perSecond: 5120 };
  */
 export const FRAMES_PER_LOT = 2048;
 
-/** The frames a connect pays for itself. A phone that only looks sends fewer, and so asks nothing more. */
-export const FIRST_FRAMES = 256;
+/**
+ * The frames a connect pays for itself. A phone that only looks sends fewer, and
+ * so asks nothing more. A side that is dropped each time it gets in, twice a
+ * minute, uses some half of its address's day.
+ */
+export const FIRST_FRAMES = 128;
 
 /** What a connect is billed for, in frames: the requests to its room, to its address's meter and, at times, to everyone's. */
 export const CONNECT_FRAMES = 60;
@@ -82,8 +86,9 @@ export const CONNECT_FRAMES = 60;
  * - A room, 500,000 frames: that for eight hours, or two such phones for four.
  * - An address, 1,000,000: two rooms at their most, or four people who each watch
  *   so for four hours. No one computer can use up what others behind the address
- *   have. More would let two addresses end the relay's day.
- * - Everyone, 1,400,000 frames: what is left is for those already connected.
+ *   have. Two addresses at their most end everyone's day; one alone cannot.
+ * - Everyone, 1,400,000 frames: what is left is for those already connected,
+ *   but for an address that has used as much as a room may.
  * - Everyone, 60,000 requests to the Worker. The website shares these, and a
  *   refused request is one too, so 40,000 are left for it and for refusals.
  * A count is written, and told to everyone's, once in 1/128 of the day's frames
@@ -93,8 +98,12 @@ export const DAY = {
   requests: 100_000, framesPerRequest: 20, room: 0.25, address: 0.5, everyoneFrames: 0.7, everyoneRequests: 0.6, lots: 128, requestLots: 2000,
 } as const;
 
-/** How long a front Worker goes by what it was told of everyone's day. One that is asked for much hears it sooner. */
-export const ASK_EVERYONE_EVERY_MS = 10 * 60 * 1000;
+/**
+ * How long a front Worker goes by what it was told of a day, everyone's or an
+ * address's that is used up. No longer, or an answer from an object whose clock
+ * is still before midnight would refuse people for all of the next day.
+ */
+export const REMEMBER_DAY_MS = 10 * 60 * 1000;
 
 /**
  * Connects of one key that its room lets in. A phone or a computer that is

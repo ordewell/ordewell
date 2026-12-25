@@ -45,7 +45,7 @@ const REFUSALS: Record<Refusal, { status: number; text: string; retryAfter?: num
   'code-taken': { status: 409, text: 'this code is in use' },
   'code-limit': { status: 429, text: 'too many typed codes', retryAfter: RETRY_AFTER.limited },
   stopped: { status: 503, text: 'the relay is stopped', retryAfter: RETRY_AFTER.closed },
-  'limit-reached': { status: 503, text: 'the relay has used up its limit for now', retryAfter: RETRY_AFTER.closed },
+  'limit-reached': { status: 503, text: 'the relay has used up its limit for now', retryAfter: 'tomorrow' },
   unavailable: { status: 503, text: 'the relay cannot take this now', retryAfter: RETRY_AFTER.unavailable },
 };
 

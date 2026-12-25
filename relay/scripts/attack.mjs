@@ -366,7 +366,7 @@ const unfiltered = {
     const taken = sockets.reduce((sum, { line }) => sum + line.frames, 0);
     const closed = sockets.filter(({ line }) => line.code === 4008).length;
     // Of each socket its connect's own frames are not counted by the second.
-    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 256;
+    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 128;
     return [closed > 0 && taken <= most, { rooms: 100, closed, taken, most: Math.round(most) }];
   },
 };

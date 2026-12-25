@@ -50,7 +50,7 @@ it('one person whose two phones watch four tasks stream for four hours is within
   expect(asked).toBeLessThan((60 * perMinute) / 512 / 3);
   expect(writes).toBe(0);
   // They look at it a hundred times more, and the neighbours are let in after them.
-  for (let i = 0; i < 100; i++) expect(await meterOf(home).enter(316)).toBe(true);
+  for (let i = 0; i < 100; i++) expect(await meterOf(home).enter(188)).toBe(true);
   const neighbour = await identity();
   await open({ signer: neighbour, role: 'computer', room: neighbour.key, from: home });
 });

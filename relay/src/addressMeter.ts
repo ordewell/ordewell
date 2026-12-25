@@ -26,17 +26,26 @@ export class AddressMeter extends DurableObject<Env> {
   /** Exact while this is awake. After a sleep it is what was stored, which is right on average. */
   private today = this.ctx.storage.kv.get<Used>(TODAY);
 
-  /** Takes `price` frames off the address's day. False once that is used up. */
-  enter(price: number): boolean {
+  /** The day on which this was told that everyone's is used up. */
+  private everyoneOver = -1;
+
+  /**
+   * Takes `price` frames off the address's day. False once that is used up. `told`
+   * is how many of them everyone's day is told of: a connect's own may never come.
+   */
+  enter(price: number, told = price): boolean {
     const now = Date.now();
     this.today = usedToday(this.today, now);
-    const { address } = budgets(this.env);
+    const all = budgets(this.env);
+    // What is left of everyone's day is for those who used little of it: no more than one room may.
+    if (this.everyoneOver === this.today.day && this.today.used >= all.room) return false;
+    const { address } = all;
     // What is left is less than that. All of it is taken, so that the day stays over through a sleep.
     if (this.today.used + price > address) {
-      if (this.today.used < address) this.pay(address - this.today.used, now);
+      if (this.today.used < address) this.pay(address - this.today.used, 0, now);
       return false;
     }
-    this.pay(price, now);
+    this.pay(price, told, now);
     return true;
   }
 
@@ -49,18 +58,26 @@ export class AddressMeter extends DurableObject<Env> {
     return take(this.frames, ADDRESS_FRAMES, count, Date.now()) && this.enter(count);
   }
 
-  private pay(count: number, now: number): void {
+  private pay(count: number, told: number, now: number): void {
     const { address, lot } = budgets(this.env);
     const today = usedToday(this.today, now);
     const before = today.used;
     this.today = { ...today, used: before + count };
-    const lots = lotsFor(count, lot);
     const kept = usedToday(this.ctx.storage.kv.get<Used>(TODAY), now);
-    let store = kept.used + lots * lot;
+    let store = kept.used + lotsFor(count, lot) * lot;
     // A day that is used up stays so through a sleep.
     if (before < address && this.today.used >= address) store = Math.max(store, address);
     if (store > kept.used) void this.store({ ...kept, used: store }, now);
-    if (lots > 0) this.ctx.waitUntil(everyoneOf(this.env).spent('frames', lots * lot).catch(() => undefined));
+    const lots = lotsFor(told, lot);
+    if (lots > 0) this.ctx.waitUntil(this.tellEveryone(lots * lot, today.day));
+  }
+
+  private async tellEveryone(frames: number, day: number): Promise<void> {
+    try {
+      if (await everyoneOf(this.env).spent('frames', frames)) this.everyoneOver = day;
+    } catch {
+      // The count is a little low.
+    }
   }
 
   private async store(today: Used, now: number): Promise<void> {

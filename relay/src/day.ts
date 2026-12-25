@@ -12,7 +12,7 @@
  */
 import type { AddressMeter } from './addressMeter';
 import type { Refusal } from './counts';
-import { ASK_EVERYONE_EVERY_MS, CONNECT_FRAMES, DAY, FIRST_FRAMES, RETRY_AFTER } from './limits';
+import { CONNECT_FRAMES, DAY, FIRST_FRAMES, REMEMBER_DAY_MS, RETRY_AFTER } from './limits';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -33,8 +33,9 @@ export const untilTomorrow = (now: number): number => Math.min(RETRY_AFTER.close
 
 /** The parts of the day's requests that each may have, in what each is counted in. */
 export function budgets(env: Env): { room: number; address: number; everyone: { frames: number; requests: number }; lot: number; requestLot: number } {
-  const set = Number(env.RELAY_DAY_REQUESTS);
-  const requests = Number.isFinite(set) && set > 0 ? set : DAY.requests;
+  const set = (env.RELAY_DAY_REQUESTS ?? '').trim();
+  // Digits alone: `10M` must not be read as 10. In less than 1,000 not one connect fits.
+  const requests = /^\d{4,12}$/.test(set) && Number(set) >= 1000 ? Number(set) : DAY.requests;
   const frames = requests * DAY.framesPerRequest;
   return {
     room: frames * DAY.room,
@@ -51,17 +52,20 @@ export const lotsFor = (amount: number, lot: number): number => Math.floor(amoun
 /** The one meter that counts for the whole relay. No client's address has this name. */
 export const everyoneOf = (env: Env): DurableObjectStub<AddressMeter> => env.ADDRESS_METER.getByName('everyone');
 
-/** What a connect, or a request about a typed code, costs its address: the objects it is billed for, and a connect's first frames. */
+/**
+ * What a connect, or a request about a typed code, costs its address: the objects
+ * it is billed for, and a connect's first frames. Everyone's day is told of the
+ * objects alone, or it would be over after 7,000 connects that send nothing.
+ */
 export const PRICE = { connect: CONNECT_FRAMES + FIRST_FRAMES, code: CONNECT_FRAMES } as const;
 
 // What this isolate was told, so that a flood of what is refused asks no object.
 let everyone = { full: false, day: 0, until: 0 };
-let spentOn = 0;
-const spent = new Set<string>();
+const spent = new Map<string, { day: number; until: number }>();
 const MOST_REMEMBERED = 10_000;
 
 function learn(full: boolean, now: number): void {
-  everyone = { full, day: dayOf(now), until: full ? midnightAfter(now) : now + ASK_EVERYONE_EVERY_MS };
+  everyone = { full, day: dayOf(now), until: now + REMEMBER_DAY_MS };
 }
 
 const known = (now: number): boolean => everyone.day === dayOf(now) && now < everyone.until;
@@ -91,10 +95,10 @@ export async function dayOver(env: Env, from: string, price: number): Promise<Re
     }
   }
   if (known(now) && everyone.full) return 'day-full';
-  if (spentOn !== dayOf(now) || spent.size >= MOST_REMEMBERED) spent.clear();
-  spentOn = dayOf(now);
-  if (spent.has(from)) return 'day-limit';
-  if (await env.ADDRESS_METER.getByName(from).enter(price)) return undefined;
-  spent.add(from);
+  const told = spent.get(from);
+  if (told && told.day === dayOf(now) && now < told.until) return 'day-limit';
+  if (await env.ADDRESS_METER.getByName(from).enter(price, CONNECT_FRAMES)) return undefined;
+  if (spent.size >= MOST_REMEMBERED) spent.clear();
+  spent.set(from, { day: dayOf(now), until: now + REMEMBER_DAY_MS });
   return 'day-limit';
 }
