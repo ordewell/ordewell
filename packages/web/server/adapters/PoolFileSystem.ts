@@ -9,7 +9,8 @@ import {
   type GrepRegex,
   filterFallbackByAnchoredInclude,
   applyHeadLimit,
-  formatSearchOutput,
+  printedRows,
+  searchOutcome,
   headLines,
   researchToolsPath,
   withPath,
@@ -132,12 +133,8 @@ export class PoolFileSystem extends BaseFileSystem {
       if (result.code !== 0 && result.code !== 1 && !result.stdout) {
         return { success: false, output: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, truncated: false };
       }
-      const capped = applyHeadLimit(result.stdout, headLimit);
-      return {
-        success: true,
-        output: formatSearchOutput(capped, anchor, { emptyMessage: 'No files matched.', hint: 'Narrow the pattern.' }),
-        truncated: capped.truncated,
-      };
+      const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
+      return searchOutcome(capped, anchor, { emptyMessage: 'No files matched.', hint: 'Narrow the pattern.' });
     }
 
     // `find -path` treats `*` as crossing `/`, so `**` is not recursive there.
@@ -153,15 +150,11 @@ export class PoolFileSystem extends BaseFileSystem {
     const env = { ...(this.searchEnv() ?? process.env) };
     env.MSYS = [env.MSYS, 'noglob'].filter(Boolean).join(' ');
     const result = await run('find', [findRoot, '-type', 'f', '-name', basename, ...excludeArgs], { timeout: SEARCH_TIMEOUT_MS, env });
-    if (result.code !== 0 && !result.stdout) {
+    if (result.code !== 0 && !result.stdout && !result.timedOut) {
       return { success: false, output: `Glob failed: ${result.stderr.trim() || 'find error'}`, truncated: false };
     }
-    const capped = applyHeadLimit(result.stdout, headLimit);
-    return {
-      success: true,
-      output: formatSearchOutput(capped, findRoot, { emptyMessage: 'No files matched.' }),
-      truncated: capped.truncated,
-    };
+    const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
+    return searchOutcome(capped, findRoot, { emptyMessage: 'No files matched.' });
   }
 
   /**
@@ -211,18 +204,15 @@ export class PoolFileSystem extends BaseFileSystem {
       return { success: false, output: `Search failed: ${result.stderr.trim() || 'search error'}`, truncated: false };
     }
 
+    const printed = printedRows(result);
     const filteredStdout = anchoredInclude
-      ? filterFallbackByAnchoredInclude(result.stdout, anchoredInclude, anchor, opts.outputMode)
-      : result.stdout;
-    const capped = applyHeadLimit(filteredStdout, headLimit);
+      ? filterFallbackByAnchoredInclude(printed, anchoredInclude, anchor, opts.outputMode)
+      : printed;
+    const capped = applyHeadLimit(filteredStdout, headLimit, result.timedOut);
     const hint = opts.outputMode === 'content'
       ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
       : 'Narrow with include/path.';
-    return {
-      success: true,
-      output: formatSearchOutput(capped, anchor, { emptyMessage: 'No matches found.', hint }),
-      truncated: capped.truncated,
-    };
+    return searchOutcome(capped, anchor, { emptyMessage: 'No matches found.', hint });
   }
 
   protected async listDirImpl(absPath: string, depth: number): Promise<ToolOutcome> {

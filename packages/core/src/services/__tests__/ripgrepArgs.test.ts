@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
-import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, grepRegexFromProbe, toPosixClasses, filterFallbackByAnchoredInclude, applyHeadLimit, formatSearchOutput } from '../ripgrepArgs';
+import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, grepRegexFromProbe, toPosixClasses, filterFallbackByAnchoredInclude, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
 describe('buildGrepArgs', () => {
@@ -335,5 +335,31 @@ describe('formatSearchOutput', () => {
   it('returns the caller-supplied empty message rather than an empty string', () => {
     expect(formatSearchOutput(applyHeadLimit('', 100), '/repo', { emptyMessage: 'No matches found.' }))
       .toBe('No matches found.');
+  });
+});
+
+describe('a search killed at its time limit', () => {
+  const stopped = (stdout: string, headLimit = 100) =>
+    searchOutcome(applyHeadLimit(printedRows({ stdout, timedOut: true }), headLimit, true), '/repo', { emptyMessage: 'No matches found.', hint: 'Narrow it.', sep: '/' });
+
+  it('is a failed search when it found nothing yet, never "no matches"', () => {
+    const outcome = stopped('');
+    expect(outcome.success).toBe(false);
+    expect(outcome.output).not.toContain('No matches');
+    expect(outcome.output).toMatch(/time limit.*Narrow it\.$/);
+  });
+
+  it('keeps the rows it printed whole, and says there may be more', () => {
+    const outcome = stopped('/repo/a.ts\n/repo/src/b.ts\n/repo/src/half-a-na');
+    expect(outcome).toMatchObject({ success: true, truncated: true });
+    expect(outcome.output.split('\n').slice(0, 3)).toEqual(['a.ts', 'src/b.ts', '']);
+    expect(outcome.output).toContain('showing 2 of 2 results found before the search was stopped at its time limit; there may be more. Narrow it.');
+  });
+
+  it('changes nothing for a search that finished, its last row without a line break too', () => {
+    const finished = { stdout: '/repo/a.ts\n/repo/b.ts', timedOut: false };
+    expect(searchOutcome(applyHeadLimit(printedRows(finished), 100, false), '/repo', { emptyMessage: 'none', sep: '/' }))
+      .toEqual({ success: true, output: 'a.ts\nb.ts', truncated: false });
+    expect(searchOutcome(applyHeadLimit('', 100), '/repo', { emptyMessage: 'none' })).toEqual({ success: true, output: 'none', truncated: false });
   });
 });
