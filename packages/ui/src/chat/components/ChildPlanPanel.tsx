@@ -94,7 +94,12 @@ export function UndeliveredAnswers({ items, onDismiss, named = false }: { items:
 }
 
 /** Whose news it is: a panel shows only its own, and an empty id is nobody's in particular. */
-export interface ChildNotice { childId: string; message: string }
+export interface ChildNotice {
+  childId: string;
+  message: string;
+  /** The words or the answer that did not go, for a surface that keeps this until they do. */
+  about?: string;
+}
 
 export const NO_CHILD_NOTICE: ChildNotice = { childId: '', message: '' };
 

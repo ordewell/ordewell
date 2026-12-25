@@ -158,8 +158,15 @@ session's, in one line that opens onto the choice. The app makes the session's
 id once and the computer takes each id once, so a double tap or a lost
 connection cannot start it twice.
 
-A task and the settings are screens inside the session: the page names each to
-the app, which draws the title and the one way back.
+A subplanner, one inside it, a task of any of them and the settings are screens
+inside the session: the page names each to the app, which draws the title and the
+one way back, a level up at a time. The page also says where it is in words of its
+own (`place`). The app keeps them unread, in memory, and hands them to the page
+it makes when iOS has ended the last one.
+
+A subplanner has the main planner's own chat and plan, under the same filter. The
+changes of a subplanner's task are read by `children.taskDiff`, which a computer
+before that route refuses: the page then says to update Ordewell there.
 
 The sliders button in a session opens its settings, in the words of Desktop's
 Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,

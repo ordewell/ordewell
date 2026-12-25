@@ -180,6 +180,7 @@ describe('subplanners on a phone', () => {
     expect(field().value).toBe('Keep the old field');
     phone.answers.delete('children.message');
     await tap(shown(screen.getAllByRole('button', { name: 'Send' })));
+    expect(visible(/Its budget is spent/)).toBe(false);
     expect(phone.of('children.message').at(-1)).toEqual({ route: 'children.message', params: { id: 's1', childId: 's-two' }, body: { message: 'Keep the old field' } });
     expect(field().value).toBe('');
   });
@@ -201,6 +202,18 @@ describe('subplanners on a phone', () => {
     expect(visible(/Its budget is spent/)).toBe(true);
     await tap(shown(screen.getAllByRole('button', { name: 'OK' })));
     expect(visible(/Its budget is spent/)).toBe(false);
+  });
+
+  it('takes back the news of a refused answer once the next one lands', async () => {
+    const phone = await show();
+    await tap(tab(/^Plan/));
+    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: /A question waits in Rework the form/ }));
+    phone.answers.set('children.checkpointApprove', { status: 409, body: JSON.stringify({ error: 'It has moved on.', code: 'child_refused' }) });
+    await tap(shown(screen.getAllByRole('button', { name: /^Approve/ })));
+    expect(visible(/Not answered in Rework the form: It has moved on/)).toBe(true);
+    phone.answers.delete('children.checkpointApprove');
+    await tap(shown(screen.getAllByRole('button', { name: /^Approve/ })));
+    expect(visible(/Not answered in/)).toBe(false);
   });
 
   it('goes to a question once, and not again when the subplanner is opened for itself', async () => {

@@ -143,13 +143,15 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
   const [notice, setNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
   // Words that went are in the chat they went to, so that is said in passing; any other news waits to be read.
   const [sent, setSent] = useState<ChildNotice>(NO_CHILD_NOTICE);
-  const composer = useChildDrafts(below, useCallback((said: ChildNotice) => (said.childId ? setSent : setNotice)(said), []));
+  // What did not go, and has since, is no news any more.
+  const landed = useCallback((about: string) => setNotice((now) => (now.about === about ? NO_CHILD_NOTICE : now)), []);
+  const composer = useChildDrafts(below, useCallback((said: ChildNotice) => (said.childId ? setSent : setNotice)(said), []), landed);
   useEffect(() => {
     if (!sent.message) return undefined;
     const timer = setTimeout(() => setSent(NO_CHILD_NOTICE), 4_000);
     return () => clearTimeout(timer);
   }, [sent]);
-  const answers = useChildAnswers(below, setNotice);
+  const answers = useChildAnswers(below, setNotice, landed);
   useEffect(() => below.subscribe((msg) => { if (msg.type === 'childNotice') setNotice({ childId: msg.childId, message: msg.message }); }), [below]);
 
   const [land, setLand] = useState<{ childId: string; taskId: string }>();
