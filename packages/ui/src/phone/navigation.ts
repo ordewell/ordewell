@@ -18,7 +18,11 @@ export class PhoneNavigation {
   }
 
   /** The app's back button, or its swipe from the edge. */
-  readonly goBack = (): void => { this.back?.(); };
+  readonly goBack = (): void => {
+    // The app's button takes no focus from the page: a box being typed in is left first, so what is in it is sent.
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.back?.();
+  };
 }
 
 /** Says where the page is each time that changes; nothing while `shown` is false, since the app covers a page with nothing to show. */
