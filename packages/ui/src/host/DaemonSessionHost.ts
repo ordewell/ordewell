@@ -45,6 +45,13 @@ export interface SessionSnapshotView {
   opening?: string;
   /** The chat's state as every message so far reduced it: the same fold each ChatApp makes. */
   state: HostState;
+  /**
+   * Whether `state` holds the session's conversation: it is read once more
+   * after the session is on screen, over its socket, and until then an empty
+   * chat says nothing. *Lost* is a read whose answer never came, or a socket
+   * closed before it; one the daemon refused is *drawn*, with its error.
+   */
+  conversation: 'loading' | 'drawn' | 'lost';
   /** Set when the daemon refused the lease: another host holds the session (#16 draws the banner). */
   held: SessionHeld | null;
   /** A saved session adopted from disk whose run was not live when this daemon opened it (W17). */
@@ -313,6 +320,9 @@ class Coalesced {
   }
 }
 
+/** From this many on, a wait for the conversation is said to have failed, though its socket is still tried. */
+const MOST_UNREAD_CLOSES = 2;
+
 /**
  * A daemon socket's stream that knows the session it follows may not exist on
  * disk yet. A new session's transcript is the planner's first turn, which the
@@ -423,6 +433,8 @@ export class DaemonSessionHost {
   /** Waiting for the session to be drawn from its next read, or for the window to leave it. */
   private readonly redraws: Array<(redrawn: Redrawn) => void> = [];
   private readonly rejoinBackoff = new ReconnectBackoff();
+  /** Sockets in a row that closed before the conversation was read ({@link closedUnread}). */
+  private unreadCloses = 0;
   /** Continue here is adopting the session: a second click is the same takeover, not another. */
   private continuing = false;
   protected navigator: SessionNavigator | null = null;
@@ -557,7 +569,7 @@ export class DaemonSessionHost {
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => this.agents.windowFocused());
     const sessionId = options.newSessionId ?? mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, children: [], sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, conversation: 'drawn', held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, children: [], sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
     this.follow(sessionId);
   }
 
@@ -1232,6 +1244,8 @@ export class DaemonSessionHost {
       children: [],
       restored: false,
       readOnly: true,
+      // It is in what was read: nothing follows.
+      conversation: 'drawn',
       state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }),
     });
     this.emit({ type: 'restoreChat' });
@@ -1536,7 +1550,7 @@ export class DaemonSessionHost {
     this.fresh = false;
     this.releaseHeldPlanner(sessionId, this.heldPlanner, sent);
     this.releaseHeldRunners(sessionId, this.heldRunners);
-    this.update({ goal: adopted.goal });
+    this.update({ goal: adopted.goal, conversation: 'loading' });
     this.showLoaded(adopted);
     // The stream read nothing while the session was fresh: joined again, it reads the transcript the session kept.
     this.dispose();
@@ -2423,8 +2437,9 @@ export class DaemonSessionHost {
     this.leaveHeldPlanner();
     this.leaveHeldRunners();
     this.dock = null;
+    this.unreadCloses = 0;
     const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, conversation: fresh ? 'drawn' : 'loading', ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
@@ -2470,8 +2485,11 @@ export class DaemonSessionHost {
       notice: (notice) => this.view.conversation.note('system', notice.message),
       failed: (error) => {
         this.readFailed(error);
+        if (sessionId !== this.sessionId) return;
+        const lost = error instanceof LostCall;
+        this.conversationRead(lost ? 'lost' : 'drawn');
         // Refused, not lost: no later read will draw what waits for this one.
-        if (!(error instanceof LostCall) && sessionId === this.sessionId) this.settleRedraws('unread');
+        if (!lost) this.settleRedraws('unread');
       },
     }, () => this.fresh, (queued) => {
       // A queued message going ends what a failed turn offered (ADR-0017 Q2):
@@ -2482,8 +2500,13 @@ export class DaemonSessionHost {
       }
       // What was typed before the daemon's turn was seen joins its queue now.
       void this.chat.shareHeld().catch((error: unknown) => this.showError(error));
-    }, () => { if (sessionId === this.sessionId) this.settleRedraws('drawn'); });
+    }, () => {
+      if (sessionId !== this.sessionId) return;
+      this.conversationRead('drawn');
+      this.settleRedraws('drawn');
+    });
     this.stream = stream;
+    if (this.snapshot.conversation === 'lost' && this.unreadCloses < MOST_UNREAD_CLOSES) this.update({ conversation: 'loading' });
     this.unsubscribe = this.transport.subscribe(sessionId, (event) => {
       if (this.stream !== stream) return;
       if (!event) return;
@@ -2492,7 +2515,11 @@ export class DaemonSessionHost {
         if (event.code === DISCONNECTED_CLOSE_CODE) {
           this.cancelRejoin();
           this.update({ disconnected: event.reason || 'Disconnected', presence: {} });
-        } else if (this.joined) void this.rejoinHolder(sessionId);
+          this.conversationRead('lost');
+          return;
+        }
+        this.closedUnread(stream);
+        if (this.joined) void this.rejoinHolder(sessionId);
         else this.reconnect(sessionId);
         return;
       }
@@ -2545,6 +2572,31 @@ export class DaemonSessionHost {
       // the frame releases what that answer could not (a Retry compaction's).
       if (wasGenerating && !this.generating) void this.chat.release();
     });
+  }
+
+  /** How the read of the conversation went, while nothing is drawn: a later one that fails takes nothing off the screen. */
+  private conversationRead(outcome: 'drawn' | 'lost'): void {
+    if (this.snapshot.conversation !== 'drawn') this.update({ conversation: outcome });
+    if (outcome === 'drawn') this.unreadCloses = 0;
+  }
+
+  /** A socket closed with nothing read from it: lost at once while the daemon is away, and once one after another closes. It is joined again either way. */
+  private closedUnread(stream: SessionStream): void {
+    if (this.snapshot.conversation === 'drawn') return;
+    if (++this.unreadCloses >= MOST_UNREAD_CLOSES) { this.conversationRead('lost'); return; }
+    void this.transport.status().then((status) => {
+      if (status.state !== 'connected' && this.stream === stream) this.conversationRead('lost');
+    });
+  }
+
+  /** Read the conversation again, after its answer never came. */
+  protected readConversation(): void {
+    if (this.snapshot.conversation !== 'lost') return;
+    this.unreadCloses = 0;
+    if (this.snapshot.disconnected !== null) this.update({ disconnected: null });
+    this.cancelRejoin();
+    this.dispose();
+    this.follow(this.sessionId, true);
   }
 
   /** Connect again after the machine doing the work disconnected this window. */

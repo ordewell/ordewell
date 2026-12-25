@@ -13,12 +13,13 @@ import { DEFAULT_MODEL_LABEL } from '../design/assignment';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { useRunnerName } from '../design/runners';
-import { StatusIndicator, statusLineOf, statusOf } from '../design/status';
+import { statusLineOf, statusOf } from '../design/status';
 import type { DaemonTransport } from '../host/daemonTransport';
 import type { ChangedFile } from '../shared/taskDiff';
 import TaskLogApp from '../tasklog/TaskLogApp';
 import { readFilePatch, readTaskFiles, type FilePatchLines, type TaskFiles } from './changes';
 import { ModelFields, SelectField } from './fields';
+import { TaskHead } from './TaskHead';
 import { useConnected } from './SettingsScreen';
 import { useSession } from './useSession';
 import type { PhoneSessionHost } from './phoneSessionHost';
@@ -39,6 +40,7 @@ export function TaskScreen({ taskId, host, transport, onAnswer }: {
   const { state, readOnly, sessionId } = useSession(host);
   const runnerName = useRunnerName();
   const [view, setView] = useState<View>('log');
+  const [attempts, setAttempts] = useState<HTMLElement | null>(null);
   const openLink = useCallback((url: string) => { void host.handle({ type: 'openLink', url }); }, [host]);
 
   const tasks = state.plan?.tasks ?? [];
@@ -56,31 +58,23 @@ export function TaskScreen({ taskId, host, transport, onAnswer }: {
 
   return (
     <div className="phone-task">
-      <header className="phone-task-head">
-        <h2>{task.title}</h2>
-        <div className="phone-task-line">
-          <p className="phone-task-status">
-            <StatusIndicator status={status.id} />
-            <span>{statusLineOf(row, status, live?.idleSince)}{task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}</span>
-          </p>
-          {(actions.length > 0 || waits) && (
-            <div className="phone-task-actions">
-              {waits && !readOnly && <Button variant="primary" onClick={onAnswer}>Answer</Button>}
-              {actions.map((action) => <Button key={action.label} onClick={() => { void host.handle(action.message); }}>{action.label}</Button>)}
-            </div>
-          )}
-        </div>
-        <div className="phone-tabs" role="tablist" aria-label="Task">
-          {VIEWS.map(({ id, label }) => (
-            <button key={id} type="button" role="tab" className="phone-tab" aria-selected={view === id} aria-controls="task-view" onClick={() => setView(id)}>{label}</button>
-          ))}
-        </div>
-      </header>
+      <TaskHead
+        title={task.title} status={status} line={`${statusLineOf(row, status, live?.idleSince)}${task.type === 'ai' && runner ? ` · ${runnerName(runner)}` : ''}`}
+        onAnswer={waits && !readOnly ? onAnswer : undefined}
+        actions={actions} onAction={(action) => { void host.handle(action.message); }} attemptsRef={setAttempts}
+        views={
+          <div className="phone-tabs" role="tablist" aria-label="Task">
+            {VIEWS.map(({ id, label }) => (
+              <button key={id} type="button" role="tab" className="phone-tab" aria-selected={view === id} aria-controls="task-view" onClick={() => setView(id)}>{label}</button>
+            ))}
+          </div>
+        }
+      />
       <div className="phone-view" id="task-view" role="tabpanel" aria-label={VIEWS.find((v) => v.id === view)?.label}>
         {view === 'log' && (
           <TaskLogBridgeContext.Provider value={host.taskLog(taskId)}>
             <OpenLinkContext.Provider value={openLink}>
-              <TaskLogApp composerLabel={`Message #${placed.label}`} onShowCheckpoint={onAnswer} />
+              <TaskLogApp composerLabel={`Message #${placed.label}`} onShowCheckpoint={onAnswer} headerIn={attempts} />
             </OpenLinkContext.Provider>
           </TaskLogBridgeContext.Provider>
         )}

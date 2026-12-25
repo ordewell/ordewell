@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetWarning, treeDepthSummary } from '../runSettingsText';
+import { DELEGATION_NETWORK_RISK, DELEGATION_RISK, SUBPLANNER_ACCOUNTING, SUBPLANNER_CHILD, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, TREE_BUDGET_SUGGESTION, delegationSummary, keptDelegationBudget, parseDelegation, treeBudgetHint, treeBudgetRefusal, treeBudgetWarning, treeDepthSummary } from '../runSettingsText';
 import { RUN_SETTINGS_DEFAULTS, RunSettingsError, SettingsService, runSettingsOf } from '../SettingsService';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -196,6 +196,11 @@ describe('the delegation setting (ADR-0055 D21)', () => {
     expect(treeBudgetWarning(30_000_000)).toBeNull();
     expect(treeBudgetWarning(0)).toBeNull();
     expect(`${TREE_BUDGET_SUGGESTION}${treeBudgetWarning(1)}`).not.toMatch(/\d+\s?%|\bsaves?\b|\bfaster\b/i);
+  });
+
+  it('refuses a tree budget that could pay for no delegated task', () => {
+    expect(treeBudgetRefusal(2_999_999)).toBe('A tree budget is at least 3 million tokens: a smaller one can pay for no subplanner.');
+    expect(treeBudgetRefusal(3_000_000)).toBeNull();
   });
 
   it('says what M9 says its confirmation must: no person reads the plan, and it runs with the network', () => {

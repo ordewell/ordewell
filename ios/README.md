@@ -135,6 +135,19 @@ are these, and `SessionWebViewTests.swift` attacks each:
   `SessionRoutes` holds it to the session on screen and to the table.
 - A link opens outside the app, after a tap, when it is `https`.
 
+To see a change to the page without a phone, draw it at iPhone sizes:
+
+```sh
+npm run build:core && npm run build:web && npm run build:phone   # in the repository's root
+node bench/live/webview-phone.mjs                                # writes .scratch/phone-screens/index.html
+```
+
+It draws a generated session, 393 and 320 points wide, light, dark and at a large text
+size, over an Ordewell of its own in a throwaway home. It also names text that is cut
+off and controls too small to tap, and fails when an empty chat is shown while a
+session opens. It uses Chromium (`npx playwright install chromium` once), so WebKit's
+own controls and the keyboard are still to be looked at on a simulator or a phone.
+
 ### New session and settings
 
 *New session* on the list asks for a project and a goal. The projects are the
@@ -149,8 +162,10 @@ A task and the settings are screens inside the session: the page names each to
 the app, which draws the title and the one way back.
 
 The sliders button in a session opens its settings, in the words of Desktop's
-Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,
-Autorun and merging at gates are confirmed first. A task's runner and model are
+Settings: Planner, Runners, Run and, where the computer offers them,
+Subplanners, marked Experimental. Full autonomy, a supervisor that acts,
+Autorun, merging at gates and turning Subplanners on are confirmed first. A tree
+budget under the 3 million tokens a delegated task needs is refused. A task's runner and model are
 under *Details* on the task, for as long as Desktop's card lets them change. All
 names, their order and what is chosen come from the computer.
 
@@ -161,7 +176,7 @@ Left to the computer on purpose:
   refuses a phone all of these.
 - Skills are neither added nor removed from a phone, which has no route for it.
   It does read their names, for the composer's `/` list.
-- What Desktop keeps under *Advanced* (Subplanners, log cleanup, the commit
+- The rest of what Desktop keeps under *Advanced* (log cleanup, the commit
   trailer, wake-up reads), the models each runner may offer, and typing a model
   id that is not listed.
 
