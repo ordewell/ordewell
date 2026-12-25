@@ -119,6 +119,22 @@ export class Phones {
     return removed;
   }
 
+  /** Whether the phone `id` has handed over a push credential that is still good, as far as this computer knows; undefined for no such phone. */
+  holdsPush(id: string): boolean | undefined {
+    const phone = this.store.phones().find((listed) => listed.id === id);
+    return phone && phone.push !== undefined;
+  }
+
+  /** False when this computer holds no such phone. */
+  setPush(id: string, credential: string): boolean {
+    return this.store.setPush(id, credential);
+  }
+
+  /** False when this computer holds no such phone. */
+  dropPush(id: string): boolean {
+    return this.store.dropPush(id);
+  }
+
   private invite(url: string, { id, secret, expires }: PendingPairing): PairingInvite {
     const { relay, noise } = this.store.identity();
     return { relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) };
