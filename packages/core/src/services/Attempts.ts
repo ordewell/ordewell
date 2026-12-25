@@ -435,7 +435,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -1607,6 +1607,8 @@ export class Attempts implements AttemptReads {
     const guard = this.installGuard(task, cwd, worktree);
     const acts = this.deps.actsForUser?.() ? { actsForUser: true } : {};
     const beside = worktree && writesCommit(kind) ? this.landingBeside(task) : {};
+    const snapshots = worktree ? runs.snapshotsOf(task.id) : [];
+    const reads = snapshots.length > 0 ? { snapshots } : {};
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1619,12 +1621,13 @@ export class Attempts implements AttemptReads {
       ...beside,
       ...acts,
       ...guard,
+      ...reads,
       ...(files.length ? { files } : {}),
       ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
-    const rules = standingRules(kind, { task, ...acts, ...beside, ...guard });
+    const rules = standingRules(kind, { task, ...acts, ...beside, ...guard, ...reads });
     // A continue goes on in a session that was told more than its own message: kept while Ordewell runs, as the session's is.
     const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);

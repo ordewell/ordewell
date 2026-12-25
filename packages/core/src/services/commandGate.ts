@@ -150,6 +150,12 @@ function refusalStands(standing: StandingDecision): boolean {
   return standing.decision === 'deny' && !refusedByNobody(standing);
 }
 
+/** Whether a person already said no to `request`, by an exclusion or on the card: what holds even where a read would need no approval. */
+export function refusedByPerson(approval: IApproval, request: ApprovalRequest): boolean {
+  const standing = approval.peek?.(request);
+  return standing !== undefined && refusalStands(standing);
+}
+
 function policyFor(who: GateWho, approval: IApproval): SitePolicy {
   const peek = approval.peek;
   switch (who) {

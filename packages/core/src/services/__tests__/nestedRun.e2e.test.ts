@@ -64,6 +64,8 @@ function repo(root: string, opts: { stateIgnoreCommitted?: boolean } = {}): stri
   return root;
 }
 
+/** The path a link names, without the prefix and trailing slash Windows writes a junction's with. */
+const leadsTo = (link: string) => readlinkSync(link).replace(/^\\\\\?\\/, '').replace(/[\\/]$/, '');
 const task = (order: number, title: string): Task => ({ id: `task-${order}`, order, title, description: '', type: 'ai', status: 'in_progress', dependencies: [], subtasks: [] } as unknown as Task);
 const isolation = (): IWorktreeIsolation => createWorktreeIsolation({ resolvePath: async () => process.env.PATH ?? '', config: fakeConfig({ worktreeIsolation: true }) });
 
@@ -251,6 +253,29 @@ describe('a child run rooted in a delegated task\'s worktree', () => {
     expect(read.available).toBe(true);
   });
 });
+
+describe('what a repo group shares live, below the root', () => {
+  it('links each task straight to the checkout, at any depth, and to nothing else its worktree holds in that place', async () => {
+    const root = tempDir();
+    repo(join(root, 'api'));
+    for (const dir of ['docs', 'design']) mkdirSync(join(root, dir));
+    writeFileSync(join(root, 'docs', 'contract.md'), 'the contract\n');
+    const { child, childRun, codeRoot } = await nest(root);
+    const inner = await child.prepare(task(1, 'inner subtree'), childRun);
+    const innerRun = await child.startRun(inner.cwd, root);
+    const leaf = await child.prepare(task(1, 'leaf'), innerRun);
+    for (const at of [codeRoot, inner.cwd, leaf.cwd]) {
+      expect(readFileSync(join(at, 'docs', 'contract.md'), 'utf8')).toBe('the contract\n');
+      expect(leadsTo(join(at, 'docs')), at).toBe(join(root, 'docs'));
+    }
+    // A task of the plan put a folder of its own where the link was.
+    rmSync(join(codeRoot, 'design'), { recursive: true });
+    mkdirSync(join(codeRoot, 'design'));
+    const later = await child.prepare(task(2, 'later'), childRun);
+    expect(leadsTo(join(later.cwd, 'design'))).toBe(join(codeRoot, 'design'));
+  });
+});
+
 
 describe('only the root touches the user\'s branch (ADR-0055 D12)', () => {
   it('refuses a child run whose code root is the user\'s checkout', async () => {

@@ -81,6 +81,7 @@ function setup() {
     openWorktreesOf: () => [],
     declaredWorktreesOf: () => undefined,
     undeclaredWritesOf: () => undefined,
+    snapshotsOf: () => [],
     taskRepos: () => [],
     workspaceOf: () => undefined,
     repoRoots: [],

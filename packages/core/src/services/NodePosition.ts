@@ -749,6 +749,7 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
   const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd, {
     stateRoot: placement.stateRoot,
     repos: () => workspaceRepoGroup(cwd, deps.config.workspaceRepos ?? []),
+    workspaceRepos: () => workspaceRepoGroup(placement.stateRoot, deps.config.workspaceRepos ?? []),
   });
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
   const signIn = childSignIn(deps, cwd);

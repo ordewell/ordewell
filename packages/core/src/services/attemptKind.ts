@@ -230,6 +230,8 @@ export interface AttemptPromptSources {
   actsForUser?: boolean;
   /** The installed dependencies the attempt can reach, the user's (ADR-0013); a continue was told at its start. */
   installs?: InstallGuard;
+  /** The repositories the attempt only reads, as snapshots (ADR-0014). */
+  snapshots?: readonly string[];
   /** The files the task was handed, where the session keeps them; a repair and a continue are not told them again. */
   files?: readonly TurnFile[];
   /** Those of them the session no longer holds, told as removed, alike. */
@@ -252,11 +254,12 @@ export function attemptPrompt(kind: AttemptKind, src: AttemptPromptSources): str
  * them, a continue too: its new process is told its instructions afresh. A
  * check's verdict rule is in its first message in full, and here in one line.
  */
-export function standingRules(kind: AttemptKind, src: Pick<AttemptPromptSources, 'task' | 'actsForUser' | 'installs' | 'beside'>): string {
+export function standingRules(kind: AttemptKind, src: Pick<AttemptPromptSources, 'task' | 'actsForUser' | 'installs' | 'snapshots' | 'beside'>): string {
   if (kind.kind === 'delegated' || kind.kind === 'outside' || (kind.kind === 'continuation' && (kind.work === 'delegated' || kind.work === 'delegatedReadOnly'))) return '';
   const rules = composePromptParts({ ...src.task, prompt: '', loop: undefined, retryNote: undefined, dependencies: [] }, [], {
     ...(src.actsForUser ? { actsForUser: true } : {}),
     ...(src.installs ? { installs: src.installs } : {}),
+    ...(src.snapshots?.length ? { snapshots: src.snapshots } : {}),
     ...(src.beside && writesCommit(kind) ? { beside: src.beside } : {}),
     ...(landsNothing(kind) ? { readOnly: true } : {}),
   }).filter(isStanding).map((part) => part.text);
@@ -286,8 +289,8 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
       : { round }
     : undefined;
   const composed = (parts: PromptPart[]) => ({ prompt: joinPromptParts(parts), parts });
-  // Told to every kind with a first message: what Act allows, and whose install it can reach.
-  const every = { ...(src.actsForUser ? { actsForUser: true } : {}), ...(src.installs ? { installs: src.installs } : {}) };
+  // Told to every kind with a first message: what Act allows, whose install it can reach, and which repositories it only reads.
+  const every = { ...(src.actsForUser ? { actsForUser: true } : {}), ...(src.installs ? { installs: src.installs } : {}), ...(src.snapshots?.length ? { snapshots: src.snapshots } : {}) };
   // Under the task's own brief, which a repair's merge replaces.
   const files = { ...(src.files?.length ? { files: src.files } : {}), ...(src.removedFiles?.length ? { removedFiles: src.removedFiles } : {}) };
   switch (kind.kind) {

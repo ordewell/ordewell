@@ -535,6 +535,12 @@ export class IsolationRunController {
     });
   }
 
+  /** The repos of the run's group the task was given no worktree of: a read-only snapshot stands at each one's place (ADR-0014). */
+  snapshotsOf(taskId: string): string[] {
+    const record = this.run?.tasks[taskId];
+    return this.run && record ? this.run.repos.map((repo) => repo.path).filter((repo) => !record.repos[repo]) : [];
+  }
+
   /** The task's branch in each repo its record names. */
   branchesOf(taskId: string): Record<string, string> {
     const record = this.run?.tasks[taskId];

@@ -130,6 +130,7 @@ const SIZES: [text: string, render: () => string, budget: number][] = [
   ['task message: read-only', () => part('read-only', 'readOnly'), 530],
   ['task message: installs, worktree', () => composedPart('installs', { installs: { in: 'worktree', checkouts: ['/repo'], links: ['node_modules'] } }), 1_090],
   ['task message: installs, checkout', () => composedPart('installs', { installs: { in: 'checkout', installs: ['node_modules'] } }), 660],
+  ['task message: repositories only read', () => composedPart('snapshots', { snapshots: ['web'] }), 110],
   ['task message: work landing beside', () => part('change, beside and retried', 'landingBeside'), 1_630],
   ['task message: retry note', () => part('change, beside and retried', 'retryNote'), 300],
   ['task message: checkpoints', () => part('attended change', 'checkpoint'), 700],

@@ -507,7 +507,7 @@ export class CliAgentAiService implements IAiService {
     if (req.approval && fetcher?.searchesUnasked) session.searchesUnasked = (provider) => fetcher.searchesUnasked?.(provider) ?? false;
     // Every token of the conversation, a respawn's included, is served by this one handler.
     const tools = { ...req.plannerTools, handler: restateOnAnswer(req.plannerTools.handler, req.compaction) };
-    const gate = req.approval ? { approval: req.approval, fetcher: req.fetcher, workspaceRoot: startOptions.cwd } : undefined;
+    const gate = req.approval ? { approval: req.approval, fetcher: req.fetcher, workspaceRoot: startOptions.cwd, shared: () => req.fs.sharedReads?.() ?? [] } : undefined;
     const start = { startOptions, tools, gate, readLimit: req.readLimit };
     if (req.resume && opensUnder(req.resume.session, this.runner, startOptions)) {
       const turn = await this.takeUp(session, start, req.resume, req);
