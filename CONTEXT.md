@@ -1413,7 +1413,8 @@ and any other retry clears it. An ops task carries nothing over.
 **Parked task** (`wait_for`, `Task.parked`, `services/Parking.ts`; ADR-0074) —
 a change task whose `wait_for` call was granted: it needs work a sibling has
 not landed, so its attempt ended with no verdict, the tasks it named became its
-dependencies, an edit of Ordewell's, and its slot went to whatever was ready.
+dependencies, an edit of Ordewell's that moves no task, and its slot went to
+whatever was ready.
 It is not started and on no hold, so it blocks nothing, and the start rule
 holds it until that work has landed. Its next start, whoever makes it,
 continues the saved session with a first message naming what landed, or,
@@ -3190,12 +3191,14 @@ dependencies on every id in its subtree and releases every descendant runner.
 `TaskRefs` renders and resolves references using the same traversal.
 
 **Plan graph (`PlanGraph`)** — the one module that rewrites a plan's dependency
-edges and display order, where `PlanTree` says which edges may exist. `remove`
+edges and lists a first plan, where `PlanTree` says which edges may exist.
+`remove`
 (which `removeTaskFromPlan` and so `PlanEditor.removeTask` call) detaches every
 edge into a removed subtree and prunes loop bodies; `replace(ids, newTasks,
 tailId)` swaps tasks for others, which take the first one's slot, and points
-every dependent at the tail, at any depth, each id once; `repairOrder` is the
-planner batch's post-pass. A merge or split therefore rewires a subtask that
+every dependent at the tail, at any depth, each id once;
+`listDependenciesFirst` is the listing of a plan whose tasks have no number
+yet. A merge or split therefore rewires a subtask that
 depended on the task as it does a top-level one, and a task that depended on
 both of two merged tasks depends on the merged one once. An edge into a subtask
 that a merge or split drops is not rewired: it dangles and the plan invariants
@@ -3207,15 +3210,11 @@ except the task itself, its ancestors and its descendants, provided no cycle
 forms. The planner and user follow this same rule, across branches and at every
 depth. `PlanTree` owns the target restrictions and cycle check; direct edits,
 planner batches and whole-plan intake all read them. A planner batch is checked
-on its final graph, so a later op may finish an earlier rewire. Its post-pass
-`PlanGraph.repairOrder` places top-level dependencies before their dependents,
-keeping unrelated tasks in relative order and running or completed tasks in their
-order among themselves and, where they can, in their slots: a slot only a task
-that waits on a pinned one further down could take closes up, the pinned tasks
-moving up one. A batch that would move a pinned task past a task it depends on
-is refused, naming both. A park's edges are repaired the same way as it settles
-(ADR-0074 P3), the waiter's own level only. Display
-order is not a requirement on a user's dependency edit. A `merged` or `parts[i]`
+on its final graph, so a later op may finish an earlier rewire. Adding a
+dependency moves no task, the planner's edit, the user's or a park's (ADR-0074
+P3) alike: a task may be listed ahead of what it waits for, and its number keeps
+its meaning (ADR-0012 T11). Only a removal, a merge, a split, a rewrite of the
+plan or the planner's `reorder` changes numbers. A `merged` or `parts[i]`
 spec's own `dependencies` are read like any task's and joined to what the merged
 tasks or the split task had, each id once; a part that names the task being split
 is refused, since the part before it already stands for what it did.

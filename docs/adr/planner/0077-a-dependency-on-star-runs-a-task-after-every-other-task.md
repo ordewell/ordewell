@@ -32,7 +32,7 @@ go of, without anyone touching the check.
 through it (`afterAllReader`, or `resolveAfterAll` for a walk that reads lists
 straight off the tasks): the held dependencies (`heldDependencies`), so the
 start rule, the blocked rule (ADR-0034), the merge gate (ADR-0020) and a
-subtask's inherited waits; the order repair (`PlanGraph.repairOrder`); the
+subtask's inherited waits; a first plan's listing (`PlanGraph.listDependenciesFirst`); the
 handoffs a task is given and may read (ADR-0047); what lands beside a task and
 what a revert reaches; the fan-out shape and the chain review (ADR-0072); and
 the surfaces' rows and graph, through `@ordewell/core/plan-utils`. A surface
@@ -67,13 +67,12 @@ that names a dependency names `"*"` as "after all other tasks".
 - **Never written out (A4).** The stored plan, the session file and every
   snapshot keep `"*"` as written. A session saved before this decision has no
   `"*"` and reads exactly as it did.
-- **A started "*" task stays where it is (A5).** The order repair puts a
-  pending `"*"` task after everything it stands for, so a closing check
-  follows a task added after it. A running or finished one is read by the ids
-  it names alone there: work added once it started is not work it ran after,
-  and moving it is what pinning refuses. What a revert reaches reads it the
-  same way: a task that landed on a recorded base depends on that base, so
-  reverting a task added after it leaves it alone.
+- **A "*" task stays where it is listed (A5).** A task added after a closing
+  check is listed after it, and the check still waits for it: no edit moves a
+  task for a dependency (ADR-0012 T11). What a revert reaches reads a running
+  or finished one by the ids it names alone, since work added once it started
+  is not work it ran after: a task that landed on a recorded base depends on
+  that base, so reverting a task added after it leaves it alone.
 - **The chain review keeps it (A6).** A review reply that gives a `"*"` task a
   list without `"*"` gets `"*"` back, and the rest of the reply stands: `"*"`
   is no edge the chain question judges. A reply may name `"*"` itself; on a
@@ -141,3 +140,4 @@ path and closing-check metrics measure the plan the scheduler runs.
   between them (A1, A2); a revert reads a finished `"*"` task's recorded base
   (A5); a loop body may not hold `"*"` whatever its check holds (A3); `"*"` is
   no task id.
+- 2026-12-25 — no edit moves a `"*"` task any longer (A5, ADR-0012 T11).

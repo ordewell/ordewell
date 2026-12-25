@@ -145,12 +145,12 @@ describe('a whole plan over a plan that has run, judged as it will land (ADR-002
     expect(landed.tasks.map((t) => [t.id, t.status, t.title])).toEqual([['y', 'pending', 'Task y'], ['x', 'completed', 'Task x']]);
   });
 
-  it('refuses a rewrite that lists a finished task ahead of the unfinished one it depends on', async () => {
-    const { check } = fakeSession([waiting(), ran()]);
+  it('lands a rewrite in the order it was written, a task ahead of what it waits for included, so no number moves on its own', async () => {
+    const { check } = fakeSession([createTask({ ...waiting(), order: 2 }), ran({ order: 1 })]);
 
-    const refused = await check.check({ kind: 'plan', tasks: [ran({ dependencies: [] }), waiting()] }, 'land');
+    const landed = passed(await check.check({ kind: 'plan', tasks: [ran({ order: 1 }), createTask({ ...waiting(), order: 2 }), createTask({ id: 'n', order: 3, title: 'New', prompt: 'p', assignedRunner: 'claude-code' })] }, 'land'));
 
-    expect(refused).toMatchObject({ ok: false, errors: [{ field: 'tasks', message: '"Task y" would have to run before "Task x", which is completed and cannot be moved' }] });
+    expect(landed.tasks.map((t) => [t.id, t.order, t.status])).toEqual([['x', 1, 'completed'], ['y', 2, 'pending'], ['n', 3, 'pending']]);
   });
 
   it('refuses a cycle only the finished task\'s kept dependencies make', async () => {
@@ -161,7 +161,7 @@ describe('a whole plan over a plan that has run, judged as it will land (ADR-002
     expect(refused.ok ? [] : refused.errors.map((e) => e.message)).toEqual([expect.stringMatching(/^Dependency cycle detected: /)]);
   });
 
-  it('puts an unfinished dependency ahead of what waits on it, as an edit does', async () => {
+  it('lists a new plan, whose tasks have no number yet, with each dependency ahead of what waits on it', async () => {
     const { check } = fakeSession();
     const later = createTask({ id: 'b', order: 1, title: 'Task b', prompt: 'p', assignedRunner: 'claude-code', dependencies: ['a'] });
     const first = createTask({ id: 'a', order: 2, title: 'Task a', prompt: 'p', assignedRunner: 'claude-code' });

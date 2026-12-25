@@ -65,7 +65,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     '"loop" makes a task the check of a loop (see LOOPS in your instructions): {"body": ["<id, #order or handle>", ...], "maxRounds"?: 1 to 10}; null drops the loop. A handle cannot be referenced before the op that defines it, so adding a loop takes three ops in this order: "add" the check without "loop", with a "handle"; "add" each body task, depending on the check\'s handle, with a handle of its own; then "update" the check, by its handle, with "loop": {"body": [the body handles]}.',
     'Keep dependencies consistent: no cycles, no references to removed tasks, and never touch running or completed tasks — "rearm" is the one exception, below.',
     ...(tools ? ['edit_plan checks the batch when you call it and applies it at once, whole or not at all: it answers with what it changed and the id and ref of each task it added, or with the error to fix, having changed nothing — call it again in the same reply. Each call is a batch of its own against the plan as it then stands, and a later call, run_task or retry_task in the same reply may name a task an earlier call added by the handle it gave.'] : []),
-    'Just declare the dependencies you want — display order is repaired for you afterwards, so a rewire or a newly added prerequisite never needs a "reorder" op. Only a task that is running or completed cannot be shifted, so an edit that would need one to move is rejected.' + executionNote,
+    'Just declare the dependencies you want: they alone decide when a task starts, wherever it is listed. An edit that adds one, or a new prerequisite, moves no task, so every "#N" keeps its meaning.' + executionNote,
     'Flipping "type" between "ai", "user" and "script" is a content change, not just a label: an update to "user" needs "userSteps" in the SAME op, an update to "ai" needs "prompt", and an update to "script" needs "commands" or "script" — the fields the old type had and the new one does not are cleared automatically (flipping to "user" also makes the task HITL). Only a task that has not started can flip to or from "script".',
     'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
     '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one; to drop one, send the rest; [] removes them all. Name only a task skill the session lists, or one a task it depends on creates at .ordewell/skills/<name>/SKILL.md and names in its prompt.',
@@ -669,19 +669,6 @@ export function applyTaskOps(
   }
   if (!errors.length) {
     for (const { taskId, message } of replacesRefusals(currentTasks, tasks)) errors.push({ op: linkedBy.get(taskId) ?? lastLabel, message });
-  }
-
-  // Display order is maintained, not demanded: whatever the batch produced,
-  // the plan comes back with dependencies ahead of their dependents. The
-  // planner never has to re-declare the whole order to move one task.
-  if (!errors.length) {
-    const repaired = PlanGraph.repairOrder(tasks);
-    if ('error' in repaired) {
-      errors.push({ message: repaired.error });
-    } else {
-      if (repaired.moves) summary.push(`Reordered to keep dependencies first: ${repaired.moves}`);
-      tasks = renumberTasks(repaired.tasks);
-    }
   }
 
   if (errors.length) return refused(currentTasks, errors);

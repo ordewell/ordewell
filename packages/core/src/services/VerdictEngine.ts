@@ -143,7 +143,7 @@ export class VerdictEngine {
 
   /**
    * Stop watching a task's silence while it waits on the user (ADR-0018, W1).
-   * Watching resumes when its next turn starts, or when a checkpoint is answered.
+   * Watching resumes when its next turn starts, a checkpoint is answered or a wait is taken back.
    */
   pauseIdle(taskId: string): void {
     this.idlePaused.add(taskId);
@@ -151,7 +151,7 @@ export class VerdictEngine {
     this.syncClock(taskId);
   }
 
-  private resumeIdle(taskId: string): void {
+  resumeIdle(taskId: string): void {
     const gen = this.generations.get(taskId);
     if (!this.idlePaused.delete(taskId) || gen === undefined) return;
     this.syncClock(taskId);

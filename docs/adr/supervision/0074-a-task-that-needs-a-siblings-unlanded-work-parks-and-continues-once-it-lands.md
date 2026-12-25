@@ -35,8 +35,16 @@ next start continues its saved session, on its branch, once they have landed.**
   ended yet, so two tasks that wait for each other at once are not both
   granted), the task itself, an ancestor or a subtask of it, a task that has
   parked twice since its last fresh attempt (`MAX_PARKS`), and an attempt that
-  is not a change's (an ops task, a repair). The rule is `parkDecision`
+  is not a change's (an ops task, a repair). A number that meant another task
+  when the session began is refused too, naming both (ADR-0012 T11); that is
+  kept in memory, so a session continued after a restart is judged by the
+  numbers at that start. The rule is `parkDecision`
   (`Parking.ts`); the call's handler is the attempt's (`Attempts.waitFor`).
+- **A wrong wait is put right in the same turn (P9).** The answer names each
+  task it waits for by number and title. Until the attempt ends, another call
+  takes the wait's place, and its answer says what is no longer waited for; it
+  counts as the same park. Where that call is refused the wait is let go and
+  the attempt goes on, rather than park on the task it did not mean.
 - **No verdict (P2).** A granted call ends the attempt as a usage-limit pause
   does (ADR-0018 U1): once its turn ends, or after a 30-second grace if the
   runner keeps the turn open, and the same if the runner exits or reports
@@ -49,12 +57,9 @@ next start continues its saved session, on its branch, once they have landed.**
   not already hold are added to them before the task is pending again: an edit
   of Ordewell's on the task's behalf, said in the run's notices, that no
   planner's or supervisor's loop guard counts. The ordinary start rule then
-  holds it; readiness gains nothing. Once it is pending, so free to move, the
-  plan's order is repaired as an edit's is (`PlanStore.keepDependenciesFirst`):
-  it comes to sit after what it waits for, running and completed tasks moving
-  up a slot, never past one another, where nothing else can take its place.
-  Left where it was, ahead of a task it now depends on, every later edit's repair
-  would have to move that task, running or completed, and would refuse the edit.
+  holds it; readiness gains nothing. No task moves
+  for it: the waiter may be listed ahead of what it waits for, and every number
+  keeps its meaning (ADR-0012 T11).
   Every surface shows the edge as any other,
   and the supervisor and the user may remove it. The task keeps
   `parked: { attempt, waitsOn, added, count }`, the one new field of the plan,
@@ -148,3 +153,4 @@ its merge gate for what it depends on (ADR-0020).
 - 2026-11-21 — the cycle check counts containment and parks still ending, a park survives a failed spawn, and the shell guard reads only sleeps that run.
 - 2026-11-21 — Pi, which joined the task runners beside this decision, is among the runners that have it.
 - 2026-11-23 — a park reorders the plan so the waiter follows what it waits for, and the order repair moves running and completed tasks up to let a waiter past, so a park no longer leaves every later edit refused.
+- 2026-12-25 — a park no longer reorders the plan (P3, ADR-0012 T11), a number that has come to mean another task is refused (P1), and a wrong wait is put right in the same turn (P9). A task had waited for the wrong sibling, and its second call was refused without naming it.

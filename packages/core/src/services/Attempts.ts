@@ -51,7 +51,7 @@ import { defaultExecFile, type GitInvoker } from './gitExec';
 import { augmentedPath } from '../utils/shellPath';
 import { redactAgentText } from '../utils/redactSecrets';
 import type { ApplyPatchArgs, McpToolReply, PostArgs, TaskCompleteArgs, WaitForArgs } from './mcp/tools';
-import { parkDecision, parkResume } from './Parking';
+import { parkDecision, parkResume, shownRefs, type ShownRefs } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
@@ -546,6 +546,8 @@ export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
   /** What each task's session has been told, its continues included, for the attempt that goes on in it. Not saved: after a restart a continue knows its own message and the brief. */
   private readonly toldBefore = new Map<string, string[]>();
+  /** What each number meant as each task's session began, kept as long as {@link toldBefore} is: a continue goes by what its session was first shown. */
+  private readonly refsShown = new Map<string, ShownRefs>();
   /** Each task's refused requests with their reasons, kept as long as {@link toldBefore} is. */
   private readonly denials = new Map<string, Denial[]>();
   /**
@@ -1609,6 +1611,7 @@ export class Attempts implements AttemptReads {
     const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
     if (kind.kind !== 'continuation') this.denials.delete(task.id);
+    if (kind.kind !== 'continuation' || !this.refsShown.has(task.id)) this.refsShown.set(task.id, this.refsNow());
     attempt.opening = prompt;
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
       job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
@@ -2087,29 +2090,51 @@ export class Attempts implements AttemptReads {
    * nothing it reports from here counts, and it ends as parked once its turn
    * does, so the runner's session holds the reply it goes on from, or past
    * {@link PARK_GRACE_MS} if the runner keeps the turn open. Refused, nothing
-   * changes and the reply says what to do instead.
+   * changes and the reply says what to do instead. The reply names what it
+   * waits for, and until the attempt ends another call takes the wait's place,
+   * so a runner that reads it named the wrong task can put it right: that call
+   * refused, the wait is let go and the attempt goes on.
    */
   private waitFor(taskId: string, attempt: TaskAttempt, args: WaitForArgs): McpToolReply {
     const { store } = this.deps;
     const task = store.get(taskId);
-    if (attempt.parking) return { text: 'This attempt already waits for that work: end your turn now.', isError: true };
-    if (!task || this.live.get(taskId) !== attempt || attempt.decided || attempt.phase !== 'running') {
+    const earlier = attempt.parking;
+    if (!task || this.live.get(taskId) !== attempt || (attempt.decided && !earlier) || attempt.phase !== 'running') {
       return { text: 'This attempt is not running, so it cannot wait: end your turn.', isError: true };
     }
     if (!parks(attempt.kind)) {
       return { text: 'wait_for is for a change task, whose work lands when it passes. This attempt\'s is not, so finish it as your brief says.', isError: true };
     }
     const before = task.parked?.count ?? 0;
-    const granted = new Map([...this.live].flatMap(([id, other]) => (other.parking ? [[id, other.parking.added] as const] : [])));
-    const decision = parkDecision(store.planTasks, taskId, args.tasks, { parkedBefore: before, granted });
-    if (!decision.ok) return { text: decision.refusal, isError: true };
+    const granted = new Map([...this.live].flatMap(([id, other]) => (other.parking && id !== taskId ? [[id, other.parking.added] as const] : [])));
+    const shown = this.refsShown.get(taskId);
+    const decision = parkDecision(store.planTasks, taskId, args.tasks, { parkedBefore: before, granted, ...(shown ? { shown } : {}) });
+    const named = (ids: readonly string[]) => ids.map((id) => `${taskRefOf(store.planTasks, id) ?? id} "${store.get(id)?.title ?? id}"`).join(', ');
+    if (!decision.ok) {
+      if (!earlier) return { text: decision.refusal, isError: true };
+      attempt.decided = false;
+      attempt.parking = null;
+      dropParkTimer(attempt);
+      this.verifier.resumeIdle(taskId);
+      return { text: `${decision.refusal}\nThis task no longer waits for ${named(earlier.waitsOn)} either, and this attempt goes on. Call wait_for again if you still need that work.`, isError: true };
+    }
     attempt.decided = true;
     attempt.parking = { waitsOn: decision.waitsOn, added: decision.added, count: before + 1, reason: args.reason };
-    attempt.parkTimer = setTimeout(() => this.endParked(taskId, attempt), PARK_GRACE_MS);
-    attempt.parkTimer.unref?.();
-    this.verifier.pauseIdle(taskId);
-    const names = decision.waitsOn.map((id) => `${taskRefOf(store.planTasks, id) ?? id} "${store.get(id)?.title ?? id}"`);
-    return { text: `Waiting for ${names.join(', ')}. This attempt ends with your turn and its slot goes to other work; Ordewell continues this session once that work has landed. End your turn now.` };
+    if (!earlier) {
+      attempt.parkTimer = setTimeout(() => this.endParked(taskId, attempt), PARK_GRACE_MS);
+      attempt.parkTimer.unref?.();
+      this.verifier.pauseIdle(taskId);
+    }
+    const dropped = earlier?.waitsOn.filter((id) => !decision.waitsOn.includes(id)) ?? [];
+    const instead = dropped.length > 0 ? `, and no longer for ${named(dropped)}: each call replaces the one before it` : '';
+    return { text: `Waiting for ${named(decision.waitsOn)}${instead}. This attempt ends with your turn and its slot goes to other work; Ordewell continues this session once that work has landed. If that is not the work you meant, call wait_for again now with every task you do mean, by title. Otherwise end your turn now.` };
+  }
+
+  /** The plan's numbers as they stand, one copy for every session that began on the same ones. */
+  private refsNow(): ShownRefs {
+    const now = shownRefs(this.deps.store.planTasks);
+    const latest = [...this.refsShown.values()].at(-1);
+    return latest?.size === now.size && [...now].every(([ref, { id }]) => latest.get(ref)?.id === id) ? latest : now;
   }
 
   /** A granted park, ended: no verdict, and the task saves what it waits for (ADR-0074). */

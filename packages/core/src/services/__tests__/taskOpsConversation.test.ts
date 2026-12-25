@@ -520,7 +520,7 @@ describe('task_ops conversation turns', () => {
 
   // A rewire used to be refused with "move the dependency earlier", and the
   // only cure was a reorder op listing every task in the plan.
-  it('lands a dependency rewire on its own, repairing the display order', async () => {
+  it('lands a dependency rewire on its own, every task keeping its number', async () => {
     const plan = planWithTasks();
     plan.tasks = [
       createTask({ id: 'a', order: 1, title: 'Setup', prompt: 'p', assignedRunner: 'claude-code' }),
@@ -543,11 +543,11 @@ describe('task_ops conversation turns', () => {
 
     const settled = await session.continueConversation('Setup should wait for Docs');
 
-    expect(session.planTasks.map((t) => t.title)).toEqual(['Build', 'Docs', 'Setup']);
+    expect(session.planTasks.map((t) => t.title)).toEqual(['Setup', 'Build', 'Docs']);
     expect(session.planTasks.map((t) => t.order)).toEqual([1, 2, 3]);
     expect(taskOf(session, 'a')!.dependencies).toEqual(['c']);
     const last = settled.conversationHistory![settled.conversationHistory!.length - 1];
-    expect(last.content).toContain('Reordered to keep dependencies first');
+    expect(last.content).not.toContain('Reordered');
   });
 
   // The refusal reaches the planner as a corrective, not a hard failure — the

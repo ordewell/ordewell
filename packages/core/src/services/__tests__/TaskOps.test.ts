@@ -156,15 +156,6 @@ describe('applyTaskOps', () => {
     }
   });
 
-  it('keeps a task waiting at a checkpoint ahead of what it depends on, as a running one', () => {
-    const plan: Task[] = samplePlan().map((t) => ({ ...t, dependencies: [] }));
-    plan[1] = { ...plan[1], status: 'awaiting_user', awaitingReason: 'checkpoint', dependencies: ['a'] };
-    const res = applyTaskOps(plan, [{ op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } }], ['claude-code']);
-    expect(res.ok).toBe(false);
-    // Build waits on Setup, which now waits on Test, listed after Build: Test is what cannot go first.
-    expect(res.errors[0]).toBe('"Test" would have to run before "Build", which is running and cannot be moved');
-  });
-
   it('resolves every ref against the pre-batch plan, not the mid-batch renumbered one', () => {
     // a(1) b(2) c(3) d(4): remove #2 first, so naive re-numbering would make
     // "#4" (originally d) land on c. The planner meant the #4 it saw before
@@ -195,7 +186,7 @@ describe('applyTaskOps', () => {
     expect(original[0].title).toBe('Setup');
   });
 
-  it('reorders tasks while respecting dependencies', () => {
+  it('reorders tasks as asked, keeping their dependencies', () => {
     const plan = [
       createTask({ id: 'a', order: 1, title: 'A', prompt: 'p' }),
       createTask({ id: 'b', order: 2, title: 'B', prompt: 'p' }),
@@ -205,12 +196,10 @@ describe('applyTaskOps', () => {
     expect(ok.ok).toBe(true);
     expect(ok.tasks.map((t) => t.title)).toEqual(['C', 'A', 'B']);
 
-    // A reorder that contradicts the graph is not a refusal either: the repair
-    // pass runs on whatever the batch produced, so the chain a -> b -> c comes
-    // back in the only order its dependencies allow.
+    // An order that lists a task ahead of what it waits for lands as asked: the dependencies still decide when each starts.
     const chain = applyTaskOps(samplePlan(), [{ op: 'reorder', taskIds: ['#3', '#2', '#1'] }], ['claude-code']);
     expect(chain.ok).toBe(true);
-    expect(chain.tasks.map((t) => t.title)).toEqual(['Setup', 'Build', 'Test']);
+    expect(chain.tasks.map((x) => [x.title, x.dependencies])).toEqual([['Test', ['b']], ['Build', ['a']], ['Setup', []]]);
   });
 
   it('updates a task\'s description', () => {
@@ -804,7 +793,6 @@ describe('applyTaskOps — merge', () => {
     expect(byHandle.errors).toEqual([]);
     const lint = byHandle.tasks.find((t) => t.title === 'Lint')!;
     expect(byHandle.tasks.find((t) => t.title === 'AB')!.dependencies).toEqual([lint.id]);
-    expect(byHandle.tasks.findIndex((t) => t.id === lint.id)).toBeLessThan(byHandle.tasks.findIndex((t) => t.title === 'AB'));
 
     const unknown = applyTaskOps(plan, [{ op: 'merge', taskIds: ['a', 'b'], merged: { title: 'AB', dependencies: ['#9'] } }], ['claude-code']);
     expect(unknown.ok).toBe(false);
@@ -1001,103 +989,41 @@ describe('a planner edit keeps its structural merge and split ops', () => {
   });
 });
 
-describe('applyTaskOps — order repair', () => {
-  function independentPlan(): Task[] {
-    return [
-      createTask({ id: 'a', order: 1, title: 'A', prompt: 'p', assignedRunner: 'claude-code' }),
-      createTask({ id: 'b', order: 2, title: 'B', prompt: 'p', assignedRunner: 'claude-code' }),
-      createTask({ id: 'c', order: 3, title: 'C', prompt: 'p', assignedRunner: 'claude-code' }),
-    ];
-  }
+describe('applyTaskOps — an edit that adds a dependency moves no task', () => {
+  const plan = (over: Partial<Task>[] = [{}, {}, {}]): Task[] => ['A', 'B', 'C'].map((title, i) =>
+    createTask({ id: title.toLowerCase(), order: i + 1, title, prompt: 'p', assignedRunner: 'claude-code', ...over[i] }));
+  const listed = (tasks: readonly Task[]) => tasks.map((t) => `${t.order}:${t.title}`);
 
-  it('repairs the order when a rewire puts a task before its new dependency', () => {
-    // A now depends on C, so A must move behind it. B and C are untouched by
-    // the rewire and keep their relative order.
-    const res = applyTaskOps(independentPlan(), [
-      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
+  it('gives a new prerequisite the next number, and leaves its dependent the one it had', () => {
+    // The recorded case: "Release" was #499 when the supervisor added "Resolve" ahead of it, and the two swapped numbers.
+    const res = applyTaskOps(plan(), [
+      { op: 'add', task: { title: 'Resolve', description: 'd', prompt: 'p' }, handle: 'h1' },
+      { op: 'update', taskId: '#3', changes: { dependencies: ['h1'] } },
     ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    expect(res.tasks.map((t) => t.title)).toEqual(['B', 'C', 'A']);
-    expect(res.tasks.map((t) => t.order)).toEqual([1, 2, 3]);
-  });
 
-  it('keeps a completed task in its slot and reshuffles around it', () => {
-    // A(1) must move behind C(3), which frees slot 1 — but the completed B(2)
-    // holds slot 2, so C fills the slot A vacated rather than B sliding up.
-    const plan = independentPlan();
-    plan[1].status = 'completed';
-    const res = applyTaskOps(plan, [
-      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    expect(res.tasks.map((t) => t.title)).toEqual(['C', 'B', 'A']);
-    expect(res.tasks[1].status).toBe('completed');
-  });
-
-  it('lands a newly added prerequisite ahead of its dependent in one batch', () => {
-    // The add itself can only append; the dependent is rewired onto it by a
-    // later op in the same batch, and the repair pulls it up front.
-    const res = applyTaskOps(samplePlan(), [
-      { op: 'add', task: { title: 'Scaffold', description: 'd', prompt: 'p' }, handle: 'h1' },
-      { op: 'update', taskId: '#1', changes: { dependencies: ['h1'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    expect(res.tasks.map((t) => t.title)).toEqual(['Scaffold', 'Setup', 'Build', 'Test']);
-  });
-
-  it('moves only what the graph demands, leaving unrelated tasks in order', () => {
-    const plan = ['A', 'B', 'C', 'D', 'E'].map((title, i) => createTask({
-      id: title.toLowerCase(), order: i + 1, title, prompt: 'p', assignedRunner: 'claude-code',
-    }));
-    const res = applyTaskOps(plan, [
-      { op: 'update', taskId: 'b', changes: { dependencies: ['#5'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    expect(res.tasks.map((t) => t.title)).toEqual(['A', 'C', 'D', 'E', 'B']);
-  });
-
-  it('names the reshuffle in the summary, with old and new positions', () => {
-    const res = applyTaskOps(independentPlan(), [
-      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    const line = res.summary.find((s) => s.startsWith('Reordered'))!;
-    expect(line).toBe('Reordered to keep dependencies first: "B" #2→#1, "C" #3→#2, "A" #1→#3');
-  });
-
-  it('leaves the summary free of a reshuffle line when nothing moved', () => {
-    const res = applyTaskOps(independentPlan(), [
-      { op: 'update', taskId: 'c', changes: { dependencies: ['#1'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(true);
-    expect(res.summary.some((s) => s.startsWith('Reordered'))).toBe(false);
-  });
-
-  it('refuses a batch that could only be repaired by moving a completed task', () => {
-    // B is completed and depends on A. Sending A behind C would drag B along
-    // with it — the one thing the repair may not do. C, listed after B, is what B now waits on.
-    const plan = independentPlan();
-    plan[1].status = 'completed';
-    plan[1].dependencies = ['a'];
-    const res = applyTaskOps(plan, [
-      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
-    ], ['claude-code']);
-    expect(res.ok).toBe(false);
-    expect(res.errors[0]).toBe('"C" would have to run before "B", which is completed and cannot be moved');
-    expect(res.tasks).toBe(plan);
-  });
-
-  it('slides a running task up, never past another, so a task that now waits on it can follow it', () => {
-    // C(3) is running and last, so A can only come after it if C moves up a
-    // slot: it does, keeping its place after B, as a park on it needs (ADR-0074 P3).
-    const plan = independentPlan();
-    plan[2].status = 'in_progress';
-    const res = applyTaskOps(plan, [
-      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
-    ], ['claude-code']);
     expect(res.errors).toEqual([]);
-    expect(res.tasks.map((t) => `${t.order}:${t.title}`)).toEqual(['1:B', '2:C', '3:A']);
-    expect(res.summary).toContain('Reordered to keep dependencies first: "B" #2→#1, "C" #3→#2, "A" #1→#3');
+    expect(listed(res.tasks)).toEqual(['1:A', '2:B', '3:C', '4:Resolve']);
+    expect(res.tasks[2].dependencies).toEqual([res.tasks[3].id]);
+    expect(res.summary).toEqual(['Added "Resolve"', 'Updated "C" (dependencies)']);
+  });
+
+  it.each(['pending', 'in_progress', 'completed'] as const)('lets a task wait for a later one past a %s task that waits for it', (status) => {
+    const res = applyTaskOps(plan([{}, { status, dependencies: ['a'] }, {}]), [
+      { op: 'update', taskId: 'a', changes: { dependencies: ['#3'] } },
+    ], ['claude-code']);
+
+    expect(res.errors).toEqual([]);
+    expect(listed(res.tasks)).toEqual(['1:A', '2:B', '3:C']);
+  });
+
+  it('leaves a task that runs after every other where it is when one is added', () => {
+    const res = applyTaskOps(plan([{}, {}, { dependencies: ['*'] }]), [{ op: 'add', task: { title: 'Late', prompt: 'p' } }], ['claude-code']);
+    expect(listed(res.tasks)).toEqual(['1:A', '2:B', '3:C', '4:Late']);
+  });
+
+  it('still moves tasks where the planner asks for that order', () => {
+    const res = applyTaskOps(plan(), [{ op: 'reorder', taskIds: ['c', 'a', 'b'] }], ['claude-code']);
+    expect(listed(res.tasks)).toEqual(['1:C', '2:A', '3:B']);
   });
 });
 
