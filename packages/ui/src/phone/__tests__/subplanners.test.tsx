@@ -21,7 +21,7 @@ const ROOT = [task('t1', 1, 'Parse the config', { status: 'in_progress' }), task
 const FIRST = [task('c1', 1, 'List the fields', { status: 'completed' }), task('d2', 2, 'Rework the form', { type: 'delegated', goal: 'Rework the form', status: 'in_progress' })];
 const SECOND = [task('g1', 1, 'Split the form', { status: 'awaiting_user' }), task('g2', 2, 'Check each field', { status: 'in_progress' })];
 
-function computer(place?: string) {
+function computer(place?: string, readMs = 0) {
   const asked: { route: string; params?: Record<string, string>; body?: unknown }[] = [];
   const answers = new Map<string, PhoneCallAnswer>();
   const ok = (data: unknown): PhoneCallAnswer => ({ status: 200, body: JSON.stringify(data) });
@@ -40,6 +40,7 @@ function computer(place?: string) {
     call: vi.fn<PhoneBridge['call']>(async (route, params, body) => {
       asked.push({ route, params, ...(body !== undefined ? { body: JSON.parse(body) } : {}) });
       const answer = answers.get(route);
+      if (route.startsWith('children.') && readMs > 0) await new Promise((resolve) => { setTimeout(resolve, readMs); });
       if (answer) return answer;
       if (route === 'sessions.load') return ok({ ok: true, goal: 'Ship it', plan: plan(ROOT), run: run(ROOT) });
       if (route === 'settings.get') return ok({ run: RUN_SETTINGS_DEFAULTS });
@@ -74,8 +75,8 @@ function computer(place?: string) {
 
 let open: ReturnType<typeof computer>;
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
-async function show(place?: string) {
-  open = computer(place);
+async function show(place?: string, readMs = 0) {
+  open = computer(place, readMs);
   render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} kept={open.start.place} />);
   await act(async () => { await open.host.show(); });
   await settle();
@@ -181,6 +182,47 @@ describe('subplanners on a phone', () => {
     await tap(shown(screen.getAllByRole('button', { name: 'Send' })));
     expect(phone.of('children.message').at(-1)).toEqual({ route: 'children.message', params: { id: 's1', childId: 's-two' }, body: { message: 'Keep the old field' } });
     expect(field().value).toBe('');
+  });
+
+  it('tells the person of words that would not go, wherever they are by then, until they have read it', async () => {
+    const phone = await show();
+    await toSecond();
+    fireEvent.change(shown(screen.getAllByRole('textbox', { name: 'Message subplanner' })), { target: { value: 'Keep the old field' } });
+    let answer = (_said: PhoneCallAnswer): void => undefined;
+    const call = phone.bridge.call.getMockImplementation()!;
+    phone.bridge.call.mockImplementation((route, params, body) => (route === 'children.message' ? new Promise((resolve) => { answer = resolve; }) : call(route, params, body)));
+    await tap(shown(screen.getAllByRole('button', { name: 'Send' })));
+    await tap(shown(screen.getAllByRole('button', { name: 'Main planner' })));
+    act(() => answer({ status: 409, body: JSON.stringify({ error: 'Its budget is spent.', code: 'child_refused' }) }));
+    await settle();
+    expect(visible(/Not sent to Rework the form: Its budget is spent/)).toBe(true);
+    await tap(tab(/^Plan/));
+    await tap(row(/Rework the import/));
+    expect(visible(/Its budget is spent/)).toBe(true);
+    await tap(shown(screen.getAllByRole('button', { name: 'OK' })));
+    expect(visible(/Its budget is spent/)).toBe(false);
+  });
+
+  it('goes to a question once, and not again when the subplanner is opened for itself', async () => {
+    await show();
+    await tap(tab(/^Plan/));
+    await tap(within(document.querySelector<HTMLElement>('#view-plan')!).getByRole('button', { name: /A question waits in Rework the form/ }));
+    expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    await back();
+    await tap(tab(/^Plan/));
+    await tap(row(/Rework the form/));
+    expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('names what it opens again as soon as it is read, and leads up from it before the tree is told', async () => {
+    const phone = await show(JSON.stringify({ place: { childId: 's-two', taskId: 'g2' }, looks: {} }), 40);
+    expect(phone.asked.filter(({ route, params }) => route.startsWith('children.') && params?.id !== 's1')).toEqual([]);
+    await waitFor(() => expect(phone.bar()).toBe('#2 Check each field'));
+    act(() => phone.frame(1, { type: 'child_tree', sessionId: 's1', children: [] }));
+    await back();
+    expect(phone.bar()).toBe('Rework the form');
+    await back();
+    expect(phone.bar()).not.toBeUndefined();
   });
 
   it('stops one task at once, and asks before it stops a plan', async () => {
