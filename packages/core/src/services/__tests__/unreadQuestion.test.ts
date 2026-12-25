@@ -4,9 +4,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openTaskLog } from '../../utils/taskLogStore';
 import type { McpToolReply } from '../mcp/tools';
 import { WAKE_DEBOUNCE_MS } from '../Supervisor';
-import { ctx, NOW, settled, supervised, task, until, type Env } from './supervisorTestKit';
+import { ctx, NOW, prose, settled, supervised, task, until, type Env } from './supervisorTestKit';
 
 const FIRST = 'May I rename the column?';
 const SECOND = 'May I drop the users table?';
@@ -108,6 +109,41 @@ describe('answer_checkpoint', () => {
     expect((await approve(env)).isError).toBe(true);
   });
 
+  it('is not let through by a refusal a subagent was given', async () => {
+    const env = await act();
+    void env.run.of('t1').callCheckpoint(LONG);
+    await woken(env);
+
+    expect((await env.planner.tools().answerCheckpoint!({ task: '1', answer: 'approve' }, { ...ctx, caller: { subagent: true } })).isError).toBe(true);
+    await vi.advanceTimersByTimeAsync(READS);
+
+    expect((await approve(env)).isError).toBe(true);
+  });
+
+  it('gets through a planner that asks again faster than a round, once one has passed', async () => {
+    const env = await act();
+    void env.run.of('t1').callCheckpoint(LONG);
+    await woken(env);
+
+    const replies: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      replies.push((await approve(env)).isError === true);
+      await vi.advanceTimersByTimeAsync(450);
+    }
+
+    expect(replies).toEqual([true, true, false]);
+  });
+
+  it('refused, is told the person in one line that does not speak to them as the planner', async () => {
+    const env = await act();
+    void env.run.of('t1').callCheckpoint(LONG);
+    await woken(env);
+    await approve(env);
+
+    const kept = env.messages.flatMap((m) => (m.type === 'execution_action' ? [m.text] : [])).at(-1);
+    expect(kept).toBe('The supervisor asked to answer the checkpoint of task #1 "Task t1"; refused: it had not been shown whole what task #1 "Task t1" asks now, and was told it.');
+  });
+
   it('from Needs you, on any surface, does not land on a later question', async () => {
     const env = await act();
     void env.run.of('t1').callCheckpoint(FIRST);
@@ -155,6 +191,31 @@ describe('answer_approval', () => {
     expect(reasonOf(await allow())).not.toContain('had not been shown');
   });
 
+  it('is refused for a command of several lines, which the update named by its first, and says them all', async () => {
+    const env = await act();
+    env.run.of('t1').requestPermission('p1', 'Bash', { command: 'git status\nrm -rf build' });
+    await woken(env);
+
+    const refused = await env.planner.tools().answerApproval!({ task: '1', answer: 'deny', note: 'No.', approval: undefined }, ctx);
+
+    expect(refused.isError).toBe(true);
+    expect(reasonOf(refused)).toContain('rm -rf build');
+  });
+
+  it('answers a request it was told of beside another, once it names one', async () => {
+    const env = await act();
+    env.run.of('t1').requestPermission('p1', 'Bash', { command: 'git status' });
+    await woken(env);
+    env.run.of('t1').requestPermission('p2', 'Bash', { command: 'git push' });
+    await until(() => env.session.outstandingApprovals().length === 2);
+    const deny = (approval?: string) => env.planner.tools().answerApproval!({ task: '1', answer: 'deny', note: 'No.', approval }, ctx);
+
+    expect(reasonOf(await deny())).toContain('Name one');
+    await vi.advanceTimersByTimeAsync(READS);
+
+    expect((await deny(env.session.outstandingApprovals()[1].id)).isError).toBeFalsy();
+  });
+
   it('answers the request the turn was woken with at once', async () => {
     const env = await act();
     env.run.of('t1').requestPermission('p1', 'Bash', { command: 'git push --force' });
@@ -186,6 +247,81 @@ describe('message_task to a task that waits for input', () => {
     expect(env.run.of('t1').delivered).not.toContain('Yes, go ahead.');
     await vi.advanceTimersByTimeAsync(READS);
     expect((await says(env, 'Yes, go ahead.')).isError).toBeFalsy();
+  });
+
+  it('does not take what the user wrote before a later question for its answer, however long it queued', async () => {
+    const env = await act();
+    ends(env, FIRST);
+    await woken(env);
+    void env.session.continueConversation('Tell task 1 yes.').catch(() => undefined);
+    await settled();
+    await env.session.execute({ command: 'message_task', task: 't1', text: 'No.' }, { kind: 'user' });
+    ends(env, SECOND);
+    await settled();
+    env.planner.calls[0].finish(prose('Task 1 asks.'));
+    await until(() => env.planner.calls.length === 2);
+
+    expect((await says(env, 'Yes, go ahead.')).isError).toBe(true);
+    expect(env.run.of('t1').delivered).not.toContain('Yes, go ahead.');
+  });
+
+  describe('with a log of what its runner said', () => {
+    const logged = () => supervised([task('t1', 1), task('t2', 2)], { settings: { supervisorLevel: 'act' }, openTaskLog });
+    const asks = (env: Env, words: string) => {
+      env.run.of('t1').emitEvent({ type: 'assistant_text', runId: words, text: words });
+      // As a real session does before anything hears of the turn's end, which is what writes the log.
+      env.run.of('t1').emitEvent({ type: 'turn_end', reason: 'completed' });
+      ends(env, words);
+    };
+    const LINES = `${SECOND}\nIf yes:\n- I back it up first\n- I run the migration\n- I tell you`;
+
+    it('is told the whole of a message of many lines, and answers it at once', async () => {
+      const env = await logged();
+      asks(env, LINES);
+      await woken(env);
+
+      expect(env.planner.calls[0].message).toContain(SECOND);
+      expect((await says(env, 'Yes.')).isError).toBeFalsy();
+    });
+
+    it('is told a question asked before the reminder the runner then answered without asking again', async () => {
+      const env = await logged();
+      const runner = env.run.of('t1');
+      runner.emitEvent({ type: 'assistant_text', runId: '1', text: SECOND });
+      runner.emitEvent({ type: 'turn_end', reason: 'completed' });
+      runner.emitTurnEnd('completed');
+      runner.emitEvent({ type: 'assistant_text', runId: '2', text: 'I am waiting for your answer.' });
+      runner.emitEvent({ type: 'turn_end', reason: 'completed' });
+      runner.emitTurnEnd('completed');
+      await woken(env);
+
+      expect(env.planner.calls[0].message).toContain(`is waiting for input: ${SECOND} I am waiting for your answer.`);
+    });
+
+    it('reads one the update cut with task_query, as the update says to', async () => {
+      const env = await logged();
+      asks(env, `${'The table holds rows of three years. '.repeat(150)}May I drop it for good?`);
+      await woken(env);
+      expect(env.planner.calls[0].message).not.toContain('May I drop it for good?');
+
+      const read = await env.planner.tools().taskQuery!({ tasks: ['1'], fields: undefined, catalog: undefined, closedRecord: undefined }, ctx);
+      expect(read.text).toContain('May I drop it for good?');
+      await vi.advanceTimersByTimeAsync(READS);
+      expect((await says(env, 'Yes.')).isError).toBeFalsy();
+    });
+
+    it('does not answer what the runner stopped on after going on by itself, with no answer between', async () => {
+      const env = await logged();
+      asks(env, FIRST);
+      await woken(env);
+      asks(env, LINES);
+      await settled();
+
+      const refused = await says(env, 'Yes, go ahead.');
+
+      expect(refused.isError).toBe(true);
+      expect(reasonOf(refused)).toContain(LINES);
+    });
   });
 
   it('passes on at once what the user says of a question that waited as they wrote, and no later one', async () => {

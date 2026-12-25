@@ -140,7 +140,8 @@ export type CommandPayload =
  */
 export type CommandOutcome =
   | { ok: true; message: string; payload?: CommandPayload }
-  | { ok: false; outcome: 'refused' | 'declined'; message: string; payload?: CommandPayload };
+  /** `shows`: the waits whose words the message says whole, read by the planner it goes back to. */
+  | { ok: false; outcome: 'refused' | 'declined'; message: string; payload?: CommandPayload; shows?: readonly string[] };
 
 /** What the seam does with a valid command: run it, ask the user first, or refuse with a note the caller can act on. */
 export type Consent = { kind: 'allow' } | { kind: 'ask' } | { kind: 'refuse'; reason: string };
@@ -188,6 +189,8 @@ export type LoopGuard = (actor: ExecutionActor, command: ExecutionCommand, targe
 export interface WaitingRequest {
   id: string;
   subject: string;
+  /** All it asks for, where `subject` names a command by its first line. */
+  words: string;
 }
 
 /**
@@ -234,7 +237,7 @@ export interface ExecutionHost {
   waitingRequests(taskId: string): readonly WaitingRequest[];
   /** The one wait a task is in now, by its id, and the words it waits with; undefined while it waits on nobody. */
   waitAsked(taskId: string): { asked: string; words: string } | undefined;
-  /** Whether this planner has not been shown that wait's or request's words whole (ADR-0029). True is said once: the refusal it leads to shows them. */
+  /** Whether this planner has not been shown that wait's or request's words whole (ADR-0029). */
   unread(asked: string, actor: ExecutionActor): boolean;
   /**
    * A start is told who asked: whether a run it opens continues the last one
@@ -456,7 +459,8 @@ interface Acted {
  * admitted, for a start that goes on after an await of its own.
  */
 type Prepared =
-  | { refusal: string }
+  /** `kept` is the reason as the timeline keeps it, where the refusal's own words are the caller's alone. */
+  | { refusal: string; kept?: string; shows?: readonly string[] }
   /** A question for the user rather than a refusal: nothing is wrong, and it is not kept in the timeline as one. */
   | { confirm: string; payload: CommandPayload }
   /** Nothing to do and nothing to keep: answered ok, recorded nowhere. */
@@ -542,7 +546,7 @@ export class ExecutionCommands {
     if (consent.kind === 'refuse') return this.refuse(command, actor, located, consent.reason);
 
     const first = this.prepare(command, actor, located);
-    if ('refusal' in first) return this.refuse(command, actor, located, first.refusal);
+    if ('refusal' in first) return { ...this.refuse(command, actor, located, first.kept ?? first.refusal), message: first.refusal, ...(first.shows ? { shows: first.shows } : {}) };
     if ('confirm' in first) return { ok: false, outcome: 'refused', message: first.confirm, payload: first.payload };
     if ('nothing' in first) return { ok: true, message: first.nothing };
     // After the call's own refusals, which name the task an override is landing.
@@ -1572,7 +1576,7 @@ export class ExecutionCommands {
     const waits = this.host.waitAsked(located.task.id);
     if (command.question !== undefined && waits && command.question.trim() !== waits.words) return { refusal: `${capitalize(label)} no longer asks what you answered, so nothing was done. It now asks: ${waits.words}` };
     const unread = waits && this.unread(label, waits, actor);
-    if (unread) return { refusal: unread };
+    if (unread) return unread;
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
     if (!approve && !reason && actor.kind !== 'user') return { refusal: 'A rejection needs a reason: the runner is told it, and acts on it. Say what it should do instead.' };
@@ -1604,10 +1608,14 @@ export class ExecutionCommands {
    * answers, whoever decided the question before them. A person's own answer is
    * held to the words they sent with it.
    */
-  private unread(label: string, { asked, words }: { asked: string; words: string }, actor: ExecutionActor): string | null {
+  private unread(label: string, { asked, words }: { asked: string; words: string }, actor: ExecutionActor): Extract<Prepared, { refusal: string }> | null {
     if (actor.kind === 'user' || actor.kind === 'autorun' || (actor.kind === 'subplanner' && actor.person)) return null;
     if (!this.host.unread(asked, actor)) return null;
-    return `Your answer was not given: ${label} waits with something you had not been shown whole. Read it, then answer again if you still would. ${words ? `It says: ${words}` : 'It said nothing with it.'}`;
+    return {
+      refusal: `Your answer was not given: ${label} waits with something you had not been shown whole. Read it, then answer again if you still would. ${words ? `It says: ${words}` : 'It said nothing with it.'}`,
+      kept: `it had not been shown whole what ${label} asks now, and was told it.`,
+      shows: [asked],
+    };
   }
 
   private prepareContinue(located: Located, actor: ExecutionActor, message: string | undefined, raise?: number): Prepared {
@@ -1764,7 +1772,7 @@ export class ExecutionCommands {
     // Its next turn reads the message as the answer to what it stopped on.
     const waits = !asks && located.task.awaitingReason === 'input' ? this.host.waitAsked(located.task.id) : undefined;
     const unread = waits && this.unread(label, waits, actor);
-    if (unread) return { refusal: unread };
+    if (unread) return unread;
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
     const { status } = located.task;
     if (actor.kind !== 'user' && located.task.attempted && (status === 'pending' || status === 'approved') && !this.running(located.task.id)) {
@@ -1842,10 +1850,11 @@ export class ExecutionCommands {
         refusal: command.approval === undefined
           ? `${capitalize(label)} has ${waiting.length} requests waiting: ${listed}. Name one with "approval".`
           : `No request "${command.approval}" waits on ${label}. Its requests: ${listed}.`,
+        shows: waiting.filter((r) => r.words === r.subject).map((r) => r.id),
       };
     }
-    const unread = this.unread(label, { asked: request.id, words: `${request.id} (${request.subject})` }, actor);
-    if (unread) return { refusal: unread };
+    const unread = this.unread(label, { asked: request.id, words: `${request.id} (${request.words})` }, actor);
+    if (unread) return unread;
     if (acts && decision !== 'escalate') {
       const shape = this.host.requestShape(request.id);
       if (decision.decision === 'allow' && shape?.verdict !== 'allow') return { refusal: classifierRefused(shape?.hint ?? 'it is no longer waiting') };

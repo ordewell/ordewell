@@ -50,7 +50,8 @@ import type { EventStore } from './eventStore';
 import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
 import { ensureStateDirIgnored } from '../utils/fsHelpers';
 import { PendingApprovals, type PendingApproval } from './PendingApprovals';
-import { ACT_DECISION_MS, RunnerApprovals } from './RunnerApprovals';
+import { ACT_DECISION_MS, requestWords, RunnerApprovals } from './RunnerApprovals';
+import { redactAgentText } from '../utils/redactSecrets';
 import { approvalScopes, isRunnerApproval, toApprovalDecision, type ApprovalAnswer, type ApprovalRequest } from '../interfaces/IApproval';
 import { HttpWebFetcher, type WebTransport } from './HttpWebFetcher';
 import type { ResolveAll } from './egressGuard';
@@ -987,7 +988,7 @@ export class Session {
     taskLog: (taskId, attempt) => this.taskLog(taskId, attempt),
     readHandoff: (args) => this.reading.read(args),
     checkpointQuestion: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
-    waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
+    waitAsked: (taskId) => this.waitAsked(taskId),
     questionsSaid: (asked) => this.turns.shown.answered(asked),
     below: () => this.reading.subtree(),
     post: (args) => this.reading.post(args),
@@ -1177,10 +1178,11 @@ export class Session {
     this.turns = new PlanTurns({
       // A planner turn's start and end move no task, yet a wake-up's reply waiting on the user comes and goes with them.
       turnStarting: (inputs) => {
-        this.turns.shown.turnStarts(inputs.some((t) => t.source === 'user') ? this.waitsNow() : []);
+        this.turns.shown.turnStarts(inputs.flatMap((t) => t.stood ?? []));
         this.saves.after();
         this.events.waitsMayHaveChanged(this.plan);
       },
+      waitsNow: () => this.waitsNow(),
       plan: () => (this.closed ? null : this.plan),
       conversationBusy: () => this.conversation.isTurnInFlight,
       mayWake: () => this.supervision.mayWake(),
@@ -1287,7 +1289,7 @@ export class Session {
     this.unlistenApprovals = this.approvals.listen(({ id, request }) => {
       if (isRunnerApproval(request) && request.taskId) {
         // Denied by the time this hears of it, below the root (ADR-0056 M8).
-        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: request.subject, asked: id });
+        this.supervision.observe({ kind: this.position.mayAskAPerson ? 'waiting_approval' : 'approval_denied', taskId: request.taskId, detail: request.subject, ...(requestWords(request) === request.subject ? { asked: id } : {}) });
       }
     });
 
@@ -1499,15 +1501,10 @@ export class Session {
       },
       waitingRequests: (taskId) => this.approvals.outstanding()
         .filter(({ request }) => isRunnerApproval(request) && request.taskId === taskId)
-        .map(({ id, request }) => ({ id, subject: request.subject })),
+        .map(({ id, request }) => ({ id, subject: request.subject, words: requestWords(request) })),
       waitAsked: (taskId) => this.waitAsked(taskId),
-      unread: (asked, actor) => {
-        const { shown } = this.turns;
-        // The user speaks of what they saw waiting as they wrote.
-        if (shown.read(asked) || (actor.kind === 'planner-turn' && shown.stoodAtStart(asked))) return false;
-        shown.answered([asked]);
-        return true;
-      },
+      // The user speaks of what they saw waiting as they wrote.
+      unread: (asked, actor) => !this.turns.shown.read(asked) && !(actor.kind === 'planner-turn' && this.turns.shown.stoodAsWritten(asked)),
       runPlan: (actor, keep) => {
         const left = this.failuresLeftBy(actor);
         return this.runWholePlan(runOrigin(actor), keep ? new Set([...(left ?? []), ...keep]) : left);
@@ -1561,14 +1558,16 @@ export class Session {
   /**
    * The one wait the task is in, as its escalation tells it from the next
    * (ADR-0053), and what it waits with. The words are in the id too: a plan
-   * taken over may use a task's id and count again.
+   * taken over may use a task's id and count again, and a runner that went on
+   * by itself can stop on another question with the task waiting all along.
    */
   private waitAsked(taskId: string): { asked: string; words: string } | undefined {
     const task = this.store.get(taskId);
-    if (task?.status !== 'awaiting_user') return undefined;
+    if (task?.status !== 'awaiting_user' || (task.awaitingReason !== 'checkpoint' && task.awaitingReason !== 'input')) return undefined;
     const { attemptReads } = this.orchestrator;
-    const question = attemptReads.liveAttempt(taskId)?.facts.checkpoint;
-    const asked = [task.awaitingReason, task.id, attemptReads.latestAttempt(task), task.waitsEnded ?? 0, createHash('sha256').update(question ?? '').digest('hex').slice(0, 12)].join(':');
+    const attempt = attemptReads.latestAttempt(task);
+    const question = attemptReads.liveAttempt(taskId)?.facts.checkpoint ?? this.lastMessage(taskId, attempt);
+    const asked = [task.awaitingReason, task.id, attempt, task.waitsEnded ?? 0, createHash('sha256').update(question ?? '').digest('hex').slice(0, 12)].join(':');
     return { asked, words: question ?? this.lastSaid(taskId) ?? '' };
   }
 
@@ -1577,8 +1576,27 @@ export class Session {
     return [...this.store.allTasks.flatMap((task) => this.waitAsked(task.id)?.asked ?? []), ...this.approvals.outstanding().map(({ id }) => id)];
   }
 
+  /** What a task that stopped for an answer said last: its runner's own message, or without a log the end of its output. */
   private lastSaid(taskId: string): string | undefined {
-    return this.orchestrator.attemptReads.liveTail(taskId, { maxLines: 3 })?.text.trim();
+    const task = this.store.get(taskId);
+    return (task && this.lastMessage(taskId, this.orchestrator.attemptReads.latestAttempt(task)))
+      ?? this.orchestrator.attemptReads.liveTail(taskId, { maxLines: 3 })?.text.trim();
+  }
+
+  /**
+   * What the attempt's agent ended on, whole: its log has that apart from the
+   * tools' output around it. Each turn Ordewell opened since the last person or
+   * planner spoke is one more ending, since a question asked before its
+   * reminder is not always asked again after it.
+   */
+  private lastMessage(taskId: string, attempt: number): string | undefined {
+    let endings: string[] = [''];
+    for (const event of this.taskLog(taskId, attempt)) {
+      if (event.type === 'turn_start') endings = event.from ? [...endings, ''] : [''];
+      else if (event.type === 'text') endings[endings.length - 1] = event.text.trim();
+    }
+    const said = endings.filter(Boolean).join('\n\n');
+    return said ? redactAgentText(said) : undefined;
   }
 
   /** The change task an ops task's put-back change moves into, as the user's own add; see {@link opsChangeTask}. */

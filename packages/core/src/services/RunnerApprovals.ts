@@ -18,6 +18,11 @@ function runnerRequest(taskId: string, event: PermissionRequest): ApprovalReques
   };
 }
 
+/** All a runner's request asks for: its subject, or the whole call where the subject names a command of several lines by its first. */
+export function requestWords({ subject, scope, detail }: ApprovalRequest): string {
+  return detail && / … \+\d+ lines?\)?$/.test(subject) ? `${scope} ${detail}` : subject;
+}
+
 /**
  * How long a request waits at Act before it is denied (ADR-0029's narrow
  * allow): the supervisor may be down, usage-limited or cooling down, and a

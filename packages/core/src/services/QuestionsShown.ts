@@ -12,7 +12,7 @@ export class QuestionsShown {
   private readonly from = new Map<string, number>();
   private standing: ReadonlySet<string> = new Set();
 
-  /** A turn starts. `standing` is what waited as the user's own turn began, which their words may answer; nothing in any other. */
+  /** A turn starts. `standing` is what waited as the user wrote what it answers, which their words may be about; nothing in any other turn. */
   turnStarts(standing: readonly string[]): void {
     this.standing = new Set(standing);
   }
@@ -24,7 +24,7 @@ export class QuestionsShown {
 
   /** Said in a tool's answer, which a call made beside that one has not read. */
   answered(asked: readonly string[]): void {
-    for (const id of asked) if (!this.read(id)) this.from.set(id, Date.now() + SAME_ROUND_MS);
+    for (const id of asked) if (!this.from.has(id)) this.from.set(id, Date.now() + SAME_ROUND_MS);
   }
 
   read(asked: string): boolean {
@@ -32,8 +32,8 @@ export class QuestionsShown {
     return from !== undefined && Date.now() >= from;
   }
 
-  /** Whether the user's turn under way began with it waiting. */
-  stoodAtStart(asked: string): boolean {
+  /** Whether it waited as the user wrote the message the turn under way answers. */
+  stoodAsWritten(asked: string): boolean {
     return this.standing.has(asked);
   }
 

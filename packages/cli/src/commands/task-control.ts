@@ -190,11 +190,14 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
     ({ plan, task }) => api.messageChildTask(sessionId, plan.sessionId, task.id, message)));
 }
 
-/** What a task of the root's plan asks now; undefined where that cannot be read, which leaves the answer to the daemon to judge. */
+/** What a task of the root's plan asks now; undefined where the daemon is one that does not say, or knows no such task and says so itself. */
 async function rootQuestion(api: ApiClient, sessionId: string, ref: string): Promise<string | undefined> {
-  const session = await api.getSession(sessionId).catch(() => undefined);
-  const task = session?.run && resolveUserTaskRef(session.run.tasks, ref);
-  return task ? questionOf(task) : undefined;
+  const { run } = await api.getSession(sessionId);
+  const task = run && resolveUserTaskRef(run.tasks, ref);
+  if (!task) return undefined;
+  const question = questionOf(task);
+  if (question === undefined) throw new Error(`${ref} "${oneLine(task.title)}" is not waiting at a checkpoint.`);
+  return question;
 }
 
 /**
@@ -227,7 +230,7 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
   }
   await withTaskRef(subArgs, usage, injectedApi, async (api, sessionId, ref) => {
     const question = answer === 'approve' && !hasFlag(optionArgs(subArgs), '--yes') && (process.stdin.isTTY || confirm !== askYesNo)
-      ? await rootQuestion(api, sessionId, ref)
+      ? await rootQuestion(api, sessionId, ref).catch((err: unknown) => fail(`Failed to approve checkpoint: ${(err as Error).message}`))
       : undefined;
     if (question !== undefined && !(await confirm(`${ref} asks: ${oneLine(question, Infinity)}\nApprove it?`))) {
       fail('Not answered: nothing was changed. Pass --yes to approve it without a prompt.');

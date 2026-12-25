@@ -406,10 +406,13 @@ not shown that wait's words to their end: in a run update its turn was sent, by
 `task_query`, or by such a refusal, which says them whole so that the planner can
 answer again in the same turn. An update cut or left out for room, or still
 waiting behind the turn, showed nothing, and what a tool's answer says counts
-from the next round of calls, not for a call made beside it. The refusal costs
+from the next round of calls (half a second, as after a compaction), not for a
+call made beside it. What a subagent read, the planner has not. The refusal costs
 nothing in the ordinary case, where the update that wakes the planner says the
-question. In the user's own turn what waited as they wrote is theirs to speak of,
-so only a later question is refused. A person's answer carries the question they
+question: a checkpoint's words, or what the runner of a task that ended its turn
+said last, whole. In the user's own turn what waited as they wrote is theirs to
+speak of, so only a later question is refused. The timeline keeps the refusal in
+one line, without the question. A person's answer carries the question they
 were shown, and lands on no other: from a task's card, the terminal and, at a
 terminal, `ordewell checkpoint`, which shows it first; from Needs you by the
 wait's id.

@@ -14,7 +14,7 @@ import type { CheckedChange, PlanChangeError } from './PlanChangeCheck';
 import type { RecordAnswer, ToolRead } from './PlannerConversation';
 import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisionRecord';
 import type { McpCaller } from './mcp/mcpCaller';
-import { commandReply, type McpToolReply, type PlannerToolHandler, type PostArgs, type ReadTaskArgs } from './mcp/tools';
+import { commandReply, type McpToolContext, McpToolReply, type PlannerToolHandler, type PostArgs, type ReadTaskArgs } from './mcp/tools';
 import { isBoardRef } from '../models/Board';
 import { parseTreeRef } from '../models/TreeOverview';
 import type { TaskLogEvent } from '../models/TaskLog';
@@ -36,8 +36,8 @@ import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChai
 export interface PlannerToolsHost {
   /** What a task waits at a checkpoint with, whole. */
   checkpointQuestion?(taskId: string): string | undefined;
-  /** The id of the one wait the task is in now (ADR-0053). */
-  waitAsked?(taskId: string): string | undefined;
+  /** The one wait the task is in now, by its id (ADR-0053), and its words. */
+  waitAsked?(taskId: string): { asked: string; words: string } | undefined;
   /** These waits' questions were said whole in a tool's answer. */
   questionsSaid?(asked: readonly string[]): void;
   skills(): readonly SkillInfo[];
@@ -141,9 +141,11 @@ export function runnersOf(tasks: readonly Task[]): RunnerId[] {
 export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
   const chainReviewed = new Set<string>();
   // Bound to the turn it was made in: a late call from a turn that ended has nobody's consent behind it.
-  const execute = async (command: ExecutionCommand, signal?: AbortSignal): Promise<McpToolReply> => {
+  const execute = async (command: ExecutionCommand, signal?: AbortSignal, answers?: McpToolContext): Promise<McpToolReply> => {
     if (host.turnId() === undefined) return { isError: true, text: JSON.stringify({ ok: false, outcome: 'refused', reason: 'No planning turn is open, so nothing was done.' }) };
     const outcome = await host.execute(command, signal);
+    // What a subagent was told, or a call its caller gave up on, the planner has not read.
+    if (!outcome.ok && outcome.shows && !answers?.caller?.subagent && !answers?.signal.aborted) host.questionsSaid?.(outcome.shows);
     return outcome.ok
       ? answer({ ok: true, result: outcome.message })
       : { isError: true, text: JSON.stringify({ ok: false, outcome: outcome.outcome, reason: outcome.message }) };
@@ -156,13 +158,13 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     stopRun: () => execute({ command: 'stop_run' }),
     retryTask: ({ task, from, message, raiseTokens }) => execute({ command: 'retry_task', task: String(task), from, ...(message !== undefined ? { message } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }),
     skipTask: ({ task, reason }) => execute({ command: 'skip_task', task: String(task), reason }),
-    messageTask: ({ task, text }) => execute({ command: 'message_task', task: String(task), text }),
-    answerApproval: ({ task, approval, answer: reply, note }) => execute({
+    messageTask: ({ task, text }, context) => execute({ command: 'message_task', task: String(task), text }, undefined, context),
+    answerApproval: ({ task, approval, answer: reply, note }, context) => execute({
       command: 'answer_approval', task: String(task), answer: reply,
       ...(approval !== undefined ? { approval } : {}),
       ...(note !== undefined ? { note } : {}),
-    }),
-    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }) => execute(checkpointCommand(String(task), reply, { reason, raiseTokens })),
+    }, undefined, context),
+    answerCheckpoint: ({ task, answer: reply, reason, raiseTokens }, context) => execute(checkpointCommand(String(task), reply, { reason, raiseTokens }), undefined, context),
     mergeAll: () => execute({ command: 'merge_all' }),
     runScript: ({ title, commands, script, timeoutMs, outsideCheckout, dependencies }, { signal }) => execute({
       command: 'run_script', title,
@@ -270,7 +272,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       const reply = await read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
         const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? []), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
-        said = reads.flatMap((one) => ('question' in one && 'id' in one ? host.waitAsked?.(one.id) ?? [] : []));
+        said = reads.flatMap((one) => ('question' in one && 'id' in one ? host.waitAsked?.(one.id)?.asked ?? [] : []));
         return {
           tasks: reads,
           ...(unread ? { unread } : {}),
@@ -471,9 +473,9 @@ function taskHead(plan: readonly Task[], task: Task) {
   return { id: task.id, ref: refOf(plan, task), title: task.title, status: task.status };
 }
 
-/** What a task at a checkpoint asks, whole: a run update may have cut it. */
+/** What a waiting task asks, whole: a run update may have cut it. */
 function askedBy(host: PlannerToolsHost, task: Task | undefined): { question?: string } {
-  const question = task && (host.checkpointQuestion?.(task.id) ?? task.parkedQuestion);
+  const question = task && (host.checkpointQuestion?.(task.id) ?? task.parkedQuestion ?? host.waitAsked?.(task.id)?.words);
   return question ? { question } : {};
 }
 

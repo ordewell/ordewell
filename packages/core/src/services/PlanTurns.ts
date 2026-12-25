@@ -87,6 +87,8 @@ export interface TurnPrompt extends SkillInvocation {
 }
 
 export interface PlanTurnsHost {
+  /** The ids of what waits for an answer now; see {@link PendingPlanTurn.stood}. */
+  waitsNow?(): readonly string[];
   /** The inputs a turn is about to take; the Session saves what is left of them. */
   turnStarting?(inputs: readonly PendingPlanTurn[]): void;
   plan(): LegacyPlanState | null;
@@ -647,6 +649,7 @@ export class PlanTurns {
   }
 
   private pending(input: PlanTurnInput, forced: boolean): PendingPlanTurn {
+    const stood = input.source === 'user' ? this.host.waitsNow?.() ?? [] : [];
     return {
       id: `turn-${Date.now()}-${++this.seq}`,
       source: input.source,
@@ -662,6 +665,7 @@ export class PlanTurns {
       ...(input.tasks?.length ? { tasks: [...input.tasks] } : {}),
       ...(input.asks?.length ? { asks: [...input.asks] } : {}),
       ...(input.shows?.length ? { shows: [...input.shows] } : {}),
+      ...(stood.length > 0 ? { stood: [...stood] } : {}),
       ...(input.rides ? { rides: true } : {}),
       ...(input.aside ? { aside: input.aside } : {}),
     };
