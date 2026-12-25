@@ -443,14 +443,24 @@ some 4,200 codes a second, 1.3 million in five minutes.
 | Online: a stranger asks the relay | All its guesses for a year, 20 a second, while 200 codes wait at any time | 1 in 9 | 1 in 9,000 | 1 in 9 million |
 | Offline: the relay's holder, in the five minutes | 1 card | 1 in 870,000 | 1 in 890 million | 1 in 900 thousand million |
 | | 10,000 cards | 1 in 87 | 1 in 89,000 | 1 in 90 million |
+| | 10,000 cards, for any one of 200 waiting codes | 9 in 10 | 1 in 440 | 1 in 450,000 |
 | Offline, ahead of time: a table made for one day, then a look-up | 10,000 cards for a year, some $25 million | every code | every code | 1 in 870 of that day's |
 
-Eight characters fall to a rented rack, and ten to a table. Twelve hold against
-all but that last row, whose buyer gets one pairing in 870, of one day, and must
-then be quick enough to use it and be named on the computer. The day in the salt
-is what makes that table worthless a day later. A chip made for the purpose could
-be a hundred times better than a card, which leaves the five minutes at 1 in
-900,000.
+The five-minute rows above the last of them count one chosen invite. The salt is
+the day alone, so one guess is tested against every invite that waits.
+
+Eight characters fall to a rented rack, and ten to a table. With twelve, the
+table's buyer gets one pairing in 870, of one day, and must then be quick enough
+to use it and be named on the computer. The day in the salt is what makes that
+table worthless a day later.
+
+A chip made for the purpose changes the picture. A round of PBKDF2 is two SHA-256
+compressions, about the work of one Bitcoin hash, and one machine sold for mining
+does as many of those as some 22,000 cards. With 10,000 machines that dense, on
+top of holding the relay, one invite in its five minutes is at about 1 in 4,000.
+This is an upper estimate, since a miner cannot run PBKDF2 and the chip would
+have to be designed first. Twelve characters do not hold against such an
+attacker as they do against graphics cards.
 
 What a guess gives ends with the invite. Whoever kept the sealed bytes and finds
 the code a week later reads the computer's name, its room and its Noise public
