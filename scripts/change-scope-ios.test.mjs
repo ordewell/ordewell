@@ -33,7 +33,7 @@ describe('ios/', () => {
   });
 
   for (const path of [
-    'ios/project.yml', 'ios/App/OrdewellApp.swift', 'ios/OrdewellKit/Package.swift',
+    'ios/App/OrdewellApp.swift',
     'ios/OrdewellKit/Sources/OrdewellKit/Noise/HandshakeState.swift', 'ios/OrdewellKit/Tests/OrdewellKitTests/Fixtures.swift',
     'ios/OrdewellKit/Sources/OrdewellKit/Resources/demo-recording.json', 'ios/.gitignore',
   ]) {
@@ -43,6 +43,14 @@ describe('ios/', () => {
       assert.deepEqual(scope.suites, {});
       assert.deepEqual(scope.windowsSuites, {});
       assert.deepEqual(onChecks(scope), ['ios']);
+    });
+  }
+
+  for (const path of ['ios/project.yml', 'ios/OrdewellKit/Package.swift']) {
+    it(`owes bench too for ${path}, whose test holds it to the encryption declaration`, () => {
+      const scope = selectScope([path], workspaces);
+      assert.deepEqual(scope.suites, {});
+      assert.deepEqual(onChecks(scope).filter((check) => check !== 'harness'), ['bench', 'ios']);
     });
   }
 

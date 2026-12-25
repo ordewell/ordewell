@@ -62,6 +62,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        # App Store Connect's encryption question, answered for every build: all of
+        # the app's cryptography is iOS's own (CryptoKit, CommonCrypto, TLS), Noise's
+        # included. A cryptographic library, or a cipher of our own, changes the answer.
+        ITSAppUsesNonExemptEncryption: false
         # The second group above, with the team id filled in, for PhoneKeyStore.
         OrdewellSharedKeychainGroup: $(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER).shared
         UILaunchScreen: {}

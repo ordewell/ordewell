@@ -292,6 +292,9 @@ const ROOT_OWNERS = [
   // What its web view may ask of a computer: written from ui's src/phone/routes.ts,
   // whose test holds the two equal.
   [/^ios\/OrdewellKit\/Sources\/OrdewellKit\/Resources\/session-routes\.json$/, () => ({ suites: allFull(['packages/ui']), checks: ['ios'] })],
+  // The two that could bring in other cryptography than iOS's: scripts/ios-testflight.test.mjs
+  // holds them to the encryption declaration.
+  [/^ios\/(project\.yml|OrdewellKit\/Package\.swift)$/, owes('ios', 'bench')],
   [/^ios\//, owes('ios')],
 
   // The READMEs' pictures. One job opens them: desktop's e2e draws README.md
@@ -382,6 +385,8 @@ const ROOT_OWNERS = [
   // read by its tests and by no workspace, job step or build.
   [/^packaging\/homebrew\/[^/]+\.rb\.tmpl$|^packaging\/winget\/[^/]+\.yaml\.tmpl$/, owes('bench')],
   [/^scripts\/(render-package-manifests(\.test)?\.mjs|publish-tap\.(sh|test\.mjs)|homebrew-publish\.test\.mjs|verify-brew-install\.sh)$/, owes('bench')],
+  // The signed iOS build, which ios-testflight.yml runs by hand: the ios job runs neither.
+  [/^scripts\/ios-testflight\.(sh|test\.mjs)$/, owes('bench')],
   [/^scripts\/(desktop-release-assets\.mjs|release-latest(\.test)?\.mjs|winget-submit(\.test)?\.mjs|(cli|desktop)-release\.test\.mjs|verify-release-tag\.test\.mjs)$/, owes('bench')],
   // The standalone binary's build (ADR-0065): build-and-test builds and drives
   // it, and its tests read it. Only a macOS signature reads the entitlements,
