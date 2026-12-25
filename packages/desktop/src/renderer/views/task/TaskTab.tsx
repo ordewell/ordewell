@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { TaskType } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, taskRowView, titledTaskRefOf, walkPlan } from '@ordewell/core/plan-utils';
-import { OpenLinkContext, OpenPatchContext, TaskLogApp, TaskLogBridgeContext } from '@ordewell/ui';
+import { MermaidContext, OpenLinkContext, OpenPatchContext, TaskLogApp, TaskLogBridgeContext } from '@ordewell/ui';
+import { renderMermaid } from '@ordewell/ui/mermaid';
 import {
   Button, IconButton, RunnerBadge, RunnerGlyph, StatusIndicator, Tabs, statusLineOf, statusOf,
 } from '@ordewell/ui/design';
@@ -132,7 +133,9 @@ export function TaskTab({ tab, host, api }: { tab: Tab; host: DaemonHost; api: F
           <div className="session-task-chat">
             <TaskLogBridgeContext.Provider value={host.taskLog(tab.id)}>
               <OpenLinkContext.Provider value={openTaskLogLink}>
-                <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
+                <MermaidContext.Provider value={renderMermaid}>
+                  <TaskLogApp composerLabel={`Message #${placed.label}${runner ? ` · ${runner}` : ''}`} onShowCheckpoint={() => host.revealTask(tab.id, { checkpoint: true })} />
+                </MermaidContext.Provider>
               </OpenLinkContext.Provider>
             </TaskLogBridgeContext.Provider>
           </div>
