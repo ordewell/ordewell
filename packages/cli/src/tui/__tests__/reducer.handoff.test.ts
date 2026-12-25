@@ -213,7 +213,7 @@ describe('the handoff overlay', () => {
     expect(asked.state.overlay).toMatchObject({ kind: 'confirm', title: 'Merge into your branch?', action: { kind: 'merge-run' } });
     expect((asked.state.overlay as { message: string }).message).toContain('ordewell/r1/integration into main.');
     expect((asked.state.overlay as { message: string }).message).toContain('Nothing is merged unless main is checked out.');
-    expect((asked.state.overlay as { message: string }).message).toContain("Once it has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.");
+    expect((asked.state.overlay as { message: string }).message).toContain("Once merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.");
 
     const confirmed = press(asked.state, 'enter');
     expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }]);
@@ -619,7 +619,7 @@ describe('a run over a repo group', () => {
     expect(overlay.message).toContain('Nothing is merged unless each repository it merges into is on the branch it started on.');
     expect(overlay.message).not.toContain('infra');
     expect(overlay.message).toMatch(/unless every repository can take it/);
-    expect(overlay.message).toContain("Once every repository has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.");
+    expect(overlay.message).toContain("Once all have merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.");
     expect(overlay.action).toEqual({ kind: 'merge-run' });
   });
 

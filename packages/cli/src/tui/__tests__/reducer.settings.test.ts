@@ -112,8 +112,8 @@ describe('/settings', () => {
   it('says which values belong to this session and which apply to every session', () => {
     const open = typed(base(), '/settings').state;
     const hint = stepper(open).definition.hint ?? '';
-    expect(hint).toContain('apply to this session');
-    expect(hint).toContain('Autonomy and Parallel tasks apply to every session');
+    expect(hint).toContain('Supervisor, automerge and autorun: this session');
+    expect(hint).toContain('Autonomy and Parallel: every session');
 
     const ask = press(walk(open, 'tab', 'down'), 'enter');
     expect(ask.state.overlay).toMatchObject({ kind: 'confirm' });
@@ -514,7 +514,7 @@ describe('/settings', () => {
 
   it('says what Parallel counts, naming subplanners only where the daemon offers them', () => {
     const shown = (state: TuiState) => render(walk(typed(state, '/settings').state, ...Array<string>(5).fill('tab'))).map((l) => stripAnsi(l).replace(/[│]/g, '').trim()).join(' ').replace(/ +/g, ' ');
-    expect(shown(base())).toContain("How many tasks run at once in a run, a live one included. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
+    expect(shown(base())).toContain("Tasks at once in a run, a live one included. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
     expect(shown(base({ delegationOffered: false }))).toContain("a live one included. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
   });
 
