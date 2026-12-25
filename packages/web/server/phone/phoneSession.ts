@@ -218,7 +218,7 @@ export class PhoneSession {
   /** The daemon's answer, or why the phone gets none. */
   private ask(door: Door, id: number, method: string, path: string, body: Uint8Array): Promise<{ status: number; body: Uint8Array } | 'too-large' | 'failed'> {
     const headers: Record<string, string> = {
-      Host: `127.0.0.1:${door.port}`, Accept: 'application/json', Authorization: bearerHeaderValue(door.token), ...machineHeaders(this.phone),
+      Host: `127.0.0.1:${door.port}`, Accept: 'application/json', Authorization: bearerHeaderValue(door.token), ...machineHeaders(this.phone), [METERED_HEADER]: '1',
     };
     if (body.length > 0) {
       headers['Content-Type'] = 'application/json';

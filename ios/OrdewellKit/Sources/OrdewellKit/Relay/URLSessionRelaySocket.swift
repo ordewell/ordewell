@@ -12,8 +12,10 @@ public struct URLSessionRelaySockets: RelaySocketFactory {
 
     public func open(_ request: URLRequest) -> RelaySocket {
         let task = session.webSocketTask(with: request)
-        // A frame is at most 1 + 32 + 65535 bytes; the relay closes with 1009 past it.
-        task.maximumMessageSize = RelayLimits.maxFrameBytes
+        // Of what arrives, so of a compressed frame's compressed length, and
+        // deflate makes ciphertext longer. Past this the task fails, and the
+        // connection with it. The frame itself is held to its own limit as it is read.
+        task.maximumMessageSize = RelayLimits.maxCompressedFrameBytes
         let socket = URLSessionRelaySocket(task: task)
         task.delegate = socket
         task.resume()

@@ -277,6 +277,23 @@ struct SessionWebViewTests {
     }
 
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.
+    @Test func aScreenThatIsLeftGivesUpWhatItWasReadingAndNotWhatItWasTold() async throws {
+        phone.daemon.answers = { _ in nil }
+        Task { _ = try? await post("{ type: 'call', route: 'sessions.load', params: { id: 's1' } }") }
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        Task { _ = try? await post("{ type: 'call', route: 'plans.converseMessage', params: { sessionId: 's1' }, body: '{\"message\":\"hi\"}' }") }
+        #expect(await waitUntil { phone.daemon.calls.count == 2 })
+        web.close()
+        #expect(await waitUntil { phone.daemon.letGo == 1 })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(phone.daemon.letGo == 1)
+        // And it asks for nothing when the connection returns.
+        phone.relay.dropSockets()
+        #expect(await waitUntil { phone.daemon.sessions == 2 && phone.channel.state == .open })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(phone.daemon.calls.count == 2)
+    }
+
     @Test func aPageThatIsReplacedLetsGoOfItsStreamsAndSendsNothing() async throws {
         _ = try await post("{ type: 'follow', stream: 1 }")
         #expect(await waitUntil { phone.daemon.streams.count == 1 })

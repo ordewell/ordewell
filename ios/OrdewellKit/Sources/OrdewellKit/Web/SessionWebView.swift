@@ -48,6 +48,8 @@ public final class SessionWebView: NSObject {
     private let routes = SessionRoutes.bundled
     /// The page's own number for each stream it follows.
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
+    /// What it is reading, given up with the page. What it told the computer to do is not.
+    private var reads: [UUID: Task<ComputerChannel.Outcome, Never>] = [:]
     /// Counts pages, so an event of one never reaches the page that replaced it.
     private var page = 0
     private var ready = false
@@ -115,6 +117,7 @@ public final class SessionWebView: NSObject {
     /// Lets go of every stream: the screen is gone.
     public func close() {
         endStreams()
+        endReads()
         watch = nil
         view.configuration.userContentController.removeAllScriptMessageHandlers()
         view.stopLoading()
@@ -151,6 +154,11 @@ public final class SessionWebView: NSObject {
         view.load(URLRequest(url: SessionPage.address))
     }
 
+    private func endReads() {
+        for read in reads.values { read.cancel() }
+        reads = [:]
+    }
+
     private func endStreams() {
         for token in streams.values { channel.unfollow(token) }
         streams = [:]
@@ -179,6 +187,7 @@ public final class SessionWebView: NSObject {
         case "ready":
             // A page that says so again is a new page: the last one's streams are nobody's.
             endStreams()
+            endReads()
             page += 1
             ready = true
             var start: [String: Any] = ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
@@ -245,7 +254,7 @@ public final class SessionWebView: NSObject {
             guard starting != nil else { throw BridgeRefusal.malformed }
             starting?.begun = true
         }
-        let outcome = await channel.call(request.method, request.path, body: request.body)
+        let outcome = request.method == .get || id == Self.loadRoute ? await read(request) : await channel.call(request.method, request.path, body: request.body)
         if starts { starting?.begun = Self.mayStand(outcome, begunBefore) }
         switch outcome {
         case .answer(let status, let body): return ["status": status, "body": String(decoding: body, as: UTF8.self)]
@@ -254,7 +263,19 @@ public final class SessionWebView: NSObject {
         }
     }
 
+    private func read(_ request: SessionRoutes.Request) async -> ComputerChannel.Outcome {
+        let key = UUID(), channel = channel
+        let task = Task { await channel.call(request.method, request.path, body: request.body) }
+        reads[key] = task
+        defer { reads[key] = nil }
+        let outcome = await task.value
+        // Nothing was changed by it, so asking again is safe, and may do.
+        return outcome == .unanswered(ComputerChannel.broke) ? .unanswered("\(ComputerChannel.broke) Trying again can work.") : outcome
+    }
+
     private static let startRoute = "plans.converseStart"
+    /// A POST, since it opens the session, and still a read: nothing is lost with its answer.
+    private static let loadRoute = "sessions.load"
 
     /// Whether a start came to a session as far as this phone knows: only a refusal says it did not, and 409 may be that it is there.
     /// What was turned away before the computer looked for the session says nothing of an `earlier` start that got no answer.
@@ -310,6 +331,7 @@ extension SessionWebView: WKNavigationDelegate, WKUIDelegate {
         showing(false, nil)
         page += 1
         endStreams()
+        endReads()
         loadPage()
     }
 }
