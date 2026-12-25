@@ -144,50 +144,111 @@ describe('the guide on every escalation (#505)', () => {
     expect(entryOf(kind).guide?.recommended.option).toBe(option);
   });
 
+  it.each<[EscalationKind, string]>([
+    ['conflict', 'Its work could not land: it conflicts with what landed before it.'],
+    ['landing-failed', 'It passed, but git refused to land its work, which is kept. Fix what git said, then land it.'],
+    ['files-changed', 'It changed files it was not asked to touch.'],
+    ['usage-limit', 'Paused on its runner\'s usage limit, with no resume scheduled.'],
+    ['failed', 'it did not hold'],
+    ['out-of-rounds', 'Its loop ran out of rounds: it failed round 2 of 2.'],
+    ['merge-gate', 'It needs the work of #1, not yet in your branch feature/login.'],
+    ['unapproved', 'It was added after you ran the plan.'],
+    ['on-hold', 'On hold: cancelled; retry or force start to run it again'],
+    ['no-prompt', 'It has no prompt, so there is nothing to run.'],
+    ['by-hand', 'This task is yours to do. 1 task waits on it.'],
+    ['merge-all', 'The work of 1 task is not in your branch feature/login yet.'],
+    ['blocked-run', 'You have uncommitted changes, so the run did not start.'],
+    ['planner', 'Reply to the planner in the chat.'],
+  ])('says a %s wait in one line: %s', (kind, line) => {
+    expect(entryOf(kind).guide?.why).toBe(line);
+  });
+
+  it('says each effect, each reason and what happens next in one sentence', () => {
+    for (const kind of KINDS) {
+      const { recommended, effects, afterwards } = entryOf(kind).guide!;
+      for (const text of [...Object.values(effects), recommended.reason, afterwards.text]) expect(text.match(/[.!?](\s|$)/g), `${kind}: ${text}`).toHaveLength(1);
+    }
+  });
+
   it('writes no em dash anywhere', () => {
     for (const kind of KINDS) expect(JSON.stringify(entryOf(kind).guide)).not.toMatch(/\u2014/);
+  });
+});
+
+describe('what a failure says', () => {
+  const failure = (reason: string, over: Partial<Task> = {}) => task('t1', 1, { status: 'failed', verdict: { ...failedVerdict, reason } as Task['verdict'], ...over });
+
+  it('takes the first sentence of the reason, and leaves the output to the details', () => {
+    const [entry] = listFor([failure('The script failed: it exited with code 1.\n\nThe end of its error output:\nrun 5 not green.\n\nAll of its output is in /logs/5.output.txt')]);
+    expect(entry.guide?.why).toBe('The script failed: it exited with code 1.');
+    expect(entry.reason).toContain('/logs/5.output.txt');
+  });
+
+  it('keeps a file name and a version whole, and cuts a reason with no sentence in it', () => {
+    expect(listFor([failure('Node 20.1 cannot read src/app.ts here. More.')])[0].guide?.why).toBe('Node 20.1 cannot read src/app.ts here.');
+    const [long] = listFor([failure('word '.repeat(80))]);
+    expect(long.guide!.why.length).toBeLessThanOrEqual(141);
+    expect(long.guide!.why).toMatch(/…$/);
+  });
+
+  it('says others wait only when some do, and counts every one behind it', () => {
+    const chain = [failure('It broke.'), task('t2', 2, { dependencies: ['t1'] }), task('t3', 3, { dependencies: ['t2'] }), task('t4', 4)];
+    expect(listFor(chain)[0].guide?.why).toBe('It broke. 2 tasks wait on it.');
+    expect(listFor(chain.map((t) => (t.id === 't3' ? { ...t, status: 'skipped' as const } : t)))[0].guide?.why).toBe('It broke. 1 task waits on it.');
+    expect(listFor([failure('It broke.'), task('t4', 4)])[0].guide?.why).toBe('It broke.');
+  });
+
+  it('counts none that went ahead without it, and closes a reason that has no full stop', () => {
+    const chain = [failure('exit status 1'), task('t2', 2, { dependencies: ['t1'], status: 'in_progress' }), task('t3', 3, { dependencies: ['t1'], status: 'failed', verdict: failedVerdict })];
+    expect(listFor(chain)[0].guide?.why).toBe('exit status 1');
+    expect(listFor([failure('exit status 1'), task('t2', 2, { dependencies: ['t1'] })])[0].guide?.why).toBe('exit status 1. 1 task waits on it.');
+  });
+
+  it('advises no plain retry, which may fail the same way', () => {
+    const [entry] = listFor([failure('It broke.')]);
+    expect(entry.options.map((o) => o.id)).toContain('retry');
+    expect(entry.guide?.recommended.option).toBeNull();
   });
 });
 
 describe('what each option does, in its own facts', () => {
   it('says Merge all lands on your branch by name, not on the run\'s integration branch', () => {
     const { guide } = entryOf('merge-all');
-    expect(guide?.effects['merge-all']).toBe("Lands the run's work on your branch feature/login, not on the run's integration branch ordewell/r1/integration: all of it, or nothing if any part cannot merge.");
+    expect(guide?.effects['merge-all']).toBe("Merges the run's work into your branch feature/login: all of it, or none.");
     expect(guide?.why).toContain('feature/login');
   });
 
   it('names a merge gate\'s task, the work it waits for and the branch that work must reach', () => {
-    expect(entryOf('merge-gate').guide?.why).toBe('#2 "Publish" cannot start yet: it needs the work of #1 in your branch feature/login, and that work is still on the run\'s integration branch ordewell/r1/integration. It waits for Merge all.');
+    expect(entryOf('merge-gate').guide?.why).toBe('It needs the work of #1, not yet in your branch feature/login.');
   });
 
   it('says Mark complete on a manual task starts the tasks waiting on it', () => {
     const { guide } = entryOf('by-hand');
-    expect(guide?.why).toContain('"Rotate the API key"');
-    expect(guide?.effects.complete).toBe('Records it as done, which starts #2, waiting on it.');
+    expect(guide?.effects.complete).toBe('Records it as done, which starts #2.');
   });
 
   it('says Skip lets the tasks waiting on it go ahead without its work', () => {
     const [entry] = listFor([task('t1', 1, { status: 'failed', verdict: failedVerdict }), task('t2', 2, { dependencies: ['t1'] }), task('t3', 3, { dependencies: ['t1'] })]);
-    expect(entry.guide?.effects.skip).toBe('Sets it aside unfinished, and nothing it did lands. #2 and #3 then go ahead without its work.');
+    expect(entry.guide?.effects.skip).toBe('Sets it aside: nothing it did lands, and #2 and #3 go ahead without it.');
   });
 
   it('never says Mark complete or Skip starts a task that still waits on another unfinished one', () => {
     const byHand = listFor([task('t1', 1, { type: 'user' }), task('t2', 2), task('t3', 3, { dependencies: ['t1', 't2'] })]).find((e) => e.task?.id === 't1');
-    expect(byHand?.guide?.effects.complete).toBe('Records it as done. #3, waiting on it, also waits on other unfinished tasks.');
+    expect(byHand?.guide?.effects.complete).toBe('Records it as done.');
 
     const [failed] = listFor([
       task('t1', 1, { status: 'failed', verdict: failedVerdict }), task('t2', 2), task('t3', 3, { dependencies: ['t1', 't2'] }), task('t4', 4, { dependencies: ['t1'] }),
     ]);
-    expect(failed.guide?.effects.skip).toBe('Sets it aside unfinished, and nothing it did lands. #4 then goes ahead without its work. #3, waiting on it, also waits on other unfinished tasks.');
-    expect(failed.guide?.effects.complete).toBe('Records it as done by hand, though its runner did not finish it, which starts #4, waiting on it. #3, waiting on it, also waits on other unfinished tasks.');
+    expect(failed.guide?.effects.skip).toBe('Sets it aside: nothing it did lands, and #4 goes ahead without it.');
+    expect(failed.guide?.effects.complete).toBe('Records it as done, though its runner did not finish it, which starts #4.');
   });
 
   it('recommends Land on a refused landing only with what has to be fixed first', () => {
     const passed = { outcome: 'pass' as const, reason: 'done', checks: [], decidedAt: '' };
     const recommended = (verdict: Task['verdict']) => listFor([awaiting('landing-failed', { verdict })])[0].guide?.recommended;
-    expect(recommended(passed)).toEqual({ option: 'land', reason: 'Its work passed and is kept, so once you have fixed what git said, landing it needs nothing to run again.' });
-    expect(recommended({ ...passed, undeclaredWrites: ['web'] })).toEqual({ option: 'land', reason: 'Its work passed and is kept, so once you have added what it wrote to its repos, landing it needs nothing to run again.' });
-    expect(recommended({ ...passed, landingCutShort: true })).toEqual({ option: 'land', reason: 'Its work passed and is kept, so nothing has to run again.' });
+    expect(recommended(passed)).toEqual({ option: 'land', reason: 'Its work is kept, so nothing has to run again.' });
+    expect(recommended({ ...passed, undeclaredWrites: ['web'] })).toEqual({ option: 'land', reason: 'Its work is kept, so nothing has to run again.' });
+    expect(recommended({ ...passed, landingCutShort: true })).toEqual({ option: 'land', reason: 'Its work is kept, so nothing has to run again.' });
   });
 
   it('names the resolver task a conflict waits on', () => {
@@ -197,32 +258,31 @@ describe('what each option does, in its own facts', () => {
     );
     expect(entry.kind).toBe('conflict');
     expect(entry.guide?.recommended.option).toBe('start-resolver');
-    expect(entry.guide?.effects['start-resolver']).toBe('Starts #2, which was added to settle the clash.');
+    expect(entry.guide?.effects['start-resolver']).toBe('Starts #2, which settles the clash.');
   });
 
   it('says Start on an added task at a gate that merges by itself approves it, and it starts once that work merges', () => {
     const entry = listFor(gated, { added: ['t2'], unmerged: ['t1'], run: { autoMerges: true, id: 'r1' } }).find((e) => e.task?.id === 't2');
     expect(entry?.kind).toBe('unapproved');
-    expect(entry?.guide?.effects.run).toBe('Approves it: it waits at its merge gate, and starts once automatic merging brings the work of #1 into the branch you have checked out.');
-    expect(entry?.guide?.recommended).toEqual({ option: 'run', reason: 'It is part of the plan now, and automatic merging brings in the work it needs before it starts.' });
-    expect(entry?.guide?.why).not.toContain('is ready');
+    expect(entry?.guide?.effects.run).toBe('Starts it once the work of #1 is merged into the branch you have checked out.');
+    expect(entry?.guide?.recommended).toEqual({ option: 'run', reason: 'It waits only for your say.' });
   });
 
   it('says why a task a carried loop or an ended delegated task holds for your Start waits, without saying it came after the run', () => {
     const loop = listFor([task('b', 1)], { run: CLOSED, carried: ['b'], notApproved: ['b'] })[0];
     expect(loop.reason).toBe('Its loop is carried on, and waits for you to start it.');
-    expect(loop.guide?.why).toBe('#1 "Task b" is ready, and its loop is carried on with no run scheduling it, so Ordewell does not start it without your say. It waits for you to start it.');
-    expect(loop.guide?.recommended).toEqual({ option: 'run', reason: 'Nothing else holds it, so it waits only for your say.' });
+    expect(loop.guide?.why).toBe('It is ready, and waits for you to start it.');
+    expect(loop.guide?.recommended).toEqual({ option: 'run', reason: 'It waits only for your say.' });
 
     const delegated = listFor([task('d', 1, { type: 'delegated', status: 'completed' }), task('c', 2, { dependencies: ['d'] })], { run: CLOSED, carried: ['c'], notApproved: ['c'] }).find((e) => e.task?.id === 'c');
     expect(delegated?.reason).toBe('Its delegated task has ended, and it waits for you to start it.');
-    expect(delegated?.guide?.why).toBe('#2 "Task c" is ready: #1, the delegated task it follows, has ended with no run scheduling it, so Ordewell does not start it without your say. It waits for you to start it.');
+    expect(delegated?.guide?.why).toBe('It is ready, and waits for you to start it.');
   });
 
   it('names what holds a failed task, and recommends nothing it cannot do', () => {
     const [entry] = listFor([task('t1', 1), task('t2', 2, { status: 'failed', verdict: failedVerdict, dependencies: ['t1'] })]);
     expect(entry.options.map((o) => o.id)).not.toContain('retry');
-    expect(entry.guide?.recommended).toEqual({ option: null, reason: 'Nothing can start it again before #1 has finished. Skip it or mark it complete only if you no longer need its work.' });
+    expect(entry.guide?.recommended).toEqual({ option: null, reason: 'Nothing can start it again before #1 has finished.' });
   });
 });
 
@@ -241,22 +301,22 @@ describe('in a child plan, whose run merges into its delegated task\'s branch (A
 
   it('says Merge all lands the work in the delegated task\'s branch', () => {
     const { guide } = entryOf('merge-all', CHILD);
-    expect(guide?.why).toBe('The run\'s work has landed on the run\'s integration branch ordewell/r1/integration, not yet in its delegated task\'s branch. It waits for you to merge it.');
-    expect(guide?.effects['merge-all']).toBe('Lands the run\'s work on its delegated task\'s branch, not on the run\'s integration branch ordewell/r1/integration: all of it, or nothing if any part cannot merge.');
-    expect(guide?.recommended.reason).toBe('It brings the run\'s work into its delegated task\'s branch. Look over the changes first.');
-    expect(guide?.afterwards.text).toBe('Merging starts nothing new: once it is done, the run\'s work is in its delegated task\'s branch.');
+    expect(guide?.why).toBe('The work of 1 task is not in its delegated task\'s branch yet.');
+    expect(guide?.effects['merge-all']).toBe('Merges the run\'s work into its delegated task\'s branch: all of it, or none.');
+    expect(guide?.recommended.reason).toBe('Look over the changes first.');
+    expect(guide?.afterwards.text).toBe('Merging starts nothing new.');
   });
 
   it('names that branch at a merge gate', () => {
     const entry = entryOf('merge-gate', CHILD);
     expect(entry.reason).toBe('Waits for Merge all: the work of #1 is not merged into its delegated task\'s branch yet.');
-    expect(entry.guide?.why).toBe('#2 "Publish" cannot start yet: it needs the work of #1 in its delegated task\'s branch, and that work is still on the run\'s integration branch ordewell/r1/integration. It waits for Merge all.');
+    expect(entry.guide?.why).toBe('It needs the work of #1, not yet in its delegated task\'s branch.');
     expect(entry.guide?.effects['force-start']).toBe('Starts it now, without the work of #1 in its delegated task\'s branch.');
   });
 
   it('says automatic merging goes into that branch', () => {
-    expect(entryOf('failed', { ...CHILD, autoMerges: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself. Ordewell merges each approved task\'s work into its delegated task\'s branch by itself.');
-    expect(entryOf('failed', { ...CHILD, mergesAtClose: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself. When the run ends, it merges what landed into its delegated task\'s branch by itself.');
+    expect(entryOf('failed', { ...CHILD, autoMerges: true }).guide?.afterwards.text).toBe('The run then carries on, and merges into its delegated task\'s branch, by itself.');
+    expect(entryOf('failed', { ...CHILD, mergesAtClose: true }).guide?.afterwards.text).toBe('The run then carries on by itself, and merges into its delegated task\'s branch when it ends.');
   });
 
   it('says a script running in the delegated task\'s worktree holds automatic merging', () => {
@@ -285,12 +345,12 @@ describe('whether the run carries on by itself', () => {
   });
 
   it('says what goes on, and what waits for Run plan', () => {
-    expect(entryOf('failed', { open: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself.');
-    expect(entryOf('failed', { open: false }).guide?.afterwards.text).toBe('Once you answer, nothing else starts by itself: Run plan to go on.');
+    expect(entryOf('failed', { open: true }).guide?.afterwards.text).toBe('The run then carries on by itself.');
+    expect(entryOf('failed', { open: false }).guide?.afterwards.text).toBe('Nothing else starts until you run the plan.');
   });
 
   it('says Ordewell merges by itself when the run merges as it goes or at its close', () => {
-    expect(entryOf('failed', { autoMerges: true }).guide?.afterwards.text).toBe("Once you answer, the run carries on by itself. Ordewell merges each approved task's work into your branch by itself.");
-    expect(entryOf('failed', { mergesAtClose: true }).guide?.afterwards.text).toBe('Once you answer, the run carries on by itself. When the run ends, it merges what landed into your branch by itself.');
+    expect(entryOf('failed', { autoMerges: true }).guide?.afterwards.text).toBe('The run then carries on, and merges into your branch, by itself.');
+    expect(entryOf('failed', { mergesAtClose: true }).guide?.afterwards.text).toBe('The run then carries on by itself, and merges into your branch when it ends.');
   });
 });

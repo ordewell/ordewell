@@ -27,6 +27,7 @@ describe('what a window says it has live', () => {
     expect(liveWorkKinds(state({ isExecuting: true }))).toEqual(['run']);
     expect(liveWorkKinds(state({ run: { ...INITIAL_HOST_STATE.run, activity: { ...INITIAL_HOST_STATE.activity, scheduled: true } } }))).toEqual(['run']);
     expect(liveWorkKinds(state({ run: { ...INITIAL_HOST_STATE.run, escalations: [APPROVAL] } }))).toEqual(['needsYou']);
+    expect(liveWorkKinds(state({ run: { ...INITIAL_HOST_STATE.run, escalations: [{ ...APPROVAL, withPlanner: true }] } }))).toEqual([]);
     expect(liveWorkKinds(state({ checkpoint: { taskId: 't1', taskTitle: 'Plan', summary: 's', pausedAt: 1, delegated: false } }))).toEqual(['checkpoint']);
     expect(liveWorkKinds(state({ isResearchActive: true }))).toEqual(['planner']);
   });

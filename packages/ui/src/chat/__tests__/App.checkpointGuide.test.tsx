@@ -43,11 +43,11 @@ describe('the guide on the checkpoint card', () => {
   it('leaves out the guide of a checkpoint no runner hears, whose options are not the card\'s', () => {
     const card = shown(escalation(ended, [{ id: 'continue', label: 'Continue' }, { id: 'retry', label: 'Retry' }, { id: 'skip', label: 'Skip' }, { id: 'complete', label: 'Mark complete' }]));
     expect(card).toContain('Round half up?');
-    expect(card).not.toContain(ended.why);
+    expect(card).not.toContain(ended.afterwards.text);
     expect(card).not.toContain('It keeps what it already did.');
   });
 
   it('shows the guide of a checkpoint that offers Approve', () => {
-    expect(shown(escalation(live, [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }]))).toContain(live.why);
+    expect(shown(escalation(live, [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }]))).toContain(live.afterwards.text);
   });
 });

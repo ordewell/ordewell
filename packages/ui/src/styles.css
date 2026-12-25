@@ -8494,9 +8494,7 @@ body.vscode-high-contrast-light .pending-message {
 
 .escalation-entry-task {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
@@ -8515,6 +8513,20 @@ body.vscode-high-contrast-light .pending-message {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* A name wraps in its button before any of it is lost. */
+.escalation-entry-actions > button {
+  flex-shrink: 1;
+  min-width: 0;
+  margin-left: 0;
+}
+
+/* The advised answer is the filled button, with no mark beside its name. */
+.escalation-entry-actions .escalation-option-recommended {
+  border-color: var(--ow-accent);
+  background: var(--ow-accent-emphasis);
+  color: var(--ow-accent-on);
 }
 
 .escalation-entry-form {
@@ -8565,35 +8577,18 @@ body.vscode-high-contrast-light .pending-message {
   overflow-wrap: anywhere;
 }
 
-/* The plain-words guide (#505), under an escalation and on the checkpoint card.
-   Calm and compact: muted text that wraps wherever it must, no colour of its own
-   but the tag's outline, which follows the button's text colour so it holds its
-   contrast on the green Approve button and on the plain ones, in both themes. */
-.escalation-guide-why,
-.escalation-guide-recommended,
-.escalation-guide-afterwards {
+/* What a card says beyond its one line and its buttons (#505): muted text behind
+   one disclosure, wrapping wherever it must. The error output keeps its lines. */
+.escalation-guide-more,
+.escalation-guide-afterwards,
+.escalation-with-planner {
   margin: 4px 0;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 
-.escalation-guide-why {
-  color: var(--text-primary);
-}
-
-.escalation-guide-recommended strong {
-  color: var(--text-primary);
-}
-
-.escalation-guide-tag {
-  margin-left: 6px;
-  padding: 0 5px;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-full);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
+.escalation-guide-more {
+  white-space: pre-wrap;
 }
 
 .escalation-guide-effects {

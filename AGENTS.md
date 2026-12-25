@@ -220,6 +220,8 @@ edit the owning ADR, never renumber, run `node scripts/verify-adr.mjs`.
 - Do not add quantified performance or cost claims to any user-facing text.
   There is no published measurement behind one, and an earlier projection did
   not survive end-to-end testing. See `bench/README.md`.
+- In a surface's text show what a person needs to act, and put the rest one click
+  away. Before adding a sentence, look for one to remove.
 - The planner's exploration envelope is a security boundary
   ([ADR-0008](docs/adr/planner-envelope/0008-planner-exploration-envelope.md)). Do not widen what
   it permits without an ADR.

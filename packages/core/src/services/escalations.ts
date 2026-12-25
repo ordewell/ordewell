@@ -128,6 +128,12 @@ export interface Escalation {
    * offers to. Absent when nothing in the checkout holds it.
    */
   heldBy?: IsolationMergeBlock[];
+  /**
+   * On a failure, that the planner's wake-up turn at Act that was told of it is
+   * under way: a surface says so and asks for nothing. The options still hold,
+   * and the wait is the person's again, under the same id, as that turn ends.
+   */
+  withPlanner?: true;
   reason: string;
   options: EscalationOption[];
   /**
@@ -195,6 +201,8 @@ export interface EscalationInput {
   checkpoint: (taskId: string) => string | undefined;
   /** The planner above the child plan that asks answers its question, or will: it is no person's until that planner read it and left it. */
   plannerAnswers?: (taskId: string) => boolean;
+  /** The planner's wake-up turn at Act that was told of this task's failure is under way. */
+  withPlanner?: (taskId: string) => boolean;
   /** Why the task's live attempt's last turn failed, in its runner's words: what a wait for input follows from (ADR-0018 E1). */
   turnFailure: (taskId: string) => string | undefined;
   /** Added since the user approved the plan, and left for them (ADR-0035). */
@@ -613,6 +621,7 @@ function ofTask(row: TaskWithParent, input: EscalationInput, rows: Rows, redone:
     ...(attempt > 0 ? { attempt } : {}),
     ...(wait.resolver ? { resolver: wait.resolver } : {}),
     ...(wait.heldBy ? { heldBy: wait.heldBy } : {}),
+    ...((wait.kind === 'failed' || wait.kind === 'out-of-rounds') && input.withPlanner?.(task.id) ? { withPlanner: true as const } : {}),
     reason: wait.reason,
     options: wait.options,
   }];
@@ -676,26 +685,40 @@ function withGuides(list: Escalation[], input: EscalationInput, rows: Rows): Esc
   const refOf = (id: string) => rows.get(id)?.ref ?? id;
   // Built once per list, not per entry: the list is derived on every status update.
   const dependents = new Map<string, string[]>();
+  const behind = new Map<string, string[]>();
   const heldElsewhere = new Map<string, string[]>();
   const unfinished = (id: string) => { const status = rows.get(id)?.task.status; return status !== 'completed' && status !== 'skipped'; };
   for (const { task, ref } of rows.values()) {
     for (const dep of task.dependencies) {
       dependents.set(dep, [...dependents.get(dep) ?? [], ref]);
+      behind.set(dep, [...behind.get(dep) ?? [], task.id]);
       if (task.dependencies.some((other) => other !== dep && unfinished(other))) heldElsewhere.set(dep, [...heldElsewhere.get(dep) ?? [], ref]);
     }
   }
+  const waits = (id: string) => { const status = rows.get(id)?.task.status; return status === 'pending' || status === 'approved'; };
+  /** Every task behind this one that has not started, each counted once: one forced past it waits on nothing. */
+  const waiting = (id: string): number => {
+    const found = new Set<string>();
+    const walk = (from: string): void => {
+      for (const next of behind.get(from) ?? []) {
+        if (found.has(next) || !waits(next)) continue;
+        found.add(next);
+        walk(next);
+      }
+    };
+    walk(id);
+    return found.size;
+  };
   return list.map((escalation) => {
     const row = escalation.task ? rows.get(escalation.task.id) : undefined;
     const guide = escalationGuide(escalation, {
       run: input.run,
       dependents: row ? dependents.get(row.task.id) ?? [] : [],
       heldElsewhere: row ? heldElsewhere.get(row.task.id) ?? [] : [],
+      waiting: row ? waiting(row.task.id) : 0,
       waitsOn: row ? inFront(row, input).map(refOf) : [],
       carried: row ? input.carried(row.task.id) : false,
       ...(row && escalation.kind === 'unapproved' ? { startHeld: startHeld(row, input, rows) } : {}),
-      ...(row && escalation.kind === 'landing-failed' && !row.task.verdict?.landingCutShort
-        ? { landingNeeds: row.task.verdict?.undeclaredWrites?.length ? 'undeclared-writes' as const : 'git' as const }
-        : {}),
       ...(row ? { ref: row.ref, byHand: row.task.type === 'user' } : {}),
       ...(escalation.resolver ? { resolver: refOf(escalation.resolver) } : {}),
     });

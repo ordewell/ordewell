@@ -200,12 +200,12 @@ describe('the session screen on a phone', () => {
 
   it('asks with the question and its answers, the rest one tap away', async () => {
     const phone = computer();
-    phone.held.run = runView([{ ...waits, guide: { why: 'It did not pass.', recommended: { option: 'retry', reason: 'It may pass now.' }, effects: { retry: 'Runs it again.' }, afterwards: { byItself: true, text: 'The run carries on.' } } }]);
+    phone.held.run = runView([{ ...waits, guide: { why: 'It did not pass.', brief: true, recommended: { option: 'retry', reason: 'It may pass now.' }, effects: { retry: 'Runs it again.' }, afterwards: { byItself: true, text: 'The run carries on.' } } }]);
     await show(phone);
-    const more = (await screen.findByText('More about this')).closest('details')!;
+    const more = (await screen.findByText('Details')).closest('details')!;
     expect(more.open).toBe(false);
-    for (const text of ['It did not pass.', 'Runs it again.', 'The run carries on.']) expect(within(more).getByText(text)).toBeTruthy();
-    expect(screen.getByText(/It may pass now/).closest('details')).toBeNull();
+    expect(screen.getByText('It did not pass.').closest('details')).toBeNull();
+    for (const text of ['Runs it again. Advised: It may pass now.', 'The run carries on.']) expect(within(more).getByText(text)).toBeTruthy();
   });
 
   it('waits for the connection, then opens by itself', async () => {

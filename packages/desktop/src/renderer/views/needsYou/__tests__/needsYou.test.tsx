@@ -147,47 +147,50 @@ describe('the Needs you list', () => {
     };
     const guided = { ...RUN, escalations: [{ ...APPROVAL, guide: GUIDE }, FAILED] };
 
-    it('shows why it stopped and whether the run goes on, on the item that has a guide only', async () => {
+    it('shows the request and the buttons by name, the rest under a Details that is closed until opened, on the item that has a guide only', async () => {
       await mount({}, guided);
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
       const item = within(sidebar).getByText('#2 Add SAML callback route').closest('li') as HTMLElement;
-      expect(within(item).getByText(GUIDE.why)).toBeInTheDocument();
-      expect(within(item).getByText(GUIDE.afterwards.text)).toBeInTheDocument();
+      const details = within(item).getByText('Details').closest('details') as HTMLDetailsElement;
+      expect(details.open).toBe(false);
+      for (const text of [GUIDE.effects.allow, GUIDE.effects.deny, GUIDE.afterwards.text]) expect(details).toHaveTextContent(text as string);
+      expect(within(item).getByText(APPROVAL.reason).closest('details')).toBeNull();
 
       // An older daemon sends none for the other item, and it renders as it did.
       const other = within(sidebar).getByText('#1 Read the auth module').closest('li') as HTMLElement;
       expect(other.querySelector('details')).toBeNull();
-      expect(other.querySelector('.needs-guide-why')).toBeNull();
       expect(within(other).getByRole('button', { name: 'Retry: #1 Read the auth module' }).textContent).toBe('Retry');
     });
 
-    it('tags the recommended option with its reason and keeps every button\'s name', async () => {
+    it('fills the advised button, describes it by the reason and keeps its name alone on it', async () => {
       await mount({}, guided);
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
       const deny = within(sidebar).getByRole('button', { name: 'Deny: #2 Add SAML callback route' });
       const allow = within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' });
-      expect(within(deny).getByText('Recommended')).toBeInTheDocument();
-      expect(within(allow).queryByText('Recommended')).toBeNull();
-      expect(document.getElementById(deny.getAttribute('aria-describedby') as string)).toHaveTextContent(GUIDE.recommended.reason);
+      expect(deny.textContent).toBe('Deny');
+      expect(deny).toHaveClass('needs-primary');
+      expect(allow).not.toHaveClass('needs-primary');
+      const advice = document.getElementById(deny.getAttribute('aria-describedby') as string) as HTMLElement;
+      expect(advice).toHaveTextContent(`Advised: ${GUIDE.recommended.reason}`);
+      // A browser reads nothing out of a closed disclosure.
+      expect(advice.closest('details')).toBeNull();
+      expect(allow).toHaveAttribute('title', GUIDE.effects.allow);
     });
 
-    it('says that nothing is recommended when none is safe to', async () => {
+    it('fills none where no option is better than another', async () => {
       await mount({}, { ...RUN, escalations: [{ ...APPROVAL, guide: { ...GUIDE, recommended: { option: null, reason: 'Only you can tell.' } } }] });
-      const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-      expect(within(sidebar).getByText(/No recommendation/)).toBeInTheDocument();
-      expect(within(sidebar).queryByText('Recommended')).toBeNull();
+      expect(screen.getByRole('navigation', { name: 'Sessions' }).querySelector('.needs-primary')).toBeNull();
     });
 
-    it('gives each option its effect as a tooltip and lists them all under a section that is closed until opened', async () => {
-      await mount({}, guided);
+    it('asks for nothing while the planner is on a failure, counts it for nobody, and still takes an answer under Details', async () => {
+      const { daemon } = await mount({}, { ...RUN, escalations: [{ ...FAILED, withPlanner: true, guide: GUIDE }] });
       const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
-      expect(within(sidebar).getByRole('button', { name: 'Allow: #2 Add SAML callback route' })).toHaveAttribute('title', GUIDE.effects.allow);
-      expect(within(sidebar).getByRole('button', { name: 'Deny: #2 Add SAML callback route' })).toHaveAttribute('title', GUIDE.effects.deny);
-
-      const details = within(sidebar).getByText('What each choice does').closest('details') as HTMLDetailsElement;
-      expect(details.open).toBe(false);
-      expect(details).toHaveTextContent(GUIDE.effects.allow as string);
-      expect(details).toHaveTextContent(GUIDE.effects.deny as string);
+      expect(within(sidebar).getByText('The planner is on it.')).toBeInTheDocument();
+      expect(within(sidebar).queryByText(/waiting$/)).toBeNull();
+      const retry = within(sidebar).getByRole('button', { name: 'Retry: #1 Read the auth module' });
+      expect(retry.closest('details')).not.toBeNull();
+      fireEvent.click(retry);
+      await waitFor(() => expect(daemon.calls('plans.answerEscalation')).toHaveLength(1));
     });
 
     it('answers with the same option as before when the recommended one is pressed', async () => {
