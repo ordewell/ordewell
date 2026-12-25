@@ -973,3 +973,13 @@ describe('a task being redone (the replaces link)', () => {
     expect(taskRowView(subject({ id: 't1', order: 1, status: 'in_progress' }), { tasks: tree('pending') }).redoneBy).toBeNull();
   });
 });
+
+describe('a ready task\'s wait for room in a tree of plans (ADR-0056 M5)', () => {
+  it.each([
+    ['budget', 'approved', 'Waits for budget'],
+    ['place', 'pending', 'Waits for a free place'],
+    ['place', 'in_progress', null],
+  ] as const)('reads a wait for %s on a task that is %s as %s', (roomWait, status, said) => {
+    expect(taskRowView(subject({ roomWait, status })).roomWait).toBe(said);
+  });
+});
