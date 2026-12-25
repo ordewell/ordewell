@@ -30,6 +30,8 @@ export class Apple {
   constructor() {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input as RequestInfo, init as RequestInit);
+      // It never sends one, and whoever did in its place would be given the relay's token.
+      if (request.redirect !== 'manual') throw new Error('would follow a redirect');
       const headers = Object.fromEntries(request.headers);
       const { authorization = '', ...rest } = headers;
       const delivery = { url: request.url, headers: rest, body: await request.text(), jwt: authorization.replace(/^bearer /, '') };

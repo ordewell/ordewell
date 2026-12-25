@@ -213,6 +213,9 @@ export const MAX_CREDENTIALS = 32;
 /** A phone registers anew after 60 days, so one unused for this long is of nobody any more. */
 export const CREDENTIAL_UNUSED_MS = 90 * 24 * 60 * 60 * 1000;
 
+/** How long after midnight UTC the desk forgets what is over: yesterday's last nonces, too, are over by then. */
+export const SWEEP_PUSHES_AFTER_MS = 5 * 60 * 1000;
+
 /** Apple takes a token for an hour, and a new one no sooner than after twenty minutes. */
 export const APPLE_TOKEN_MS = 40 * 60 * 1000;
 export const APPLE_TOKEN_SOONEST_MS = 20 * 60 * 1000;

@@ -40,8 +40,9 @@ export async function signAppleToken({ pem, id, team }: AppleKey, now: number): 
 
 /** Why Apple refused, in its own words. Only these are counted, so that nothing else it might say is. */
 const REASONS = [
-  'BadCertificate', 'BadCertificateEnvironment', 'BadCollapseId', 'BadDeviceToken', 'BadEnvironmentKeyIdInToken', 'BadExpirationDate', 'BadMessageId',
-  'BadPath', 'BadPriority', 'BadTopic', 'DeviceTokenNotForTopic', 'DuplicateHeaders', 'ExpiredProviderToken', 'ExpiredToken', 'Forbidden', 'IdleTimeout',
+  'BadCertificate', 'BadCertificateEnvironment', 'BadCollapseId', 'BadDeviceToken', 'BadEnvironmentKeyIdInToken',
+  // Not on Apple's page; developers are told it for a key of the other environment.
+  'BadEnvironmentKeyInToken', 'BadExpirationDate', 'BadMessageId', 'BadPath', 'BadPriority', 'BadTopic', 'DeviceTokenNotForTopic', 'DuplicateHeaders', 'ExpiredProviderToken', 'ExpiredToken', 'Forbidden', 'IdleTimeout',
   'InternalServerError', 'InvalidProviderToken', 'InvalidPushType', 'MethodNotAllowed', 'MissingDeviceToken', 'MissingProviderToken', 'MissingTopic',
   'PayloadEmpty', 'PayloadTooLarge', 'ServiceUnavailable', 'Shutdown', 'TooManyProviderTokenUpdates', 'TooManyRequests', 'TopicDisallowed',
   'Unregistered', 'UnrelatedKeyIdInToken',

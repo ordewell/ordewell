@@ -1,6 +1,6 @@
 /** The push endpoint (ADR-0088, "Push"), held to protocol/vectors/push.json. */
 import { env } from 'cloudflare:workers';
-import { evictDurableObject, listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import vectors from '../../protocol/vectors/push.json';
 import { signingString, toBase64url, type Auth, type PushEnvironment } from '../src/codec';
@@ -90,9 +90,10 @@ const stored = () => runInDurableObject(pushDeskOf(env), (_desk: PushDesk, state
 const held = () => runInDurableObject(pushDeskOf(env), (_desk: PushDesk, state) => Number(state.storage.sql.exec('SELECT count(*) AS n FROM credentials').one().n));
 
 describe('the signed requests of the shared vectors', () => {
-  const at = async (v: { now: number; path: string; header: string; body: string }) => {
+  const unasked = { getByName: () => { throw new Error('asked'); } } as unknown as Env['PUSH_DESK'];
+  const at = async (v: { now: number; path: string; header: string; body: string }, bindings: Partial<Env> = {}) => {
     vi.setSystemTime(v.now * 1000);
-    return request({ method: 'POST', upgrade: false, path: v.path, header: v.header, body: v.body, env: unfiltered });
+    return request({ method: 'POST', upgrade: false, path: v.path, header: v.header, body: v.body, env: { ...unfiltered, ...bindings } });
   };
 
   it('are taken: a phone registers and takes back, and a computer is told what a stranger is until it is given the credential', async () => {
@@ -106,17 +107,18 @@ describe('the signed requests of the shared vectors', () => {
   });
 
   it.each(vectors.refused.map((v) => [v.name, v] as const))('refuses %s, and asks no object', async (_name, v) => {
-    vi.setSystemTime(v.now * 1000);
-    const before = (await listDurableObjectIds(env.PUSH_DESK)).length;
-    const response = await at(v);
+    const response = await at(v, v.reason === 'bad-body' ? { PUSH_DESK: unasked } : { PUSH_DESK: unasked, ADDRESS_METER: unasked } as unknown as Partial<Env>);
     expect(answer(response)).toBe(`${v.status} ${v.reason}`);
-    expect((await listDurableObjectIds(env.PUSH_DESK)).length).toBe(before);
     expect(apple.asked).toEqual([]);
   });
 
   it('refuses a body that decodes to too much ciphertext', async () => {
     const body = { type: 'push.send' as const, credential: 'pc1_'.padEnd(47, 'A'), ciphertext: toBase64url(new Uint8Array(2049)) };
     expect(answer(await post(await signed(await identity(), body)))).toBe('413 too-large');
+  });
+
+  it('refuses a signature from more than a minute ahead, which the desk would remember for too short a time', async () => {
+    expect(answer(await register(await identity(), undefined, { ts: nowSeconds() + 62 }))).toBe('401 stale');
   });
 
   it('takes a POST alone, and no other path', async () => {
@@ -307,6 +309,20 @@ describe('a signature that was used', () => {
     expect(kept).not.toContain(/nonce=([^;]+)/.exec(sends.header)?.[1]);
   });
 
+  it('is told as one before a limit or a missing key is', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    const registers = await signed(phone, { type: 'push.register', token: deviceToken(), environment: 'production' });
+    const { credential } = await (await post(registers)).json<{ credential: string }>();
+    const sends = await signed(computer, { type: 'push.send', credential, ciphertext: CIPHERTEXT });
+    await post(sends);
+    for (let i = 0; i < 9; i++) await send(computer, credential);
+    expect(answer(await send(computer, credential))).toBe('429 push-limit');
+    expect(answer(await post(sends))).toBe('401 replayed');
+    await withSettings({ APNS_KEY: '' }, async (bindings) => {
+      expect([answer(await post(registers, { env: bindings })), answer(await post(sends, { env: bindings }))]).toEqual(['401 replayed', '401 replayed']);
+    });
+  });
+
   it('is looked at again by the desk, or one that was slow to get there would outlast its nonce', async () => {
     const [phone, computer] = [await identity(), await identity()];
     const credential = await credentialOf(phone);
@@ -488,10 +504,29 @@ describe('the relay\'s Apple token', () => {
     expect(await told()).not.toBe(jwt);
   });
 
-  it('is made anew at once when the owner sets another key', async () => {
+  it('is made once by two that need it at the same moment', async () => {
+    const { computer, credential } = await credentialAndComputer();
+    const hash = toBase64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credential))));
+    const signs = vi.spyOn(crypto.subtle, 'sign');
+    const one = () => ({ key: computer.key, ts: nowSeconds(), nonce: freshNonce(), from: freshAddress() });
+    await runInDurableObject(pushDeskOf(env), (desk: PushDesk) => Promise.all([desk.send(one(), hash), desk.send(one(), hash)]));
+    expect(signs).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not thrown away for what Apple says of the one before it', async () => {
     const { computer, credential } = await credentialAndComputer();
     await send(computer, credential);
-    await withSettings({ APNS_KEY: env.APNS_SANDBOX_KEY, APNS_KEY_ID: 'NEWKEY0001' }, async (bindings) => {
+    const { jwt } = apple.last;
+    pass(21 * MINUTE);
+    await pushDeskOf(env).expired('production', 'the one before');
+    await send(computer, credential);
+    expect(apple.last.jwt).toBe(jwt);
+  });
+
+  it.each([['another key', { APNS_KEY: env.APNS_SANDBOX_KEY, APNS_KEY_ID: 'NEWKEY0001' }], ['the id right that was wrong', { APNS_KEY_ID: 'NEWKEY0001' }]])('is made anew at once when the owner sets %s', async (_what, settings) => {
+    const { computer, credential } = await credentialAndComputer();
+    await send(computer, credential);
+    await withSettings(settings, async (bindings) => {
       await send(computer, credential, { env: bindings });
       expect(JSON.parse(atob(apple.last.jwt.split('.')[0]))).toEqual({ alg: 'ES256', kid: 'NEWKEY0001' });
     });
@@ -561,6 +596,22 @@ describe('what the desk keeps', () => {
     await runInDurableObject(pushDeskOf(env), async (_desk: PushDesk, state) => { expect(await state.storage.getAlarm()).toBeNull(); });
   });
 
+  it('holds no nonce of yesterday\'s once the day\'s alarm rang, one of just before midnight either', async () => {
+    const [phone, computer] = [await identity(), await identity()];
+    vi.setSystemTime(Math.ceil(Date.now() / DAY) * DAY - 1000);
+    const credential = await credentialOf(phone);
+    expect(answer(await send(computer, credential))).toBe('202');
+    await runInDurableObject(pushDeskOf(env), async (_desk: PushDesk, state) => { vi.setSystemTime(await state.storage.getAlarm() as number); });
+    // One that is still good must outlast the alarm.
+    const now = await signed(computer, { type: 'push.send', credential: await credentialOf(phone), ciphertext: CIPHERTEXT });
+    await post(now);
+    await runDurableObjectAlarm(pushDeskOf(env));
+    const [rows, registrations] = JSON.parse(await stored()) as [{ nonces: string }[], unknown[]];
+    expect(rows.map(({ nonces }) => (JSON.parse(nonces) as unknown[]).length).sort()).toEqual([0, 1]);
+    expect(registrations).toHaveLength(1);
+    expect(answer(await post(now))).toBe('401 replayed');
+  });
+
   it('of an address goes from its meter after midnight', async () => {
     const from = freshAddress();
     await credentialOf(await identity(), undefined, { from });
@@ -568,6 +619,22 @@ describe('what the desk keeps', () => {
     pass(12 * HOUR + 1000);
     await runDurableObjectAlarm(meter);
     await runInDurableObject(meter, (_meter, state) => { expect([...state.storage.kv.list()]).toEqual([]); });
+  });
+
+  it('of an address stays through its alarm for as long as it limits anything', async () => {
+    const meter = env.ADDRESS_METER.getByName(freshAddress());
+    // Twenty registrations a minute before midnight are not whole again until twenty minutes later.
+    vi.setSystemTime(Math.ceil(Date.now() / DAY) * DAY - MINUTE);
+    for (let i = 0; i < 20; i++) await meter.takePush('registrations');
+    pass(2 * MINUTE);
+    await runDurableObjectAlarm(meter);
+    await evictDurableObject(meter);
+    expect([await meter.takePush('registrations'), await meter.takePush('registrations'), await meter.takePush('registrations')]).toEqual([0, 0, 60]);
+    // One notice, and an alarm that rang for something else.
+    const other = env.ADDRESS_METER.getByName(freshAddress());
+    for (let i = 0; i < 1000; i++) await other.takePush('sends');
+    await runDurableObjectAlarm(other);
+    expect(await other.takePush('sends')).toBeGreaterThan(0);
   });
 
   it('is said to nobody: the counts hold what happened and Apple\'s reason, and no word is logged', async () => {
@@ -579,11 +646,13 @@ describe('what the desk keeps', () => {
     await send(computer, credential, { env: { COUNTS } });
     apple.says = { status: 400, reason: `a word of its own about ${phone.key}` };
     await send(computer, credential, { env: { COUNTS } });
+    apple.says = { status: 403, reason: 'BadEnvironmentKeyInToken' };
+    await send(computer, credential, { env: { COUNTS } });
     apple.says = { status: 410, reason: 'Unregistered' };
     await send(computer, credential, { env: { COUNTS } });
     await unregister(phone, credential, { env: { COUNTS } });
     expect(written).toEqual([
-      ['push', 'registered'], ['apple', 'Taken'], ['apple', 'Other'], ['refused', 'apple'], ['apple', 'Unregistered'], ['refused', 'no-credential'], ['push', 'unregistered'],
+      ['push', 'registered'], ['apple', 'Taken'], ['apple', 'Other'], ['refused', 'apple'], ['apple', 'BadEnvironmentKeyInToken'], ['refused', 'apple'], ['apple', 'Unregistered'], ['refused', 'no-credential'], ['push', 'unregistered'],
     ].map((blobs) => ({ indexes: [blobs[0]], blobs, doubles: [1] })));
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });

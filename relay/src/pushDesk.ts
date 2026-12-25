@@ -20,6 +20,7 @@ import type { Refused } from './counts';
 import { dayOf, midnightAfter, untilTomorrow } from './day';
 import {
   APPLE_TOKEN_MS, APPLE_TOKEN_SOONEST_MS, CREDENTIAL_SENDS, CREDENTIAL_SENDS_A_DAY, CREDENTIAL_UNUSED_MS, MAX_CREDENTIALS, PUSHES_A_DAY,
+  SWEEP_PUSHES_AFTER_MS,
 } from './limits';
 
 const TODAY = 'today';
@@ -121,7 +122,7 @@ export class PushDesk extends DurableObject<Env> {
     this.sql.exec('DELETE FROM registrations WHERE until <= ?', now);
     this.sql.exec('INSERT INTO registrations (phone, nonce, until) VALUES (?, ?, ?)', phone, signed.nonce, staleAt(signed.ts));
     this.countToday('registrations', now);
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(midnightAfter(now));
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(midnightAfter(now) + SWEEP_PUSHES_AFTER_MS);
     return { credential };
   }
 
@@ -164,19 +165,21 @@ export class PushDesk extends DurableObject<Env> {
     if (kept?.text === text && Date.now() - kept.at > APPLE_TOKEN_SOONEST_MS) kv.delete(appleTokenOf(environment));
   }
 
-  /** Once a day: forgets what nobody used for 90 days, and yesterday's counts. */
+  /** Once a day: forgets what nobody used for 90 days, and yesterday's counts and nonces. */
   async alarm(): Promise<void> {
     const now = Date.now();
     const { kv } = this.ctx.storage;
     this.sql.exec('DELETE FROM credentials WHERE at <= ?', now - CREDENTIAL_UNUSED_MS);
     this.sql.exec('DELETE FROM registrations WHERE until <= ?', now);
+    // Of one used so long ago that even a nonce signed ahead of the clock then is over.
+    this.sql.exec("UPDATE credentials SET nonces = '[]' WHERE nonces <> '[]' AND at <= ?", now - (2 * LIMITS.authWindowSeconds + 1) * 1000);
     if (kv.get<Today>(TODAY)?.day !== dayOf(now)) kv.delete(TODAY);
     for (const environment of ['production', 'sandbox'] as const) {
       const kept = kv.get<AppleToken>(appleTokenOf(environment));
       if (kept && now - kept.at >= APPLE_TOKEN_MS) kv.delete(appleTokenOf(environment));
     }
     const rows = this.sql.exec<{ n: number }>('SELECT (SELECT count(*) FROM credentials) + (SELECT count(*) FROM registrations) AS n').one().n;
-    if (rows > 0 || [...kv.list()].length > 0) await this.ctx.storage.setAlarm(midnightAfter(now));
+    if (rows > 0 || [...kv.list()].length > 0) await this.ctx.storage.setAlarm(midnightAfter(now) + SWEEP_PUSHES_AFTER_MS);
   }
 
   private mayRegister({ key, ts, nonce }: Signed, environment: PushEnvironment, now: number): Refused | undefined {

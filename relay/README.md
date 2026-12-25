@@ -248,7 +248,7 @@ curl -si --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebS
 curl -s -D - -o /dev/null -X POST -d '{}' https://relay.ordewell.ai/v1/code | grep -iE '^HTTP|refusal'
 #   400 and bad-body: it takes typed codes. 403 and no refusal header: the custom
 #   rule in "Once" does not let the path by. 404 and not-found: an older version runs.
-for path in register send unregister; do curl -s -D - -o /dev/null -X POST https://relay.ordewell.ai/v1/push/$path | grep -iE '^HTTP|refusal'; done
+for route in register send unregister; do curl -s -D - -o /dev/null -X POST https://relay.ordewell.ai/v1/push/$route | grep -iE '^HTTP|refusal'; done
 #   503 and push-off twice, then 400 and bad-header: push is there and off. 400 and
 #   bad-header three times: it is on. 403 and no refusal header: the custom rule does not
 #   let the paths by. 404 and not-found: an older version runs.
@@ -273,17 +273,19 @@ Notifications service**, environment **Production**, type **Topic Specific**, to
 
 ```bash
 npx wrangler secret put APNS_KEY --env production < AuthKey_XXXXXXXXXX.p8
-npx wrangler secret put APNS_KEY_ID --env production     # asks for it: the ten characters in the file's name
-npx wrangler secret put APNS_TEAM_ID --env production    # asks for it: the team's ten characters
+npx wrangler secret put APNS_KEY_ID --env production
+npx wrangler secret put APNS_TEAM_ID --env production
 ```
 
-The file goes in by `<`, never on the command line, which the shell remembers. Keep it
+The last two ask for their value: the ten characters in the file's name, and the ten of
+the team's id. The file goes in by `<`, never on the command line, which the shell remembers. Keep it
 where the account's other keys are and nowhere in this repository. Push is on once the last
 of the three is there. A build run from Xcode has a *sandbox* device token and
 needs a second key, `APNS_SANDBOX_KEY` with `APNS_SANDBOX_KEY_ID`; without it such a
 phone is told `push-off`. TestFlight and the App Store use Production. To change a key,
-set the new one and its id: the relay makes a new token at the next notice. Then revoke
-the old one at Apple.
+switch push off (below), set the new one and its id, and switch it on again: the relay
+makes a new token at the next notice. Then revoke the old one at Apple, which may say
+`UnrelatedKeyIdInToken` for a while on a connection that the old one opened.
 
 **The first live check**, the same day. Until it is done nothing proves that Apple takes
 a notice from a Worker with a real key: Apple wants one connection to carry one
@@ -304,6 +306,7 @@ customers' Workers is not known.
 | `BadDeviceToken` or `DeviceTokenNotForTopic` | A phone of the other environment, or another app's. The credential is forgotten. |
 | `TooManyProviderTokenUpdates` | The relay's token is made anew too often: a fault here. |
 | `NoAnswer` | Apple could not be reached, or not in ten seconds. |
+| `Other` | A word the relay does not know (`REASONS` in `src/apple.ts`). |
 
 **Switch push off**, and only push:
 
@@ -364,7 +367,9 @@ limits.
 Push is bounded by its own limits, far below the day: 5,000 notices and 2,000
 registrations are 7,000 requests. What is refused is a request too, and counts to the
 60,000 after which push is refused with everything else. Five addresses can use up a day's
-notices, and twenty its registrations; the sessions go on.
+notices, and twenty its registrations; the sessions go on. Of what one address may
+send, it also pays for notices that it sends with one credential at the same moment and
+that are then refused.
 
 ### The day's budgets
 
@@ -436,7 +441,7 @@ For the privacy page. The relay itself writes no log line.
 |---|---|---|
 | A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made; how much of its day the room used. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
 | The `CodeDesk`'s storage | Pairing invites sealed under typed codes, which it cannot read, each under an address derived from its code; and what each client address (an IPv6 one as its /48) that left one may still leave. | Up to six minutes, and then recoverable for 30 days as above. A code found by then pairs nothing: it shows the computer's name and public keys. |
-| The `PushDesk`'s storage | For each computer that a phone gave a credential: the credential's SHA-256, never itself; Apple's device token for the phone; the phone's relay key, and the computer's once it has sent; when it last sent, how many that day, and the nonces of its last two minutes. The nonces a phone registered with, with its key. How many notices and registrations there were today. The token Apple knows the relay by, good for an hour. Never a notice, an address or a name. | Until the phone takes it back or registers with another key, until Apple says the phone is gone, or 90 days after it was last used. A registration's nonce, at most until the midnight UTC after it. Then recoverable for 30 days as above. |
+| The `PushDesk`'s storage | For each computer that a phone gave a credential: the credential's SHA-256, never itself; Apple's device token for the phone; the phone's relay key, and the computer's once it has sent; when it last sent, how many that day, and the nonces it last sent with. The nonces a phone registered with, with its key. How many notices and registrations there were today. The token Apple knows the relay by, good for an hour. Never a notice, an address or a name. | Until the phone takes it back or registers with another key, until Apple says the phone is gone, or 90 days after it was last used. Nonces and the day's numbers, some 24 hours at most: until shortly after midnight UTC. Then recoverable for 30 days as above. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
 | The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
 | An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. How much of its day it used, one number, in storage once it is some 16,000 frames. Once its computers add a phone to a list, how many they added, in storage. How many notices and registrations for push came from it today, in storage. | Ten seconds after the last frames; until midnight UTC; an hour or less after the last phone; until midnight UTC, or 20 minutes after the last registration. What was stored is then recoverable for 30 days as above. |
