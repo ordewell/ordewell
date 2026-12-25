@@ -7,7 +7,8 @@ import type { UserPart } from './model/types';
 import { ChatHistory, historyProblem, messageChars, type CompactableMessage } from './contextCompaction';
 import { condensedNotice } from './conversationSummary';
 import { CLEANUP_LIMITS, runCleanup, type RecordCleanup, type RecordCleanupCall } from './recordCleanup';
-import { callKey, condense, effectLedger, effectReceipts, summaryLimits, turnProgressNote, ContextSummaryError, type SummaryCall, type SummaryLimits, type SummarySubject } from './contextSummary';
+import { callKey, condense, effectLedger, effectReceipts, summaryLimits, turnProgressNote, ContextSummaryError, type SummaryCall, type SummarySubject } from './contextSummary';
+import type { LostContext, RestatedBlocks } from './PromptBlocks';
 import { CONTEXT_BUDGET, PlannerContextExhaustedError, callBudget, replyTokens, type CallBudget, type ChatBudget, type ContextExhaustion, type ContextSummaryAttempt, type ModelLimits } from './plannerContextBudget';
 
 /** What one call sends after the history: a user message, or the results of the last call's tools. */
@@ -42,6 +43,18 @@ export interface ConversationCompactionHost {
   record(): string | null;
   /** The cleanup of the record a checkpoint opens with (ADR-0067); null when nothing in it stands. */
   cleanup(): RecordCleanup | null;
+  /**
+   * What a compaction in the middle of the open turn took out of the
+   * planner's context, as it stands now (ADR-0002): one note for every
+   * backend, put before its next call where Ordewell holds the context, and
+   * on the next answer of Ordewell's tools where the agent does. Null when
+   * nothing was lost, it was said already, or no turn is open.
+   */
+  restate(lost: LostContext): ContextRestatement | null;
+}
+
+export interface ContextRestatement extends Pick<RestatedBlocks, 'binding' | 'sent'> {
+  text: string;
 }
 
 export interface LandedHistory {
@@ -51,6 +64,8 @@ export interface LandedHistory {
   exchanges: Array<{ from: number; messages: Array<Pick<ConversationMessage, 'role' | 'content'>> }>;
   /** The images its user messages were sent with, as placeholders: the live context a summary of it reads holds only their words. */
   images?: readonly string[];
+  /** The user's own words from before the last cut, which the live context holds only as a summary. */
+  words?: readonly string[];
 }
 
 /** How the planner conversation's own chat condenses its context: through the conversation, by its provider's own calls, saying so as it goes. */
@@ -89,6 +104,14 @@ function linesChars(lines: readonly string[]): number {
   return lines.reduce((n, line) => n + line.length + 1, 0);
 }
 
+interface OpenChatTurn {
+  id: string;
+  at: number;
+  cleaned?: boolean;
+  /** The summaries of it that failed, by what they were to condense: each was paid for. */
+  failed?: Partial<Record<SummarySubject, number>>;
+}
+
 /** What one stage of condensing would do, decided before any call is made. */
 interface LandedPlan {
   /** The live context that landed before the turn, which the summary condenses. */
@@ -97,6 +120,7 @@ interface LandedPlan {
   /** The exchanges from the cut on, as they replay. */
   kept: Array<Pick<ConversationMessage, 'role' | 'content'>>;
   images: readonly string[];
+  words: readonly string[];
 }
 
 interface TurnPlan {
@@ -136,15 +160,13 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    */
   private held: CallInput<M> | null = null;
   /** The open turn, and where its messages begin: its own context is never condensed as history that landed. `cleaned`: a cleanup of the record ran in it. */
-  private turn: { id: string; at: number; cleaned?: boolean } | null = null;
+  private turn: OpenChatTurn | null = null;
+  /** The note that says again what a compaction took out of the open turn's context: one at most, always the newest. */
+  private restated: M | null = null;
   /** The calls the open turn made that its condensed rounds no longer show, carried from one condensing to the next. */
   private done: string[] = [];
   /** The same calls by {@link callKey}, each to the head of what it returned: what answers one asked for again (see {@link answered}). */
   private readonly receipts = new Map<string, string>();
-  /** Windows the provider stated, per model, in refusing a call as too long: its own word on them. */
-  private readonly stated = new Map<string, ModelLimits>();
-  /** The smallest prompt, in characters, the provider refused per model: whatever its window says, it takes less. */
-  private readonly refusedAt = new Map<string, number>();
 
   protected constructor(
     seed: readonly M[],
@@ -230,6 +252,7 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
   reseed(next: readonly CompactableMessage[]): void {
     this.history.replace(next as M[]);
     this.turn = null;
+    this.restated = null;
     this.done = [];
     this.receipts.clear();
     this.chat.budget?.onCompacted();
@@ -272,6 +295,7 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     const id = this.chat.compaction?.host.turnId();
     if (this.turn?.id === id && id !== undefined) return;
     this.turn = id === undefined ? null : { id, at: this.history.length };
+    this.restated = null;
     this.done = [];
     this.receipts.clear();
   }
@@ -345,9 +369,9 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    */
   private learnRefusal(model: string, err: unknown, chars: number, maxTokens: number): void {
     const stated = this.statedLimits(err);
-    if (stated) this.stated.set(model, stated);
-    this.refusedAt.set(model, Math.min(this.refusedAt.get(model) ?? Infinity, chars));
-    const limits = this.limitsFor(model, true);
+    this.chat.budget?.gauge.learnRefusal(model, chars, stated);
+    // Never a window guessed from this refusal: it would be measured against itself.
+    const limits = this.chat.budget?.gauge.known(model, this.chat.budget.limits(model));
     const window = stated?.inputTokenLimit ?? stated?.contextWindow;
     const tokens = stated?.inputTokenLimit ?? (window !== undefined ? window - maxTokens : callBudget(limits, this.wantedReply)?.promptLimit);
     if (tokens !== undefined) this.chat.budget?.gauge.refused(model, chars, tokens);
@@ -361,9 +385,7 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    */
   private limitsFor(model: string, explicit: boolean): ModelLimits | undefined {
     const catalog = this.chat.budget?.limits(model);
-    const stated = this.stated.get(model);
-    if (!stated || (!explicit && callBudget(catalog, this.wantedReply) === undefined)) return catalog;
-    return { ...catalog, ...stated };
+    return this.chat.budget?.gauge.limits(model, catalog, explicit || callBudget(catalog, this.wantedReply) !== undefined) ?? catalog;
   }
 
   /** How a call on `model` is fitted now; undefined where no window is known, or nothing budgets this chat. */
@@ -401,7 +423,7 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * are compacted before they are sent rather than refused one by one.
    */
   private belowRefused(model: string, budget: CallBudget, perToken: number): CallBudget {
-    const refused = this.refusedAt.get(model);
+    const refused = this.chat.budget?.gauge.refusedAt(model);
     if (refused === undefined) return budget;
     const promptLimit = Math.min(budget.promptLimit, Math.floor(refused / perToken) - 1);
     const ceiling = Math.min(budget.ceiling, Math.floor(promptLimit * CONTEXT_BUDGET.fillShare));
@@ -430,7 +452,10 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     this.announcePruned(freed);
     let summary: ContextSummaryAttempt = 'not_tried';
     let cause: unknown;
-    if (over()) ({ summary, cause } = await this.condense(input, model, fitting, signal));
+    // A summary that failed is tried once more in the turn, and only where the call cannot be made without it.
+    const unsent = this.holdLimit(fitting, false);
+    const last = fitting.explicit || (unsent !== undefined && this.charsWith(input) > unsent.chars);
+    if (over()) ({ summary, cause } = await this.condense(input, model, fitting, last, signal));
     const hold = this.holdLimit(fitting, summary === 'condensed');
     if (hold && this.charsWith(input) > hold.chars) {
       this.held = input;
@@ -457,25 +482,29 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
    * announced for both, under the checkpoint's id, and its end always follows
    * its start — `paused` when the call still cannot be made.
    */
-  private async condense(input: CallInput<M>, model: string, fitting: Fitting, signal?: AbortSignal): Promise<{ summary: ContextSummaryAttempt; cause?: unknown }> {
+  private async condense(input: CallInput<M>, model: string, fitting: Fitting, last: boolean, signal?: AbortSignal): Promise<{ summary: ContextSummaryAttempt; cause?: unknown }> {
     const { limits, budget, perToken } = fitting;
     const compaction = this.chat.compaction;
     const turn = this.turn;
     if (!compaction || !turn || compaction.host.turnId() !== turn.id) return { summary: 'not_tried' };
     const summaries = summaryLimits(limits, this.wantedReply, perToken);
+    const untried = (subject: SummarySubject): boolean => fitting.explicit || (turn.failed?.[subject] ?? 0) < (last ? 2 : 1);
+    // Kept beside a summary: what is said again of what it took out, which stands in the context already where one did before.
+    const again = Math.max(0, (compaction.host.restate({ landed: true, rounds: true })?.text.length ?? 0) - (this.restated ? this.messageSize(this.restated) : 0));
     const allowance = Math.ceil(summaries.maxOutputTokens * perToken) + NOTE_CHARS;
     const room = budget.lowWater * perToken;
     const over = (): boolean => this.charsWith(input) / perToken > budget.ceiling;
-    const landed = this.planLanded(input, room, allowance);
-    if (!landed && !this.planTurn(input, room, allowance)) return { summary: 'not_tried' };
+    const landed = untried('history') ? this.planLanded(input, room - again, allowance) : null;
+    const planTurn = (): TurnPlan | null => (untried('turn') ? this.planTurn(input, room - again, allowance) : null);
+    if (!landed && !planTurn()) return { summary: 'not_tried' };
 
     const id = uuidv4();
     const phase = { id, origin: 'ordewell', trigger: 'auto' } as const;
     compaction.onCompaction({ phase: 'started', ...phase, at: new Date().toISOString() });
     let version = this.history.version;
     const current = (): boolean => !signal?.aborted && compaction.host.turnId() === turn.id && this.chat.model() === model && this.history.version === version;
-    const summarize = (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[]): Promise<string> => condense(compaction.summarize, {
-      model, subject, messages, planLines: compaction.host.planLines(), record: subject === 'history' ? compaction.host.record() : null, images, limits: summaries, signal, current,
+    const summarize = (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[], words?: readonly string[]): Promise<string> => condense(compaction.summarize, {
+      model, subject, messages, planLines: compaction.host.planLines(), record: subject === 'history' ? compaction.host.record() : null, images, words, limits: summaries, signal, current,
       // Spend, counted like any call's, that measures nothing of the live context.
       onUsage: (record) => this.chat.onUsage?.({ ...record, aggregate: true }),
     });
@@ -483,30 +512,34 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     let condensed = false;
     let cause: unknown;
     // A stage that fails leaves what it was to replace as it was; only a stop ends the rest.
-    const stage = async (run: () => Promise<boolean>): Promise<void> => {
+    const gone = { landed: false, rounds: false };
+    const stage = async (subject: SummarySubject, run: () => Promise<boolean>): Promise<void> => {
       try {
         if (await run()) {
           condensed = true;
+          gone[subject === 'history' ? 'landed' : 'rounds'] = true;
           version = this.history.version;
         }
       } catch (err) {
         if (signal?.aborted) throw err;
         cause ??= err;
+        turn.failed = { ...turn.failed, [subject]: (turn.failed?.[subject] ?? 0) + 1 };
       }
     };
     let outcome: PlannerCompactionOutcome = 'stopped';
     try {
-      if (landed) await stage(async () => {
+      if (landed) await stage('history', async () => {
         // One a turn: a summary that failed after it is tried again before the next call, and the record is as it left it.
         const cleanup = turn.cleaned ? null : compaction.host.cleanup();
         if (cleanup) turn.cleaned = true;
         if (cleanup) await runCleanup(cleanup, (within) => cleanRecord(compaction.clean, { model, limits, cleanup, signal: within }, (record) => this.chat.onUsage?.(record)), signal);
         return this.condenseLanded(landed, id, summarize, compaction.host);
       });
-      if (over()) await stage(async () => {
-        const plan = this.planTurn(input, room, allowance);
+      if (over()) await stage('turn', async () => {
+        const plan = planTurn();
         return plan ? this.condenseTurn(plan, summarize) : false;
       });
+      if (condensed) this.restate(input, compaction.host, gone);
       const hold = this.holdLimit(fitting, condensed);
       const fits = !hold || this.charsWith(input) <= hold.chars;
       outcome = !fits ? 'paused' : condensed ? 'condensed' : cause ? 'failed' : 'unchanged';
@@ -543,13 +576,13 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     }
     if (keptChars + allowance >= liveChars) return null;
     const kept = landed.exchanges.slice(keep);
-    return { live, keptFrom: kept[0]?.from ?? landed.heldFrom, kept: kept.flatMap((e) => e.messages), images: landed.images ?? [] };
+    return { live, keptFrom: kept[0]?.from ?? landed.heldFrom, kept: kept.flatMap((e) => e.messages), images: landed.images ?? [], words: landed.words ?? [] };
   }
 
   private async condenseLanded(
-    plan: LandedPlan, id: string, summarize: (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[]) => Promise<string>, host: ConversationCompactionHost,
+    plan: LandedPlan, id: string, summarize: (subject: SummarySubject, messages: readonly CompactableMessage[], images?: readonly string[], words?: readonly string[]) => Promise<string>, host: ConversationCompactionHost,
   ): Promise<boolean> {
-    const summary = await summarize('history', plan.live, plan.images);
+    const summary = await summarize('history', plan.live, plan.images, plan.words);
     const notice = condensedNotice(summary, 'auto', host.record());
     const view = this.history.view();
     const at = this.turn!.at;
@@ -614,6 +647,25 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
     return true;
   }
 
+  /**
+   * Say again what the condensing took out, last in what the call sends: what
+   * the plan is now is read after every older word on it, and the turn's own
+   * message stays where it was. The note before it, if any, goes.
+   */
+  private restate(input: CallInput<M>, host: ConversationCompactionHost, gone: { landed: boolean; rounds: boolean }): void {
+    const old = this.restated;
+    if (old) {
+      input.messages = input.messages.filter((m) => m !== old);
+      if (this.history.view().includes(old)) this.history.replace(this.history.view().filter((m) => m !== old));
+      this.restated = null;
+    }
+    const owed = host.restate(gone);
+    if (!owed) return;
+    this.restated = this.userMessage(owed.text);
+    input.messages = [...input.messages, this.restated];
+    owed.sent();
+  }
+
   private replace(next: M[], turnAt: number): void {
     this.history.replace(next);
     if (this.turn) this.turn = { ...this.turn, at: turnAt };
@@ -633,7 +685,7 @@ export abstract class BudgetedChat<M extends CompactableMessage> implements Rese
 
   /** Where the turn this input belongs to starts: a message opens one of its own. */
   private turnStart(input: CallInput<M>): number {
-    return input.kind === 'message' ? this.history.length : Math.max(0, this.history.lastUserIndex);
+    return input.kind === 'message' ? this.history.length : this.turn?.at ?? Math.max(0, this.history.lastUserIndex);
   }
 
   /** A call that failed for another reason keeps its input, as the history always has. */
@@ -671,7 +723,12 @@ export interface ContextSummarizer {
   charsPerToken: number;
   call: SummaryCall;
   clean: RecordCleanupCall;
+  /** Takes a refusal of a call as too long for what it teaches of the model; false for any other failure. */
+  refused: (err: unknown, chars: number) => boolean;
 }
+
+/** The times `/compact` asks again for a summary its provider refused as too long, each in smaller parts. */
+const MANUAL_RESIZES = 3;
 
 /**
  * A summary of an API planner's whole context for `/compact`, written the way
@@ -683,20 +740,31 @@ export async function condenseConversation(live: ResearchChat | undefined, reque
   const messages = request.replay?.map(({ role, content }) => ({ role, content }))
     ?? (live instanceof BudgetedChat ? live.liveContext() : undefined);
   if (!messages) throw new Error('No planner context to condense.');
-  const { model, limits, wantedReply, charsPerToken, call } = summarizer();
-  const summaries: SummaryLimits = summaryLimits(limits, wantedReply, charsPerToken);
-  return condense(call, {
-    model,
-    subject: 'history',
-    messages,
-    planLines: request.planLines,
-    record: request.record ?? null,
-    images: request.replay ? undefined : request.images,
-    limits: summaries,
-    signal: request.signal,
-    current: () => summarizer().model === model,
-    onUsage: (record) => request.onProgress({ type: 'usage', record: { ...record, aggregate: true } }),
-  });
+  for (let resized = 0; ; resized++) {
+    // Read again each time: a refusal taught it what the model takes.
+    const { model, limits, wantedReply, charsPerToken, call, refused } = summarizer();
+    let sent = 0;
+    try {
+      return await condense((asked, onUsage) => {
+        sent = asked.instructions.length + asked.input.length;
+        return call(asked, onUsage);
+      }, {
+        model,
+        subject: 'history',
+        messages,
+        planLines: request.planLines,
+        record: request.record ?? null,
+        images: request.images,
+        words: request.words,
+        limits: summaryLimits(limits, wantedReply, charsPerToken),
+        signal: request.signal,
+        current: () => summarizer().model === model,
+        onUsage: (record) => request.onProgress({ type: 'usage', record: { ...record, aggregate: true } }),
+      });
+    } catch (err) {
+      if (request.signal?.aborted || !refused(err, sent) || resized >= MANUAL_RESIZES) throw err;
+    }
+  }
 }
 
 /** An API planner's cleanup of the decision record, for `/compact` and an automatic compaction alike (ADR-0067). */

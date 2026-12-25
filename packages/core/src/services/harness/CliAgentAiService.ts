@@ -31,6 +31,8 @@ import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from '../PlanCha
 import { PlanChangeCheck, planChangeErrorText, requestScope } from '../PlanChangeCheck';
 import type { SkillLookup } from '../taskSkills';
 import { PLANNER_TURN_ENDED } from '../plannerTools';
+import { restateOnAnswer } from '../restateOnAnswer';
+import { boundedReplay } from '../boundedReplay';
 import { settleReply, type ReplyAttempt } from '../settleReply';
 import { ReplySplitter } from '../replyStream';
 import { redactSourceText } from '../../utils/redactSecrets';
@@ -500,7 +502,8 @@ export class CliAgentAiService implements IAiService {
     };
     // Without an approval channel there is no gate, so nothing would decide a search.
     if (req.approval && fetcher?.searchesUnasked) session.searchesUnasked = (provider) => fetcher.searchesUnasked?.(provider) ?? false;
-    const tools = req.plannerTools;
+    // Every token of the conversation, a respawn's included, is served by this one handler.
+    const tools = { ...req.plannerTools, handler: restateOnAnswer(req.plannerTools.handler, req.compaction) };
     const gate = req.approval ? { approval: req.approval, fetcher: req.fetcher, workspaceRoot: startOptions.cwd } : undefined;
     const start = { startOptions, tools, gate, readLimit: req.readLimit };
     if (req.resume && opensUnder(req.resume.session, this.runner, startOptions)) {
@@ -593,9 +596,7 @@ export class CliAgentAiService implements IAiService {
   private openingMessage(req: ConversationRequest): string {
     const history = req.priorHistory ?? [];
     if (history.length === 0) return req.initialMessage ?? req.goal;
-    const transcript = history
-      .map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
-      .join('\n\n');
+    const transcript = boundedReplay(history.map((m) => ({ user: m.role === 'user', text: `${m.role === 'user' ? 'User' : 'You'}: ${m.content}` }))).join('\n\n');
     return [
       'This planning conversation is being resumed. Here is what has been said so far:',
       '',

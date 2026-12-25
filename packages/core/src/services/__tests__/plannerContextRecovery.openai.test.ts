@@ -756,24 +756,21 @@ describe('a planner model whose window no catalog states', () => {
     expect(history(session).some((m) => m.content === 'All steps done.')).toBe(true);
   });
 
-  it('stays paused when the refusal stated no window either, rather than replay commands that ran: no call is made', async () => {
-    const provider = new FakeProvider([says('Hi.'), ...steps()]);
+  it('is retried well below what was refused when the refusal stated no window either, on the live context, so no command runs again', async () => {
+    const provider = new FakeProvider([says('Hi.'), ...steps(), says('All steps done.')]);
     provider.statesWindow = false;
     const bash = vi.fn(async () => out(20_000, 's'));
     const { session } = plannerSession(provider, fakeFileSystem({ bash }));
     await session.continueConversation('hello');
     provider.windows[MODEL] = provider.requests.at(-1)!.promptTokens + 32_000 + 3 * 5_000;
     await session.continueConversation('run all the steps');
-    const pause = session.planState!.plannerContextPause!;
-    const commands = ran(bash);
-    provider.replies = [callsTool('bash_again', 'bash', { command: 'make step0' }), says('Carrying on from the steps that ran.')];
-    const from = provider.requests.length;
+    expect(session.planState!.plannerContextPause).toBeDefined();
 
-    await expect(session.retryPlannerCompaction()).rejects.toMatchObject({ name: 'ConversationEditError', message: expect.stringMatching(/already ran .*Stop it to drop the turn.*switch it to one it knows: Retry compaction can then continue the turn.*Already ran:\n- bash\(\{"command":"make step0"\}\)/s) });
+    for (let i = 0; i < 4 && session.planState!.plannerContextPause; i++) await session.retryPlannerCompaction();
 
-    expect(provider.requests).toHaveLength(from);
-    expect(ran(bash)).toEqual(commands);
-    expect(session.planState!.plannerContextPause).toEqual(pause);
+    expect(session.planState!.plannerContextPause).toBeUndefined();
+    expect(history(session).some((m) => m.content === 'All steps done.')).toBe(true);
+    expect(ran(bash)).toEqual(allSteps);
   });
 });
 

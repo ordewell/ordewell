@@ -4,6 +4,7 @@ import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
 import type { WakeBrief } from './PlannerConversation';
 import { adviceOnce } from './wakeAdvice';
+import type { LostContext, RestatedBlocks } from './PromptBlocks';
 
 /** What the briefing reads as it stands now. */
 export interface BriefingSource {
@@ -29,6 +30,14 @@ export interface TurnBriefing {
   readonly wakeUps: readonly string[];
   /** The turn landed an answer the planner gave having read them: the next turn is told only what changes after. */
   heard(): void;
+}
+
+/** What one turn's message said whole, as it stood then. */
+interface InMessage {
+  facts?: string;
+  autorun?: boolean;
+  scope?: AssignmentScope;
+  brief?: true;
 }
 
 /** What the live context holds of the wake-up briefs. */
@@ -69,6 +78,13 @@ export class PlannerBriefing {
   private toldAutorun = false;
   /** Null until a conversation opens in this scope. */
   private toldScope: AssignmentScope | null = null;
+  /** What the opening's own prompt states of both, which no compaction takes out: what a change told since falls back to. */
+  private prompted: { autorun: boolean; scope: AssignmentScope | null } = { autorun: false, scope: null };
+  /** The backend's count as the changes above were told. */
+  private toldAt = 0;
+  /** What the newest turn's own message carries, which a compaction of what came before it leaves. */
+  private inMessage: InMessage = {};
+  private openWake: WakeBrief | undefined;
   private untold: string[] = [];
   private briefs: HeldBriefs | null = null;
   /** The facts block the live context holds, and the backend's count when it was told: a compaction since may have taken it out. */
@@ -87,6 +103,8 @@ export class PlannerBriefing {
   opened(autorun: boolean): void {
     this.toldAutorun = autorun;
     this.toldScope = this.source.scope();
+    this.prompted = { autorun, scope: this.toldScope };
+    this.toldAt = this.source.compactions();
     this.briefs = null;
     this.toldFacts = null;
     this.toldAdvice = null;
@@ -126,15 +144,22 @@ export class PlannerBriefing {
     const compactions = this.source.compactions();
     const facts = this.source.surfaceFacts();
     const factsHeld = facts !== null && this.toldFacts?.text === facts && this.toldFacts.compactions === compactions;
+    const told = this.toldAt === compactions ? { autorun: this.toldAutorun, scope: this.toldScope } : this.prompted;
+    const runners = this.runnersChanged(told.scope, scope);
     const blocks = [
       facts === null || factsHeld ? null : facts,
-      autorun === this.toldAutorun ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
-      this.runnersChanged(scope),
+      autorun === told.autorun ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
+      runners,
       updates.length > 0 ? ['Run update:', ...updates.map((update) => `- ${update}`)].join('\n') : null,
     ].filter((block): block is string => block !== null);
     const held = this.briefs?.compactions === compactions ? this.briefs : null;
     const wakeBrief = !wake ? undefined : !held?.whole.has(wake.key) ? wake.whole : held.line === wake.line ? undefined : wake.line;
     const advised = adviceOnce(wakeUps, this.adviceHeld(compactions));
+    this.openWake = wake;
+    this.inMessage = {
+      ...(facts !== null && !factsHeld ? { facts } : {}), ...(autorun !== told.autorun ? { autorun } : {}),
+      ...(runners !== null ? { scope } : {}), ...(wake && wakeBrief === wake.whole ? { brief: true } : {}),
+    };
     return {
       blocks,
       wakeUps: advised.digests,
@@ -142,6 +167,7 @@ export class PlannerBriefing {
       heard: () => {
         this.toldAutorun = autorun;
         this.toldScope = scope;
+        this.toldAt = compactions;
         if (facts !== null) this.toldFacts = { text: facts, compactions };
         // Updates only ever join at the end, and one turn lands at a time.
         this.untold = this.untold.slice(updates.length);
@@ -151,10 +177,40 @@ export class PlannerBriefing {
     };
   }
 
+  /**
+   * What the open turn's context lost of its briefing to a compaction: the
+   * facts, the changes no prompt states, and the rules of the wake-up it
+   * answers. Of what stayed, the turn's own message is all that is known.
+   */
+  restate(lost: LostContext): Omit<RestatedBlocks, 'binding'> {
+    if (lost !== 'all' && !lost.landed) return { blocks: [], sent: () => undefined };
+    const kept: InMessage = lost === 'all' ? {} : this.inMessage;
+    const [facts, autorun, scope, compactions, wake] = [this.source.surfaceFacts(), this.source.autorun(), this.source.scope(), this.source.compactions(), this.openWake];
+    const blocks = [
+      facts === kept.facts ? null : facts,
+      autorun === (kept.autorun ?? this.prompted.autorun) ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
+      this.runnersChanged(kept.scope ?? this.prompted.scope, scope),
+      !wake || kept.brief ? null : wake.whole,
+    ].filter((block): block is string => block !== null);
+    return {
+      blocks,
+      sent: () => {
+        this.toldAutorun = autorun;
+        this.toldScope = scope;
+        this.toldAt = compactions;
+        if (facts !== null) this.toldFacts = { text: facts, compactions };
+        if (wake) this.briefs = { whole: new Set([wake.key]), line: wake.line, compactions };
+      },
+    };
+  }
+
   /** The plan scope is gone: nothing told in it carries to the next. */
   clear(): void {
     this.toldAutorun = false;
     this.toldScope = null;
+    this.prompted = { autorun: false, scope: null };
+    this.openWake = undefined;
+    this.inMessage = {};
     this.untold = [];
     this.briefs = null;
     this.toldFacts = null;
@@ -165,8 +221,7 @@ export class PlannerBriefing {
    * The same once-per-change rule as autorun, for API and harness planners
    * alike. Tasks the change puts outside the scope are named, not touched.
    */
-  private runnersChanged(now: AssignmentScope): string | null {
-    const told = this.toldScope;
+  private runnersChanged(told: AssignmentScope | null, now: AssignmentScope): string | null {
     const change = told && scopeChange(told, now);
     if (!told || !change) return null;
     const flagged = flaggedTasks(flattenTasksWithParents(this.source.tasks()), now, told);

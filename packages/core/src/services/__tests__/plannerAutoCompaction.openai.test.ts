@@ -379,6 +379,101 @@ const twoBuilds = () => [
   callsTool('bash_1', 'bash', { command: 'make test' }), says('Tested.'),
 ];
 
+describe('an API planner whose context is condensed in the middle of a turn', () => {
+  beforeEach(() => { createSpy.mockReset(); });
+
+  const waiting = (n: number) => Array.from({ length: n }, (_, i) => ({
+    id: `t${i + 1}`, order: i + 1, title: `Task ${i + 1}`, description: '', prompt: 'do it', type: 'ai', status: 'pending', dependencies: [], subtasks: [], assignedModel: null, assignedRunner: 'claude-code', createdAt: '2026-10-25T09:00:00Z',
+  }));
+  const NOTE = '[Context note from Ordewell] Your context was compacted';
+  const notes = (req: SentRequest) => req.messages.filter((m) => m.role === 'user' && (m.content ?? '').startsWith(NOTE));
+  const wholePlans = (req: SentRequest) => req.messages.filter((m) => (m.content ?? '').includes('<current_plan>\n#1')).length;
+
+  /** A session on a plan of four waiting tasks and a constraint, its window then set to `share` of what its last call sent. */
+  async function onPlan(provider: FakeProvider, bash: () => Promise<ToolOutcome>, share: number) {
+    const kit = plannerSession(provider, fakeFileSystem({ bash }));
+    kit.session.loadPlan({
+      ...createEmptyPlan(), tasks: waiting(4) as never, conversationHistory: [{ role: 'user', content: GOAL, timestamp: '2026-10-25T09:00:00Z' }],
+      decisionRecord: [{ id: 'C1', kind: 'constraint', text: 'Never touch the lexer.', at: 0, timestamp: '2026-10-25T09:00:00Z' }],
+    }, GOAL, testWorkspace, { persist: false });
+    await kit.session.continueConversation('run the build');
+    kit.catalog.windows['vendor/model'] = Math.floor(provider.requests.at(-1)!.promptTokens * share);
+    kit.catalog.maxOutput = 4_096;
+    return kit;
+  }
+
+  it('is told the plan, how to edit it and the catalog again before its next call, and once', async () => {
+    const provider = new FakeProvider([
+      callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'),
+      callsTool('bash_1', 'bash', { command: 'make step1' }), callsTool('bash_2', 'bash', { command: 'make small' }), says('Done.'), says('Nothing new.'),
+    ]);
+    let calls = 0;
+    const { session, catalog } = await onPlan(provider, async () => out([90_000, 30_000, 100][calls++], 's'), 1.25);
+    const from = provider.requests.length;
+    await session.continueConversation('run the tests');
+
+    expect(provider.summaries).toHaveLength(1);
+    const after = provider.requests.slice(from).filter((r) => r.messages.some((m) => (m.content ?? '').startsWith('Conversation condensed')));
+    expect(after.length).toBeGreaterThan(1);
+    for (const req of after) {
+      expect(pairsValid(req.messages)).toBe(true);
+      expect(wholePlans(req)).toBe(1);
+      expect(req.messages.some((m) => (m.content ?? '').includes('<available_models>'))).toBe(true);
+      expect(req.messages.some((m) => (m.content ?? '').includes('Never touch the lexer.'))).toBe(true);
+      expect(notes(req)).toHaveLength(1);
+    }
+    // The next turn builds on what was said again: no second whole plan.
+    catalog.windows['vendor/model'] = 1_000_000;
+    await session.continueConversation('anything else?');
+    expect(wholePlans(provider.requests.at(-1)!)).toBe(1);
+    expect(provider.requests.at(-1)!.messages.at(-1)!.content).toContain('The plan is unchanged since it was last shown above.');
+  });
+
+  it('keeps one note however often the turn is condensed, and says nothing again while the turn\'s own message holds it whole', async () => {
+    const steps = 8;
+    const provider = new FakeProvider([says('Hi.'), ...Array.from({ length: steps }, (_, i) => callsTool(`bash_${i}`, 'bash', { command: `make step${i}` })), says('All steps done.')]);
+    const { session } = await onPlan(provider, async () => out(20_000, 's'), 2);
+    const from = provider.requests.length;
+    await session.continueConversation('run all the steps');
+
+    expect(provider.summaries.length).toBeGreaterThanOrEqual(2);
+    for (const req of provider.requests.slice(from)) {
+      expect(pairsValid(req.messages)).toBe(true);
+      expect(notes(req).length).toBeLessThanOrEqual(1);
+      expect(wholePlans(req)).toBeLessThanOrEqual(1);
+    }
+    expect(provider.requests.at(-1)!.messages.some((m) => (m.content ?? '').includes('Never touch the lexer.'))).toBe(true);
+  });
+
+  it('pays once more at most for a summary that failed, however many calls the turn goes on to make', async () => {
+    const small = Array.from({ length: 6 }, (_, i) => callsTool(`bash_${i + 1}`, 'bash', { command: `make small${i}` }));
+    const provider = new FakeProvider([callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'), ...small, says('Done.')], Array.from({ length: 20 }, () => says('no summary here')));
+    let calls = 0;
+    // Past the 90% a call is condensed at, short of what the model takes.
+    const { session, catalog } = await onPlan(provider, async () => out(calls++ === 0 ? 200_000 : 50, 's'), 1.09);
+    catalog.maxOutput = 500;
+    await session.continueConversation('run the small ones');
+
+    expect(history(session).at(-1)).toMatchObject({ content: 'Done.' });
+    expect(provider.summaries).toHaveLength(1);
+  });
+
+  it('writes a later summary beside the user\'s own words, which the earlier one alone stood for', async () => {
+    const provider = new FakeProvider([callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'), says('One.'), says('Two.'), callsTool('bash_1', 'bash', { command: 'make step1' }), says('Three.')]);
+    const { session, catalog } = await onPlan(provider, async () => out(60_000, 's'), 100);
+    await session.continueConversation('Never use tabs, by the way.');
+    await session.continueConversation('go on');
+    await session.compactConversation();
+    await session.continueConversation('run it again');
+    await session.continueConversation('and once more');
+    await session.compactConversation();
+
+    expect(provider.summaries[0].messages[0].content).not.toContain('<earlier_user_messages>');
+    expect(provider.summaries.at(-1)!.messages[0].content).toMatch(/<earlier_user_messages>[\s\S]*- run the build[\s\S]*<\/earlier_user_messages>/);
+    expect(catalog.windows['vendor/model']).toBeGreaterThan(0);
+  });
+});
+
 describe('an API planner whose pruning makes room', () => {
   beforeEach(() => { createSpy.mockReset(); });
 
@@ -596,7 +691,8 @@ describe('an API planner turn that fills the window by itself', () => {
     expect(toolOutputs(before).some((m) => m.tool_call_id === 'bash_0')).toBe(false);
     const answer = toolOutputs(provider.requests[asked]).find((m) => m.tool_call_id === 'bash_again')!.content!;
     expect(answer).toMatch(/^Not run again: this exact call already ran earlier in this turn/);
-    expect(answer).toMatch(/a{100}/);
+    // It is not run again, so what it returned is given back to work from, past the ledger's head of it.
+    expect(answer).toMatch(/a{4000}/);
     for (const req of provider.requests) expect(pairsValid(req.messages)).toBe(true);
     const step = events.flatMap((m) => (m.type === 'research_step_done' ? [m] : [])).find((m) => m.step?.toolCallId === 'bash_again');
     expect(step?.step).toMatchObject({ outcome: 'not_executed', success: false });
@@ -868,7 +964,7 @@ describe('/compact on an API planner', () => {
 
     await session.compactConversation();
 
-    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2], sent with "first"');
+    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2] id=image-1, sent with "first"');
   });
 });
 
@@ -889,7 +985,7 @@ describe('an API planner condensing history a message sent an image with', () =>
     await session.continueConversation('run the tests');
 
     expect(provider.summaries).toHaveLength(1);
-    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2], sent with "run the build"');
+    expect(provider.summaries[0].messages[0].content).toContain('[image: 3x2.png, 3x2] id=image-1, sent with "run the build"');
     expect(history(session).find((m) => m.content === 'run the build')!.attachments).toEqual([IMAGE]);
   });
 });

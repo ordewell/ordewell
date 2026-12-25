@@ -47,6 +47,35 @@ export interface PromptBlocksSource {
   record(): readonly DecisionRecordEntry[];
   /** What the summary heading the model context restates of it: what a replayed context holds. */
   seeded(): RecordHeld;
+  /** The skills loaded into the conversation, by name. */
+  skills(): LoadedSkills;
+}
+
+export interface LoadedSkills {
+  /** Every one, the open turn's included. */
+  loaded: readonly string[];
+  /** Those a replay of the transcript carries whole. */
+  replayed: readonly string[];
+  /** Those the open turn's message carries. */
+  message: readonly string[];
+  /** Those the planner loaded itself in the open turn. */
+  called: readonly string[];
+}
+
+/**
+ * What a compaction took out of the live context: `all` of it, by an agent
+ * that compacted its own; or the history that landed before the open turn, or
+ * that turn's older rounds, or both, the turn's own message staying as it is.
+ */
+export type LostContext = 'all' | { landed: boolean; rounds: boolean };
+
+/** Blocks to say again in the middle of a turn, and what makes them held. */
+export interface RestatedBlocks {
+  readonly blocks: readonly string[];
+  /** Whether they hold what a change to the plan must be judged against: its tasks, or the decision record. */
+  readonly binding: boolean;
+  /** They reached the planner: said once, not at each call after. */
+  sent(): void;
 }
 
 /** One turn's blocks, and what makes them held. */
@@ -60,6 +89,8 @@ export interface TurnBlocks {
 interface HeldPlan {
   rows: ReadonlyMap<string, PlanRow>;
   unlisted: ReadonlyMap<string, UnlistedRow>;
+  /** The run's state as it was told. */
+  running: string;
 }
 
 /** The fixed wording about a plan that a context is told whole once: in a line, or not at all, after that. */
@@ -81,6 +112,21 @@ interface Held extends Told {
   compactions: number;
   /** What the planner holds of the decision record, told or written itself. */
   record: RecordHeld;
+  /** The skills it holds the text of, or was told it no longer does. */
+  skills: ReadonlySet<string>;
+}
+
+/** The newest turn's message, for a compaction in the middle of that turn to be judged against. */
+interface OpenBlocks {
+  /** What the context held once the message was in it. */
+  opening: Held;
+  /** What the message holds by itself, whatever went before it. */
+  own: Held;
+  /** What was condensed away since: once the history before the message is, `opening` holds no more. */
+  lost: { landed: boolean; rounds: boolean };
+  /** What the context holds now, and whether the turn landed an answer, so the next turn may build on it. */
+  now: Held;
+  heard: boolean;
 }
 
 const NOT_RUNNING = 'Execution is not running.';
@@ -112,8 +158,9 @@ export class PromptBlocks {
    * sent, so an empty plan can only be stated, never diffed.
    */
   private mayHoldTasks = false;
-  /** The backend's count as the last turn was built, whether or not that turn landed. */
+  /** The backend's count when a turn last landed, or a context opened: a turn that failed told it nothing for certain. */
   private counted: number | undefined;
+  private open: OpenBlocks | null = null;
   /** What the turn's context holds of the record once a cleanup outside it changed the rest; null while none did. */
   private unseenPast: RecordHeld | null = null;
 
@@ -123,41 +170,113 @@ export class PromptBlocks {
   next(): TurnBlocks {
     const compactions = this.source.compactions();
     const held = this.held?.compactions === compactions ? this.held : null;
-    const record = this.source.record();
-    const recordTold = held ? held.record : this.recordBaseline(compactions, heldOf(record));
-    this.counted = compactions;
+    const base = held ?? this.unvouched(compactions);
     // Taken, not read: only a turn that lands normally puts it back. One that
     // fails, is stopped or is sent again may have been cut off before the
     // model read what it was sent, while its message stays in the context, so
     // the turn after it cannot say what changed against either view.
     this.held = null;
     this.unseenPast = null;
-    const catalog = this.source.catalog();
-    const plan = this.source.plan();
-    const rows = plan?.rows ?? [];
-    const unlisted = plan?.unlisted ?? [];
-    const told = held ?? NOTHING_TOLD;
-    const planned = plan ? planBlock(plan, held?.plan ?? null, this.mayHoldTasks, told) : null;
-    const blocks = [
-      catalog !== null && catalog !== held?.catalog ? catalog : null,
-      planned?.text ?? null,
-      recordTold.entries === 0 ? recordBlock(record) : recordChanges(record, recordTold),
-    ].filter((block): block is string => block !== null);
-    if (rows.length > 0) this.mayHoldTasks = true;
-    // A plan with no tasks has no line to hold; re-adding one sends the whole
-    // block, since the planner never held this plan's protocol.
-    const { rules, unlistedNote } = planned?.told ?? told;
-    const sent: Held = { catalog, plan: rows.length > 0 ? { rows: byId(rows), unlisted: byId(unlisted) } : null, compactions, record: heldOf(record), rules, unlistedNote };
+    const said = this.say(base, compactions);
+    return this.opened(said, held?.record ?? base.record);
+  }
+
+  /** The turn that opens a conversation: its prompt carries no block, so a compaction in it finds none held. */
+  opening(): TurnBlocks {
+    const none = this.nothing(this.source.compactions());
+    return this.opened({ blocks: [], now: none, own: none, binding: false }, none.record);
+  }
+
+  private opened({ blocks, now, own }: Said, toldRecord: RecordHeld): TurnBlocks {
+    const wholeRecord = toldRecord.entries === 0;
+    const open: OpenBlocks = { opening: now, own: { ...own, record: wholeRecord ? now.record : NO_RECORD }, lost: { landed: false, rounds: false }, now, heard: false };
+    this.open = open;
     return {
       blocks,
       heard: () => {
-        // What the planner recorded in the turn so far it was answered with.
-        this.held = { ...sent, record: this.recordHeld() };
-        // Only a heard no-tasks turn proves the planner now holds the empty
-        // plan: any other turn may have been cut off before it read one.
-        if (rows.length === 0) this.mayHoldTasks = false;
+        open.heard = true;
+        // An opening said no block, so unless one was said since there is none to build on.
+        if (blocks.length === 0 && open.now === now && now.plan === null && now.catalog === null) {
+          this.counted = now.compactions;
+          return;
+        }
+        this.hold(open);
       },
     };
+  }
+
+  private hold(open: OpenBlocks): void {
+    // What the planner recorded in the turn so far it was answered with.
+    this.held = { ...open.now, record: this.recordHeld(), skills: new Set([...open.now.skills, ...this.source.skills().loaded]) };
+    this.counted = open.now.compactions;
+    // Only a heard no-tasks turn proves the planner now holds the empty
+    // plan: any other turn may have been cut off before it read one.
+    if (open.now.plan === null) this.mayHoldTasks = false;
+  }
+
+  /**
+   * What the open turn's context lost to a compaction, as it stands now: whole
+   * where nothing left in it holds a copy, else what changed since that copy.
+   * Null when there is nothing to say, or it was said since that compaction.
+   */
+  restate(lost: LostContext): RestatedBlocks | null {
+    const open = this.open;
+    const compactions = this.source.compactions();
+    if (!open || (lost === 'all' && open.now.compactions === compactions)) return null;
+    const gone = lost === 'all' ? open.lost : { landed: open.lost.landed || lost.landed, rounds: open.lost.rounds || lost.rounds };
+    const kept = gone.landed ? { ...open.own, record: most(open.own.record, this.source.seeded()) } : open.opening;
+    const called = gone.rounds ? [] : this.source.skills().called;
+    const base = lost === 'all' ? this.nothing(compactions) : { ...kept, skills: new Set([...kept.skills, ...called]) };
+    const { blocks, now, binding } = this.say(base, compactions, true);
+    return {
+      blocks,
+      binding,
+      sent: () => {
+        if (this.open !== open) return;
+        open.lost = gone;
+        open.now = now;
+        this.unseenPast = null;
+        if (open.heard) this.hold(open);
+      },
+    };
+  }
+
+  /** The blocks a context that holds `base` is owed, and what it holds with them. `mid`: said within a turn, where a plan that did not change needs no word. */
+  private say(base: Held, compactions: number, mid = false): Said {
+    const record = this.source.record();
+    const catalog = this.source.catalog();
+    const plan = this.source.plan();
+    const rows = plan?.rows ?? [];
+    const { loaded, message } = this.source.skills();
+    const saidPlan = plan ? planBlock(plan, base.plan, mid ? base.plan !== null : this.mayHoldTasks, base) : null;
+    const planned = mid && saidPlan?.unchanged ? null : saidPlan;
+    const saidCatalog = catalog !== null && catalog !== base.catalog ? catalog : null;
+    const saidRecord = base.record.entries === 0 ? recordBlock(record) : recordChanges(record, base.record);
+    const gone = loaded.filter((name) => !base.skills.has(name) && (mid || !message.includes(name)));
+    const blocks = [saidCatalog, planned?.text ?? null, saidRecord, gone.length > 0 ? skillsGone(gone) : null].filter((block): block is string => block !== null);
+    if (rows.length > 0) this.mayHoldTasks = true;
+    // A plan with no tasks has no line to hold; re-adding one sends the whole
+    // block, since the planner never held this plan's protocol.
+    const heldPlan = rows.length > 0 ? { rows: byId(rows), unlisted: byId(plan?.unlisted ?? []), running: plan!.running } : null;
+    const told: Told = planned?.told ?? base;
+    const now: Held = { catalog, plan: heldPlan, compactions, record: heldOf(record), skills: new Set([...base.skills, ...loaded]), rules: told.rules, unlistedNote: told.unlistedNote };
+    const own: Held = {
+      ...now, ...(saidCatalog === null ? { catalog: null } : {}), ...(planned?.whole ? {} : { plan: null, ...NOTHING_TOLD }), skills: new Set([...gone, ...message]),
+    };
+    return { blocks, now, own, binding: (planned !== null && rows.length > 0) || saidRecord !== null };
+  }
+
+  private nothing(compactions: number): Held {
+    return { ...NOTHING_TOLD, catalog: null, plan: null, compactions, record: NO_RECORD, skills: new Set() };
+  }
+
+  /**
+   * What a context no landed turn vouches for holds: nothing, but what a
+   * replay carries where the backend compacted none of it since.
+   */
+  private unvouched(compactions: number): Held {
+    const lost = this.counted !== undefined && this.counted !== compactions;
+    return { ...this.nothing(compactions), record: this.recordBaseline(lost, heldOf(this.source.record())), skills: new Set(lost ? [] : this.source.skills().replayed) };
   }
 
   /**
@@ -166,11 +285,10 @@ export class PromptBlocks {
    * which no record change block followed; one the backend compacted itself
    * may hold neither, so it is told the record whole.
    */
-  private recordBaseline(compactions: number, now: RecordHeld): RecordHeld {
-    const none = { entries: 0, retired: 0 };
-    if (this.counted !== undefined && this.counted !== compactions) return none;
+  private recordBaseline(lost: boolean, now: RecordHeld): RecordHeld {
+    if (lost) return NO_RECORD;
     const seeded = this.source.seeded();
-    return seeded.entries <= now.entries && seeded.retired <= now.retired ? seeded : none;
+    return seeded.entries <= now.entries && seeded.retired <= now.retired ? seeded : NO_RECORD;
   }
 
   /** The planner changed the record itself, answered with what changed: a context that holds the record holds that too. */
@@ -195,19 +313,42 @@ export class PromptBlocks {
   /** The live context is gone or replaced: it holds none of the blocks. What it was told of a plan with tasks is kept: a replay may still carry that. */
   forget(): void {
     this.held = null;
+    this.open = null;
+    this.counted = this.source.compactions();
   }
 
   /** A fresh plan takes this conversation's place: the model holds none of the blocks and never saw the old plan. */
   restart(): void {
-    this.held = null;
+    this.forget();
     this.mayHoldTasks = false;
   }
+}
+
+/** One message's blocks, and what its context holds with them, and by them alone. */
+interface Said {
+  blocks: readonly string[];
+  now: Held;
+  own: Held;
+  binding: boolean;
+}
+
+const NO_RECORD: RecordHeld = { entries: 0, retired: 0 };
+
+const most = (a: RecordHeld, b: RecordHeld): RecordHeld => (a.entries > b.entries ? a : b);
+
+/** Named, not sent again: a skill's text can be long, and the planner may be done with it. */
+function skillsGone(names: readonly string[]): string {
+  return `Skills loaded earlier in this conversation whose text is no longer in your context: ${names.join(', ')}. Load one again with load_skill before you go on with work it governs; if it cannot be loaded, ask the user to send it again.`;
 }
 
 /** A plan block, and what its context has been told once it holds it. */
 interface SaidPlan {
   text: string;
   told: Told;
+  /** The whole block, which stands on its own. */
+  whole?: true;
+  /** It only says that nothing changed. */
+  unchanged?: true;
 }
 
 /** The whole block where the planner holds none, else what changed since its last view; nothing when the plan has no tasks and the planner was never sent any. */
@@ -220,7 +361,7 @@ function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean,
     return mayHoldTasks ? { text: noTasksBlock(plan, told), told: { ...told, rules } } : null;
   }
   // The whole block of a settled plan carries no protocol, and so no rules.
-  const whole: SaidPlan = { text: plan.full, told: { ...told, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
+  const whole: SaidPlan = { whole: true, text: plan.full, told: { ...told, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
   const everyRow = [...plan.rows, ...plan.unlisted];
   if (!held || renumbered(everyRow, held)) return whole;
   const listed = new Set(plan.rows.map((row) => row.id));
@@ -234,6 +375,7 @@ function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean,
     return was === 'same' ? [] : [`${was}, not listed: ${row.fields.trim()}`];
   });
   const changes = diff({ changed, removed, left, unlisted });
+  if (changed.length + removed.length + left.length + unlisted.length === 0 && plan.running === held.running) changes.unchanged = true;
   return changes.text.length < plan.full.length ? changes : whole;
 }
 

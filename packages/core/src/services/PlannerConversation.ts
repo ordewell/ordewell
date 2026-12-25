@@ -10,7 +10,7 @@ import { readOnlyMode, readOnlyRunners } from './ModeResolver';
 import type { PlannerTurnOutcome, SessionBroadcaster, SessionNotice } from './SessionMessage';
 import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
-import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
+import { compactionCut, condensedNotice, contextFloor, earlierWords, extractSummary, imagesAsText, filesSentWith, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
 import type { UserWords } from './constraintSource';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
@@ -26,12 +26,12 @@ import { classifyRunnerStop, type TurnFailure } from './runnerExit';
 import type { PlannerLimit } from './PlannerResend';
 import type { AssignmentScope } from './AssignmentScope';
 import { PlannerBriefing, type TurnBriefing } from './PlannerBriefing';
-import { PromptBlocks, type PlanRow, type PlanView, type TurnBlocks, type UnlistedRow } from './PromptBlocks';
+import { PromptBlocks, type LoadedSkills, type LostContext, type PlanRow, type PlanView, type TurnBlocks, type UnlistedRow } from './PromptBlocks';
 import { listedIds, namedRefs, unlistedSummary } from './planWindow';
 import { joinRuns, noteRun, writtenOver as writtenOverRuns } from './settleReply';
 import type { StartWait, StartWaitKind } from './readiness';
 import { SubagentRuns } from './SubagentRuns';
-import type { ConversationCompactionHost, LandedHistory } from './budgetedChat';
+import type { ContextRestatement, ConversationCompactionHost, LandedHistory } from './budgetedChat';
 import { ContextSummaryError } from './contextSummary';
 import { redactSummaryText, type HeldValue } from '../utils/redactSecrets';
 import { PlannerContextExhaustedError } from './plannerContextBudget';
@@ -264,6 +264,8 @@ interface UserTurn {
   blocks?: TurnBlocks;
   /** A corrective retry was sent in it: the planner misread something, so its next turn is sent the whole plan again (ADR-0012 T10). */
   repaired?: boolean;
+  /** The skills the planner loaded in it itself, by name. */
+  called?: string[];
   /** Its message was force sent. */
   forced?: boolean;
   /** Which of its wake-ups are asides, not run updates. */
@@ -621,6 +623,8 @@ function interrupted(planner: PlannerTurn, err: unknown): unknown {
 }
 
 /** What a call cut off by something other than its turn's own stop is saved as. */
+/** Heads what is said again after a compaction in the middle of a turn. */
+const RESTATED = '[Context note from Ordewell] Your context was compacted during this turn, and what Ordewell told you before may be gone from it. This is how it stands now, in place of any earlier copy; the user did not write it, and the turn goes on as it was.';
 const CUT_OFF = "The planner's call was cut off before it answered.";
 
 /** Width of a rewind target's preview — one picker row, not the whole message. */
@@ -735,6 +739,7 @@ export class PlannerConversation {
     planLines: () => this.planRows()?.rows.map(({ line }) => line) ?? null,
     record: () => this.recordText(),
     cleanup: () => this.autoCleanup(),
+    restate: (lost) => this.restate(lost),
   };
   /** The cleanup turn a harness planner is in, which its `record` calls answer to; null outside one. */
   private cleanup: OpenCleanup | null = null;
@@ -754,6 +759,7 @@ export class PlannerConversation {
       compactions: () => host.aiService().compactions?.() ?? 0,
       record: () => host.plan()?.decisionRecord ?? [],
       seeded: () => seededRecord(this.transcript),
+      skills: () => this.loadedSkills(),
     });
   }
 
@@ -911,6 +917,7 @@ export class PlannerConversation {
     const turn = this.openTurn;
     if (!turn || turn.signal.aborted || turn.plan !== this.host.plan()) return false;
     this.holdWrites(turn, [{ role: 'assistant', content: skillLoadLabel(skill), timestamp: new Date().toISOString(), kind: 'skill_load', skill }]);
+    (turn.called ??= []).push(skill.name);
     this.host.broadcast({ type: 'planner_skill_loaded', turnId: turn.stream.turnId, skill: skillLoadNotice(skill) });
     return true;
   }
@@ -991,6 +998,37 @@ export class PlannerConversation {
     if (cleanup?.detached) this.blocks.recordedUnseen(before);
     else this.blocks.recorded();
     return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}) };
+  }
+
+  /** See {@link ConversationCompactionHost.restate}. */
+  private restate(lost: LostContext): ContextRestatement | null {
+    const turn = this.openTurn;
+    if (!turn || turn.signal.aborted || this.host.plan() !== turn.plan) return null;
+    const blocks = this.blocks.restate(lost);
+    if (!blocks) return null;
+    const briefing = this.briefing.restate(lost);
+    const sent = () => {
+      blocks.sent();
+      briefing.sent();
+    };
+    const said = [...blocks.blocks, ...briefing.blocks];
+    if (said.length === 0) {
+      sent();
+      return null;
+    }
+    return { text: [RESTATED, ...said].join('\n\n'), binding: blocks.binding, sent };
+  }
+
+  private loadedSkills(): LoadedSkills {
+    const turn = this.openTurn;
+    const named = (entries: readonly ConversationMessage[]) => entries.flatMap(({ kind, skill }) => (kind === 'skill_load' && skill && !skill.attaches ? [skill.name] : []));
+    const held = turn?.writes.entries.map(({ entry }) => entry) ?? [];
+    return {
+      loaded: [...new Set(named([...this.transcript, ...held]))],
+      replayed: named(modelContext(this.transcript)),
+      message: turn?.message.skills.flatMap(({ name, attaches }) => (attaches ? [] : [name])) ?? [],
+      called: turn?.called ?? [],
+    };
   }
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
@@ -1313,11 +1351,13 @@ export class PlannerConversation {
       if (isUserMessage(entry)) groups.push({ from: i, entries: [] });
       if (entry.kind !== 'compaction') groups.at(-1)?.entries.push(entry);
     }
-    const images = imagesSent(groups.flatMap(({ entries }) => entries));
+    const images = filesSentWith(groups.flatMap(({ entries }) => entries));
+    const words = earlierWords(transcript, contextFloor(transcript));
     return {
       heldFrom,
       exchanges: groups.map(({ from, entries }) => ({ from, messages: plannerTranscript(imagesAsText(entries)).map(({ role, content }) => ({ role, content })) })),
       ...(images.length > 0 ? { images } : {}),
+      ...(words.length > 0 ? { words } : {}),
     };
   }
 
@@ -1326,21 +1366,23 @@ export class PlannerConversation {
     const planLines = this.planRows()?.rows.map(({ line }) => line) ?? null;
     const record = this.recordText();
     const onProgress = this.hiddenProgress();
-    // A live context holds only the words an image was sent with, so the summary is told of the image beside it.
+    // A live context holds only the words a file was sent with, and a replay not its id, so the summary is told of each beside it.
     const live = this.canContinueLive();
-    const images = live ? imagesSent(modelContext(this.transcript)) : [];
+    const images = filesSentWith(modelContext(this.transcript));
+    // An agent that compacted its own context may hold none of them either.
+    const words = earlierWords(this.transcript, this.host.aiService().compactions?.() && !ai.condenseContext ? this.transcript.length : contextFloor(this.transcript));
     // An API planner writes it in calls that offer no tools, as it does an
     // automatic one; a harness planner's agent has only its own turn to give.
     if (ai.condenseContext) {
       const replay = live ? undefined : plannerTranscript(imagesAsText(modelContext(this.transcript)));
       try {
-        return await ai.condenseContext({ replay, planLines, record, ...(images.length > 0 ? { images } : {}), onProgress, signal });
+        return await ai.condenseContext({ replay, planLines, record, ...(images.length > 0 ? { images } : {}), ...(words.length > 0 ? { words } : {}), onProgress, signal });
       } catch (err) {
         if (err instanceof ContextSummaryError) throw new ConversationEditError(`${err.message} The conversation is unchanged.`);
         throw err;
       }
     }
-    const request = summaryRequest(planLines, record, images);
+    const request = summaryRequest(planLines, record, images, words);
     const turn = await this.hiddenTurn(request, onProgress, signal);
     // Not a ConversationEditError: the caller's catch turns an aborted turn into
     // the stop or discard it was, which a surface answers differently from a refusal.
@@ -1473,6 +1515,7 @@ export class PlannerConversation {
       this.blocks.restart();
       // What no prompt states, the surface and settings among it, rides the first message: told once the turn lands.
       userTurn.briefing = this.briefing.brief();
+      userTurn.blocks = this.blocks.opening();
       const files = this.filesOf(goal.attachments);
       const turn = await this.host.aiService().startConversation({
         ...opening,
