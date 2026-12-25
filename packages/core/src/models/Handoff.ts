@@ -387,9 +387,9 @@ export interface WrittenTaskRef {
 
 const WRITTEN_REF = /^(.+?)(?:@([1-9][0-9]*))?(?:\/(F[1-9][0-9]*))?$/s;
 
-const PLAN_PATH = /^([1-9][0-9]*(?:\/[1-9][0-9]*)*):(.+)$/s;
+const PLAN_PATH = /^((?:root\/)?[1-9][0-9]*(?:\/[1-9][0-9]*)*):(.+)$/s;
 
-/** The plan a written reference names below this one, `3/2:#4@2/F3`, and the rest as a plan reads it (ADR-0057 R1). */
+/** The plan a written reference names below this one, `3/2:#4@2/F3` or whole from the root, `root/3/2:#4`, and the rest as a plan reads it (ADR-0057 R1). */
 export function parsePlanPath(written: string): { path: string; rest: string } | undefined {
   const [, path, rest] = PLAN_PATH.exec(written) ?? [];
   return path === undefined ? undefined : { path, rest };

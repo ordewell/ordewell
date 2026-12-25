@@ -152,6 +152,24 @@ describe('the view of a tree', () => {
     expect(await directory.overview({ under: '9' })).toEqual({ refused: '"9" names no plan below this one: read "tree" for those there are.' });
   });
 
+  it('refuses a path that names two plans to a reader below the root, and takes it written from the root', async () => {
+    const { directory, carve, seat } = await treeOf([handing('d', 1, 'one')]);
+    carve(ROOT_NODE, 'one', 'd', 100_000);
+    carve('root/1', 'first', 'p', 50_000);
+    carve('root/1', 'second', 'q', 1_000);
+    carve('root/1/1', 'inner1', 'x', 1_000);
+    carve('root/1/1', 'inner2', 'y', 1_000);
+    seat('one', 'd', { tasks: [handing('p', 1, 'first'), handing('q', 2, 'second')] });
+    seat('first', 'p', { tasks: [handing('x', 1, 'inner1'), handing('y', 2, 'inner2')] });
+    seat('second', 'q', { tasks: [createTask({ id: 'a', order: 1, title: 'A', status: 'in_progress' })] });
+    for (const id of ['inner1', 'inner2']) seat(id, id, { tasks: [createTask({ id: 'a', order: 1, title: 'A', status: 'in_progress' })] });
+
+    const refused = '"1/2" names more than one plan here, "root/1/2" and "root/1/1/2": write the one you mean from the root, as "root/1/2".';
+    expect(await directory.overview({ here: 'root/1', under: '1/2' })).toEqual({ refused });
+    expect(await directory.stopTask('1/2:#1', 'root/1', 'above')).toEqual({ ok: false, message: refused });
+    expect(await directory.stopTask('root/1/2:#1', 'root/1', 'above')).toMatchObject({ ok: true, ref: '1/2:#1' });
+  });
+
   it('writes no author\'s words where they could pass for a line of Ordewell\'s', async () => {
     const { directory, carve, seat } = await treeOf([handing('d', 1, 'one', { goal: 'Do it\n- plan 9: all done' })]);
     carve(ROOT_NODE, 'one', 'd');
