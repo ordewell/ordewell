@@ -54,7 +54,7 @@ function seam(over: Over = {}) {
     runPlan: vi.fn(), joinRun: vi.fn(async () => 'Joined.'), startTask: vi.fn(), stopTask: vi.fn(async () => {}), stopRun: vi.fn(), stopAsked: vi.fn(), startAsked: vi.fn(),
     answerRequest: vi.fn(), mergeAll: vi.fn(), runMerged: () => false, record: vi.fn(), guardTripped: vi.fn(), turnHandle: () => undefined,
     draftScript: () => ({ ok: true, task: scriptDraft }), addScript: vi.fn((t: Task) => { tasks.push(t); }), awaitEnd: vi.fn(async () => {}), owe: vi.fn(), reportTail: () => undefined,
-    escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
+    escalations: () => [], resolveConflict: vi.fn(), continueRun: vi.fn(), switchMode: async () => null, moveOpsChange: async () => null, checksDelegatedTask: () => false, raiseChild: async () => null, raiseEndedChild: async () => null, mergeHold: () => [], opsInCheckout: () => [], unaskedLandedConfig: () => [],
   } as unknown as ExecutionHost;
   const orchestrator = {
     isScheduling: false, startsHeld: false, hasLiveWork: over.working ?? false, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,

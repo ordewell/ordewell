@@ -291,7 +291,8 @@ export type TaskDiffArgs = z.infer<typeof taskDiffInput>;
 export type RecordArgs = z.infer<typeof recordInput>;
 export type RunPlanArgs = z.infer<typeof runPlanInput>;
 export type OneTaskArgs = z.infer<typeof oneTaskInput>;
-export type RetryTaskArgs = z.infer<typeof retryTaskInput>;
+/** With the raise only a planner that may delegate is offered. */
+export type RetryTaskArgs = z.infer<typeof retryTaskInput> & { raiseTokens?: number };
 export type MessageTaskArgs = z.infer<typeof messageTaskInput>;
 export type SkipTaskArgs = z.infer<typeof skipTaskInput>;
 export type AnswerApprovalArgs = z.infer<typeof answerApprovalInput>;
@@ -822,6 +823,10 @@ const delegatingAnswerCheckpointInput = answerCheckpointInput.extend({
   raiseTokens: z.number().int().positive().optional().describe('With "approve", on a delegated task: raise its budget by this many tokens from what this plan has left.'),
 });
 
+const delegatingRetryTaskInput = retryTaskInput.extend({
+  raiseTokens: z.number().int().positive().optional().describe('With "session", on a delegated task that ended: raise its budget by this many tokens from what this plan has left.'),
+});
+
 /**
  * What a planner's token serves (ADR-0056 M6): the list as a flat planner has
  * it unless delegation reaches it, so a flat session's tools do not change by
@@ -835,6 +840,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
   const tools = delegates ? PLANNER_TOOLS.map((one) => {
     if (one.name === 'submit_plan') return tool<PlannerToolHandler, typeof delegatingSubmitPlanInput>('submit_plan', one.description, delegatingSubmitPlanInput, (h) => h.submitPlan?.bind(h) as Run<z.infer<typeof delegatingSubmitPlanInput>> | undefined, PLANNER_READ_ONLY);
     if (one.name === 'answer_checkpoint') return tool<PlannerToolHandler, typeof delegatingAnswerCheckpointInput>('answer_checkpoint', one.description, delegatingAnswerCheckpointInput, (h) => h.answerCheckpoint?.bind(h), PLANNER_EXECUTES);
+    if (one.name === 'retry_task') return tool<PlannerToolHandler, typeof delegatingRetryTaskInput>('retry_task', one.description, delegatingRetryTaskInput, (h) => h.retryTask?.bind(h), PLANNER_EXECUTES);
     return one;
   }) : PLANNER_TOOLS;
   // A subplanner has a board from its first turn, whether or not it may delegate (ADR-0057 R8).

@@ -23,6 +23,7 @@ import { blockingFailures, type BlockingSubject } from './blocking';
 import type { SkipOrigin } from '../models/SkipOrigin';
 import type { RunningLongEvent } from './RunningLong';
 import type { LiveAttemptFacts } from './Attempts';
+import type { RoomWait } from '../taskRow/status';
 
 export type SerializedTaskStatus = {
   id: string;
@@ -90,6 +91,8 @@ export type SerializedTaskStatus = {
   waitsForApproval?: true;
   /** Why a task is held out of auto-scheduling, in the user's words; absent when it is not held. */
   holdReason?: string;
+  /** What a ready task of a tree waits for, with nothing else holding it: its plan's budget, or a place among the tree's sessions (ADR-0056 M5). */
+  roomWait?: RoomWait;
   /** A loop's check between rounds that nothing will run, after a Stop or a reload (ADR-0045 L5). Absent for any other task. */
   loopStranded?: true;
   /** Set only on a research task, so a stream of statuses alone can say which task is one (ADR-0037). */
@@ -470,7 +473,7 @@ export type PlanSnapshot = { type: 'plan_snapshot'; plan: SurfacePlan | SurfaceP
 /** What only the status stream says about a task; a plan refresh keeps these as they were. */
 export type RunTaskStatus = Partial<Pick<
   SerializedTaskStatus,
-  'verdict' | 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'isolation' | 'checkpoint' | 'queued' | 'continuable' | 'awaitingApproval' | 'mergeGate' | 'forcedPastGate' | 'waitsForApproval' | 'holdReason' | 'loopStranded' | 'handoff' | 'attempted' | 'delegation'
+  'verdict' | 'idleSince' | 'completionReceived' | 'attaching' | 'runningLong' | 'isolation' | 'checkpoint' | 'queued' | 'continuable' | 'awaitingApproval' | 'mergeGate' | 'forcedPastGate' | 'waitsForApproval' | 'holdReason' | 'roomWait' | 'loopStranded' | 'handoff' | 'attempted' | 'delegation'
 >>;
 
 /** A task in the run view: the plan's fields, then the status stream's. */
@@ -604,6 +607,8 @@ export interface TaskStatusFacts extends LiveAttemptFacts {
   waitsForApproval: boolean;
   /** Why the task is held out of auto-scheduling, in the user's words. */
   holdReason: string | null;
+  /** What it is ready to start but for. */
+  roomWait: RoomWait | null;
   /** A loop's check between rounds that nothing will run. */
   loopStranded: boolean;
   /** A delegated task's row: its child's tasks, what is left of its budget, a Stop still winding down. */
@@ -621,6 +626,7 @@ export function serializeTaskStatus(
     checkpoint = '',
     waitsForApproval = false,
     holdReason = null,
+    roomWait = null,
     completionReceived = null,
     attaching = null,
     runningLong = null,
@@ -654,6 +660,7 @@ export function serializeTaskStatus(
     ...(t.forcedPastGate?.length ? { forcedPastGate: [...t.forcedPastGate] } : {}),
     ...(waitsForApproval ? { waitsForApproval: true as const } : {}),
     ...(holdReason ? { holdReason } : {}),
+    ...(roomWait ? { roomWait } : {}),
     ...(loopStranded ? { loopStranded: true as const } : {}),
     ...(t.research ? { research: true as const } : {}),
     ...(t.handoff ? { handoff: structuredClone(t.handoff) } : {}),

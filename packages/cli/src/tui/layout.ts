@@ -1780,6 +1780,9 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   if (row.holdReason) {
     lines.push(...statusLines(style.yellow, '⏸', `${inRow(holdLabel(row.holdReason))} · retry or f start when ready`, cols, bodyPad));
   }
+  if (row.roomWait) {
+    lines.push(...statusLines(style.grey, '⏸', inRow(row.roomWait), cols, bodyPad));
+  }
   if (row.redoneBy) {
     lines.push(...statusLines(style.grey, '↷', `${inRow(redoneByLabel(row.redoneBy))}: it closes as replaced once that passes`, cols, bodyPad));
   }

@@ -136,6 +136,8 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     stopSubtree: vi.fn(() => Promise.resolve()),
     raised: vi.fn(),
     refusedStart: vi.fn(),
+    lowBudget: vi.fn(),
+    stopWork: vi.fn(async () => undefined),
     child: vi.fn(() => built ?? builtChild()),
     seat: unreachedSeat,
     reading: {
@@ -500,7 +502,7 @@ const heldBelow = (over: Partial<Mandate> & { granted?: readonly Grant[] } = {})
   return { ...delegating(R), grants: new Set(granted), autonomy: 'guarded', ...rest };
 };
 const authorityAt = (depth: number, mandate: Mandate): NodeAuthority => ({ depth, mandate: () => mandate });
-const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30, tokens: 10, wallClockMs: null };
+const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 10, wallClockMs: null };
 const rootSettings = (): Omit<RootSettings, 'level'> => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: ['claude-code'], models: {} });
 const push = (): Task => createTask({ id: 'push', order: 1, title: 'Push', type: 'script', commands: [['git', 'push']] });
 const noTools: PlannerToolHandler = {};

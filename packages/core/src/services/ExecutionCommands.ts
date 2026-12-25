@@ -46,7 +46,7 @@ export type ExecutionCommand =
    * `fresh`: a new attempt from the task's prompt, where a model's `message`
    * is its note for that attempt (ADR-0029) and a user's is not read.
    */
-  | { command: 'retry_task'; task: string; from: 'fresh' | 'session'; message?: string }
+  | { command: 'retry_task'; task: string; from: 'fresh' | 'session'; message?: string; raiseTokens?: number }
   /** `force`: the user's force send (ADR-0023, F1), which interrupts the running turn and is read next. */
   | { command: 'message_task'; task: string; text: string; force?: boolean }
   /** `answer` is checked here rather than typed: an `allow` must reach the seam to be refused with its reason. */
@@ -263,6 +263,8 @@ export interface ExecutionHost {
   unaskedLandedConfig(): readonly string[];
   /** A raise for a delegated task's child, from what this node has left (ADR-0056 M5). Null when it took; otherwise why not. */
   raiseChild(taskId: string, tokens: number): Promise<string | null>;
+  /** The same for a delegated task whose child has ended, which its Continue then goes on with. */
+  raiseEndedChild(task: Task, tokens: number): Promise<string | null>;
   /** What the request classifier makes of a waiting runner request, with its task's real worktree; undefined once it no longer waits. */
   requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
@@ -1031,11 +1033,15 @@ export class ExecutionCommands {
     switch (command.command) {
       case 'run_plan': return this.prepareRunPlan(actor, tasks);
       case 'run_task': return this.prepareStart(located!, actor, 'run', tasks);
-      case 'retry_task': return command.from === 'fresh'
+      case 'retry_task': {
+        const refusal = raiseRefusal(command, located!);
+        if (refusal) return { refusal };
+        return command.from === 'fresh'
         ? this.prepareStart(located!, actor, 'retry', tasks, command.message)
         : located!.paused ? this.prepareResume(located!, actor, command.message)
           : located!.landsKept ? this.prepareLandKept(located!, actor)
-          : this.prepareContinue(located!, actor, command.message);
+          : this.prepareContinue(located!, actor, command.message, command.raiseTokens);
+      }
       case 'stop_task': return this.prepareStop(located!, actor);
       case 'stop_run': return this.prepareStopRun(actor);
       case 'message_task': return this.prepareMessage(located!, command, actor);
@@ -1572,7 +1578,7 @@ export class ExecutionCommands {
     };
   }
 
-  private prepareContinue(located: Located, actor: ExecutionActor, message: string | undefined): Prepared {
+  private prepareContinue(located: Located, actor: ExecutionActor, message: string | undefined, raise?: number): Prepared {
     const { task } = located;
     const label = describe(located);
     const voice = this.voiceOf(actor);
@@ -1598,9 +1604,11 @@ export class ExecutionCommands {
     return {
       ...approval,
       act: async () => {
+        const refused = raise === undefined ? null : await this.host.raiseEndedChild(task, raise);
+        if (refused) throw new Error(refused);
         await this.controls.continueTask(task.id, message, runOrigin(actor));
         if (this.host.runBlocked()) return { message: voice.blockedRun };
-        return { message: `Continuing ${label} in its saved session with your message.` };
+        return { message: `Continuing ${label} in its saved session with your message${raise === undefined ? '' : ` and ${raise} more tokens`}.` };
       },
     };
   }
@@ -2489,4 +2497,12 @@ function noteOf(actor: ExecutionActor, message: string | undefined): RetryNote |
   if (actor.kind === 'supervisor') return { by: 'supervisor', text };
   if (actor.kind === 'planner-turn' || actor.kind === 'subplanner') return { by: 'planner', text };
   return undefined;
+}
+
+/** Why a retry may not carry this raise: only a Continue of a delegated task has a child to go on with it. */
+function raiseRefusal({ from, raiseTokens }: Extract<ExecutionCommand, { command: 'retry_task' }>, { task, paused, landsKept }: Located): string | null {
+  if (raiseTokens === undefined) return null;
+  if (task.type !== 'delegated') return 'Only a delegated task has a budget to raise.';
+  if (from === 'fresh') return 'A raise goes with "session", which goes on with what its child plan finished. For a fresh attempt, change the budget its task states.';
+  return paused || landsKept ? 'Nothing here waits on its budget: continue it without a raise.' : null;
 }

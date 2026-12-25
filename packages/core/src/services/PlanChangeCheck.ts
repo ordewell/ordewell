@@ -11,7 +11,7 @@ import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog }
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 import { planSize, scopeOverlaps } from '../models/Delegation';
-import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
+import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
@@ -272,7 +272,7 @@ export class PlanChangeCheck {
       if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
-      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal)];
+      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
       // Dependencies first, as an edit leaves them: a settled task keeps its slot, so a rewrite that lists it ahead of what it waits on is refused.
       const repaired = PlanGraph.repairOrder(tasks);
@@ -299,7 +299,7 @@ export class PlanChangeCheck {
       ok: true,
       tasks: resolved.tasks,
       adjustments: [...applied.adjustments ?? [], ...resolved.adjustments],
-      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal)],
+      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, resolved.tasks, catalog, this.scope.node?.())],
       summary: applied.summary,
       handles: applied.handles ?? new Map(),
     };
@@ -391,8 +391,7 @@ function bringsSealedScript(normal: Normalized): boolean {
 
 /** The read-only AI tasks a change brings: a plan's every one, an edit's new ones. */
 function broughtReadOnly(normal: Normalized): Task[] {
-  // Read-only is the mode a runner tags so (ADR-0046), as the plan stores it; a task saved with the flag reads so too.
-  const readOnly = (task: Task) => task.type === 'ai' && (task.readOnly === true || isReadOnly(task, normal.catalog));
+  const readOnly = readOnlyIn(normal.catalog);
   if (normal.kind === 'plan') return flattenTasks(normal.tasks).filter(readOnly);
   if (!normal.applied.ok) return [];
   const was = new Set(flattenTasks(normal.before).filter(readOnly).map((task) => task.id));
@@ -442,6 +441,30 @@ function rewriteBreaches(
   const told = (error: PlanTaskError) => `${error.taskId ?? ''}\u0000${error.field}\u0000${error.message}`;
   const fresh = new Set(newBreaches(before, tasks, runners, runnerModes, rules.repos).map(({ error }) => told(error)));
   return errors.filter((error) => !error.taskId || !settled.has(error.taskId) || fresh.has(told(error)));
+}
+
+/** Read-only is the mode a runner tags so (ADR-0046), as the plan stores it; a task saved with the flag reads so too. */
+const readOnlyIn = (catalog: Normalized['catalog']) => (task: Task): boolean => task.type === 'ai' && (task.readOnly === true || isReadOnly(task, catalog));
+
+/** What the tasks still to run that spend this node's own budget typically come to, and how many they are. */
+function typicalSpend(tasks: readonly Task[], readOnly: (task: Task) => boolean): { count: number; tokens: number } {
+  const open = flattenTasks([...tasks]).filter((task) => task.type === 'ai' && task.status !== 'completed' && task.status !== 'skipped');
+  return { count: open.length, tokens: open.reduce((sum, task) => sum + (readOnly(task) ? TYPICAL_REVIEW_TOKENS : TYPICAL_ATTEMPT_TOKENS), 0) };
+}
+
+/**
+ * A child's plan its budget would not carry to the end, said as it is written
+ * (ADR-0056 M5): six investigations on 25 million ran three and stopped. Said,
+ * not refused, since what an attempt spends is only an estimate.
+ */
+function pastBudget(before: readonly Task[], after: readonly Task[], catalog: Normalized['catalog'], node: ReturnType<NonNullable<PlanChangeScope['node']>>): string[] {
+  if (!node?.offered || node.level === 0) return [];
+  const left = node.budget?.left ?? node.mandate.limits.tokens;
+  const readOnly = readOnlyIn(catalog);
+  const { count, tokens } = typicalSpend(after, readOnly);
+  if (count === 0 || tokens <= left || tokens <= typicalSpend(before, readOnly).tokens) return [];
+  const million = (n: number) => `${Math.round(n / 100_000) / 10} million`;
+  return [`This plan may not fit its budget: ${count} ${count === 1 ? 'task' : 'tasks'} still to run typically come to about ${million(tokens)} tokens (${million(TYPICAL_ATTEMPT_TOKENS)} for a change, ${million(TYPICAL_REVIEW_TOKENS)} for a read-only investigation or review), and ${million(left)} are left for tasks. Those the budget does not reach are stopped unfinished. Choose now: join or leave out tasks, run what matters most first, or ask the plan above for more with checkpoint.`];
 }
 
 /** The overlaps an edit brought (ADR-0057 R6): what stood before it was answered then. */

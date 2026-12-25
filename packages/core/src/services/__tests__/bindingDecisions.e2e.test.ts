@@ -168,7 +168,7 @@ describe('what a child plan is started on (ADR-0057 R12)', () => {
     expect(times(d.asked, WORDS)).toBe(1);
     expect(opening.initialMessage).toMatch(/Task above:1: Settle the interface[^]*Handoff from #above:1/);
     expect(opening.subplanner).toMatchObject({ wallClockMs: expect.any(Number) });
-    expect(opening.subplanner!.tokens).toBeGreaterThan(10_000_000);
+    expect(opening.subplanner!.budgetTokens).toBeGreaterThan(10_000_000);
     expect(reads[0]).toContain('Done.');
     expect(reads[1]).toMatch(/may read/);
     parent.destroy();

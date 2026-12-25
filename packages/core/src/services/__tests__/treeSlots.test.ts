@@ -89,6 +89,7 @@ describe('two children on one Parallel limit (ADR-0055 D18)', () => {
     expect(taskOf(b.session, 'b1')!.status).not.toBe('in_progress');
     // Ready, and its run not settled: nothing told anyone it waits on them.
     expect(b.notices.join('\n')).not.toMatch(/require user action|Run finished|All tasks completed/);
+    expect(b.session.runSnapshot().tasks.find((t) => t.id === 'b1')?.roomWait).toBe('place');
 
     await pass(a, 'a1');
 

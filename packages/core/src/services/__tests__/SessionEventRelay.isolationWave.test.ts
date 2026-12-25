@@ -34,7 +34,7 @@ describe('a run of landings', () => {
       store,
       orchestrator: {
         judgingOnce: (read) => read(), getMergeGate: () => [],
-        holdReason: () => null, loopStranded: () => false, runMergeView,
+        holdReason: () => null, roomWait: () => null, loopStranded: () => false, runMergeView,
         activity: { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false },
         isolationView: () => null,
       },

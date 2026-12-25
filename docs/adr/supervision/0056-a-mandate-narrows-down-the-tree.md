@@ -217,10 +217,38 @@ Judgment stays the planner's.
     turn's, naming the allowance asked. What is live is not logged: nothing is live
     after a restart, so a rebuilt `reserve` is that share alone. An attempt's spending
     past the node's room takes its children's room as a turn's does, so a node's own
-    work cannot spend what they hold. When what a node can reach would no longer pay for
+    work cannot spend what they hold.
+  - What the report needs is kept apart from the work. A node keeps back for its
+    subplanner eight of that planner's largest call, at most a fifth of the limit and
+    never less than one turn's allowance, and neither a claim nor an attempt's spending
+    may take it. When what a node can reach beside that share would no longer pay for
     what is on its way, two calls of the size just reported for each live session and
     never more than that session's allowance, an aggregate counting as a call of its size
-    since none in it was larger, the node stops (ADR-0055 D16) and ends `blocked`. Ready work refused with nothing
+    since none in it was larger, its tasks stop: each attempt ends with its session and
+    worktree kept, a planner turn under way is cut, and nothing more starts. Its
+    subplanner then has one last turn, told why, about how many tokens it has and that
+    the turn is for the report, and may ask for a raise instead. That turn is paid for
+    even where one total an agent reported at the end of its turn went past the limit,
+    so a node can pass its limit by that turn's calls more, and it may spend the whole of its share. A last turn that ends with
+    neither a report nor a question ends the node `blocked` with a derived report, and so
+    does a turn that spends the share itself. A node with no subplanner stops as its
+    tasks do.
+  - A subplanner is told once, while it can still choose, when a third of its limit or
+    less is left for tasks: it leaves something out, or asks for more. A raise makes
+    both notices news again, and what the stop ended goes on in its saved session, unless
+    it was edited since.
+  - A child that ended for its budget is raised as it is continued: `retry_task` from
+    `session` with `raiseTokens`, or `ordewell continue <task> <message> --raise <tokens>`.
+    The raise is a grant to the task (below), refused where the parent cannot pay for
+    what the task would then draw or where it would still leave nothing. Finished tasks
+    stay finished, and the rest starts as on any Continue. The derived report says how.
+  - A child's plan is weighed as it is written: its open tasks at what an attempt
+    typically spends, 3,000,000 tokens for a change and 8,000,000 for a read-only
+    investigation or review, against what is left. One that comes to more is taken with
+    a warning, not refused, since that is an estimate. The planner above budgets by the
+    same two sizes, and a child is told its budget as it starts.
+  - A ready task that waits for its plan's budget, or for a place among its tree's
+    sessions, says so on its row and on its line in the plan its planner reads. Ready work refused with nothing
     live to free room is another thing, since no event would tick it again: its
     subplanner is woken once, so it can ask, and the node ends `blocked` with a derived
     report once a turn ends with no question waiting and still no room. One with no
@@ -488,6 +516,10 @@ Judgment stays the planner's.
   call it counts, so a real run went past its grant by a call and could never have
   stopped in time. A stop at `limit` less the whole reserve was too early the other way,
   giving up work a node could pay for.
+- **Refusing a child's plan its budget would not carry.** Rejected: one attempt's spend
+  varies several times over, so a refusal would turn away plans that fit.
+- **One reserve for a node's work and its report.** Dropped: only claims left it alone, so
+  a running task spent it and the node ended with its findings unreported.
 - **A fixed allowance of 200,000 per session.** Dropped: over 12,660 real calls the median
   was 132,000 tokens, p90 281,000 and p99 423,000, a quarter of them over 200,000, so a
   start gate of 200,000 did not cover one p90 call and a node passed its limit by some
@@ -549,4 +581,5 @@ Judgment stays the planner's.
 - 2026-12-22 — from review: a turn's allowance is sized by its subplanner's own calls, where one large task call could refuse a finished child its closing turn; an ACP agent's turn total is an aggregate and sizes nothing (M5); and a child that holds `effect` is told the commands it covers and shown the push and the CI wait (M9).
 - 2026-12-22 — from a live run: a question's ten minutes at Act do not run while the planner that must answer it has its own question open, and start whole once that is over (M8). A question two levels down was rejected after ten minutes while a person still had it in front of them, asked again one level up.
 - 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.
+- 2026-12-25 — from the first real trial, where two of three children ended with no report after 24 and 26 million tokens: what the report needs is kept from the node's own tasks, its subplanner is told early and has one last turn, a child that ended for its budget is raised as it is continued, its plan is weighed against its budget as it is written, and a wait for budget or a place is shown (M5).
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
