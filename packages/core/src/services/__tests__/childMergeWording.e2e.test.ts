@@ -21,10 +21,14 @@ afterEach(async () => {
   while (roots.length) await removeDir(roots.pop()!);
 });
 
-/** A child at work on `a`, watched, with the worktree its run merges into. */
-async function watchedChild() {
+/**
+ * A child at work on `a`, watched, with the worktree its run merges into. A
+ * child whose planner has said its last ends, and its waits with it, so
+ * `last` holds that turn open for a test that reads them.
+ */
+async function watchedChild(last: Promise<void> = Promise.resolve()) {
   const { runner, release } = heldTasks(['a']);
-  const { parent } = tree({ d: [SUBMIT([childTask('a', 1)]), DONE, REPLY, REPLY] }, { runner });
+  const { parent } = tree({ d: [SUBMIT([childTask('a', 1)]), DONE, REPLY, () => last] }, { runner });
   await parent.execute({ command: 'run_plan' }, { kind: 'user' });
   await vi.waitFor(() => expect(runner.spawned).toEqual(['a']), WAIT);
   const [entry] = await parent.children.list();
@@ -53,7 +57,8 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
   });
 
   it('names that branch and worktree when the merge conflicts', async () => {
-    const { parent, child, said, worktree, release } = await watchedChild();
+    const last = deferred();
+    const { parent, child, said, worktree, release } = await watchedChild(last.promise);
     writeFileSync(join(worktree, 'a.txt'), 'written beside the run\n');
     git(worktree, 'add', '-A');
     git(worktree, 'commit', '-q', '-m', 'beside the run');
@@ -67,11 +72,13 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     await vi.waitFor(() => expect(waits(child)).toContain('merging into its delegated task\'s branch conflicts in a.txt'), WAIT);
     expect(waits(child)).not.toMatch(USERS);
     expect(told(child)).not.toMatch(YOURS);
+    last.resolve();
     parent.destroy();
   });
 
   it('names that worktree when something in it keeps the merge back', async () => {
-    const { parent, child, said, worktree, release } = await watchedChild();
+    const last = deferred();
+    const { parent, child, said, worktree, release } = await watchedChild(last.promise);
     writeFileSync(join(worktree, 'a.txt'), 'left there, uncommitted\n');
 
     release();
@@ -81,6 +88,7 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     expect(said.filter((line) => USERS.test(line))).toEqual([]);
     await vi.waitFor(() => expect(waits(child)).toContain('It is held back because its delegated task\'s worktree has uncommitted changes to a.txt'), WAIT);
     expect(waits(child)).not.toMatch(USERS);
+    last.resolve();
     parent.destroy();
   });
 });
