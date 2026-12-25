@@ -176,7 +176,8 @@ The plan flag stays `readOnly`, and means a task that lands nothing.
     two folders down, a repository or an Ordewell workspace: its uncommitted
     files and saved sessions are closed to a child plan as the rest of the
     checkout is (ADR-0036 S1). Told by the `.git` or `.ordewell` there, so one
-    the settings leave out, or name in another case, is closed too;
+    the settings leave out, or name in another case, is closed too. A folder
+    with more than 2000 folders that near the top is not searched, and closed;
   - what is past 64 entries, folders first, for Seatbelt's sake (ADR-0036 S1);
   - the repositories nested in a lone one.
 

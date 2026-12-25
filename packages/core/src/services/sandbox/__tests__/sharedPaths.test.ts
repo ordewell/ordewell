@@ -72,6 +72,7 @@ describe('the folders a child plan\'s workspace shares live', () => {
     ['a repository the settings leave out', 'unlisted', ['.git']],
     ['a clone below it', 'work/clone', ['.git']],
     ['a clone two folders down', 'work/owner/clone', ['.git']],
+    ['a clone among its packages', 'work/node_modules/clone', ['.git']],
     ['a bare repository', 'lib.git', ['HEAD', 'objects', 'refs']],
     ['an Ordewell workspace below it', 'work/project', ['.ordewell']],
     ['one spelled in another case', 'work/project', ['.Ordewell']],
@@ -80,6 +81,18 @@ describe('the folders a child plan\'s workspace shares live', () => {
     const [top] = at.split('/');
     link(join(checkout, top), join(codeRoot, top));
     expect(shared()).toEqual([join(checkout, '.vscode'), join(checkout, 'docs')]);
+  });
+
+  it('leaves out what is in a repository around a listed one', () => {
+    for (const at of ['svc/.git', 'svc/src', 'svc/web']) dir(checkout, at);
+    dir(codeRoot, 'svc', 'web');
+    link(join(checkout, 'svc', 'src'), join(codeRoot, 'svc', 'src'));
+    expect(shared(['api', 'web', 'svc/web'])).toEqual([join(checkout, '.vscode'), join(checkout, 'docs')]);
+  });
+
+  it('leaves out a folder too large to search before every read', () => {
+    for (let i = 0; i < 2000; i += 1) mkdirSync(join(checkout, 'docs', `d${i}`));
+    expect(shared()).toEqual([join(checkout, '.vscode')]);
   });
 
   it('leaves out a repository of the group its settings name in another case, with a link put at its place', () => {

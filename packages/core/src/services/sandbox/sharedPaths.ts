@@ -10,6 +10,9 @@ const MAX_SHARED = 64;
 /** How far below a loose folder a repository is looked for: before every read, so not so far that a large folder is felt. */
 const WORK_DEPTH = 2;
 
+/** Folders looked in for one loose folder. One with more is closed rather than half searched. */
+const MAX_SCANNED = 2000;
+
 /**
  * What a child plan may read of the folders and files its workspace shares
  * live with every task (ADR-0014), canonical (ADR-0046). They lie in the
@@ -40,7 +43,8 @@ export function sharedPaths(codeRoot: string, { stateRoot, workspaceRepos }: Del
       const child = rel ? `${rel}/${entry.name}` : entry.name;
       if (repos.includes(child)) continue;
       if (entry.isDirectory() && repos.some((repo) => repo.startsWith(`${child}/`))) {
-        walk(child);
+        // A repository around a listed one is still a repository, and its files somebody's work.
+        if (!holdsWork(path.join(root, child), 0)) walk(child);
         continue;
       }
       const at = path.join(root, child);
@@ -69,13 +73,15 @@ export function readsShared(target: string, shared: readonly string[]): boolean 
   }
 }
 
-/** Whether `dir`, or a folder up to `depth` below it, is a repository, a bare one too, or an Ordewell workspace. One that cannot be listed may be. */
-function holdsWork(dir: string, depth: number): boolean {
+/** Whether `dir`, or a folder up to `depth` below it, is a repository, a bare one too, or an Ordewell workspace. One that cannot be listed, or is past the limit, may be. */
+function holdsWork(dir: string, depth: number, scanned = { folders: 0 }): boolean {
+  scanned.folders += 1;
+  if (scanned.folders > MAX_SCANNED) return true;
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return true; }
   const names = new Set(entries.map((entry) => entry.name.toLowerCase()));
   if (names.has('.git') || names.has(STATE_DIR) || ['head', 'objects', 'refs'].every((name) => names.has(name))) return true;
-  return depth > 0 && entries.some((entry) => entry.isDirectory() && entry.name !== 'node_modules' && holdsWork(path.join(dir, entry.name), depth - 1));
+  return depth > 0 && entries.some((entry) => entry.isDirectory() && holdsWork(path.join(dir, entry.name), depth - 1, scanned));
 }
 
 function real(p: string): string | undefined {
