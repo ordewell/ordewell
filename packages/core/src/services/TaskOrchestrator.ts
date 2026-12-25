@@ -27,7 +27,7 @@ import type {
 } from '../interfaces/IWorktreeIsolation';
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
-import { taskRefOf } from './TaskRefs';
+import { taskRefOf, taskRefsOf } from './TaskRefs';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
@@ -641,10 +641,13 @@ export class TaskOrchestrator {
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
-      taskLabel: (taskId) => {
-        const ref = taskRefOf(store.planTasks, taskId);
-        const task = store.get(taskId);
-        return ref && task ? `${ref} (${task.assignedRunner})` : undefined;
+      taskLabels: () => {
+        const refs = taskRefsOf(store.planTasks);
+        return (taskId) => {
+          const ref = refs.get(taskId);
+          const task = store.get(taskId);
+          return ref && task ? `${ref} (${task.assignedRunner})` : undefined;
+        };
       },
     });
     const landing = new Landing({ runs, config: options.config, tasks: store, ...(options.plannedWith ? { plannedWith: options.plannedWith } : {}), ...(options.inheritedProtectedPaths ? { inheritedProtectedPaths: options.inheritedProtectedPaths } : {}) });

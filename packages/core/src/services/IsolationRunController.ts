@@ -198,8 +198,12 @@ export interface IsolationRunControllerDeps {
    * it does not.
    */
   actsForUser?: () => boolean;
-  /** How a warning names a running task, `#2 (codex)`; one it cannot name is left out. */
-  taskLabel?: (taskId: string) => string | undefined;
+  /**
+   * How a warning names a running task, `#2 (codex)`, as the plan stands at
+   * the call; one it cannot name is left out. The call may walk the whole plan
+   * and what it returns does not, so many tasks are named with one call.
+   */
+  taskLabels?: () => (taskId: string) => string | undefined;
 }
 
 type SharedRootReason = Exclude<IsolationInactiveReason, 'dirty'>;
@@ -316,7 +320,7 @@ export class IsolationRunController {
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
   private readonly actsForUser: () => boolean;
-  private readonly taskLabel: (taskId: string) => string | undefined;
+  private readonly taskLabels: () => (taskId: string) => string | undefined;
   /** Each repository's install, checked at a run's start and after each attempt (ADR-0013). */
   private readonly installs = new InstallWatch();
 
@@ -378,7 +382,7 @@ export class IsolationRunController {
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
-    this.taskLabel = deps.taskLabel ?? (() => undefined);
+    this.taskLabels = deps.taskLabels ?? (() => () => undefined);
   }
 
   /** What a child works through: this run's own, so a tree takes one admin lock (ADR-0055 D11). */
@@ -1683,8 +1687,9 @@ export class IsolationRunController {
     try {
       const root = this.workspaceRoot();
       const roots = this.isolating && this.run ? this.run.repos.map((r) => r.root) : workspaceRepoGroup(root, this.listedRepos()).map((p) => path.join(root, p));
-      const running = [...this.liveTasks()].filter((id) => id !== ended).flatMap((id) => this.taskLabel(id) ?? []);
-      const label = ended === undefined ? undefined : this.taskLabel(ended);
+      const labelOf = this.taskLabels();
+      const running = [...this.liveTasks()].filter((id) => id !== ended).flatMap((id) => labelOf(id) ?? []);
+      const label = ended === undefined ? undefined : labelOf(ended);
       const notices = ended ? this.installs.after(roots, running, label) : this.installs.start(roots, running);
       for (const notice of notices) this.tell('warn', notice);
     } catch (err) {
