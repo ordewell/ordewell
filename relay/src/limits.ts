@@ -110,6 +110,44 @@ export const MAX_FRAMES_AFTER_CLOSE = 1024;
  */
 export const LOOK_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** A sealed invite waits as long as an invite lives (core's `pairingTtlSeconds`). */
+export const CODE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * How often, at most, the desk wakes to forget what is over while more is
+ * waiting. Nobody gets an expired code meanwhile; its bytes stay a minute longer.
+ */
+export const SWEEP_CODES_EVERY_MS = 60 * 1000;
+
+/**
+ * Typed codes left from one client address: one for each pairing dialog or
+ * command. A roomful of ten pairs at once. Whole again after five minutes, when
+ * the codes themselves are over, so nothing about the address outlives them.
+ */
+export const ADDRESS_CODES_LEFT: Rate = { burst: 10, perSecond: 2 / 60 };
+
+/**
+ * The same of everybody together: 28,800 pairings a day. At most 200 wait at a
+ * time, some 280 KB, and of the 100,000 rows the free plan writes in a day this
+ * takes under 35,000. Ten addresses can hold it at nothing, and people then scan:
+ * a limit on everyone is right here, where it would not be on connects, because
+ * the QR code beside the typed one does without it.
+ */
+export const CODES_LEFT: Rate = { burst: 100, perSecond: 20 / 60 };
+
+/**
+ * Typed codes asked for from one address, right or wrong. A person types one in
+ * ten seconds or more, and an office has ten who do at once.
+ */
+export const ADDRESS_CODES_TAKEN: Rate = { burst: 10, perSecond: 1 };
+
+/**
+ * The same of everybody together. At this rate all year, with 200 codes waiting
+ * at any time, the chance of one right guess among 2^60 codes is 1 in 9 million.
+ * Both are whole again after ten seconds, so they are counted in memory.
+ */
+export const CODES_TAKEN: Rate = { burst: 200, perSecond: 20 };
+
 /** Seconds a refused client is asked to wait. */
 export const RETRY_AFTER = {
   /** A rate limit counts by the minute. */

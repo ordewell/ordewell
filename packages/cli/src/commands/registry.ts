@@ -1,4 +1,5 @@
 import { handlePlan } from './plan';
+import { handlePlans } from './plans';
 import { handleRun } from './run';
 import { handleStatus } from './status';
 import { handleReport } from './report';
@@ -55,6 +56,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   run: handleRun,
   approve: handleApprove,
   decisions: handleDecisions,
+  plans: handlePlans,
   status: handleStatus,
   report: handleReport,
   stop: handleStop,

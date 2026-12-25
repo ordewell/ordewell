@@ -180,7 +180,7 @@ function printOneSession(
     for (const line of [
       ...summaryLines({ type: t.type ?? 'ai', goal: t.goal, handoff: t.handoff, delegation: liveTask?.delegation }),
       ...waitLines(liveTask, run?.escalations ?? [], answers),
-      ...(delegated && childPlans ? childLines(childPlans, sessionId, t, [label]) : []),
+      ...(delegated && childPlans ? childLines(childPlans, sessionId, t, [label], scope) : []),
     ]) console.log(`${detailIndent}${line}`);
     if (t.handoff && (t.status === 'completed' || t.status === 'failed')) {
       for (const line of taskHandoffLines(t.handoff, detailIndent)) console.log(line);

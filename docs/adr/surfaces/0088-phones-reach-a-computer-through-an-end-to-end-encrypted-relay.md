@@ -2,7 +2,7 @@
 status: accepted
 implemented: partial
 amends: ["0063", "0084"]
-note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones. Not built: the push endpoint, push, Open at login, and the iOS app's push."
+note: "Built: the wire format's codec (packages/core/src/remote/relay) and its shared vectors (protocol/vectors/wire.json); the relay Worker (relay/, #375) without its push endpoint; the Noise layer and the e2e files (packages/core/src/remote/noise) and their vectors (protocol/vectors/noise); the iOS app's foundation (ios/, #376): the phone's codec, Noise and relay client held to both vector files, demo mode, pairing, the computers list and staying connected, and following and controlling a session; the routes' phone marks and the daemon's refusal by them (packages/core/src/daemonRoutes.ts, packages/web/server/security/phoneGate.ts, #534); the daemon's relay link and its phones API (packages/web/server/phone, packages/web/server/routes/phones.ts); `ordewell pair` and Desktop's Phones, with a code to type for a phone with no camera at hand (protocol/vectors/code.json). Not built: the push endpoint, push, Open at login, and the iOS app's push."
 ---
 
 # 0088 — Phones reach a computer's sessions through an end-to-end encrypted relay
@@ -37,8 +37,8 @@ ciphertext and stores no message.**
   runs there is no default: a daemon with no relay set connects to nothing and
   offers nothing about phones. The daemon connects
   out, so nothing on the computer listens on the network. The relay stores
-  only each room's allowed phone keys and, on the official relay, push
-  registrations. Nothing is buffered for a peer that is offline: a frame for an
+  only each room's allowed phone keys, for five minutes an invite sealed under
+  a typed code, and, on the official relay, push registrations. Nothing is buffered for a peer that is offline: a frame for an
   absent phone is dropped and reported, and a phone reloads state when it
   reconnects.
 - **End to end.** Noise rev 34, suite `25519_AESGCM_SHA256`. Pairing is
@@ -50,7 +50,9 @@ ciphertext and stores no message.**
   pair`, shows a QR code with the relay URL, the computer's two public keys, a
   pairing id and a one-time secret. The secret is single use and valid five
   minutes, and one pairing is pending at a time. The code can carry the
-  computer's name. The phone shows it and pairs once you tap *Pair*, with no
+  computer's name. Under it is the same invite as a short code to type, for a
+  phone with no camera at hand (*A typed code*, below). The phone shows the
+  computer's name and pairs once you tap *Pair*, with no
   confirmation code: any web page or message can open an `ordewell://pair`
   link. The computer then shows a notice and lists the phone with *Remove*,
   which takes effect at once in every daemon. The keys live in
@@ -163,7 +165,8 @@ computer connect would otherwise take the room's control channel and replace
 the real computer with 4001. The push endpoint may refuse a seen nonce too; a
 replayed push request repeats, within the minute, one the operator saw, and
 the phone drops a notice whose `id` it has seen. Before the upgrade, refusals
-are HTTP, and each names its reason in `Ordewell-Relay-Refusal`:
+are HTTP, and each names its reason in `Ordewell-Relay-Refusal` (those of
+`/v1/code` are under *A typed code*):
 
 | Status | Reasons |
 |---|---|
@@ -236,6 +239,10 @@ them. `relay/src/limits.ts` has each with its arithmetic.
 | Frames from one address, over all its rooms | 51,200 at once, 5,120 a second; the first 512 of a connect are free | Ten computers behind one address, each at its busiest, are 4,800 a second. |
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
 | Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
+| Typed codes left from one address | 10 at once, then 2 a minute | One for each pairing dialog or command. |
+| Typed codes left by everyone | 100 at once, then 20 a minute | 28,800 pairings a day. It bounds what is stored to 200 codes, and the rows written. |
+| Typed codes asked for from one address, right or wrong | 10 at once, then one a second | A person types one in ten seconds or more. |
+| Typed codes asked for by everyone, right or wrong | 200 at once, then 20 a second | More than the free plan's whole day of requests allows. |
 
 A connect past its limit is a 429. A socket past its own, or that takes the room
 past the room's, is closed with 4008; both sides then wait a minute. What is left
@@ -333,7 +340,8 @@ only it lists the phone. What else travels inside the session is
    from the second `exp` names, and one that expires more than five minutes
    and 60 seconds ahead.
 2. The phone connects with `pairing` and sends the IKpsk1 first message. The
-   relay never sees the secret: it travels only in the QR code.
+   relay never sees the secret: it travels in the QR code, or through the relay
+   sealed under the typed code.
 3. The computer reads the pairing file and refuses, and deletes, one whose
    `expires` is at or before its own clock or more than five minutes past it
    (`checkPendingPairing`); the relay may admit any phone, so the five minutes
@@ -348,7 +356,7 @@ only it lists the phone. What else travels inside the session is
    restart too.
 
 The terminal and Desktop show the same code. Desktop draws it and nothing more;
-`ordewell pair` also prints the URI, to paste where there is no camera. Both draw
+`ordewell pair` also prints the URI, to paste in the app. Each shows the code to type under it, unless the relay takes none. Both draw
 it dark on light whatever the theme, and watch `phones.list` for a phone that was
 not there before. A code is good only while someone would be told who used it:
 closing the dialog, or stopping the command, ends it (`phones.endInvite`), unless
@@ -356,6 +364,108 @@ a phone has just taken it, which is then named. A dialog or command that is kill
 ends nothing, and the code stays good until it is used, replaced or five minutes
 old; Desktop's banner names a phone that uses it. A window on another machine pairs and lists that machine's
 phones (ADR-0084 M10).
+
+### A typed code
+
+Under the QR code the computer shows twelve characters, such as
+`K7QF 9MXT 3RDW`, that stand for the same invite. The phone gets the invite by
+them in place of the camera, and from there on nothing differs: it asks which
+computer this is, and the invite is used once, lasts five minutes and ends with
+the dialog or command that shows it.
+
+A QR code carries its secret past the relay, to the camera. Twelve characters
+cannot hold it, so here the invite does travel through the relay, sealed with a
+key that only the code gives:
+
+1. The computer draws twelve characters from `0123456789ABCDEFGHJKMNPQRSTVWXYZ`
+   (Crockford's base 32), each of the 32 as likely: **60 bits**. It has no `I`,
+   `L`, `O` or `U`. A reader ignores case and every character that is no letter
+   or digit, and takes `I` and `L` for `1`, `O` for `0` and `U` for `V`.
+2. `slow` is PBKDF2-HMAC-SHA256 of the code, 32 bytes, with **2^21 = 2,097,152
+   rounds** and the salt `ordewell-code/1 <day>`: the day the invite expires, as
+   whole days since 1970-01-01 UTC, in decimal.
+3. HKDF-SHA256 (RFC 5869) of `slow`, with the salt `ordewell-code/1` and no info,
+   gives 64 bytes: the **address**, then the **key**. PBKDF2 gives one block and
+   no more, since a second would cost us and spare whoever guesses.
+4. The invite's URI, padded with spaces to 1,024 bytes so that its length says
+   nothing, is sealed with AES-256-GCM under the key, with the address as
+   associated data and a nonce of zeros: a key seals one invite and is then
+   forgotten. A URI that does not fit gets no typed code.
+5. The computer leaves the sealed invite at the relay under the address. The
+   phone derives both from what was typed, asks for the address and opens what
+   it gets.
+
+A phone does not know the day the computer took, so it takes that of its clock
+and that of six minutes later (the five the code lasts, and one for the clocks).
+They differ in the last minutes before midnight UTC alone, and then it asks for
+both.
+
+`POST /v1/code`, under the relay's address as `/v1/connect` is, takes and answers
+JSON. It carries no signature, since anyone can make a key: it would prove
+nothing, and would tell the relay which room a code is for. The address is in the
+body because Cloudflare keeps paths for a month.
+
+| Request | Answer |
+|---|---|
+| `{ "type": "code.leave", "address": <32 bytes>, "sealed": <1,040 bytes> }` | 204. 409 `code-taken` where that address holds one. |
+| `{ "type": "code.take", "address": <32 bytes> }` | 200 `{ "type": "code.sealed", "sealed": <1,040 bytes> }`. 404 `no-code`. |
+
+Refusals name their reason in `Ordewell-Relay-Refusal`: 400 `bad-body`, 429
+`address-limit` or `code-limit` with `Retry-After: 60`, and 503 as for a connect.
+There is one `no-code`: a code never made, a wrong one, one that has expired and
+one the relay lost are the same to it, as they are to itself. A take leaves the
+invite where it is, so a phone whose answer was lost may ask again. A relay from
+before this answers 404 with another reason, or none, and its zone may answer
+403; both sides then say that this relay takes no typed codes, and offer the scan.
+
+One Durable Object, `CodeDesk`, holds what was left, gives it out for five minutes by
+its own clock, deletes it within a minute after, and counts in itself what everyone and each address may still do
+(*Limits*). Codes left are counted in what it stores, one row for each code left,
+so sleep forgives none; codes asked for are counted in memory, as the frames of
+an address are, since those counts are whole again after ten idle seconds.
+
+**Which relay.** The QR code names it, twelve characters do not. The app asks
+`wss://relay.ordewell.ai`, and has a field for another. Beside the code a computer
+on another relay shows that relay's address, to type there. This is the app's
+default alone: a daemon still has none.
+
+#### How hard a code is to guess
+
+Everything rests on this: whoever has the code while the invite lives has what a
+photograph of the QR code gives. An iPhone XR, the oldest that runs iOS 18, needs
+an estimated 0.7 seconds for the 2^21 rounds: an M4 takes 0.33 with the same
+CommonCrypto call, and is about twice as fast. One of the fastest graphics cards
+(an RTX 4090, 8.9 thousand million rounds a second by hashcat's own figures) tries
+some 4,200 codes a second, 1.3 million in five minutes.
+
+| Who | With | 8 characters (40 bits) | 10 (50 bits) | 12 (60 bits) |
+|---|---|---|---|---|
+| Online: a stranger asks the relay | All its guesses for a year, 20 a second, while 200 codes wait at any time | 1 in 9 | 1 in 9,000 | 1 in 9 million |
+| Offline: the relay's holder, in the five minutes | 1 card | 1 in 870,000 | 1 in 890 million | 1 in 900 thousand million |
+| | 10,000 cards | 1 in 87 | 1 in 89,000 | 1 in 90 million |
+| | 10,000 cards, for any one of 200 waiting codes | 9 in 10 | 1 in 440 | 1 in 450,000 |
+| Offline, ahead of time: a table made for one day, then a look-up | 10,000 cards for a year, some $25 million | every code | every code | 1 in 870 of that day's |
+
+The five-minute rows above the last of them count one chosen invite. The salt is
+the day alone, so one guess is tested against every invite that waits.
+
+Eight characters fall to a rented rack, and ten to a table. With twelve, the
+table's buyer gets one pairing in 870, of one day, and must then be quick enough
+to use it and be named on the computer. The day in the salt is what makes that
+table worthless a day later.
+
+A chip made for the purpose changes the picture. A round of PBKDF2 is two SHA-256
+compressions, about the work of one Bitcoin hash, and one machine sold for mining
+does as many of those as some 22,000 cards. With 10,000 machines that dense, on
+top of holding the relay, one invite in its five minutes is at about 1 in 4,000.
+This is an upper estimate, since a miner cannot run PBKDF2 and the chip would
+have to be designed first. Twelve characters do not hold against such an
+attacker as they do against graphics cards.
+
+What a guess gives ends with the invite. Whoever kept the sealed bytes and finds
+the code a week later reads the computer's name, its room and its Noise public
+key, and a secret that pairs nothing: the computer deleted it. Recorded traffic
+stays sealed, since the handshake also rests on both sides' private keys.
 
 ### Removing a phone
 
@@ -382,10 +492,15 @@ leave open, it settles so:
   the link once that process is gone, 45 seconds pass without a beat, or the
   holder lets go as it stops. The file also says which relay the holder is on and
   how the connection stands, so any daemon can answer its own user.
-- **The phones API.** `phones.list`, `phones.pair`, `phones.endInvite` and
+- **The phones API.** `phones.list`, `phones.pair`, `phones.typedCode`,
+  `phones.endInvite` and
   `phones.remove` (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
   daemon serves them. `phones.pair` answers the QR code's URI, which is a secret,
   and `phones.list` names no key. The code names the computer by its host name.
+  `phones.typedCode` makes the code to type for an invite that is open. It is a
+  call of its own, so the QR code never waits for the relay and a relay that takes
+  no typed codes costs nobody the scan. An older daemon has no such route, and its
+  dialog shows the QR code alone.
 - **Looking at the files.** Once a second, and before each message in either
   direction for a phone's place in `devices.json`. A list that cannot be read
   lets no phone in, and the relay is told nothing of it: a phone takes the
@@ -476,13 +591,14 @@ a week old.
 
 | Who | Can | Cannot |
 |---|---|---|
-| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs the QR secret or a Noise private key, which never reach it. Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. |
+| The relay's operator (the official one, or a self-hoster) | See which room keys and phone relay keys connect, when, from which IP, and the size and timing of frames. Drop, delay or reorder frames, or refuse service. Admit a phone key the computer did not allow, or keep a removed phone's socket open. Replay a phone's first handshake message. On the official relay, see APNs tokens and which credential is pushed to when. | Read or change a session: DATA is Noise ciphertext, and a changed frame fails its AEAD check and ends the session. Pair a phone or impersonate a side: that needs a Noise private key, which never reaches it, or the invite's secret, which reaches it only sealed under the typed code, to be guessed within five minutes (*How hard a code is to guess*: 1 in 90 million with 10,000 graphics cards). Make the computer act on a replayed handshake, or on a removed phone's frames. Link a room to its Noise keys. |
 | Cloudflare | What the operator can, for the official relay and for self-hosters on Cloudflare. | The same as the operator. |
 | Apple (APNs) | See that a computer pushed to a device, when, and the ciphertext's size. | Read a notice: it is sealed to the phone's Noise key before it leaves the computer. |
 | A stranger with many keys and addresses | Open rooms of their own and send into them up to the limits, which costs the relay's owner money on a paid plan. On Cloudflare's free plan, use up the day's allowance, after which nobody connects until 00:00 UTC (relay/README.md, "What an attacker can cost"). With a room's key, which only its phones and its QR codes hold, tell from the refusals whether its computer is connected. | Enter a room that has not allowed their key, make the relay store anything for a room without a phone, or cost a phone its pairing. |
+| A stranger who guesses typed codes | Ask the relay, up to its limits, with a chance of 1 in 9 million in a year. With some ten addresses, use up everyone's typed codes for as long as they keep at it: people then scan. | Tell a wrong code from an expired one, learn whether anyone is pairing, aim at one computer, or get a sealed invite to work on without its code. |
 | Someone on the network | See that a computer and a phone talk to the relay, over TLS. | More than the operator. |
 | A lost or stolen phone | While unlocked, drive every session on every computer it is paired with, as the owner can. That includes starting a run in Full or Guarded and answering its approvals: the run's agent runs as you and can do what the last row says, read the keys or add another phone to `devices.json` included. | Ask the daemon itself to add or remove keys or runner accounts, pair phones, stop the daemon or install updates: those requests are refused from a phone, but what a run it started does is not. Keep access once *Remove* is pressed on the computer: the computer drops its live sessions and refuses its handshakes, whatever the relay does. After *Remove*, check the list for phones you did not pair and rotate keys a run could have read. |
-| A photographed QR code | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
+| A photographed QR code, or a typed code read over a shoulder | Pair a phone of its own, if it is used before the owner's phone and within five minutes. The computer then shows the notice and lists that phone with *Remove*. | Pair after the five minutes, once the dialog or command that showed the code is closed, after any phone has used the code, or once another pairing has replaced it: the computer checks each against its own clock and files, whatever the relay admits. Learn anything from the code once used. |
 | Another user on the computer | Nothing more than today: `~/.ordewell/e2e/` is 0700 in your home, each file in it 0600. | Read the keys, or list or pair phones. |
 | A process running as you, a task's agent in Full or Guarded included | Read `identity.json` and add a phone to `devices.json`, as it can already read the daemon's token and drive it ([SECURITY.md](../../../SECURITY.md#what-a-tasks-agent-can-reach)). A phone added this way appears in Desktop's list of phones. | Nothing it cannot do today: it already runs as you. |
 
@@ -554,6 +670,28 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   which computer it is, and nothing is typed or compared. The secret's five
   minutes, single use, one pending pairing, the notice and *Remove* bound what
   a photographed code gives.
+- **A password-authenticated key exchange for the typed code** (SPAKE2, CPace,
+  OPAQUE). It is the better tool on paper: whoever sits in the middle gets one
+  guess for each attempt and nothing to work on offline, so six digits would do.
+  Rejected, because each needs what neither CryptoKit nor node:crypto offers,
+  adding points or hashing to a curve, so we would write elliptic-curve
+  arithmetic ourselves, twice, in constant time, or add a native library that
+  [ADR-0065](0065-the-cli-also-ships-as-a-standalone-node-binary.md)'s binary cannot
+  load. It also needs both sides present in turn, with state between them at the relay. Twelve
+  characters under a slow function reach what is needed with functions both sides
+  have. If both libraries gain one, `ordewell-code/2` can use it.
+- **A typed code with a public part to look it up by, and a random salt.** Rejected:
+  the salt would end tables made ahead of time, but the public part has to be short,
+  so anyone could walk through the addresses, collect every sealed invite and work
+  on them offline. Now only whoever holds the relay can. The day in the salt takes
+  most of what a table gives.
+- **scrypt or Argon2id for the slow function.** Rejected: they would cost a
+  graphics card far more than PBKDF2 does, but neither CryptoKit nor CommonCrypto
+  has one, and one of our own in Swift would be slower than the attacker's.
+- **A link carried by Apple's shared clipboard.** Rejected by the owner: it helps
+  only whoever has a Mac.
+- **Refusing a typed code only to whoever guesses wrong.** Rejected: a right guess
+  past the limit would then stand out, so every code asked for is counted.
 - **A port on the computer, or a mesh VPN.** Rejected: the daemon listens on
   loopback only, and a phone on a carrier network cannot reach a port anyway.
 - **Data frames as JSON text.** Rejected: base64 inflates every frame, and the
@@ -572,6 +710,11 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - Whether a deployed Worker can reach APNs over HTTP/2 is unverified. If it
   cannot, the push endpoint sends through a small forwarder, and nothing on
   this wire changes.
+- Every pairing dialog leaves a sealed invite at the relay, one that is scanned
+  too, since the code is there before anyone says which way they will take. What
+  that gives the relay's holder is in *How hard a code is to guess*.
+- A relay has to be deployed again before it takes typed codes, and the official
+  one's two rules in the zone have to let `/v1/code` by (relay/README.md).
 - A self-hosted relay still sends pushes through the official endpoint, which
   then sees that computer's push timing and IP.
 
@@ -613,3 +756,6 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-24: a phone works only in this computer's projects, on every route and
   stream and not only to start a session. The mark `in-project` of ADR-0084 now
   means that, and a start's is `new-session`.
+- 2026-12-25: a code to type under the QR code: the invite, sealed under a key that
+  twelve characters and a slow function give, waits at the relay for five minutes
+  (*A typed code*), with vectors in `protocol/vectors/code.json`.

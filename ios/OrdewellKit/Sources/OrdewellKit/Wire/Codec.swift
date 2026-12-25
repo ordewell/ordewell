@@ -50,6 +50,8 @@ public enum RelayLimits {
     public static let maxPhones = 8
     public static let maxPushCiphertextBytes = 2048
     public static let maxPushNoticeBytes = 1792
+    /// An invite sealed under a typed code: 1,024 bytes and a tag.
+    public static let sealedInviteBytes = 1024 + 16
     public static let authWindowSeconds = 60
     public static let pairingTTLSeconds = 300
     public static let maxNameBytes = 64

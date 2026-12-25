@@ -449,6 +449,13 @@ async function followRun(
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
     if (event.type === 'status_update' && event.escalations) {
       for (const wait of event.escalations) {
+        if (wait.task && wait.plan) {
+          // A task's id means nothing outside its plan, so it names none of the root's.
+          if (waitsSaid.has(wait.id)) continue;
+          waitsSaid.add(wait.id);
+          note(`· ${wait.task.ref} ${wait.task.title}: ${wait.reason.replace(/[.\s]+$/, '')}: \`ordewell checkpoint ${wait.task.ref} approve|reject [reason]\` answers it.\n`);
+          continue;
+        }
         if (wait.task) {
           refs.set(wait.task.id, wait.task.ref);
           titles.set(wait.task.id, wait.task.title);

@@ -17,6 +17,7 @@
 .needs-kind[data-tone="merge"] { color: var(--ow-status-merge); }
 .needs-open { flex: none; min-width: var(--ow-hit); min-height: var(--ow-hit); border: 0; border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg-link); font: var(--ow-type-small); cursor: pointer; padding: 0 var(--ow-space-1); }
 .needs-open:hover { background: var(--ow-bg-hover); }
+.needs-origin { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
 .needs-reason { margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 /* Even cells, never a ragged last row: up to three share one row, four or more two columns. */
 .needs-actions, .needs-form .needs-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ow-space-1); }

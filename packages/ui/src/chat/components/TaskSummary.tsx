@@ -31,6 +31,8 @@ export interface TaskSummaryProps {
   onToggle?: () => void;
   /** Shown only once an attempt has started, since only then is there a chat to open. */
   onOpenChat?: () => void;
+  /** The button's name where a row's own is not enough to tell it from the others. */
+  chatLabel?: string;
   /**
    * The attention and loop badges, after the heading. A host that draws them
    * in a row of its own (the VS Code card's footer, with its actions) turns
@@ -136,7 +138,7 @@ function rowAssignment(task: Task, row: TaskRowView): React.ReactNode {
  * reader, worded as the graph names its node ("#2 Add the route, needs you"),
  * so the panel and the graph never describe one task differently.
  */
-function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, badges = true, children, className, status, idleSince }: TaskSummaryProps) {
+function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenChat, chatLabel = 'Open chat', badges = true, children, className, status, idleSince }: TaskSummaryProps) {
   const look = status ?? statusOf(row.status);
   const line = statusLineOf(row, look, idleSince);
   const name = `#${row.orderLabel} ${task.title}, ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
@@ -165,7 +167,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
         {badges && <TaskSummaryBadges row={row} />}
         {children}
         {openChat && (
-          <button type="button" className="task-row-action" aria-label="Open chat" title="Open this task's chat in a tab"
+          <button type="button" className="task-row-action" aria-label={chatLabel} title="Open this task's chat in a tab"
             onClick={(e) => { e.stopPropagation(); openChat(); }}>
             Open chat
           </button>

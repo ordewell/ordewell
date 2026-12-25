@@ -101,6 +101,7 @@ Planning:
   ordewell run                    Execute the last generated plan (streams status)
   ordewell stop                   Stop execution of the last session (or --server)
   ordewell resume-run [session]   After a restart: land the work it owed, continue the tasks it cut off, start the rest, and list what is left for you
+  ordewell plans [session] [plan]  List the plan of every subplanner, how each is doing and what it waits for; one plan (1/2) shows its tasks
   ordewell status                 List recent sessions (use --session-id for detail)
   ordewell report                 Print a Markdown summary of a finished run to share (see Report options; nothing is sent)
   ordewell sessions list|load|delete            Manage named sessions
@@ -114,7 +115,8 @@ Planning:
   ordewell merge [action]         Merge an isolated run (or: review, discard, cleanup); handoff is the deprecated name
   ordewell leftovers [--json]     List earlier runs holding unmerged work and folders git can no longer read (read-only)
 
-Tasks (<id> is an order number or a task ID):
+Tasks (<id> is an order number or a task ID; cancel, continue and checkpoint also take
+a subplanner's task as "ordewell plans" prints it, 1/2:#3):
   ordewell add-task --title "..."  Add a task to the current plan
   ordewell remove-task <id>       Remove a task from the current plan
   ordewell complete <id>          Mark a task complete (alias: mark-complete; asks first, --yes skips the question)
@@ -125,8 +127,8 @@ Tasks (<id> is an order number or a task ID):
   ordewell run-task <id>          Run only one task
   ordewell retry <id>             Re-run a failed task
   ordewell continue <id> <msg>    Continue a finished task in its saved runner session, resume one paused on a usage limit, or land the kept work git refused; --raise <tokens> gives a delegated task that ended more budget
-  ordewell checkpoint <id> approve|reject [reason]  Answer the checkpoint a task waits at (a delegated task's approve takes --raise <tokens> and --answer <words>)
-  ordewell cancel <id>            Kill a running task
+  ordewell checkpoint <id> approve|reject [reason]  Answer the checkpoint a task waits at (a delegated task's approve takes --raise <tokens> and --answer <words>; below the root, approve shows the question and asks first, --yes skips that)
+  ordewell cancel <id>            Kill a running task (a subplanner's delegated task asks first, --yes skips the question)
 
 Per-task assignment (omit the value to list the options):
   ordewell task-runner <id> [runner]   Set a task's executor (re-picks its model, effort and mode)

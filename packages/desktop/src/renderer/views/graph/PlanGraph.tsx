@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Route } from 'lucide-react';
-import type { TaskSummaryDensity } from '@ordewell/ui';
+import type { ChildPlanEntry } from '@ordewell/core';
+import { childNames, type TaskSummaryDensity } from '@ordewell/ui';
 import { IconButton, STATUSES, StatusIndicator, useRunnerName } from '@ordewell/ui/design';
 import type { FrameApi } from '../../frame/api';
 import type { DaemonHost } from '../../session/DaemonHost';
@@ -35,7 +36,9 @@ export interface PlanGraphProps {
 type MenuState =
   | { kind: 'commands'; id: string; at: MenuAnchor | 'node' }
   /** ← or → from a task with several dependencies or dependents: which one to follow is the user's to say. */
-  | { kind: 'choose'; id: string; at: 'node'; ids: string[]; toward: 'dependencies' | 'dependents' };
+  | { kind: 'choose'; id: string; at: 'node'; ids: string[]; toward: 'dependencies' | 'dependents' }
+  /** A retried task leaves the plan of each attempt: which one to open is the user's to say. */
+  | { kind: 'subplanners'; id: string; at: 'node'; plans: readonly ChildPlanEntry[] };
 
 /** Where the cards and columns landed, in the canvas's own coordinates, which scrolling does not change. */
 interface Geometry {
@@ -54,7 +57,7 @@ const NO_GEOMETRY: Geometry = { cards: new Map(), columns: [], key: '' };
  * host messages the List's buttons post.
  */
 export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Element {
-  const { state } = useSession(host);
+  const { state, children, sessionId } = useSession(host);
   const selection = useTaskSelection(host);
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -78,6 +81,15 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const model = useMemo(() => buildGraph(tasks, {
     expanded, executing: drawCritical, handoffPending, modesByRunner: state.modesByRunner, signInByRunner, nameOfRunner,
   }), [tasks, expanded, drawCritical, handoffPending, state.modesByRunner, signInByRunner, nameOfRunner]);
+
+  /** Each delegated task's child plans, from the tree. */
+  const plansOf = useMemo(() => {
+    const plans = new Map<string, ChildPlanEntry[]>();
+    for (const entry of children) {
+      if (entry.parent === sessionId && entry.taskId) plans.set(entry.taskId, [...plans.get(entry.taskId) ?? [], entry]);
+    }
+    return plans;
+  }, [children, sessionId]);
 
   const placeStages = useMemo(memoStageLayout, []);
   const layout = useMemo(() => placeStages(model.ok ? model.layoutKey : '', model.ok ? model.nodes : []), [model, placeStages]);
@@ -240,6 +252,11 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
       });
       if (node?.fold) api.announce(`${opening ? 'Expanded' : 'Folded'} #${node.orderLabel}, ${node.fold.summary}`);
     },
+    openSubplanner(id: string) {
+      const plans = plansOf.get(id) ?? [];
+      if (plans.length > 1) setMenu({ kind: 'subplanners', id, at: 'node', plans });
+      else if (plans[0]) void host.handle({ type: 'openChild', childId: plans[0].sessionId });
+    },
     togglePeek(id: string) { setPinned((prev) => (prev === id ? null : id)); },
     hover(id: string | null) {
       clearTimeout(peekTimer.current);
@@ -264,6 +281,7 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
     open: (id) => latest.current.open(id),
     openChat: (id) => latest.current.openChat(id),
     toggleFold: (id) => latest.current.toggleFold(id),
+    openSubplanner: (id) => latest.current.openSubplanner(id),
     togglePeek: (id) => latest.current.togglePeek(id),
     hover: (id) => latest.current.hover(id),
     move: (id, key) => latest.current.move(id, key),
@@ -275,12 +293,16 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
   const menuNode = menu ? nodes.get(menu.id) : undefined;
   const menuCommands = useMemo<readonly { id: string; label: string }[]>(() => {
     if (!menu || !menuNode) return [];
-    if (menu.kind === 'commands') return nodeCommands(menuNode, expanded.has(menuNode.id));
+    if (menu.kind === 'commands') return nodeCommands(menuNode, expanded.has(menuNode.id), plansOf.has(menuNode.id));
+    if (menu.kind === 'subplanners') {
+      const names = childNames(menu.plans, menuNode.task);
+      return menu.plans.map((plan, i) => ({ id: plan.sessionId, label: names[i]! }));
+    }
     return menu.ids.map((id) => {
       const n = nodes.get(id);
       return { id, label: n ? `#${n.orderLabel} ${n.title}` : id };
     });
-  }, [menu, menuNode, expanded, nodes]);
+  }, [menu, menuNode, expanded, nodes, plansOf]);
   const menuAt = useMemo<MenuAnchor | null>(() => {
     if (!menu) return null;
     if (menu.at !== 'node') return menu.at;
@@ -301,12 +323,21 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
       focusCard(command);
       return;
     }
+    if (menu.kind === 'subplanners') {
+      closeMenu();
+      void host.handle({ type: 'openChild', childId: command });
+      return;
+    }
     const ref = `#${menuNode.orderLabel}`;
-    closeMenu();
+    // Closed only where a second menu does not take its place, and the focus with it.
+    if (command !== 'subplanner' || (plansOf.get(menuNode.id)?.length ?? 0) < 2) closeMenu();
     switch (command as NodeCommandId) {
       case 'login':
         if (menuNode.signIn) void host.handle(signInMessage(menuNode.signIn));
         api.announce(`Signing in to ${menuNode.signIn?.label ?? 'the agent'} for ${ref}`);
+        return;
+      case 'subplanner':
+        impl.openSubplanner(menuNode.id);
         return;
       case 'message':
         impl.openChat(menuNode.id);
@@ -357,12 +388,13 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
             selected={id === selectedId}
             tabbable={id === tabbableId}
             related={related.has(id)}
+            subplanner={plansOf.has(id)}
             peek={id === peekId ? peekOf(node, peekOutput) : null}
           />
         );
       })}
     </div>
-  )), [layout, nodes, density, selectedId, tabbableId, related, peekId, peekOutput]);
+  )), [layout, nodes, density, selectedId, tabbableId, related, peekId, peekOutput, plansOf]);
 
   const edgesView = useMemo(() => {
     const paths = routeEdges(geometry.cards, geometry.columns, edges);
@@ -464,11 +496,13 @@ export function PlanGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Elem
       </div>
       {menu && menuAt && menuCommands.length > 0 && menuNode && (
         <NodeMenu
+          key={menu.kind}
           commands={menuCommands}
           at={menuAt}
           label={menu.kind === 'commands'
             ? `Commands for #${menuNode.orderLabel} ${menuNode.title}`
-            : `${menu.toward === 'dependencies' ? 'Dependencies' : 'Dependents'} of #${menuNode.orderLabel}`}
+            : menu.kind === 'subplanners' ? `Subplanners of #${menuNode.orderLabel} ${menuNode.title}`
+              : `${menu.toward === 'dependencies' ? 'Dependencies' : 'Dependents'} of #${menuNode.orderLabel}`}
           onPick={pick}
           onClose={closeMenu}
         />

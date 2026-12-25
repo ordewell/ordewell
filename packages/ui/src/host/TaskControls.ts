@@ -1,8 +1,9 @@
-import type { ExecutionCommand, OverrideDirection, Task, TaskAction, TaskRevertPreview } from '@ordewell/core';
+import type { ChildPlanEntry, ExecutionCommand, OverrideDirection, Task, TaskAction, TaskRevertPreview } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import {
   confirmedOverride, manualOverrideStopFirst, overrideNeedsConfirmation, skipQuestion, taskActionCommand, titledRefs, titledTaskRefOf, walkPlan,
 } from '@ordewell/core/plan-utils';
+import { agreedToEnd, livePlanOf } from './childStops';
 import { overrideConfirmation, revertConfirmation, skipTaskConfirmation, startPastGateConfirmation, type ConfirmationRequest } from './confirmations';
 
 /**
@@ -12,6 +13,10 @@ import { overrideConfirmation, revertConfirmation, skipTaskConfirmation, startPa
  * routes) is behind one of these.
  */
 export interface TaskActionPort {
+  /** The session on screen: a question outlasts it, and its yes goes to no other. */
+  sessionId(): string;
+  /** Every plan below the session, where the host shows them: a stop that ends one asks first. */
+  childPlans?(): Promise<readonly ChildPlanEntry[]>;
   /** The plan's tasks as the chat's cards were drawn from them. */
   tasks(): readonly Task[];
   /** Whether a run could advance a task by itself, which the seam refuses a manual override against (ADR-0029). */
@@ -56,7 +61,6 @@ export interface TaskControlPort extends TaskActionPort {
 
 /** The webview's names for the task controls that are one command each; Force start and Run go through the merge gate, and Skip through its question, instead. */
 const ONE_COMMAND_ACTIONS = {
-  cancel: 'cancel',
   cancelResume: 'cancel-resume',
   resumeNow: 'resume-now',
   retry: 'retry',
@@ -71,6 +75,29 @@ export class TaskActions {
   constructor(private readonly port: TaskActionPort) {}
 
   /**
+   * Asks, and takes the yes only while the window still shows the session it
+   * was asked in, `here`: another may hold a task of the same id.
+   */
+  private async agreed<C extends string>(here: string, request: ConfirmationRequest<C>, yes: C): Promise<boolean> {
+    return await this.port.ask(request) === yes && this.port.sessionId() === here;
+  }
+
+  /** Stop, at once, but asked first where it ends a subplanner's plan and every plan below that. */
+  async stop(taskId: string): Promise<void> {
+    const { port } = this;
+    const here = port.sessionId();
+    if (port.childPlans && [...walkPlan(port.tasks())].find(({ task }) => task.id === taskId)?.task.type === 'delegated') {
+      const read = port.childPlans.bind(port);
+      // A tree that cannot be read must not keep a person from stopping a task.
+      const plans = await read().catch((): readonly ChildPlanEntry[] => []);
+      const plan = livePlanOf(plans, undefined, taskId);
+      if (plan && !await agreedToEnd({ plans: read, ask: (request) => port.ask(request) }, plan, plans, undefined, taskId)) return;
+      if (port.sessionId() !== here) return;
+    }
+    await port.execute(taskActionCommand('cancel', taskId));
+  }
+
+  /**
    * Mark complete and Mark not done (ADR-0029). An AI or script task's override
    * vouches for work no verdict passed, so a real modal explains it first and
    * the seam gets the user's yes on the command; the core refuses it anyway
@@ -81,6 +108,7 @@ export class TaskActions {
    */
   async markByHand(direction: OverrideDirection, taskId: string): Promise<void> {
     const { port } = this;
+    const here = port.sessionId();
     const tasks = port.tasks();
     const task = [...walkPlan(tasks)].find((placed) => placed.task.id === taskId)?.task;
     const command = taskActionCommand(direction, taskId);
@@ -96,7 +124,7 @@ export class TaskActions {
       port.refuse(new Error(manualOverrideStopFirst(direction, label)));
       return;
     }
-    if (await port.ask(overrideConfirmation(direction, label)) !== 'override') return;
+    if (!await this.agreed(here, overrideConfirmation(direction, label), 'override')) return;
     await port.execute(confirmedOverride(command, task.status));
   }
 
@@ -109,7 +137,7 @@ export class TaskActions {
   async skip(taskId: string): Promise<void> {
     const { port } = this;
     const question = skipQuestion(port.tasks(), taskId);
-    if (question && await port.ask(skipTaskConfirmation(question)) !== 'skip') return;
+    if (question && !await this.agreed(port.sessionId(), skipTaskConfirmation(question), 'skip')) return;
     await port.execute(taskActionCommand('skip', taskId));
   }
 
@@ -121,12 +149,13 @@ export class TaskActions {
    */
   async revert(taskId: string): Promise<void> {
     const { port } = this;
+    const here = port.sessionId();
     const preview = await port.revertPreview(taskId);
     if (!preview.revertible) {
       port.refuse(new Error(preview.message));
       return;
     }
-    if (await port.ask(revertConfirmation(preview, taskId)) !== 'revert') return;
+    if (!await this.agreed(here, revertConfirmation(preview, taskId), 'revert')) return;
     await port.execute({ command: 'revert_task', task: taskId, confirmed: true, seen: preview.tasks.map((t) => t.taskId) });
   }
 
@@ -137,8 +166,9 @@ export class TaskActions {
    */
   async forceStart(taskId: string, gate?: readonly string[]): Promise<void> {
     const { port } = this;
+    const here = port.sessionId();
     const unmerged = gate ?? await port.mergeGate(taskId);
-    if (unmerged.length > 0 && await port.ask(startPastGateConfirmation(titledRefs(unmerged, port.tasks()))) !== 'start') return;
+    if (unmerged.length > 0 && !await this.agreed(here, startPastGateConfirmation(titledRefs(unmerged, port.tasks())), 'start')) return;
     await port.starting(() => port.execute(taskActionCommand('force-start', taskId)));
   }
 
@@ -190,6 +220,8 @@ export class TaskControls {
         await port.retryPlannerCompaction();
         return;
       case 'cancel':
+        await actions.stop(taskId);
+        return;
       case 'cancelResume':
       case 'resumeNow':
       case 'retry':

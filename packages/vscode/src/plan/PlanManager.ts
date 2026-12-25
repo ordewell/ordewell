@@ -433,6 +433,8 @@ export function handleNewSession(deps: Pick<PlanManagerDeps,
  */
 export function taskActionPort(deps: Pick<PlanManagerDeps, 'session'> & Partial<Pick<PlanManagerDeps, 'chatProvider'>>): TaskActionPort {
   return {
+    sessionId: () => deps.session.rootSessionId,
+    childPlans: () => deps.session.children.list(),
     tasks: () => deps.session.planState?.tasks ?? [],
     // The seam's own guard, not a narrower reading of it.
     advancesOnItsOwn: () => deps.session.activity.advancesOnItsOwn,
@@ -483,6 +485,11 @@ export function taskControlPort(deps: PlanManagerDeps): TaskControlPort {
  */
 export function markTaskByHand(direction: OverrideDirection, taskId: string, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
   return new TaskActions(taskActionPort(deps)).markByHand(direction, taskId);
+}
+
+/** Stop, from the card and the command palette alike: one question where it ends a subplanner's plan (ADR-0055 D20). */
+export function stopTaskByHand(taskId: string, deps: Pick<PlanManagerDeps, 'session'>): Promise<void> {
+  return new TaskActions(taskActionPort(deps)).stop(taskId);
 }
 
 /** Skip, from the card and the command palette alike: one question when a task not started has tasks waiting on it (ADR-0029). */

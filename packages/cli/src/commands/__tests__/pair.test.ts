@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { globalEnvFile, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
+import { DaemonRefusal, globalEnvFile, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse, type TypedCodeResponse } from '@ordewell/core';
 import type { ApiClient } from '../../apiClient';
 import { handlePair, type PairDeps } from '../pair';
 
@@ -19,6 +19,7 @@ function world(answers: Record<number, Partial<PhonesResponse>>) {
       return Object.entries(answers).reduce((said, [from, change]) => (Number(from) * 1000 <= elapsed ? { ...said, ...change } : said), base);
     }),
     pairPhone: vi.fn(async (): Promise<PairPhoneResponse> => ({ id: CODE, uri: URI, expires: NOON / 1000 + 300, link: 'connected' })),
+    typedCode: vi.fn(async (_id: string): Promise<TypedCodeResponse> => ({ code: 'K7QF9MXT3RDW', relay: 'relay.example/mine' })),
     endInvite: vi.fn(async (_id: string) => ({ ended: true })),
     removePhone: vi.fn(async (id: string) => { removed.push(id); return { ok: true as const }; }),
   };
@@ -63,6 +64,53 @@ describe('ordewell pair', () => {
     expect(text()).toContain("Paired Ada's iPhone.");
     expect(text()).toContain(`ordewell pair remove ${NEW.id}`);
     expect(seconds()).toBe(5);
+  });
+
+  it('shows the code to type under the one to scan, in plain ASCII, with the relay the app has to be told', async () => {
+    const { run, api } = world({ 1: { phones: [NEW] } });
+    await run();
+    const lines = text().split('\n');
+    const at = lines.indexOf('No camera? Type this code in the app:');
+    expect(lines.slice(at).join('')).not.toContain('▀');
+    expect(lines.slice(0, at).join('')).toContain('▀');
+    expect(lines.slice(at, at + 5)).toEqual(['No camera? Type this code in the app:', '', '    K7QF  9MXT  3RDW', '', "The app also needs your relay's address: relay.example/mine"]);
+    expect(api.typedCode.mock.calls).toEqual([[CODE]]);
+  });
+
+  it('names no relay when the app knows it', async () => {
+    const { run, api } = world({ 1: { phones: [NEW] } });
+    api.typedCode.mockResolvedValue({ code: 'K7QF9MXT3RDW' });
+    await run();
+    expect(text()).toContain('K7QF  9MXT  3RDW');
+    expect(text()).not.toContain('address');
+  });
+
+  it('gives the code to type where nothing can be drawn', async () => {
+    await world({ 1: { phones: [NEW] } }).run([], { terminal: () => undefined });
+    expect(text()).toContain('K7QF  9MXT  3RDW');
+  });
+
+  it('says in one line that the relay takes no typed codes, and waits for a scan', async () => {
+    const { run, api } = world({ 3: { phones: [NEW] } });
+    api.typedCode.mockRejectedValue(new DaemonRefusal('No code to type: this relay does not offer them yet.', 409, { code: 'typed_code_unavailable' }));
+    await run();
+    expect(text()).toContain('No code to type: this relay does not offer them yet.');
+    expect(text()).toContain("Paired Ada's iPhone.");
+  });
+
+  it('says nothing of a code to type on a daemon from before them', async () => {
+    const { run, api } = world({ 3: { phones: [NEW] } });
+    api.typedCode.mockRejectedValue(new DaemonRefusal('Failed to make a code to type', 404));
+    await run();
+    expect(text()).not.toMatch(/to type|No camera/);
+    expect(text()).toContain("Paired Ada's iPhone.");
+  });
+
+  it('stops at once while the relay still takes its time over the code to type', async () => {
+    const { run, api } = world({ 0: { phones: [OLD] } });
+    api.typedCode.mockReturnValue(new Promise(() => undefined));
+    await run([], { stopped: () => ({ asked: Promise.resolve(), forget: () => undefined }) });
+    expect(api.endInvite.mock.calls).toEqual([[CODE]]);
   });
 
   it('says the code expired, and exits with an error', async () => {

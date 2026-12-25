@@ -559,7 +559,7 @@ function renderPlan(state: TuiState, rows: number, cols: number): string[] {
 
 function renderOverlay(state: TuiState, rows: number, cols: number): string[] {
   const overlay = state.overlay!;
-  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state));
+  if (overlay.kind === 'help') return renderHelp(overlay.scroll ?? 0, overlay.sheet ?? 'commands', rows, cols, listingContext(state), state.child !== null);
   if (overlay.kind === 'record') return renderRecord(state, overlay, rows, cols);
   if (overlay.kind === 'approval') {
     return frame('Approval needed', approvalLayout(state, overlay.request, overlay.scroll ?? 0, rows, cols).lines, rows, cols);
@@ -681,7 +681,7 @@ function renderPicker(picker: PickerState, rows: number, cols: number): string[]
   ]);
   // '? explains' says less, '? why', where saying it all wraps the keys onto another line.
   const footer = picker.explain && wrap(keys('explains'), inner).length > wrap(keys('why'), inner).length ? keys('why') : keys('explains');
-  const listed = { index: picker.index, numbered: !picker.filterable, chosen: picker.multi ? picker.chosen : undefined };
+  const listed = { index: picker.index, numbered: !picker.filterable && !picker.oneLine, chosen: picker.multi ? picker.chosen : undefined, oneLine: picker.oneLine };
   // The keys as the frame wraps them, under the title.
   const tail = wrap(footer, inner).length;
   const filter = picker.filterable ? [`${style.grey('filter:')} ${picker.filter}${style.grey('▏')}`] : [];
@@ -772,6 +772,7 @@ interface PickerRowList {
   numbered: boolean;
   /** The ticked ids of a multi-select; absent, the list marks its current item instead. */
   chosen?: string[];
+  oneLine?: true;
 }
 
 /**
@@ -821,7 +822,7 @@ function pickerRows(list: PickerRowList, room: number, inner: number): string[] 
     const label = `${painted}${tick}${' '.repeat(Math.max(0, labelWidth - width(name) - (current ? 2 : 0)))}`;
     // The bar is one colour: grey detail on it would read as a hole in it.
     const paint = (line: string): string => (active ? line : style.grey(line));
-    const detail = item.detail ? wrap(item.detail, detailWidth) : [];
+    const detail = !item.detail ? [] : list.oneLine ? [truncate(item.detail, detailWidth)] : wrap(item.detail, detailWidth);
     const lines = [
       `${active ? '❯' : ' '} ${number}${mark}${detail.length > 0 ? `${label}${' '.repeat(DETAIL_GAP)}${paint(detail[0])}` : label}`,
       ...detail.slice(1).map((line) => `${detailIndent}${paint(line)}`),
@@ -868,8 +869,8 @@ function keyHints(hints: readonly (readonly [string, string])[]): string {
   return hints.map(([key, meaning]) => `${style.bold(key)} ${style.grey(meaning)}`).join(style.grey(' · '));
 }
 
-function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext): string[] {
-  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing);
+function renderHelp(scroll: number, sheet: HelpSheet, rows: number, cols: number, listing: ListingContext, belowRoot: boolean): string[] {
+  const { lines, room, maxScroll } = helpLayout(rows, cols, sheet, listing, belowRoot);
   const offset = Math.min(scroll, maxScroll);
   const footer = style.grey(offset < maxScroll ? '↑↓ scroll · any other key closes' : 'any key closes');
 
@@ -906,7 +907,10 @@ function renderConfirm(overlay: Extract<Overlay, { kind: 'confirm' }>, rows: num
     const shown = wrapped.length > room ? [...wrapped.slice(0, room - 1), '…'] : wrapped;
     quoted.push('', ...shown.map((l) => `${style.grey('│')} ${l}`));
   }
-  return frame(overlay.title, [overlay.message, ...quoted, ...rest], rows, cols);
+  const body = [overlay.message, ...quoted, ...rest];
+  // A key still picks an answer that is cut off, so on too few rows the answers stay and the words go: the title asks the question.
+  const cut = options.length > 0 && 1 + body.flatMap((line) => wrap(line, inner)).length > rows;
+  return frame(overlay.title, cut ? [...options, hint] : body, rows, cols);
 }
 
 /** A titled box the width of the pane, padded or clipped to exactly `rows`. */

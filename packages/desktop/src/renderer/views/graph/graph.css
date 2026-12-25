@@ -258,15 +258,30 @@
 .graph-card[data-density='compact'] .graph-card-chat { top: calc(var(--ow-space-2) + 10px - var(--ow-hit-icon) / 2); }
 .graph-card-chat:focus-visible, .graph-card-fold:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(var(--ow-focus-offset) * -1); }
 
-.graph-card-fold {
-  display: flex;
-  align-items: center;
-  gap: var(--ow-space-1);
-  width: 100%;
+.graph-card-foot-row { display: flex; border-top: 1px solid var(--ow-surface-card-border); }
+.graph-card-subplanner {
+  flex: none;
   min-height: var(--ow-hit);
   padding: 0 var(--ow-space-3);
   border: 0;
-  border-top: 1px solid var(--ow-surface-card-border);
+  border-inline-start: 1px solid var(--ow-surface-card-border);
+  border-radius: 0 0 var(--ow-radius-lg) 0;
+  background: transparent;
+  color: var(--ow-fg-link);
+  font: var(--ow-type-caption);
+  cursor: pointer;
+}
+.graph-card-subplanner:hover { background: var(--ow-surface-card-hover); }
+.graph-card-subplanner:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: calc(var(--ow-focus-offset) * -1); }
+.graph-card-fold {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--ow-space-1);
+  min-width: 0;
+  min-height: var(--ow-hit);
+  padding: 0 var(--ow-space-3);
+  border: 0;
   border-radius: 0 0 var(--ow-radius-lg) var(--ow-radius-lg);
   background: transparent;
   color: var(--ow-fg-secondary);

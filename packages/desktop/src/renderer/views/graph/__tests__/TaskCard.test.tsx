@@ -17,7 +17,7 @@ const CTX: GraphContext = {
 
 function actions(): CardActions {
   return {
-    select: vi.fn(), open: vi.fn(), openChat: vi.fn(), toggleFold: vi.fn(), togglePeek: vi.fn(),
+    select: vi.fn(), open: vi.fn(), openChat: vi.fn(), toggleFold: vi.fn(), openSubplanner: vi.fn(), togglePeek: vi.fn(),
     hover: vi.fn(), move: vi.fn(), menu: vi.fn(), closePeek: vi.fn(),
   };
 }

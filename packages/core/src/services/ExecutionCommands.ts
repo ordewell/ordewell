@@ -31,7 +31,7 @@ import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { parsePlanPath } from '../models/Handoff';
-import type { BelowStop } from './ChildDirectory';
+import { BELOW_WAIT, type BelowStop } from './ChildDirectory';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -210,6 +210,8 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
 export interface ExecutionHost {
   /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
   stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop | null>;
+  /** Answer a question a plan below holds, by the escalation that lists it (ADR-0053); absent where nothing is below. */
+  answerBelow?(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
   /** Full autonomy: starts follow plan approval without a question. */
@@ -269,6 +271,8 @@ export interface ExecutionHost {
   requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
   answerRequest(requestId: string, decision: ApprovalDecision): boolean;
+  /** Keep the reason a person or the planner gave for refusing a task's request, to tell its runner again (ADR-0018 C3). */
+  noteDenial(taskId: string, refused: string, note: string): void;
   /** Merge all, through the queue it shares with landings; `besideOps` past the ops tasks running in the checkout. */
   mergeAll(besideOps: boolean): Promise<IsolationMergeResult>;
   /** The plan's last isolated run closed with everything it landed merged into the user's branch, and no run has decided since. */
@@ -578,6 +582,12 @@ export class ExecutionCommands {
   async answerEscalation(id: string, option: string, note?: string, confirmed = false, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
     const user: UserActor = { kind: 'user', ...(from ? { from } : {}) };
     const refused = (message: string): CommandOutcome => ({ ok: false, outcome: 'refused', message });
+    // Its task is another plan's, so no command of this one may take the id.
+    if (id.startsWith(BELOW_WAIT) && this.host.answerBelow) {
+      if (raiseTokens !== undefined) return refused('A raise is the plan above that one to give. Nothing was changed.');
+      const below = await this.host.answerBelow(id, option, note?.trim() || undefined);
+      return below.ok ? { ok: true, message: below.message } : refused(below.message);
+    }
     const escalation = this.host.escalations().find((e) => e.id === id);
     if (!escalation) return refused(ESCALATION_GONE);
     const chosen = escalation.options.find((o) => o.id === option);
@@ -1676,7 +1686,9 @@ export class ExecutionCommands {
         if (now?.status === 'awaiting_user' && now.awaitingReason === 'conflict') return { message: `Stopped the repair of ${label}: its merge conflict waits for you, and its work is kept. ${CONFLICT_ANSWERS}` };
         if (parked) return { message: `Stopped ${label}: it waited for other tasks' work and no longer goes on once that lands. It is held until it is retried or force started; a force start goes on in its session.` };
         if (task.type === 'script') return { message: `Stopped ${label}: what it was running was ended, and it is back to not started and held until it is retried. A retry runs its body again from the first step.` };
-        const goesOn = now && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
+        // A person in a child plan reads this, and the command it would name is its subplanner's.
+        const byPerson = actor.kind === 'subplanner' && actor.person === true;
+        const goesOn = now && !byPerson && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
         return { message: `Stopped ${label}: it is back to not started and held until it is retried, and its open approvals were denied.${task.ops ? ' A retry is told what this attempt did.' : ''}${goesOn}` };
       },
     };
@@ -1817,6 +1829,8 @@ export class ExecutionCommands {
       act: async () => {
         if (decision === 'escalate') return { message: `Left ${label}'s request (${request.subject}) for the user to answer. Tell them why in your reply.` };
         if (!this.host.answerRequest(request.id, decision)) throw new Error(`The request ${request.id} was answered meanwhile.`);
+        // Their own words only: the classifier's hint is about this one request.
+        if (decision.decision === 'deny' && note) this.host.noteDenial(located.task.id, request.subject, note);
         if (decision.decision !== 'deny') return { message: `Allowed ${label}'s request (${request.subject})${decision.decision === 'allowForTask' ? ' for the rest of the task' : ''}.` };
         const given = note ? ' The runner is given your note.' : decision.note ? ' The runner is given the classifier\'s hint.' : '';
         if (escalated) return { message: `Denied ${label}'s request (${request.subject}): at Act nobody is there to escalate to, so an escalate denies.${given}` };

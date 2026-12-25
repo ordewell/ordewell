@@ -1,11 +1,12 @@
 import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { iconFor } from '../utils/output';
+import { planPath } from './belowRoot';
 
 /** The plan a delegated task of `parentId` has, when the daemon holds or saved one. */
 export type ChildPlans = (parentId: string, taskId: string) => ChildPlanView | undefined;
 
-/** The answer a wait takes, said after it: a command for the root's own tasks, the TUI for one below. */
+/** The answer a wait takes, said after it. */
 export interface AnswerWords {
   checkpoint: string;
   other: string;
@@ -60,28 +61,32 @@ export function waitLines(task: RunTask | undefined, escalations: readonly Escal
   return lines;
 }
 
-/** A task below the root has no command of its own: its subplanner answers it, or the person does in the TUI. */
-function answeredBelow(path: readonly string[]): AnswerWords {
-  const words = `Its subplanner answers it. To answer it yourself: \`ordewell tui\`, then press Enter on task ${path.join(' and then on task ')}.`;
-  return { checkpoint: words, other: words };
+/** A question below the root is its subplanner's unless it left it; a command answers it in that plan. Any other wait has the TUI alone. */
+function answeredBelow(path: readonly string[], { child }: ChildPlanView, taskId: string, scope: string): AnswerWords {
+  const command = `\`ordewell checkpoint ${planPath(child.node)}:#${path.at(-1) ?? ''} approve|reject [reason]${scope}\``;
+  return {
+    checkpoint: child.leftToPerson?.includes(taskId) ? `Its subplanner left it to you: ${command} answers it.` : `Its subplanner answers it. To answer it yourself: ${command}.`,
+    other: `Its subplanner answers it. To answer it yourself: \`ordewell tui\`, then press Enter on task ${path.join(' and then on task ')}.`,
+  };
 }
 
 /**
  * What a delegated task's child plan holds that its counts do not say: each
  * task waiting on a person, and each delegated task of its own, one level
- * further in. `path` is the labels leading to the delegated task.
+ * further in. `path` is the labels leading to the delegated task, and `scope`
+ * what a command needs to reach this session.
  */
-export function childLines(plans: ChildPlans, parentId: string, delegated: { id: string; status: string }, path: readonly string[]): string[] {
+export function childLines(plans: ChildPlans, parentId: string, delegated: { id: string; status: string }, path: readonly string[], scope: string): string[] {
   // A task retried and not started has no child of its own: the one the tree lists is the last attempt's.
   const view = delegated.status === 'pending' || delegated.status === 'approved' ? undefined : plans(parentId, delegated.id);
   if (!view) return [];
   const lines: string[] = [];
   for (const { task, label } of walkPlan(view.run.tasks)) {
     const here = [...path, label];
-    const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here));
+    const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here, view, task.id, scope));
     if (task.type !== 'delegated' && waits.length === 0) continue;
     lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${task.title}`);
-    const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here)];
+    const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here, scope)];
     lines.push(...details.map((line) => `    ${line}`));
   }
   return lines;

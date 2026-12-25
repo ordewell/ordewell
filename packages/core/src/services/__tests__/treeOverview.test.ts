@@ -20,7 +20,7 @@ const handing = (id: string, order: number, child: string, over: Partial<Task> =
   ...createTask({ id, order, title: `Hand over ${id}`, type: 'delegated', goal: `Reach ${id}`, budget: { tokens: 1_000 }, status: 'in_progress', ...over }), runnerSessionId: child,
 });
 
-interface Seated { tasks?: Task[]; working?: boolean; waitsFor?: string; questions?: Record<string, string> }
+interface Seated { tasks?: Task[]; working?: boolean; waitsFor?: string; questions?: Record<string, string>; left?: string[]; node?: string }
 
 async function treeOf(rootTasks: Task[], questions: Record<string, string> = {}) {
   const tree = await TreeLedger.open(new FakeEventStore(), { sessionId: 'root', limit: 10_000_000 }, { sessionReserve: 10 });
@@ -40,16 +40,97 @@ async function treeOf(rootTasks: Task[], questions: Record<string, string> = {})
     if (!carved.ok) throw new Error(JSON.stringify(carved.refusal));
     return carved.budget;
   };
-  const seat = (sessionId: string, taskId: string, { tasks = [], working = false, waitsFor, questions: asked = {} }: Seated = {}) => directory.seat({
+  const seat = (sessionId: string, taskId: string, { tasks = [], working = false, waitsFor, questions: asked = {}, left = [], node = 'root/1' }: Seated = {}) => directory.seat({
     sessionId, taskId, title: `Hand over ${taskId}`,
-    working: () => working, refusal: () => null, view: () => ({ plan: null, run: {} as never }), hear: () => ({ ok: true, status: 'queued' }), checkpoints: () => [],
-    control: async (id) => { stopped.push(`${sessionId}/${id}`); return { ok: true, message: '' }; },
+    working: () => working, refusal: () => null, view: () => ({ plan: null, run: {} as never }), hear: () => ({ ok: true, status: 'queued' }), checkpoints: () => Object.keys(asked), leftToPerson: () => left, node: () => node,
+    control: async (id, control) => { stopped.push(control.kind === 'checkpoint' ? `${sessionId}/${id} ${JSON.stringify(control)}` : `${sessionId}/${id}`); return { ok: true, message: 'Done.' }; },
     tasks: () => tasks, waitsFor: () => waitsFor, question: (id) => asked[id],
   } satisfies SeatedChild);
   return { tree, directory, files, read, carve, seat, stopped };
 }
 
 const usage = (tokens: number) => ({ inputTokens: tokens, outputTokens: 0 }) as never;
+
+describe('a plan opened on its own', () => {
+  it('carries its row of the tree, at any depth: what it spent, what is left and what it waits for', async () => {
+    const { directory, carve, seat } = await treeOf([handing('d', 1, 'one')]);
+    const nested = handing('n', 2, 'two');
+    carve(ROOT_NODE, 'one', 'd', 5_000);
+    carve('root/1', 'two', 'n').spent(usage(400), { taskId: 'a', attempt: 1 });
+    seat('one', 'd', { tasks: [nested], questions: { n: 'Which port?' } });
+    seat('two', 'n', { tasks: [createTask({ id: 'a', order: 1, title: 'A', status: 'completed' })] });
+
+    expect((await directory.find('two'))!.view().row).toMatchObject({
+      node: 'root/1/1', taskId: 'n', status: 'in_progress', tokens: { spent: 400, budget: 1_000, left: 600 },
+      tasks: { completed: 1 }, waitsFor: 'the plan above to answer: "Which port?"', below: 0,
+    });
+    expect((await directory.find('one'))!.view().row).toMatchObject({ task: '#1', tokens: { spent: 400 }, below: 1 });
+  });
+
+  it('carries none once no task of the tree leads to it', async () => {
+    const { directory, carve, seat } = await treeOf([handing('d', 1, 'another')]);
+    carve(ROOT_NODE, 'one', 'd');
+    seat('one', 'd');
+
+    expect((await directory.find('one'))!.view().row).toBeUndefined();
+  });
+});
+
+describe('what waits on a person below the root', () => {
+  const two = async (rootQuestions: Record<string, string> = {}, middle: Record<string, string> = {}) => {
+    const built = await treeOf([handing('d', 1, 'one')], rootQuestions);
+    built.carve(ROOT_NODE, 'one', 'd', 5_000);
+    built.carve('root/1', 'two', 'n');
+    built.seat('one', 'd', { tasks: [handing('n', 2, 'two')], questions: middle, node: 'root/1' });
+    built.seat('two', 'n', { tasks: [createTask({ id: 'a', order: 3, title: 'Write a', status: 'awaiting_user' })], questions: { a: 'Which port?' }, left: ['a'], node: 'root/1/1' });
+    return built;
+  };
+
+  it('is a question its subplanner read and left, once, with where it comes from', async () => {
+    const { directory } = await two();
+
+    const list = directory.waitsOnPerson();
+    expect(list).toEqual([{
+      id: expect.stringMatching(/^below:two:a:/),
+      kind: 'checkpoint',
+      task: { id: 'a', ref: '1/1:#3', title: 'Write a' },
+      plan: { sessionId: 'two', node: '1/1', titles: ['Hand over d', 'Hand over n'] },
+      reason: 'Checkpoint: Which port? Its subplanner has not answered it.',
+      options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'required' }],
+    }]);
+    expect((await directory.list()).map(({ sessionId, leftToPerson }) => [sessionId, leftToPerson])).toEqual([['one', undefined], ['two', ['a']]]);
+  });
+
+  it('is not listed while its subplanner has it, or once that has asked the plan above in its own words', async () => {
+    const asked = await two({}, { n: 'Which port should it use?' });
+    expect(asked.directory.waitsOnPerson()).toEqual([]);
+
+    const withIt = await treeOf([handing('d', 1, 'one')]);
+    withIt.carve(ROOT_NODE, 'one', 'd');
+    withIt.seat('one', 'd', { questions: { a: 'Which port?' }, left: [] });
+    expect(withIt.directory.waitsOnPerson()).toEqual([]);
+  });
+
+  it('is answered on the plan that holds it, with the question the person read', async () => {
+    const { directory, stopped } = await two();
+    const [{ id }] = directory.waitsOnPerson();
+
+    expect(await directory.answerWait(id, 'reject', 'keep it')).toEqual({ ok: true, message: 'Done.' });
+    expect(stopped).toEqual(['two/a {"kind":"checkpoint","answer":"reject","question":"Which port?","reason":"keep it"}']);
+    expect(await directory.answerWait('below:two:a:gone', 'approve')).toMatchObject({ ok: false });
+    expect(await directory.answerWait(id, 'skip')).toMatchObject({ ok: false, message: expect.stringContaining('"approve" or "reject"') });
+  });
+
+  it('still takes the answer once a planner took the question up after the person read it', async () => {
+    const { directory, stopped, seat } = await two();
+    const [{ id }] = directory.waitsOnPerson();
+    seat('two', 'n', { tasks: [createTask({ id: 'a', order: 3, title: 'Write a', status: 'awaiting_user' })], questions: { a: 'Which port?' }, left: [], node: 'root/1/1' });
+    expect(directory.waitsOnPerson()).toEqual([]);
+
+    expect(await directory.answerWait(id, 'approve')).toEqual({ ok: true, message: 'Done.' });
+    expect(stopped).toHaveLength(1);
+  });
+});
 
 describe('the view of a tree', () => {
   it('says of each plan below its goal, its tasks by state, its tokens spent and left, and what it waits for', async () => {

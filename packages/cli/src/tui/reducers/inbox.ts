@@ -3,6 +3,7 @@ import { sanitize, truncate } from '../ansi';
 import type { PickerExplain, PickerItem, PickerState, PromptAction, TuiState } from '../state';
 import { say } from '../transcript';
 import { fail, step, type Effect, type Step } from './shared';
+import { openPlan } from './children';
 import { openTaskView } from './taskView';
 
 /** The answers that start a runner, so the run's stream is held open around them as for `taskAction` (see `taskActionEffect`). */
@@ -27,14 +28,23 @@ const find = (state: TuiState, id: string): Escalation | undefined => listOf(sta
 const oneLine = (state: TuiState, text: string): string => truncate(sanitize(text).replace(/\s+/g, ' ').trim(), Math.max(1, state.cols));
 
 const labelOf = (state: TuiState, e: Escalation): string =>
-  e.task ? oneLine(state, `${e.task.ref} ${e.task.title}`) : 'The run';
+  e.task ? oneLine(state, `${refIn(e)} ${e.task.title}`) : 'The run';
+
+/** A task below the root by its own plan's number: where that plan is stands beside it. */
+const refIn = ({ task, plan }: Escalation): string => (plan ? task?.ref.replace(/^[^:]*:/, '') : task?.ref) ?? '';
+
+/** Which plan below the root a wait is in, and nothing for the root's own. */
+const whereOf = ({ plan }: Escalation, cols = 40): string => (plan ? `In plan ${plan.node} "${truncate(clean(plan.titles.at(-1) ?? ''), cols)}": ` : '');
+
+/** Whether anything waits on the person, wherever below the root it is. */
+export const waitsOnPerson = (root: TuiState): boolean => listOf(root).length > 0;
 
 /** A guide's words are the daemon's and a task's title is a model's: sanitized, and one paragraph, where they are drawn. */
 const clean = (text: string): string => sanitize(text).replace(/\s+/g, ' ').trim();
 
 /** What a row says of an escalation: its reason, and the guide's why line when the daemon sent one (#505). */
 const detailOf = (state: TuiState, e: Escalation): string =>
-  e.guide ? truncate(clean(`${e.reason} ${e.guide.why}`), Math.max(1, 3 * state.cols)) : oneLine(state, e.reason);
+  e.guide ? truncate(clean(`${whereOf(e)}${e.reason} ${e.guide.why}`), Math.max(1, 3 * state.cols)) : oneLine(state, `${whereOf(e, 24)}${e.reason}`);
 
 export function inboxItems(state: TuiState): PickerItem[] {
   return listOf(state).map((e) => ({ id: e.id, label: labelOf(state, e), detail: detailOf(state, e) }));
@@ -64,6 +74,7 @@ function optionRow(e: Escalation, o: EscalationOption): PickerItem {
 
 function answerItems(state: TuiState, e: Escalation): PickerItem[] {
   const options = e.options.map((o) => optionRow(e, o));
+  if (e.plan) return [...options, { id: OPEN_TASK, label: 'Open in its plan', detail: oneLine(state, `plan ${[e.plan.node, ...e.plan.titles].join(' › ')}`) }];
   return e.task ? [...options, { id: OPEN_TASK, label: 'Open the task', detail: oneLine(state, `${e.task.ref} ${e.task.title}`) }] : options;
 }
 
@@ -75,10 +86,10 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
 
 /** Under the title: the reason, then the guide's why, and when no option is safe to recommend, that and why. */
 function hintOf(state: TuiState, e: Escalation): string {
-  if (!e.guide) return oneLine(state, e.reason);
+  if (!e.guide) return e.plan ? clean(`${whereOf(e)}${e.reason}`) : oneLine(state, e.reason);
   const { why, recommended } = e.guide;
   // Whole, not cut to a line before the why: the picker cuts the hint short where the terminal has no room.
-  return [clean(e.reason), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
+  return [clean(`${whereOf(e)}${e.reason}`), clean(why), ...(recommended.option === null ? [`No option is recommended: ${clean(recommended.reason)}`] : [])].join(' ');
 }
 
 /** What `?` reads: why it stopped, what is recommended, what each offered option does, and what happens after. */
@@ -128,6 +139,7 @@ export function chooseAnswer(state: TuiState, escalationId: string, itemId: stri
   if (!e) return gone(state);
   const closed: TuiState = { ...state, overlay: null };
   if (itemId === OPEN_TASK) {
+    if (e.plan) return openPlan(closed, e.plan.sessionId, e.task?.id);
     return e.task && state.sessionId ? openTaskView(closed, state.sessionId, e.task.id) : step(closed);
   }
   const option = e.options.find((o) => o.id === itemId);
@@ -157,7 +169,10 @@ export function noteEntered(
   if (!note && action.required) return step(state);
   const closed: TuiState = { ...state, overlay: null };
   const option = find(state, action.escalationId)?.options.find((o) => o.id === action.option);
-  if (!option) return gone(closed);
+  if (!option) {
+    const left = gone(closed);
+    return note ? { ...left, state: say(left.state, 'system', `Not sent: ${note}`) } : left;
+  }
   return option.confirm ? askFirst(state, action.escalationId, option, note) : submit(closed, action.escalationId, option.id, note);
 }
 

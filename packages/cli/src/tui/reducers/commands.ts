@@ -14,7 +14,9 @@ import { say } from '../transcript';
 import { picker, pickerItemsFor } from './pickers';
 import { runnerPickRefusal } from '../runnerChoice';
 import { plannerStepper } from './plannerStepper';
+import { askStopDelegated } from './children';
 import { openInbox } from './inbox';
+import { openPlans } from './plans';
 import { openAccounts } from './accounts';
 import { openStepper } from './stepper';
 import { confirmMark, startPlan, taskActionEffect } from './planPane';
@@ -152,6 +154,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
       return taskCommand(state, args[0], (sessionId, taskId) => openTaskView(state, sessionId, taskId));
     case 'inbox':
       return openInbox(state);
+    case 'plans':
+      return openPlans(state);
     case 'checkpoint':
       return taskCommand(state, args[0], (sessionId, taskId) => {
         const answer = args[1]?.toLowerCase();
@@ -173,7 +177,8 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
         if (name === 'force-start' && task?.mergeGate?.length) return confirmForceStartPastGate(state, task);
         // Typed out, a mark is deliberate; an AI or script task's override still asks first (ADR-0029).
         if (task && (name === 'complete' || name === 'uncomplete')) return confirmMark(state, task, name, false);
-        return step(state, [taskActionEffect(state, sessionId, taskId, name as TaskAction)]);
+        const asked = task && name === 'cancel' ? askStopDelegated(state, task) : null;
+        return asked ?? step(state, [taskActionEffect(state, sessionId, taskId, name as TaskAction)]);
       });
   }
 

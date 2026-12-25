@@ -48,6 +48,12 @@ export interface SealedRunOptions {
    */
   gitEntries?: readonly SandboxGitEntry[];
   /**
+   * Directories outside the workspace a child plan's run also reads, canonical
+   * and checked by who names them ({@link delegatedReads}): never writable,
+   * and never under the workspace's throwaway overlay.
+   */
+  reads?: readonly string[];
+  /**
    * The session's attachments folder, where a runner reads the files a person
    * sent in place: readable, and never writable nor under the workspace's
    * throwaway overlay, so a write there fails rather than seeming to succeed.
@@ -189,6 +195,15 @@ export function plannerShellProfile(
   };
 }
 
+const COMMAND_LINE_TOOLS = '/Library/Developer/CommandLineTools';
+
+/**
+ * Where Apple's `/usr/bin` shims look for the tools they stand for, first to
+ * last: the folder `xcode-select` chose, which only root can change, under its
+ * newer and its older name, then the one they fall back to with none chosen.
+ */
+const DEVELOPER_DIRS = ['/private/var/select/developer_dir', '/private/var/db/xcode_select_link', '/Applications/Xcode.app/Contents/Developer'];
+
 /**
  * What a sealed run may read outside the workspace (S1): what programs need
  * to start, and none of the user's files. Linux's are named where programs
@@ -211,7 +226,7 @@ const SEALED_READS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
   darwin: [
     '/System', '/usr', '/bin', '/sbin', '/dev', '/private/etc',
     // Apple's `/usr/bin` shims (`git`, `python3`) find their tools through these.
-    '/private/var/select', '/private/var/db/xcode_select_link', '/Library/Developer/CommandLineTools',
+    '/private/var/select', '/private/var/db/xcode_select_link', COMMAND_LINE_TOOLS,
     '/private/var/db/timezone', '/Library/Frameworks', '/opt/homebrew',
   ],
 };
@@ -257,7 +272,7 @@ export const TASK_SEALED_LIMITS: SandboxLimits = { ...SEALED_LIMITS, wallTimeMs:
  * /tmp of its own, and limits.
  */
 export function sealedShellProfile(
-  host: { platform: NodeJS.Platform; reads: readonly string[]; masked: readonly string[]; overlay: boolean },
+  host: { platform: NodeJS.Platform; reads: readonly string[]; masked: readonly string[]; overlay: boolean; shimmedTools?: string },
   opts: SealedRunOptions & { scratch?: string },
 ): SandboxProfile {
   const writable = opts.writable;
@@ -283,7 +298,7 @@ export function sealedShellProfile(
     ...(gitEntries.length ? { gitEntries } : {}),
     // The whole writable directory, since a repo group's runner starts its git at the task workspace's root, which holds no worktree's `.git`.
     ...(writable && host.platform === 'darwin' ? { gitless: [writable] } : {}),
-    read: [...host.reads, opts.workspace, ...(opts.attachments ? [opts.attachments] : [])],
+    read: [...host.reads, opts.workspace, ...(opts.reads ?? []), ...(opts.attachments ? [opts.attachments] : [])],
     ...(host.overlay ? { throwaway: [opts.workspace] } : {}),
     masked: host.masked,
     network: opts.network === true,
@@ -292,6 +307,7 @@ export function sealedShellProfile(
     privateTmp: true,
     env: { ...(opts.scratch ? { ...scratchEnv(opts.scratch, host.platform), HOME: opts.scratch } : {}), ...PLANNER_GIT_ENV },
     inheritEnv: SEALED_ENV,
+    ...(host.shimmedTools ? { shimmedTools: host.shimmedTools } : {}),
     limits: opts.limits ?? SEALED_LIMITS,
   };
 }
@@ -386,14 +402,16 @@ async function detectSealed(
   const named = (paths: readonly string[]) => (platform === 'darwin'
     ? paths.map((p) => path.posix.join(stat(path.posix.dirname(p))?.canonical ?? path.posix.dirname(p), path.posix.basename(p)))
     : paths);
-  const developerDir = platform === 'darwin' ? stat('/private/var/select/developer_dir')?.canonical : undefined;
+  const developerDir = platform === 'darwin' ? DEVELOPER_DIRS.map((p) => stat(p)?.canonical).find((p) => p !== undefined) : undefined;
+  const tools = developerDir !== undefined && developerDir !== COMMAND_LINE_TOOLS ? path.posix.join(developerDir, 'usr/bin') : undefined;
+  const shimmedTools = tools !== undefined && stat(path.posix.join(tools, 'git')) ? tools : undefined;
   const reads = [...new Set([...named(existing(SEALED_READS[platform])), ...(developerDir ? [developerDir] : [])])];
   const masked = named(existing(SEALED_MASKS[platform]));
   const workspace = stat(probeWorkspace)?.canonical ?? probeWorkspace;
 
   let detail = '';
   for (const overlay of [true, false]) {
-    const profile = (opts: SealedRunOptions & { scratch?: string }) => sealedShellProfile({ platform, reads, masked, overlay }, opts);
+    const profile = (opts: SealedRunOptions & { scratch?: string }) => sealedShellProfile({ platform, reads, masked, overlay, ...(shimmedTools ? { shimmedTools } : {}) }, opts);
     const probe = await backend.probe(profile({ workspace }));
     if (probe.ok) return { available: true, profile };
     detail = firstLine(probe.detail);
@@ -557,6 +575,7 @@ export class PlannerShellSandbox {
     return availability.backend.wrap(this.invocation(shell), availability.sealed.profile({
       scratch: this.scratchDir('sealed'),
       workspace: canonical(opts.workspace),
+      ...(opts.reads?.length ? { reads: opts.reads } : {}),
       ...(attachments?.directory ? { attachments: attachments.canonical } : {}),
       ...(opts.writable ? { writable: canonical(opts.writable) } : {}),
       ...(opts.worktrees ? { worktrees: opts.worktrees.map(canonical) } : {}),

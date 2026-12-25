@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup as cleanupGraph, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { FrameApi } from '../../../frame/api';
@@ -230,5 +230,43 @@ describe('PlanGraph', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Log in' }));
     await waitFor(() => expect(handle).toHaveBeenCalledWith({ type: 'loginPlanner', runner: 'codex' }));
     expect(daemon.calls('sessions.load')).toHaveLength(1);
+  });
+
+  describe('a delegated task', () => {
+    const DELEGATED = surfacePlan([surfaceTask({ id: 'd', order: 1, title: 'Reports', type: 'delegated', goal: 'Write the reports', status: 'in_progress' }), surfaceTask({ id: 'a', order: 2, title: 'Read the spec' })]);
+    const child = (sessionId: string, state: 'working' | 'ended') => ({ sessionId, parent: 's1', node: 'root/1', taskId: 'd', title: 'Reports', depth: 1, state });
+    const drawn = async (...children: ReturnType<typeof child>[]) => {
+      const { host, daemon } = await openedHost(DELEGATED);
+      const handle = vi.spyOn(host, 'handle').mockResolvedValue(undefined);
+      render(<PlanGraph host={host} api={frameApi()} onCannotDraw={vi.fn()} />);
+      await screen.findByRole('button', { name: /^#1 Reports/ });
+      act(() => daemon.push('s1', { type: 'child_tree', sessionId: 's1', children }));
+      return handle;
+    };
+
+    it('opens its subplanner from its card and from its menu, and offers it only once there is one', async () => {
+      const handle = await drawn();
+      expect(screen.queryByRole('button', { name: /^Open subplanner/ })).toBeNull();
+      cleanupGraph();
+      const opened = await drawn(child('c1', 'working'));
+      fireEvent.click(screen.getByRole('button', { name: 'Open subplanner: #1 Reports' }));
+      expect(opened).toHaveBeenLastCalledWith({ type: 'openChild', childId: 'c1' });
+      fireEvent.contextMenu(screen.getByRole('button', { name: /^#1 Reports/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open subplanner' }));
+      expect(opened).toHaveBeenCalledTimes(2);
+      expect(handle).not.toHaveBeenCalled();
+    });
+
+    it('asks which of a retried task\'s plans to open', async () => {
+      const handle = await drawn(child('c1', 'ended'), child('c2', 'working'));
+      fireEvent.contextMenu(screen.getByRole('button', { name: /^#1 Reports/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open subplanner' }));
+      expect(screen.getByRole('menu', { name: 'Subplanners of #1 Reports' })).toBeInTheDocument();
+      const [first, second] = screen.getAllByRole('menuitem');
+      expect(first).toHaveFocus();
+      expect([first!.textContent, second!.textContent]).toEqual(['Reports · attempt 1, ended', 'Reports · attempt 2, working']);
+      fireEvent.click(second!);
+      expect(handle).toHaveBeenCalledWith({ type: 'openChild', childId: 'c2' });
+    });
   });
 });

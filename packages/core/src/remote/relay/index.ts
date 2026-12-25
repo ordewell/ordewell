@@ -14,6 +14,7 @@ export { FRAME_TAG, decodeRelayFrame, encodeRelayFrame } from './frames';
 export type { ControlMessage, ControlType, RelayFrame, RelaySender } from './frames';
 export { OFFICIAL_RELAY_URL, PAIRING_URI_PREFIX, decodePairingUri, encodePairingUri, relayHostOf, relayUrlProblem } from './pairing';
 export type { PairingInvite } from './pairing';
+export { TYPED_CODE_ALPHABET, TYPED_CODE_LENGTH, groupTypedCode } from './typedCode';
 export {
   DEVICES_FILE, E2E_DIR, IDENTITY_FILE, PAIRING_DIR, checkPendingPairing, decodeComputerIdentity, decodePairedPhones, decodePendingPairing,
   encodeComputerIdentity, encodePairedPhones, encodePendingPairing,

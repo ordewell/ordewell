@@ -40,6 +40,8 @@ export class TaskLogRecorder {
   private readonly logger: ILogger;
   /** Each task's latest attempt, by the session it records: its log takes a {@link note} until the next attempt starts. */
   private readonly latest = new Map<string, { sessionId: string; note: (entries: TaskLogEvent[]) => boolean }>();
+  /** The logs of the attempts whose runner has not exited, each held open by its store until it does (#789). */
+  private readonly running = new Set<TaskLogFile>();
   /** The host is going: nothing more reaches a file; see {@link leave}. */
   private left = false;
 
@@ -88,6 +90,11 @@ export class TaskLogRecorder {
   leave(): void {
     for (const { note } of this.latest.values()) note([]);
     this.left = true;
+    for (const file of [...this.running]) this.ended(file);
+  }
+
+  private ended(file: TaskLogFile): void {
+    if (this.running.delete(file)) file.close?.();
   }
 
   /** Several entries noted together are appended in one write: a host that dies cannot keep some and lose the rest. */
@@ -102,6 +109,8 @@ export class TaskLogRecorder {
       }
     } catch (err: unknown) {
       this.logger.warn('taskLog', `could not write the log of task ${taskId}; the entry is sent but not saved`, err);
+    } finally {
+      file?.close?.();
     }
     this.deps.broadcast({ type: 'task_log', taskId, attempt: file?.attempt ?? 0, events: taskLogForSurface(entries) });
     return saved;
@@ -121,6 +130,7 @@ export class TaskLogRecorder {
       this.logger.warn('taskLog', `could not create the log of task ${taskId}; it streams but is not saved`, err);
       file = null;
     }
+    if (file) this.running.add(file);
     const attempt = file?.attempt ?? 0;
     let pending: TaskLogEvent[] = skills.length > 0 ? [{ type: 'task_skills', skills: [...skills] }] : [];
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -175,6 +185,7 @@ export class TaskLogRecorder {
     session.onExit(() => {
       pending.push({ type: 'runner_ended' });
       flush();
+      if (file) this.ended(file);
     });
   }
 }

@@ -4,7 +4,7 @@ import { taskEditorRoom } from '../geometry';
 import { findTask, planRows, refFor, selectedPlanRow, titledRefFor, type TaskView, type TuiState } from '../state';
 import type { Key } from '../keys';
 import { scrollDelta, scrollPlan, settlePlan } from './pointer';
-import { openDelegated } from './children';
+import { askStopDelegated, openDelegated } from './children';
 import { openTaskView } from './taskView';
 import {
   addTask, confirmForceStartPastGate, confirmRemoveTask, openTaskDepsPicker, openTaskEffortPicker, openTaskModePicker, openTaskModelPicker,
@@ -165,6 +165,8 @@ export function handlePlanKey(state: TuiState, key: Key): Step {
   if (key.char === 'm') return confirmMark(state, task, markAction(task), true);
   const action = shortcut;
   if (action === 'force-start' && task.mergeGate?.length) return confirmForceStartPastGate(state, task);
+  const asked = action === 'cancel' ? askStopDelegated(state, task) : null;
+  if (asked) return asked;
   if (action) {
     return step(state, [taskActionEffect(state, state.sessionId, task.id, action)]);
   }

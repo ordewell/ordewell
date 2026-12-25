@@ -1,11 +1,11 @@
-import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, taskPlacement, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
+import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax, lastGoalOffered } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, draftStarted, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, startExamples, viewOnly, waitingApproval, waitingCheckpoint, type RunStatus, type TaskView, type TuiState } from './state';
+import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -16,7 +16,7 @@ import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
 import { disarmStop, drainQueue, forceSendPlanner, giveBackToEditor, giveBackUnsent, plannerEscape, queueToEditor, restoreForced, shareHeld, takenBack, unqueueNewest } from './reducers/turnQueue';
-import { applySettings, foldRun, followSession, leaveSession, planSnapshot, withRun } from './reducers/incoming';
+import { applySettings, foldRun, followSession, keptRow, leaveSession, planSnapshot, withRun } from './reducers/incoming';
 import { pulseAfter } from './plannerPulse';
 import { foldSavedFailure, reportTurnFailure } from './reducers/turnFailure';
 import { refillPicker, refillSessionPicker, reseedRunnerChoice, SESSION_PICKERS } from './reducers/pickers';
@@ -25,10 +25,11 @@ import { plannerStepper } from './reducers/plannerStepper';
 import { namePlannerSession, pickAccepted, pickRefused, showPickedPlanner } from './reducers/plannerPick';
 import { nameRunnerSession, runnerPickRefused, withPickedRunners } from './reducers/runnerPick';
 import {
-  handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, toggleDetail,
+  handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, cursorOn, toggleDetail,
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
-import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, childTreeArrived, childrenListed, commandInChild, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
+import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, treeMoved, aimed, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
+import { treeFailed, treeRead } from './reducers/plans';
 import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './reducers/composerFiles';
 
 export { initialState } from './state';
@@ -98,9 +99,9 @@ function holdPlanInView(after: TuiState): TuiState {
 }
 
 export function reduce(state: TuiState, action: Action): Step {
-  if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
+  if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action), action.type === 'key');
   const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
-  return forgetTree(state, nameRunnerSession(namePlannerSession(routed)));
+  return forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed))));
 }
 
 /**
@@ -733,14 +734,23 @@ function reduceAction(state: TuiState, action: Action): Step {
       return step(state, [{ type: 'firstRunFeedback', summary: action.summary }]);
 
     case 'childTree':
-      return step(childTreeArrived(state, action.sessionId, action.children));
+      return treeMoved(state, action.sessionId, action.children);
+
+    case 'treeRead':
+      return stale(state, action.sessionId) ? step(state) : step(treeRead(state, action.view));
+
+    case 'treeFailed':
+      return stale(state, action.sessionId) ? step(state) : step(treeFailed(state, action.message));
+
+    case 'planRow':
+      return stale(state, action.sessionId) || !state.child ? step(state) : step({ ...state, child: { ...state.child, row: action.row } });
 
     case 'childrenListed':
       return childrenListed(state, action);
 
     case 'childOpened':
       if (stale(state, action.sessionId)) return step(state);
-      return step(childRead(state, action.view));
+      return aimed(childRead(state, action.view), state.child?.reading ? state.child.aim : undefined);
 
     case 'childMessaged':
       if (stale(state, action.sessionId)) return step(state);
@@ -865,7 +875,7 @@ function showPlan(state: TuiState, plan: unknown): TuiState {
   };
   return settlePlan({
     ...next,
-    selectedTask: clampSelection(state.selectedTask, planRows(next).length),
+    selectedTask: clampSelection(keptRow(state, next), planRows(next).length),
     focus: tasks.length === 0 ? 'chat' : state.focus,
   });
 }
@@ -918,7 +928,21 @@ function childRead(state: TuiState, view: ChildPlanView): TuiState {
   const run = plan ? showPlan(replayed, plan) : withRun(replayed, view.run);
   const status = { ...run, status: runStatus(run, run.tasks) };
   const shown = view.plannerCompaction ? adoptCompaction(status, view.plannerCompaction) : status;
-  return back ? say(shown, 'system', 'Reconnected to this plan.') : shown;
+  const placed = state.child?.reading ? settlePlan({ ...shown, selectedTask: firstToSee(shown), planScroll: PAST_THE_END }) : shown;
+  return back ? say(placed, 'system', 'Reconnected to this plan.') : placed;
+}
+
+const NOT_RUNNING_BELOW = 'This task is not running, and only its subplanner can go on with it: esc twice, then ask its subplanner.';
+
+/** Settled from below, the pane comes up only as far as its row, which leaves what follows it in view. */
+const PAST_THE_END = Number.MAX_SAFE_INTEGER;
+
+const NEEDS_EYES = new Set(['awaiting_user', 'failed']);
+
+/** The row a plan just opened starts on: the first task that runs, waits or failed, a subtask's by its parent. */
+function firstToSee(state: TuiState): number {
+  const shows = (task: TaskView): boolean => isTaskRunning(task) || NEEDS_EYES.has(task.status) || (task.subtasks ?? []).some(shows);
+  return Math.max(0, planRows(state).findIndex(({ task }) => shows(task)));
 }
 
 function runStatus(state: TuiState, tasks: TaskView[]): RunStatus {
@@ -1012,6 +1036,8 @@ function handleKey(state: TuiState, key: Key): Step {
     if (stopped) return stopped;
   }
   if (state.overlay) return handleOverlayKey(state, state.overlay, key);
+  const moved = confirmMoved(state, key);
+  if (moved) return moved;
   // Below the root, Esc is the way back up from either pane: a held message
   // and then a draft go first, as queued ones do in a task view, and an open
   // row stays the pane's own.
@@ -1150,9 +1176,10 @@ function submit(state: TuiState): Step {
       return step({ ...cleared, taskView: { ...state.taskView, notice } });
     }
     if (state.taskView.notice) cleared.taskView = { ...state.taskView, notice: undefined };
-    // Neither has a route below the root; the draft stays for the plan above.
-    if (state.child && !waitingCheckpoint(task) && (continuesTask(task) || (command && offered.length > 0))) {
-      return step(reportError(state, 'A plan below the root takes plain messages: continue this task, or run its commands, from the plan above.'));
+    // Neither has a route below the root, so the draft stays. A task paused on a usage limit goes on with a plain message.
+    if (state.child && !waitingCheckpoint(task)) {
+      if (command && offered.length > 0) return step(reportError(state, 'A runner\'s own commands have no route below the root: send plain words.'));
+      return taskUnderWay(task) ? step(cleared, [{ type: 'sendTaskMessage', sessionId: state.sessionId, taskId, text }]) : step(reportError(state, NOT_RUNNING_BELOW));
     }
     // At a checkpoint a plain message is refused by the daemon, so enter is the
     // answer: the text is the reason a rejection carries, and the runner goes
@@ -1211,11 +1238,5 @@ function submit(state: TuiState): Step {
 /** Close the task view onto the plan pane, the cursor on the task that was open. */
 function returnToPlan(state: TuiState, taskId: string): TuiState {
   const closed: TuiState = { ...state, taskView: null, scroll: 0, focus: 'plan' };
-  // Revealing the parent mirrors the pane's own first right-arrow, so the
-  // subtask row exists to land on.
-  const parent = taskPlacement(state.tasks, taskId)?.parent;
-  const revealed = parent ? { ...closed, expandedTaskId: parent.id, taskEditor: null } : closed;
-  const index = planRows(revealed).findIndex((r) => r.task.id === taskId);
-  if (index < 0) return closed;
-  return settlePlan({ ...revealed, selectedTask: index });
+  return cursorOn(closed, taskId);
 }

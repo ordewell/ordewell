@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
-import { taskLabel, type EscalationAnswers } from './escalationAnswers';
+import { escalationOrigin, escalationPlanTitle, taskLabel, type EscalationAnswers } from './escalationAnswers';
 import { useTouch } from '../touch';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuideParts';
@@ -13,6 +13,8 @@ interface EscalationInboxProps {
   open: boolean;
   onToggle: () => void;
   onOpenTask: (taskId: string) => void;
+  /** A wait below the root opens in the plan that holds it, at its task. */
+  onOpenPlan: (childId: string, taskId: string) => void;
 }
 
 /** An answer in the making: an option that asks a question or takes a note waits for them before it is sent. */
@@ -29,7 +31,7 @@ interface Drafting {
  * here but that answer: the list itself is the host's, replaced whole on every
  * update, so an entry leaves the moment its wait does.
  */
-export default function EscalationInbox({ escalations, answers, open, onToggle, onOpenTask }: EscalationInboxProps) {
+export default function EscalationInbox({ escalations, answers, open, onToggle, onOpenTask, onOpenPlan }: EscalationInboxProps) {
   const [drafting, setDrafting] = useState<Drafting | null>(null);
   const [note, setNote] = useState('');
   const barRef = useRef<HTMLButtonElement>(null);
@@ -123,7 +125,13 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
               <li key={escalation.id} className="escalation-entry" aria-busy={busy !== undefined}>
                 <div className="escalation-entry-head">
                   <span className="escalation-entry-task">{who}</span>
-                  {escalation.task && (
+                  {escalation.plan && escalation.task && (
+                    <button type="button" className="task-log-open-btn" aria-label={`Open subplanner ${escalationPlanTitle(escalation.plan)} at ${who}`}
+                      onClick={() => onOpenPlan(escalation.plan!.sessionId, escalation.task!.id)}>
+                      Open subplanner
+                    </button>
+                  )}
+                  {escalation.task && !escalation.plan && (
                     <button
                       type="button"
                       className="task-log-open-btn"
@@ -134,6 +142,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                     </button>
                   )}
                 </div>
+                {escalation.plan && <div className="escalation-entry-origin">{escalationOrigin(escalation)}</div>}
                 <div className="escalation-entry-reason">{escalation.reason}</div>
                 {guide && !touch && <GuideWhy guide={guide} />}
                 {escalation.heldBy && busy === undefined && mergeHeld?.({ heldBy: escalation.heldBy, label: who })}

@@ -1,6 +1,6 @@
 import type { Escalation } from '@ordewell/core';
 import { EMPTY_RUN } from '@ordewell/core/plan-utils';
-import type { HostState } from '@ordewell/ui';
+import { escalationOrigin, type HostState } from '@ordewell/ui';
 import type { NotificationClick } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
@@ -33,7 +33,7 @@ function taskOf(escalation: Escalation): string | undefined {
 }
 
 function bodyOf(escalation: Escalation): string {
-  return escalation.reason;
+  return [escalationOrigin(escalation), escalation.reason].filter(Boolean).join('. ');
 }
 
 function titleOf(escalation: Escalation): string {
@@ -190,6 +190,7 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
           body: bodyOf(escalation),
           sessionId: snapshot.sessionId,
           ...(taskOf(escalation) !== undefined ? { taskId: taskOf(escalation) } : {}),
+          ...(escalation.plan ? { childId: escalation.plan.sessionId } : {}),
         });
       }
       seen = ids;
@@ -225,9 +226,11 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
       // A refused or superseded open leaves another session shown: its tasks and planner are not the ones clicked.
       if (host.sessionId !== click.sessionId) return;
     }
-    if (click.taskId) {
+    if (click.childId) {
+      void host.handle({ type: 'openChild', childId: click.childId, ...(click.taskId ? { taskId: click.taskId } : {}) });
+    } else if (click.taskId) {
       // Right after an open the run may not be read yet: with no kind, the task's card is shown.
-      const escalation = (host.getSnapshot().state.run.escalations ?? []).find((item) => item.task?.id === click.taskId);
+      const escalation = (host.getSnapshot().state.run.escalations ?? []).find((item) => !item.plan && item.task?.id === click.taskId);
       showEscalatedTask(host, click.taskId, escalation?.kind);
     } else {
       api.openTab(PLANNER_TAB);

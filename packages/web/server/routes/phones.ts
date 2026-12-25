@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
-import type { EndInviteResponse, OkResponse, PairPhoneResponse, PhonesResponse } from '@ordewell/core';
+import type { EndInviteResponse, OkResponse, PairPhoneResponse, PhonesResponse, TypedCodeResponse } from '@ordewell/core';
 import { RelayNotSetError, type Phones } from '../phone/phones';
+import { TypedCodeUnavailableError } from '../phone/typedCodes';
 import { failure, refuse } from './errors';
 
 /**
@@ -24,6 +25,16 @@ export function phonesRoute(phones: Phones) {
     } catch (err) {
       if (err instanceof RelayNotSetError) return refuse(c, 409, err.message, 'relay_not_set');
       return failure(c, err, 'pair a phone');
+    }
+  });
+
+  router.post('/pair/:id/code', async (c) => {
+    try {
+      const typed = await phones.typedCode(c.req.param('id'));
+      return typed ? c.json(typed satisfies TypedCodeResponse) : refuse(c, 409, 'This pairing code is over.', 'refused');
+    } catch (err) {
+      if (err instanceof TypedCodeUnavailableError) return refuse(c, 409, err.message, 'typed_code_unavailable');
+      return failure(c, err, 'make a code to type');
     }
   });
 

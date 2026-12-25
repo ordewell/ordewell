@@ -169,6 +169,13 @@ describe('/inbox: a stale entry', () => {
     expect(lastMessage(refused.state)).toMatchObject({ role: 'error', text: expect.stringMatching(/no longer waiting on you/) });
   });
 
+  it('gives a typed note back when the wait went meanwhile, rather than lose it', () => {
+    const asked = typed(digit(digit(type(waiting([approval]), '/inbox').state, 1).state, 2).state, 'too risky');
+    const { state, effects } = press({ ...asked, run: { ...asked.run, escalations: [] } }, 'enter');
+    expect(effects).toEqual([]);
+    expect(lastMessage(state)).toMatchObject({ text: 'Not sent: too risky' });
+  });
+
   it('shows the daemon\'s own refusal as it was said', async () => {
     const dispatched: Action[] = [];
     const answerEscalation = vi.fn().mockRejectedValue(new DaemonRefusal('That is no longer waiting on you.', 400, { code: 'refused' }));

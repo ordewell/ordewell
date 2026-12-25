@@ -52,7 +52,7 @@ export interface PlanTurnInput {
 }
 
 /** Who the message of a turn came from, since a subplanner otherwise reads every message as the plan above's. The transcript keeps it before that message, so it is also how a person's words are told from the plan above's there (ADR-0067). */
-export const PERSON_SPOKE = 'A message in this turn comes from a person watching this child plan, not from the plan above. It stays here: nothing reaches the plan above unless you pass up what it needs in your own report or question.';
+export const PERSON_SPOKE = 'A message in this turn comes from a person watching this child plan, not from the plan above. The plan above is told in one line that they wrote and what, and nothing of what you do about it: pass up what it needs in your own report or question.';
 
 /**
  * One turn's input: the user's messages joined, with the skills they loaded,
@@ -725,6 +725,23 @@ export class PlanTurns {
   /** When the last turn that took the task's question began; undefined when none did. */
   questionTakenAt(taskId: string): number | undefined {
     return this.questionsTaken.get(taskId);
+  }
+
+  /**
+   * Where the task's question stands with this planner: waiting for a turn, in
+   * the one under way, or read by one that ended and left it. Undefined for one
+   * no wake-up has carried yet.
+   */
+  questionStands(taskId: string): 'queued' | 'reading' | 'left' | undefined {
+    if (this.host.plan()?.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return 'queued';
+    const taken = this.questionsTaken.get(taskId);
+    if (taken === undefined) return undefined;
+    return this.running?.startedAt === taken ? 'reading' : 'left';
+  }
+
+  /** The planner is paused on its context: no turn opens until a person clears it. */
+  get heldOnContext(): boolean {
+    return this.paused();
   }
 
   /** A turn of these is under way, however many times it takes the conversation. */
