@@ -84,6 +84,8 @@ export interface IsolationPreview {
   /** What every task would share live, as `IsolationAvailability.shared` names it; empty unless `ready` or `dirty`. */
   shared: string[];
   error?: string;
+  /** The folder holds nothing but names that start with a dot, so there is nothing yet to work on. */
+  emptyFolder?: true;
 }
 
 /** The read-only look at a workspace's isolation: starts no run and changes nothing in any repository. */

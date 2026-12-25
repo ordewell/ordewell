@@ -33,7 +33,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'addTask' | 'updateTask' | 'removeTask'
   | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
   | 'getSessionPins' | 'pinSession' | 'unpinSession'
-  | 'getIsolationPreview' | 'revertPreview'
+  | 'getIsolationPreview' | 'getLastGoal' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
@@ -976,7 +976,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         throw err;
       }
       // The link closed under the load: nothing was drawn.
-      if (goal === undefined) return;
+      if (goal === undefined) {
+        dispatch({ type: 'loadAbandoned' });
+        return;
+      }
       // The user opened it, which every surface's list shows as its lastOpenedAt; a rejoin the TUI made itself is no open.
       // Not waited on: an older daemon that cannot record it still loaded the session.
       if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
@@ -1171,7 +1174,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // ignore
       }
       // Back on the welcome, which shows the file's values, not the closed session's (ADR-0030).
-      await reloadSession(deps);
+      await Promise.all([reloadSession(deps), loadLastGoal(deps)]);
       return;
 
     case 'loadRunners':
@@ -1186,9 +1189,13 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       await loadIsolationPreview(deps);
       return;
 
+    case 'loadLastGoal':
+      await loadLastGoal(deps);
+      return;
+
     case 'refresh':
       // Only the announced one is the user's `/refresh`, which has every runner asked for its models again.
-      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps)]);
+      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps), loadLastGoal(deps)]);
       if (effect.announce) {
         // The runners' readiness was read while they were still being asked.
         await loadRunners(deps, effect.sessionId, { cached: true });
@@ -1834,4 +1841,19 @@ async function loadIsolationPreview(deps: EffectDeps): Promise<void> {
     if (isConnectionRefused(err)) throw err;
     deps.dispatch({ type: 'isolationPreviewFailed', message: explain(err), read });
   }
+}
+
+/** Per client, the newest read of the last goal it started; an older answer names a session that is no longer the last. */
+const lastGoalReads = new WeakMap<object, number>();
+
+/**
+ * The start screen's line about the last goal. An extra, so a daemon that
+ * cannot answer (one older than the route) leaves the screen without it and
+ * says nothing.
+ */
+async function loadLastGoal(deps: EffectDeps): Promise<void> {
+  const read = (lastGoalReads.get(deps.api) ?? 0) + 1;
+  lastGoalReads.set(deps.api, read);
+  const last = await Promise.resolve().then(() => deps.api.getLastGoal(deps.workspace)).then((answer) => answer.last, () => null);
+  if (lastGoalReads.get(deps.api) === read) deps.dispatch({ type: 'lastGoalLoaded', last });
 }

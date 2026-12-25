@@ -34,6 +34,8 @@ import {
   type LeftoverSweepResult,
   type IWorktreeIsolation,
   LeftoverSweep,
+  findLastGoal,
+  type LastGoal,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -645,6 +647,15 @@ export class OrchestratorPool {
       trimAfterDays: () => this.settingsService.getRunSettings().logCleanupDays,
       deletion: () => this.settingsService.sessionDeletion(),
       remove: (sessionId, assertUnused) => this.removeUnused(sessionId, ws, assertUnused),
+    });
+  }
+
+  /** The session the user changed last in `workspace`, for a start screen; null where there is none. */
+  lastGoal(workspace: string): Promise<LastGoal | null> {
+    const ws = workspaceKey(workspace);
+    return findLastGoal(ws, {
+      isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
+      running: (sessionId) => this.listedActivity(sessionId, ws).run !== undefined,
     });
   }
 

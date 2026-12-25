@@ -22,6 +22,7 @@ export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 // What the planner's decision record still holds (ADR-0067): a surface shows it without the closed entries, or marks each with what closed it.
 export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
+export { exampleGoalsFor } from './services/exampleGoals';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';

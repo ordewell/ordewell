@@ -5,7 +5,7 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { checkpointsBelow, continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
+import { checkpointsBelow, continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, formatTokenCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, formatTokenCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -185,7 +185,7 @@ export function footerHints(state: TuiState): string[] {
     readOnly ? 'read-only' : '/help',
     ...checkpointHints,
     ...(stopRunnerHint ? [stopRunnerHint] : []),
-    'tab plan',
+    startExamples(state).length > 0 && !draftStarted(state) ? 'tab example' : 'tab plan',
     ...detailHint,
     // A task view names its own Esc, in its header.
     ...(childHolds ? ['esc takes back the newest', 'ctrl-s sends all now'] : state.child && !tv ? ['esc back'] : []),
@@ -1280,6 +1280,62 @@ function noPlannerNotice(cols: number): string[] {
   ];
 }
 
+const OPEN_LAST = 'Enter to open';
+const OPENING_LAST = 'Opening…';
+
+/**
+ * The last goal, how far it came and the key that opens it: on one line where
+ * the goal still reads there, else the goal on its own and the rest below it.
+ * The key's words go while something is typed, since Enter then sends that.
+ */
+function lastGoalLines(state: TuiState, cols: number): string[] {
+  const last = onStartScreen(state) ? state.lastGoal : null;
+  if (!last) return [];
+  const room = Math.max(1, cols - 1);
+  const goal = sanitize(last.goal) || 'untitled';
+  const facts = lastGoalFacts(last);
+  const typing = state.editor.text !== '' || state.composerFiles.length > 0;
+  const open = (lead: string): string => (typing ? '' : style.grey(`${lead}${state.openingLast ? OPENING_LAST : OPEN_LAST}`));
+  const label = style.bold('Last: ');
+  const beside = room - width(`Last:  · ${facts} · ${OPEN_LAST}`);
+  if (beside >= Math.min(width(goal), 24)) return [`${label}${truncate(goal, beside)} · ${facts}${open(' · ')}`, ''];
+  const inline = width(`${facts} · ${OPEN_LAST}`) <= room;
+  return [
+    `${label}${truncate(goal, Math.max(1, room - 6))}`,
+    ...(inline ? [`${facts}${open(' · ')}`] : [...wrap(facts, room), truncate(open(''), room)]),
+    '',
+  ];
+}
+
+/** Whether Enter opens the last goal: the line that says so is on screen, not scrolled away by what was said since. */
+export function lastGoalOffered(state: TuiState): boolean {
+  if (state.openingLast || state.editor.text !== '' || state.composerFiles.length > 0) return false;
+  const { cols, parts, layout } = chatMeasure(state);
+  const said = lastGoalLines(state, cols).at(-2);
+  if (said === undefined) return false;
+  const end = layout.lines.length - Math.min(state.scroll, layout.maxScroll);
+  return layout.lines.slice(Math.max(0, end - parts.space), end).includes(said);
+}
+
+/**
+ * The goals to try, in the `rows` left under the welcome: all of them, one
+ * line that says how to get one, or nothing. Blank lines take their place once
+ * the user types, so what is above stays where it was.
+ */
+function exampleLines(state: TuiState, rows: number, cols: number): string[] {
+  const goals = startExamples(state);
+  if (goals.length === 0) return [];
+  const room = Math.max(1, cols - 1);
+  const all = [
+    '',
+    ...wrap(style.grey('Or try one of these: Tab fills it in, Enter sends it.'), room),
+    ...goals.flatMap((goal) => wrap(goal, Math.max(1, room - 2)).map((line, i) => `${i === 0 && goal === state.editor.text ? '›' : ' '} ${line}`)),
+  ];
+  const short = ['', ...wrap(style.grey('Tab fills in an example goal.'), room)];
+  const lines = [all, short].find((form) => form.length <= rows) ?? [];
+  return draftStarted(state) ? lines.map(() => '') : lines;
+}
+
 /** `rows` is the pane the welcome is painted into. */
 function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
   const planner = plannerSetup(state);
@@ -1357,9 +1413,16 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
     ...signedOutPlannerLines(state, cols),
   ];
 
-  const rest = ['', ...prompt, ...approval, '', ...setup, ...isolationPreviewLines(state, cols), ...tail];
-  const logo = welcomeLogo(rest.length, rows, cols);
-  return logo.length > 0 ? [...logo, ...rest] : rest.slice(1);
+  const last = lastGoalLines(state, cols);
+  const body = [...setup, ...isolationPreviewLines(state, cols), ...tail];
+  const whole = ['', ...prompt, ...approval, '', ...last, ...body];
+  // A pane too short for it all shows its end, so the last goal goes there, by the composer whose Enter opens it.
+  const said = whole.length - 1 > rows && last.length > 0 ? ['', ...prompt, ...approval, '', ...body, ...last.slice(0, -1)] : whole;
+  // The leading blank goes with a logo that does not fit.
+  const logo = welcomeLogo(said.length, rows, cols);
+  const top = logo.length > 0 ? [...logo, ...said] : said.slice(1);
+  // Last and from what is left, so goals that arrive after the first paint move nothing above them.
+  return [...top, ...exampleLines(state, rows - top.length, cols)];
 }
 
 // ── Plan pane ────────────────────────────────────────────────────────────────

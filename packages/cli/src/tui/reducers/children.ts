@@ -17,7 +17,7 @@ const SHARED_FIELDS = [
   'composerTipSeq', 'accountLimits', 'detailAll', 'runners', 'sessions', 'models', 'modesByRunner', 'taskSkills',
   'orchestratorModels', 'providerErrors', 'providerStale', 'runnerErrors', 'plannerErrors', 'orchestratorModel', 'plannerProvider', 'plannerEffort', 'plannerModels',
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
-  'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead',
+  'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead', 'lastGoal', 'lastGoalHeld',
   'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'overlaysBehind', 'pendingApprovals', 'toast', 'rows', 'cols',
   'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
 ] as const satisfies ReadonlyArray<keyof TuiState>;

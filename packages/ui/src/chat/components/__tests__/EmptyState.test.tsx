@@ -186,3 +186,23 @@ describe('EmptyState — plan approval', () => {
     expect(container.querySelector('.plan-approval-note .command-token')?.classList.contains('command-token')).toBe(true);
   });
 });
+
+describe('EmptyState — example goals', () => {
+  const goals = ['Review this project', 'Add tests'];
+
+  it('offers each as a button that hands its words over', () => {
+    const onChoose = vi.fn();
+    const { getByRole, getAllByRole } = render(<EmptyState examples={{ goals, onChoose, hidden: false }} />);
+    expect(getByRole('group', { name: 'Example goals' })).toBeTruthy();
+    expect(getAllByRole('button').map((b) => b.textContent)).toEqual(goals);
+    fireEvent.click(getByRole('button', { name: 'Add tests' }));
+    expect(onChoose.mock.calls).toEqual([['Add tests']]);
+  });
+
+  it('keeps its place while hidden, and draws nothing with no goals', () => {
+    const { container, rerender } = render(<EmptyState examples={{ goals, onChoose: vi.fn(), hidden: true }} />);
+    expect(container.querySelector('.empty-state-examples')?.classList.contains('hidden')).toBe(true);
+    rerender(<EmptyState examples={{ goals: [], onChoose: vi.fn(), hidden: false }} />);
+    expect(container.querySelector('.empty-state-examples')).toBeNull();
+  });
+});

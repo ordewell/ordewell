@@ -2360,6 +2360,43 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   white-space: nowrap;
 }
 
+/* Goals to try: quiet lines on the column's edge, each a button. */
+.empty-state-examples {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  max-width: var(--first-screen-column);
+  text-align: left;
+}
+
+.empty-state-examples.hidden {
+  visibility: hidden;
+}
+
+.empty-state-examples-lead {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.empty-state-example {
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.empty-state-example:hover,
+.empty-state-example:focus-visible {
+  background: var(--accent-subtle);
+}
+
 .empty-state-setup {
   display: grid;
   gap: 4px;

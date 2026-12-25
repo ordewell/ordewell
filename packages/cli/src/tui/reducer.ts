@@ -1,17 +1,17 @@
 import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, taskPlacement, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
-import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax } from './layout';
+import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax, lastGoalOffered } from './layout';
 import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState } from './state';
+import { continuesTask, findTask, isTaskRunning, planPaneOpen, planRows, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
 import type { Key } from './keys';
 import { handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
 import { handlePlanKey } from './reducers/planPane';
 import { announceApprovals, announceCheckpoint, answerCheckpoint, continueTaskStep, handleTaskViewKey, openTaskView, takeBackNewest, taskMessageKept, taskLogAbandoned, taskLogArrived, taskLogLoaded } from './reducers/taskView';
-import { newSession, pickRewindTarget, runCommand, updatePlanned } from './reducers/commands';
+import { newSession, pickRewindTarget, runCommand, STILL_OPENING, updatePlanned } from './reducers/commands';
 import { refillAccounts } from './reducers/accounts';
 import { revertPreviewed } from './reducers/revert';
 import { adoptCompaction, followCompaction } from './reducers/compaction';
@@ -99,7 +99,7 @@ function holdPlanInView(after: TuiState): TuiState {
 
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action));
-  const routed = routeChild(state, action, heldInPlace(state, action, nextTip(state, namePlanEdited(state, reduceAction(state, action)))));
+  const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
   return forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed))));
 }
 
@@ -142,6 +142,13 @@ function heldInPlace(state: TuiState, action: Action, result: Step): Step {
 function nextTip(before: TuiState, result: Step): Step {
   if (before.editor.text === '' || result.state.editor.text !== '') return result;
   return { ...result, state: { ...result.state, composerTipSeq: result.state.composerTipSeq + 1 } };
+}
+
+/** An answer held back while the user typed shows once the composer holds nothing of theirs. */
+function showHeldGoal(result: Step): Step {
+  const { state } = result;
+  if (state.lastGoalHeld === undefined || draftStarted(state)) return result;
+  return { ...result, state: { ...state, lastGoal: state.lastGoalHeld, lastGoalHeld: undefined } };
 }
 
 function reduceAction(state: TuiState, action: Action): Step {
@@ -195,7 +202,10 @@ function reduceAction(state: TuiState, action: Action): Step {
     // Deleting the session on screen stops it in the daemon; a view left on it
     // would answer every next message with a session-not-found.
     case 'sessionDeleted':
-      return action.sessionId === state.sessionId ? newSession(state) : step(state);
+      if (action.sessionId === state.sessionId) return newSession(state);
+      if (action.sessionId !== (state.lastGoalHeld ?? state.lastGoal)?.sessionId) return step(state);
+      // Under a draft the line stays until the new answer can take its place.
+      return step(draftStarted(state) ? state : { ...state, lastGoal: undefined, lastGoalHeld: undefined }, [{ type: 'loadLastGoal' }]);
 
     case 'chatRestored':
       if (stale(state, action.sessionId)) return step(state);
@@ -626,6 +636,12 @@ function reduceAction(state: TuiState, action: Action): Step {
           isolationPreviewRead: action.read,
         });
 
+    case 'lastGoalLoaded':
+      return step(draftStarted(state) ? { ...state, lastGoalHeld: action.last } : { ...state, lastGoal: action.last, lastGoalHeld: undefined });
+
+    case 'loadAbandoned':
+      return step(state.openingLast ? { ...state, openingLast: false } : state);
+
     // A replacement daemon may serve another configuration and another
     // workspace tree; the welcome asks again rather than keeping the old one.
     case 'daemonReconnected':
@@ -638,7 +654,7 @@ function reduceAction(state: TuiState, action: Action): Step {
       // A failed call may have been the task view's log read; the view falls
       // back to whatever the live stream sent rather than waiting forever.
       if (!action.turn) {
-        const abandoned = reportError(taskLogAbandoned(state), action.message);
+        const abandoned = reportError(taskLogAbandoned({ ...state, openingLast: false }), action.message);
         // A whole-plan start answered nothing but this failure: no run is on
         // its way, so the start indicator must not outlive it.
         return step(state.status === 'starting' ? { ...abandoned, status: 'idle' } : abandoned);
@@ -1043,7 +1059,7 @@ function handleKey(state: TuiState, key: Key): Step {
   }
   if (key.name === 'tab') {
     // The pane is hidden while the plan is empty, so there is nothing to focus.
-    if (state.focus === 'chat' && state.tasks.length === 0) return step(state);
+    if (state.focus === 'chat' && state.tasks.length === 0) return step(nextExample(state));
     return step(settlePanes({ ...state, focus: state.focus === 'chat' ? 'plan' : 'chat' }));
   }
   const inChild = childKey(state, key);
@@ -1065,6 +1081,9 @@ function handleKey(state: TuiState, key: Key): Step {
 
   const pasted = pasteFiles(state, key) ?? dropNewestFile(state, key);
   if (pasted) return pasted;
+  if (key.name === 'enter' && state.lastGoal && lastGoalOffered(state)) {
+    return step({ ...state, openingLast: true }, [{ type: 'loadSession', sessionId: state.lastGoal.sessionId }]);
+  }
   if (key.name === 'enter') return submit(state);
   // Esc takes back only this terminal's queued messages, so another client's have a key of their own, a task chat's.
   if (key.name === 'ctrl-r' && !state.child && !state.taskView) {
@@ -1111,6 +1130,14 @@ function builtInCommand(text: string): ParsedCommand | null {
   const command = parseSlash(text);
   const known = command && findCommand(command.name);
   return command && known && known.source !== 'skill' ? command : null;
+}
+
+/** Tab on the start screen: the next example goal in the composer, over nothing the user typed. */
+function nextExample(state: TuiState): TuiState {
+  const goals = startExamples(state);
+  if (goals.length === 0 || draftStarted(state)) return state;
+  const text = goals[(goals.indexOf(state.editor.text) + 1) % goals.length];
+  return { ...state, editor: { ...state.editor, text, cursor: text.length, historyIndex: state.editor.history.length, draft: '' } };
 }
 
 function submit(state: TuiState): Step {
@@ -1181,6 +1208,8 @@ function submit(state: TuiState): Step {
     if (files.length > 0) return step(reportError(state, 'Files go with a message the planner can take now: press enter once its turn shows, or ctrl-s to send now.'));
     return step({ ...cleared, queuedPrompts: holdPrompt(state.queuedPrompts, text) });
   }
+
+  if (state.openingLast) return step(reportError(state, STILL_OPENING));
 
   // A plan opens on a goal, which files alone are not: they stay on the composer for one.
   if (!state.sessionId && !text) return step(reportError(state, 'A plan opens with a goal: type what to do with these files, then press enter.'));

@@ -172,7 +172,9 @@ describe('IsolationPreview — HEAD states', () => {
 
     const result = await preview(root);
 
-    expect(result).toEqual({ status: 'no-commits', repos: [{ path: '.', head: { kind: 'unborn', branch: 'main' } }], shared: [] });
+    expect(result).toEqual({ status: 'no-commits', repos: [{ path: '.', head: { kind: 'unborn', branch: 'main' } }], shared: [], emptyFolder: true });
+    writeFileSync(join(root, 'notes.txt'), 'something');
+    expect(await preview(root)).not.toHaveProperty('emptyFolder');
   });
 });
 
