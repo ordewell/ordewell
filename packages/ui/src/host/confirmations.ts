@@ -112,7 +112,7 @@ export function mergeAllConfirmation(target: string, rule: string, midRun: boole
   const said = trailerDisclosure ? ` ${trailerDisclosure}` : '';
   return yes('merge_all', (midRun
     ? `Merge what the run has landed so far into ${target}.${rule} This cannot be undone from Ordewell. The run goes on: tasks waiting for Merge all start once it has merged, and later tasks land on the same branch.`
-    : `Merge the isolated run into ${target}.${rule} This cannot be undone from Ordewell. Once it has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.`) + said,
+    : `Merge the isolated run into ${target}.${rule} This cannot be undone from Ordewell. The run's worktrees and branches are then removed, unless a task still has work that has not landed.`) + said,
   'merge', 'Merge');
 }
 
@@ -150,10 +150,10 @@ export function runSettingRiskConfirmations(
 ): ConfirmationRequest<'accept'>[] {
   const asked: ConfirmationRequest<'accept'>[] = [];
   if (changes.supervisorLevel === 'act') {
-    asked.push(yes('run_setting_risk', 'Let the supervisor act?', 'accept', 'Let it act', `At Act the supervisor runs, stops and retries tasks, edits the plan and merges, without asking you. ${ACT_RISK}`));
+    asked.push(yes('run_setting_risk', 'Let the supervisor act?', 'accept', 'Let it act', `It runs, stops and retries tasks, edits the plan and merges, without asking you. ${ACT_RISK}`));
   }
   if (changes.autorun === true) {
-    asked.push(yes('run_setting_risk', 'Start plans without review?', 'accept', 'Turn autorun on', `Each plan the planner submits starts at once, as if you had pressed Execute. ${AUTORUN_RISK}`));
+    asked.push(yes('run_setting_risk', 'Start plans without review?', 'accept', 'Turn autorun on', `Each plan starts at once. ${AUTORUN_RISK}`));
   }
   if (delegationOffered && delegationTokens === 0 && (changes.delegationTokens ?? 0) > 0) {
     asked.push(yes('run_setting_risk', 'Turn Subplanners on?', 'accept', 'Turn Subplanners on', `${treeBudgetHint(changes.delegationTokens ?? 0)} ${SUBPLANNER_ACCOUNTING} ${SUBPLANNER_CHILD} ${DELEGATION_RISK}`));
