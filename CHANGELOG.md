@@ -23,6 +23,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 - **A task that runs on an API key keeps every message you or the planner sent
   it**, word for word, however often its context is compacted. It also no longer
   fails when the summary of its earlier work cannot be written (#778).
+- **A task whose coding agent compacts its own context is told again what binds
+  it**: the job it is on, its limits, and what you or the planner told it since.
+  A review in a loop is told again that open problems mean it failed. Cline and
+  Cursor do not say when they compact, so there the agent has to look these up
+  itself (#780).
 - **Web pages that are not in UTF-8 can be read**, such as a Japanese page in
   Shift_JIS or a Russian one in windows-1251. Before, their letters arrived as
   `�` (#766; thanks @FayazNoor).
