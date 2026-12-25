@@ -477,8 +477,9 @@ export class OrdewellLoop {
    * One step, and two ways it is tried again.
    *
    * When the provider refuses its request as too long, the same step runs again
-   * from a conversation compacted to a smaller share of the window (0.85, 0.7,
-   * 0.5, then 0.35) before the refusal is the step's failure. Only a refusal
+   * from a conversation compacted to a smaller share of the window, or of the
+   * prompt refused where that was smaller (0.85, 0.7, 0.5, then 0.35), before
+   * the refusal is the step's failure. Only a refusal
    * that left nothing recorded is retried: a step that got as far as a tool
    * call has moved the conversation on.
    *
@@ -492,6 +493,7 @@ export class OrdewellLoop {
    */
   private async runStepRecovering(step: number, transcript: LoadedTranscript, plan: StepPlan, signals: { stop: AbortSignal; hard: AbortSignal }): Promise<StepResult> {
     const fractions = [...OVERFLOW_FRACTIONS];
+    let refusals = 0;
     let current = transcript;
     for (let resends = 0; ; ) {
       const runId = resends === 0 ? `step-${step}` : `step-${step}.${resends + 1}`;
@@ -503,6 +505,7 @@ export class OrdewellLoop {
       const err = result.error;
       if (isModelError(err) && err.kind === 'context-overflow' && !signals.hard.aborted) {
         if ((await this.options.store.load()).messages.length !== current.messages.length) throw err;
+        this.compactor.refused(err, current, refusals++ === 0);
         let shrunk: LoadedTranscript | undefined;
         // A fraction that changes nothing (the conversation is already that small) falls through to the next.
         while (shrunk === undefined && fractions.length > 0) shrunk = await this.compactor.shrink(current, step, signals.hard, fractions.shift() as number);
@@ -587,6 +590,7 @@ export class OrdewellLoop {
     // covers the request and the assistant message recorded from its reply below, and not the tool
     // results, which the next estimate adds; a failed step with no call records no reply.
     const replied = calls.length > 0 || (text !== '' && (streamError === undefined || aborted));
+    if (usage) this.compactor.counted(request, usage.inputTokens);
     if (usage) await this.recordUsage(step, usage, request.messages.length + (replied ? 1 : 0), effort);
     streamed();
 

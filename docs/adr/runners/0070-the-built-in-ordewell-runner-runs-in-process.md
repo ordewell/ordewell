@@ -220,27 +220,58 @@ is one runner per API provider, under the provider's own id and name.**
     ([ADR-0018](0018-structured-runner-transport.md) C4 states the rule for every
     harness, this runner's included).
   - **Summary.** A separate call, with no tools, writes the messages between the
-    kept head and tail under fixed headings: Objective, Requirements, Decisions,
+    kept head and tail, reading them beside the task message and, set apart and
+    never cut as old conversation is, the summary before it. Fixed headings: Objective, Requirements, Decisions,
     Work State (Completed, Active, Blocked), Next Move, Relevant Files, Important
     Context. A missing heading earns one reminder; one still missing is filled
-    with "(not recorded)" so the shape never varies.
-  - **Kept word for word.** The task message (its prompt and the earlier tasks'
-    handoffs) and a tail of up to a quarter of the window. The tail starts at the
-    earliest user message that fits, else the earliest assistant message, and
+    with "(not recorded)" so the shape never varies. A reply cut off at its output
+    limit is asked for once more, shorter and with twice the room, and one past
+    its share (a tenth of the window, 8k tokens at most) is cut within its
+    longest sections, so the last ones stand.
+  - **Kept word for word.** The task message (its prompt, skills, a loop check's
+    verdict rule and the earlier tasks' handoffs); every message sent to the task
+    since, by the user, the planner or a continued attempt's opening; and a tail
+    of up to a quarter of the window. The messages stand between the task message
+    and the summary and may take a fifth of the window: past it the newest that
+    fit stay, and the summary says how many it alone holds. Ordewell's own notes
+    and counts, and the brief it repeats after a compaction, are not kept. The
+    tail starts at the earliest user or assistant message that fits, and
     never at a tool result, so a call stays with its result.
-  - **Persisted.** A `compaction` transcript line names the replaced range and
-    holds the summary message; the lines before it stay on disk and the fold
+  - **Restored.** The summary message names the files the attempt's `edit` and
+    `write` calls changed, read from the calls and carried from one compaction to
+    the next, whatever the summary says. The shell runs no command past its call,
+    so none is still running but one the model put in the background itself, which
+    the summary is asked to name with its pid.
+  - **When a summary fails** (an error, or an empty reply), the prompt still fits,
+    so the request goes as it is and the next try waits until the context has
+    grown. A second failure, or one while the provider refuses the request, is
+    answered with the earlier summary and the record itself, shortened, so a model
+    that writes no summary costs one call a compaction and the task goes on. A
+    usage limit or a refused key is the step's to report. Every call is billed,
+    a failed one's too. After any compaction the next waits for the context to
+    grow by 15% of the start (4k tokens at least, half the room left at most), so
+    kept parts that alone pass the start do not buy a summary on every step.
+  - **Persisted.** A `compaction` transcript line names the replaced range, the
+    messages of it that stay and the files changed, and holds the summary message; the lines before it stay on disk and the fold
     applies it, so a resume continues from the compacted conversation. The task
     log gets a `compaction` event with the sizes before and after, and the summary
     call's spend is billed under the `compaction` purpose, apart from the meter.
   - **Overflow.** When the provider refuses a request as too long (a context
     overflow), the same step is retried from a conversation compacted to 0.85,
     0.7, 0.5 and then 0.35 of the window, the tail shrinking with it, before the
-    refusal fails the step. The window that let the request through stays in
+    refusal fails the step. A window the refusal states is taken in place of the
+    model's, and a prompt refused at an estimate below the window is what the
+    shares are of: shares of a window assumed too large are only refused again. The window that let the request through stays in
     force for the rest of the attempt, so later steps compact before the size
     that was refused. An overflow is read from the provider's code (OpenAI,
     Groq and compatible servers), Anthropic's and Gemini's own wording, any 413,
     and on a bare 400 the wording OpenAI, xAI, LM Studio and llama.cpp use.
+  - **A prompt cut without an error.** Some servers read only their context length
+    of a longer prompt (Ollama's `num_ctx`), and the brief goes first. Two counts
+    in a row under half the estimate and near the most ever counted are taken as
+    that length: it becomes the window in force, the log says so once, and the
+    prompt is estimated whole from then on. A count far under the most ever
+    counted leaves out what a cache served, and only stops counts being trusted.
   - **Cache hints.** Every request marks breakpoints after the tool list, after
     the system prompt and at the last message. The tool list and the system prompt
     are fixed for the attempt (the prompt is read back from the transcript, never
@@ -560,3 +591,4 @@ comes from that call.
 - 2026-11-25 — VS Code lends the keys saved in `~/.ordewell/.env` to the runner, each with its saved endpoint.
 - 2026-11-25 — of the keys VS Code holds, Cline's credential hook is lent the `~/.ordewell/.env` ones alone.
 - 2026-12-18 — each provider's listing (list URL, headers for a key, page parser, models.dev entry and region) is one record on its registration, which its picker catalog, its key check and this runner all read; a listing that fails says why, with the HTTP status, in `providerErrors` and the runner's failed-catalog reason; a list is cached per vendor, endpoint and a hash of the key; a vendor with no endpoint variable of its own is lent VS Code's endpoint setting (`ORDEWELL_LENT_<ID>_BASE_URL`).
+- 2026-12-25 — a compaction keeps every message sent to the task word for word and names the files changed; a summary that fails is replaced by the shortened record after a second try; the next compaction waits for the context to regrow; a refusal's stated window, a prompt refused below the window and a prompt silently cut set the window in force.

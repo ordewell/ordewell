@@ -21,7 +21,8 @@ export type TranscriptEntry =
  * `head` up to `tailFrom` (indices into the conversation as it stood) with
  * one user message, and keeps the rest word for word, so the lines before it
  * stay on disk as the record of what was summarized and a resume reads only
- * what the model last saw.
+ * what the model last saw. The messages of that range named in `kept` stay too,
+ * word for word, between the head and the summary.
  */
 export interface CompactionEntry {
   v: 1;
@@ -30,6 +31,10 @@ export interface CompactionEntry {
   step: number;
   head: number;
   tailFrom: number;
+  /** Indices within the range of the messages that bind the task, oldest first. */
+  kept?: number[];
+  /** Every file the attempt's file tools changed up to `tailFrom`, earlier compactions' included. */
+  files?: string[];
   message: Extract<ModelMessage, { role: 'user' }>;
   preTokens: number;
   postTokens: number;
@@ -52,6 +57,8 @@ export interface LoadedTranscript {
   measured?: { tokens: number; covers: number };
   /** How many times the conversation has been compacted. */
   compactions: number;
+  /** The files changed in what the last compaction replaced, and before it. */
+  files?: string[];
 }
 
 /**
@@ -185,7 +192,9 @@ export function foldTranscript(entries: readonly TranscriptEntry[]): LoadedTrans
     } else if (entry.kind === 'compaction') {
       const head = Math.min(entry.head, out.messages.length);
       const tailFrom = Math.min(Math.max(entry.tailFrom, head), out.messages.length);
-      out.messages = [...out.messages.slice(0, head), entry.message, ...out.messages.slice(tailFrom)];
+      const kept = (entry.kept ?? []).filter((i) => i >= head && i < tailFrom).map((i) => out.messages[i] as ModelMessage);
+      out.messages = [...out.messages.slice(0, head), ...kept, entry.message, ...out.messages.slice(tailFrom)];
+      if (entry.files) out.files = entry.files;
       out.steps = Math.max(out.steps, entry.step);
       out.compactions += 1;
       delete out.measured;
