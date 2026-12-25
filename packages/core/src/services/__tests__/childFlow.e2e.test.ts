@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { fakeConfig, pathWithFake, removeDir, setEnv } from '../../testing';
+import { fakeConfig, pathWithFake, patient, removeDir, setEnv } from '../../testing';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { SUBMIT, check, childTask, delegated, git, removeRepos, taskOf, tree, writingRunner } from './delegationTestKit';
 import { NOT_YET, type PlannerTurn } from './sessionTestKit';
@@ -22,9 +22,10 @@ beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-outside-')));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" >> '${join(dir, 'gh.txt')}'\n`);
+  writeFileSync(join(bin, 'gh.js'), `require('fs').appendFileSync(${JSON.stringify(join(dir, 'gh.txt'))}, process.argv.slice(2).join(' ') + '\\n');\n`);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec node '${join(bin, 'gh.js')}' "$@"\n`);
   chmodSync(join(bin, 'gh'), 0o755);
-  writeFileSync(join(bin, 'gh.cmd'), `@echo off\r\necho %* >> "${join(dir, 'gh.txt')}"\r\n`);
+  writeFileSync(join(bin, 'gh.cmd'), '@node "%~dp0gh.js" %*\r\n');
   restore = setEnv({ PATH: pathWithFake(bin, 'gh') });
 });
 afterEach(removeRepos);
@@ -32,6 +33,9 @@ afterAll(async () => {
   restore();
   await removeDir(dir);
 });
+
+/** On Windows the shim by its whole name: a script's PATH gets the machine's own folders back, and a `gh.exe` in any of them is started before a `gh.cmd`. */
+const GH = process.platform === 'win32' ? 'gh.cmd' : 'gh';
 
 const quiet = { signal: new AbortController().signal };
 const PAGE = 'https://docs.example.com/api';
@@ -58,7 +62,7 @@ it.each([1, 2] as const)('a child at depth %i goes from the web to a pull reques
       childTask('a', 1),
       // The test reads what the change wrote, from the plan's own checkout.
       script('test', 2, ['a'], [['git', 'show', 'HEAD:a.txt']]),
-      script('ship', 3, ['test'], [['git', 'push', remote, 'HEAD:refs/heads/from-child'], ['gh', 'pr', 'create', '--head', 'from-child', '--title', 'It-works']]),
+      script('ship', 3, ['test'], [['git', 'push', remote, 'HEAD:refs/heads/from-child'], [GH, 'pr', 'create', '--head', 'from-child', '--title', 'It-works']]),
     ])(tools, text);
   };
   const answered: string[] = [];
@@ -92,4 +96,4 @@ it.each([1, 2] as const)('a child at depth %i goes from the web to a pull reques
   expect(pullRequests()).toEqual([expect.stringContaining('pr create --head from-child')]);
   expect(asked).toEqual([]);
   parent.destroy();
-}, 60_000);
+}, patient(60_000));
