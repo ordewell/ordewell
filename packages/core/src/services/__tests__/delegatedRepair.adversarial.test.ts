@@ -224,6 +224,9 @@ describe('a board pin', () => {
           return entry;
         },
         board: (node) => entries.filter((entry) => entry.node === node) as never,
+        pinsTold: () => new Set(),
+        tellPins: () => undefined,
+        below: () => [],
       },
       git: { branch: () => undefined, blob: async () => undefined },
       checks: () => checkWords([delegated, check]),

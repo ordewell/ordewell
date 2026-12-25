@@ -562,7 +562,7 @@ export class CliAgentAiService implements IAiService {
       const named = adapter?.nativeSessionId();
       // Codex and OpenCode may answer a missing session with a new one, which heard none of what `since` leaves out.
       if (!named || named === sessionId) {
-        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since }), req.onProgress, req.signal, req.initialFiles);
+        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since, ...(resume.message !== undefined ? { initialMessage: resume.message } : {}) }), req.onProgress, req.signal, req.initialFiles);
         // A turn failed in the session names it; one that named none never reached it.
         if (turn.kind !== 'message' || !turn.failed || turn.aborted || !session.takingUp) return turn;
       }

@@ -412,13 +412,48 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   code; a semantic contradiction needs a model, so it is a review task's.
 - **Pins (R10).** A planner's `pin` is a decision every descendant must know. It reaches each new
   descendant at spawn, a subplanner in its opening message and a task in its prompt, nearest ancestor
-  first, within 2,000 characters in all, whole items, then a count. It is the one push down a tree, and
-  it is data as the rest of a board is: it says what was decided, labelled with whose decision it is.
-  Each descendant is told once, at its start, so a pin reaches no one already running. A check never
+  first and whole, and a planner already running with its next turn (R12). It is the one push down a
+  tree, and it is data as the rest of a board is: it says what was decided, labelled with whose
+  decision it is. A board's standing pins hold 2,000 characters in all: a pin past that is refused to
+  its author, who can shorten it, where cutting the list as it was read lost the newest, a correction
+  among them, and told nobody. A pin names one of its own board's in `replaces`, which stops binding,
+  and frees its room. A board already past the ceiling tells its newest and counts the older. A check never
   goes in one: `post` refuses a pin that holds whole what this plan's checks read or run, which is the
   part code can see, and the prompt teaches the rest. A check's title and prompt count from twelve
   characters, shorter prose being too common to say; a command it runs counts at any length, whole
   and at the edges of its words, a script's one by one.
+- **What binds the plans below (R12).** Two things bind every plan under a node: a `constraint` of its
+  decision record ([ADR-0067](../planner/0067-the-planners-decision-record.md)), which is the user's own
+  words, and a pin. A constraint needs no one to pass it on: Ordewell keeps it as a pin of that node's
+  board, marked as the user's, and it changes only as the record does, so it is replaced or ended there
+  and nowhere else. No `post` can mark a pin so, and the two are told under separate labels. The rest of
+  the record stays where it is: a decision binds below only once its planner pins it.
+
+  Each reaches a planner once per context, word for word, with its reference and whose it is, in the
+  briefing of its next turn, whoever opens that turn. Nothing is woken for it: with hundreds of plans a
+  wake each, charged its whole context, would cost more than the decision. What makes a next turn soon
+  enough is two rules. Until its planner has read one of the user's constraints, each task that plan
+  starts is told it itself, as each is told every pin. And a `done` is refused while anything is unread,
+  with what it is, so no work is reported against a decision its planner never saw. What must change
+  course now is `message_task`'s, which wakes it. A planner is told which of its tasks began before
+  what it had never heard, since nobody told those.
+
+  What was read is a `pins_told` fact in the tree's log, so reading a pin shows its author which plans
+  below have it and which run or ended without it, after a restart too. What a context holds is kept apart
+  from it, and starts from its prompt: one that lost the rest, by a compaction or a replay, is told all of
+  it again, and which pins its planner once read have ended, since what it made of them may remain. A
+  compaction in the middle of a turn has it told within that turn, in the one note that says the plan and
+  the record again ([ADR-0002](../planner/0002-planner-as-conversation-loop.md)), which counts it as binding. A
+  native session taken up again is sent a message that leaves out what it was told. Its runner may refuse
+  it, so the replay that follows is sent the other, whole.
+
+  A goal or scope the plan above edits goes the same way, by comparing what the context holds with what
+  its task holds as each turn opens. A child's budget and protected paths are carved as it starts, so an
+  edit of either is refused while it is at work, naming the raise or the stop that does it. An opening
+  hands over what the tasks its delegated task depends on handed over, as a task's prompt does; `read` takes
+  one as `above:#3`, within what the delegated task may read. Rejected: copying the record down, which
+  costs every plan all of it; and telling a parent to pass a constraint on, which lost it at the second
+  level and could not be seen to.
 
 ### Tools
 
@@ -616,3 +651,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-23 — R5: from review: a native session taken up again is sent the advice whole, and a running-long line names the call that hangs before the context figures, with room of its own.
 - 2026-12-25 — from a review and a first real trial: a question goes whole (R5), a large report no longer takes others out of a wake (R5), what a child gave up is open by name (R2), an end Ordewell wrote is told once with the serious findings below (R2), a done child with a blocker of its own or a task given up wakes at once and no longer waits for its check (R4), a subplanner's change of scope or contract goes up in a line (R8), and a path that names two plans is refused with the form that names one, `root/1/2:#3` (R1). A quiet child counts work anywhere below it as life, and its flag says what still runs there (ADR-0018 W1).
 - 2026-12-25 — R11: `read` takes `tree`, how the plans below are doing (ADR-0055 D20), with no new tool.
+- 2026-12-25 — R12, from review: a constraint of the user's reached a plan below only as its parent paraphrased it, and a pin never reached a running planner though its new tasks held it. Both now reach every running and later planner once, with no wake. R10: a pin past the ceiling is refused where the newest was dropped, and a pin can replace another.

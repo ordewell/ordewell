@@ -137,6 +137,19 @@ export function renderPriorOutputs(outputs: PriorOutput[]): string {
   return `## Prior task outputs\n\n${pull}${blocks.join('\n\n')}`;
 }
 
+/**
+ * What a subplanner is handed of the tasks its delegated task depends on
+ * (ADR-0057 R12), in the shape a task is: named `above:3`, since its own plan
+ * has a #3 too, and that is what its `read` takes.
+ */
+export function priorOutputsAbove(task: Task, allTasks: readonly Task[]): string {
+  const outputs = collectDirectDependencyOutputs(task, allTasks);
+  // A child plan's report was written for the plan above: what it lists as open, and the paths it names, are that plan's.
+  const reported = outputs.some(({ handoff }) => handoff?.subtree) ? ' What one leaves open is for that plan to decide, not you, and a task a report names as 1:#3 is above:1:#3 to your `read`.' : '';
+  return renderPriorOutputs(outputs.map((output) => ({ ...output, label: `above:${output.label}` })))
+    .replace('## Prior task outputs', () => `## What the tasks before yours handed over\n\nThey are tasks of the plan above, which finished before this one.${reported}`);
+}
+
 export function augmentPromptWithPriorOutputs(task: Task, allTasks: readonly Task[]): string {
   const basePrompt = task.prompt ?? '';
   const outputs = collectDirectDependencyOutputs(task, allTasks);

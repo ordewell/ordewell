@@ -1,3 +1,5 @@
+import { pinChanges, type BoardEntry } from '../../models/Board';
+import { BoundFromAbove } from '../BoundFromAbove';
 import { describe, it, expect, vi } from 'vitest';
 import { createTask, type ConversationMessage, type LegacyPlanState, type ResearchProgress, type SkillLoad, type Task } from '../../models/Task';
 import { beforeOpenTurn, type SessionMessage } from '../SessionMessage';
@@ -334,8 +336,26 @@ describe('a subplanner\'s native session (ADR-0055 D17, ADR-0009 T4)', () => {
 
     await conversation.reply('Carry on');
 
-    expect(lastRequest(ai).resume).toEqual({ session: { ...session, heard: 1 }, since: [expect.objectContaining({ role: 'assistant', content: 'Which file formats?' })] });
+    expect(lastRequest(ai).resume).toEqual({ session: { ...session, heard: 1 }, since: [expect.objectContaining({ role: 'assistant', content: 'Which file formats?' })], message: lastRequest(ai).initialMessage });
     expect(lastRequest(ai).priorHistory).toHaveLength(2);
+  });
+
+  it('is sent less than the replay its runner may ask for instead, which is told all that binds it (ADR-0057 R12)', async () => {
+    const { conversation, host, ai } = reopened({ ...session, heard: 1, above: { pins: ['board:root:E1'], scope: '' } });
+    const pin: BoardEntry = { type: 'pin', title: 'Use v2 everywhere', node: 'root', id: 1, by: { node: 'root' }, at: '2026-11-01T00:00:00.000Z' };
+    const heard = vi.fn();
+    const above = new BoundFromAbove({
+      board: () => ({ above: (held) => ({ ...pinChanges([pin], held, new Set(['board:root:E1'])), endedWithout: [] }), heardPins: heard }),
+      given: () => undefined, goal: () => '', goalTold: () => undefined, handoffs: () => '', tasks: () => [],
+    }, undefined, () => 0);
+    host.above = () => above;
+
+    await conversation.reply('Carry on');
+
+    expect(lastRequest(ai).resume?.message).toContain('Carry on');
+    expect(lastRequest(ai).resume?.message).not.toContain('Use v2 everywhere');
+    expect(lastRequest(ai).initialMessage).toContain('Use v2 everywhere');
+    expect(above.keep()?.pins).toEqual(['board:root:E1']);
   });
 
   it('is not offered once the transcript has moved behind what it holds', async () => {

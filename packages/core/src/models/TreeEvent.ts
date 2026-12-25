@@ -82,6 +82,8 @@ export type TreeFact = OfNode & (
   | { kind: 'limit_set'; limit: number }
   /** An entry on `node`'s board, whole: a board is a fold of these (ADR-0057 R8). */
   | { kind: 'board_posted'; entry: BoardEntry }
+  /** `node`'s planner read these pins of the boards above it, by reference (ADR-0057 R12). */
+  | { kind: 'pins_told'; refs: readonly string[] }
 );
 
 /** A fact as the log holds it: `seq` is its place in the tree's one order, from 1. */

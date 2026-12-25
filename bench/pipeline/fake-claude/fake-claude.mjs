@@ -104,8 +104,8 @@ function startupFile(name, missing) {
   }
 }
 
-// Ordewell hands its planner and task prompts over as a file (ADR-0010); the fake has no model to read them.
-startupFile('--append-system-prompt-file', 'Append system prompt file not found');
+// Ordewell hands its planner and task prompts over as a file (ADR-0010); the fake reads only a goal's cue there, which a subplanner's first message does not repeat (ADR-0057 R12).
+const systemPrompt = startupFile('--append-system-prompt-file', 'Append system prompt file not found') ?? '';
 
 /**
  * The tools the `--settings` ask rules name whole, as the real CLI reads
@@ -235,12 +235,13 @@ function stateFile() {
 }
 
 /**
- * This turn: from a first message's cue, or what a turn of this session left.
+ * This turn: from a first message's cue, what a turn of this session left, or
+ * for a session's first turn the cue of the goal its system prompt states.
  * Null when this is no scripted planner. A session's own file exists only once
  * a turn of it wrote one, since a new session's id is fresh.
  */
 function plannerTurn(cue) {
-  const from = cue.turnsFrom ?? (fs.existsSync(stateFile()) ? stateFile() : null);
+  const from = cue.turnsFrom ?? (fs.existsSync(stateFile()) ? stateFile() : readCue(systemPrompt).turnsFrom);
   const left = from ? JSON.parse(fs.readFileSync(from, 'utf8')) : null;
   if (!left) return null;
   const [turn = [], ...rest] = left;

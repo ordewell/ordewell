@@ -6,7 +6,8 @@ import { CHILD_ENDED, type SeatedChild } from '../ChildDirectory';
 import type { SubplannerLink } from '../ChildPlanRunner';
 import type { CommandOutcome, ExecutionCommand } from '../ExecutionCommands';
 import { rootMandate, type Mandate } from '../Mandate';
-import { ChildSeat, PERSON_SPOKE, RootSeat, type ChildSeatHost } from '../NodeSeat';
+import { ChildSeat, RootSeat, type ChildSeatHost } from '../NodeSeat';
+import { PERSON_SPOKE } from '../PlanTurns';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from '../PlannerConversation';
 import type { PlanTurnInput } from '../PlanTurns';
 import { EMPTY_RUN } from '../runView';
@@ -60,6 +61,9 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     stopped: () => false,
     reported: () => false,
     usage: vi.fn(),
+    given: () => undefined,
+    handoffs: () => '',
+    readAbove: vi.fn(),
     listening: () => state.listening,
     alive: vi.fn(),
     tell: vi.fn(),
@@ -94,6 +98,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     opened: () => state.plan !== null,
     turns: () => turns,
     follow: (input) => state.follow(input),
+    unread: () => null,
     startPlanning: vi.fn(() => Promise.resolve('planned')),
     continueConversation: vi.fn(() => Promise.resolve('continued')),
     execute: vi.fn((command: ExecutionCommand, actor: ExecutionActor) => {
@@ -123,7 +128,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     }),
     ...over,
   };
-  const node = new ChildSeat(host).asNode(delegated, mandate, ['pinned line']);
+  const node = new ChildSeat(host).asNode(delegated, mandate);
   return { node, host, link, state, tasks, said, queued, notices, held, order, executed, turns, spoken, leave, seat: () => seat! };
 }
 
@@ -164,10 +169,10 @@ describe('ChildSeat', () => {
     expect(order).toEqual(['destroy', 'leave', 'closeOwn']);
   });
 
-  it('tells its subplanner what it starts with, the pins after it', async () => {
+  it('hands its subplanner its goal and messages as they are: what binds it goes in the turn\'s briefing', async () => {
     const { node, host } = seated();
     await node.startPlanning('build it');
-    expect(host.startPlanning).toHaveBeenCalledWith('build it\n\npinned line');
+    expect(host.startPlanning).toHaveBeenCalledWith('build it');
     await node.continueConversation('more');
     expect(host.continueConversation).toHaveBeenCalledWith('more');
   });
@@ -284,8 +289,9 @@ describe('ChildSeat', () => {
   describe('a Continue', () => {
     it('plans its goal when its plan never reached the disk', async () => {
       const { node, host } = seated();
-      expect(await node.goOn('go on', 'the goal')).toBe('planned');
-      expect(host.startPlanning).toHaveBeenCalledWith('the goal\n\npinned line');
+      expect(await node.goOn('go on', 'the goal', ['sent as it reopened'])).toEqual(['planned', 'continued']);
+      expect(host.startPlanning).toHaveBeenCalledWith('the goal');
+      expect(host.continueConversation).toHaveBeenCalledWith('sent as it reopened');
     });
 
     it('goes straight to its subplanner when nothing is left to run', async () => {
@@ -293,7 +299,7 @@ describe('ChildSeat', () => {
       tasks.push(task('a', { status: 'completed' }), task('u', { type: 'user' }));
       expect(await node.goOn('go on', 'the goal')).toBe('continued');
       expect(host.execute).not.toHaveBeenCalled();
-      expect(host.continueConversation).toHaveBeenCalledWith('go on\n\npinned line');
+      expect(host.continueConversation).toHaveBeenCalledWith('go on');
     });
 
     it('runs what is left first, and tells its subplanner what its children are owed', async () => {
@@ -301,7 +307,7 @@ describe('ChildSeat', () => {
       tasks.push(task('a', { status: 'failed' }));
       await node.goOn('go on', 'the goal');
       expect(executed).toEqual([{ command: { command: 'run_plan' }, actor: { kind: 'subplanner', depth: 2 } }]);
-      expect(host.continueConversation).toHaveBeenCalledWith('go on\n\nA child is owed this.\n\npinned line');
+      expect(host.continueConversation).toHaveBeenCalledWith('go on\n\nA child is owed this.');
     });
 
     it('throws what refused its run', async () => {

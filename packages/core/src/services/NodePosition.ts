@@ -52,7 +52,7 @@ export interface ChildSpec {
 export interface BuiltChild {
   /** Adopt the plan it saved, under the id it was seated by (ADR-0055 D17). */
   load(plan: LegacyPlanState, goal: string): void;
-  asNode(task: Task, mandate: Mandate, pins: readonly string[]): ChildNode;
+  asNode(task: Task, mandate: Mandate): ChildNode;
   destroy(): void;
 }
 
@@ -284,6 +284,15 @@ export abstract class NodePosition {
     return this.link ? 'the delegated task\'s branch' : 'the user\'s branch';
   }
 
+  /** The delegated task it plans as the plan above holds it now, and the handoffs that task was given (ADR-0057 R12); nothing at the root. */
+  taskAbove(): Readonly<Task> | undefined {
+    return this.link?.given();
+  }
+
+  handoffsAbove(): string {
+    return this.link?.handoffs() ?? '';
+  }
+
   /** Its parent's attempt hears something changed that a verdict or the completion reminder may read; nobody above the root does. */
   changed(): void {
     this.link?.changed();
@@ -398,7 +407,7 @@ export abstract class NodePosition {
     // A change at any level above reaches the subtree at its next check (ADR-0056 M1).
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, ...(effects ? { effects } : {}) };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}) };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -410,7 +419,9 @@ export abstract class NodePosition {
       if (saved?.plan.isolation && saved.plan.isolation.run.workspaceRoot !== cwd) throw new Error(`Task "${task.title}" cannot reopen its child: its worktree has moved. Retry it fresh, which starts a new child.`);
       child = host.child({ task, cwd, placement, authority, brief, link });
       if (saved) child.load(pickedUp(saved.plan), saved.meta.goal);
-      return child.asNode(task, mandate, (await this.reading.board())?.pins() ?? []);
+      // Before the child reads what binds it: what was recorded here with no plan below goes on the board now (ADR-0057 R12).
+      await this.reading.board();
+      return child.asNode(task, mandate);
     } catch (err) {
       // A built child joined the tree's slot pool as it was made, and only its destroy leaves it: left, it counts as a sibling and is ticked for good.
       try { child?.destroy(); } catch { /* the refusal that sent us here is the one to report */ }
@@ -595,7 +606,7 @@ export class ChildPosition extends NodePosition {
   }
 
   protected reader(_host: NodeHost, base: ReadingHost): NodeReading {
-    return new ChildReading({ ...base, rootSessionId: this.placement.rootSessionId });
+    return new ChildReading({ ...base, rootSessionId: this.placement.rootSessionId, ...(this.link ? { readAbove: (args) => this.link!.readAbove(args) } : {}) });
   }
 }
 

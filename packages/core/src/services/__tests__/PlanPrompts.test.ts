@@ -1284,7 +1284,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   const base = { harness: true, runner: 'claude-code', execution: true, autorun: true, isolatedExecution: { repos: ['.'], shared: [] } };
   const prompt = (variant: Parameters<typeof buildConversationSystemPrompt>[5] = {}) => buildConversationSystemPrompt('The goal', 'context', {}, ['claude-code'], modes, { ...base, ...variant });
   const delegation = { tokens: 3_000_000, depth: 2, delegatedTasks: 8, tasksPerPlan: 30, grantable: ['research', 'delegate'] };
-  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 12 };
+  const brief = { protectedPaths: ['tests/', 'package.json'], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 12, budgetTokens: 30_000_000, wallClockMs: 7_200_000 };
 
   it('says nothing of delegation when it is off, and adds one section when it is on: nothing else moves', () => {
     const off = prompt();
@@ -1346,8 +1346,17 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
     expect(prompt({ subplanner: brief, delegation: { ...delegation, tasksPerPlan: 12 } }).split('\n')).toContain(limit);
   });
 
+  it('tells a subplanner its scope, its budget and its time, and not a scope it was not given (ADR-0057 R12)', () => {
+    const text = prompt({ subplanner: { ...brief, scope: { paths: ['src/api/'], provides: ['users-api'], consumes: ['auth-api'] } } });
+    // Said once, by the line that says what is kept for its report (ADR-0056 M5).
+    expect(text.match(/Your budget is 30000000 tokens/g)).toHaveLength(1);
+    expect(text).toContain('Your time is 2 hours from your start.');
+    expect(text).toContain('Your scope: it works on "src/api/"; it provides "users-api"; it uses "auth-api".');
+    expect(prompt({ subplanner: brief })).not.toContain('Your scope:');
+  });
+
   it('asks a read-only subplanner for no change and names no paths', () => {
-    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', tasksPerPlan: 30 } });
+    const text = prompt({ subplanner: { protectedPaths: [], readOnly: true, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 30_000_000, wallClockMs: 7_200_000 } });
     expect(text).toMatch(/This task lands nothing/);
     expect(text).not.toMatch(/These paths may not change/);
   });
@@ -1494,7 +1503,7 @@ describe('delegation in the planner prompt (ADR-0055 D4, D21)', () => {
   it('keeps what differs between sibling children at the end, so their prompts share a cacheable prefix', () => {
     const models = { 'claude-code': [{ modelId: 'sonnet', modelLabel: 'Sonnet', variants: [{ id: 'medium', label: 'Medium' }] }] };
     const sibling = (goal: string, protectedPaths: string[], tasksPerPlan: number, tokens: number) => buildConversationSystemPrompt(goal, 'context', models, ['claude-code'], modes, {
-      ...base, subplanner: { protectedPaths, readOnly: false, runner: 'claude-code', tasksPerPlan }, delegation: { ...childDelegation, tokens, tasksPerPlan },
+      ...base, subplanner: { protectedPaths, readOnly: false, runner: 'claude-code', tasksPerPlan, budgetTokens: tokens, wallClockMs: tokens }, delegation: { ...childDelegation, tokens, tasksPerPlan },
     });
     const a = sibling('Move the API to v2', ['tests/', 'package.json'], 12, 20_000_000);
     const b = sibling('Port the CLI to the new config loader', ['packages/cli/test/'], 8, 35_000_000);

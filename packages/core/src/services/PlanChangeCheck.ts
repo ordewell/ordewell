@@ -1,4 +1,5 @@
 import { isReadOnly } from './TaskEdit';
+import { namedFew } from '../models/Board';
 import { flattenTasks, isSettledTask, keepExecutionState, renumberTasks, type RunnerId, type Task } from '../models/Task';
 import { carryPlannedModes, type RunnerModeInfo } from './ModeResolver';
 import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
@@ -271,7 +272,7 @@ export class PlanChangeCheck {
       if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
-      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
+      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
       // Dependencies first, as an edit leaves them: a settled task keeps its slot, so a rewrite that lists it ahead of what it waits on is refused.
       const repaired = PlanGraph.repairOrder(tasks);
@@ -298,7 +299,7 @@ export class PlanChangeCheck {
       ok: true,
       tasks: resolved.tasks,
       adjustments: [...applied.adjustments ?? [], ...resolved.adjustments],
-      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, resolved.tasks, catalog, this.scope.node?.())],
+      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, resolved.tasks, catalog, this.scope.node?.())],
       summary: applied.summary,
       handles: applied.handles ?? new Map(),
     };
@@ -395,6 +396,19 @@ function broughtReadOnly(normal: Normalized): Task[] {
   if (!normal.applied.ok) return [];
   const was = new Set(flattenTasks(normal.before).filter(readOnly).map((task) => task.id));
   return flattenTasks(normal.applied.tasks).filter((task) => readOnly(task) && !was.has(task.id));
+}
+
+/** A place on this machine or in Ordewell's own state, as prose names one: a route such as `/users` is neither, and committed skills are in every checkout. */
+const OUTSIDE_WORKTREE = /(?<![\w./~-])(?:~\/|[A-Za-z]:[\\/]|\/(?:Users|home|root|tmp|private|var|etc|opt|usr|mnt|media|Volumes)\/|(?:\.\/)?\.ordewell\/(?!skills\/))[^\s"'`<>()[\],;]*/g;
+
+/** What a goal written or changed here names that its child cannot count on reading, which starts in a fresh worktree and sees no more of this conversation than that goal. */
+function unreadableInGoals(before: readonly Task[], after: readonly Task[]): string[] {
+  const stood = new Map(flattenTasks(before).map((task) => [task.id, task.goal]));
+  return flattenTasks(after).flatMap((task) => {
+    if (task.type !== 'delegated' || !task.goal || stood.get(task.id) === task.goal) return [];
+    const named = [...new Set([...task.goal.matchAll(OUTSIDE_WORKTREE)].map(([path]) => path.replace(/[.:]+$/, '')))];
+    return named.length === 0 ? [] : [`The goal of "${task.title}" names ${namedFew(named)}, which its child plan cannot read: it works in a worktree of its own, where an absolute path is outside and .ordewell/ is not checked out. Write what it needs from there into the goal, or name a committed file from the repository's root.`];
+  });
 }
 
 /**

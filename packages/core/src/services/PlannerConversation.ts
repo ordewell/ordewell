@@ -13,7 +13,7 @@ import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, earlierWords, extractSummary, imagesAsText, filesSentWith, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
-import type { UserWords } from './constraintSource';
+import { squeeze, type UserWords } from './constraintSource';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -39,7 +39,9 @@ import { redactSummaryText, type HeldValue } from '../utils/redactSecrets';
 import { PlannerContextExhaustedError } from './plannerContextBudget';
 import { boundedWakeUps } from './WakePolicy';
 import { lastWakeAccount, TASKS_UPDATED } from './wakeAccount';
-import { CATALOG_MODEL_CAP } from './PlanPrompts';
+import { CATALOG_MODEL_CAP, PLAN_YOUR_GOAL } from './PlanPrompts';
+import { PERSON_SPOKE } from './PlanTurns';
+import type { BoundFromAbove } from './BoundFromAbove';
 import { turnFiles, type TurnFile } from './harness/turnFiles';
 import { attachmentFile, attachmentOnDisk, type AttachmentPlace } from '../utils/attachmentStore';
 import { textHead } from '../utils/textCut';
@@ -354,7 +356,7 @@ export type ToolCommit =
 /** What a record tool call came to: the entries it added and retired, or why nothing changed. */
 export type RecordAnswer =
   /** `overBudget`: it took the record past its size budget, said once until a checkpoint tidies it. */
-  | { ok: true; added: DecisionRecordEntry[]; retired: string[]; overBudget?: true }
+  | { ok: true; added: DecisionRecordEntry[]; retired: string[]; overBudget?: true; binds?: readonly string[] }
   | { ok: false; errors: string[] };
 
 /** A cleanup, with the way a harness planner's own `record` tool reaches it. */
@@ -383,6 +385,10 @@ export interface PlannerConversationHost {
   onProgress(progress: ResearchProgress): void;
   /** The planner is a subplanner: its prompt told it the catalog, and a plan that has settled leaves it only its report (ADR-0057 R11). */
   subplanner?(): boolean;
+  /** What binds it from the plans above, and what its context holds of that (ADR-0057 R12); undefined at the root. */
+  above?(): BoundFromAbove | undefined;
+  /** The decision record changed: its constraints bind the plans below. Answers what the planner is told of that. */
+  recordChanged?(): readonly string[];
   /** Fresh discovery, allowlist-filtered the way the system prompt shows it. */
   opening(runners: RunnerId[]): Promise<ConversationOpening>;
   /** What the per-turn catalog block and every read draw from, as of now. */
@@ -764,6 +770,7 @@ export class PlannerConversation {
       plannerTools: () => host.aiService().plannerToolsAttached?.() ?? false,
       compactions: () => host.aiService().compactions?.() ?? 0,
       surfaceFacts: () => host.surfaceFacts?.() ?? null,
+      above: () => host.above?.(),
     });
     this.blocks = new PromptBlocks({
       catalog: () => this.catalogBlock(),
@@ -996,6 +1003,7 @@ export class PlannerConversation {
       at: Math.min(this.transcript.length, ...held.map(({ at }) => at)),
       timestamp: new Date().toISOString(),
       userWords: this.userWords(),
+      ...(this.host.subplanner?.() ? { below: true } : {}),
       redact: (text) => this.redactSummary(text),
       cleanup: cleanup !== undefined,
     });
@@ -1009,7 +1017,20 @@ export class PlannerConversation {
     }, () => this.host.broadcastPlan());
     if (cleanup?.detached) this.blocks.recordedUnseen(before);
     else this.blocks.recorded();
-    return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}) };
+    const binds = this.host.recordChanged?.() ?? [];
+    return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}), ...(binds.length > 0 ? { binds } : {}) };
+  }
+
+  /**
+   * The record as it binds the plans below (ADR-0057 R12). A child's saved
+   * before its goal stopped counting as the user's words may hold a constraint
+   * of its parent's: that one binds nobody as the user's.
+   */
+  bindingRecord(): readonly DecisionRecordEntry[] {
+    const record = this.host.plan()?.decisionRecord ?? [];
+    if (!this.host.subplanner?.() || !record.some(({ kind }) => kind === 'constraint')) return record;
+    const heard = this.userWords().flatMap(({ text }) => [squeeze(text), squeeze(this.redactSummary(text))]);
+    return record.filter(({ kind, text }) => kind !== 'constraint' || heard.some((words) => words.includes(squeeze(text))));
   }
 
   /** See {@link ConversationCompactionHost.restate}. */
@@ -1028,7 +1049,7 @@ export class PlannerConversation {
       sent();
       return null;
     }
-    return { text: [RESTATED, ...said].join('\n\n'), binding: blocks.binding, sent };
+    return { text: [RESTATED, ...said].join('\n\n'), binding: blocks.binding || briefing.binding, sent };
   }
 
   private loadedSkills(): LoadedSkills {
@@ -1051,9 +1072,10 @@ export class PlannerConversation {
       .map((entry, index, transcript) => {
         // A turn's wake-ups land ahead of its message, and its record entries carry the first one's place.
         if (transcript[index - 1]?.kind !== 'wake_up') at = index;
-        return { at, entry };
+        return { at, entry, spoken: transcript.slice(at, index).some(({ content }) => content === PERSON_SPOKE) };
       })
-      .filter(({ entry }) => isUserMessage(entry)).map(({ at, entry }) => ({
+      // Below the root a message is the plan above's, whose words are no user's, unless a person watching sent it.
+      .filter(({ entry, spoken }) => isUserMessage(entry) && (spoken || !this.host.subplanner?.())).map(({ at, entry }) => ({
         at, text: entry.content, timestamp: entry.timestamp,
         // Read by its text: a planner tool's change lands the open turn's message before the turn is over.
         ...(open?.message.messages && open.message.text === entry.content ? { messages: open.message.messages } : {}),
@@ -1539,7 +1561,7 @@ export class PlannerConversation {
         // The system prompt's goal is the text as typed; skill bodies ride the
         // first message alone, so the planner holds each one once.
         goal: goal.text,
-        initialMessage: plannerInput([...userTurn.briefing.blocks, plannerMessage(goal.text, goal.skills), plannerFilesNote(goal.attachments)]),
+        initialMessage: plannerInput([...userTurn.briefing.blocks, plannerMessage(this.host.subplanner?.() ? PLAN_YOUR_GOAL : goal.text, goal.skills), plannerFilesNote(goal.attachments)]),
         ...(files.length > 0 ? { initialFiles: files } : {}),
         onProgress: userTurn.stream.sink(),
         signal: userTurn.signal,
@@ -1638,19 +1660,21 @@ export class PlannerConversation {
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
     const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), account?.length);
-    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates);
+    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates, reopened ? native?.above : undefined);
     // The persisted transcript keeps the raw user message; the model gets the
     // catalog and the current plan (tasks, statuses, edit protocol — once
     // tasks exist) alongside it, whole where its live context holds no copy
     // and as what changed where it does (ADR-0012 T10).
     userTurn.blocks = this.blocks.next();
-    const contextBlock = [...userTurn.blocks.blocks, ...userTurn.briefing.blocks].join('\n\n');
     const said = fromUser ? [plannerMessage(message.text, message.skills), plannerFilesNote(message.attachments)].filter(Boolean).join('\n\n') : '';
     // The files go with the message itself, as its planner takes them (D31): a wake-up carries none.
     const files = fromUser ? this.filesOf(message.attachments) : [];
-    const outgoing = plannerInput([contextBlock, ...asides, account, ...userTurn.briefing.wakeUps, userTurn.briefing.wakeBrief, said]);
+    const { blocks: context } = userTurn.blocks;
+    const { blocks: briefed, takenUp, wakeUps: digests, wakeBrief } = userTurn.briefing;
+    const worded = (briefing: readonly string[]) => plannerInput([[...context, ...briefing].join('\n\n'), ...asides, account, ...digests, wakeBrief, said]);
+    const outgoing = worded(briefed);
     return reopened
-      ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native, files)
+      ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native && { session: native, message: takenUp ? worded(takenUp) : outgoing }, files)
       : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal, ...(files.length > 0 ? [files] : []));
   }
 
@@ -2005,13 +2029,18 @@ export class PlannerConversation {
     priorHistory: ConversationMessage[],
     signal: AbortSignal,
     onProgress: (progress: ResearchProgress) => void,
-    native?: NonNullable<LegacyPlanState['plannerSession']>,
+    native?: { session: NonNullable<LegacyPlanState['plannerSession']>; message: string },
     files: readonly TurnFile[] = [],
   ): Promise<ConversationTurn> {
     // An earlier message's files are named, with where each is, as a replay carries no file.
     const place = this.host.attachmentPlace?.();
+    const below = this.host.subplanner?.() === true;
+    // A subplanner's prompt states its goal as it stands now, so the transcript does not say it again, cut short to fit a replay or whole.
+    const [first, ...rest] = priorHistory;
+    const opened = (this.requirePlan().conversationHistory ?? [])[0];
+    const said = below && first && isUserMessage(first) && opened && isUserMessage(opened) && opened.timestamp === first.timestamp ? [{ ...first, content: PLAN_YOUR_GOAL }, ...rest] : priorHistory;
     // Within the limit already where the turn bounded it; a native session's fallback and a hidden turn did not.
-    const replayed = plannerTranscript(filesNamed(this.boundedFor(priorHistory), place));
+    const replayed = plannerTranscript(filesNamed(this.boundedFor(said), place));
     // The opening message as typed, unless a compaction has since condensed it
     // away. Its skill bodies replay with it in the transcript, not in the goal.
     // A session opened from a file this machine did not write has the file's goal: the user's own first message since stands for it.
@@ -2019,7 +2048,7 @@ export class PlannerConversation {
     const opener = fromFile
       ? priorHistory.find(isUserMessage)?.content
       : priorHistory[0] && isUserMessage(priorHistory[0]) ? priorHistory[0].content : undefined;
-    const goal = opener || (fromFile ? '' : this.host.goal()) || message;
+    const goal = (below ? this.host.goal() : opener) || (fromFile ? '' : this.host.goal()) || message;
     return this.host.aiService().startConversation({
       ...opening,
       runners: this.requirePlan().runners,
@@ -2027,7 +2056,7 @@ export class PlannerConversation {
       onProgress,
       signal,
       priorHistory: replayed,
-      ...(native ? { resume: { session: native, since: plannerTranscript(filesNamed(priorHistory.slice(native.heard), place)) } } : {}),
+      ...(native ? { resume: { session: native.session, since: plannerTranscript(filesNamed(priorHistory.slice(native.session.heard), place)), message: native.message } } : {}),
       initialMessage: message,
       ...(files.length > 0 ? { initialFiles: files } : {}),
       compaction: this.compaction,
@@ -2044,7 +2073,8 @@ export class PlannerConversation {
     const native = this.host.aiService().nativeSession?.();
     if (!native) return;
     this.host.mutate(() => {
-      this.requirePlan().plannerSession = { ...native, heard: modelContext(this.transcript).length };
+      const above = this.host.above?.()?.keep();
+      this.requirePlan().plannerSession = { ...native, heard: modelContext(this.transcript).length, ...(above ? { above } : {}) };
       return true;
     }, () => undefined);
   }

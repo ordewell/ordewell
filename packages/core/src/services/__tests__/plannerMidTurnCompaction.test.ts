@@ -4,7 +4,9 @@ import { restateOnAnswer } from '../restateOnAnswer';
 import type { PlannerToolHandler } from '../mcp/tools';
 import { AUTORUN_OFF, AUTORUN_ON } from '../PlanPrompts';
 import type { ConversationTurn, IAiService } from '../AiService';
+import { pinChanges, type BoardEntry } from '../../models/Board';
 import type { DecisionRecordEntry, LegacyPlanState, SkillLoad, Task } from '../../models/Task';
+import { BoundFromAbove } from '../BoundFromAbove';
 import { PlannerConversation, type PlannerConversationHost, type PlannerConversationOptions } from '../PlannerConversation';
 import type { RecordChange } from '../decisionRecord';
 import { fakePlanChanges } from './planChangesTestKit';
@@ -294,6 +296,86 @@ describe('a harness planner whose agent compacts its context in the middle of a 
 
     expect(reply).toMatch(/no longer in your context: tdd\. Load one again with load_skill/);
     expect(reply).not.toContain('Red, then green.');
+  });
+});
+
+describe('a subplanner whose agent compacts in the middle of a turn (ADR-0057 R12)', () => {
+  const WORDS = 'Never touch the billing API.';
+  /** Beside the plan and the record, the user's words as the board above holds them. */
+  function bound() {
+    const kit = withPlan();
+    const pin: BoardEntry = { type: 'pin', title: WORDS, said: 'C1', node: 'root', id: 1, by: { node: 'root' }, at: '2026-11-01T00:00:00.000Z' };
+    const heard = new Set<string>();
+    const above = new BoundFromAbove({
+      board: () => ({ above: (held) => ({ ...pinChanges([pin], held, heard), endedWithout: [] }), heardPins: (refs) => refs.forEach((ref) => heard.add(ref)) }),
+      given: () => undefined, goal: () => '', goalTold: () => undefined, handoffs: () => '', tasks: () => [],
+    }, undefined, () => kit.ai.compactions!());
+    kit.host.above = () => above;
+    return { ...kit, above };
+  }
+  const times = (text: string) => text.split(WORDS).length - 1;
+
+  it('is told what binds it from above in the same note, once, and by neither its report nor its next turn', async () => {
+    const { conversation, during, sent, compact, call, above } = bound();
+    const replies: string[] = [];
+    during.push(async () => {
+      compact();
+      replies.push((await call('taskQuery')).text, (await call('taskQuery')).text, above.unread() ?? '');
+    });
+
+    await conversation.reply('Go on.');
+    await conversation.reply('And now?');
+
+    expect(sent.map(times)).toEqual([1, 0]);
+    expect(replies.map(times)).toEqual([1, 0, 0]);
+    expect(replies[0]).toMatch(/\[Context note from Ordewell\][\s\S]*<current_plan>/);
+  });
+
+  it('is not told in the note what the refusal of its report just said', async () => {
+    const { conversation, during, compact, call, above } = bound();
+    let refused = '';
+    let reply = '';
+    during.push(async () => {
+      compact();
+      refused = above.unread() ?? '';
+      reply = (await call('taskQuery')).text;
+    });
+
+    await conversation.reply('Go on.');
+
+    expect(times(refused)).toBe(1);
+    expect(times(reply)).toBe(0);
+    expect(reply).toContain('- C1: "Never add a runtime dependency."');
+  });
+
+  it('makes no change to a plan without them, though it holds no task and no record yet', async () => {
+    const { conversation, during, state, compact, call, ran } = bound();
+    state.plan.tasks = [];
+    delete state.plan.decisionRecord;
+    let reply: { text: string; isError?: boolean } = { text: '' };
+    during.push(async () => {
+      compact();
+      reply = await call('editPlan');
+    });
+
+    await conversation.reply('Go on.');
+
+    expect(reply).toMatchObject({ isError: true, text: expect.stringMatching(/^Not run, and nothing was changed[\s\S]*Never touch the billing API/) });
+    expect(ran).toEqual([]);
+  });
+
+  it('is told them again where the turn that carried the note failed', async () => {
+    const { conversation, during, sent, compact, call } = bound();
+    during.push(async () => {
+      compact();
+      await call('taskQuery');
+      throw new Error('the agent went away');
+    });
+    await expect(conversation.reply('Go on.')).rejects.toThrow();
+
+    await conversation.reply('And now?');
+
+    expect(times(sent[1])).toBe(1);
   });
 });
 
