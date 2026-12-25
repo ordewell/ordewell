@@ -30,7 +30,7 @@ vi.mock('../../../core/src/services/harness/connectors', async (importOriginal) 
 
 import { RunnerRegistry } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
-import { printHelp } from '../help';
+import { printCommandHelp } from '../help';
 import { SLASH_COMMANDS } from '../tui/slash';
 import { initialState } from '../tui/state';
 import { plannerItems, pickerItemsFor } from '../tui/reducers/pickers';
@@ -58,9 +58,8 @@ describe('a built-in runner declared by manifest and connector only, on the CLI'
   });
 
   it('is named in help and in the /runners command', async () => {
-    const help = await printed(() => printHelp());
-    expect(help).toContain('Enable or disable runners (claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, kimi-code, acme, and each API provider with a key)');
-    expect(help).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, kimi-code, acme: plan with that CLI');
+    expect(await printed(() => printCommandHelp('runners'))).toContain('Enable or disable runners for new sessions:\nclaude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, kimi-code, acme, and each API provider with a key');
+    expect(await printed(() => printCommandHelp('setup'))).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, kimi-code, acme.');
     expect(SLASH_COMMANDS.find((c) => c.name === 'runners')?.description).toContain('claude-code, codex, opencode, pi, copilot-cli, qwen-code, cline, gemini-cli, cursor-agent, goose, antigravity-cli, deepseek-harness, grok-build, kimi-code, acme, and each API provider with a key');
   });
 
