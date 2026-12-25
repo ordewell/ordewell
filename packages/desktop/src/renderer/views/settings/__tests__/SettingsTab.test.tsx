@@ -438,8 +438,9 @@ describe('the Settings view', () => {
     expect(codex).toHaveTextContent('Signed out');
     const qwenCheckbox = screen.getByRole('checkbox', { name: /Qwen Code/ });
     expect(qwenCheckbox).toBeDisabled();
-    expect(qwenCheckbox.closest('li')).toHaveTextContent('not available');
-    expect(qwenCheckbox.closest('li')).toHaveTextContent('Install Qwen Code, then Refresh.');
+    expect(qwenCheckbox.closest('li')).toHaveTextContent('Not installed');
+    // One line under the heading says what to do for every such row.
+    expect(screen.getAllByText(/Not installed\? Install the agent, then Refresh\./)).toHaveLength(1);
   });
 
   it('shows a runner\'s own model error in its allowlist, not "lists no models"', async () => {
@@ -864,8 +865,8 @@ describe('the Settings view', () => {
       await screen.findByRole('checkbox', { name: /Gemini CLI/ });
 
       expect(screen.queryByText(/Every surface shares them/)).toBeNull();
-      expect(screen.getByText(/The planner, the runners and the run rules are the open session's/)).toBeInTheDocument();
-      expect(screen.getByText(/Which runners this session's tasks may run on/)).toHaveTextContent(/The models each may offer apply to every session\./);
+      expect(screen.getByText(/The planner, runners and run rules are the open session's/)).toHaveTextContent(/runner models apply to every session on this computer\./);
+      expect(screen.getByText(/Which runners this session's tasks may run on/)).toBeInTheDocument();
     });
 
     it('shows the open session\'s list, and again after a switch', async () => {

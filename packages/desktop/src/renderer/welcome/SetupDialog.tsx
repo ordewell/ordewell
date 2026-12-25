@@ -8,6 +8,8 @@ import { SetupTerminal } from './SetupTerminal';
 
 type Problem = { message: string; command?: string };
 
+const guide = otherMachineGuide();
+
 function ProblemNote({ problem }: { problem: Problem }): JSX.Element {
   const [copied, setCopied] = useState<string>();
   const { message, command } = problem;
@@ -135,18 +137,27 @@ export function SetupDialog({ platform, onBack, onClose, onConnect }: {
         {!setup && (
           <>
             <p className="welcome-login-hint">
-              For a machine ssh cannot log into without a password yet. Ordewell sets up this computer's side: an SSH key if you have none, the key copied there, and a name in ~/.ssh/config.
+              For a machine that still asks for a password. Ordewell makes an SSH key if you have none, copies it there and saves a name in ~/.ssh/config.
             </p>
             <div className="welcome-setup-steps">
               <p className="welcome-login-hint">Do these first:</p>
-              {otherMachineGuide().map((section) => (
-                <section key={section.title}>
-                  <h3>{section.title}</h3>
-                  {section.lines.map((line) => ('command' in line
-                    ? <code key={line.command}>{line.command}</code>
-                    : <p key={line.text}>{line.text}</p>))}
-                </section>
-              ))}
+              {guide.map((section, index) => {
+                const lines = section.lines.map((line) => ('command' in line
+                  ? <code key={line.command}>{line.command}</code>
+                  : <p key={line.text}>{line.text}</p>));
+                // The machine runs one of the systems, so each folds; the network's own rule comes last and is always in view.
+                return index < guide.length - 1 ? (
+                  <details key={section.title}>
+                    <summary className="welcome-more-summary"><h3>{section.title}</h3></summary>
+                    {lines}
+                  </details>
+                ) : (
+                  <section key={section.title}>
+                    <h3>{section.title}</h3>
+                    {lines}
+                  </section>
+                );
+              })}
             </div>
             <form className="welcome-connect-row" onSubmit={submit}>
               <label className="welcome-connect-field">

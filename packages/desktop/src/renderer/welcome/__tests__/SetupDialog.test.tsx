@@ -73,7 +73,13 @@ describe('Set up a new machine', () => {
     expect(screen.getByText(/turn on Remote Login\./)).toBeInTheDocument();
     expect(screen.getByText('sudo systemctl enable --now ssh')).toBeInTheDocument();
     expect(screen.getByText('Start-Service sshd')).toBeInTheDocument();
-    expect(screen.getByText('Never open SSH to the internet. Use the same network, or a VPN such as Tailscale.')).toBeInTheDocument();
+    // Each system's steps fold under its name, closed; the rule about the internet is never folded away.
+    for (const step of [/turn on Remote Login\./, 'sudo systemctl enable --now ssh', 'Start-Service sshd']) {
+      expect(screen.getByText(step).closest('details')).not.toHaveAttribute('open');
+    }
+    const rule = screen.getByText('Never open SSH to the internet. Use the same network, or a VPN such as Tailscale.');
+    expect(rule).toBeVisible();
+    expect(rule.closest('details')).toBeNull();
     expect(w.remote.setupStart).not.toHaveBeenCalled();
     expect(w.terminal.open).not.toHaveBeenCalled();
   });
