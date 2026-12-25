@@ -24,6 +24,8 @@ public final class ComputerLinks: ObservableObject {
     private var links: [String: ComputerLink] = [:]
     /// By room, kept while links come and go: a screen holds on to its own.
     private var channels: [String: ComputerChannel] = [:]
+    /// By room, kept while links come and go: opening the app again does not end a wait the relay asked for.
+    private var rests: [String: RelayRest] = [:]
     private var identity: PhoneIdentity?
     private var active = false
     private var authentication: DeviceAuthentication?
@@ -84,6 +86,7 @@ public final class ComputerLinks: ObservableObject {
     /// Tries again now: one computer, one that removed this phone included.
     public func retry(_ computer: PairedComputer) {
         try? store.setRemoved(room: computer.room, at: nil)
+        rests[computer.room] = nil
         if let link = links[computer.room] { link.retry() } else { connectAll() }
     }
 
@@ -108,6 +111,8 @@ public final class ComputerLinks: ObservableObject {
             invite: invite, name: name, identity: identity, phoneName: phoneName, sockets: sockets, sleep: sleep
         )
         try store.add(computer)
+        // The relay just let this phone in.
+        rests[computer.room] = nil
         keyProblem = nil
         pairingRoom = nil
         if active {
@@ -122,6 +127,7 @@ public final class ComputerLinks: ObservableObject {
         try store.remove(room: computer.room)
         drop(room: computer.room)
         channels[computer.room] = nil
+        rests[computer.room] = nil
     }
 
     /// Forgets every computer and this phone's keys: the way on once the keys are lost.
@@ -190,8 +196,10 @@ public final class ComputerLinks: ObservableObject {
     private func connect(_ computer: PairedComputer, identity: PhoneIdentity, pairing: String? = nil) {
         let room = computer.room
         guard links[room] == nil, room != pairingRoom, computer.removedAt == nil else { return }
+        let rest = rests[room] ?? RelayRest()
+        rests[room] = rest
         guard let link = try? ComputerLink(
-            computer: computer, identity: identity, pairing: pairing, sockets: sockets, backoff: backoff, sleep: sleep
+            computer: computer, identity: identity, pairing: pairing, sockets: sockets, backoff: backoff, rest: rest, sleep: sleep
         ) else { return }
         links[room] = link
         link.onState = { [weak self, weak link] state in

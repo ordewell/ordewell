@@ -131,6 +131,7 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
     private var pairing: String?
     private var online = true
     private var up = true
+    private var refusal: RelayConnectionError?
     private var opened: [FakeSocket] = []
     private var phones: [String: FakeSocket] = [:]
 
@@ -152,6 +153,14 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
             online = value
             computer.forgetSessions()
             for socket in phones.values { socket.deliver(presence(value)) }
+        }
+    }
+
+    /// Every connect is refused with this, while it is set.
+    func refuseAll(with refusal: RelayConnectionError?) {
+        lock.withLock {
+            self.refusal = refusal
+            if refusal != nil { dropSockets() }
         }
     }
 
@@ -185,6 +194,10 @@ final class FakeRelay: RelaySocketFactory, @unchecked Sendable {
             opened.append(socket)
             guard up else {
                 socket.refuse(URLError(.cannotConnectToHost))
+                return socket
+            }
+            if let refusal {
+                socket.refuse(refusal)
                 return socket
             }
             guard let header = request.value(forHTTPHeaderField: RelayAuth.header), let auth = try? RelayAuth.decode(header).get(),
@@ -355,7 +368,11 @@ actor Sleeps {
     private var pingRounds: Int
     private var deadlines: Int
 
-    init(pingRounds: Int = 0, deadlines: Int = 0) {
+    /// A wait the relay asked for goes on for good, where a usual one passes at once.
+    private let holdsRests: Bool
+
+    init(pingRounds: Int = 0, deadlines: Int = 0, holdsRests: Bool = false) {
+        self.holdsRests = holdsRests
         self.pingRounds = pingRounds
         self.deadlines = deadlines
     }
@@ -367,6 +384,7 @@ actor Sleeps {
         switch reason {
         case .reconnect:
             reconnectDelays.append(seconds)
+            if holdsRests, seconds > 45 { break }
             // Room for the test to look, and for a relay that is down to come back.
             try await Task.sleep(for: .milliseconds(2))
             return

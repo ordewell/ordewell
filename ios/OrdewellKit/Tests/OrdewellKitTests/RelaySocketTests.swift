@@ -47,6 +47,23 @@ private final class CompressingRelay: @unchecked Sendable {
 }
 
 struct RelaySocketTests {
+    @Test(arguments: [("Retry-After: 3600\r\n", 3600.0), ("", nil), ("Retry-After: soon\r\n", nil)] as [(String, Double?)])
+    func readsHowLongARefusalAsksToWait(header: String, wait: Double?) async throws {
+        let listener = try NWListener(using: .tcp)
+        defer { listener.cancel() }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                let answer = "HTTP/1.1 503 Service Unavailable\r\n\(header)Content-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in })
+            }
+        }
+        listener.start(queue: .global())
+        while listener.port == nil || listener.port == .any { try await Task.sleep(for: .milliseconds(5)) }
+        let socket = URLSessionRelaySockets().open(URLRequest(url: URL(string: "ws://127.0.0.1:\(listener.port!.rawValue)")!))
+        await #expect(throws: RelayConnectionError.refused(status: 503, retryAfter: wait)) { try await socket.opened() }
+    }
+
     @Test func takesTheLargestFrameOfARelayThatCompresses() async throws {
         let largest = Data((0..<RelayLimits.maxFrameBytes).map { _ in UInt8.random(in: .min ... .max) })
         let relay = CompressingRelay(message: largest)

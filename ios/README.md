@@ -5,8 +5,8 @@ the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
 It pairs with a computer, remembers it and stays connected to it, lists the
 computer's sessions, starts new ones, and follows and controls each one. Demo mode shows a
-recorded sample session with no computer needed. No released version of Ordewell
-shows a pairing code yet.
+recorded sample session with no computer needed. It needs a relay you set
+yourself, and there is no public app yet.
 
 | Path | What |
 |---|---|
@@ -37,7 +37,7 @@ OrdewellKit holds:
   and the app then offers to start over.
 - `Relay/`: the relay WebSocket on `URLSessionWebSocketTask`: a fresh signed
   connect for every attempt, only while the app is in the foreground,
-  WebSocket pings, and a jittered reconnect that a network change skips. A phone
+  WebSocket pings, and a jittered reconnect that a network change skips, unless the relay asked for the wait. A phone
   the computer removed (HTTP 403, or close code 4003) stops asking.
 - `Pairing/`: a typed code's invite taken from the relay (`TypedCodeLookup`, with
   `Wire/TypedCode`), the phone's side of the pairing handshake, the list of paired

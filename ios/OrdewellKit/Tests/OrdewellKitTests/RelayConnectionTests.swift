@@ -4,7 +4,7 @@ import Testing
 @testable import OrdewellKit
 
 private final class FakeSockets: RelaySocketFactory, @unchecked Sendable {
-    enum Answer { case accept, wait, refuse(Int) }
+    enum Answer { case accept, wait, refuse(Int, Double? = nil) }
 
     private let failPings: Bool
     private let answers: [Answer]
@@ -28,7 +28,7 @@ private final class FakeSockets: RelaySocketFactory, @unchecked Sendable {
         switch answer {
         case .accept: socket.accept()
         case .wait: break
-        case .refuse(let status): socket.refuse(RelayConnectionError.refused(status: status))
+        case .refuse(let status, let retryAfter): socket.refuse(RelayConnectionError.refused(status: status, retryAfter: retryAfter))
         }
         return socket
     }
@@ -252,7 +252,7 @@ struct RelayConnectionTests {
 
     @MainActor @Test func eachRefusalIsToldApartAndWaitsAsLongAsItShould() async {
         let cases: [(Int, RelayFailure, ClosedRange<Double>)] = [
-            (401, .clock, 30...30), (429, .rateLimited, 60...60), (404, .refused(status: 404), 30...30), (503, .unreachable, 0.5...1),
+            (401, .clock, 30...30), (429, .rateLimited, 60...75), (404, .refused(status: 404), 30...30), (503, .unreachable, 0.5...1),
         ]
         for (status, failure, delays) in cases {
             let sockets = FakeSockets(answers: [.refuse(status), .accept])
@@ -267,6 +267,62 @@ struct RelayConnectionTests {
             #expect(seen == [.connecting, .waiting(delay, failure), .connecting, .connected])
             connection.setForeground(false)
         }
+    }
+
+    @MainActor @Test func aWaitTheRelayAsksForIsKeptUpToAnHour() async throws {
+        let cases: [(Int, Double, ClosedRange<Double>)] = [
+            (503, 3600, 3600...4500), (503, 60, 60...75), (502, 90, 90...112.5), (429, 60, 60...75), (429, 600, 600...750), (404, 120, 120...150),
+            (503, 1e12, 3600...4500), (503, 0, 0.5...1),
+        ]
+        for (status, retryAfter, delays) in cases {
+            let sockets = FakeSockets(answers: [.refuse(status, retryAfter), .accept])
+            let sleeps = Sleeps()
+            let connection = connection(sockets, sleeps)
+            connection.setForeground(true)
+            #expect(await waitUntil { connection.state == .connected })
+            let delay = await sleeps.reconnectDelays.first ?? -1
+            #expect(delays.contains(delay), "HTTP \(status) with \(retryAfter) waited \(delay)")
+            connection.setForeground(false)
+        }
+    }
+
+    @Test func aWaitTheRelayAsksForIsSpreadAndNeverShorter() {
+        #expect(RelayFailure.spread(3600, random: 0) == 3600)
+        #expect(RelayFailure.spread(3600, random: 1) == 4500)
+    }
+
+    @MainActor @Test func aRestingRelaySaysWhenItIsAskedAgain() async throws {
+        let sockets = FakeSockets(answers: [.refuse(503, 3600)])
+        let connection = connection(sockets, Sleeps(holdsRests: true))
+        connection.setForeground(true)
+        #expect(await waitUntil { if case .waiting = connection.state { return true } else { return false } })
+        guard case .waiting(let delay, .resting(let until)) = connection.state else { return #expect(Bool(false), "\(connection.state)") }
+        #expect(abs(until.timeIntervalSinceNow - delay) < 5)
+        connection.setForeground(false)
+    }
+
+    @MainActor @Test func onlyThePersonCutsAWaitTheRelayAskedForShort() async throws {
+        let sockets = FakeSockets(answers: [.refuse(503, 3600), .refuse(503, 3600), .accept])
+        let connection = connection(sockets, Sleeps(holdsRests: true))
+        func isResting() -> Bool { if case .waiting(_, .resting) = connection.state { return true } else { return false } }
+        connection.setForeground(true)
+        #expect(await waitUntil { isResting() })
+        connection.networkChanged()
+        connection.setForeground(false)
+        #expect(connection.state == .idle)
+        connection.setForeground(true)
+        #expect(await waitUntil { isResting() })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(sockets.all.count == 1)
+
+        // Once, at once, and the relay's word holds again.
+        connection.retry()
+        #expect(await waitUntil { sockets.all.count == 2 && isResting() })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(sockets.all.count == 2)
+        connection.retry()
+        #expect(await waitUntil { connection.state == .connected })
+        connection.setForeground(false)
     }
 
     @MainActor @Test func aRelayThatAcceptsAndDropsIsAskedLessAndLess() async {

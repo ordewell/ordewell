@@ -19,8 +19,8 @@ struct ComputerLinksTests {
         store = ComputerStore(file: FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)/computers.json"))
     }
 
-    private func links() -> ComputerLinks {
-        let sleeps = sleeps
+    private func links(sleeps other: Sleeps? = nil) -> ComputerLinks {
+        let sleeps = other ?? sleeps
         let links = ComputerLinks(store: store, keys: keys, sockets: relay, sleep: { try await sleeps.sleep($0, $1) })
         links.setActive(true)
         return links
@@ -29,8 +29,8 @@ struct ComputerLinksTests {
     private var phone: String { get throws { try #require(try keys.identity()).relayKey.publicKey } }
 
     /// A phone that has paired and is connected.
-    private func paired() async throws -> (ComputerLinks, PairedComputer) {
-        let links = links()
+    private func paired(sleeps: Sleeps? = nil) async throws -> (ComputerLinks, PairedComputer) {
+        let links = links(sleeps: sleeps)
         let invite = relay.showCode()
         let paired = try await links.pair(invite, name: invite.name!, phoneName: "Alex’s iPhone", gated: false)
         #expect(await waitUntil { links.state(of: paired) == .connected })
@@ -124,6 +124,24 @@ struct ComputerLinksTests {
         await waitUntil { await sleeps.reconnectDelays.count >= 3 }
         relay.setUp(true)
         computer.forgetSessions()
+        #expect(await waitUntil { links.state(of: paired) == .connected })
+        links.setActive(false)
+    }
+
+    @Test func openingTheAppAgainDoesNotAskARestingRelay() async throws {
+        let (links, paired) = try await paired(sleeps: Sleeps(holdsRests: true))
+        func isResting() -> Bool { if case .retrying(.resting) = links.state(of: paired) { return true } else { return false } }
+        relay.refuseAll(with: .refused(status: 503, retryAfter: 3600))
+        #expect(await waitUntil { isResting() })
+        let sockets = relay.sockets.count
+        links.setActive(false)
+        links.setActive(true)
+        #expect(await waitUntil { isResting() })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(relay.sockets.count == sockets)
+
+        relay.refuseAll(with: nil)
+        links.retry(paired)
         #expect(await waitUntil { links.state(of: paired) == .connected })
         links.setActive(false)
     }

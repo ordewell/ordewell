@@ -22,7 +22,7 @@ describe('which daemon holds the relay link', () => {
     expect(first.take()).toBe(true);
     expect(second.take()).toBe(false);
     expect(first.take()).toBe(true);
-    expect(linkHolder(dir)).toMatchObject({ pid: process.pid, relay: 'wss://one.example', link: 'connecting' });
+    expect(linkHolder(dir)).toMatchObject({ pid: process.pid, relay: 'wss://one.example', link: 'off' });
 
     second.release();
     expect(second.take()).toBe(false);

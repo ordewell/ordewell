@@ -84,7 +84,7 @@ export async function startDaemon() {
   return { ...fake, server, port, token: TOKEN, requests, local, stop, listen, close };
 }
 
-/** A computer: its files, a daemon and that daemon's link to `relay`. */
+/** A computer: its files, a daemon and that daemon's link to `relay`, which connects once a phone is paired or invited. */
 export async function startComputer(relay: TestRelay, probes?: DoorProbes) {
   const home = mkdtempSync(join(tmpdir(), 'ordewell-link-'));
   const store = new E2eStore(join(home, 'e2e'));
@@ -94,7 +94,6 @@ export async function startComputer(relay: TestRelay, probes?: DoorProbes) {
   const phones = new Phones({ relay: relay.url, store, changed: () => link.look() });
   daemon.listen(phones);
   link.start();
-  await until(() => relay.told.some((message) => message.type === 'allowlist'), 'the computer to connect');
 
   /** A phone paired as a person pairs one, and connected. */
   const pairedPhone = async (name?: string) => {

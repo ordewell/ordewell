@@ -27,6 +27,10 @@ export class TestRelay {
   dishonest = false;
   /** Answers every connect with this status instead of letting it in. */
   refuseWith: number | undefined;
+  /** The `Retry-After` such an answer carries. */
+  retryAfter: string | undefined;
+  /** Every upgrade asked of it, let in or not. */
+  asked = 0;
   /** The sealed invites it holds, by address. Undefined for a relay from before typed codes, which knows no such path. */
   codes: Map<string, string> | undefined;
   /** Answers every request about a typed code with this status, and this reason if it gives one. */
@@ -45,10 +49,12 @@ export class TestRelay {
     server.on('request', (request, response) => { void relay.answer(request, response); });
     const wss = new WebSocketServer({ noServer: true });
     server.on('upgrade', (request, socket, head) => {
+      relay.asked += 1;
       const auth = decodeRelayAuth(String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]));
       const status = relay.refuseWith ?? (auth.ok ? relay.judge(auth.value, String(request.headers.host)) : 400);
       if (status !== 101 || !auth.ok) {
-        socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        const wait = relay.retryAfter === undefined ? '' : `Retry-After: ${relay.retryAfter}\r\n`;
+        socket.end(`HTTP/1.1 ${status} Refused\r\n${wait}Connection: close\r\nContent-Length: 0\r\n\r\n`);
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => relay.enter(ws, auth.value));

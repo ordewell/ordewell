@@ -103,9 +103,16 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
   let home: string;
   let workspace: string;
   let relay: string;
+  /** How many connects the relay has answered, by its own log. */
+  let connects: () => number;
   let provider: Awaited<ReturnType<typeof startProvider>>;
   const ports: number[] = [];
   const daemons: Array<Awaited<ReturnType<typeof started>>> = [];
+
+  const startRelay = (name: string, ...args: string[]) => started(name, [WRANGLER, 'dev', '--port', '0', '--ip', '127.0.0.1', '--persist-to', join(root, `${name}-state`), ...args], {
+    ...process.env, HOME: join(root, 'wrangler'), USERPROFILE: join(root, 'wrangler'), WRANGLER_SEND_METRICS: 'false', CI: '1',
+  }, RELAY_DIR, (output) => /Ready on http:\/\/127\.0\.0\.1:\d+/.test(output));
+  const addressOf = (output: string): string => `ws://127.0.0.1:${/Ready on http:\/\/127\.0\.0\.1:(\d+)/.exec(output)?.[1]}`;
 
   const startDaemon = async () => {
     const port = await unusedPort();
@@ -150,10 +157,9 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     mkdirSync(workspace);
     writeFileSync(join(workspace, 'package.json'), JSON.stringify({ name: 'adds', version: '1.0.0', scripts: { test: 'node -e "console.log(6 * 7)"' } }));
     provider = await startProvider();
-    const wrangler = await started('the relay', [WRANGLER, 'dev', '--port', '0', '--ip', '127.0.0.1', '--persist-to', join(root, 'relay-state')], {
-      ...process.env, HOME: join(root, 'wrangler'), USERPROFILE: join(root, 'wrangler'), WRANGLER_SEND_METRICS: 'false', CI: '1',
-    }, RELAY_DIR, (output) => /Ready on http:\/\/127\.0\.0\.1:\d+/.test(output));
-    relay = `ws://127.0.0.1:${/Ready on http:\/\/127\.0\.0\.1:(\d+)/.exec(wrangler.output())?.[1]}`;
+    const wrangler = await startRelay('relay');
+    relay = addressOf(wrangler.output());
+    connects = () => wrangler.output().split('GET /v1/connect').length - 1;
     await startDaemon();
   }, patient(180_000));
 
@@ -166,12 +172,15 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
 
   it('pairs, lists sessions, follows one, answers an approval, sleeps, returns to another daemon, and is removed', async () => {
     const at = `?workspace=${encodeURIComponent(workspace)}`;
-    await linkUp(0);
     await local(0, 'POST', `/api/plans/s1/converse/start${at}`, { goal: 'What does this project do?', workspace });
+    // With no phone and no code the computer leaves the relay alone.
+    expect(await local<PhonesResponse>(0, 'GET', '/api/phones')).toEqual({ relay, link: 'off', phones: [] });
+    expect(connects()).toBe(0);
 
     // Pairs, with the code a person would type: a wrong one finds nothing, and the right one the QR code's own invite.
     const phone = new TestPhone();
     const { id, uri } = await local<PairPhoneResponse>(0, 'POST', '/api/phones/pair');
+    await linkUp(0);
     const typed = await local<TypedCodeResponse>(0, 'POST', `/api/phones/pair/${id}/code`);
     expect(typed.relay).toBe(relay);
     await expect(phone.type(relay, `${typed.code.slice(1)}${typed.code[0] === '7' ? '8' : '7'}`)).rejects.toThrow('refused with 404 no-code');
@@ -248,7 +257,9 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
     await local(1, 'DELETE', `/api/phones/${listed.id}`);
     await until(() => phone.socket?.closed === 4003, 'the relay to close the phone');
     await expect(phone.connect()).rejects.toThrow('refused with 403');
-    expect((await local<PhonesResponse>(1, 'GET', '/api/phones')).phones).toEqual([]);
+    // Nobody is left to reach it: the computer leaves, and the relay still tells the phone it was removed.
+    await expect.poll(() => local<PhonesResponse>(1, 'GET', '/api/phones')).toEqual({ relay, link: 'off', phones: [] });
+    await expect(phone.connect()).rejects.toThrow('refused with 403');
 
     // Neither daemon said a word of what passed.
     const log = daemons.map(({ output }) => output()).join('\n');
@@ -256,4 +267,23 @@ describe.skipIf(!installed)('a phone, the real relay and real daemons', () => {
       expect(log).not.toContain(secret);
     }
   }, patient(180_000));
+
+  it('leaves a relay that is stopped alone for as long as it asks, but for one try when a person makes a code', async () => {
+    const stopped = await startRelay('stopped-relay', '--var', 'RELAY_STOP:on');
+    relay = addressOf(stopped.output());
+    connects = () => stopped.output().split('GET /v1/connect').length - 1;
+    home = join(root, 'other-home');
+    mkdirSync(home);
+    await startDaemon();
+    const daemon = daemons.length - 1;
+
+    await local(daemon, 'POST', '/api/phones/pair');
+    await expect.poll(async () => (await local<PhonesResponse>(daemon, 'GET', '/api/phones')).problem)
+      .toBe('The relay is resting and asked this computer to wait 60 minutes.');
+    // Without the wait it would have asked three more times by now.
+    await new Promise((done) => setTimeout(done, 5_000));
+    expect(connects()).toBe(1);
+    await local(daemon, 'POST', '/api/phones/pair');
+    await expect.poll(connects).toBe(2);
+  }, patient(120_000));
 });
