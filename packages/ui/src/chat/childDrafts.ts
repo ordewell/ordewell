@@ -3,6 +3,7 @@ import type { ChildPlanEntry } from '@ordewell/core';
 import type { HostToWebview } from '../shared/protocol';
 import type { ChatBridge } from '../bridge';
 import type { ChildNotice } from './components/ChildPlanPanel';
+import type { KeptDraft } from './touch';
 
 interface ChildDraft {
   text: string;
@@ -22,9 +23,9 @@ export interface ChildComposer {
 
 /** A person may have typed on while the words were out: those stay. */
 function settled(drafts: ChildDrafts, childId: string, words: string, landed: boolean): ChildDrafts {
-  const { [childId]: draft, ...others } = drafts;
+  const draft = drafts[childId];
   if (!draft) return drafts;
-  return landed && draft.text === words ? others : { ...others, [childId]: { text: draft.text } };
+  return { ...drafts, [childId]: { text: landed && draft.text === words ? '' : draft.text } };
 }
 
 /**
@@ -32,10 +33,23 @@ function settled(drafts: ChildDrafts, childId: string, words: string, landed: bo
  * session, so a nested open unmounts it, and a result can come back to a panel
  * that has gone. Words leave only when they land, so a refusal finds them.
  */
-export function useChildDrafts(bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void): (child: ChildPlanEntry) => ChildComposer {
+export function useChildDrafts(
+  bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void,
+  /** Where the words to one child outlive this page. */
+  keptFor?: (childId: string) => KeptDraft,
+): (child: ChildPlanEntry) => ChildComposer {
   const [drafts, setDrafts] = useState<ChildDrafts>({});
   const latest = useRef(drafts);
   latest.current = drafts;
+
+  const written = useRef(drafts);
+  useEffect(() => {
+    const before = written.current;
+    written.current = drafts;
+    for (const childId of new Set([...Object.keys(before), ...Object.keys(drafts)])) {
+      if (before[childId]?.text !== drafts[childId]?.text) keptFor?.(childId).write(drafts[childId]?.text ?? '');
+    }
+  }, [drafts, keptFor]);
 
   useEffect(() => {
     const handler = (msg: HostToWebview) => {
@@ -56,15 +70,16 @@ export function useChildDrafts(bridge: ChatBridge, notify: (notice: ChildNotice)
   return (child) => {
     const childId = child.sessionId;
     const draft = drafts[childId];
+    const text = draft?.text ?? keptFor?.(childId).read() ?? '';
     return {
-      text: draft?.text ?? '',
+      text,
       sending: draft?.sent !== undefined,
       write: (text) => setDrafts((current) => ({ ...current, [childId]: { ...current[childId], text } })),
       send: () => {
-        const { text, sent } = latest.current[childId] ?? { text: '' };
-        if (!text.trim() || sent) return;
-        setDrafts((current) => ({ ...current, [childId]: { text, sent: { words: text, title: child.title } } }));
-        bridge.post({ type: 'messageChild', childId, text });
+        const { text: words, sent } = latest.current[childId] ?? { text };
+        if (!words.trim() || sent) return;
+        setDrafts((current) => ({ ...current, [childId]: { text: words, sent: { words, title: child.title } } }));
+        bridge.post({ type: 'messageChild', childId, text: words });
       },
     };
   };

@@ -126,6 +126,9 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-filter-count { color: var(--ow-fg-secondary); font-variant-numeric: tabular-nums; }
 .phone-filter[aria-pressed='true'] .phone-filter-count { color: inherit; }
 
+/* On a small screen at a large text size those rows would leave the plan a third of it: one row there, moved sideways. */
+@media (max-width: 240px) { .phone-filters { flex: none; flex-wrap: nowrap; overflow-x: auto; } }
+
 /* The way down to this screen, on one line: the main planner whole, and the rest as much as fits. */
 .phone-trail { flex: none; display: flex; align-items: center; padding: 0 var(--phone-side); font: var(--ow-type-small); }
 .phone-trail-step { flex: 0 1 auto; min-width: 2.5em; display: flex; align-items: center; color: var(--ow-fg-muted); }
@@ -195,7 +198,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-details > section:first-child:has(> h3) { margin-top: 28px; }
 .phone-details h3 { margin: 0; padding: 0 0 6px; height: 0; transform: translateY(-24px); color: var(--ow-fg-secondary); font: 600 12px/18px var(--ow-font-sans); white-space: nowrap; }
 .phone-details h3 + * { margin-top: -6px; }
-.phone-details section > :is(p, pre, ul, div:not([class])) { padding-block: var(--ow-space-2); }
+.phone-details section > :is(p, pre, ul, div:not([class]), .task-assignment-readonly) { padding-block: var(--ow-space-2); }
 .phone-details ul { padding-inline-start: var(--ow-space-4); }
 .phone-prompt { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--ow-type-body); }
 .phone-details .task-assignment-label { display: none; }
@@ -206,8 +209,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-field > label, .phone-row, .phone-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--ow-space-3); min-height: var(--phone-hit); }
 .phone-field-label { flex: 0 1 auto; color: var(--ow-fg); }
 .phone-field .ow-select.ow-select { flex: 1 1 7em; min-width: 0; max-width: 100%; min-height: var(--phone-hit); padding-block: 0; padding-inline-start: 0; border: 0; border-radius: 0; background-color: transparent; color: var(--ow-fg-secondary); font: inherit; text-align: end; text-align-last: end; text-overflow: ellipsis; }
-.phone-row { width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
-.phone-row-value { flex: 1 1 0; min-width: 6em; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
+.phone-row { flex-wrap: nowrap; width: 100%; padding: var(--ow-space-1) 0; border: 0; background: none; color: var(--ow-fg); font: inherit; text-align: start; }
+.phone-row-value { flex: 1 1 0; min-width: 0; color: var(--ow-fg-secondary); text-align: end; overflow-wrap: anywhere; }
 .phone-row > svg { flex: none; color: var(--ow-fg-muted); margin-inline-start: calc(-1 * var(--ow-space-2)); }
 .phone-switch > span:first-child { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .phone-switch input { flex: none; margin: 0; min-width: 22px; min-height: 22px; accent-color: var(--ow-accent-fill);
@@ -267,6 +270,14 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .send-btn::after { content: ''; position: absolute; inset: -9px -5px 0; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
 .phone :is(.slash-suggestion-item) { min-height: 44px; }
+
+/* A queued message's controls, small as they look: the one that sends reaches down to the composer, and neither reaches the other. */
+.phone .pending-message-remove, .phone .pending-messages-now { position: relative; }
+.phone .pending-message-remove::after { content: ''; position: absolute; inset: -12px -4px -4px -12px; }
+.phone .pending-messages-now { min-height: 26px; }
+.phone .pending-messages-now::after { content: ''; position: absolute; inset: 0 -4px -8px; }
+/* What went wrong is read whole, and answered, above the keyboard. */
+.phone .error-state { flex: none; padding: var(--ow-space-3) var(--phone-side); }
 
 .phone .activity-group-toggle { position: relative; }
 .phone .activity-group-toggle::after { content: ''; position: absolute; inset: -6px 0; }
@@ -355,6 +366,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .child-task .subtasks { margin: 0; padding: 0 0 0 var(--ow-space-4); }
 .phone .child-task .task-failure-peek, .phone .child-task-note { padding: 0 var(--ow-space-3) var(--ow-space-2); }
 .phone .child-question { padding: 0 var(--ow-space-3) var(--ow-space-3); }
+/* The row above it names the task, and that it waits. */
+.phone .child-question :is(.checkpoint-header, .checkpoint-task) { display: none; }
 .phone .child-question .checkpoint-panel { border: 0; padding: 0; background: none; box-shadow: none; }
 .phone .child-question textarea { width: 100%; padding: var(--ow-space-2) var(--ow-space-3); border: 0; border-radius: var(--ow-space-3); background: var(--ow-bg-code); color: var(--ow-fg); font: inherit; }
 .phone .child-undelivered { margin-top: var(--ow-space-2); padding: var(--phone-inset); border-radius: var(--phone-card); background: var(--ow-surface-card); overflow-wrap: anywhere; }

@@ -10,6 +10,11 @@ export interface FollowOutputOptions {
    * until there is output to follow.
    */
   follow?: boolean;
+  /**
+   * How many messages the reader has sent from this surface. Each new one goes
+   * to the bottom, wherever they had scrolled: theirs and its answer are there.
+   */
+  sent?: number;
 }
 
 /**
@@ -23,7 +28,7 @@ export interface FollowOutputOptions {
  */
 export function useFollowOutput<T extends HTMLElement>(
   content: unknown[],
-  { follow = true }: FollowOutputOptions = {},
+  { follow = true, sent = 0 }: FollowOutputOptions = {},
 ): (el: T | null) => void {
   const elRef = useRef<T | null>(null);
   const pinnedRef = useRef(true);
@@ -33,6 +38,11 @@ export function useFollowOutput<T extends HTMLElement>(
   if (follow !== followRef.current) {
     followRef.current = follow;
     if (follow) pinnedRef.current = true;
+  }
+  const sentRef = useRef(sent);
+  if (sent !== sentRef.current) {
+    sentRef.current = sent;
+    pinnedRef.current = true;
   }
   const detachRef = useRef<(() => void) | null>(null);
 
@@ -77,7 +87,7 @@ export function useFollowOutput<T extends HTMLElement>(
     stick();
   }, [stick]);
 
-  useLayoutEffect(stick, content);
+  useLayoutEffect(stick, [...content, sent]);
 
   return attach;
 }

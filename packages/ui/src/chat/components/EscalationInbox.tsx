@@ -146,7 +146,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
               </span>
             );
             return (
-              <li key={escalation.id} className="escalation-entry" aria-busy={busy !== undefined}>
+              <li key={escalation.id} className="escalation-entry" aria-busy={busy !== undefined} data-waiting-task={escalation.plan ? undefined : escalation.task?.id}>
                 <div className="escalation-entry-head">
                   <span className="escalation-entry-task">{who}</span>
                   {escalation.plan && escalation.task && (

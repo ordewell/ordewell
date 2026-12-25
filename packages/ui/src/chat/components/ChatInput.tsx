@@ -5,7 +5,7 @@ import type { SentFile } from '../../shared/protocol';
 import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
 import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand } from '../../shared/slashCommands';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
-import { useTouch } from '../touch';
+import { useDraftText, useTouch } from '../touch';
 
 interface SlashSuggestion {
   label: string;
@@ -231,7 +231,7 @@ export default function ChatInput({
   resizeImage,
 }: ChatInputProps) {
   const touch = useTouch();
-  const [text, setText] = useState('');
+  const [text, setText] = useDraftText();
   const [attached, setAttached] = useState<readonly AttachedEntry[]>([]);
   const [refusals, setRefusals] = useState<readonly string[]>([]);
   // The files on the composer by key, claimed as each is picked, before it is
@@ -441,7 +441,8 @@ export default function ChatInput({
       for (const { key } of given) claimedRef.current.add(key);
       setAttached((now) => [...given, ...now]);
     }
-    textareaRef.current?.focus();
+    // On touch that would bring the keyboard up, over what is said about it.
+    if (!touch) textareaRef.current?.focus();
   }, [unsent]);
 
   const preparing = attached.some((a) => !a.ready);

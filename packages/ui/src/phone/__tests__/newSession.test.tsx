@@ -94,6 +94,7 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
     screen: vi.fn<PhoneBridge['screen']>(async () => undefined),
     project: vi.fn<PhoneBridge['project']>(async () => undefined),
     started: vi.fn<PhoneBridge['started']>(async () => undefined),
+    drafts: vi.fn<PhoneBridge['drafts']>(async () => undefined),
   } satisfies PhoneBridge;
   const session: PhoneSessionStart = { sessionId: 's1', workspace: start ? start.projects[0]! : '/p/site', connected, scale: 1, ...(start ? { start } : {}) };
   const transport: PhoneTransport = new PhoneTransport(bridge, session);
@@ -259,6 +260,35 @@ describe('a new session', () => {
     await show(pc);
     await chat();
     expect(pc.of('plans.converseStart')).toHaveLength(0);
+  });
+
+  it('gives the app a goal not started yet, finds it on the next page, and lets go of it once it is started', async () => {
+    const pc = await show(computer());
+    goal('Half a goal');
+    const kept = pc.bridge.drafts.mock.lastCall![0];
+    cleanup();
+
+    const next = computer();
+    next.session.drafts = kept;
+    await show(next);
+    expect((screen.getByLabelText('Goal') as HTMLTextAreaElement).value).toBe('Half a goal');
+    await ready();
+    await act(async () => { fireEvent.click(startButton()); });
+    await chat();
+    expect(next.bridge.started).toHaveBeenCalled();
+    expect(next.bridge.drafts.mock.lastCall).toEqual(['']);
+    expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('keeps the goal of a start the computer refused', async () => {
+    const pc = await show(computer());
+    pc.instead['plans.converseStart'] = [() => refused(400, 'No planner is ready.')];
+    goal('Ship it');
+    const kept = pc.bridge.drafts.mock.lastCall![0];
+    await ready();
+    await act(async () => { fireEvent.click(startButton()); });
+    await waitFor(() => expect(startButton().disabled).toBe(false));
+    expect(pc.bridge.drafts.mock.lastCall).toEqual([kept]);
   });
 
   it('moves to another project only once the app has, keeping the goal', async () => {
@@ -542,6 +572,17 @@ describe('the subplanners of a session', () => {
     type(budget(), '60');
     await act(async () => { pc.navigation.goBack(); });
     await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 60_000_000 }]));
+  });
+
+  it('take a tap on the depth while a number typed before it is being saved', async () => {
+    const pc = await settings({ ...ON, delegationDepth: 2 });
+    let answer: () => void = () => undefined;
+    pc.instead['settings.update'] = [() => new Promise((resolve) => { answer = () => { void pc.answer('settings.update', undefined, { run: { delegationTokens: 90_000_000 } }).then(resolve); }; })];
+    await leave(budget(), '90');
+    const more = screen.getByRole('button', { name: 'Maximum depth: one more' }) as HTMLButtonElement;
+    expect(more.disabled).toBe(false);
+    await act(async () => { fireEvent.click(more); answer(); });
+    await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 90_000_000 }, { delegationDepth: 3 }]));
   });
 
   it('hold the depth to its limit', async () => {

@@ -6,8 +6,8 @@ import { useFollowOutput } from '../followOutput';
 // jsdom has no layout, so the log's geometry is faked: a 100px view onto `content` px.
 interface Geometry { content: number; top: number }
 
-function Log({ lines, follow = true }: { lines: string[]; follow?: boolean }) {
-  const ref = useFollowOutput<HTMLDivElement>([lines], { follow });
+function Log({ lines, follow = true, sent }: { lines: string[]; follow?: boolean; sent?: number }) {
+  const ref = useFollowOutput<HTMLDivElement>([lines], { follow, sent });
   return (
     <div data-testid="log" ref={ref}>
       {lines.map((l) => <p key={l}>{l}</p>)}
@@ -24,7 +24,7 @@ function fake(el: HTMLElement, geometry: Geometry): void {
 
 describe('following a live log', () => {
   let geometry: Geometry;
-  let rerender: (lines: string[]) => void;
+  let rerender: (lines: string[], sent?: number) => void;
   let log: HTMLElement;
 
   beforeEach(() => {
@@ -33,7 +33,7 @@ describe('following a live log', () => {
     const view = render(<Log lines={['one']} />);
     log = view.getByTestId('log');
     fake(log, geometry);
-    rerender = (lines) => view.rerender(<Log lines={lines} />);
+    rerender = (lines, sent) => view.rerender(<Log lines={lines} sent={sent} />);
   });
 
   const readerScrollsTo = (top: number): void => {
@@ -54,6 +54,16 @@ describe('following a live log', () => {
     geometry.content = 900;
     rerender(['one', 'two']);
     expect(geometry.top).toBe(100);
+  });
+
+  it('goes to the newest output when the reader sends something of their own, and follows what comes of it', () => {
+    geometry.content = 600;
+    readerScrollsTo(100);
+    rerender(['one'], 1);
+    expect(geometry.top).toBe(600);
+    geometry.content = 900;
+    rerender(['one', 'two'], 1);
+    expect(geometry.top).toBe(900);
   });
 
   it('follows again once the reader is back near the bottom', () => {

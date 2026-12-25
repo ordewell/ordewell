@@ -1,9 +1,10 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createTask, RUN_SETTINGS_DEFAULTS, type Escalation, type RunView } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer } from '../bridge';
 import { PhoneApp } from '../PhoneApp';
+import { PhoneDrafts } from '../drafts';
 import { PhoneNavigation } from '../navigation';
 import { PhoneSessionHost } from '../phoneSessionHost';
 import { PhoneTransport } from '../phoneTransport';
@@ -55,9 +56,9 @@ function computer(connected = true) {
 }
 
 let open: ReturnType<typeof computer>;
-async function show(phone = computer()): Promise<typeof open> {
+async function show(phone = computer(), drafts?: PhoneDrafts): Promise<typeof open> {
   open = phone;
-  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} />);
+  render(<PhoneApp host={open.host} transport={open.transport} navigation={open.navigation} drafts={drafts} />);
   await act(async () => { await open.host.show(); await new Promise((resolve) => { setTimeout(resolve, 0); }); });
   return open;
 }
@@ -127,9 +128,11 @@ describe('the session screen on a phone', () => {
   it('gives a message that never left back to the composer, and does not offer to send it for the person', async () => {
     const phone = await show();
     phone.answers.set('plans.converseMessage', { lost: 'not-made', error: 'The computer is not connected.' });
-    type('hello');
+    type('hello').focus();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
     await waitFor(() => expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('hello'));
+    // The keyboard goes with the focus: over it a small screen has no room for why.
+    expect(document.activeElement).toBe(document.body);
     expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
     expect(phone.count('plans.converseMessage')).toBe(1);
   });
@@ -182,6 +185,56 @@ describe('the session screen on a phone', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
     expect(tab(/^Needs you/).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('answers a task on its own card, however many wait before it', async () => {
+    const shownCards: string[] = [];
+    window.HTMLElement.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) { shownCards.push(this.textContent ?? ''); });
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, id: 'failed:t0:1', task: { id: 't0', ref: '#0', title: 'Another one' } }, waits]);
+    await show(phone);
+    fireEvent.click(tab(/^Plan/));
+    fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(shownCards).toHaveLength(1);
+    expect(shownCards[0]).toContain('#1 Parse the config');
+  });
+
+  it('leaves a failure the planner is on out of what needs the person', async () => {
+    const phone = computer();
+    phone.held.run = runView([{ ...waits, withPlanner: true }]);
+    await show(phone);
+    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Needs you/).getAttribute('aria-label')).toBe('Needs you');
+  });
+
+  it('gives the app a message not sent yet, finds it on the next page, and lets go of it once it is sent', async () => {
+    const keep = vi.fn();
+    await show(computer(), new PhoneDrafts(keep));
+    type('Half a thought');
+    const kept = keep.mock.lastCall![0] as string;
+    cleanup();
+    open.host.release();
+
+    const phone = await show(computer(), new PhoneDrafts(keep, kept));
+    expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('Half a thought');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    expect(phone.count('plans.converseMessage')).toBe(1);
+    expect(keep.mock.lastCall).toEqual(['']);
+  });
+
+  it('shows the person their own message when they send it from further up the chat', async () => {
+    const phone = computer();
+    phone.held.history = [{ role: 'assistant', content: 'Here is the plan.', timestamp: '2026-01-01T00:00:00.000Z' }];
+    await show(phone);
+    const list = document.querySelector<HTMLElement>('#view-chat .message-list')!;
+    let top = 100;
+    Object.defineProperties(list, { clientHeight: { get: () => 100 }, scrollHeight: { get: () => 900 }, scrollTop: { get: () => top, set: (to: number) => { top = to; } } });
+    fireEvent.scroll(list);
+    type('hello');
+    expect(top).toBe(100);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /send/i })); });
+    expect(top).toBe(900);
   });
 
   it('gives the app a title it takes, however long the task\'s is', async () => {
