@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## [0.18.10] - 2026-12-25
+
+### Changed
+
+- **A task keeps its number for the whole session**, through edits, reorders,
+  restarts and forks. A number is never given twice, so a list can have gaps
+  (#800).
+- **Needs you cards are shorter:** one line and buttons with their whole names,
+  with the rest under **Details**. While the planner is on a failure, the card
+  says so and asks nothing of you. A plain retry is no longer advised (#809).
+- **Delegated work has no overall limit**, neither on the tasks a plan hands over
+  nor on those a child plan holds. A long session was refused its ninth for
+  good. Depth, budget, time and Parallel still apply. Subplanners, which take
+  this work, are experimental and off by default (#812).
+- **The one-time note asking for feedback or a star now comes after your first
+  merged work**, not only after a run where every task passed (#813).
+
+### Fixed
+
+- **A rewritten plan no longer loses a new task without a word** when it reuses
+  a finished task's ID. The planner is told what was not taken (#802).
+- **A planner on a local model (Ollama, LM Studio) notices when the server
+  silently cuts its prompt**, stays under what the server reads and says which
+  setting to raise (#801).
+- **Parallel tool calls from Ollama and Gemini's OpenAI-compatible endpoint all
+  run**, instead of being joined into one that cannot be read (#818; thanks
+  @FayazNoor).
+- **In a workspace of several repositories, subplanners and reviewers can read
+  the folders it shares**, such as `docs` (#819).
+- **Sending a message takes you to it** when you had scrolled up in the chat
+  (#815).
+
 ## [0.18.9] - 2026-12-25
 
 ### Added
