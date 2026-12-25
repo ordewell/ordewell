@@ -810,7 +810,8 @@ export interface IWorktreeIsolation {
    * repo's integration branch. If any merge conflicts or fails, it is aborted
    * and the merges already made for the task are reset away, so `merged`
    * always means the whole task landed. Serialized inside the module; among
-   * tasks waiting at once the lowest plan order goes first. On anything but
+   * tasks waiting at once the first in the plan's list, by `place`, goes
+   * first. On anything but
    * `merged` the worktrees and refs stay, and nothing is resolved here: a
    * conflict is repaired, if at all, by a new attempt of the task in its own
    * worktree (ADR-0015), never inside this queue. A read-only task's record
@@ -825,7 +826,7 @@ export interface IWorktreeIsolation {
    * without one, the record's earlier commit, else the task title. A commit
    * the runner made is never rewritten.
    */
-  integrate(task: Task, run: IsolationRun, persist?: () => void, commit?: HandoffCommit): Promise<IsolationOutcome>;
+  integrate(task: Task, run: IsolationRun, persist?: () => void, commit?: HandoffCommit, place?: number): Promise<IsolationOutcome>;
 
   /**
    * What git says of the tasks' landed work now. Reads only and takes no turn:

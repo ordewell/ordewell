@@ -14,6 +14,7 @@ import { PERSON_SPOKE, type PlanTurnInput } from './PlanTurns';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { STOPPED_ABOVE } from './runHolds';
 import type { SlotPool } from './SlotPool';
+import type { TaskNumbers } from './TaskNumbers';
 import { taskRefOf } from './TaskRefs';
 
 /**
@@ -54,6 +55,8 @@ export interface ChildSeatHost {
   plan(): LegacyPlanState | null;
   /** The plan's tasks as they stand. */
   tasks(): readonly Task[];
+  /** The numbers it gave. */
+  numbers?(): TaskNumbers;
   /** A copy of them, for a surface. */
   snapshot(): Task[];
   run(): RunView;
@@ -158,6 +161,7 @@ export class ChildSeat implements NodeSeat {
       view: () => this.seenFromAbove(),
       hear: (text) => this.hearPerson(text),
       tasks: () => host.tasks(),
+      ...(host.numbers ? { numbers: () => host.numbers!() } : {}),
       waitsFor: () => this.waitsFor(),
       question: (taskId) => (host.awaitsCheckpoint(taskId) ? host.checkpointQuestion(taskId) : undefined),
       checkpoints: () => asking(),

@@ -1,11 +1,12 @@
 import { taughtForbiddenFields } from '../models/TaskKind';
 import {
   Task, RunnerId, flattenTasks,
-  addTaskToPlan, updateTaskInPlan, renumberTasks,
+  addTaskToPlan, updateTaskInPlan,
   inheritedOps, waitsMidAttempt,
 } from '../models/Task';
 import { v4 as uuidv4 } from 'uuid';
 import { resolveTaskRef } from './TaskRefs';
+import { goneTaskText, numberTasks, NO_NUMBERS, type TaskNumbers } from './TaskNumbers';
 import { taskPlacement } from './PlanTree';
 import * as PlanGraph from './PlanGraph';
 import { AFTER_ALL } from './AfterAll';
@@ -57,7 +58,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     `    {"op":"rearm","taskId":"<id or #order>","changes"?:{${updateChanges},"replaces"?:["<id or #order>"]}}`,
     '  ]}',
     tools ? '- For sweeping changes, you may instead call submit_plan with the full plan.' : '- For sweeping changes, you may instead emit a full {"tasks":[...]} plan JSON.',
-    'Every "<id or #order>" ref in a batch resolves against the plan shown above, before any op in the batch runs — an earlier remove/merge/split never shifts what a later "#N" means. "#N" is top-level task N; a subtask is named by its dotted label ("#2.1"), as the plan lists it.',
+    'A task keeps its "#N" (a subtask, "#2.1") for good and no other is ever given it, so in a prompt name a task you are adding by its title.',
     'Give "add", "merge", or "split" a "handle" (any name you choose, unused elsewhere in this batch) to let a LATER op in the same batch reference the task it produces — for "split", the handle names its last part. A handle used before its defining op is rejected.',
     `When creating or changing tasks, set "assignedRunner" and "assignedModel" ({"modelId","modelLabel","thinkingEffort"?}) using only the runners and models ${tools ? 'list_runners and list_models return' : 'listed in <available_models>'}.`,
     'Set "readOnly": true on a task that must land nothing: it runs tests, scripts and builds sealed through Ordewell run_command (no network), and may try changes in its throwaway worktree, which is thrown away when it ends. Never on an ops task, and "readOnly": false to lift it; you never set "taskMode". A task you move, split or edit keeps being read-only or not unless you say otherwise, and so do the subtasks of a read-only task you add.',
@@ -65,7 +66,7 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     '"loop" makes a task the check of a loop (see LOOPS in your instructions): {"body": ["<id, #order or handle>", ...], "maxRounds"?: 1 to 10}; null drops the loop. A handle cannot be referenced before the op that defines it, so adding a loop takes three ops in this order: "add" the check without "loop", with a "handle"; "add" each body task, depending on the check\'s handle, with a handle of its own; then "update" the check, by its handle, with "loop": {"body": [the body handles]}.',
     'Keep dependencies consistent: no cycles, no references to removed tasks, and never touch running or completed tasks — "rearm" is the one exception, below.',
     ...(tools ? ['edit_plan checks the batch when you call it and applies it at once, whole or not at all: it answers with what it changed and the id and ref of each task it added, or with the error to fix, having changed nothing — call it again in the same reply. Each call is a batch of its own against the plan as it then stands, and a later call, run_task or retry_task in the same reply may name a task an earlier call added by the handle it gave.'] : []),
-    'Just declare the dependencies you want: they alone decide when a task starts, wherever it is listed. An edit that adds one, or a new prerequisite, moves no task, so every "#N" keeps its meaning.' + executionNote,
+    'Just declare the dependencies you want: they alone decide when a task starts, wherever it is listed.' + executionNote,
     'Flipping "type" between "ai", "user" and "script" is a content change, not just a label: an update to "user" needs "userSteps" in the SAME op, an update to "ai" needs "prompt", and an update to "script" needs "commands" or "script" — the fields the old type had and the new one does not are cleared automatically (flipping to "user" also makes the task HITL). Only a task that has not started can flip to or from "script".',
     'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
     '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one; to drop one, send the rest; [] removes them all. Name only a task skill the session lists, or one a task it depends on creates at .ordewell/skills/<name>/SKILL.md and names in its prompt.',
@@ -123,13 +124,13 @@ type RefResolution = { id: string } | { error: string };
  * Resolve an op's task reference to a task id: a batch handle, or anything
  * {@link resolveTaskRef} reads.
  *
- * Order labels and title matches are pinned to `originalTree` — the plan as it
- * stood before the batch began — so an earlier op's renumbering can never
- * make a later op's "#4" land on a different task than the planner saw. A
- * literal id has no such drift (ids are stable across mutations), so id
- * matches check `liveTree` — the batch's current, mutated tasks — which is
- * also how a later op reaches a task created earlier in the same batch
- * without a handle (e.g. a split's own chained parts).
+ * Numbers and title matches are read in `originalTree`, the plan as it stood
+ * before the batch began: a task the batch adds has no number before its end,
+ * and an earlier op may give a task a title another one had. An id is read in
+ * `liveTree`, the batch's current tasks, which is also how a later op reaches a
+ * task created earlier in the same batch without a handle (e.g. a split's own
+ * chained parts). A number whose task left the plan is refused with what
+ * became of it.
  */
 function resolveRef(
   ref: unknown,
@@ -139,6 +140,7 @@ function resolveRef(
   handleId: Map<string, string>,
   opIndex: number,
   earlierHandles: ReadonlyMap<string, string>,
+  numbers: TaskNumbers,
 ): RefResolution {
   if (typeof ref !== 'string' && typeof ref !== 'number') return { error: `invalid reference "${String(ref)}"` };
   const s = String(ref).trim();
@@ -157,7 +159,8 @@ function resolveRef(
 
   if (findInTasks(liveTree, s)) return { id: s };
   const task = resolveTaskRef(originalTree, s);
-  return task ? { id: task.id } : { error: `task "${s}" not found` };
+  if (task) return { id: task.id };
+  return { error: goneTaskText(numbers, originalTree, s) ?? `task "${s}" not found` };
 }
 
 function findInTasks(tasks: readonly Task[], id: string): Task | undefined {
@@ -228,6 +231,8 @@ export interface ApplyTaskOpsResult {
   handles?: ReadonlyMap<string, string>;
   /** On ok, for each task a merge or split built, the ids of the plan's tasks it was built from. */
   builtFrom?: ReadonlyMap<string, readonly string[]>;
+  /** On ok, the plan's numbers as `tasks` leaves them. */
+  numbers?: TaskNumbers;
 }
 
 function refused(tasks: readonly Task[], refusals: OpRefusal[]): ApplyTaskOpsResult {
@@ -249,7 +254,8 @@ const NO_CATALOG: AssignmentCatalog = { modelsByRunner: {} };
  * gave, each with the id of the task it made (ADR-0022 P2): this batch may
  * name those tasks by them, and may not give one of them again. `intakeRules`
  * is what a task this batch adds may delegate, and the repo group its `repos`
- * are held to, as the plan's intake reads them.
+ * are held to, as the plan's intake reads them. `numbers` are the ones the plan
+ * gave: what the batch adds takes the next.
  */
 export function applyTaskOps(
   currentTasks: readonly Task[],
@@ -258,6 +264,7 @@ export function applyTaskOps(
   catalog?: AssignmentCatalog,
   earlierHandles: ReadonlyMap<string, string> = new Map(),
   intakeRules: Pick<IntakeCatalog, 'delegationRefusal' | 'sealsScripts' | 'repos' | 'attachments'> = {},
+  numbers: TaskNumbers = NO_NUMBERS,
 ): ApplyTaskOpsResult {
   const opLabel = (i: number): OpRef => ({ number: i + 1, kind: ops[i].op });
   let tasks: Task[] = JSON.parse(JSON.stringify(currentTasks));
@@ -295,7 +302,8 @@ export function applyTaskOps(
       errors.push({ op: opLabel(i), message: `handle "${handle}" already names a task an earlier edit in this reply added: choose another` });
       continue;
     }
-    if (resolveTaskRef(currentTasks, handle)) {
+    // A number is a task's own for good, so one no task has is no name to give either.
+    if (resolveTaskRef(currentTasks, handle) || /^#?\d+(\.\d+)*$/.test(handle.trim())) {
       errors.push({ op: opLabel(i), message: `handle "${handle}" collides with an existing task reference` });
       continue;
     }
@@ -310,7 +318,7 @@ export function applyTaskOps(
     for (const d of Array.isArray(deps) ? deps : []) {
       // Read where the plan's graph is, never written out here (ADR-0077).
       if (d === AFTER_ALL) { ids.push(AFTER_ALL); continue; }
-      const r = resolveRef(d, currentTasks, tasks, handleOwner, handleId, opIndex, earlierHandles);
+      const r = resolveRef(d, currentTasks, tasks, handleOwner, handleId, opIndex, earlierHandles, numbers);
       if ('error' in r) { bad.push(`${String(d)} (${r.error})`); continue; }
       if (!liveFlat.some((t) => t.id === r.id)) { bad.push(`${String(d)} (no longer exists in this batch)`); continue; }
       ids.push(r.id);
@@ -379,7 +387,7 @@ export function applyTaskOps(
     opIndex: number,
     rearm = false,
   ): { target: Task; changes: Partial<Task>; fields: string[]; cleared: (keyof Task)[] } | { error: string } => {
-    const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, opIndex, earlierHandles);
+    const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, opIndex, earlierHandles, numbers);
     if ('error' in ref) return { error: ref.error };
     const found = findInTasks(tasks, ref.id);
     if (!found) return { error: `task "${op.taskId}" no longer exists in this batch (removed, merged, or split by an earlier op)` };
@@ -468,7 +476,7 @@ export function applyTaskOps(
         break;
       }
       case 'remove': {
-        const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, i, earlierHandles);
+        const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, i, earlierHandles, numbers);
         if ('error' in ref) { errors.push({ op: label, message: `${ref.error}` }); break; }
         const target = findInTasks(tasks, ref.id);
         if (!target) { errors.push({ op: label, message: `task "${op.taskId}" no longer exists in this batch (removed, merged, or split by an earlier op)` }); break; }
@@ -481,7 +489,7 @@ export function applyTaskOps(
         break;
       }
       case 'reorder': {
-        const refs = (op.taskIds ?? []).map((r) => resolveRef(r, currentTasks, tasks, handleOwner, handleId, i, earlierHandles));
+        const refs = (op.taskIds ?? []).map((r) => resolveRef(r, currentTasks, tasks, handleOwner, handleId, i, earlierHandles, numbers));
         const badRef = refs.find((r): r is { error: string } => 'error' in r);
         if (badRef) { errors.push({ op: label, message: `${badRef.error}` }); break; }
         const resolved = (refs as { id: string }[]).map((r) => findTopLevel(tasks, r.id));
@@ -492,17 +500,18 @@ export function applyTaskOps(
           break;
         }
         const byId = new Map(tasks.map((t) => [t.id, t]));
-        tasks = renumberTasks(orderIds.map((id) => byId.get(id)!));
+        tasks = orderIds.map((id) => byId.get(id)!);
         summary.push('Reordered tasks');
         break;
       }
       case 'merge': {
-        const refs = (op.taskIds ?? []).map((r) => resolveRef(r, currentTasks, tasks, handleOwner, handleId, i, earlierHandles));
+        const refs = (op.taskIds ?? []).map((r) => resolveRef(r, currentTasks, tasks, handleOwner, handleId, i, earlierHandles, numbers));
         const badRef = refs.find((r): r is { error: string } => 'error' in r);
         if (badRef) { errors.push({ op: label, message: `${badRef.error}` }); break; }
         const resolved = (refs as { id: string }[]).map((r) => findTopLevel(tasks, r.id));
         if (resolved.some((t) => !t)) { errors.push({ op: label, message: `unknown task in merge list (already removed, merged, or split by an earlier op)` }); break; }
-        const toMerge = [...new Map(resolved.map((t) => [t!.id, t!])).values()].sort((a, b) => a.order - b.order);
+        const named = new Set(resolved.map((t) => t!.id));
+        const toMerge = tasks.filter((t) => named.has(t.id));
         if (toMerge.length < 2) { errors.push({ op: label, message: `merge needs at least two tasks` }); break; }
         const locked = toMerge.map((t) => reshapeRefusal(t, 'merged') ?? lockedInSubtree(t, 'merged') ?? loopReshapeRefusal(tasks, t, 'merged')).find((refusal) => refusal !== null);
         if (locked) { errors.push({ op: label, message: `${locked}` }); break; }
@@ -562,10 +571,10 @@ export function applyTaskOps(
         break;
       }
       case 'split': {
-        const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, i, earlierHandles);
+        const ref = resolveRef(op.taskId, currentTasks, tasks, handleOwner, handleId, i, earlierHandles, numbers);
         if ('error' in ref) { errors.push({ op: label, message: `${ref.error}` }); break; }
         const target = findTopLevel(tasks, ref.id);
-        if (!target) { errors.push({ op: label, message: `task "${op.taskId}" not found` }); break; }
+        if (!target) { errors.push({ op: label, message: `task "${op.taskId}" is not a top-level task still in the plan` }); break; }
         const locked = reshapeRefusal(target, 'split') ?? lockedInSubtree(target, 'split') ?? loopReshapeRefusal(tasks, target, 'split');
         if (locked) { errors.push({ op: label, message: `${locked}` }); break; }
         const parts = op.parts ?? [];
@@ -683,5 +692,6 @@ export function applyTaskOps(
     told.add(key);
     return true;
   });
-  return { ok: true, tasks, errors: [], refusals: [], summary, handles: handleId, adjustments: standingAdjustments, builtFrom };
+  const numbered = numberTasks(currentTasks, tasks, numbers, { made: builtFrom });
+  return { ok: true, tasks: numbered.tasks, numbers: numbered.numbers, errors: [], refusals: [], summary, handles: handleId, adjustments: standingAdjustments, builtFrom };
 }

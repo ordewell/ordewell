@@ -70,7 +70,7 @@ export type ForcedStart = { queued: false } | { queued: true; pastGate: readonly
 
 /** What the start rule reads: the plan, the holds, and the open isolated run. */
 export interface StartRuleInput {
-  store: Pick<PlanStore, 'allTasks' | 'get' | 'isCompleted' | 'isSkipped' | 'isOps' | 'resolveTaskRunner'>;
+  store: Pick<PlanStore, 'allTasks' | 'get' | 'isCompleted' | 'isSkipped' | 'isOps' | 'placeOf' | 'resolveTaskRunner'>;
   /** Task ids pulled out of the scheduler (cancelled, marked not done, or a start that could not reach its runner), with why when the caller has it. */
   onHold: Pick<ReadonlySet<string>, 'has'> & Partial<Pick<ReadonlyMap<string, string>, 'get'>>;
   /** The user's approval record (ADR-0035). */
@@ -115,7 +115,7 @@ export interface ReadyTaskExclusion {
 }
 
 export interface Readiness {
-  /** The tasks to start, lowest order first, capped at the free slots; what only waits outside the checkout has a cap of its own. */
+  /** The tasks to start, first in the list first, capped at the free slots; what only waits outside the checkout has a cap of its own. */
   ready: Task[];
   /** How many tasks nothing holds back, before the slot cap. */
   candidateCount: number;
@@ -141,7 +141,7 @@ export function planStartWaits(input: StartRuleInput): Map<string, StartWait[]> 
 }
 
 /**
- * The scheduler's pick: what nothing holds back, lowest order first, no more
+ * The scheduler's pick: what nothing holds back, first in the list first, no more
  * than the free slots of `maxParallel` with `active` taken. A script that only
  * waits outside the checkout takes none of them (ADR-0059 L1).
  */
@@ -150,7 +150,7 @@ export function selectReadyTasks(input: ReadinessInput): Readiness {
   const judged = input.store.allTasks
     .filter((task) => !input.within || input.within.has(task.id))
     .map((task) => ({ task, waits: waitsOf(task, input, undefined, plan) }));
-  const candidates = judged.filter(({ waits }) => waits.length === 0).map(({ task }) => task).sort((a, b) => a.order - b.order);
+  const candidates = judged.filter(({ waits }) => waits.length === 0).map(({ task }) => task).sort((a, b) => input.store.placeOf(a.id) - input.store.placeOf(b.id));
   let slots = input.maxParallel - input.active;
   let waits = MAX_WAITS_AT_ONCE - input.activeWaits;
   return {

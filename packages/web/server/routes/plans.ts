@@ -5,6 +5,7 @@ import {
   NoPlanError,
   parseExecutionCommand,
   resolveUserTaskRef,
+  goneTaskText,
   surfacePlan,
   surfacePlanState,
   TaskControlError,
@@ -64,9 +65,18 @@ import { answerPlan } from '../phone/lightCopy';
 import { callerWorkspace, sameWorkspace } from './liveSession';
 import { callerMachine, recordedMachine, userActor } from './machine';
 
-/** The id of the task a reference names, as the seam resolves it — the user's unique id prefix included; the reference itself when the plan holds no such task, for the seam to refuse. */
+/**
+ * The id of the task a reference names, as the seam resolves it — the user's
+ * unique id prefix included; the reference itself when the plan holds no such
+ * task, for the seam to refuse. A number whose task is gone is refused here
+ * with what became of it.
+ */
 function idOfRef(session: ReturnType<OrchestratorPool['session']>, ref: string): string {
-  return resolveUserTaskRef(session.planState?.tasks ?? [], ref)?.id ?? ref;
+  const { tasks = [], taskNumbers } = session.planState ?? {};
+  const task = resolveUserTaskRef(tasks, ref, taskNumbers);
+  const gone = task ? undefined : goneTaskText(taskNumbers, tasks, ref);
+  if (gone) throw new TaskControlError(gone);
+  return task?.id ?? ref;
 }
 
 /** One execution button's command, run as the user (ADR-0029): a refusal becomes the 400 the surface already shows. */

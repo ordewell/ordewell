@@ -1,4 +1,4 @@
-import { DaemonRefusal, resolveUserTaskRef, type RunTask, type TreePlanRow } from '@ordewell/core';
+import { DaemonRefusal, goneTaskText, resolveUserTaskRef, type RunTask, type TreePlanRow } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { sanitize, truncate } from '../tui/ansi';
 import { andBelow, livePlansBelow } from '../tui/state';
@@ -43,7 +43,9 @@ export async function findBelow(api: ApiClient, sessionId: string, written: stri
   const { at } = await api.getPlanTree(sessionId, { under: named.path }).catch((err: unknown) => { throw new Error(belowFailure(err, 'reach a task in a subplanner\'s plan')); });
   if (!at) throw new Error(`"${named.path}" names no plan below this one. \`ordewell plans\` lists them.`);
   const { run } = await api.getChild(sessionId, at.sessionId);
-  const task = resolveUserTaskRef(run.tasks, named.ref);
+  const task = resolveUserTaskRef(run.tasks, named.ref, run.taskNumbers);
+  const gone = task ? undefined : goneTaskText(run.taskNumbers, run.tasks, named.ref);
+  if (gone) throw new Error(`In p${planNamed(at).slice(1)}, ${gone}`);
   if (!task) throw new Error(`P${planNamed(at).slice(1)} has no task "${named.ref}". \`ordewell plans ${named.path}\` shows its tasks.`);
   return { written, plan: at, task };
 }

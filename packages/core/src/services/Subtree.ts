@@ -4,6 +4,7 @@ import { onOneLine } from '../models/lineBreaks';
 import { ambiguousPath, nodesNamed, parentPath, type NodePath } from '../models/TreeEvent';
 import { textHead } from '../utils/textCut';
 import { handoffAttempt, handoffLogs, loggedHandoff, type TaskLogReader } from './readTask';
+import type { TaskNumbers } from './TaskNumbers';
 import { taskRefOf } from './TaskRefs';
 
 /** One node as a tree's log names it (ADR-0058 S3). */
@@ -19,6 +20,8 @@ export interface NodePlan {
   node: NodePath;
   tasks: readonly Task[];
   logs: TaskLogReader;
+  /** The numbers it gave, read when a reference names no task of it. */
+  numbers?: () => TaskNumbers | undefined;
   /** It hangs from a task that something else made good or that was not needed, so what failed in it is nobody's to decide. */
   superseded?: true;
 }
@@ -36,6 +39,8 @@ export interface SubtreeSource {
   nodes(): readonly SubtreeNode[];
   /** What a node's session file holds of its plan, which is read only when asked for (ADR-0055 D17). */
   plan(node: SubtreeNode): readonly Task[] | undefined;
+  /** The numbers that plan gave. */
+  numbers?(node: SubtreeNode): TaskNumbers | undefined;
   logs(node: SubtreeNode): TaskLogReader;
 }
 
@@ -71,7 +76,7 @@ export class Subtree {
 
   private planOf(node: SubtreeNode): NodePlan | undefined {
     const tasks = this.source.plan(node);
-    return tasks && { node: node.path, tasks, logs: this.source.logs(node) };
+    return tasks && { node: node.path, tasks, logs: this.source.logs(node), numbers: () => this.source.numbers?.(node) };
   }
 
   /**
@@ -151,7 +156,7 @@ export class Subtree {
   /** The same as a reference is pinned against it. */
   readonly below = (path: string): BelowPlan | undefined => {
     const plan = this.at(path);
-    return plan && { node: plan.node, tasks: plan.tasks, logs: handoffLogs(plan.logs) };
+    return plan && { node: plan.node, tasks: plan.tasks, logs: handoffLogs(plan.logs), ...(plan.numbers ? { numbers: plan.numbers } : {}) };
   };
 }
 
@@ -242,7 +247,7 @@ const OWN_FINDING = /^F[1-9][0-9]*$/;
  */
 export function takeReport<H extends Handoff & { promote?: string[]; open?: string[] }>(report: H, { plan, subtree, tokens }: ReportInput): HandoffCheck<H> {
   const all = new Set(flattenTasks(plan.tasks).map((t) => t.id));
-  const pins: HandoffPins = { logs: handoffLogs(plan.logs), node: plan.node, readable: all, crossing: true, ...(subtree ? { below: subtree.below } : {}) };
+  const pins: HandoffPins = { logs: handoffLogs(plan.logs), node: plan.node, readable: all, crossing: true, ...(plan.numbers ? { numbers: plan.numbers } : {}), ...(subtree ? { below: subtree.below } : {}) };
   const checked = checkHandoff(report, '', plan.tasks, pins);
   if (!checked.ok) return checked;
   const below = subtree?.plans() ?? [];

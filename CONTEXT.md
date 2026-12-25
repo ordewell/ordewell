@@ -379,8 +379,8 @@ and the **Planner briefing** after them. A block the live context already
 holds is not sent again: the plan block goes whole once per live context, with
 its read and edit protocol, and every later turn carries a `<plan_changes>`
 block of the tasks added or changed, the tasks removed and what runs now. It
-goes whole again when a task's reference changed (a reorder, or an insert or
-removal that renumbers) and after anything that drops the live context or
+goes whole again when the list's order changed (a reorder, or a task put between
+others) or a task's reference did, and after anything that drops the live context or
 leaves the last whole block uncertain: a reset, a compaction, a turn that
 failed, was stopped or was abandoned (ADR-0012 T10). The catalog block follows
 the same rule. A plan past 60 tasks lists only the ones a planner acts on, the
@@ -2575,7 +2575,7 @@ D11).
 **Integration branch** — `ordewell/<run-id>/integration`, the one branch a run's
 work lands on (in each repo of the group, under ADR-0014, where landing a task is
 atomic across the repos it changed). Each task that passes its Verdict is merged into it with
-`git merge --no-ff`, one at a time, lowest plan order first among the tasks
+`git merge --no-ff`, one at a time, the first in the plan's list first among the tasks
 waiting, so the history is reproducible and each task is attributable to a merge
 commit. A merge conflict is aborted and reported; before it reaches the user it
 gets a bounded, evidenced *conflict repair* (ADR-0015), and only an unrepaired
@@ -3048,9 +3048,9 @@ not a running agent's internal state.
 
 **Task reference (`TaskRefs`)** — how anyone names a task in *the plan*: its id,
 its **label** with or without `#` (`#2`, `2`, or `#2.1` for the first subtask of
-task 2), or its exact title. A label is the task's order under its parent,
+task 2), or its exact title. A label is the task's *number* under its parent,
 written as the full path from the top level at any depth (`#3.2.1`): subtask
-orders restart at 1 under each parent, so `#N` always means top-level task N and
+numbers start at 1 under each parent, so `#N` always means top-level task N and
 a subtask is reachable only by its dotted label. Every planner read tool
 (`task_query`, `task_output`, `task_diff`) names a task by that label, never by
 a bare order. One module
@@ -3061,10 +3061,19 @@ execution commands, the CLI and TUI commands read the same grammar. A reference
 the user types may also be a unique prefix of a task's id
 (`resolveUserTaskRef`): the CLI, the TUI and the command seam's user controls
 read it, never a model's reference. A batch handle is the one
-reference `applyTaskOps` adds on top, and order labels and titles in a batch
-resolve against the plan as it stood before the batch began.
+reference `applyTaskOps` adds on top; it is never a number.
 *Avoid:* "#N" for a subtask, resolving an order against a flattened task list;
 `TaskRef` (the structural dependency-edit type) for a written reference.
+
+**Task number (`order`, `TaskNumbers`)** — the `#3` a task is named by: given once
+within its parent and never to another task, for the life of the session,
+restarts and forks included (ADR-0012 T11). It says nothing of the task's
+*place*, which is where it stands in the plan's list and what decides which
+waiting task starts first; the planner's `reorder` changes places only. So a list
+may have gaps and stand out of sequence. The plan saves in `taskNumbers` the
+highest number given and what became of each number no task has now, and
+`goneTaskText` says so to whoever names one.
+*Avoid:* "renumber", reading `order` as a position, sorting a list by it.
 
 **Runner set** — the ordered `runners: RunnerId[]` a plan may execute across,
 carried on *the plan* and the session. Every task carries an `assignedRunner`
@@ -3215,9 +3224,7 @@ depth. `PlanTree` owns the target restrictions and cycle check; direct edits,
 planner batches and whole-plan intake all read them. A planner batch is checked
 on its final graph, so a later op may finish an earlier rewire. Adding a
 dependency moves no task, the planner's edit, the user's or a park's (ADR-0074
-P3) alike: a task may be listed ahead of what it waits for, and its number keeps
-its meaning (ADR-0012 T11). Only a removal, a merge, a split, a rewrite of the
-plan or the planner's `reorder` changes numbers. A `merged` or `parts[i]`
+P3) alike: a task may be listed ahead of what it waits for (ADR-0012 T11). A `merged` or `parts[i]`
 spec's own `dependencies` are read like any task's and joined to what the merged
 tasks or the split task had, each id once; a part that names the task being split
 is refused, since the part before it already stands for what it did.

@@ -56,14 +56,14 @@ export interface ChildTaskRow {
   stage: number;
 }
 
-/** The plan's top-level tasks by stage and order. Never "Waiting for merge": a child's work lands in its parent's by itself (ADR-0055), so that merge is not the person's to make. */
+/** The plan's top-level tasks by stage, each stage in the plan's own order. Never "Waiting for merge": a child's work lands in its parent's by itself (ADR-0055), so that merge is not the person's to make. */
 export function childTaskRows(plan: Task[], run: readonly RunTask[]): ChildTaskRow[] {
   const stages = stagesOf(plan);
   return plan.map((task): ChildTaskRow => {
     const live = findTask(run, task.id);
     const row = cardRowView(task, live, { tasks: plan });
     return { task, live, row, look: statusOf(row.status), stage: stages.get(task.id)! };
-  }).sort((a, b) => a.stage - b.stage || a.task.order - b.task.order);
+  }).sort((a, b) => a.stage - b.stage);
 }
 
 /** A plan this long is drawn whole; a longer one shows at most as many rows and folds the rest, so the conversation stays in reach. */
@@ -163,7 +163,7 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
           : <p className="child-task-note">{question}</p>)}
       </div></div>
       {task.subtasks.length > 0 && <ul className="subtasks">
-        {[...task.subtasks].sort((a, b) => a.order - b.order).map((sub) => drawTask(sub, { order: task.order, label: row.orderLabel }))}
+        {task.subtasks.map((sub) => drawTask(sub, { order: task.order, label: row.orderLabel }))}
       </ul>}
     </li>;
   };

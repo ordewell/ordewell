@@ -1,5 +1,5 @@
 import { codexSandboxNotice } from '@ordewell/core';
-import { noExecutorRefusal, dependentsNotice, dependentsOf, loopLeaveNotice, loopRemovalRefusal, pastGateConfirmation, titledRefs, resolveUserTaskRef } from '@ordewell/core/plan-utils';
+import { goneTaskText, noExecutorRefusal, dependentsNotice, dependentsOf, loopLeaveNotice, loopRemovalRefusal, pastGateConfirmation, titledRefs, resolveUserTaskRef } from '@ordewell/core/plan-utils';
 import { refFor, titledRefFor, type ModelView, type TaskView, type TuiState } from '../state';
 import { assignedModelFor, modesForTask } from '../taskAssignment';
 import { picker, pickerItemsFor } from './pickers';
@@ -279,12 +279,12 @@ export function taskCommand(
   return withSession(state, (sessionId) => {
     if (!token) return fail(state, 'Which task? Pass a task id or its number in the plan.');
     const taskId = resolveTaskId(state, token);
-    if (!taskId) return fail(state, `No task matching "${token}" in the current plan.`);
+    if (!taskId) return fail(state, goneTaskText(state.run.taskNumbers, state.tasks, token) ?? `No task matching "${token}" in the current plan.`);
     return run(sessionId, taskId);
   });
 }
 
 /** Users refer to tasks by the number shown in the plan pane as often as by id. */
 export function resolveTaskId(state: TuiState, token: string): string | null {
-  return resolveUserTaskRef(state.tasks, token)?.id ?? null;
+  return resolveUserTaskRef(state.tasks, token, state.run.taskNumbers)?.id ?? null;
 }

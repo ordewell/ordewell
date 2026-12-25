@@ -2,7 +2,7 @@ import type { MachineLabel } from '../models/Machine';
 import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
-import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlacedTask, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -220,8 +220,8 @@ export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' 
 
 /** The phase-tagged shape of {@link SurfacePlan}. */
 export type SurfacePlanState = (
-  | (Omit<Extract<PlanState, { phase: 'planning' }>, 'pendingTasks'> & { pendingTasks: SurfaceTask[] })
-  | (Omit<Extract<PlanState, { phase: 'executing' }>, 'pendingTasks' | 'executionLog'> & { pendingTasks: SurfaceTask[]; executionLog: SurfaceTask<TaskSnapshot>[] })
+  | (Omit<Extract<PlanState, { phase: 'planning' }>, 'pendingTasks'> & { pendingTasks: PlacedTask<SurfaceTask>[] })
+  | (Omit<Extract<PlanState, { phase: 'executing' }>, 'pendingTasks' | 'executionLog'> & { pendingTasks: PlacedTask<SurfaceTask>[]; executionLog: PlacedTask<SurfaceTask<TaskSnapshot>>[] })
 ) & { revision?: string };
 
 export type SerializedPlan = {
@@ -233,6 +233,7 @@ export type SerializedPlan = {
   /** The planner paused on its context, so a surface can say why and offer Retry compaction. */
   plannerContextPause?: LegacyPlanState['plannerContextPause'];
   tasks: SerializedTask[];
+  taskNumbers?: LegacyPlanState['taskNumbers'];
   runners: RunnerId[];
   generatedAt: string;
   conversationHistory?: SerializedConversationMessage[];
@@ -523,8 +524,10 @@ export const IDLE_ACTIVITY: RunActivity = { starting: false, running: false, sch
  * taken whole from `Session.runSnapshot()` by a surface that joins late.
  */
 export interface RunView {
-  /** In plan order, subtasks nested under their parent. */
+  /** In the plan's own order, which is not their numbers', subtasks nested under their parent. */
   tasks: RunTask[];
+  /** What became of each number no task has now; absent from an older daemon. */
+  taskNumbers?: LegacyPlanState['taskNumbers'];
   runSettings?: RunSettings;
   runMerge: RunMergeView | null;
   usage?: PlanUsage;
@@ -838,6 +841,7 @@ export type ChildControlOutcome =
 export function serializePlan(plan: LegacyPlanState): SerializedPlan {
   return {
     tasks: plan.tasks.map(serializeTask),
+    ...(plan.taskNumbers ? { taskNumbers: plan.taskNumbers } : {}),
     revision: planRevision(plan.tasks),
     runners: plan.runners,
     generatedAt: plan.generatedAt,

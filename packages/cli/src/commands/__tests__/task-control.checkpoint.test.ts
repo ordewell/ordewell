@@ -91,6 +91,18 @@ describe('ordewell checkpoint', () => {
     srv.close();
   });
 
+  it('says what became of a number whose task is gone, and approves nothing', async () => {
+    const run = { tasks: [{ id: '3f2a', order: 4, title: 'Fourth', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Drop it?', subtasks: [] }] };
+    const taskNumbers = { last: 4, gone: [{ number: '3', id: 'x', title: 'Third', how: 'removed' }] };
+    const { srv, hits, api } = await daemon(200, { ok: true }, { ...PLAN, plan: { pendingTasks: run.tasks, taskNumbers }, run });
+    const { handleCheckpoint } = await import('../task-control');
+    const { stderr, exitCode } = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve'], api, async () => true));
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('#3 was "Third", which was removed from the plan.');
+    expect(hits).toEqual([]);
+    srv.close();
+  });
+
   it('sends a raise with an approval, for a delegated task\'s child', async () => {
     const { srv, hits, api } = await daemon();
     const { handleCheckpoint } = await import('../task-control');

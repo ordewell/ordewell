@@ -20,6 +20,7 @@ function storeOf(plan: Task[]) {
       return root?.ops === true || root?.type === 'script';
     },
     get: (id: string) => byId.get(id),
+    placeOf: (id: string) => (byId.get(id)?.order ?? 1) - 1,
     resolveTaskRunner: (t: Readonly<Task>) => t.assignedRunner,
   };
 }

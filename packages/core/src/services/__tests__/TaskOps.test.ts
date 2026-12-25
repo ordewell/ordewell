@@ -698,7 +698,7 @@ describe('applyTaskOps — merge', () => {
     // c depended on b; b is gone, so c now depends on the survivor.
     const c = res.tasks.find((t) => t.title === 'Test')!;
     expect(c.dependencies).toEqual([merged.id]);
-    expect(merged.order).toBeLessThan(c.order);
+    expect(res.tasks.map((t) => t.order)).toEqual([4, 3]);
   });
 
   it('inherits assignedModel from the source tasks when the spec omits it', () => {
@@ -1021,9 +1021,9 @@ describe('applyTaskOps — an edit that adds a dependency moves no task', () => 
     expect(listed(res.tasks)).toEqual(['1:A', '2:B', '3:C', '4:Late']);
   });
 
-  it('still moves tasks where the planner asks for that order', () => {
+  it('moves tasks where the planner asks for that order, and no number with them', () => {
     const res = applyTaskOps(plan(), [{ op: 'reorder', taskIds: ['c', 'a', 'b'] }], ['claude-code']);
-    expect(listed(res.tasks)).toEqual(['1:C', '2:A', '3:B']);
+    expect(listed(res.tasks)).toEqual(['3:C', '1:A', '2:B']);
   });
 });
 

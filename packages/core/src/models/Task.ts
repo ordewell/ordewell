@@ -21,6 +21,8 @@ import type { Grant } from '../services/Mandate';
 import { SKILL_NAME_PATTERN } from '../conversation/skillTokens';
 import { walkPlan } from '../services/PlanTree';
 import { remove } from '../services/PlanGraph';
+import { AFTER_ALL } from '../services/AfterAll';
+import { loadedNumbers, numberTasks, NO_NUMBERS, type TaskNumbers } from '../services/TaskNumbers';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
 import { interruptedVerdict } from '../services/VerdictEngine';
 import { isProviderRunner, LEGACY_BUILTIN_RUNNER, providerOfBuiltinModel, replaceLegacyBuiltinRunner } from '../services/providerRunners';
@@ -336,6 +338,9 @@ export function migrateLoadedPlan(plan: LegacyPlanState, { adopting = true }: { 
   if (adopting) {
     for (const task of flattenTasks(plan.tasks)) delete task.resumeAt;
   }
+  const { tasks: numbered, numbers } = loadedNumbers(plan.tasks, plan.taskNumbers);
+  plan.tasks = numbered;
+  plan.taskNumbers = numbers;
   migratePlanStateIsolation(plan);
   // Older builds copied the since-removed transport setting onto the plan.
   // Every plan now runs structured (ADR-0018), so the copy is not carried on.
@@ -386,6 +391,7 @@ export type TaskSkillNotice = Omit<TaskSkillSnapshot, 'content'>;
 
 export interface Task {
   id: string;
+  /** Its number, the "#3" everyone names it by: given once within its parent and never to another task (`TaskNumbers`). Not its place in the list. */
   order: number;
   title: string;
   description: string;
@@ -1271,6 +1277,8 @@ export interface LegacyPlanState {
   /** What supervision remembers across a daemon restart (ADR-0029); absent on plans saved before it existed. */
   supervision?: SupervisionSnapshot;
   tasks: Task[];
+  /** The numbers the plan gave and what became of those no task has now. Absent on a plan saved before it kept them. */
+  taskNumbers?: TaskNumbers;
   generatedAt: string;
   status: PlanStatus;
   runners: RunnerId[];
@@ -1353,25 +1361,32 @@ export interface TaskSnapshot extends Task {
   finalized: boolean;
 }
 
+/**
+ * A task with its place in the list, which its number says nothing of: a
+ * {@link PlanState} holds the list in two parts, finished and not. Absent from
+ * a daemon that kept its tasks sorted by number.
+ */
+export type PlacedTask<T extends object = Task> = T & { position?: number };
+
 /** The plan a surface reads whole carries the approval record, so it can tell which tasks wait for the user (ADR-0035). */
 export type PlanState = (
   | {
       phase: 'planning';
       history: Message[];
       message: string;
-      pendingTasks: Task[];
+      pendingTasks: PlacedTask[];
     }
   | {
       phase: 'executing';
       history: Message[];
       message: string;
-      executionLog: TaskSnapshot[];
-      pendingTasks: Task[];
+      executionLog: PlacedTask<TaskSnapshot>[];
+      pendingTasks: PlacedTask[];
       goal: string;
       runners: string[];
       status: PlanStatus;
     }
-) & ApprovalRecord;
+) & ApprovalRecord & Pick<LegacyPlanState, 'taskNumbers'>;
 
 function hasPhase(raw: unknown): raw is PlanState {
   return typeof raw === 'object' && raw !== null && 'phase' in raw;
@@ -1431,10 +1446,12 @@ export function migratePlanState(raw: unknown): PlanState {
   );
 
   const messages = migrateHistory(raw);
-  const record = approvalRecordOf(raw);
+  const record = { ...approvalRecordOf(raw), ...(raw.taskNumbers ? { taskNumbers: raw.taskNumbers } : {}) };
+  // A plan saved before it kept its numbers says nothing of the order it stands in, so its tasks go without a place.
+  const tasks: PlacedTask[] = raw.taskNumbers ? placedTasks(raw.tasks) : raw.tasks;
 
   if (hasExecution) {
-    const executionLog: TaskSnapshot[] = raw.tasks
+    const executionLog: PlacedTask<TaskSnapshot>[] = tasks
       .filter((t) => t.status === 'completed' || t.status === 'failed')
       .map((t) => ({
         ...t,
@@ -1444,7 +1461,7 @@ export function migratePlanState(raw: unknown): PlanState {
         finalized: true,
       }));
 
-    const pendingTasks = raw.tasks.filter(
+    const pendingTasks = tasks.filter(
       (t) => t.status !== 'completed' && t.status !== 'failed',
     );
 
@@ -1465,9 +1482,14 @@ export function migratePlanState(raw: unknown): PlanState {
     phase: 'planning',
     history: messages,
     message: '',
-    pendingTasks: raw.tasks,
+    pendingTasks: tasks,
     ...record,
   };
+}
+
+/** The tasks with their places, for a list about to be split in two: {@link rejoinPlanTree} puts it back together. */
+export function placedTasks(tasks: readonly Task[]): PlacedTask[] {
+  return tasks.map((t, position) => ({ ...t, position }));
 }
 
 export { taskOrderLabel, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, resolveTaskRef, resolveUserTaskRef } from '../services/TaskRefs';
@@ -1636,8 +1658,10 @@ export function flattenTasks(tasks: readonly Task[]): Task[] {
  * the order tasks finished, so read as a list it puts subtasks at the top level
  * under orders that clash with real top-level tasks. A task's own entry is the
  * latest word on it: its parent's copy was taken when the parent last changed.
+ * The tasks stand by their place ({@link PlacedTask}); a sender older than it kept
+ * them sorted by number.
  */
-export function rejoinPlanTree<T extends { id: string; order: number; subtasks?: T[] }>(pending: readonly T[], log: readonly T[]): T[] {
+export function rejoinPlanTree<T extends { id: string; order: number; position?: number; subtasks?: T[] }>(pending: readonly T[], log: readonly T[]): T[] {
   const latest = new Map<string, T>();
   for (const task of [...pending, ...log]) latest.set(task.id, task);
   const nested = new Set<string>();
@@ -1652,7 +1676,9 @@ export function rejoinPlanTree<T extends { id: string; order: number; subtasks?:
     const own = latest.get(task.id) ?? task;
     return own.subtasks?.length ? { ...own, subtasks: own.subtasks.map(rebuild) } : own;
   };
-  return [...latest.values()].filter((task) => !nested.has(task.id)).map(rebuild).sort((a, b) => a.order - b.order);
+  const top = [...latest.values()].filter((task) => !nested.has(task.id)).map(rebuild);
+  const placed = top.every((task) => task.position !== undefined);
+  return top.sort((a, b) => (placed ? a.position! - b.position! : a.order - b.order));
 }
 
 /**
@@ -1670,14 +1696,9 @@ export function flattenTasksWithParents(tasks: readonly Task[]): TaskWithParent[
   return [...walkPlan(tasks)].map(({ task, parent, label }) => ({ task, parent: parent ?? null, label, ref: `#${label}` }));
 }
 
+/** A task at the end of the list; `numberTasks` gives it its number. */
 export function addTaskToPlan(tasks: readonly Task[], partial: Partial<Task>): Task[] {
-  const maxOrder = tasks.reduce((max, t) => Math.max(max, t.order), 0);
-  const newTask = createTask({
-    ...partial,
-    order: partial.order ?? maxOrder + 1,
-    status: 'pending',
-  });
-  return renumberTasks([...tasks, newTask]);
+  return [...tasks, createTask({ ...partial, order: 0, status: 'pending' })];
 }
 
 /** A task out of the plan, with every edge into it: `PlanGraph.remove` owns the rewrite, as it does for merge and split. */
@@ -1686,20 +1707,15 @@ export function removeTaskFromPlan(tasks: readonly Task[], taskId: string): Task
 }
 
 export function updateTaskInPlan(tasks: readonly Task[], taskId: string, changes: Partial<Task>): Task[] {
-  return renumberTasks(
-    tasks.map((t) => {
-      if (t.id === taskId) return { ...t, ...changes, id: t.id };
-      return { ...t, subtasks: updateTaskInPlan(t.subtasks, taskId, changes) };
-    })
-  );
+  return tasks.map((t) => {
+    if (t.id === taskId) return { ...t, ...changes, id: t.id, order: t.order };
+    return { ...t, subtasks: updateTaskInPlan(t.subtasks, taskId, changes) };
+  });
 }
 
+/** Tasks numbered as a plan that starts with them numbers them: from one, as they stand. */
 export function renumberTasks(tasks: readonly Task[]): Task[] {
-  return tasks.map((t, i) => ({
-    ...t,
-    order: i + 1,
-    subtasks: renumberTasks(t.subtasks),
-  }));
+  return numberTasks([], tasks, NO_NUMBERS).tasks;
 }
 
 /** A task waiting on the user with its attempt still live: the runner sits at a checkpoint or for input. */
@@ -1791,7 +1807,7 @@ function holdsSettledWork(task: Task): boolean {
  * change execution state. A planner restates tasks; it never witnessed one run,
  * so the status it writes is not evidence. A settled task is kept exactly as
  * it stands wherever the rewrite names it, and put back beside its old
- * neighbour where the rewrite leaves it out. Every other task keeps the status
+ * neighbour where the rewrite leaves it out, waiting for nothing that left. Every other task keeps the status
  * it had; a task the rewrite adds starts pending. A failed task the rewrite
  * turns into a script task or out of one is kept as it was: what ran, and
  * where, is fixed once it has run (ADR-0020, ADR-0035).
@@ -1799,6 +1815,7 @@ function holdsSettledWork(task: Task): boolean {
 export function keepExecutionState(current: readonly Task[], rewrite: Task[]): Task[] {
   const existing = new Map(flattenTasks(current).map((t) => [t.id, t]));
   const named = new Set(flattenTasks(rewrite).map((t) => t.id));
+  const putBack: Task[] = [];
 
   const overlay = (tasks: Task[], was: readonly Task[]): Task[] => {
     const result = tasks.map((t): Task => {
@@ -1821,11 +1838,17 @@ export function keepExecutionState(current: readonly Task[], rewrite: Task[]): T
       const neighbour = was.slice(0, i).reverse().find((t) => result.some((r) => r.id === t.id));
       const at = neighbour ? result.findIndex((r) => r.id === neighbour.id) + 1 : 0;
       result.splice(at, 0, { ...left });
+      putBack.push(left);
     });
     return result;
   };
 
-  return renumberTasks(overlay(rewrite, current));
+  const kept = overlay(rewrite, current);
+  // As a removal does: what a task put back waited for may have left the plan.
+  const held = new Set([AFTER_ALL, ...flattenTasks(kept).map((t) => t.id)]);
+  return flattenTasks(putBack).reduce((tasks, { id, dependencies = [] }) => (
+    dependencies.every((d) => held.has(d)) ? tasks : updateTaskInPlan(tasks, id, { dependencies: dependencies.filter((d) => held.has(d)) })
+  ), kept);
 }
 
 /** The fields a task edit may set, the planner's and a user's alike. */

@@ -47,7 +47,7 @@ async function removedAfterApproval(options: Options): Promise<Env> {
   return env;
 }
 
-/** A whole plan that brings back the id t1 as a different task: an ops task with a prompt the user never saw. */
+/** A whole plan that writes the id t1 again for a different task: an ops task with a prompt the user never saw. */
 async function readdedAsOps(env: Env): Promise<void> {
   await turn(env, 'plan it again', async () => {
     const submitted = await env.planner.tools().submitPlan!({ tasks: [
@@ -56,23 +56,23 @@ async function readdedAsOps(env: Env): Promise<void> {
     ] }, ctx);
     expect(submitted.isError).toBeFalsy();
   });
-  expect(taskOf(env.session, 't1')!.prompt).toBe('deploy to production');
+  expect(taskOf(env.session, 't1--2')!.prompt).toBe('deploy to production');
 }
 
 describe('a task removed after the user approved it', () => {
-  it('takes its approval with it: a new task under the same id is refused as unapproved in Full', async () => {
+  it('takes its approval with it: a new task written with the same id is refused as unapproved in Full', async () => {
     const env = await removedAfterApproval(FULL);
     expect(env.session.isApproved('t2')).toBe(true);
     await readdedAsOps(env);
 
     let start: { text: string; isError?: boolean } | undefined;
-    await turn(env, 'run t1', async () => { start = await env.planner.tools().runTask!({ task: 't1' }, ctx); });
+    await turn(env, 'run t1', async () => { start = await env.planner.tools().runTask!({ task: '#3' }, ctx); });
 
     expect(start!.isError).toBe(true);
-    expect(answer(start!).reason).toBe('Task #1 "Deploy" was added after the user ran the plan, so it waits for them. Ask the user to start it, or to run the plan again.');
-    expect(env.session.isApproved('t1')).toBe(false);
+    expect(answer(start!).reason).toBe('Task #3 "Deploy" was added after the user ran the plan, so it waits for them. Ask the user to start it, or to run the plan again.');
+    expect(['t1', 't1--2'].map((id) => env.session.isApproved(id))).toEqual([false, false]);
     expect(env.session.isApproved('t2')).toBe(true);
-    expect(env.run.spawnedIds().filter((id) => id === 't1')).toHaveLength(1);
+    expect(env.run.spawnedIds().filter((id) => id.startsWith('t1'))).toEqual(['t1']);
   });
 
   it('in Guarded, a start of the new task asks on the card, naming it, instead of starting', async () => {
@@ -81,17 +81,17 @@ describe('a task removed after the user approved it', () => {
 
     void env.session.continueConversation('run t1');
     await until(() => env.planner.calls.length === 3);
-    const start = env.planner.tools().runTask!({ task: 't1' }, ctx);
+    const start = env.planner.tools().runTask!({ task: '#3' }, ctx);
     await until(() => cards(env).length === 1);
 
     expect(cards(env)[0]).toMatchObject({
-      subject: 'Start task #1 "Deploy"',
-      detail: expect.stringContaining('Allowing approves task #1 "Deploy", added since you ran the plan.'),
+      subject: 'Start task #3 "Deploy"',
+      detail: expect.stringContaining('Allowing approves task #3 "Deploy", added since you ran the plan.'),
     });
-    expect(env.run.spawnedIds().filter((id) => id === 't1')).toHaveLength(1);
+    expect(env.run.spawnedIds().filter((id) => id.startsWith('t1'))).toEqual(['t1']);
     env.session.resolveApproval(cards(env)[0].id, false);
     expect(answer(await start).result).toBeUndefined();
-    expect(env.session.isApproved('t1')).toBe(false);
+    expect(['t1', 't1--2'].map((id) => env.session.isApproved(id))).toEqual([false, false]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { actorAuthority } from '../models/Execution';
 import { baselineCopyFile } from './configBaselineCopy';
-import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
+import type { TaskNumbers } from './TaskNumbers';
+import { Task, TaskSnapshot, Verdict, RunnerId, DEFAULT_RUNNERS, flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, updateTaskInPlan, waitsMidAttempt, waitsOnFailedTurn, type RetryNote, type RunSettings, type TurnAuthority } from '../models/Task';
 import { IConfig } from '../interfaces/IConfig';
 import { INotification } from '../interfaces/INotification';
 import type { IRunner } from '../interfaces/IRunner';
@@ -28,6 +29,7 @@ import type {
 import { createWorktreeIsolation } from './GitWorktreeIsolation';
 import { SELF_REPO } from './isolationRecord';
 import { taskRefOf, taskRefsOf } from './TaskRefs';
+import { taskPlacement } from './PlanTree';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
@@ -641,6 +643,7 @@ export class TaskOrchestrator {
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
+      placeOf: (taskId) => store.placeOf(taskId),
       taskLabels: () => {
         const refs = taskRefsOf(store.planTasks);
         return (taskId) => {
@@ -1339,20 +1342,20 @@ export class TaskOrchestrator {
    * `edited`: the plan is the last one edited, not a new one. Only a Stop
    * withdraws a queued start (ADR-0035), so one of a task the edit keeps
    * stays queued: a script task waiting at its merge gate still starts at
-   * Merge all.
+   * Merge all. `numbers`: see {@link PlanStore.load}.
    */
-  loadPlan(tasks: readonly Task[], planRunners: RunnerId[] = [...DEFAULT_RUNNERS], edited = false): void {
-    this.load(tasks, planRunners, { edited, keepsHolds: edited });
+  loadPlan(tasks: readonly Task[], planRunners: RunnerId[] = [...DEFAULT_RUNNERS], edited = false, numbers?: TaskNumbers): void {
+    this.load(tasks, planRunners, { edited, keepsHolds: edited, numbers });
   }
 
   /** `keepsHolds`: the plan edited, or begun again, keeps the holds someone chose (see {@link StartLedger.planLoaded}). */
-  private load(tasks: readonly Task[], planRunners: RunnerId[], { edited, keepsHolds }: { edited: boolean; keepsHolds: boolean }): void {
+  private load(tasks: readonly Task[], planRunners: RunnerId[], { edited, keepsHolds, numbers }: { edited: boolean; keepsHolds: boolean; numbers?: TaskNumbers }): void {
     // Refused before the plan being replaced is ended: a throw past that
     // would leave its run scheduling over a plan half loaded.
     this.assertLoadable(tasks, planRunners);
     // Ended before the plan is swapped, so nothing of the plan being replaced reaches the next one.
     const unloaded = this.attempts.unload();
-    this.store.load(tasks, planRunners);
+    this.store.load(tasks, planRunners, numbers);
     for (const a of unloaded) this.unawaited(this.ender.end(a.taskId, 'loaded', a).released, `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     // A plan committed while the scheduler runs keeps that run, and its mode
     // with it; otherwise the next start decides afresh.
@@ -1383,10 +1386,10 @@ export class TaskOrchestrator {
    * what waits on the user still waiting: an edit between runs is not the user
    * starting over.
    */
-  adoptEdit(tasks: readonly Task[], planRunners: RunnerId[]): void {
-    if (this.admissions > 0 || this.isRunning || this.awaitsResume || this.starts.owesRepairs) return this.reconcilePlan(tasks, planRunners);
+  adoptEdit(tasks: readonly Task[], planRunners: RunnerId[], numbers?: TaskNumbers): void {
+    if (this.admissions > 0 || this.isRunning || this.awaitsResume || this.starts.owesRepairs) return this.reconcilePlan(tasks, planRunners, numbers);
     const before = this.store.planTasks;
-    this.loadPlan(tasks, planRunners, true);
+    this.loadPlan(tasks, planRunners, true, numbers);
     this.store.resetForRun({ edited: true });
     this.retireResolversLeft(before);
     this.retireChildrenLeft(before);
@@ -1407,31 +1410,35 @@ export class TaskOrchestrator {
    * A failed task stays failed: an edit is not a retry, and the tasks it blocks
    * wait for that retry (ADR-0034). One the edit made manual has no retry to wait for.
    */
-  reconcilePlan(newTasks: readonly Task[], planRunners: RunnerId[] = [...DEFAULT_RUNNERS]): void {
+  reconcilePlan(newTasks: readonly Task[], planRunners: RunnerId[] = [...DEFAULT_RUNNERS], numbers?: TaskNumbers): void {
     const before = this.store.planTasks;
-    const adopted = [...newTasks];
-    for (const taskId of this.attempts.taskIds()) {
-      const task = this.store.get(taskId);
-      if (!task) continue;
+    let adopted = [...newTasks];
+    let last = numbers?.last ?? this.store.numbers.last;
+    // Parents first: one put back brings its running subtasks with it.
+    for (const task of flattenTasks(before)) {
+      const taskId = task.id;
+      if (!this.attempts.has(taskId)) continue;
 
-      const at = adopted.findIndex((t) => t.id === taskId);
-      if (at < 0) {
-        adopted.push({ ...task });
+      const restated = taskPlacement(adopted, taskId)?.task;
+      if (!restated) {
+        // A subtask's number is its parent's to give, so one left without its parent takes the next of the plan's own.
+        adopted.push({ ...task, order: before.some((t) => t.id === taskId) ? task.order : ++last });
         continue;
       }
+      // Wherever it stands: a running subtask stays the one its parent holds.
       // The snapshot may predate waits this attempt has ended since (ADR-0053).
-      adopted[at] = { ...adopted[at], waitsEnded: task.waitsEnded };
+      adopted = updateTaskInPlan(adopted, taskId, { waitsEnded: task.waitsEnded });
       if (waitsMidAttempt(task)) {
         // The question the runner asked is still open: the snapshot's status
         // would hide it, and the supervisor already settled the task on it.
-        adopted[at] = { ...adopted[at], status: task.status, awaitingReason: task.awaitingReason };
-      } else if (adopted[at].status !== 'in_progress') {
-        console.warn(`[TaskOrchestrator] Running task "${task.title}" status changed to "${adopted[at].status}" in modified plan, using orchestrator truth`);
-        adopted[at] = { ...adopted[at], status: 'in_progress' };
+        adopted = updateTaskInPlan(adopted, taskId, { status: task.status, awaitingReason: task.awaitingReason });
+      } else if (restated.status !== 'in_progress') {
+        console.warn(`[TaskOrchestrator] Running task "${task.title}" status changed to "${restated.status}" in modified plan, using orchestrator truth`);
+        adopted = updateTaskInPlan(adopted, taskId, { status: 'in_progress' });
       }
     }
 
-    this.store.load(adopted, planRunners);
+    this.store.load(adopted, planRunners, numbers);
     this.planEdited(before);
   }
 

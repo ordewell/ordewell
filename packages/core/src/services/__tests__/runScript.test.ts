@@ -415,7 +415,7 @@ describe('run_script: where and when it may run', () => {
     env.planner.calls[0].finish(prose('Reordered, and pushed main.'));
     await settled();
 
-    expect(env.session.planTasks.map((t) => [t.id, t.order])).toEqual([['t2', 1], ['t1', 2], [scriptTask(env)!.id, 3]]);
+    expect(env.session.planTasks.map((t) => [t.id, t.order])).toEqual([['t2', 2], ['t1', 1], [scriptTask(env)!.id, 3]]);
     expect(env.notices.filter((n) => n.level !== 'info')).toEqual([]);
   });
 

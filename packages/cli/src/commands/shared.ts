@@ -190,7 +190,7 @@ export function toTaskView(task: SerializedTask & { status?: string }): TaskView
     assignedRunner: task.assignedRunner || undefined,
     taskMode: task.taskMode || undefined,
     assignedModel: task.assignedModel ?? undefined,
-    subtasks: [...(task.subtasks ?? [])].sort((a, b) => a.order - b.order).map(toTaskView),
+    subtasks: (task.subtasks ?? []).map(toTaskView),
     ...(task.ops ? { ops: true } : {}),
     ...(task.commands ? { commands: task.commands.map((argv) => [...argv]) } : {}),
     ...(task.script !== undefined ? { script: task.script } : {}),
@@ -210,5 +210,5 @@ export function toTaskView(task: SerializedTask & { status?: string }): TaskView
  */
 export function taskViews(plan: PlanBody | SerializedPlan): TaskView[] {
   const tasks = allTasksOf(plan as unknown as Record<string, unknown>) as unknown as (SerializedTask & { status?: string })[];
-  return [...tasks].sort((a, b) => a.order - b.order).map(toTaskView);
+  return tasks.map(toTaskView);
 }

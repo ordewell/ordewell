@@ -1,6 +1,7 @@
 import { flattenTasksWithParents, landsOnBranch, type Parked, type Task } from '../models/Task';
 import { heldDependencies, planBlocks } from './blocking';
 import { sessionOwner } from './continuation';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef } from './TaskRefs';
 
 export type { Parked } from '../models/Task';
@@ -18,27 +19,6 @@ export type { Parked } from '../models/Task';
 
 /** How many times one task may park between fresh attempts: a third wait is a task that cannot finish without others', which its check is for. */
 export const MAX_PARKS = 2;
-
-/** What each reference meant when a session was first told the plan's numbers, by "#3" or "#3.1". */
-export type ShownRefs = ReadonlyMap<string, { id: string; title: string }>;
-
-/** The plan's references as they stand now, for {@link ShownRefs}. */
-export function shownRefs(plan: readonly Task[]): ShownRefs {
-  return new Map(flattenTasksWithParents([...plan]).map(({ task, label }) => [`#${label}`, { id: task.id, title: task.title }]));
-}
-
-/**
- * Why a number cannot be read as it stands: it meant another task when the
- * session began, and a removal, a merge, a split or a reorder has moved it
- * since (ADR-0012 T11). Which of the two the runner means nobody can tell, so
- * it is asked, never guessed.
- */
-function movedNumber(ref: string, found: Task | undefined, shown: ShownRefs | undefined): string | null {
-  if (found?.id === ref) return null;
-  const was = shown?.get(ref.startsWith('#') ? ref : `#${ref}`);
-  if (!was || was.id === found?.id) return null;
-  return `${JSON.stringify(ref)} was ${JSON.stringify(was.title)} when this session began and is ${found ? JSON.stringify(found.title) : 'no task'} now. Name the task you mean by its title.`;
-}
 
 export type ParkDecision = { ok: true; waitsOn: string[]; added: string[] } | { ok: false; refusal: string };
 
@@ -79,10 +59,10 @@ export function waitsOnTask(plan: readonly Task[], granted: ReadonlyMap<string, 
  * has parked {@link MAX_PARKS} times. `granted` is the edges of other parks
  * still ending ({@link waitsOnTask}): two tasks that wait for each other in
  * the same moment would otherwise both be granted, and neither could start.
- * `shown` is what each number meant as the session began: one that means
- * another task now is refused.
+ * `numbers` say what became of a task that left the plan, for a refusal of its
+ * number.
  */
-export function parkDecision(plan: readonly Task[], taskId: string, waitOn: readonly (string | number)[], opts: { parkedBefore: number; granted?: ReadonlyMap<string, readonly string[]>; shown?: ShownRefs }): ParkDecision {
+export function parkDecision(plan: readonly Task[], taskId: string, waitOn: readonly (string | number)[], opts: { parkedBefore: number; granted?: ReadonlyMap<string, readonly string[]>; numbers?: TaskNumbers }): ParkDecision {
   const flat = flattenTasksWithParents([...plan]);
   const byId = new Map(flat.map(({ task, label, parent }) => [task.id, { task, label, parent }]));
   const self = byId.get(taskId);
@@ -101,10 +81,8 @@ export function parkDecision(plan: readonly Task[], taskId: string, waitOn: read
   const waitsOn: string[] = [];
   for (const ref of waitOn) {
     const found = resolveTaskRef([...plan], ref);
-    const moved = movedNumber(String(ref).trim(), found, opts.shown);
-    if (moved) { refusals.push(moved); continue; }
     const entry = found && byId.get(found.id);
-    if (!entry) { refusals.push(`${JSON.stringify(String(ref))} names no task in the plan.`); continue; }
+    if (!entry) { refusals.push(goneTaskText(opts.numbers, plan, ref) ?? `${JSON.stringify(String(ref))} names no task in the plan.`); continue; }
     if (waitsOn.includes(entry.task.id)) continue;
     const { task, label } = entry;
     const name = named(task, label);

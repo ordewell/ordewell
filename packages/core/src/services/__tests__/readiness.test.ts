@@ -13,6 +13,7 @@ function storeOf(tasks: Task[]) {
     isSkipped: (id: string) => byId.get(id)?.status === 'skipped',
     isOps: (id: string) => byId.get(id)?.ops === true,
     get: (id: string) => byId.get(id),
+    placeOf: (id: string) => (byId.get(id)?.order ?? 1) - 1,
     resolveTaskRunner: (t: Readonly<Task>) => t.assignedRunner,
   };
 }

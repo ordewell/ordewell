@@ -1,4 +1,4 @@
-import { renumberTasks, type Task } from '../models/Task';
+import type { Task } from '../models/Task';
 import { subtreeIds } from './PlanTree';
 import { afterAllReader } from './AfterAll';
 
@@ -34,7 +34,7 @@ export function remove(tasks: readonly Task[], taskId: string): Task[] {
       delete pruned.loopRound;
       return pruned;
     });
-  return renumberTasks(prune(tasks));
+  return prune(tasks);
 }
 
 /**
@@ -67,16 +67,15 @@ export function replace(tasks: readonly Task[], ids: Iterable<string>, newTasks:
   };
   const result = rewire(tasks);
   if (!placed) result.push(...newTasks);
-  return renumberTasks(result);
+  return result;
 }
 
 /**
  * A plan's first listing: every dependency before its dependents, tasks the
- * graph does not constrain in the order they were written. Only for tasks that
- * have no number yet. A number is how a brief, a handoff, a message and a
- * person name a task, so once a plan has given it, adding a dependency moves
- * nothing: a task may be listed ahead of what it waits for, and its
- * dependencies alone say when it starts (ADR-0012 T11). A task that depends on
+ * graph does not constrain in the order they were written. Only for a plan that
+ * keeps no task of the one before it: once a list has been shown, only a
+ * reorder moves what it holds, so a task may be listed ahead of what it waits
+ * for, and its dependencies alone say when it starts (ADR-0012 T11). A task that depends on
  * "*" goes after what it stands for (ADR-0077), and a dependency outside the
  * list constrains nothing. A cycle, which the caller refuses first, is left as
  * it was written.

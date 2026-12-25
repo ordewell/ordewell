@@ -1,3 +1,5 @@
+export { goneTaskText } from './services/TaskNumbers';
+export type { GoneTask, TaskNumbers } from './services/TaskNumbers';
 export {
   DEFAULT_RUNNERS,
   createEmptyPlan,

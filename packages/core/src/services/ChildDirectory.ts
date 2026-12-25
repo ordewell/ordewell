@@ -9,6 +9,7 @@ import { CHILD_PLAN_ENDED } from './childPlanText';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanEntry, type ChildPlanView, type ChildTaskControl, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { nodeText, parsePlanPath } from '../models/Handoff';
 import { EMPTY_RUN, reduceRun } from './runView';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef } from './TaskRefs';
 
 export const CHILD_ENDED = { ok: false, code: 'view_only', message: `${CHILD_PLAN_ENDED} Continue its task to speak to it.` } as const;
@@ -35,6 +36,8 @@ export interface SeatedChild {
   hear(text: string): ChildMessageOutcome;
   /** Its plan's tasks as they stand. */
   tasks(): readonly Task[];
+  /** The numbers its plan gave. */
+  numbers?(): TaskNumbers;
   /** What it cannot go on without that its own plan shows, in a few words. */
   waitsFor(): string | undefined;
   /** What a task of its plan asks at a checkpoint now. */
@@ -287,6 +290,8 @@ export class ChildDirectory {
     const task = resolveTaskRef(tasks, across.rest);
     const whole = here !== ROOT_NODE;
     const shown = whole ? node : nodeText(node);
+    const gone = task ? undefined : goneTaskText(this.numbersIn(sessionId), tasks, across.rest);
+    if (gone) return { ok: false, message: `In the plan ${shown}, ${gone}` };
     if (!task) return { ok: false, message: `The plan ${shown} has no task ${JSON.stringify(across.rest)}: read "tree:${shown}" for those it has.` };
     const ref = refFromRoot(node, tasks, task.id, whole);
     const outcome = await this.seats.get(sessionId)?.control(task.id, { kind: 'stop' }, by) ?? CHILD_ENDED;
@@ -321,6 +326,10 @@ export class ChildDirectory {
   private tasksIn(sessionId: string): readonly Task[] | undefined {
     if (sessionId === this.host.rootSessionId()) return this.host.root().tasks;
     return this.seats.get(sessionId)?.tasks() ?? this.host.saved(sessionId)?.plan.tasks;
+  }
+
+  private numbersIn(sessionId: string): TaskNumbers | undefined {
+    return this.seats.get(sessionId)?.numbers?.() ?? this.host.saved(sessionId)?.plan.taskNumbers;
   }
 
   /** Every plan a task still leads to, each with that task, in the order the tree opened them. */

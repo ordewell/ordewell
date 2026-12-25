@@ -212,7 +212,7 @@ function subjectOf(task: RunTask): TaskRowSubject {
 }
 
 function foldOf(task: RunTask, row: TaskRowView, parentLabel: string): FoldView | null {
-  const subtasks: SubtaskView[] = [...task.subtasks].sort((a, b) => a.order - b.order).map((sub) => ({
+  const subtasks: SubtaskView[] = task.subtasks.map((sub) => ({
     id: sub.id,
     orderLabel: `${parentLabel}.${sub.order}`,
     title: sub.title,
@@ -294,7 +294,7 @@ export function graphTasks(plan: SurfacePlan | null, run: RunView): RunTask[] {
 
 export function buildGraph(tasks: readonly RunTask[], ctx: GraphContext): GraphModel {
   const now = ctx.now ?? new Date();
-  const top = [...tasks].sort((a, b) => a.order - b.order);
+  const top = tasks;
   const topIds = new Set(top.map((t) => t.id));
   // A dependency on a subtask is drawn on the top-level task that holds it: subtasks fold into their parent.
   const owner = new Map<string, string>();

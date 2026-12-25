@@ -407,7 +407,7 @@ describe('keepExecutionState', () => {
 
     const result = keepExecutionState(current, rewrite);
 
-    expect(result.map((t) => [t.id, t.order])).toEqual([['a', 1], ['b', 2], ['c', 3], ['d', 4], ['e', 5]]);
+    expect(result.map((t) => t.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('lets the rewrite drop or edit a task that has not run', () => {

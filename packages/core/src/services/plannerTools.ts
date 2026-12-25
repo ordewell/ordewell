@@ -18,13 +18,14 @@ import { commandReply, type McpToolContext, McpToolReply, type PlannerToolHandle
 import { isBoardRef } from '../models/Board';
 import { parseTreeRef } from '../models/TreeOverview';
 import type { TaskLogEvent } from '../models/TaskLog';
-import { namedHandoff, parseFindingRef, parseListingPage, parsePlanPath, resolveWrittenRef } from '../models/Handoff';
+import { byGoneId, goneRefText, namedHandoff, parseFindingRef, parseListingPage, parsePlanPath, resolveWrittenRef } from '../models/Handoff';
 import type { Subtree } from './Subtree';
 import { renderTaskLog } from './taskLogRead';
 import { taskReadPage } from './taskReadPage';
 import type { TaskDiffRead, TaskDiffResult } from './taskDiffRead';
 import type { BashOptions, ToolOutcome } from '../interfaces/IFileSystem';
 import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChainReview';
 
@@ -69,6 +70,8 @@ export interface PlannerToolsHost {
   decisionRecord?(): readonly DecisionRecordEntry[];
   /** The plan's tasks as they are now. */
   tasks(): readonly Task[];
+  /** The numbers the plan gave, to say what became of a task that left it. */
+  numbers?(): TaskNumbers;
   /** Spend one read of the open turn's budget, shared with the envelope's reads, and answer it. */
   read<T>(signature: string, answer: () => Promise<T>): Promise<ToolRead<T>>;
   /** The orchestrator's live capture for a task's latest attempt. */
@@ -271,7 +274,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       let said: string[] = [];
       const reply = await read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
-        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? []), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
+        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? [], host.numbers?.()), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
         said = reads.flatMap((one) => ('question' in one && 'id' in one ? host.waitAsked?.(one.id)?.asked ?? [] : []));
         return {
           tasks: reads,
@@ -314,6 +317,8 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
         const subtree = await host.below?.();
         const lower = subtree?.at(across.path);
         const found = lower && resolveWrittenRef(lower.tasks, across.rest);
+        const goneBelow = lower && !found ? goneRefText(lower.numbers?.(), lower.tasks, across.rest) : undefined;
+        if (goneBelow) return { isError: true, text: JSON.stringify({ ok: false, error: `In that plan, ${goneBelow}` }) };
         if (!lower || !found) return { isError: true, text: JSON.stringify({ ok: false, error: `No task below this plan matches "${ref}".` }) };
         const attempts = lower.logs.attempts(found.task.id);
         const selected = asked ?? found.attempt ?? attempts.at(-1);
@@ -325,12 +330,13 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       }
       if (!written) {
         // A removed task keeps its log, so a reference to it still reads: the attempt it names, or the latest (ADR-0057 R1).
-        const { task: taskId, attempt: pinned } = parseFindingRef(String(ref));
+        const { task: taskId, attempt: pinned } = parseFindingRef(byGoneId(host.numbers?.(), host.tasks(), String(ref)));
+        const gone = goneRefText(host.numbers?.(), host.tasks(), String(ref));
         const attempts = host.taskLogAttempts(taskId);
         const removed = asked ?? pinned ?? attempts.at(-1);
-        if (removed === undefined || !attempts.includes(removed)) return { isError: true, text: JSON.stringify({ ok: false, error: `No task matches "${ref}" in the current plan.` }) };
+        if (removed === undefined || !attempts.includes(removed)) return { isError: true, text: JSON.stringify({ ok: false, error: gone ?? `No task matches "${ref}" in the current plan.` }) };
         return read(host, JSON.stringify(['output', taskId, maxLines, since ?? null, removed, kinds ? [...kinds].sort() : null]), async () => ({
-          task: { id: taskId, removed: true }, attempt: removed, attempts,
+          task: { id: taskId, removed: true, ...(gone ? { was: gone } : {}) }, attempt: removed, attempts,
           ...taskReadPage(renderTaskLog(host.taskLog(taskId, removed), kinds), { lines: maxLines, since }),
         }));
       }
@@ -370,7 +376,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
 
     async taskDiff({ task: ref, ...options }) {
       const task = resolveTaskRef(host.tasks(), ref);
-      if (!task) return { isError: true, text: JSON.stringify({ ok: false, error: `No task matches "${ref}" in the current plan.` }) };
+      if (!task) return { isError: true, text: JSON.stringify({ ok: false, error: goneTaskText(host.numbers?.(), host.tasks(), ref) ?? `No task matches "${ref}" in the current plan.` }) };
       return read(host, JSON.stringify(['diff', task.id, options]), async () => {
         const result = await host.taskDiff(task.id, options);
         // Only a read that failed is a failed call: a merged run or a read-only task having no diff is how it is, and a surface must not show it as an error.
@@ -480,8 +486,8 @@ function askedBy(host: PlannerToolsHost, task: Task | undefined): { question?: s
 }
 
 /** A task read as the tool answers it: the rules are {@link readTask}'s, so both channels state them once. */
-function taskDetail(plan: readonly Task[], ref: string, task: Task | undefined, fields: readonly TaskQueryField[]) {
-  return task ? taskReadDetail(readTask(plan, task, fields)) : { ref, error: 'no task matches this reference in the current plan.' };
+function taskDetail(plan: readonly Task[], ref: string, task: Task | undefined, fields: readonly TaskQueryField[], numbers?: TaskNumbers) {
+  return task ? taskReadDetail(readTask(plan, task, fields)) : { ref, error: goneTaskText(numbers, plan, ref) ?? 'no task matches this reference in the current plan.' };
 }
 
 function catalogDetail(catalog: TaskQueryCatalog) {

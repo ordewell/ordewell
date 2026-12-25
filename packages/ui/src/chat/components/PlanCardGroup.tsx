@@ -206,7 +206,7 @@ export default function PlanCardGroup({
   const totalUsage = tasksTotalText(tasks);
   const stages = useMemo(() => (rows ? stagesOf(tasks) : null), [rows, tasks]);
   // Rows are grouped under one heading per stage: a task ordered after a later stage's still sits in its own.
-  const sorted = [...tasks].sort((a, b) => (stages ? stages.get(a.id)! - stages.get(b.id)! : 0) || a.order - b.order);
+  const sorted = stages ? [...tasks].sort((a, b) => stages.get(a.id)! - stages.get(b.id)!) : tasks;
 
   // One lookup for every card's own run entry, keyed by id: the plan draws the
   // card, the run tells it what its status badges say.

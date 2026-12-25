@@ -150,6 +150,15 @@ describe('run_status', () => {
 });
 
 describe('task_result', () => {
+  it('reads "#2" as the number, not as another task\'s id', async () => {
+    const [first, second] = PLAN.tasks;
+    const plan = { ...PLAN, tasks: [{ ...first, id: '2' }, { ...second, id: '1', dependencies: ['2'] }] };
+    const api = { ...fakeApi(), getSession: vi.fn(async () => ({ ...DETAIL, plan: plan as unknown as SessionResponse['plan'] })) };
+    const reply = await call('task_result', { workspace: WS, session: SESSION, task: '#2' }, api);
+    expect(reply.text).toContain('Review the exporter');
+    expect(reply.text).not.toContain('Write the exporter');
+  });
+
   it('gives every handoff\'s summary and findings, redacted, and no transcript', async () => {
     const reply = await call('task_result', { workspace: WS, session: SESSION });
     expect(reply.text).toContain('#1 Write the exporter: completed');

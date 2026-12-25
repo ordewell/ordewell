@@ -1,4 +1,5 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, worksOutsideCheckout, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
@@ -219,6 +220,8 @@ export interface ExecutionHost {
   answerBelow?(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
+  /** The numbers the plan gave, to say what became of a task that left it. */
+  numbers?(): TaskNumbers;
   /** Full autonomy: starts follow plan approval without a question. */
   autonomous(): boolean;
   /** How the user takes their own actions on the surface the session's live host serves (ADR-0030). */
@@ -540,6 +543,8 @@ export class ExecutionCommands {
     const below = command.command === 'stop_task' && !located && parsePlanPath(command.task) ? await this.stopBelow(command, actor, consent) : null;
     if (below) return below;
     if ('task' in command && !located) {
+      const gone = goneTaskText(this.host.numbers?.(), this.host.tasks() ?? [], command.task);
+      if (gone) return this.refuse(command, actor, undefined, gone);
       if (actor.kind === 'user') return this.refuse(command, actor, undefined, `There is no task "${command.task}" in this plan.`);
       return this.refuse(command, actor, undefined, `No task matches "${command.task}" in the current plan. Name it by id, "#order" (a subtask "#order.sub"), exact title, or the handle an edit_plan call of this reply gave it.`);
     }
@@ -2108,7 +2113,7 @@ export class ExecutionCommands {
    */
   private locate(ref: string, actor?: ExecutionActor, tasks: readonly Task[] = this.host.tasks() ?? []): Located | undefined {
     if (actor?.kind === 'user') {
-      const task = resolveUserTaskRef(tasks, ref);
+      const task = resolveUserTaskRef(tasks, ref, this.host.numbers?.());
       return task && this.located(task.id, tasks);
     }
     const handled = actor ? this.host.turnHandle(ref.trim()) : undefined;

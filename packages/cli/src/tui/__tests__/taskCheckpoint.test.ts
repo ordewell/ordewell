@@ -289,6 +289,12 @@ describe('/open', () => {
     expect(lastMessage(run('/open', planned()).state)?.text).toMatch(/Which task\?/);
     expect(lastMessage(run('/open 9', planned()).state)?.text).toMatch(/No task matching "9"/);
   });
+
+  it('says what became of the task a number had, and takes the number for no other', () => {
+    const state = initialState({ sessionId: 's1', tasks: [task({ id: '3f2a' })] });
+    const removed = { ...state, run: { ...state.run, taskNumbers: { last: 3, gone: [{ number: '3', id: 'x', title: 'Deploy', how: 'removed' as const }] } } };
+    expect(lastMessage(run('/open 3', removed).state)?.text).toBe('#3 was "Deploy", which was removed from the plan.');
+  });
 });
 
 describe('the composer at a checkpoint', () => {

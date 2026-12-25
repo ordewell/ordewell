@@ -29,7 +29,7 @@ const plan = (tasks: SerializedTask[]): SerializedPlan => ({
 });
 
 describe('taskViews', () => {
-  it('recursively maps subtasks, sorted by order within each level', () => {
+  it('recursively maps subtasks, each level in the plan\'s order, which is not their numbers\'', () => {
     const views = taskViews(
       plan([
         task({
@@ -48,8 +48,8 @@ describe('taskViews', () => {
     expect(views).toHaveLength(2);
     const parent = views[0];
     expect(parent.subtasks).toHaveLength(2);
-    expect(parent.subtasks!.map((s) => s.id)).toEqual(['child-a', 'child-b']);
-    expect(parent.subtasks![0]).toMatchObject({ id: 'child-a', title: 'Child A', order: 1 });
+    expect(parent.subtasks!.map((s) => s.id)).toEqual(['child-b', 'child-a']);
+    expect(parent.subtasks![1]).toMatchObject({ id: 'child-a', title: 'Child A', order: 1 });
     expect(parent.subtasks![0].subtasks).toEqual([]);
     expect(views[1].subtasks).toEqual([]);
   });

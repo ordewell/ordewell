@@ -114,7 +114,7 @@ describe('TaskOrchestrator', () => {
   });
 
   describe('removeTask', () => {
-    it('removes a task by id and renumbers remaining tasks', () => {
+    it('removes a task by id and leaves the others their numbers', () => {
       const orchestrator = makeOrchestrator();
       orchestrator.loadPlan([
         createTask({ id: 't1', order: 1, title: 'First', prompt: 'a' }),
@@ -130,7 +130,7 @@ describe('TaskOrchestrator', () => {
       expect(orchestrator.storeInstance.get('t3')).toBeDefined();
 
       const remaining = orchestrator.storeInstance.get('t3');
-      expect(remaining!.order).toBe(2); // renumbered from 3 → 2
+      expect(remaining!.order).toBe(3);
     });
 
     it('cleans dependencies that reference the removed task', () => {

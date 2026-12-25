@@ -132,6 +132,7 @@ describe('a session file Ordewell did not write on this machine', () => {
       enabledRunners: ['codex'],
       supervision: { wake: {} } as unknown as LegacyPlanState['supervision'] & object,
       tasks: [scriptTask()],
+      taskNumbers: { last: 3, gone: [{ number: '2', id: 'task-old', title: 'Old', how: 'removed' }] },
       generatedAt: '2026-11-01T10:00:00.000Z',
       status: 'executing' as unknown as LegacyPlanState['status'],
       runners: ['claude-code'],
@@ -161,7 +162,7 @@ describe('a session file Ordewell did not write on this machine', () => {
 
     expect(held.sort()).toEqual([
       // The plan itself, and what its run left, which no approval comes from.
-      'contextWindows', 'generatedAt', 'isolation', 'lastUpdated', 'mergedRun', 'plannerUsage', 'prdMarkdown', 'researchLog', 'runners', 'status', 'tasks',
+      'contextWindows', 'generatedAt', 'isolation', 'lastUpdated', 'mergedRun', 'plannerUsage', 'prdMarkdown', 'researchLog', 'runners', 'status', 'taskNumbers', 'tasks',
       // Reset, not kept.
       'approved', 'approvedTasks', 'conversationHistory',
       // Set by the load: the session's goal is the file's.

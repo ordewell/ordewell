@@ -1,7 +1,7 @@
 import { confirmedOverride, manualOverrideConfirmation, manualOverrideStopFirst, overrideNeedsConfirmation, resolveUserTaskRef, taskActionCommand, titledTaskRefOf, type ExecutionCommand, type OverrideDirection } from '@ordewell/core';
 import { ApiClient } from '../apiClient';
 import { flag, hasFlag, workspaceOf } from '../utils';
-import { allTasksOf } from '../utils/tasks';
+import { allTasksOf, numbersOf } from '../utils/tasks';
 import { askYesNo, fail } from './shared';
 import { withTaskRef } from './task-control';
 
@@ -27,7 +27,7 @@ async function overrideCommand(
   if (hasFlag(subArgs, '--yes')) return confirmedOverride(command);
   const live = await api.getSession(sessionId, workspaceOf(subArgs)).catch(() => null);
   const tasks = live ? allTasksOf(live.plan as unknown as Record<string, unknown>) : [];
-  const task = resolveUserTaskRef(tasks, ref);
+  const task = resolveUserTaskRef(tasks, ref, numbersOf(live?.plan));
   if (!task || !overrideNeedsConfirmation(task)) return command;
   const label = `task ${titledTaskRefOf(tasks, task.id) ?? ref}`;
   // The seam's own guard: a queued start or a usage-limit hold refuses too,

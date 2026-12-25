@@ -67,6 +67,24 @@ describe('add-task --depends-on', () => {
   });
 });
 
+describe('add-task --depends-on a number whose task is gone', () => {
+  it('says what became of it, and never takes the number for the start of another task\'s id', async () => {
+    const exit = captureExit();
+    const api = client([]);
+    vi.mocked(api.getSession).mockResolvedValue({ plan: { pendingTasks: [{ id: '3f2a', order: 4, title: 'Four', status: 'pending' }], taskNumbers: { last: 4, gone: [{ number: '3', id: 'x', title: 'Deploy', how: 'removed' }] } } } as never);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(handleAddTask(['--title', 'New', '--depends-on', '3', '--session-id', 's1'], api)).rejects.toThrow('exit:1');
+      expect(error.mock.calls.flat().join('\n')).toContain('#3 was "Deploy", which was removed from the plan.');
+      expect(api.addTask).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+      exit.restore();
+    }
+  });
+});
+
 describe('add-task --type', () => {
   it.each(['User', 'usr', 'human', ''])('refuses %j rather than creating an AI task an agent would run', async (type) => {
     const api = client([]);

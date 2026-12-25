@@ -9,6 +9,7 @@ import { git, tryGit, type GitInvoker } from './gitExec';
 import { patchFiles, unquoted } from './taskDiffRead';
 import { loggedHandoff, type TaskLogReader } from './readTask';
 import { listed } from './harness/ordewellBinding';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, titledTaskRefOf } from './TaskRefs';
 import type { ApplyPatchArgs, McpToolReply } from './mcp/tools';
 import { shellQuoted } from '../utils/shell';
@@ -841,6 +842,7 @@ export function applyReply(result: PatchApplyResult, from: string, saved: Handof
 export interface ApplyPatchSite {
   callerId: string;
   plan: readonly Task[];
+  numbers?: TaskNumbers;
   /** The session's task logs, the handoffs and the patch files the handoffs name. */
   log: TaskLogReader;
   /** The root of each repository worktree the calling task works in. */
@@ -865,7 +867,7 @@ export async function applySavedPatch(args: ApplyPatchArgs, site: ApplyPatchSite
   if (site.worktrees.length > 1) return refuse('this task works across several repositories, and a saved patch is one repository\'s changes.');
 
   const target = resolveTaskRef(site.plan, String(args.task));
-  if (!target) return refuse(`${JSON.stringify(String(args.task))} names no task in the plan: give its "#order", its id or its title.`);
+  if (!target) return refuse(goneTaskText(site.numbers, site.plan, args.task) ?? `${JSON.stringify(String(args.task))} names no task in the plan: give its "#order", its id or its title.`);
   const named = (id: string) => titledTaskRefOf(site.plan, id) ?? id;
   const name = named(target.id);
   const readable = readableTaskIds(site.plan, site.callerId);

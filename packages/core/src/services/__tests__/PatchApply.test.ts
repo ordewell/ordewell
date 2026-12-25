@@ -83,6 +83,8 @@ describe('applySavedPatch refuses', () => {
 
   it('a task the plan does not have, and an attempt a task did not save', async () => {
     expect(await refusal({ task: 'nowhere' })).toContain('names no task in the plan');
+    expect(await refusal({ task: '#9' }, { numbers: { last: 9, gone: [{ number: '9', id: 'x', title: 'Old', how: 'merged', into: ['1'] }] } }))
+      .toContain('#9 was "Old", which was merged into #1 "Task explore".');
     expect(await refusal({ task: '#1', attempt: 3 })).toContain('its saved attempts are 1 and 2');
   });
 

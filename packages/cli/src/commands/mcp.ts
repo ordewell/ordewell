@@ -7,7 +7,7 @@ import {
 import { ensureDaemonOwned, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { cliVersion } from '../version';
-import { allTasksOf } from '../utils';
+import { allTasksOf, goneText, numbersOf } from '../utils';
 import { sessionGoalPreview } from '../utils/output';
 import { chooseRunners } from './plan';
 import { headlessPlannerRefusal, headlessSignedOut } from './shared';
@@ -374,9 +374,9 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
       if (findingRef !== undefined && ref === undefined) throw new Refusal('finding needs task: the task whose finding it is.');
       let picked = [...tasksOf(session.plan)];
       if (ref !== undefined) {
-        const found = resolveUserTaskRef(allTasksOf(session.plan as unknown as Record<string, unknown>), ref.replace(/^#/, ''));
+        const found = resolveUserTaskRef(allTasksOf(session.plan as unknown as Record<string, unknown>), ref, numbersOf(session.plan));
         picked = picked.filter(({ task }) => task.id === found?.id);
-        if (picked.length === 0) throw new Refusal(`No task "${ref}" in session ${session.meta.id}. plan_result lists them.`);
+        if (picked.length === 0) throw new Refusal(goneText(session.plan, ref) ?? `No task "${ref}" in session ${session.meta.id}. plan_result lists them.`);
       }
       if (findingRef !== undefined) {
         const [{ task, parent }] = picked;

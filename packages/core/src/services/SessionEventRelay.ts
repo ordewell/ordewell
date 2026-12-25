@@ -81,7 +81,7 @@ export interface SessionEventRelayDeps {
   broadcast: SessionBroadcaster;
   /** Where isolation notices go, for a host whose notifications are not seen by the user. */
   onNotice?: (notice: SessionNotice) => void;
-  store: Pick<PlanStore, 'allTasks' | 'planTasks' | 'snapshot' | 'statusMark'>;
+  store: Pick<PlanStore, 'allTasks' | 'planTasks' | 'snapshot' | 'writeTo' | 'statusMark'>;
   orchestrator: Pick<TaskOrchestrator, 'judgingOnce' | 'getMergeGate' | 'holdReason' | 'roomWait' | 'loopStranded' | 'runMergeView' | 'activity' | 'isolationView'>;
   /** What each live attempt says of itself, which a status carries as it is. */
   attempts: Pick<AttemptReads, 'liveAttempt'>;
@@ -241,7 +241,7 @@ export class SessionEventRelay implements StatusGate {
     this.statusDue = false;
     // Hosts that render from the plan object (VS Code) read statuses off it
     // when a status_update arrives, so it has to be current by then.
-    plan.tasks = this.store.snapshot();
+    this.store.writeTo(plan);
     const message = this.statusMessage();
     const waits = waitIds(message.escalations ?? []);
     if (waits !== this.sentWaits) this.waitsSent = true;
@@ -455,7 +455,7 @@ export class SessionEventRelay implements StatusGate {
   /** `turnId`: the planner turn whose commit this is, when one is. */
   planGenerated(plan: LegacyPlanState | null, goal: string, turnId?: string): void {
     if (!plan) return;
-    plan.tasks = this.store.snapshot();
+    this.store.writeTo(plan);
     this.broadcast({
       type: 'plan_generated',
       plan: serializePlan(plan),

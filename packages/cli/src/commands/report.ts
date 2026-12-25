@@ -73,16 +73,18 @@ export function renderRunReport(meta: Pick<SessionMeta, 'goal'>, plan: Record<st
     '## Tasks',
     '',
   ];
+  // Markdown counts a numbered list on from its first item, so a list with a gap, or out of sequence, would show other numbers than its tasks have.
+  const counted = topLevel.every((task, i) => task.order === i + 1);
   for (const task of topLevel) {
-    lines.push(...taskLines(task, taskOrderLabel(task), '', clean));
+    lines.push(...taskLines(task, taskOrderLabel(task), '', clean, counted));
     for (const sub of task.subtasks ?? []) lines.push(...taskLines(sub, taskOrderLabel(sub, task), '   ', clean));
   }
   lines.push('', `Planned with Ordewell: ${REPOSITORY_URL}`);
   return lines.join('\n');
 }
 
-function taskLines(task: Task, label: string, indent: string, clean: (text: string) => string): string[] {
-  const marker = indent ? `${indent}- ${label}` : `${label}.`;
+function taskLines(task: Task, label: string, indent: string, clean: (text: string) => string, counted = false): string[] {
+  const marker = counted ? `${label}.` : `${indent}- ${label}`;
   const lines = [`${marker} **${clean(task.title)}**: ${statusWord(task.status)}. ${agentText(task)}`.trimEnd()];
   const inner = `${indent}   - `;
   const checks = (task.verdict?.checks ?? []).filter((check) => !check.skipped);

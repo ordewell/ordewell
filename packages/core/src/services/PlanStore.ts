@@ -10,6 +10,7 @@ import { sessionOwner } from './continuation';
 import { betweenRounds, loopRoundOf } from '../models/Loop';
 import type { SkipOrigin } from '../models/SkipOrigin';
 import { handoffDigest, type StoredHandoff } from '../models/Handoff';
+import { numbersAfter, numberTasks, placesOf, NO_NUMBERS, type TaskNumbers } from './TaskNumbers';
 import { ATTEMPT_FIELDS, freshAttempt, type AttemptField } from '../models/TaskExecution';
 
 /** See {@link PlanStore.ready}. */
@@ -61,6 +62,8 @@ function cloneTasks(tasks: ReadonlyArray<Readonly<Task>>): Task[] {
  */
 export class PlanStore {
   private _planTasks: readonly Task[] = [];
+  private _numbers: TaskNumbers = NO_NUMBERS;
+  private _places: ReadonlyMap<string, number> = new Map();
   private _allTasks: readonly Task[] = [];
   private _taskMap = new Map<string, Task>();
   /** Task id → the top-level task it hangs under, itself for a top-level task. */
@@ -85,6 +88,10 @@ export class PlanStore {
   get planTasks(): ReadonlyArray<Readonly<Task>> { return this._planTasks; }
   get allTasks(): ReadonlyArray<Readonly<Task>> { return this._allTasks; }
   get planRunners(): RunnerId[] { return this._planRunners; }
+  /** The numbers the plan gave, and what became of those no task has now: saved with it. */
+  get numbers(): TaskNumbers { return this._numbers; }
+  /** A task's place among its siblings, which its number says nothing of. */
+  placeOf(taskId: string): number { return this._places.get(taskId) ?? 0; }
   get completedCount(): number { return this.countStatus('completed'); }
   get failedCount(): number { return this.countStatus('failed'); }
 
@@ -128,6 +135,12 @@ export class PlanStore {
     return this._statusMark.mark;
   }
 
+  /** The plan's tasks and numbers written onto `plan`, as {@link snapshot} copies them: one is never saved without the other. */
+  writeTo(plan: { tasks: Task[]; taskNumbers?: TaskNumbers }): void {
+    plan.tasks = this.snapshot();
+    plan.taskNumbers = this._numbers;
+  }
+
   /** A copy of the task tree, detached from the store: later status changes do not reach it. */
   snapshot(): Task[] { return cloneTasks(this._planTasks); }
 
@@ -159,9 +172,15 @@ export class PlanStore {
     return this._allTasks.filter((t) => t.status === status).length;
   }
 
-  load(tasks: ReadonlyArray<Readonly<Task>>, runners: readonly RunnerId[]): void {
+  /**
+   * `tasks` hold their numbers already. `numbers` is the record that goes with
+   * them, a plan's own or an edit's; without it they are the plan held now,
+   * changed, and what left it is recorded here.
+   */
+  load(tasks: ReadonlyArray<Readonly<Task>>, runners: readonly RunnerId[], numbers?: TaskNumbers): void {
     // Before anything is swapped: a refused plan leaves the one held in place.
     assertAssignedRunners(tasks, runners);
+    this._numbers = numbersAfter<Task>(numbers ? [] : this._planTasks, tasks as readonly Task[], numbers ?? this._numbers);
     this._planTasks = cloneTasks(tasks);
     this._planRunners = [...runners];
     this.rebuild();
@@ -184,16 +203,14 @@ export class PlanStore {
 
   add(partial: Partial<Task>): Task {
     const oldIds = new Set(this._taskMap.keys());
-    this._planTasks = addTaskToPlan(this._planTasks, partial);
-    this.rebuild();
+    this.renumber(addTaskToPlan(this._planTasks, partial));
     this.notifyMutate();
     return this._allTasks.find(t => !oldIds.has(t.id))!;
   }
 
   remove(taskId: string): void {
     if (!this._taskMap.has(taskId)) return;
-    this._planTasks = removeTaskFromPlan(this._planTasks, taskId);
-    this.rebuild();
+    this.renumber(removeTaskFromPlan(this._planTasks, taskId));
     this.notifyMutate();
   }
 
@@ -575,12 +592,20 @@ export class PlanStore {
     return fallback;
   }
 
+  private renumber(after: readonly Task[]): void {
+    const { tasks, numbers } = numberTasks(this._planTasks, after, this._numbers);
+    this._planTasks = tasks;
+    this._numbers = numbers;
+    this.rebuild();
+  }
+
   private rebuild(): void {
     this._revision++;
     // Frozen because the getters return these arrays as they are; a caller
     // that casts the readonly type away still cannot reshape the plan.
     Object.freeze(this._planTasks);
     this._allTasks = Object.freeze(flattenTasks(this._planTasks));
+    this._places = placesOf(this._planTasks);
     this._taskMap.clear();
     for (const task of this._allTasks) {
       this._taskMap.set(task.id, task);
