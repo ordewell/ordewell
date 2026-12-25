@@ -48,7 +48,8 @@ export type StructuredEvent =
   /** The runner accepted the message into its running turn; it can no longer be taken back (ADR-0023, D3). */
   | { type: 'message_handed_over'; messageId: string }
   /** The model read the message inside the running turn, at this point of it (ADR-0023, Q2). */
-  | { type: 'message_delivered'; messageId: string; text: string; from?: TaskMessageFrom }
+  /** `reminder`: what binds the task said again after a compaction, which voids no report (ADR-0018 C3). */
+  | { type: 'message_delivered'; messageId: string; text: string; from?: TaskMessageFrom; reminder?: true }
   /** An open `permission_request` was answered, by whoever answered it (ADR-0018, A1). */
   | { type: 'permission_decided'; id: string; decision: ApprovalDecision }
   /** An open `permission_request` can no longer be answered: the runner withdrew it, or its process is gone. */
@@ -177,6 +178,15 @@ export interface IRunnerSession {
    * line each under the oldest one's id (F1).
    */
   sendMessage(text: string, from?: TaskMessageFrom): string;
+  /**
+   * What binds the task, said again after its runner compacted (ADR-0018 C3).
+   * At most one waits: a newer one takes the place of one the runner does not
+   * have yet, and none goes to a runner that has reported its task ended. With
+   * `hold` it opens no turn and goes ahead of the next message, whoever sends it.
+   */
+  remind(text: string, opts?: { hold?: boolean }): void;
+  /** The runner's instructions hold the attempt's standing rules through a compaction, so a reminder leaves them out (ADR-0018 C2). */
+  readonly holdsRules?: boolean;
   /**
    * Force send (ADR-0023, F1–F3): interrupt the running turn, as
    * {@link interrupt} does, and deliver this message as the turn that
@@ -324,6 +334,18 @@ export interface IRunner {
     cancelled?: AbortSignal;
     /** The attempt's work lands as a commit (ADR-0047): its runner is told to write the message in `task_complete`. */
     commits?: true;
+    /**
+     * The attempt's rules that hold whatever it is asked, and `prompt` without
+     * them: a runner whose instructions last takes them there, any other in
+     * `prompt` as it is (ADR-0018 C2).
+     */
+    standing?: { rules: string; prompt: string };
+    /** The attempt is a loop's check: its `task_complete` tool says what its status means (ADR-0045 L2). */
+    check?: true;
+    /** What binds the attempt, for a runner that asks as it compacts (ADR-0018 C3); null once nothing should be said. */
+    afterCompaction?: () => string | null;
+    /** A checkpoint's question and the answer its runner read: an instruction like any message, though it comes as a call's result (ADR-0018 C3). */
+    onCheckpointAnswer?: (text: string) => void;
     /** What the runner loads of the user's own setup (the `taskRunnerConfig` setting); absent means all of it. Runners that cannot narrow it ignore it. */
     runnerConfig?: TaskRunnerConfig;
     /** A script task's body (ADR-0035): only the script runner reads it, and it runs nothing else. */

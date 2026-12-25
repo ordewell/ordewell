@@ -83,7 +83,8 @@ export function spawnInOwnGroup(spawn: (detached: boolean) => ChildProcess, plat
   const proc = spawn(true);
   const pgid = proc.pid;
   // No pid: the spawn failed, and its 'error' event reports that.
-  if (typeof pgid !== 'number') return proc;
+  // Nor is 1 or less a group of ours, and signalling it reaches every process there is.
+  if (typeof pgid !== 'number' || pgid <= 1) return proc;
   groupLeaders.add(proc);
   ownGroups.set(pgid, proc);
   if (proc instanceof ChildProcess) watchForHostDeath(pgid);
@@ -253,6 +254,9 @@ export function killTree(proc: ChildProcess | null, deps: KillTreeDeps = {}): vo
   // runner's shells, dev servers and MCP servers are still there to stop even
   // though the runner is not. That case falls through to the group path below.
   if (!groupLeaders.has(proc) && (proc.killed || hasExited(proc))) return;
+  // As a group, 1 is `kill(-1)`: every process this user may signal. 0 is this
+  // process's own group, and no runner is ever either.
+  if (typeof proc.pid === 'number' && proc.pid <= 1) return;
 
   const setTimeoutImpl = deps.setTimeoutImpl ?? ((fn, ms) => setTimeout(fn, ms) as unknown as { unref?: () => void });
   const clearTimeoutImpl = deps.clearTimeoutImpl ?? ((h) => clearTimeout(h as NodeJS.Timeout));

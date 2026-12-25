@@ -11,7 +11,9 @@ import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
 import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
-import { composeCompactionNudge, delegatedWorkNote, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
+import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
+import { flattenTasksWithParents } from '../models/Task';
+import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
 import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
 import { runningLongThreshold, type RunningLongEvent } from './RunningLong';
@@ -26,7 +28,7 @@ import { classifyRunnerStop, classifyTurnFailure, PROVIDER_RETRY_DELAYS_MS, type
 import type { ResearchTasks } from './ResearchTasks';
 import { declaredWrites } from './plannerModes';
 import {
-  composeAttemptPrompt, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
+  composeAttemptPrompt, standingRules, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
 import { checkoutGuard, delegatedGuard, installEnv, worktreeGuard, type InstallGuard } from './sharedInstall';
@@ -148,6 +150,12 @@ interface TaskAttempt extends EndedAttempt {
   decided: boolean;
   /** The task skills put in this attempt's prompt, as read from where it runs. */
   skills: readonly TaskSkillSnapshot[];
+  /** What binds it, as it was told at its start; null until its runner is spawned (ADR-0018 C3). */
+  binding: AttemptBinding | null;
+  /** What a person or the planner sent it since, as its runner read it. */
+  readonly told: string[];
+  /** The message it was spawned with, until its turn starts: its job, not something it was told since. */
+  opening: string | null;
   /** Why the running turn failed, as the runner reported it, if it did. */
   turnError: TurnFailure | null;
   /** The workspace's variables the runner started with: the account its sign-in failure is judged against (ADR-0016). */
@@ -534,6 +542,8 @@ export interface AttemptsDeps {
  */
 export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
+  /** What each task's session has been told, its continues included, for the attempt that goes on in it. Not saved: after a restart a continue knows its own message and the brief. */
+  private readonly toldBefore = new Map<string, string[]>();
   /**
    * Attempts ended from under their spawn while it was in flight, until it
    * lets their workspace go: an end that comes later still decides what it
@@ -724,6 +734,9 @@ export class Attempts implements AttemptReads {
       skills: [],
       admission: claim.admission,
       autoResumed: claim.autoResumed === true,
+      binding: null,
+      told: [],
+      opening: null,
       turnError: null,
       env: {},
       turnOutputFrom: 0,
@@ -1274,7 +1287,8 @@ export class Attempts implements AttemptReads {
     this.deps.output.attach(task.id, session);
     this.verifier.watch(task, session, { continues: attempt.kind.kind === 'continuation' });
     session.onEvent((event) => {
-      if (event.type === 'completion_received' || event.type === 'turn_start' || event.type === 'message_delivered') {
+      // A reminder voids no report (ADR-0018 C3), so the receipt stands too.
+      if (event.type === 'completion_received' || event.type === 'turn_start' || (event.type === 'message_delivered' && !event.reminder)) {
         this.noteReceipt(task.id, attempt, event.type === 'completion_received' ? event.status : null);
       }
       if (event.type === 'completion_received' && event.report) this.recordReported(task, attempt, event.report);
@@ -1294,7 +1308,11 @@ export class Attempts implements AttemptReads {
       }
     });
     if (task.type === 'ai') session.onEvent((event) => {
-      if (event.type === 'compaction' && event.trigger === 'auto') this.nudgeAfterCompaction(task.id, attempt, session);
+      if (event.type === 'compaction' && !event.reminded) this.remindAfterCompaction(task.id, attempt, session, event.trigger);
+      else if (event.type === 'turn_start') {
+        if (attempt.opening !== null && event.text === attempt.opening) attempt.opening = null;
+        else if (event.text && !event.from && !event.command) this.noteTold(task.id, attempt, event.text);
+      } else if (event.type === 'message_delivered' && !event.from) this.noteTold(task.id, attempt, event.text);
     });
     session.onTurnEnd((reason) => this.turnEnded(task.id, attempt, session, reason));
     // The runner names its session once it has begun, and no event says when.
@@ -1318,16 +1336,30 @@ export class Attempts implements AttemptReads {
   }
 
   /**
-   * The runner compacted its own context (ADR-0018, C3), and the summary it
-   * kept may have lost where its brief ended: it is told the brief again, and
-   * to finish, through the queue a message_task uses, so a harness that takes
-   * nothing mid-turn reads it at the next one. Once per compaction; none to an
-   * attempt that ended or waits for the user, whom a message would put back to work.
+   * What binds the attempt, for a runner that compacted its own context
+   * (ADR-0018 C3): null once the attempt ended or decided, so a finished task
+   * is never told to go on.
    */
-  private nudgeAfterCompaction(taskId: string, attempt: TaskAttempt, session: IRunnerSession): void {
-    const task = this.deps.store.get(taskId);
-    if (!task || this.live.get(taskId) !== attempt || attempt.phase !== 'running' || attempt.decided || task.status !== 'in_progress') return;
-    session.sendMessage(composeCompactionNudge(task, { lands: writesCommit(attempt.kind) }), 'ordewell');
+  private afterCompaction(taskId: string, attempt: TaskAttempt, withRules: boolean): string | null {
+    if (!attempt.binding || this.live.get(taskId) !== attempt || attempt.phase !== 'running' || attempt.decided || attempt.parking || attempt.receipt !== null) return null;
+    return composeCompactionReminder(attempt.binding, attempt.told, { withRules });
+  }
+
+  private noteTold(taskId: string, attempt: TaskAttempt, text: string): void {
+    attempt.told.push(text);
+    this.toldBefore.get(taskId)?.push(text);
+  }
+
+  /**
+   * A runner its own hook did not remind is reminded here. After a compaction
+   * the user asked for, or while the task waits for the user, it opens no
+   * turn: a message of Ordewell's would put the runner back to work.
+   */
+  private remindAfterCompaction(taskId: string, attempt: TaskAttempt, session: IRunnerSession, trigger: 'manual' | 'auto'): void {
+    const text = this.afterCompaction(taskId, attempt, session.holdsRules !== true);
+    if (text === null) return;
+    const hold = trigger === 'manual' || this.deps.store.get(taskId)?.status !== 'in_progress';
+    session.remind(text, hold ? { hold } : {});
   }
 
   /**
@@ -1526,6 +1558,8 @@ export class Attempts implements AttemptReads {
     const files = handed.filter(fileOnDisk);
     const removedFiles = handed.filter((file) => !files.includes(file));
     const guard = this.installGuard(task, cwd, worktree);
+    const acts = this.deps.actsForUser?.() ? { actsForUser: true } : {};
+    const beside = worktree && writesCommit(kind) ? this.landingBeside(task) : {};
     const composed = composeAttemptPrompt(kind, {
       task,
       plan: store.planTasks,
@@ -1535,14 +1569,32 @@ export class Attempts implements AttemptReads {
       previousAttempt: (taskId) => this.opsPreviousAttempt(taskId),
       previousHandoff: this.deps.previousHandoffFromLog,
       previousRound: this.host.previousRound(task.id),
-      ...(worktree && (kind.kind === 'change' || kind.kind === 'carryOver') ? this.landingBeside(task) : {}),
-      ...(this.deps.actsForUser?.() ? { actsForUser: true } : {}),
+      ...beside,
+      ...acts,
       ...guard,
       ...(files.length ? { files } : {}),
       ...(removedFiles.length ? { removedFiles } : {}),
     });
     // The one push down a tree, and only to an attempt its plan's prompt starts: a continuing one was told at its start (ADR-0057 R10).
     const { prompt, parts } = withBoardPins(composed, board && takesSkills(kind) ? board.pins() : []);
+    const rules = standingRules(kind, { task, ...acts, ...beside, ...guard });
+    // A continue goes on in a session that was told more than its own message: kept while Ordewell runs, as the session's is.
+    const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
+    this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
+    attempt.opening = prompt;
+    attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
+      job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
+        : kind.kind === 'repair' ? { kind: 'repair', prompt: parts?.find((part) => part.kind === 'brief')?.text ?? '' }
+          : { kind: 'brief' },
+      situation: situationOf(parts ?? [], flattenTasksWithParents(store.planTasks).find(({ task: t }) => t.id === task.id)?.label ?? String(task.order)),
+      brief: withFiles(task.prompt ?? '', files, removedFiles),
+      lands: writesCommit(kind),
+      rules,
+      // A continue's session was given them at its start, so they are named from what it was given.
+      skills: kind.kind === 'continuation' ? task.attemptSkills ?? [] : attempt.skills,
+      priorTasks: collectDirectDependencyOutputs(task, store.planTasks).filter((output) => output.handoff).map((output) => output.label),
+      pinned: parts?.some((part) => part.kind === 'boardPins') ?? false,
+    });
     const env = { ...installEnv(guard.installs, cwd), ...await this.envForTask(cwd) };
     attempt.env = env;
     if (landsNothing(kind)) {
@@ -1579,11 +1631,18 @@ export class Attempts implements AttemptReads {
       ...(shell ? { shell } : {}),
       ...(attempt.opened?.placement ? { placement: attempt.opened.placement } : {}),
       ...(writesCommit(kind) ? { commits: true } : {}),
+      ...(rules ? { standing: { rules, prompt: parts ? withoutStanding(parts) : prompt } } : {}),
+      ...(attempt.binding?.check ? { check: true } : {}),
+      // Only a runner that asks as it compacts is answered here, and its instructions hold the rules.
+      afterCompaction: () => this.afterCompaction(task.id, attempt, false),
+      onCheckpointAnswer: (text) => this.noteTold(task.id, attempt, text),
       checkHandoff: async (completion) => {
         const below = await this.reachOf(task.id);
         return checkHandoff(completion, task.id, store.planTasks, { attempt: attempt.attempt, logs: handoffLogs(this.deps.taskLog), ...(this.deps.planNode ? { node: this.deps.planNode() } : {}), ...(below ? { below: below.below } : {}) });
       },
-      readTask: async (args) => (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id))),
+      readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
+        ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true }) }
+        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id))),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),
       ...(shell ? { savePatch: (signal: AbortSignal) => this.savePatch(task, attempt, signal) } : {}),
       ...(web ? { webReads: web } : {}),

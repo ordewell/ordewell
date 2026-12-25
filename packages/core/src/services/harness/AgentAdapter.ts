@@ -148,7 +148,8 @@ export type AgentEvent =
    */
   | { type: 'runner_loaded'; commands: RunnerCommand[]; mcpServers: RunnerMcpServer[] }
   /** The runner compacted its own context: asked to (`manual`) or on its own (`auto`). */
-  | { type: 'compaction'; trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number }
+  /** `reminded`: the runner was handed what binds it as it compacted, before its next request, so nothing is left to send (ADR-0018 C3). */
+  | { type: 'compaction'; trigger: 'manual' | 'auto'; preTokens?: number; postTokens?: number; reminded?: true }
   /**
    * The runner's main context was emptied at the user's word (`/clear`), so
    * nothing Ordewell said in it is still heard. Not a `compaction`: it counts
@@ -311,6 +312,10 @@ export interface TaskStartOptions extends AgentStartCommon {
   runnerConfig?: TaskRunnerConfig;
   /** The attempt's work lands as a commit (ADR-0047): its completion contract asks for the message. */
   commits?: true;
+  /** The attempt's standing rules, which an adapter that {@link TaskModeAgentAdapter.holdsRules} puts in the runner's instructions with the contract (ADR-0018 C2). */
+  rules?: string;
+  /** What binds the attempt, for a runner that asks as it compacts; null once nothing should be said (ADR-0018 C3). */
+  afterCompaction?: () => string | null;
   /**
    * The Ordewell MCP server and this attempt's token (ADR-0022), injected
    * with its tools pre-approved. A task is never started without it: its
@@ -445,6 +450,12 @@ export interface TaskModeAgentAdapter extends AgentAdapter {
   readonly compactWindowTokens?: number;
   /** Where compaction starts, where that is the setting itself and not a buffer under {@link compactWindowTokens} (ADR-0018 C4). */
   readonly compactStartTokens?: number;
+  /**
+   * The runner's instructions carry {@link TaskStartOptions.rules} and it keeps
+   * them through its own compaction, or is handed them again after one (ADR-0018
+   * C2). Without it the rules go in the first message.
+   */
+  readonly holdsRules?: true;
   mcpAttached(sendFirstTurn?: () => Promise<unknown>): Promise<boolean | AttachState>;
   /**
    * Ask the running turn to stop, keeping the process and its session. Resolves
