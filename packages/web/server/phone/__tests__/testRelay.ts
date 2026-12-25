@@ -53,6 +53,8 @@ export class TestRelay {
       const auth = decodeRelayAuth(String(request.headers[RELAY_AUTH_HEADER.toLowerCase()]));
       const status = relay.refuseWith ?? (auth.ok ? relay.judge(auth.value, String(request.headers.host)) : 400);
       if (status !== 101 || !auth.ok) {
+        // The computer hangs up on a refusal, which may reset the socket under the answer.
+        socket.on('error', () => undefined);
         const wait = relay.retryAfter === undefined ? '' : `Retry-After: ${relay.retryAfter}\r\n`;
         socket.end(`HTTP/1.1 ${status} Refused\r\n${wait}Connection: close\r\nContent-Length: 0\r\n\r\n`);
         return;
