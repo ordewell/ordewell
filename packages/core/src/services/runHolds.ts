@@ -187,11 +187,17 @@ const ACTOR_NAMES: Record<ExecutionRecord['actor'], string> = {
   subplanner: 'the subplanner',
 };
 
-/** Who last put a task on hold, by the plan's record of calls; Ordewell when no call did (a start that could not reach its runner). */
+/** Who stopped a child plan's task from above it, which its record keeps under its subplanner (ADR-0055 D20). */
+export const FROM_ABOVE = { person: 'a person', above: 'a plan above' } as const;
+
+/** What a subplanner does about a task stopped from above it, wherever it reads of one. */
+export const STOPPED_ABOVE = 'Do not start again what was stopped from above unless asked to: take it out with edit_plan and go on without it, or say in your report or a question what is missing';
+
+/** Who last put a task on hold, by the plan's record of calls; Ordewell when no call did (a start that could not reach its runner). A stop from above that still stands is `RunSupervision.stopperAbove`'s to name: past it the task was started again, and the hold is no longer theirs. */
 export function heldBy(history: readonly ConversationMessage[] | undefined, taskId: string): string {
   for (let i = (history?.length ?? 0) - 1; i >= 0; i--) {
     const record = history![i].execution;
-    if (record && heldByCall(record) === taskId) return ACTOR_NAMES[record.actor];
+    if (record && heldByCall(record) === taskId) return record.person || record.above ? 'Ordewell' : ACTOR_NAMES[record.actor];
   }
   return 'Ordewell';
 }
@@ -231,8 +237,10 @@ export function runHeldDetail(holds: readonly RunHold[], describe: (taskId: stri
   });
   const onHold = holds.filter((h) => h.hold.kind === 'on-hold');
   const forConfig = onHold.filter((h) => isConfigHold(h.hold.reason));
+  const fromAbove = onHold.filter((h) => !isConfigHold(h.hold.reason) && Object.values<string>(FROM_ABOVE).includes(by(h.taskId)));
   const release = [
-    ...(onHold.length > forConfig.length ? [' A task on hold starts again once it is retried or force started; the user can also skip it, which releases what needs it.'] : []),
+    ...(fromAbove.length > 0 ? [` ${STOPPED_ABOVE}.`] : []),
+    ...(onHold.length > forConfig.length + fromAbove.length ? [' A task on hold starts again once it is retried or force started; the user can also skip it, which releases what needs it.'] : []),
     ...[...new Set(forConfig.map((h) => configRelease(h.hold.reason)))].map((line) => ` ${line}`),
   ].join('');
   return `the run is idle: nothing is running and nothing can start. ${sentences.join(' ')}${release}`;

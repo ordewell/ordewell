@@ -598,7 +598,9 @@ the child cannot reach follows it in the parent's plan.**
   report or the tree's view shows (`1/2:#3`), under its own `control` grant and level and
   never above or beside itself. Stopping a delegated task stops the whole plan below it.
   The plan that holds the task carries it out and its subplanner is told who stopped it, on
-  its next turn, so it does not read the task as its own to run again. A stop only ends work,
+  its next turn, or as a `done` is refused for that task before then, so it does not read the
+  task as its own to run again. One a person stopped it cannot start until a person or the plan
+  above speaks to it again. A stop only ends work,
   so unlike a message or an answer it is not refused by that plan's own grants, a withdrawal
   or its budget; an ended child refuses it. Nothing else reaches past a plan's own tasks.
   **How a tree is doing** is one view, `ChildDirectory.overview`, read on demand and never
@@ -924,3 +926,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-25: D18: Stop inside a child plan in the TUI is asked first, starting on the answer that keeps the run. It ended every plan of the run on one key, S or `/stop`.
 - 2026-12-25: D20: the plan above is told in one line when a person speaks, answers or stops in a child plan. It had heard of it only if the subplanner passed it up, and could work against what the user had asked for below.
 - 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.
+- 2026-12-25 — D20, from review: a stop that landed during a subplanner's turn was not named as its `done` was refused, so it could start the task again; the refusal names who stopped it, as an idle plan's wake now does, and a start of what a person stopped is refused until someone speaks to the subplanner.

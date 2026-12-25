@@ -281,6 +281,11 @@ export abstract class NodePosition {
     return this.link !== undefined;
   }
 
+  /** When a person or the plan above last spoke to its planner; nobody is above the root. */
+  get askedAt(): number {
+    return this.link?.askedAt() ?? 0;
+  }
+
   /** Where its run's merge lands, as its planner is told. */
   mergeTarget(): string {
     return this.link ? 'the delegated task\'s branch' : 'the user\'s branch';

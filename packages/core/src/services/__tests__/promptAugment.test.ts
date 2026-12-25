@@ -105,6 +105,16 @@ describe('prior outputs of a dependency with a handoff (ADR-0047)', () => {
     expect(out).not.toContain('more findings');
   });
 
+  it('says Ordewell wrote the handoff of a child plan that ended without a report', () => {
+    const dep = review({ byOrdewell: true, outcome: 'blocked', summary: 'its time of 60000 ms ran out', findings: [], findingCount: 0 });
+
+    const out = composeAugmentedPrompt(fix, [dep, fix]);
+
+    expect(out).toContain('- From Ordewell, as #1 ended without a report:');
+    expect(out).toContain('its time of 60000 ms ran out');
+    expect(out).not.toContain('Handoff from #1');
+  });
+
   it('gives the commit subject, then its body, then the summary', () => {
     const dep = review({
       commit: { subject: 'Add a daily version check', body: 'Users ran stale builds for weeks.\nNobody told them.' },
