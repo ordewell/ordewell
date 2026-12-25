@@ -2090,7 +2090,7 @@ export class Session {
       },
       reading: {
         tasks: () => this.store.planTasks,
-        record: () => this.plan?.decisionRecord ?? [],
+        record: () => this.conversation.bindingRecord(),
         logs: { attempts: (taskId) => this.taskLogAttempts(taskId), events: (taskId, attempt) => this.taskLog(taskId, attempt) },
         workspaceRoot: () => this.workspaceRoot,
         git: { branch: () => this.runs.integrationBranch, blob: (branch, file) => this.runs.blobOn(branch, file) },

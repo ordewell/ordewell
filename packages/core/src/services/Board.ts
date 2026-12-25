@@ -208,25 +208,21 @@ export class NodeBoard {
 
   /**
    * What the context of this node's planner does not hold of what binds it: the
-   * pins on the boards above, nearest first (R12). `held` is what it does.
-   * `unheard` is when the newest it never read, in any context, was decided, and
-   * `endedWithout` the delegated tasks of its plan whose child ended without one.
+   * pins on the boards above, nearest first (R12). `held` is a `state` it was
+   * brought to. `unheard` is when the newest it never read, in any context, was
+   * decided, and `endedWithout` the delegated tasks of its plan whose child ended
+   * without one.
    */
-  above(held: ReadonlySet<string>): { lines: string[]; unheard?: string; endedWithout: string[] } | null {
-    const changed = pinChanges(this.chain().slice(1).flatMap((node) => this.deps.log.board(node)), held);
-    if (!changed) return null;
-    const told = this.deps.log.pinsTold(this.deps.node);
-    const news = changed.fresh.filter((pin) => !told.has(boardRef(pin)));
+  above(held: ReadonlySet<string>): { lines: string[]; standing: string[]; state: string[]; unheard?: string; endedWithout: string[] } {
+    const { log, node } = this.deps;
+    const heard = log.pinsTold(node);
+    const { fresh, ...changed } = pinChanges(this.chain().slice(1).flatMap((above) => log.board(above)), held, heard);
+    const news = fresh.filter((pin) => !heard.has(boardRef(pin)));
     const unheard = news.map(({ at }) => at).sort().at(-1);
-    const endedWithout = this.childrenBelow()
-      .filter((node) => !node.open && parentPath(node.path) === this.deps.node && news.some((pin) => !this.deps.log.pinsTold(node.path).has(boardRef(pin))))
-      .flatMap((node) => node.taskId ?? []);
-    return { lines: changed.lines, endedWithout, ...(unheard ? { unheard } : {}) };
-  }
-
-  /** Every pin that binds from above, by reference. */
-  bindingRefs(): string[] {
-    return standingPins(this.chain().slice(1).flatMap((node) => this.deps.log.board(node))).map(boardRef);
+    const endedWithout = news.length === 0 ? [] : this.childrenBelow()
+      .filter((child) => !child.open && parentPath(child.path) === node && news.some((pin) => !log.pinsTold(child.path).has(boardRef(pin))))
+      .flatMap((child) => child.taskId ?? []);
+    return { ...changed, endedWithout, ...(unheard ? { unheard } : {}) };
   }
 
   /** This node's planner read these pins of the boards above it. */

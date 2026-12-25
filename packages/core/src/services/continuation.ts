@@ -30,7 +30,8 @@ export function continuability(task: Task): Continuability {
   }
   // A Stop puts its task back to not started with its session saved and its worktree kept, which a continue restores as a failure's:
   // refused, the only way on was a fresh attempt that left the stopped one's commits on a preserved branch, unseen.
-  const stopped = task.status === 'pending' && !!task.runnerSessionId;
+  // An edit of its goal since, which a Continue tells the child, may have approved a delegated one; its child is there as before.
+  const stopped = (task.status === 'pending' || (delegated && task.status === 'approved')) && !!task.runnerSessionId;
   const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'skipped' || stopped || (delegated && (task.status === 'pending' || task.awaitingReason === 'question-lost'));
   // Not the general refusal below, which would call a stopped task one that cannot be continued by its status: it was stopped, and left nothing to go on in.
   if (!delegated && task.status === 'pending' && !task.runnerSessionId && task.attemptUsage?.at(-1)?.outcome === 'stopped') {

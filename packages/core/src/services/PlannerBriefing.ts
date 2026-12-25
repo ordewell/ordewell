@@ -1,6 +1,6 @@
 import { flattenTasksWithParents, type ConversationMessage, type Task } from '../models/Task';
 import type { AssignmentScope } from './AssignmentScope';
-import type { BoundFromAbove } from './BoundFromAbove';
+import type { AboveHeld, BoundFromAbove } from './BoundFromAbove';
 import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
 import type { WakeBrief } from './PlannerConversation';
@@ -26,6 +26,8 @@ export interface BriefingSource {
 /** One turn's briefing: the blocks it carries, and what makes them told. */
 export interface TurnBriefing {
   readonly blocks: readonly string[];
+  /** The same for a native session taken up again, which holds what it was told from above; absent with none. */
+  readonly takenUp?: readonly string[];
   /** What a wake-up turn is told of its level, after its run update: nothing when its context holds that already. */
   readonly wakeBrief?: string;
   /** The turn's wake-up digests, their advice whole only where its context does not hold it. */
@@ -123,26 +125,30 @@ export class PlannerBriefing {
    * the `wakeUps` it carries. Build it after the turn has opened, or chosen not
    * to.
    */
-  brief(wake?: WakeBrief, wakeUps: readonly string[] = []): TurnBriefing {
+  brief(wake?: WakeBrief, wakeUps: readonly string[] = [], saved?: AboveHeld): TurnBriefing {
     const autorun = this.source.autorun();
     const scope = this.source.scope();
     const updates = [...this.untold];
     const compactions = this.source.compactions();
     const facts = this.source.surfaceFacts();
     const factsHeld = facts !== null && this.toldFacts?.text === facts && this.toldFacts.compactions === compactions;
-    const above = this.source.above?.()?.news();
-    const blocks = [
-      above?.text ?? null,
+    const bound = this.source.above?.();
+    const takenUp = saved && bound ? { above: bound.news(saved)?.text ?? null } : undefined;
+    const above = bound?.news();
+    const own = [
       facts === null || factsHeld ? null : facts,
       autorun === this.toldAutorun ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
       this.runnersChanged(scope),
       updates.length > 0 ? ['Run update:', ...updates.map((update) => `- ${update}`)].join('\n') : null,
-    ].filter((block): block is string => block !== null);
+    ];
+    const said = (from: string | null) => [from, ...own].filter((block): block is string => block !== null);
+    const blocks = said(above?.text ?? null);
     const held = this.briefs?.compactions === compactions ? this.briefs : null;
     const wakeBrief = !wake ? undefined : !held?.whole.has(wake.key) ? wake.whole : held.line === wake.line ? undefined : wake.line;
     const advised = adviceOnce(wakeUps, this.adviceHeld(compactions));
     return {
       blocks,
+      ...(takenUp ? { takenUp: said(takenUp.above) } : {}),
       wakeUps: advised.digests,
       ...(wakeBrief ? { wakeBrief } : {}),
       heard: () => {

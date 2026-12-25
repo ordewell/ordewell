@@ -47,12 +47,51 @@ describe('what binds from above', () => {
     expect(turn()).toBeNull();
     now.compactions = 1;
     expect(turn()).toContain('Use v2 everywhere');
-    const kept = bound.held();
+    // A native session taken up again holds it; one refused replays, and is sent the other message (ADR-0055 D17).
+    const kept = bound.keep();
     bound.opened();
-    bound.resumed(kept);
-    expect(turn()).toBeNull();
-    bound.opened();
+    expect(bound.news(kept)).toBeNull();
     expect(turn()).toContain('Use v2 everywhere');
+    expect(turn()).toBeNull();
+  });
+
+  it('says an edited goal and scope again to a context that lost them, whose prompt still states the first', async () => {
+    const ledger = await open();
+    const { bound, now, turn } = planner(ledger, child(ledger, ROOT_NODE), { scope: { paths: ['a/'] } });
+    now.given = { goal: 'The new goal', scope: { paths: ['b/'] } };
+    expect(turn()).toMatch(/The new goal[^]*"b\/"/);
+    now.compactions = 1;
+    expect(turn()).toMatch(/The new goal[^]*"b\/"/);
+    bound.opened();
+    // A replay's prompt states the goal as it was last told, and the scope it started with.
+    expect(turn()).toBe('The plan above changed your scope. Now it works on "b/".');
+    expect(turn()).toBeNull();
+  });
+
+  it('says a pin ended to a context that lost it, once', async () => {
+    const ledger = await open();
+    const above = boardOf(ledger, ROOT_NODE);
+    const { now, turn } = planner(ledger, child(ledger, ROOT_NODE));
+    above.holdUserWords([constraint('C1', 'Use Redis.')]);
+    turn();
+    now.compactions = 1;
+    above.holdUserWords([constraint('C1', 'Use Redis.', { retired: { reason: 'Redis may go.', at: 1, timestamp: '' } })]);
+    expect(turn()).toContain('binds you no more: "Redis may go."');
+    expect(turn()).toBeNull();
+  });
+
+  it('gives a call of the open turn only what that turn\'s own message did not, and says neither again', async () => {
+    const ledger = await open();
+    const { bound, turn } = planner(ledger, child(ledger, ROOT_NODE));
+    await pin(ledger, ROOT_NODE, 'First');
+    const opening = bound.news()!;
+    expect(bound.unread()).toBeNull();
+    await pin(ledger, ROOT_NODE, 'Second');
+    const read = bound.unread()!;
+    expect(read).toContain('Second');
+    expect(read).not.toContain('First');
+    opening.told();
+    expect(turn()).toBeNull();
   });
 
   it('says a correction once with what it replaces, and tells a later planner the correction alone', async () => {

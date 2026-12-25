@@ -56,8 +56,8 @@ export interface ChildNode {
   heldSince(since: number): number;
   startPlanning(goal: string): Promise<unknown>;
   continueConversation(text: string): Promise<unknown>;
-  /** Reopened (ADR-0055 D17): acts as Execute there, and its subplanner goes on with `text`; one that never wrote a plan plans `goal`. */
-  goOn(text: string, goal: string): Promise<unknown>;
+  /** Reopened (ADR-0055 D17): acts as Execute there, and its subplanner goes on with `text`, and with what was `sent` as it reopened; one that never wrote a plan plans `goal`. */
+  goOn(text: string, goal: string, sent?: readonly string[]): Promise<unknown>;
   /** What binds it from above that its planner has not read, which reading here tells it (ADR-0057 R12); null with nothing. */
   unread(): string | null;
   /** A line for the subplanner's next turn, which opens none (ADR-0057 R6): a landing is no reason to wake it. */
@@ -256,7 +256,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
     const goal = host.given(task.id)?.goal ?? task.goal ?? '';
     const early = this.early.splice(0);
     if (!resume) this.opened(this.node.startPlanning(goal));
-    else this.opened(this.node.goOn([resume.message, ...early.filter(({ from }) => from !== 'ordewell').map(({ text }) => text)].join('\n\n'), goal));
+    else this.opened(this.node.goOn(resume.message, goal, early.filter(({ from }) => from !== 'ordewell').map(({ text }) => text)));
     // Behind the opening, which they would otherwise have to be refused by.
     for (const { text, from } of early) if (!resume || from === 'ordewell') this.sendMessage(text, from);
   }

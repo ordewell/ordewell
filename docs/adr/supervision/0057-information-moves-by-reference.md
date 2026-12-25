@@ -427,11 +427,14 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   what it had never heard, since nobody told those.
 
   What was read is a `pins_told` fact in the tree's log, so reading a pin shows its author which plans
-  below have it and which run without it, after a restart too. A context that lost it, by a compaction or
-  a replay, is told it whole again; a native session taken up again is not.
+  below have it and which run or ended without it, after a restart too. What a context holds is kept apart
+  from it, and starts from its prompt: one that lost the rest, by a compaction or a replay, is told all of
+  it again, and which pins its planner once read have ended, since what it made of them may remain. A
+  native session taken up again is sent a message that leaves out what it was told. Its runner may refuse
+  it, so the replay that follows is sent the other, whole.
 
-  A goal or scope the plan above edits goes the same way, by comparing what the child was told with what
-  its task holds as it opens each turn. A child's budget and protected paths are carved as it starts, so an
+  A goal or scope the plan above edits goes the same way, by comparing what the context holds with what
+  its task holds as each turn opens. A child's budget and protected paths are carved as it starts, so an
   edit of either is refused while it is at work, naming the raise or the stop that does it. An opening
   hands over what the tasks its delegated task depends on handed over, as a task's prompt does; `read` takes
   one as `above:#3`, within what the delegated task may read. Rejected: copying the record down, which

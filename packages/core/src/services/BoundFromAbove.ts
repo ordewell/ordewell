@@ -1,15 +1,15 @@
+import { namedFew } from '../models/Board';
 import type { TaskScope } from '../models/Delegation';
 import { flattenTasksWithParents, type Task } from '../models/Task';
-import { namedFew } from '../models/Board';
 import type { NodeBoard } from './Board';
 
 /** What a subplanner's context is told of the plans above it, read afresh each time. */
 export interface AboveSource {
   /** Its board, which reads the pins of the boards above; null where it holds no tree. */
-  board(): Pick<NodeBoard, 'above' | 'bindingRefs' | 'heardPins'> | null;
+  board(): Pick<NodeBoard, 'above' | 'heardPins'> | null;
   /** The delegated task it plans, as the plan above holds it now; undefined once that plan has let it go. */
   given(): Pick<Task, 'goal' | 'scope'> | undefined;
-  /** The goal it was last told. */
+  /** The goal it was last told, which its next prompt states. */
   goal(): string;
   goalTold(goal: string): void;
   /** The handoffs of the tasks its delegated task depends on, as one text; empty with none. */
@@ -24,8 +24,25 @@ export interface AboveNews {
   told(): void;
 }
 
+/** What a native session was told, kept with it for the process that takes it up (ADR-0055 D17). */
+export interface AboveHeld {
+  pins: string[];
+  scope: string;
+}
+
+/** What one context holds of what binds it. A turn's news brings it to how things stand, whatever it held before. */
+interface Held {
+  /** Its pins as {@link NodeBoard.above} states them: each that stood, and each it knows to have ended. */
+  pins: ReadonlySet<string>;
+  goal: string;
+  scope: string;
+  handoffs: boolean;
+  /** The backend's count as it was told: a compaction since may have taken out all but its prompt. */
+  compactions: number;
+}
+
 /** A scope as a subplanner is told it: advisory, and named rather than alluded to (ADR-0056 M7). */
-export function scopeText({ paths = [], provides = [], consumes = [] }: Partial<TaskScope>): string {
+export function scopeText({ paths = [], provides = [], consumes = [] }: Partial<TaskScope> = {}): string {
   const names = (of: readonly string[]) => of.map((name) => JSON.stringify(name)).join(', ');
   return [
     ...(paths.length > 0 ? [`it works on ${names(paths)}`] : []),
@@ -34,74 +51,95 @@ export function scopeText({ paths = [], provides = [], consumes = [] }: Partial<
   ].join('; ');
 }
 
-const scopeKey = (scope: TaskScope | undefined) => (scope ? scopeText(scope) : '');
-
 /**
  * What binds a subplanner from above and what of it its live context holds
  * (ADR-0057 R12): the pins of the boards above it, the user's words among them,
  * its goal and its scope. Each goes in the next turn whoever opens it, once to
- * a context, so nothing here wakes a model; a new context is told what stands,
- * whole. {@link unread} is the way in for a turn that is already under way.
+ * a context, so nothing here wakes a model; a context that lost it, or never
+ * had it, is told what stands. {@link unread} is the way in for a turn that is
+ * already under way.
  */
 export class BoundFromAbove {
-  /** The pins the live context holds, and the backend's count as it was told them: a compaction since may have taken them out. */
-  private pins: { refs: ReadonlySet<string>; compactions: number } = { refs: new Set(), compactions: 0 };
-  private scope: string;
-  private handoffsOwed = true;
+  /** What the prompt of the live context states, which no compaction takes out. */
+  private prompt: Pick<Held, 'goal' | 'scope'>;
+  private held: Held;
+  /** What the open turn's own message brings its context to, before that turn lands: null outside one. */
+  private sent: Held | null = null;
+  /** Counts what was read, so a turn that lands does not take back what was told during it. */
+  private readings = 0;
+  private lastTold = 0;
 
-  constructor(private readonly source: AboveSource, scope: TaskScope | undefined, private readonly compactions: () => number) {
-    // Its prompt states this one, on a Continue too.
-    this.scope = scopeKey(scope);
+  constructor(private readonly source: AboveSource, private readonly scope: TaskScope | undefined, private readonly compactions: () => number) {
+    this.prompt = { goal: '', scope: scopeText(scope) };
+    this.held = { ...this.prompt, pins: new Set(), handoffs: false, compactions: 0 };
   }
 
-  /** A context opened that holds none of it, but for the goal its prompt states. */
+  private bare(): Held {
+    return { ...this.prompt, pins: new Set(), handoffs: false, compactions: this.compactions() };
+  }
+
+  /** A context opened that holds none of it, but for the goal and scope its prompt states. */
   opened(): void {
-    this.pins = { refs: new Set(), compactions: this.compactions() };
-    this.handoffsOwed = true;
+    this.prompt = { goal: this.source.goal(), scope: scopeText(this.scope) };
+    this.held = this.bare();
+    this.sent = null;
   }
 
-  /** The context just opened is a saved session's, which was told these pins (ADR-0055 D17). */
-  resumed(refs: readonly string[]): void {
-    this.pins = { refs: new Set(refs), compactions: this.compactions() };
-    this.handoffsOwed = false;
+  /** What the live context was told, for a process that takes its session up; undefined where a compaction may have taken it out. */
+  keep(): AboveHeld | undefined {
+    return this.held.compactions === this.compactions() ? { pins: [...this.held.pins], scope: this.held.scope } : undefined;
   }
 
-  /** The pins the live context holds, for {@link resumed} to take back. */
-  held(): string[] {
-    return this.pins.compactions === this.compactions() ? [...this.pins.refs] : [];
+  /**
+   * What the turn about to open carries, or null: what its context has not been
+   * told. `saved` is what a native session was told, for the message that takes
+   * it up: whichever of the two messages is sent, the context ends up level.
+   */
+  news(saved?: AboveHeld): AboveNews | null {
+    const news = this.since(saved ? { ...this.prompt, scope: saved.scope, pins: new Set(saved.pins), handoffs: true, compactions: this.compactions() } : this.live(this.held));
+    this.sent = news.now;
+    return news.text ? { text: news.text, told: news.told } : null;
   }
 
-  /** What it has not been told, or null. */
-  news(): AboveNews | null {
-    const compactions = this.compactions();
-    const board = this.source.board();
-    const changed = board?.above(new Set(this.held())) ?? null;
-    const given = this.source.given();
-    const goal = given?.goal !== undefined && given.goal.trim() !== this.source.goal().trim() ? given.goal : undefined;
-    const scope = given && scopeKey(given.scope) !== this.scope ? scopeKey(given.scope) : undefined;
-    const handoffs = this.handoffsOwed ? this.source.handoffs() : '';
-    const refs = board?.bindingRefs() ?? [];
-    const blocks = [
-      handoffs,
-      goal === undefined ? '' : `The plan above changed your goal. Whole, it is now:\n${goal}\nIt replaces the goal you had: replan what no longer fits it.`,
-      scope === undefined ? '' : scope === '' ? 'The plan above took your scope away: your goal alone says where the work is.' : `The plan above changed your scope. Now ${scope}.`,
-      changed ? [...changed.lines, ...this.begunWithout(changed.unheard, changed.endedWithout)].join('\n') : '',
-    ].filter(Boolean);
-    const told = () => {
-      this.pins = { refs: new Set(refs), compactions };
-      board?.heardPins(refs);
-      this.handoffsOwed = false;
-      if (scope !== undefined) this.scope = scope;
-      if (goal !== undefined) this.source.goalTold(goal);
-    };
-    return blocks.length === 0 ? null : { text: blocks.join('\n\n'), told };
-  }
-
-  /** What a turn under way has not read, for the answer to a call it makes: from then on its context holds it. */
+  /** What a turn under way has not read, its own message counted, for the answer to a call it makes: from then on its context holds it. */
   unread(): string | null {
-    const news = this.news();
-    news?.told();
-    return news?.text ?? null;
+    const { text, told } = this.since(this.live(this.sent ?? this.held));
+    if (!text) return null;
+    told();
+    return text;
+  }
+
+  private live(held: Held): Held {
+    return held.compactions === this.compactions() ? held : this.bare();
+  }
+
+  private since(held: Held): { text: string; now: Held; told(): void } {
+    const board = this.source.board();
+    const above = board?.above(held.pins);
+    const given = this.source.given();
+    const now: Held = {
+      pins: new Set(above?.state ?? held.pins),
+      goal: given?.goal ?? held.goal,
+      scope: given ? scopeText(given.scope) : held.scope,
+      handoffs: true,
+      compactions: this.compactions(),
+    };
+    const text = [
+      held.handoffs ? '' : this.source.handoffs(),
+      now.goal.trim() === held.goal.trim() ? '' : `The plan above changed your goal. Whole, it is now:\n${now.goal}\nIt replaces the goal you had: replan what no longer fits it.`,
+      now.scope === held.scope ? '' : now.scope === '' ? 'The plan above took your scope away: your goal alone says where the work is.' : `The plan above changed your scope. Now ${now.scope}.`,
+      above?.lines.length ? [...above.lines, ...this.begunWithout(above.unheard, above.endedWithout)].join('\n') : '',
+    ].filter(Boolean).join('\n\n');
+    const reading = ++this.readings;
+    const told = () => {
+      if (reading < this.lastTold) return;
+      this.lastTold = reading;
+      this.held = now;
+      this.sent = now;
+      board?.heardPins(above?.standing ?? []);
+      if (now.goal !== this.source.goal()) this.source.goalTold(now.goal);
+    };
+    return { text, now, told };
   }
 
   /**

@@ -1274,8 +1274,8 @@ export interface LegacyPlanState {
   researchLog?: ResearchLogEntry[];
   /** The planner dialogue — user messages and assistant messages, in order (ADR-0002). */
   conversationHistory?: ConversationMessage[];
-  /** The subplanner's native session, for a Continue to take up (ADR-0055 D17): `heard` is how much of the Model context it holds, and `pins` which pins of the boards above it was told (ADR-0057 R12). Absent on a root plan. */
-  plannerSession?: PlannerNativeSession & { heard: number; pins?: string[] };
+  /** The subplanner's native session, for a Continue to take up (ADR-0055 D17): `heard` is how much of the Model context it holds, and `above` what it was told of what binds it from the plans above (ADR-0057 R12). Absent on a root plan. */
+  plannerSession?: PlannerNativeSession & { heard: number; above?: { pins: string[]; scope: string } };
   /** What the planner recorded as decided, required, rejected and open, resent like the plan and seeding every checkpoint (ADR-0067). */
   decisionRecord?: DecisionRecordEntry[];
   /** The record passed its size budget and the planner was told once: the next checkpoint, which tidies it, clears this (ADR-0067). */

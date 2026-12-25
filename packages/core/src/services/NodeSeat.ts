@@ -139,7 +139,7 @@ export class ChildSeat implements NodeSeat {
       heldSince: (since) => host.pool.heldSince(since),
       startPlanning: (goal) => host.startPlanning(goal),
       continueConversation: (text) => host.continueConversation(text),
-      goOn: (text, goal) => this.goOn(text, goal),
+      goOn: (text, goal, sent = []) => this.goOn(text, goal, sent),
       unread: () => host.unread(),
       hear: (line) => {
         const input: PlanTurnInput = { source: 'supervisor', text: line, rides: true };
@@ -254,15 +254,17 @@ export class ChildSeat implements NodeSeat {
    * nothing left to run goes straight to its turn: it may owe only its report.
    * What changed above it since is in that turn's briefing (ADR-0057 R12).
    */
-  private async goOn(text: string, goal: string): Promise<unknown> {
+  private async goOn(text: string, goal: string, sent: readonly string[]): Promise<unknown> {
     const { host } = this;
-    if (host.tasks().length === 0) return host.startPlanning(goal);
+    // The first waits behind that opening, as a message sent during one does.
+    if (host.tasks().length === 0) return Promise.all([host.startPlanning(goal), ...sent.map((message) => host.continueConversation(message))]);
+    const said = [text, ...sent].join('\n\n');
     const left = flattenTasks(host.tasks()).some((task) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped');
-    if (!left) return host.continueConversation(text);
+    if (!left) return host.continueConversation(said);
     const held = host.owesChildren(text);
     const run = await host.execute({ command: 'run_plan' }, host.actor());
     if (!run.ok) throw new Error(run.message);
-    return host.continueConversation([text, ...held].join('\n\n'));
+    return host.continueConversation([said, ...held].join('\n\n'));
   }
 
   /** What its parent reads of it, afresh (ADR-0055 D6). */

@@ -12,7 +12,7 @@ import { TurnStream } from './replyStream';
 import type { ForkedDialogue } from './conversationFork';
 import { compactionCut, condensedNotice, contextFloor, extractSummary, imagesAsText, imagesSent, modelContext, seededRecord, summaryRequest } from './conversationSummary';
 import { changeRecord, heldOf, overBudget, recordBefore, recordBlock, type RecordChange } from './decisionRecord';
-import type { UserWords } from './constraintSource';
+import { squeeze, type UserWords } from './constraintSource';
 import { cleanupRequest, runCleanup, type RecordCleanup } from './recordCleanup';
 import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
@@ -1002,6 +1002,18 @@ export class PlannerConversation {
     return { ok: true, added: result.added, retired: result.retired, ...(outgrown ? { overBudget: true } : {}), ...(binds.length > 0 ? { binds } : {}) };
   }
 
+  /**
+   * The record as it binds the plans below (ADR-0057 R12). A child's saved
+   * before its goal stopped counting as the user's words may hold a constraint
+   * of its parent's: that one binds nobody as the user's.
+   */
+  bindingRecord(): readonly DecisionRecordEntry[] {
+    const record = this.host.plan()?.decisionRecord ?? [];
+    if (!this.host.subplanner?.() || !record.some(({ kind }) => kind === 'constraint')) return record;
+    const heard = this.userWords().flatMap(({ text }) => [squeeze(text), squeeze(this.redactSummary(text))]);
+    return record.filter(({ kind, text }) => kind !== 'constraint' || heard.some((words) => words.includes(squeeze(text))));
+  }
+
   /** Every message of the user's, oldest first, those the open turn holds included. */
   private userWords(): UserWords[] {
     const open = this.openTurn;
@@ -1581,24 +1593,25 @@ export class PlannerConversation {
     // replay, and may have compacted the advice away before this process: it
     // holds none, so all it is sent says the advice whole.
     const replay = reopened && !native ? this.briefing.replayed(priorHistory) : priorHistory;
-    if (reopened && native?.pins) this.host.above?.()?.resumed(native.pins);
     const asides = userTurn.asides ?? [];
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
     const updates = boundedWakeUps(wakeUps.filter((wakeUp) => !asides.includes(wakeUp)), account?.length);
-    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates);
+    userTurn.briefing = this.briefing.brief(userTurn.wakeUp?.brief, updates, reopened ? native?.above : undefined);
     // The persisted transcript keeps the raw user message; the model gets the
     // catalog and the current plan (tasks, statuses, edit protocol — once
     // tasks exist) alongside it, whole where its live context holds no copy
     // and as what changed where it does (ADR-0012 T10).
     userTurn.blocks = this.blocks.next();
-    const contextBlock = [...userTurn.blocks.blocks, ...userTurn.briefing.blocks].join('\n\n');
     const said = fromUser ? [plannerMessage(message.text, message.skills), plannerFilesNote(message.attachments)].filter(Boolean).join('\n\n') : '';
     // The files go with the message itself, as its planner takes them (D31): a wake-up carries none.
     const files = fromUser ? this.filesOf(message.attachments) : [];
-    const outgoing = plannerInput([contextBlock, ...asides, account, ...userTurn.briefing.wakeUps, userTurn.briefing.wakeBrief, said]);
+    const { blocks: context } = userTurn.blocks;
+    const { blocks: briefed, takenUp, wakeUps: digests, wakeBrief } = userTurn.briefing;
+    const worded = (briefing: readonly string[]) => plannerInput([[...context, ...briefing].join('\n\n'), ...asides, account, ...digests, wakeBrief, said]);
+    const outgoing = worded(briefed);
     return reopened
-      ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native, files)
+      ? this.resume(reopened, outgoing, replay, signal, userTurn.stream.sink(), native && { session: native, message: takenUp ? worded(takenUp) : outgoing }, files)
       : this.host.aiService().continueConversation(outgoing, userTurn.stream.sink(), signal, ...(files.length > 0 ? [files] : []));
   }
 
@@ -1951,7 +1964,7 @@ export class PlannerConversation {
     priorHistory: ConversationMessage[],
     signal: AbortSignal,
     onProgress: (progress: ResearchProgress) => void,
-    native?: NonNullable<LegacyPlanState['plannerSession']>,
+    native?: { session: NonNullable<LegacyPlanState['plannerSession']>; message: string },
     files: readonly TurnFile[] = [],
   ): Promise<ConversationTurn> {
     // An earlier message's files are named, with where each is, as a replay carries no file.
@@ -1976,7 +1989,7 @@ export class PlannerConversation {
       onProgress,
       signal,
       priorHistory: replayed,
-      ...(native ? { resume: { session: native, since: plannerTranscript(filesNamed(priorHistory.slice(native.heard), place)) } } : {}),
+      ...(native ? { resume: { session: native.session, since: plannerTranscript(filesNamed(priorHistory.slice(native.session.heard), place)), message: native.message } } : {}),
       initialMessage: message,
       ...(files.length > 0 ? { initialFiles: files } : {}),
       compaction: this.compaction,
@@ -1993,7 +2006,8 @@ export class PlannerConversation {
     const native = this.host.aiService().nativeSession?.();
     if (!native) return;
     this.host.mutate(() => {
-      this.requirePlan().plannerSession = { ...native, heard: modelContext(this.transcript).length, pins: this.host.above?.()?.held() ?? [] };
+      const above = this.host.above?.()?.keep();
+      this.requirePlan().plannerSession = { ...native, heard: modelContext(this.transcript).length, ...(above ? { above } : {}) };
       return true;
     }, () => undefined);
   }

@@ -14,7 +14,7 @@ import { createTask } from '../../models/Task';
 import { fakeConfig, patient, removeDir } from '../../testing';
 import { saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
-import { closeSessions, fakeFs, makeSession, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
+import { closeSessions, fakeFs, makeSession, NOT_YET, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
 import { roots, repo, isolation, planOf, delegated, check, heldTasks, SUBMIT, childTask, statusOf, DONE } from './delegatedTaskKit';
 
 afterEach(async () => {
@@ -114,6 +114,32 @@ describe('what a planner has not read when it reports (ADR-0057 R12)', () => {
     expect(answers[0]).toMatch(/^Not done yet: this came from above/);
     expect(times(answers, WORDS)).toBe(1);
     expect(answers[1]).toContain('Recorded');
+    parent.destroy();
+  }, patient(120_000));
+});
+
+describe('what the reporting turn itself was told', () => {
+  it('does not refuse that turn\'s done', async () => {
+    const said: string[] = [];
+    const answers: string[] = [];
+    const held = heldTasks({ a: ['a.txt'] }, ['a']);
+    const d = scriptedPlanner([
+      SUBMIT([childTask('a', 1)]),
+      async (tools) => {
+        const { text, isError } = await tools.taskComplete!({ status: 'done', summary: 'Written.', commit: { subject: 'Write a' } }, quiet());
+        answers.push(text);
+        // A wake can come before the run has settled, on a slow machine: only a refusal for news is one here.
+        return isError && !text.includes('from above') ? NOT_YET : undefined;
+      },
+    ]);
+    const { parent } = threeLevels([record(WORDS, said)], { d }, held.runner);
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(held.runner.spawned).toContain('a'), { timeout: 60_000 });
+    await parent.continueConversation(WORDS);
+    held.release('a');
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 60_000 });
+    expect(times(d.asked, WORDS)).toBe(1);
+    expect(answers.join('\n')).not.toContain(WORDS);
     parent.destroy();
   }, patient(120_000));
 });
@@ -219,7 +245,8 @@ describe('what a subplanner plans in a turn a run update opened (ADR-0056 M7)', 
 
   it('starts by itself after a research report too', async () => {
     const d = scriptedPlanner([SUBMIT([{ ...childTask('r', 1), readOnly: true, research: true }]), EDIT([{ op: 'add', task: childTask('a', 2) }]), DONE]);
-    const held = heldTasks({ a: ['a.txt'] }, []);
+    // An added task has an id of Ordewell's, so every task writes.
+    const held = heldTasks(new Proxy({}, { get: () => ['a.txt'] }), []);
     const { parent } = threeLevels([], { d }, held.runner);
     parent.loadPlan({ ...planOf([delegated({ grants: ['research'], budget: { tokens: 20_000_000 } }), check()]), runners: ['claude-code'] }, 'the root goal', parent.workspaceRoot, { sessionId: 'session-root' });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
@@ -238,12 +265,12 @@ describe('a child plan stopped and continued after its goal was edited', () => {
     const { parent } = threeLevels([async (tools) => { edits.push((await tools.editPlan!({ ops: [{ op: 'update', taskId: 'd', changes: { goal: 'Write a, in French' } }] } as never, quiet())).text); }], { d }, held.runner);
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(held.runner.spawned).toEqual(['a']), { timeout: 60_000 });
-    await parent.execute({ command: 'stop_run' }, { kind: 'user' });
-    await vi.waitFor(() => expect(parent.runIsLive).toBe(false), { timeout: 30_000 });
+    parent.stopExecution();
+    await parent.stopSubtree();
     await parent.continueConversation('In French.');
     expect(edits[0]).toContain('"ok":true');
-    const went = await parent.execute({ command: 'retry_task', task: 'd', from: 'session' }, { kind: 'user' });
-    expect(went).toMatchObject({ ok: true });
+    const went = await parent.execute({ command: 'retry_task', task: 'd', from: 'session', message: 'go on' }, { kind: 'user' });
+    expect(went.message).toMatch(/^Continu/);
     await vi.waitFor(() => expect(d.asked.length).toBeGreaterThan(1), { timeout: 30_000 });
     expect(d.asked[1]).toContain('changed your goal. Whole, it is now:\nWrite a, in French');
     parent.destroy();

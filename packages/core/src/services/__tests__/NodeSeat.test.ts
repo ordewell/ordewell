@@ -284,8 +284,9 @@ describe('ChildSeat', () => {
   describe('a Continue', () => {
     it('plans its goal when its plan never reached the disk', async () => {
       const { node, host } = seated();
-      expect(await node.goOn('go on', 'the goal')).toBe('planned');
+      expect(await node.goOn('go on', 'the goal', ['sent as it reopened'])).toEqual(['planned', 'continued']);
       expect(host.startPlanning).toHaveBeenCalledWith('the goal');
+      expect(host.continueConversation).toHaveBeenCalledWith('sent as it reopened');
     });
 
     it('goes straight to its subplanner when nothing is left to run', async () => {

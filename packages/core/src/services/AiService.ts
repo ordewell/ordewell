@@ -80,8 +80,10 @@ export interface ConversationRequest {
    * A subplanner's saved native session, and what the transcript holds past it
    * (ADR-0055 D17). A backend that takes it up sends `since` where it would
    * replay `priorHistory`; any other, or one refused, replays `priorHistory`.
+   * `message` opens the turn in place of `initialMessage` where the session is
+   * taken up: it leaves out what that session was told, which a replay was not.
    */
-  resume?: { session: PlannerNativeSession; since: ConversationMessage[] };
+  resume?: { session: PlannerNativeSession; since: ConversationMessage[]; message?: string };
   /**
    * The user message that opens this turn. Defaults to `goal` — set it when
    * resuming so the system prompt keeps the original goal while the turn

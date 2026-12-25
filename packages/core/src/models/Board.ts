@@ -223,28 +223,36 @@ export function pinLines(pins: readonly BoardEntry[]): string[] {
   return more > 0 ? [...lines, `  +${more} older on the board: read "${BOARD_REF}".`] : lines;
 }
 
+/** How a context's state names a pin that ended, beside the bare reference of one that stands. */
+const endedMark = (ref: string): string => `-${ref}`;
+
 /**
- * What changed, for a planner that was `told` these references, of the pins on
- * the boards above it (R12): each that binds and it has not read, whole, and
- * each it read that binds no more. Null when nothing did.
+ * What a context that holds `held` is told of the pins on the boards above its
+ * planner (R12): each that binds and it does not hold, whole, and each this
+ * planner ever read, `heard` says, that binds no more. A context that lost what
+ * it was told may still hold what its planner made of it, so an ending is said
+ * to it as well. `state` is what a context told these lines holds from then on.
  */
-export function pinChanges(entries: readonly BoardEntry[], told: ReadonlySet<string>): { lines: string[]; fresh: BoardEntry[] } | null {
-  const standing = standingPins(entries);
-  const fresh = standing.filter((pin) => !told.has(boardRef(pin)));
+export function pinChanges(entries: readonly BoardEntry[], held: ReadonlySet<string>, heard: ReadonlySet<string>): { lines: string[]; fresh: BoardEntry[]; standing: string[]; state: string[] } {
+  const pins = entries.filter((entry) => entry.type === 'pin' && !entry.ends);
+  const binding = standingPins(entries);
+  const standing = binding.map(boardRef);
+  const fresh = binding.filter((pin) => !held.has(boardRef(pin)));
+  const known = (ref: string) => heard.has(ref) || held.has(ref);
   const byRef = new Map(entries.map((entry) => [boardRef(entry), entry]));
-  // Past pins this reader never read, to the one it did.
+  // Past pins this planner never read, to the one it did.
   const replaced = (pin: BoardEntry): string | undefined => {
     let ref = pin.replaces;
-    while (ref !== undefined && !told.has(ref)) ref = byRef.get(ref)?.replaces;
+    while (ref !== undefined && !known(ref)) ref = byRef.get(ref)?.replaces;
     return ref;
   };
-  const known = new Set([...fresh.flatMap((pin) => replaced(pin) ?? []), ...standing.map(boardRef)]);
-  const ended = [...told].filter((ref) => !known.has(ref)).map((ref) => {
+  const said = new Set(fresh.map(replaced));
+  const over = pins.map(boardRef).filter((ref) => !standing.includes(ref));
+  const ended = over.filter((ref) => known(ref) && !held.has(endedMark(ref)) && !said.has(ref)).map((ref) => {
     const by = entries.find((entry) => entry.replaces === ref);
     return `  - ${ref} binds you no more${by?.ends ? `: ${quoted(by.title)}` : ''}.`;
   });
-  if (fresh.length === 0 && ended.length === 0) return null;
-  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ['No longer binding:', ...ended] : [])], fresh };
+  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ['No longer binding:', ...ended] : [])], fresh, standing, state: [...standing, ...over.map(endedMark)] };
 }
 
 /** A few names whole, then how many more. */

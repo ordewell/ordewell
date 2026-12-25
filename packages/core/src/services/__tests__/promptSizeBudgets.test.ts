@@ -36,7 +36,7 @@ const ISOLATED: IsolatedExecution = { repos: ['.'], shared: [] };
 
 const HARNESS: ConversationVariant = { harness: true, runner: 'claude-code', isolatedExecution: ISOLATED, execution: true, autorun: false };
 const DELEGATION = { tokens: 1_000_000, depth: 2, delegatedTasks: 3, tasksPerPlan: 8, grantable: [] };
-const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8 };
+const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8, tokens: 30_000_000, wallClockMs: 86_400_000 };
 
 const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
 
@@ -91,20 +91,20 @@ const sealedTask = (worktree: boolean) => sealedRunHeader('asked', { worktree })
 
 const SIZES: [text: string, render: () => string, budget: number][] = [
   ['planner prompt: flat', () => conversationPrompt(HARNESS), 32_310],
-  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_280],
-  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_100],
-  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 36_760],
+  ['planner prompt: delegating', () => conversationPrompt({ ...HARNESS, delegation: DELEGATION }), 38_600],
+  ['planner prompt: subplanner', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER }), 31_650],
+  ['planner prompt: subplanner that may delegate', () => conversationPrompt({ ...HARNESS, subplanner: SUBPLANNER, delegation: DELEGATION }), 37_200],
   ['planner prompt: API, with its research tools', () => `${conversationPrompt({ isolatedExecution: ISOLATED, execution: true, autorun: false })}\n\n${buildResearchToolsPrompt()}`, 34_180],
   ['planner prompt: one-shot core', () => CORE_PLANNER_PROMPT, 9_050],
   ['planner prompt: one-shot, submit_plan', () => buildPlanWithResults('A goal', '', '', MODELS, RUNNERS, undefined, { ...DEFAULT_PLANNER_MODES, isolatedExecution: ISOLATED }, true), 12_000],
 
   ['planner tools: flat', () => listing(PLANNER_TOOLS), 26_710],
-  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_250],
-  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_230],
-  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_620],
+  ['planner tools: delegating', () => listing(plannerToolSet({ delegates: true })), 30_350],
+  ['planner tools: subplanner', () => listing(plannerToolSet({ subplanner: true })), 35_300],
+  ['planner tools: subplanner that may delegate', () => listing(plannerToolSet({ delegates: true, subplanner: true })), 36_700],
   ['planner tools: with the research agent', () => listing(plannerToolSet({ research: true })), 27_810],
   ['planner tools: API', () => JSON.stringify(plannerToolDefinitions(true)), 22_800],
-  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 23_980],
+  ['planner tools: API, with a board', () => JSON.stringify(plannerToolDefinitions(true, true)), 24_100],
 
   ['turn trailer: plan unchanged, idle', () => planTrailer({ running: false, tools: true }), 160],
   ['turn trailer: plan unchanged, running', () => planTrailer({ running: true, tools: true }), 240],
