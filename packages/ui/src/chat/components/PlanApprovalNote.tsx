@@ -16,12 +16,16 @@ export interface HostRunSettings {
  * marker on the left is the warning colour only while autorun really does start
  * a plan unasked, and neutral otherwise.
  */
-export default function PlanApprovalNote({ runSettings }: { runSettings?: HostRunSettings | null }) {
+export default function PlanApprovalNote({ runSettings, startsWith }: {
+  runSettings?: HostRunSettings | null;
+  /** The button beside the note that starts the plan, where there is one. */
+  startsWith?: string;
+}) {
   if (!runSettings) return null;
   if (!runSettings.run.autorun) {
     return (
       <div className="plan-approval-note" data-autorun="off">
-        <p className="plan-approval-text">Nothing runs until you run the plan.</p>
+        <p className="plan-approval-text">Nothing runs until {startsWith ?? 'you run the plan'}.</p>
       </div>
     );
   }

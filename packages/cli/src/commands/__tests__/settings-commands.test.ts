@@ -535,7 +535,7 @@ describe('ordewell parallel', () => {
     const d = await fakeDaemon({ settings: { maxParallel: 3, delegationOffered: true } });
     const { handleParallel } = await import('../parallel');
     const { stdout } = await capture(() => handleParallel([], new ApiClient(d.port)));
-    expect(stdout).toContain("Up to 3 tasks at once in a run. The tasks of its subplanners and their planning turns count too. Scripts that only wait outside the checkout don't count. Each open run has its own limit. Change with: ordewell parallel <n>");
+    expect(stdout).toContain("Up to 3 tasks at once in each run. Its subplanners' tasks and planning turns count too; scripts that only wait outside the checkout don't. Change with: ordewell parallel <n>");
     d.close();
   });
 
@@ -544,7 +544,7 @@ describe('ordewell parallel', () => {
     const { handleParallel } = await import('../parallel');
     const { stdout } = await capture(() => handleParallel(['12'], new ApiClient(d.port)));
     expect(d.sent.find((r) => r.method === 'PATCH')!.body.env).toEqual({ ORDEWELL_MAX_PARALLEL: '12' });
-    expect(stdout).toContain("Saved, for a live run too. Up to 12 tasks at once in a run. Scripts that only wait outside the checkout don't count. Each open run has its own limit.");
+    expect(stdout).toContain("Saved, for a live run too. Up to 12 tasks at once in each run. Scripts that only wait outside the checkout don't count.");
     d.close();
   });
 
@@ -637,12 +637,12 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     expect(on.stdout).toContain('Delegation: on, 5 million tokens for a tree');
     expect(on.stdout).toContain('Sessions already open keep their own setting: change it in each, with /settings or its Settings.');
     expect(on.stdout).toContain('Under 30 million tokens a tree may spend it all on planning and its first tasks and stop blocked');
-    expect(on.stdout).toMatch(/a plan nobody read/);
+    expect(on.stdout).toMatch(/no person reads it/);
 
     const off = await capture(() => handleDelegation(['off'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 0 } });
     expect(off.stdout).toContain('Delegation: off');
-    expect(off.stdout).not.toMatch(/a plan nobody read|Under 30 million/);
+    expect(off.stdout).not.toMatch(/no person reads it|Under 30 million/);
 
     const enough = await capture(() => handleDelegation(['30M'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 30_000_000 } });
@@ -660,14 +660,14 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
 
     const on = await capture(() => handleDelegation(['on'], new ApiClient(kept.port)));
     expect(kept.sent.at(-1)?.body).toMatchObject({ run: { delegationTokens: 750000 } });
-    expect(on.stdout).toMatch(/a plan nobody read/);
+    expect(on.stdout).toMatch(/no person reads it/);
     kept.close();
 
     const none = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationBudget: 0 }, delegationOffered: true } });
     const refused = await capture(() => handleDelegation(['on'], new ApiClient(none.port)));
     expect(refused.exitCode).toBe(1);
     expect(refused.stderr).toContain('ordewell delegation <tokens>');
-    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget for a tree');
+    expect(refused.stderr).toContain('200 million tokens is a reasonable first budget');
     expect(none.sent).toEqual([]);
     none.close();
   });

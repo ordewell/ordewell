@@ -213,7 +213,7 @@ describe('the handoff overlay', () => {
     expect(asked.state.overlay).toMatchObject({ kind: 'confirm', title: 'Merge into your branch?', action: { kind: 'merge-run' } });
     expect((asked.state.overlay as { message: string }).message).toContain('ordewell/r1/integration into main.');
     expect((asked.state.overlay as { message: string }).message).toContain('Nothing is merged unless main is checked out.');
-    expect((asked.state.overlay as { message: string }).message).toContain("Once it has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.");
+    expect((asked.state.overlay as { message: string }).message).toContain("Once merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.");
 
     const confirmed = press(asked.state, 'enter');
     expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }]);
@@ -619,7 +619,7 @@ describe('a run over a repo group', () => {
     expect(overlay.message).toContain('Nothing is merged unless each repository it merges into is on the branch it started on.');
     expect(overlay.message).not.toContain('infra');
     expect(overlay.message).toMatch(/unless every repository can take it/);
-    expect(overlay.message).toContain("Once every repository has merged, the run's worktrees and branches are removed unless a task still has work in its worktree that has not landed: then the run stays, and so does that work.");
+    expect(overlay.message).toContain("Once all have merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.");
     expect(overlay.action).toEqual({ kind: 'merge-run' });
   });
 
@@ -654,7 +654,7 @@ describe('a merge result the pane did not ask for', () => {
   it('says why an automatic Merge all stopped, in the words of /merge', () => {
     const { state } = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: blocked, trigger: { kind: 'run_end' } }, sessionId: 's1' });
 
-    expect(lastMessage(state)).toMatchObject({ role: 'error', text: expect.stringContaining('Merged nothing, so every tree is as it was: your checkout would conflict in a.ts') });
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text: expect.stringContaining('Merged nothing: your checkout would conflict in a.ts') });
   });
 
   it('adds no second line for an automatic Merge all that landed, which the transcript already says', () => {

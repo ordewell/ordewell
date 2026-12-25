@@ -261,6 +261,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
     ? models?.plannerErrors?.[plannerRunner] ?? models?.runnerErrors?.[plannerRunner]
     : undefined;
   const runnerRows = runnerRowsFor(runners, backends);
+  const rowsShown = !runnersPending && !(runnersError && runners.length === 0);
   const runnerHint = (row: RunnerRow): string => {
     // Listed only while its key is set, so its key is all there is to say (ADR-0070).
     if (isProviderRunner(row.id) && row.installed) return `The built-in runner, on your ${row.name} key`;
@@ -272,8 +273,9 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
     if (state) parts.push(state === 'signed-in' ? 'Signed in' : state === 'signed-out' ? signedOut : 'Sign-in unknown');
     const ways = signIn && state !== 'signed-in' ? describeSignInWays(signIn, TERMINAL_UI_SIGN_IN) : '';
     if (ways) parts.push(ways);
-    if (row.reason) parts.push(row.reason);
-    else if (!row.installed) parts.push('not installed');
+    // An agent the daemon does not list has no reason of its own; the section's hint says what to do.
+    if (!row.installed) parts.push('Not installed');
+    else if (row.reason) parts.push(row.reason);
     return parts.join(' · ');
   };
 
@@ -282,8 +284,8 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
       <header className="settings-head">
         <h2>Settings</h2>
         <p>
-          The planner, the runners and the run rules are the open session's, and a new session starts with the last one's.
-          Keys, accounts, Autonomy, Parallel tasks and the models each runner may offer are this computer's; the desktop's own preferences stay in this app.
+          The planner, runners and run rules apply to this session and new ones.
+          Keys, accounts, Autonomy, Parallel tasks and runner models apply to every session on this computer.
         </p>
       </header>
       {error && <p className="settings-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{error}</span></p>}
@@ -296,7 +298,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           <select className="ow-select" value={prefs?.theme ?? 'dark'} onChange={(event) => { void setTheme(event.target.value as ThemePref); }}>
             {THEME_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
-          <span className="settings-hint">Dark is the default. System follows your computer's light or dark setting. Also in the command palette ({paletteChord}"Theme").</span>
+          <span className="settings-hint">Also in the command palette ({paletteChord}"Theme").</span>
         </label>
       </section>
 
@@ -331,7 +333,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           </span>
         </div>
         <p className="settings-hint">
-          {RUNNERS_HINT} The models each may offer apply to every session.
+          {RUNNERS_HINT} A provider's runner needs its API key.{rowsShown && runnerRows.some((row) => !row.installed) ? ' Not installed? Install the agent, then Refresh.' : ''}
         </p>
         {runnersError && (
           <p className="settings-error" role="alert">
@@ -346,7 +348,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
             <span>Couldn't load accounts: {accountsError}{' '}<Button size="sm" disabled={busy} onClick={() => { void rescan(); }}>Retry accounts</Button></span>
           </p>
         )}
-        {!runnersPending && !(runnersError && runners.length === 0) && <ul className="settings-runners">
+        {rowsShown && <ul className="settings-runners">
           {runnerRows.map((row) => {
             const signIn = rowSignIn(row);
             const state = row.auth?.state;
@@ -374,9 +376,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                     error={models?.runnerErrors?.[row.id]}
                     onCommit={(next) => update({ modelAllowlist: { [row.id]: next } })}
                   />
-                ) : (
-                  <p className="settings-hint">Install {row.name}, then Refresh.</p>
-                )}
+                ) : null}
                 {row.installed && (action === 'login' || signIn?.key) && (
                   <span className="settings-runner-actions">
                     {action === 'login' && (
@@ -421,7 +421,6 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
             onRestore={() => update(runDefaultsChange())}
           />
         </div>
-        <p className="settings-hint">How a run is started, watched and merged. These apply to the open session; the last change is the default for a new one.</p>
         <Pills
           label="Autonomy"
           options={AUTONOMY.map((option) => ({ ...option }))}
@@ -478,19 +477,18 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
         <Toggle
           label="Desktop notifications"
           checked={prefs?.notifications ?? true}
-          hint="Tell me when something needs me, or when a run ends."
+          hint="When something needs me, or a run ends."
           onChange={(notifications) => { void savePref('notifications', notifications); }}
         />
         <Toggle
           label="Keep running in the tray"
           checked={prefs?.keepRunningInTray ?? false}
-          hint="Keep the app and its daemon open when the last window closes and no run is live."
+          hint="The app and its daemon stay open after the last window closes, even with no run live."
           onChange={(keepRunningInTray) => { void savePref('keepRunningInTray', keepRunningInTray); }}
         />
         <Toggle
           label="Reopen projects on launch"
           checked={prefs?.reopenProjects ?? true}
-          hint="Open the projects that were open when the app last quit."
           onChange={(reopenProjects) => { void savePref('reopenProjects', reopenProjects); }}
         />
         <Toggle
