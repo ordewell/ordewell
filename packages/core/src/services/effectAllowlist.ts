@@ -124,8 +124,7 @@ export function parseEffectAllowlist(
   userEntries: readonly string[] = plannerEntries,
 ): EffectRules {
   const exclusionsOf = (list: readonly string[]) => parseAllowlist([...list, ...entries].filter((e) => e.trim().startsWith('!')));
-  const written = parseAllowlist([...userEntries, ...entries].filter((e) => e.trim().startsWith('!') && !NOT_A_SCRIPTS.test(e.trim())));
-  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written, platform, ignored: [] };
+  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: writtenExclusions([...userEntries, ...entries]), platform, ignored: [] };
   for (const raw of entries) {
     const text = raw.trim();
     if (!text || text.startsWith('!')) continue;
@@ -167,17 +166,43 @@ function scopeExclusionHolds({ exclusions, platform }: Pick<EffectRules, 'exclus
  * The commands whose words say what they do outside the repository: what is
  * left to run unsealed once the user has written an exclusion. An allowlist,
  * since a launcher, a shell, an interpreter or an alias can spell an excluded
- * command in ways no list of them would end. The subcommand comes first, so
- * no option can define an alias or move the command to another folder.
+ * command in ways no list of them would end. A git subcommand comes with the
+ * options it may carry, spelled whole: git takes any other by its first
+ * letters, and some name a program to run or a file to write, its own
+ * configuration among them. A gh or glab one is its first two words, and none
+ * that writes a file here is listed.
  */
+const GIT_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  push: new Set(['-u', '--set-upstream', '-f', '--force', '--force-with-lease', '-d', '--delete', '-n', '--dry-run', '-q', '--quiet', '-v', '--verbose', '--all', '--atomic', '--follow-tags', '--porcelain', '--prune', '--tags']),
+  fetch: new Set(['-q', '--quiet', '-v', '--verbose', '-p', '--prune', '-t', '--tags', '--all', '--depth', '--unshallow']),
+  tag: new Set(['-a', '-d', '-f', '-m', '--annotate', '--delete', '--force', '--message']),
+};
 const DIRECT: Readonly<Record<string, ReadonlySet<string>>> = {
-  git: new Set(['add', 'commit', 'diff', 'fetch', 'log', 'ls-remote', 'push', 'show', 'status', 'tag']),
-  gh: new Set(['issue', 'label', 'pr', 'release', 'run', 'workflow']),
-  glab: new Set(['ci', 'issue', 'label', 'mr', 'release']),
+  gh: new Set([
+    ...['create', 'view', 'list', 'status', 'checks', 'diff', 'edit', 'comment', 'review', 'ready', 'merge', 'close', 'reopen'].map((verb) => `pr ${verb}`),
+    ...['create', 'view', 'list', 'status', 'edit', 'comment', 'close', 'reopen'].map((verb) => `issue ${verb}`),
+    ...['view', 'list', 'watch', 'rerun', 'cancel'].map((verb) => `run ${verb}`),
+    ...['view', 'list', 'run'].map((verb) => `workflow ${verb}`),
+    ...['create', 'view', 'list', 'edit', 'upload'].map((verb) => `release ${verb}`),
+    ...['create', 'list', 'edit'].map((verb) => `label ${verb}`),
+  ]),
+  glab: new Set([
+    ...['create', 'view', 'list', 'update', 'note', 'approve', 'merge', 'close', 'reopen'].map((verb) => `mr ${verb}`),
+    ...['create', 'view', 'list', 'update', 'note', 'close', 'reopen'].map((verb) => `issue ${verb}`),
+    ...['status', 'list', 'get'].map((verb) => `ci ${verb}`),
+    ...['create', 'view', 'list'].map((verb) => `release ${verb}`),
+  ]),
 };
 
-/** Git options that name a program to run, abbreviated as git takes them. */
-const RUNS_A_PROGRAM = /^--(ex|re|up)/;
+/** A repository in a folder, whose hooks a push to it runs here, or an address that names a command (`ext::`). */
+const RUNS_HERE = /^([.~\\/]|[A-Za-z]:[\\/]|file:)|::/;
+
+function isDirect([program = '', ...args]: readonly string[]): boolean {
+  if (program !== 'git') return Object.hasOwn(DIRECT, program) && DIRECT[program].has(args.slice(0, 2).join(' '));
+  const [subcommand = '', ...rest] = args;
+  if (!Object.hasOwn(GIT_OPTIONS, subcommand)) return false;
+  return rest.every((arg) => (arg.startsWith('-') ? GIT_OPTIONS[subcommand].has(arg.split('=')[0]) : !RUNS_HERE.test(arg)));
+}
 
 /** Entries about a tool, a tool server or a search engine, which no script is. */
 const NOT_A_SCRIPTS = /^!\s*(mcp:|mcp__|mcp-server:|web_search:)/;
@@ -187,37 +212,52 @@ export function userExclusions({ written }: EffectRules): boolean {
   return written.commandExclusions.length > 0 || written.scopeExclusions.length > 0;
 }
 
-/** The hosts a word names without an `https://` before them: `host/owner/repo`, `git@host:repo`, `ssh://host/repo`, and a URL's with a dot after it. */
+/**
+ * The exclusions a child's script is held to, read wider than a rule is: `~`
+ * as the home folder too, and in any case, since a disk may not tell two apart.
+ */
+function writtenExclusions(entries: readonly string[]): PlannerAllowlist {
+  const own = entries.map((e) => e.trim()).filter((e) => e.startsWith('!') && !NOT_A_SCRIPTS.test(e));
+  const home = own.flatMap((e) => (/^!\s*~[\\/]/.test(e) ? [`!${path.join(os.homedir(), e.replace(/^!\s*~/, ''))}`] : []));
+  const list = parseAllowlist([...own, ...home]);
+  return { ...list, scopeExclusions: list.scopeExclusions.map((re) => new RegExp(re.source, 'i')) };
+}
+
+/** The hosts a word names without an `https://` before them: `host/owner/repo`, `-Rhost/owner/repo`, `git@host:repo`, `ssh://host/repo`, and a URL's with a dot after it, each with its port and without. */
 function hostSpellings(word: string): string[] {
-  const starts = [0, ...[...word.matchAll(/[=@,]|:\/\//g)].map((m) => m.index + m[0].length)];
+  const starts = [0, ...(/^-[A-Za-z][^-]/.test(word) ? [2] : []), ...[...word.matchAll(/[=@,]|:\/\//g)].map((m) => m.index + m[0].length)];
   return starts.flatMap((start) => {
-    const named = /^([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?(?::\d+)?(?:[/:](.*))?$/.exec(word.slice(start));
+    const named = /^([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?(:\d+)?(?:[/:](.*))?$/.exec(word.slice(start));
     if (!named) return [];
-    const [, host, rest = ''] = named;
-    return ['https', 'http'].flatMap((scheme) => [`${scheme}://${host.toLowerCase()}/${rest}`, `${scheme}://${host.toLowerCase()}/*`]);
+    const [, host, port = '', rest = ''] = named;
+    return ['https', 'http'].flatMap((scheme) => [host, `${host}${port}`].flatMap((at) => [`${scheme}://${at}/${rest.replace(/^\/+/, '')}`, `${scheme}://${at}/*`]));
+  });
+}
+
+/** Whether an exclusion the user wrote names a command of `body`, or an address or a path in it. */
+export function userNames({ written, platform }: EffectRules, body: ScriptBody): boolean {
+  if (!('commands' in body)) return false;
+  return body.commands.some((argv) => {
+    const args = argv.slice(1);
+    return commandExcludedBy(written, argv) !== undefined
+      || scopeExclusionHolds({ exclusions: written, platform }, args)
+      || args.flatMap(hostSpellings).some((scope) => scopeExcluded(written, scope))
+      // A way up is not resolved, since the body does not say where it runs.
+      || (written.scopeExclusions.length > 0 && args.some((arg) => /(^|[\\/=@,])\.\.([\\/]|$)/.test(arg)));
   });
 }
 
 /**
  * Whether an exclusion the user wrote holds for a body that would otherwise
  * run with nobody asked (ADR-0056 M9): it names a command, an address or a
- * path of it, or the body is not one of the {@link DIRECT} commands, so
- * nothing says what it would run. Over-excluding costs a sealed run. The words
- * are read as they are written: the same effect asked for in other words, and
- * what a hook, a link or a remote's name leads to, are not seen.
+ * path of it, or a command is not one whose words say what it runs
+ * ({@link isDirect}). Over-excluding costs a sealed run. The words are read as
+ * they are written: the same effect asked for in other words, and what a hook,
+ * a link, a configuration file or a remote's name leads to, are not seen.
  */
 export function userExcludes(list: EffectRules, body: ScriptBody): boolean {
   if (!userExclusions(list)) return false;
-  if (!('commands' in body)) return true;
-  const { written, platform } = list;
-  return body.commands.some((argv) => {
-    const [program = '', ...args] = argv;
-    const direct = Object.hasOwn(DIRECT, program) && DIRECT[program].has(args[0] ?? '');
-    if (!direct || args.some((arg) => (program === 'git' && RUNS_A_PROGRAM.test(arg)) || /(^|[\\/=@,])\.\.([\\/]|$)/.test(arg))) return true;
-    return commandExcludedBy(written, argv) !== undefined
-      || scopeExclusionHolds({ exclusions: written, platform }, args)
-      || args.flatMap(hostSpellings).some((scope) => scopeExcluded(written, scope));
-  });
+  return !('commands' in body) || !body.commands.every(isDirect) || userNames(list, body);
 }
 
 function covers(rule: EffectRule, argv: readonly string[]): boolean {

@@ -144,10 +144,8 @@ export class ApprovalPolicy implements IApproval {
       if (opts.signal?.aborted) return false;
       return decide(answer, 'asked');
     }
-    const { scopes, key, open } = this.standing(req);
-    if (open.length === 0) {
-      return decide(true, scopes.every((s) => this.granted.has(s)) ? 'remembered' : 'pre-approved');
-    }
+    const { scopes, key, open, by } = this.standing(req);
+    if (open.length === 0) return decide(true, by);
     // After the allowlist, so an entry added since a "no" is honoured.
     if (scopes.some((s) => this.refused.has(s)) || this.refused.has(key)) return decide(false, 'remembered');
 
@@ -226,8 +224,8 @@ export class ApprovalPolicy implements IApproval {
     }
     const list = this.allowlist();
     if (approvalScopes(req).some((scope) => scopeExcluded(list, scope))) return { decision: 'deny', source: 'excluded' };
-    const { scopes, key, open } = this.standing(req);
-    if (open.length === 0) return { decision: 'allow', source: scopes.every((s) => this.granted.has(s)) ? 'remembered' : 'pre-approved' };
+    const { scopes, key, open, by } = this.standing(req);
+    if (open.length === 0) return { decision: 'allow', source: by };
     if (scopes.some((s) => this.refused.has(s)) || this.refused.has(key)) return { decision: 'deny', source: 'remembered' };
     const mode = this.modeOf(req.kind);
     if (mode === 'allow') return { decision: 'allow', source: 'mode' };
@@ -235,7 +233,7 @@ export class ApprovalPolicy implements IApproval {
     return { decision: 'ask', source: 'no-channel' };
   }
 
-  private standing(req: ApprovalRequest): { scopes: string[]; key: string; open: string[] } {
+  private standing(req: ApprovalRequest): { scopes: string[]; key: string; open: string[]; by: 'remembered' | 'pre-approved' } {
     const scopes = approvalScopes(req);
     // A denial of several scopes is keyed on all of them together: the "no"
     // may have been about any one, so it refuses none of them on its own.
@@ -246,7 +244,9 @@ export class ApprovalPolicy implements IApproval {
       (req.kind === 'shell_command' && req.allowedBy !== undefined)
       || (req.kind === 'mcp_tool' && req.tool !== undefined && toolAllowed(list, req.tool))));
     const open = scopes.filter((s, i) => !this.granted.has(s) && !preApproved(s, i));
-    return { scopes, key, open };
+    // One scope that rests on a person's yes makes the whole answer theirs, whatever the allowlist covers beside it.
+    const by = scopes.some((s, i) => this.granted.has(s) && !preApproved(s, i)) ? 'remembered' : 'pre-approved';
+    return { scopes, key, open, by };
   }
 
   /** Report a decision a guard reached before this policy was asked. */

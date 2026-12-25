@@ -12,7 +12,7 @@ import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefus
 import { planSize, scopeOverlaps } from '../models/Delegation';
 import { MIN_DELEGATED_TOKENS, TYPICAL_ATTEMPT_TOKENS, TYPICAL_REVIEW_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
-import { effectRuleFor, userExcludes } from './effectAllowlist';
+import { effectRuleFor, userExcludes, userNames } from './effectAllowlist';
 import type { IsolatedExecution } from './plannerModes';
 import type { Attachment } from '../models/Attachment';
 
@@ -470,7 +470,7 @@ function broughtOverlaps(before: readonly Task[], after: readonly Task[]): strin
 export function runsSealed({ grants, effectRules, unattended }: Mandate, task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>): boolean {
   const body = scriptBodyOf({ ...task, type: 'script' });
   if (body && unattended && effectRules.length > 0 && !effectRules.some((rules) => userExcludes(rules, body))) return false;
-  return !(unattended || grants.has('effect')) || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body));
+  return !(unattended || grants.has('effect')) || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body) && !userNames(rules, body));
 }
 
 /**

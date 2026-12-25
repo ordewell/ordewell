@@ -95,6 +95,14 @@ describe('what the parent would ask about', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it('is still a person\'s yes where the allowlist covers part of what they allowed', async () => {
+    const { root, below } = treeOf({ autonomous: false, allow: ['/data/*'] });
+    const mixed: ApprovalRequest = { kind: 'shell_command', subject: 'make deploy /data/x', scope: 'make deploy', scopes: ['make deploy', '/data/*'], detail: 'run' };
+    await root.request(mixed);
+    expect(root.peek(mixed)).toEqual({ decision: 'allow', source: 'remembered' });
+    for (const policy of below) expect(policy.peek(mixed)).toEqual({ decision: 'deny', source: 'no-channel' });
+  });
+
   it('follows the setting as it changes, the narrower way too', async () => {
     const { settings, below } = treeOf({ autonomous: true });
     for (const policy of below) expect(policy.peek(PAGE).decision).toBe('allow');

@@ -434,14 +434,16 @@ Judgment stays the planner's.
   as it starts. Three things still narrow it. A `grants` list that leaves `effect` out, on
   any level above, and a task that lands nothing and does not name it. The user's own `!`
   entries, of either allowlist: once the user has written one that a script can be held to,
-  what runs unsealed is a `commands` body of a few git, gh and glab subcommands (`DIRECT`)
-  whose words no exclusion names, addresses with no scheme among them, and what an effect
-  rule of the user's covers. Everything else runs sealed, since a launcher, a shell, an
+  what runs unsealed is a `commands` body whose words no exclusion names, addresses with no
+  scheme among them, and whose every command is `git push`, `fetch` or `tag` with options
+  listed whole, or a listed gh or glab subcommand (`isDirect`), and what an effect rule of
+  the user's covers. Options are listed because git takes one by its first letters, and some
+  name a program to run or a file to write. Everything else runs sealed, since a launcher, a shell, an
   interpreter or an alias spells an excluded command in more ways than a list could hold. At
   the root an exclusion stops no script in that mode, since the planner speaks for the user
   in front of it; a child has no such person, so it does not pass one. The words are read as
-  written: the same effect in other words, and what a hook, a link or a remote's name leads
-  to, are not seen, as nowhere an exclusion is read
+  written: the same effect in other words, and what a hook, a link, a configuration file or a
+  remote's name leads to, are not seen, as nowhere an exclusion is read
   ([ADR-0026](../planner-envelope/0026-one-envelope-for-every-planner.md)). The built-in
   exclusions do not count: they keep a read from writing. And what was never a child's: ops
   tasks (ADR-0055 D2).
