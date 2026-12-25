@@ -16,6 +16,7 @@ import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisi
 import type { McpCaller } from './mcp/mcpCaller';
 import { commandReply, type McpToolReply, type PlannerToolHandler, type PostArgs, type ReadTaskArgs } from './mcp/tools';
 import { isBoardRef } from '../models/Board';
+import { parseTreeRef } from '../models/TreeOverview';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { namedHandoff, parseFindingRef, parseListingPage, parsePlanPath, resolveWrittenRef } from '../models/Handoff';
 import type { Subtree } from './Subtree';
@@ -33,6 +34,8 @@ import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChai
  * against is what its submission is checked against (L2, L3).
  */
 export interface PlannerToolsHost {
+  /** What a task waits at a checkpoint with, whole. */
+  checkpointQuestion?(taskId: string): string | undefined;
   skills(): readonly SkillInfo[];
   /** The open planner turn's id: a call commits its plan or edit only in the turn it was made in. */
   turnId(): string | undefined;
@@ -261,7 +264,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       const query: TaskQuery = { tasks: (tasks ?? []).map(String), fields: fields ?? [...TASK_QUERY_TASK_FIELDS], catalog: catalog === true, ...(closedRecord ? { closedRecord } : {}) };
       return read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
-        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => taskDetail(plan, ref, task, query.fields ?? []), (detail) => JSON.stringify(detail).length);
+        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? []), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
         return {
           tasks: reads,
           ...(unread ? { unread } : {}),
@@ -279,8 +282,8 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     },
 
     async taskOutput({ task: ref, lines, since, attempt: asked, kinds }) {
-      // An API planner has no `read`, so a board and a report's later pages are read here (ADR-0057 R11), on the budget every other read spends.
-      const carried = isBoardRef(String(ref)) ? 'board' : !resolveWrittenRef(host.tasks(), String(ref)) && parseListingPage(String(ref)) ? 'handoff' : undefined;
+      // An API planner has no `read`, so a board, the tree and a report's later pages are read here (ADR-0057 R11), on the budget every other read spends.
+      const carried = isBoardRef(String(ref)) ? 'board' : parseTreeRef(String(ref)) && !resolveWrittenRef(host.tasks(), String(ref)) ? 'tree' : !resolveWrittenRef(host.tasks(), String(ref)) && parseListingPage(String(ref)) ? 'handoff' : undefined;
       if (carried && host.readHandoff) {
         const { readHandoff } = host;
         let missed = false;
@@ -381,7 +384,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
         ...(outcome.handles ? { handles: outcome.handles } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends, if your budget still pays for tasks.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
       });
     },
 
@@ -398,6 +401,7 @@ export function recordReply(outcome: RecordAnswer): McpToolReply {
     ok: true,
     added: outcome.added.map(({ id, kind }) => ({ id, kind })),
     ...(outcome.retired.length > 0 ? { retired: outcome.retired } : {}),
+    ...(outcome.binds?.length ? { binds: outcome.binds } : {}),
     ...(outcome.overBudget ? { note: `The record is over its budget of about ${RECORD_BUDGET_TOKENS} tokens. It will be tidied at the next compaction: nothing for you to do now.` } : {}),
   });
 }
@@ -456,6 +460,12 @@ function refOf(plan: readonly Task[], task: Task): string {
 
 function taskHead(plan: readonly Task[], task: Task) {
   return { id: task.id, ref: refOf(plan, task), title: task.title, status: task.status };
+}
+
+/** What a task at a checkpoint asks, whole: a run update may have cut it. */
+function askedBy(host: PlannerToolsHost, task: Task | undefined): { question?: string } {
+  const question = task && (host.checkpointQuestion?.(task.id) ?? task.parkedQuestion);
+  return question ? { question } : {};
 }
 
 /** A task read as the tool answers it: the rules are {@link readTask}'s, so both channels state them once. */

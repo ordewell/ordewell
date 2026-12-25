@@ -25,4 +25,19 @@ struct ScreenKeeperTests {
         keeper.keep(only: ["computer"])
         #expect(draft == nil)
     }
+
+    final class Page: KeptScreen {
+        var closed = 0
+        func close() { closed += 1 }
+    }
+
+    @Test func aScreenThatWasLeftEndsItsWorkWhoeverStillHoldsIt() {
+        let keeper = ScreenKeeper<String>()
+        let page = keeper.held(for: "session") { Page() }
+        keeper.keep(only: ["computer", "session"])
+        #expect(page.closed == 0)
+        keeper.keep(only: ["computer"])
+        keeper.keep(only: [])
+        #expect(page.closed == 1)
+    }
 }

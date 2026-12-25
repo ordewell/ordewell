@@ -31,6 +31,8 @@ import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
+import { parsePlanPath } from '../models/Handoff';
+import { BELOW_WAIT, type BelowStop } from './ChildDirectory';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -207,6 +209,10 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
  * lands exactly as the matching button press does, whoever asked.
  */
 export interface ExecutionHost {
+  /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
+  stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop | null>;
+  /** Answer a question a plan below holds, by the escalation that lists it (ADR-0053); absent where nothing is below. */
+  answerBelow?(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
   /** Full autonomy: starts follow plan approval without a question. */
@@ -266,6 +272,8 @@ export interface ExecutionHost {
   requestShape(requestId: string): RunnerRequestVerdict | undefined;
   /** Answer a runner's request, as its card does; false once it was answered or withdrawn. */
   answerRequest(requestId: string, decision: ApprovalDecision): boolean;
+  /** Keep the reason a person or the planner gave for refusing a task's request, to tell its runner again (ADR-0018 C3). */
+  noteDenial(taskId: string, refused: string, note: string): void;
   /** Merge all, through the queue it shares with landings; `besideOps` past the ops tasks running in the checkout. */
   mergeAll(besideOps: boolean): Promise<IsolationMergeResult>;
   /** The plan's last isolated run closed with everything it landed merged into the user's branch, and no run has decided since. */
@@ -520,6 +528,8 @@ export class ExecutionCommands {
       ? { command: 'retry_task', task: asked.task, from: 'session', message: asked.text }
       : asked;
     const consent = this.consent(actor, command.command);
+    const below = command.command === 'stop_task' && !located && parsePlanPath(command.task) ? await this.stopBelow(command, actor, consent) : null;
+    if (below) return below;
     if ('task' in command && !located) {
       if (actor.kind === 'user') return this.refuse(command, actor, undefined, `There is no task "${command.task}" in this plan.`);
       return this.refuse(command, actor, undefined, `No task matches "${command.task}" in the current plan. Name it by id, "#order" (a subtask "#order.sub"), exact title, or the handle an edit_plan call of this reply gave it.`);
@@ -546,6 +556,23 @@ export class ExecutionCommands {
   }
 
   /**
+   * A stop of a task further down (ADR-0055 D20), under this plan's own grant
+   * and level, which hold everything below it: the plan that holds the task
+   * carries it out and is told. Only a stop reaches past a plan's own tasks:
+   * what else a task down there needs is its subplanner's to give. Null where
+   * nothing is below, and the reference then names no task as it always did.
+   */
+  private async stopBelow(command: Extract<ExecutionCommand, { command: 'stop_task' }>, actor: ExecutionActor, consent: Consent): Promise<CommandOutcome | null> {
+    if (consent.kind === 'refuse') return this.refuse(command, actor, undefined, consent.reason);
+    const outcome = await this.host.stopBelow?.(command.task, actor.kind === 'user' ? 'person' : 'above') ?? null;
+    if (!outcome) return null;
+    if (!outcome.ok) return this.refuse(command, actor, undefined, outcome.message);
+    // Named by its path, since a task of this plan may have the same id.
+    this.keep(command, actor, { task: { ...outcome.task, id: outcome.ref }, ref: outcome.ref, paused: false, landsKept: false }, 'done');
+    return { ok: true, message: outcome.message };
+  }
+
+  /**
    * The user's answer to an escalation (ADR-0053): the list derived afresh,
    * and the option chosen dispatched to the existing command for that wait, as
    * the user, so every check it has still applies and this adds no authority.
@@ -556,6 +583,12 @@ export class ExecutionCommands {
   async answerEscalation(id: string, option: string, note?: string, confirmed = false, raiseTokens?: number, from?: MachineLabel): Promise<CommandOutcome> {
     const user: UserActor = { kind: 'user', ...(from ? { from } : {}) };
     const refused = (message: string): CommandOutcome => ({ ok: false, outcome: 'refused', message });
+    // Its task is another plan's, so no command of this one may take the id.
+    if (id.startsWith(BELOW_WAIT) && this.host.answerBelow) {
+      if (raiseTokens !== undefined) return refused('A raise is the plan above that one to give. Nothing was changed.');
+      const below = await this.host.answerBelow(id, option, note?.trim() || undefined);
+      return below.ok ? { ok: true, message: below.message } : refused(below.message);
+    }
     const escalation = this.host.escalations().find((e) => e.id === id);
     if (!escalation) return refused(ESCALATION_GONE);
     const chosen = escalation.options.find((o) => o.id === option);
@@ -966,6 +999,8 @@ export class ExecutionCommands {
   }
 
   private grantConsent(actor: Extract<ExecutionActor, { kind: 'subplanner' }>, command: ExecutionCommandName): Consent {
+    // It only ends work, and was consented to above: a plan whose grants were withdrawn is one to be able to stop.
+    if (command === 'stop_task' && (actor.person || actor.above)) return { kind: 'allow' };
     const mandate = this.mandateOf(actor);
     return allowsCommand(mandate, command) ? { kind: 'allow' } : { kind: 'refuse', reason: missingGrant(actor.depth, mandate, COMMAND_GRANTS[command] ?? command) };
   }
@@ -1656,7 +1691,9 @@ export class ExecutionCommands {
         if (now?.status === 'awaiting_user' && now.awaitingReason === 'conflict') return { message: `Stopped the repair of ${label}: its merge conflict waits for you, and its work is kept. ${CONFLICT_ANSWERS}` };
         if (parked) return { message: `Stopped ${label}: it waited for other tasks' work and no longer goes on once that lands. It is held until it is retried or force started; a force start goes on in its session.` };
         if (task.type === 'script') return { message: `Stopped ${label}: what it was running was ended, and it is back to not started and held until it is retried. A retry runs its body again from the first step.` };
-        const goesOn = now && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
+        // A person in a child plan reads this, and the command it would name is its subplanner's.
+        const byPerson = actor.kind === 'subplanner' && actor.person === true;
+        const goesOn = now && !byPerson && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
         return { message: `Stopped ${label}: it is back to not started and held until it is retried, and its open approvals were denied.${task.ops ? ' A retry is told what this attempt did.' : ''}${goesOn}` };
       },
     };
@@ -1703,7 +1740,8 @@ export class ExecutionCommands {
     const label = describe(located);
     if (located.task.type === 'script') return { refusal: scriptHasNoTurn(label, 'message') };
     if (command.force && actor.kind !== 'user') return { refusal: this.usersOnly('forceSend') };
-    if (this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
+    const asks = this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint === true;
+    if (asks && located.task.type !== 'delegated') {
       return { refusal: `${capitalize(label)} is at a checkpoint${actor.kind === 'user' ? ':' : ', which a message does not answer:'} ${this.voiceOf(actor).atCheckpoint}` };
     }
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
@@ -1722,6 +1760,7 @@ export class ExecutionCommands {
           return { message: `Sent to ${label} now: its turn is interrupted, and the runner reads it next.`, payload: { kind: 'message', id } };
         }
         const id = this.controls.sendTaskMessage(located.task.id, command.text);
+        if (asks) return { message: `Sent to ${label}: its subplanner reads it in a turn of its own. Its question still waits for its answer.`, payload: { kind: 'message', id } };
         return { message: `Sent to ${label}. The runner reads it at its next step, or when its turn ends.`, payload: { kind: 'message', id } };
       },
     };
@@ -1795,6 +1834,8 @@ export class ExecutionCommands {
       act: async () => {
         if (decision === 'escalate') return { message: `Left ${label}'s request (${request.subject}) for the user to answer. Tell them why in your reply.` };
         if (!this.host.answerRequest(request.id, decision)) throw new Error(`The request ${request.id} was answered meanwhile.`);
+        // Their own words only: the classifier's hint is about this one request.
+        if (decision.decision === 'deny' && note) this.host.noteDenial(located.task.id, request.subject, note);
         if (decision.decision !== 'deny') return { message: `Allowed ${label}'s request (${request.subject})${decision.decision === 'allowForTask' ? ' for the rest of the task' : ''}.` };
         const given = note ? ' The runner is given your note.' : decision.note ? ' The runner is given the classifier\'s hint.' : '';
         if (escalated) return { message: `Denied ${label}'s request (${request.subject}): at Act nobody is there to escalate to, so an escalate denies.${given}` };
@@ -1999,6 +2040,7 @@ export class ExecutionCommands {
       ...(actor.kind === 'supervisor' ? { level: actor.level } : {}),
       ...(actor.kind === 'subplanner' ? { depth: actor.depth } : {}),
       ...(actor.kind === 'subplanner' && actor.person ? { person: true } : {}),
+      ...(actor.kind === 'subplanner' && actor.above ? { above: true } : {}),
       ...(actor.kind === 'user' && actor.from ? { from: actor.from } : {}),
       ...(located ? { task: { id: located.task.id, ref: located.ref, title: located.task.title } } : {}),
       outcome,
@@ -2331,7 +2373,7 @@ function describeExecution(record: ExecutionRecord, command: ExecutionCommand, f
 }
 
 function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
-  const who = record.person ? 'A person' : WHO[record.actor];
+  const who = record.person ? 'A person' : record.above ? 'A plan above' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
   const label = record.task ? `task ${record.task.ref} "${titleInLine(record.task.title)}"` : 'task' in command ? `"${titleInLine(command.task)}"` : '';
   const continued = command.command === 'retry_task' && command.from === 'session' ? fromSession : null;

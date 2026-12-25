@@ -554,7 +554,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   async preview(workspaceRoot: string): Promise<IsolationPreview> {
     try {
-      return await this.previewGroup(workspaceRoot);
+      const [group, empty] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot)]);
+      return empty ? { ...group, emptyFolder: true } : group;
     } catch (err) {
       return { status: 'failed', repos: [], shared: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -3464,6 +3465,18 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   private git(cwd: string, args: string[]): Promise<string> {
     return git(this.gitInvoker, cwd, args);
+  }
+}
+
+/** Whether a folder holds nothing but dot names. Read an entry at a time, since a full one answers at its first file. */
+async function isEmptyFolder(dir: string): Promise<boolean> {
+  try {
+    for await (const entry of await fs.promises.opendir(dir)) {
+      if (!entry.name.startsWith('.')) return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

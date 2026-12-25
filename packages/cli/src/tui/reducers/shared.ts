@@ -1,9 +1,10 @@
-import type { ConnectedMachine } from '@ordewell/core';
+import type { ConnectedMachine, LastGoal } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
-import type { AiProvider, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
+import type { AiProvider, TreeOverview, TreePlanRow, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
+  StopBelow,
   LandedTaskView, ModelView, ModeView, PickedPlanner, RewindTargetView, RunnerView, SessionView,
   SharedPrompt, TuiState,
 } from '../state';
@@ -154,6 +155,8 @@ export type Effect =
   | { type: 'loadScope'; sessionId?: string }
   /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. */
   | { type: 'loadIsolationPreview' }
+  /** The session changed last in this workspace, for the start screen. */
+  | { type: 'loadLastGoal' }
   /** Opens a child plan's own socket, then reads it (ADR-0055 D20). A child that has one keeps it. */
   | { type: 'followChild'; rootId: string; childId: string }
   | { type: 'closeChild'; childId: string }
@@ -161,10 +164,16 @@ export type Effect =
   | { type: 'readChild'; rootId: string; childId: string }
   /** `open`: the delegated task whose child should open once the tree is known. */
   | { type: 'listChildren'; rootId: string; open?: ChildToOpen }
+  /** A page of every plan below the root, read for the list on screen. */
+  | { type: 'readTree'; rootId: string; from: number }
+  /** How the viewed plan is doing, read again as the tree moves; a daemon that cannot say changes nothing. */
+  | { type: 'readPlanRow'; rootId: string; childId: string; node: string }
   | { type: 'messageChild'; rootId: string; childId: string; text: string }
   | { type: 'messageChildTask'; rootId: string; childId: string; taskId: string; text: string }
   /** `question` is the whole of what the task waits on, as the daemon compares it. */
   | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: 'approve' | 'reject'; question: string; reason?: string }
+  /** Stops one task from below the root: on the root's own command where the root holds it, on the child's route further down. */
+  | ({ type: 'stopTaskBelow' } & StopBelow)
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */
   | { type: 'firstRunFeedback'; summary: ExecutionSummary }
   /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
@@ -176,7 +185,10 @@ export type Effect =
   | { type: 'exit' };
 
 /** A delegated task, named by the plan that holds it: a task's id means nothing outside its plan. */
-export type ChildToOpen = { parent: string; taskId: string };
+export type ChildToOpen = { parent: string; taskId: string } | PlanToOpen;
+
+/** A plan below the root by its own id, however deep, and the task of it to land on. */
+export type PlanToOpen = { plan: string; taskId?: string };
 
 export type ChatRestored = { type: 'chatRestored'; history: SerializedConversationMessage[]; researchLog?: ResearchLogEntry[]; plannerUsage?: PlannerUsage; pendingTurns?: SerializedPendingTurn[]; sessionId?: string };
 
@@ -305,6 +317,9 @@ export type Action =
   | { type: 'isolationPreviewLoading'; read: number }
   | { type: 'isolationPreviewLoaded'; preview: IsolationPreview; read: number }
   | { type: 'isolationPreviewFailed'; message: string; read: number }
+  | { type: 'lastGoalLoaded'; last: LastGoal | null }
+  /** A load ended with nothing drawn and nothing failed: its link was closed under it. */
+  | { type: 'loadAbandoned' }
   /** The daemon answered again after a revive: what it serves for this workspace may have changed with it. */
   | { type: 'daemonReconnected' }
   /** Another surface saved the settings file the runners and the allowlist live in. */
@@ -356,6 +371,9 @@ export type Action =
   | { type: 'childrenListed'; sessionId: string; children: ChildPlanEntry[]; open?: ChildToOpen }
   /** A child plan as the daemon holds it, on opening and on every read after. */
   | { type: 'childOpened'; sessionId: string; view: ChildPlanView }
+  | { type: 'treeRead'; sessionId: string; view: TreeOverview }
+  | { type: 'treeFailed'; sessionId: string; message: string }
+  | { type: 'planRow'; sessionId: string; row: TreePlanRow }
   /** The subplanner has the message: `queued`, it reads it when its turn ends. */
   | { type: 'childMessaged'; sessionId: string; status: 'woken' | 'queued' }
   /** A child route refused; `text` is what was being sent, to give back. */

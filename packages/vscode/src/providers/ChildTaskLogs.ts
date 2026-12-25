@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { listTaskLogAttempts, readTaskLog, type ChildDirectory, type ChildPlanHandle, type CommandOutcome, type ExecutionCommand, type SurfaceTask, type Task } from '@ordewell/core';
+import { listTaskLogAttempts, readTaskLog, taskRefOf, type ChildDirectory, type ChildPlanHandle, type CommandOutcome, type ExecutionCommand, type SurfaceTask, type Task } from '@ordewell/core';
+import { childTaskSilence, taskRefBelow } from '@ordewell/ui/host';
 import { refusalText } from './ChildViewHost';
 import { TaskLogPanel, taskTabTitle, type TaskLogSession } from './TaskLogPanel';
 
@@ -32,15 +33,6 @@ function savedIdentity(state: unknown): { childId: string; taskId: string } | nu
   return typeof childId === 'string' && typeof taskId === 'string' ? { childId, taskId } : null;
 }
 
-/** Why this runner takes no message now, so the tab says so before anyone types one. */
-function silence(child: ChildPlanHandle, task: Task | undefined): string | undefined {
-  const entry = child.entry();
-  if (entry.state === 'ended') return refusalText({ code: 'view_only', message: '' });
-  if (entry.refused) return entry.refused;
-  if (task?.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return 'This task is waiting at a checkpoint: answer it in the chat, on this subplanner.';
-  return task?.status === 'in_progress' || task?.status === 'awaiting_user' ? undefined : 'This task is not running, so it takes no message.';
-}
-
 /**
  * Child runner tabs: each reads and speaks through a tree-authorized handle,
  * never the root Session, so a person's message is judged under the child
@@ -66,7 +58,7 @@ export class ChildTaskLogs {
     if (!task || !listTaskLogAttempts(child.logLocation(), taskId).length) throw new Error('This task has no runner chat yet.');
     const raced = this.tabs.get(key);
     if (raced) { raced.panel.reveal(); return; }
-    const panel = vscode.window.createWebviewPanel(CHILD_TASK_LOG_VIEW_TYPE, taskTabTitle(task), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+    const panel = vscode.window.createWebviewPanel(CHILD_TASK_LOG_VIEW_TYPE, taskTabTitle({ ...task, orderLabel: refBelow(child, taskId) }), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
     this.attach(panel, child, childId, taskId, root);
   }
 
@@ -131,9 +123,10 @@ export class ChildTaskLogs {
     const controller = new TaskLogPanel(panel, taskId, {
       session,
       getTask,
+      orderLabel: () => refBelow(child, taskId),
       child: () => {
-        const note = silence(child, getTask());
-        return { id: childId, ...(note ? { note } : {}) };
+        const note = childTaskSilence(child.entry(), getTask());
+        return { id: childId, plan: child.entry().title, ...(note ? { note } : {}) };
       },
       openFile: this.deps.openFile,
       log: this.deps.log,
@@ -155,6 +148,11 @@ export class ChildTaskLogs {
     const outcome = await child.control(taskId, { kind: 'message', text: command.text });
     return outcome.ok ? { ok: true, message: outcome.message } : { ok: false, outcome: 'refused', message: refusalText(outcome) };
   }
+}
+
+/** The task as the tree names it, `1/2:#3`: its own number alone reads as one of the root's. */
+function refBelow(child: ChildPlanHandle, taskId: string): string {
+  return taskRefBelow(child.entry().node, taskRefOf(child.view().plan?.tasks ?? [], taskId) ?? taskId);
 }
 
 function tabKey(childId: string, taskId: string): string { return `${childId}\0${taskId}`; }

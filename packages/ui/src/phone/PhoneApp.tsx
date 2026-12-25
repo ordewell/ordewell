@@ -8,11 +8,12 @@ import { runActions } from '../chat/runActions';
 import { TouchContext, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
+import { LoadingState } from '../design/LoadingState';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
 import { useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import type { OnSettings } from './PhoneRoot';
-import { SettingsScreen } from './SettingsScreen';
+import { SettingsScreen, useConnected } from './SettingsScreen';
 import { TaskScreen } from './TaskScreen';
 import { useSession } from './useSession';
 
@@ -50,7 +51,8 @@ function NeedsYouList({ host, onOpenTask }: { host: PhoneSessionHost; onOpenTask
   const escalations = state.run.escalations ?? [];
   if (readOnly) return <p className="phone-empty">Answer this on the computer, where the session is open.</p>;
   if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">Nothing needs you.</p>;
-  return <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask} />;
+  return <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask}
+    onOpenPlan={(childId, taskId) => { void host.handle({ type: 'openChild', childId, taskId }); }} />;
 }
 
 /** Run and Stop, over the plan they act on. Merging is the handoff card's, in the plan itself. */
@@ -104,6 +106,8 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
     return () => host.setNavigator(null);
   }, [host, openTask]);
 
+  const connected = useConnected(transport);
+  const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
   const placed = taskId === null ? undefined : [...walkPlan(tasks)].find((p) => p.task.id === taskId);
   const inner = settings ? 'Settings' : taskId !== null ? (placed ? `Task ${placed.label}` : 'Task') : undefined;
@@ -118,8 +122,16 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
     return (
       <main className="phone phone-wait">
         {failed
-          ? <div className="phone-empty" role="alert"><p>{state.error}</p><Button size="lg" onClick={() => { void host.show(); }}>Try again</Button></div>
-          : null}
+          ? (
+            <div className="phone-empty" role="alert">
+              <p>{state.error}</p>
+              {host.leftAlone && <p>It was tried twice, and is not tried again by itself. Nothing is lost: the computer has all of it.</p>}
+              {!connected && asked && <p>It opens when the connection is back.</p>}
+              <Button size="lg" onClick={() => { setAsked(true); void host.tryAgain(); }}>Try again</Button>
+            </div>
+          )
+          // Behind the app's own wait the first time; after a failure the page is on screen, and says it itself.
+          : <LoadingState label="Loading the session…" />}
       </main>
     );
   }

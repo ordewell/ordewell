@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DelegatedFrom } from '../../interfaces/IFileSystem';
 import { createTask, type Task } from '../../models/Task';
 import type { UsageRecord } from '../../models/Usage';
 import { FakeEventStore, FakeWorktreeIsolation, fakeConfig, flushMicrotasks } from '../../testing';
@@ -91,7 +92,12 @@ function link(over: Partial<SubplannerLink> = {}) {
     stopped: () => state.stopped,
     reported: () => state.reported,
     usage: vi.fn(),
+    given: () => undefined,
+    handoffs: () => '',
+    readAbove: vi.fn(),
     listening: () => true,
+    alive: vi.fn(),
+    tell: vi.fn(),
     spoken: vi.fn(),
     ...over,
   };
@@ -128,6 +134,7 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     delegationLimit: () => 10 * R,
     notice: vi.fn(),
     childrenStopped: () => Promise.resolve(),
+    waitsBelowMoved: () => undefined,
     stopSubtree: vi.fn(() => Promise.resolve()),
     raised: vi.fn(),
     refusedStart: vi.fn(),
@@ -137,6 +144,7 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
     seat: unreachedSeat,
     reading: {
       tasks: () => tasks,
+      record: () => [],
       logs: { attempts: () => [], events: () => [] },
       workspaceRoot: () => workspace,
       git: { branch: () => undefined, blob: () => Promise.resolve(undefined) },
@@ -151,7 +159,7 @@ function nodeHost(workspace: string, over: Partial<NodeHost> & { tasks?: Task[];
 function builtChild(over: Partial<BuiltChild> = {}): BuiltChild {
   return {
     load: vi.fn(),
-    asNode: vi.fn((_task: Task, _mandate: Mandate, _pins: readonly string[]) => ({ sessionId: 'child' }) as ChildNode),
+    asNode: vi.fn((_task: Task, _mandate: Mandate) => ({ sessionId: 'child' }) as ChildNode),
     destroy: vi.fn(),
     ...over,
   };
@@ -173,7 +181,7 @@ function placementUnder(stateRoot: string, over: Partial<ChildPlacement> = {}): 
     held: () => null,
     isolation: new FakeWorktreeIsolation(),
     pool: new SlotPool(() => 4),
-    directory: new ChildDirectory({ rootSessionId: () => 'root-session', ledger: () => Promise.resolve(null), rootTask: () => undefined, saved: () => null, logLocation: (sessionId) => ({ baseDir: stateRoot, sessionId }) }),
+    directory: new ChildDirectory({ rootSessionId: () => 'root-session', ledger: () => Promise.resolve(null), rootTask: () => undefined, root: () => ({ goal: '', tasks: [], question: () => undefined }), saved: () => null, logLocation: (sessionId) => ({ baseDir: stateRoot, sessionId }) }),
     ...over,
   };
 }
@@ -496,7 +504,7 @@ const heldBelow = (over: Partial<Mandate> & { granted?: readonly Grant[] } = {})
   return { ...delegating(R), grants: new Set(granted), autonomy: 'guarded', ...rest };
 };
 const authorityAt = (depth: number, mandate: Mandate): NodeAuthority => ({ depth, mandate: () => mandate });
-const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30 };
+const brief: SubplannerBrief = { protectedPaths: ['secrets'], readOnly: false, runner: 'claude-code', tasksPerPlan: 30, budgetTokens: 10, wallClockMs: null };
 const rootSettings = (): Omit<RootSettings, 'level'> => ({ autorun: false, autonomous: false, delegationTokens: 0, runners: ['claude-code'], models: {} });
 const push = (): Task => createTask({ id: 'push', order: 1, title: 'Push', type: 'script', commands: [['git', 'push']] });
 const noTools: PlannerToolHandler = {};
@@ -639,6 +647,21 @@ describe('childSessionDeps', () => {
   });
 
   // A child's processes are the root session's work: they name its planner (ADR-0085).
+  it('roots the child\'s filesystem in its worktree, naming the checkout its git directories and packages are in', () => {
+    const rootedAt = vi.fn((_workspace: string, _from?: DelegatedFrom) => ({}));
+    const stateRoot = stateDir();
+    const cwd = path.join(worktreesDirOf(stateRoot), 'run', '1-part');
+    for (const repo of ['api', 'nested/web']) mkdirSync(path.join(cwd, repo, '.git'), { recursive: true });
+    childSessionDeps(
+      { config: { aiProvider: 'claude-code', workspaceRepos: ['api', 'nested/web'] }, fsAdapter: { rootedAt }, runner: {}, settings: () => ({}) } as unknown as SessionDeps,
+      { task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd, placement: { stateRoot }, authority: {}, brief: {}, link: { changed() {} } } as unknown as ChildSpec,
+    );
+    const [workspace, from] = rootedAt.mock.calls[0];
+    expect(workspace).toBe(cwd);
+    expect(from?.stateRoot).toBe(stateRoot);
+    expect(from?.repos()).toEqual(['api', 'nested/web']);
+  });
+
   it('spawns the child\'s processes with the root session\'s planner variables', () => {
     const spawnEnv = () => ({ AI_PROVIDER: 'openrouter' });
     expect(childDeps(undefined, { spawnEnv }).spawnEnv).toBe(spawnEnv);

@@ -8,7 +8,7 @@ import { messageChars, type CompactableMessage } from './contextCompaction';
 import type { SummaryCall } from './contextSummary';
 import { PLANNER_RECORD } from './mcp/tools';
 import { CLEANUP_LIMITS, type RecordCleanupCall } from './recordCleanup';
-import type { ChatBudget, ModelLimits } from './plannerContextBudget';
+import type { ChatBudget, ModelLimits, TokenGauge } from './plannerContextBudget';
 import {
   createModelClient,
   isModelError,
@@ -428,6 +428,13 @@ const STATED_WINDOW: ReadonlyArray<{ pattern: RegExp; as: keyof ModelLimits }> =
   { pattern: /prompt is too long: [\d,]+ tokens > ([\d,]+) maximum/i, as: 'contextWindow' },
   { pattern: /maximum number of tokens allowed \(([\d,]+)\)/i, as: 'inputTokenLimit' },
 ];
+
+/** Whether `err` refused `chars` as too long for `model`, `gauge` taking what that says of it. */
+export function refusedAsTooLong(gauge: TokenGauge, model: string, err: unknown, chars: number): boolean {
+  if (!isModelError(err) || err.kind !== 'context-overflow') return false;
+  gauge.learnRefusal(model, chars, statedLimits(err));
+  return true;
+}
 
 /** The window a refusal as too long states; undefined when it states none. */
 export function statedLimits(err: unknown): ModelLimits | undefined {

@@ -33,6 +33,8 @@ export interface TreeNode {
   opened: number;
   /** What was posted on its board, oldest first; absent on a node nothing was (ADR-0057 R8). */
   board?: BoardEntry[];
+  /** The pins above it its planner was told, by reference (ADR-0057 R12). */
+  told?: Set<string>;
 }
 
 export type TreeState = Map<NodePath, TreeNode>;
@@ -87,6 +89,9 @@ function applyFact(tree: TreeState, fact: TreeFact): void {
       return;
     case 'board_posted':
       if (node) (node.board ??= []).push(fact.entry);
+      return;
+    case 'pins_told':
+      if (node) for (const ref of fact.refs) (node.told ??= new Set()).add(ref);
   }
 }
 
@@ -430,11 +435,38 @@ export class TreeLedger {
 
   /** Put an entry on `path`'s board, or null where that board is full. */
   post(path: NodePath, draft: BoardDraft): BoardEntry | null {
-    if (this.board(path).length >= BOARD_LIMITS.entries) return null;
+    // The user's words are never what a full board turns away: their number is the decision record's to limit.
+    if (!draft.said && !draft.ends && this.board(path).filter((entry) => !entry.said && !entry.ends).length >= BOARD_LIMITS.entries) return null;
     const at = this.at(path);
     const entry: BoardEntry = { ...draft, node: path, id: (at.board?.length ?? 0) + 1, at: new Date().toISOString() };
     this.write({ kind: 'board_posted', node: path, entry });
     return entry;
+  }
+
+  has(path: NodePath): boolean {
+    return this.tree.has(path);
+  }
+
+  /** The session `path` opened. */
+  sessionOf(path: NodePath): string {
+    return this.at(path).sessionId;
+  }
+
+  /** Every node the session at `path` has had, oldest first. */
+  openingsOf(path: NodePath): NodePath[] {
+    return (this.openings.get(this.sessionOf(path)) ?? []).map((node) => node.path);
+  }
+
+  /** The pins `path`'s planner was told, in any opening of its child (ADR-0057 R12). */
+  pinsTold(path: NodePath): ReadonlySet<string> {
+    return new Set((this.openings.get(this.at(path).sessionId) ?? []).flatMap((node) => [...node.told ?? []]));
+  }
+
+  /** `path`'s planner read these pins; one it had read already writes nothing. */
+  tellPins(path: NodePath, refs: readonly string[]): void {
+    const told = this.pinsTold(path);
+    const news = refs.filter((ref) => !told.has(ref));
+    if (news.length > 0) this.write({ kind: 'pins_told', node: path, refs: news });
   }
 
   /** What `path` and everything under it spent: a closed child is in its parent's `spent`, an open one still its own (M5). */

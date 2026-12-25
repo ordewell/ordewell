@@ -72,7 +72,11 @@ their own repositories. The parts most worth your attention:
   and its home, no network, nothing of yours outside the workspace readable
   but the machine's `/etc/hosts` (its `localhost` is the run's own loopback),
   none of the credentials in Ordewell's environment, and limits on processes,
-  memory and time. A way for one to change the workspace, read your home
+  memory and time. A child plan's workspace is a task's worktree, so its sealed
+  runs also read, and never write, your checkout's git directories and
+  installed packages, and nothing else of it: not its source files, its `.env`
+  files or the saved sessions in `.ordewell/`. A git directory holds every
+  branch, and what other tasks committed or staged. A way for one to change the workspace, read your home
   directory or another repository, reach the network or a local service, see
   a credential, or outlive its limits is in scope, as is a way to run a
   command sealed that a `!` allowlist exclusion names or that you denied. So
@@ -311,7 +315,7 @@ Planned, not yet built:
 ## What a task's agent can reach
 
 This section is about Ordewell's own parts: its daemon, its CLI and the tokens
-they use. It describes 0.18.7.
+they use. It describes 0.18.8.
 
 **In Full and in Guarded, a task's agent runs as you.** A change or ops task's
 runner starts with your environment, `HOME` and `PATH` included, so its agent
@@ -436,9 +440,11 @@ pairing code and another user on your computer can and cannot do. In short:
 - The daemon dials out to the relay and still listens on loopback only.
 - Everything between a phone and the daemon, and every push, is end-to-end
   encrypted with Noise. The relay forwards ciphertext, stores no message, and
-  holds only the phone keys each computer allows and push registrations.
-- Only a phone you paired by scanning a one-time code, valid five minutes, gets
-  in. **Remove** in the list of phones locks it out at once: your computer
+  holds only the phone keys each computer allows, sealed pairing invites for five
+  minutes, and push registrations.
+- Only a phone you paired with a one-time code, scanned or typed, valid five minutes,
+  gets in. The typed one's invite waits at the relay sealed under the code, with
+  60 bits and a slow function between the relay's operator and a guess. **Remove** in the list of phones locks it out at once: your computer
   drops the phone's sessions itself, whatever the relay does.
 - A paired phone controls your sessions, but the daemon refuses its requests
   to add or remove keys or runner accounts, pair or remove phones, stop the

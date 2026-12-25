@@ -110,6 +110,9 @@ export { discardChildRuns, unmergedChildPlans, type UnmergedChildPlan } from './
 export { refusedRunLine, savedRunFault } from './services/savedRunCheck';
 export { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from './services/leftoverSweep';
 export type { LeftoverSweepDeps, LeftoverSweepResult, Leftovers, UnmergedLeftover, UnreadableLeftover } from './services/leftoverSweep';
+export { findLastGoal, type LastGoalDeps } from './services/lastGoal';
+export { lastGoalFacts } from './services/lastGoalWords';
+export { EXAMPLE_GOALS, exampleGoalsFor } from './services/exampleGoals';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { keepDeletionClock } from './utils/deletionClock';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
@@ -312,6 +315,7 @@ export type {
   ChildTaskControl,
   ChildControlOutcome,
 } from './services/SessionMessage';
+export type { TreeOverview, TreePlanRow, TreeTaskRow } from './models/TreeOverview';
 export { EMPTY_RUN, reduceRun } from './services/runView';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 export { ChildDirectory, type ChildFrame, type ChildPlanHandle } from './services/ChildDirectory';

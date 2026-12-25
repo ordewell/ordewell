@@ -29,7 +29,7 @@ export interface ConfirmationRequest<C extends string = string> {
 export type ConfirmationKind =
   | 'remove_task' | 'skip_task' | 'start_past_gate' | 'manual_override' | 'revert_task'
   | 'isolation_blocked' | 'merge_all' | 'merge_past_checks' | 'merge_beside_ops' | 'discard_run'
-  | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes' | 'remove_attachments';
+  | 'stop_plan' | 'run_setting_risk' | 'fork_stops_run' | 'discard_changes' | 'remove_attachments';
 
 function yes<C extends string>(kind: ConfirmationKind, message: string, id: C, label: string, detail?: string): ConfirmationRequest<C> {
   return { kind, message, ...(detail !== undefined ? { detail } : {}), choices: [{ id, label }] };
@@ -50,6 +50,13 @@ export function removalPrompt(tasks: readonly Task[], taskId: string): string {
 
 function flatten(tasks: readonly Task[]): Task[] {
   return tasks.flatMap((t) => [t, ...flatten(t.subtasks ?? [])]);
+}
+
+/** A stop that ends more than the one thing a person is looking at: a subplanner's plan, with the `below` still open under it. */
+export function stopPlanConfirmation(title: string, below: number): ConfirmationRequest<'stop'> {
+  const along = below === 0 ? 'Its subplanner and its running tasks stop.'
+    : `Its subplanner, its running tasks and the ${below === 1 ? 'plan' : `${below} plans`} below it stop.`;
+  return yes('stop_plan', `Stop the plan "${title}"?`, 'stop', 'Stop the plan', `${along} The rest of the run goes on.`);
 }
 
 /** `question` is core's `skipQuestion`: it names what goes ahead without the task. */

@@ -4,7 +4,8 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { fakeConfig, pathWithFake, patient, removeDir, setEnv } from '../../testing';
 import { clearAugmentedPathCache } from '../../utils/shellPath';
-import { closeSessions, makeSession } from './sessionTestKit';
+import { createEmptyPlan } from '../../models/Task';
+import { closeSessions, makeSession, testWorkspace } from './sessionTestKit';
 
 /*
  * A checkpoint seeds the next context with the decision record (ADR-0067): on
@@ -111,5 +112,50 @@ describe('a compaction restarts the planner seeded with the decision record', ()
     expect(session.planState?.decisionRecord?.find((entry) => entry.id === 'D2')?.retired).toMatchObject({ reason: 'the release is out' });
     const first = lines.find((l) => l.prompt !== undefined)!.sessionId;
     expectSeeded(lines.find((l) => l.prompt !== undefined && l.sessionId !== first)?.prompt);
+  }, patient(60_000));
+});
+
+describe('a planner whose own agent compacts its context', () => {
+  const cue = (spec: unknown) => `<fake-claude>${JSON.stringify(spec)}</fake-claude>`;
+  function claude() {
+    const state = tempDir();
+    const log = join(state, 'said.jsonl');
+    restores.push(setEnv({ PATH: pathWithFake(FAKE_CLAUDE, 'claude', process.env.PATH), FAKE_CLAUDE_STATE: state, FAKE_CLAUDE_LOG: log }));
+    const turns = (...entries: unknown[]) => {
+      const file = join(state, 'turns.json');
+      writeFileSync(file, JSON.stringify(entries));
+      return cue({ turnsFrom: file });
+    };
+    return { log, turns, session: makeSession({ workspaceRoot: () => state, config: fakeConfig({ aiProvider: 'claude-code' }) }) };
+  }
+
+  it('is told the decision record on its next Ordewell answer in that turn, and not again', async () => {
+    const { log, turns, session } = claude();
+
+    await session.startPlanning(`${GOAL} ${turns([['record', RECORDED], ['Compact', {}], ['task_query', { catalog: true }], ['task_query', { catalog: true }]], [])}`, ['claude-code']);
+    await session.continueConversation('And now?');
+
+    const lines = said(log);
+    const [first, second] = lines.filter((l) => l.tool === 'task_query').map((l) => l.reply!);
+    expect(first).toMatchObject({ isError: false, text: expect.stringContaining(`- C1: "${CONSTRAINT}"`) });
+    expect(second.text).not.toContain('<decision_record>');
+    expect(lines.filter((l) => l.prompt !== undefined).at(-1)!.prompt).not.toContain('<decision_record>');
+  }, patient(60_000));
+
+  it('is replayed no more of a long transcript than one message can carry, in the user\'s words where it was cut', async () => {
+    const { log, turns, session } = claude();
+    const at = '2026-10-25T09:00:00Z';
+    session.loadPlan({
+      ...createEmptyPlan(),
+      conversationHistory: Array.from({ length: 200 }, (_, i) => [{ role: 'user' as const, content: `Question ${i}`, timestamp: at }, { role: 'assistant' as const, content: 'a'.repeat(8_000), timestamp: at }]).flat(),
+    }, GOAL, testWorkspace, { persist: false });
+
+    await session.continueConversation(`Go on. ${turns([])}`);
+
+    const prompt = said(log).find((l) => l.prompt !== undefined)!.prompt!;
+    expect(prompt.length).toBeLessThan(260_000);
+    expect(prompt).toMatch(/Ordewell left \d+ earlier messages out here/);
+    expect(prompt).toContain('User: Question 100');
+    expect(prompt).toContain('User: Question 199');
   }, patient(60_000));
 });

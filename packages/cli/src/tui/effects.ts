@@ -33,14 +33,14 @@ export type OrdewellApi = Pick<ApiClient,
   | 'addTask' | 'updateTask' | 'removeTask'
   | 'getSessions' | 'getSession' | 'adoptSession' | 'deleteSession' | 'closeSession' | 'recordSessionOpen'
   | 'getSessionPins' | 'pinSession' | 'unpinSession'
-  | 'getIsolationPreview' | 'revertPreview'
+  | 'getIsolationPreview' | 'getLastGoal' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
   | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
   | 'respondToApproval' | 'followSession' | 'disconnectMachine'
-  | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'followChild'
+  | 'listChildren' | 'getChild' | 'getPlanTree' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'stopChildTask' | 'followChild'
 >;
 
 export interface EffectDeps {
@@ -610,6 +610,27 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'childrenListed', sessionId: effect.rootId, children, ...(effect.open ? { open: effect.open } : {}) });
       return;
     }
+    case 'readTree': {
+      const { rootId, from } = effect;
+      await latestOnly(api, 'tree', async () => {
+        try {
+          dispatch({ type: 'treeRead', sessionId: rootId, view: await api.getPlanTree(rootId, { from }) });
+        } catch (err) {
+          if (!(err instanceof DaemonRefusal)) throw err;
+          dispatch({ type: 'treeFailed', sessionId: rootId, message: err.status === 404 && !err.code ? NO_TREE : err.message });
+        }
+      });
+      return;
+    }
+    case 'readPlanRow': {
+      const { rootId, childId, node } = effect;
+      await latestOnly(api, childId, async () => {
+        // It only refreshes a line on screen, so any failure leaves the last one standing.
+        const row = (await api.getPlanTree(rootId, { under: node }).catch(() => undefined))?.at;
+        if (row) dispatch({ type: 'planRow', sessionId: childId, row });
+      });
+      return;
+    }
     case 'messageChild': {
       const { rootId, childId, text } = effect;
       await refusable(deps, childId, async () => {
@@ -626,6 +647,15 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'answerChildCheckpoint': {
       const { rootId, childId, taskId, answer, question, reason } = effect;
       await refusable(deps, childId, () => api.answerChildCheckpoint(rootId, childId, taskId, { answer, question, ...(reason ? { reason } : {}) }), reason);
+      return;
+    }
+    case 'stopTaskBelow': {
+      const { rootId, planId, taskId, viewedId, done } = effect;
+      await refusable(deps, viewedId, async () => {
+        if (planId === rootId) await api.execute(rootId, taskActionCommand('cancel', taskId));
+        else await stopChildTask(api, rootId, planId, taskId);
+        dispatch({ type: 'notice', message: done, sessionId: viewedId });
+      });
       return;
     }
 
@@ -967,7 +997,10 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         throw err;
       }
       // The link closed under the load: nothing was drawn.
-      if (goal === undefined) return;
+      if (goal === undefined) {
+        dispatch({ type: 'loadAbandoned' });
+        return;
+      }
       // The user opened it, which every surface's list shows as its lastOpenedAt; a rejoin the TUI made itself is no open.
       // Not waited on: an older daemon that cannot record it still loaded the session.
       if (!effect.rejoined) void Promise.resolve().then(() => api.recordSessionOpen(effect.sessionId, workspace)).catch(() => undefined);
@@ -1162,7 +1195,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // ignore
       }
       // Back on the welcome, which shows the file's values, not the closed session's (ADR-0030).
-      await reloadSession(deps);
+      await Promise.all([reloadSession(deps), loadLastGoal(deps)]);
       return;
 
     case 'loadRunners':
@@ -1177,9 +1210,13 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       await loadIsolationPreview(deps);
       return;
 
+    case 'loadLastGoal':
+      await loadLastGoal(deps);
+      return;
+
     case 'refresh':
       // Only the announced one is the user's `/refresh`, which has every runner asked for its models again.
-      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps)]);
+      await Promise.all([loadRunnersThenSettings(deps, effect.sessionId, effect.recheck?.length ? { recheck: effect.recheck.join(',') } : undefined), loadModels(deps, effect.announce), loadIsolationPreview(deps), loadLastGoal(deps)]);
       if (effect.announce) {
         // The runners' readiness was read while they were still being asked.
         await loadRunners(deps, effect.sessionId, { cached: true });
@@ -1309,6 +1346,35 @@ function dispatchSettings(deps: EffectDeps, settings: Partial<SettingsAnswer>, s
   deps.dispatch({ type: 'settingsLoaded', settings, read, ...(sessionId ? { sessionId } : {}) });
 }
 
+const NO_TREE = 'The Ordewell server running here is an older version that cannot list every plan. Restart it to update it; Enter on a delegated task still opens its plan.';
+
+/** Per client and name, whether a read is out and the last one asked for meanwhile. */
+const reads = new WeakMap<object, Map<string, { next: (() => Promise<void>) | null }>>();
+
+/** One read of a kind at a time: a tree can move many times while one is out, and only the last asked for is owed then. */
+async function latestOnly(api: object, name: string, read: () => Promise<void>): Promise<void> {
+  const mine = reads.get(api) ?? new Map<string, { next: (() => Promise<void>) | null }>();
+  reads.set(api, mine);
+  const out = mine.get(name);
+  if (out) {
+    out.next = read;
+    return;
+  }
+  const slot: { next: (() => Promise<void>) | null } = { next: read };
+  mine.set(name, slot);
+  try {
+    while (slot.next) {
+      const now = slot.next;
+      slot.next = null;
+      await now();
+    }
+  } finally {
+    mine.delete(name);
+  }
+}
+
+const CANNOT_STOP_BELOW = 'The Ordewell server running here is an older version that cannot stop a task in a subplanner\'s plan. Restart it to update it, or stop the whole run.';
+
 async function refusable(deps: EffectDeps, childId: string, call: () => Promise<unknown>, text?: string): Promise<void> {
   try {
     await call();
@@ -1317,6 +1383,16 @@ async function refusable(deps: EffectDeps, childId: string, call: () => Promise<
     // refusal is the daemon's word on this plan, and the person's text is theirs.
     if (!(err instanceof DaemonRefusal)) throw err;
     deps.dispatch({ type: 'childFailed', sessionId: childId, message: err.message, ...(err.code ? { code: err.code } : {}), ...(text ? { text } : {}) });
+  }
+}
+
+/** An older daemon has no such route, and says so with a bare 404. */
+async function stopChildTask(api: OrdewellApi, rootId: string, planId: string, taskId: string): Promise<void> {
+  try {
+    await api.stopChildTask(rootId, planId, taskId);
+  } catch (err) {
+    if (err instanceof DaemonRefusal && err.status === 404 && !err.code) throw new DaemonRefusal(CANNOT_STOP_BELOW, err.status);
+    throw err;
   }
 }
 
@@ -1813,4 +1889,19 @@ async function loadIsolationPreview(deps: EffectDeps): Promise<void> {
     if (isConnectionRefused(err)) throw err;
     deps.dispatch({ type: 'isolationPreviewFailed', message: explain(err), read });
   }
+}
+
+/** Per client, the newest read of the last goal it started; an older answer names a session that is no longer the last. */
+const lastGoalReads = new WeakMap<object, number>();
+
+/**
+ * The start screen's line about the last goal. An extra, so a daemon that
+ * cannot answer (one older than the route) leaves the screen without it and
+ * says nothing.
+ */
+async function loadLastGoal(deps: EffectDeps): Promise<void> {
+  const read = (lastGoalReads.get(deps.api) ?? 0) + 1;
+  lastGoalReads.set(deps.api, read);
+  const last = await Promise.resolve().then(() => deps.api.getLastGoal(deps.workspace)).then((answer) => answer.last, () => null);
+  if (lastGoalReads.get(deps.api) === read) deps.dispatch({ type: 'lastGoalLoaded', last });
 }

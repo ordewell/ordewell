@@ -37,7 +37,9 @@ enum Route: Hashable {
     case session(room: String, SessionRef, title: String)
     case newSession(room: String)
     case scan
-    case invite(String)
+    case typeCode
+    /// A pairing link; `typed` when a typed code stood for it.
+    case invite(String, typed: Bool = false)
     case demo
     case demoSession(String)
     case settings
@@ -46,7 +48,7 @@ enum Route: Hashable {
     var room: String? {
         switch self {
         case .computer(let room), .computerDetails(let room), .session(let room, _, _), .newSession(let room): return room
-        case .scan, .invite, .demo, .demoSession, .settings: return nil
+        case .scan, .typeCode, .invite, .demo, .demoSession, .settings: return nil
         }
     }
 }
@@ -115,8 +117,9 @@ struct RootView: View {
                     case .newSession(let room):
                         if let computer = paired(room) { NewSessionScreen(computer: computer, channel: links.channel(to: computer), kept: kept, path: $path) }
                     case .scan: ScannerView(path: $path)
+                    case .typeCode: TypeCodeView(path: $path)
                     // A second link is a new question, not the first one's answer.
-                    case .invite(let uri): InviteView(uri: uri, path: $path).id(uri)
+                    case .invite(let uri, let typed): InviteView(uri: uri, typed: typed, path: $path).id(uri)
                     case .demo: DemoSessionsView(path: $path)
                     case .demoSession(let id): DemoSessionView(sessionID: id)
                     case .settings: SettingsView(path: $path)

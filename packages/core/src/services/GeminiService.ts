@@ -37,8 +37,7 @@ import {
   usageRecordOf,
   type ModelClientFactory,
   type ModelPlannerChatOptions,
-  type PlannerMessage,
-} from './modelPlannerChat';
+  type PlannerMessage, refusedAsTooLong } from './modelPlannerChat';
 
 /** No spawn tool (ADR-0005): this service has no `createSubagentChat`, so a spawn would fail on every call. */
 const TOOL_DEFINITIONS = plannerToolDefinitions(false, false, false);
@@ -152,7 +151,7 @@ export class GeminiService extends BaseAiService implements IAiService {
 
   private summarizer(): ContextSummarizer {
     const model = this.plannerModel();
-    return { model, limits: this.limitsOf(model), wantedReply: GEMINI_REPLY_TOKENS, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall };
+    return { model, limits: this.gauge.limits(model, this.limitsOf(model), true), wantedReply: GEMINI_REPLY_TOKENS, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall, refused: (err, chars) => refusedAsTooLong(this.gauge, model, err, chars) };
   }
 
   async condenseContext(request: ContextCondenseRequest): Promise<string> {

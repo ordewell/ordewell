@@ -5,7 +5,8 @@ import { betweenRounds, loopRoundOf } from '../models/Loop';
 import type { LeaseWorkspaceIntent } from './executionLease';
 import type { RepairAttempt } from './Landing';
 import { joinPromptParts, type PromptPart } from '../models/PromptPart';
-import { composePromptParts, composeContinuationPrompt, continuedWorkNote, READ_ONLY_CONTINUED_NOTE, type LandingBeside } from './promptAugment';
+import { composePromptParts, composeContinuationPrompt, continuedWorkNote, LOOP_VERDICT_REMINDER, READ_ONLY_CONTINUED_NOTE, type LandingBeside } from './promptAugment';
+import { isStanding } from './compactionReminder';
 import type { InstallGuard } from './sharedInstall';
 import type { TurnFile } from './harness/turnFiles';
 
@@ -243,6 +244,24 @@ export interface AttemptPromptSources {
  */
 export function attemptPrompt(kind: AttemptKind, src: AttemptPromptSources): string {
   return composeAttemptPrompt(kind, src).prompt;
+}
+
+/**
+ * The rules that hold for the whole attempt, whatever it is asked (ADR-0018
+ * C2), as text for its runner's instructions. Every attempt with a runner has
+ * them, a continue too: its new process is told its instructions afresh. A
+ * check's verdict rule is in its first message in full, and here in one line.
+ */
+export function standingRules(kind: AttemptKind, src: Pick<AttemptPromptSources, 'task' | 'actsForUser' | 'installs' | 'beside'>): string {
+  if (kind.kind === 'delegated' || kind.kind === 'outside' || (kind.kind === 'continuation' && (kind.work === 'delegated' || kind.work === 'delegatedReadOnly'))) return '';
+  const rules = composePromptParts({ ...src.task, prompt: '', loop: undefined, retryNote: undefined, dependencies: [] }, [], {
+    ...(src.actsForUser ? { actsForUser: true } : {}),
+    ...(src.installs ? { installs: src.installs } : {}),
+    ...(src.beside && writesCommit(kind) ? { beside: src.beside } : {}),
+    ...(landsNothing(kind) ? { readOnly: true } : {}),
+  }).filter(isStanding).map((part) => part.text);
+  const check = kind.kind !== 'repair' && src.task.type === 'ai' && src.task.loop !== undefined;
+  return [...rules, ...(check ? [LOOP_VERDICT_REMINDER] : [])].join('\n\n');
 }
 
 /**

@@ -43,6 +43,23 @@ export function isWithin(node: NodePath, ancestor: NodePath): boolean {
   return node === ancestor || node.startsWith(`${ancestor}/`);
 }
 
+/**
+ * The nodes a written path may name to a reader at `here` (ADR-0057 R1): a
+ * report shows a path from the root and an author writes one from its own plan,
+ * so below the root one text can be both. The caller keeps those that exist,
+ * and refuses more than one. `root/1/2` is from the root and nothing else.
+ */
+export function nodesNamed(written: string, here: NodePath): NodePath[] {
+  const below = (node: NodePath) => node !== here && isWithin(node, here);
+  if (isWithin(written, ROOT_NODE)) return below(written) ? [written] : [];
+  return [...new Set([childPath(ROOT_NODE, written), childPath(here, written)])].filter(below);
+}
+
+/** What a path that names more than one plan is refused with. */
+export function ambiguousPath(written: string, nodes: readonly NodePath[]): string {
+  return `${JSON.stringify(written)} names more than one plan here, ${nodes.map((node) => `"${node}"`).join(' and ')}: write the one you mean from the root, as "${nodes[0]}".`;
+}
+
 interface OfNode {
   /** When it was written: for a reader, and never read by a fold. */
   at: string;
@@ -68,6 +85,8 @@ export type TreeFact = OfNode & (
   | { kind: 'effect_started'; taskId: string; title: string; depth: number; body: ScriptBody }
   /** An entry on `node`'s board, whole: a board is a fold of these (ADR-0057 R8). */
   | { kind: 'board_posted'; entry: BoardEntry }
+  /** `node`'s planner read these pins of the boards above it, by reference (ADR-0057 R12). */
+  | { kind: 'pins_told'; refs: readonly string[] }
 );
 
 /** A fact as the log holds it: `seq` is its place in the tree's one order, from 1. */

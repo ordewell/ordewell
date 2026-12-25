@@ -21,20 +21,32 @@ export interface SlashCommand {
    * `completions()` stays state-free: the call sites that hold the state
    * filter with {@link listedNow}.
    */
-  listedWhen?: 'resend-pending';
+  listedWhen?: 'resend-pending' | 'delegated-tasks';
 }
 
 /** The state a command's `listedWhen` reads, taken from the TUI state at each call site. */
 export interface ListingContext {
   /** The planner is paused on a usage limit with a turn waiting to be resent at the reset. */
   resendPending: boolean;
+  /** The session has delegated tasks, so there are plans below it. */
+  delegated?: boolean;
 }
 
 /** The listing context of a TUI state: a planner turn waits on its usage limit while `plannerResend` is set. */
-export const listingContext = (state: { plannerResend: unknown }): ListingContext => ({ resendPending: !!state.plannerResend });
+export const listingContext = (state: ListedState): ListingContext => {
+  const delegates = (tasks: ListedState['tasks']): boolean => (tasks ?? []).some((task) => task.type === 'delegated' || delegates(task.subtasks));
+  return { resendPending: !!state.plannerResend, ...(state.child || state.childTree?.length || delegates(state.tasks) ? { delegated: true } : {}) };
+};
+
+interface ListedState {
+  plannerResend: unknown;
+  child?: unknown;
+  childTree?: readonly unknown[];
+  tasks?: readonly { type: string; subtasks?: ListedState['tasks'] }[];
+}
 
 export const listedNow = (command: SlashCommand, context: ListingContext): boolean =>
-  command.listedWhen !== 'resend-pending' || context.resendPending;
+  command.listedWhen === undefined || (command.listedWhen === 'resend-pending' ? context.resendPending : !!context.delegated);
 
 /**
  * The TUI's command surface. This is the feature-parity contract with the
@@ -46,7 +58,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // start planning, and an alias for it only shadowed `/planner` on completion.
   { name: 'run', usage: '/run', description: 'Run the plan: a drafted one starts, and a running one takes in the tasks that wait for approval', category: 'planning' },
   { name: 'decisions', usage: '/decisions [all]', description: "Read the planner's decision record: what it decided, your constraints, what it rejected and what is open (all: closed entries too)", category: 'planning' },
-  { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active', category: 'planning' },
+  { name: 'stop', usage: '/stop', description: 'Stop the planner or the running execution, whichever is active; in a subplanner, asks whether to stop its plan or the whole run', category: 'planning' },
   { name: 'resume-run', usage: '/resume-run', description: 'After a restart: land the work it owed, continue the tasks it cut off in their saved sessions, start the rest, and list what is left for you', category: 'planning' },
   { name: 'resend', usage: '/resend cancel', description: "Keep what waits on the planner's usage limit from being sent at the reset: it goes with your next message", category: 'planning', listedWhen: 'resend-pending' },
   { name: 'merge', usage: '/merge [review|discard|cleanup]', description: "Land an isolated run's branch: merge it into yours (asks first), or review it, discard it or clean it up", category: 'planning' },
@@ -77,6 +89,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
 
   // Sessions
   { name: 'sessions', usage: '/sessions', description: 'Pick a saved session to load', category: 'session' },
+  { name: 'plans', usage: '/plans', description: 'List the plan of every subplanner, how each is doing and what it waits for, and open one', category: 'session', listedWhen: 'delegated-tasks' },
   { name: 'fork', usage: '/fork', description: 'Continue in a copy of this conversation and its tasks; the original stays as it is', category: 'session' },
   { name: 'compact', usage: '/compact [retry]', description: 'Condense what the planner is sent into a summary; the full conversation, the last two exchanges and all tasks are kept. retry: retry compaction of a planner paused on its context', category: 'session' },
   { name: 'rewind', usage: '/rewind [<message>]', description: 'Fork the conversation from just before one of your messages, after a confirmation (the original is kept)', category: 'session' },

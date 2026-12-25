@@ -123,12 +123,12 @@ describe('a child runner tab', () => {
   ])('says why %s takes no message, as the tree changes', async (_name, change, note) => {
     const h = tree();
     const panel = await opened(h);
-    expect(statuses(panel).at(-1)?.child).toEqual({ id: 'nested' });
+    expect(statuses(panel).at(-1)?.child).toEqual({ id: 'nested', plan: 'Nested' });
 
     change(h.child);
     h.changed();
 
-    expect(statuses(panel).at(-1)?.child).toEqual({ id: 'nested', note });
+    expect(statuses(panel).at(-1)?.child).toEqual({ id: 'nested', plan: 'Nested', note });
   });
 
   it('reveals the tab already open', async () => {

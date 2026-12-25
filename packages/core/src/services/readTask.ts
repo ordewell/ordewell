@@ -1,7 +1,7 @@
 import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { voidsReport } from '../models/settleFromLog';
-import { handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
+import { endedUnreported, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
 import { subtreeListing, type NodePlan, type Subtree } from './Subtree';
@@ -58,14 +58,15 @@ export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan:
   const across = subtree && !resolveWrittenRef(plan, text) ? parsePlanPath(text) : undefined;
   if (across) {
     const lower = subtree?.at(across.path);
-    if (!lower) return { isError: true, text: `${JSON.stringify(text)} names no plan below this one that you may read.` };
-    return readIn({ ...args, task: across.rest }, belowScope(lower, subtree));
+    if (!lower) return { isError: true, text: subtree?.unclear(across.path) ?? `${JSON.stringify(text)} names no plan below this one that you may read.` };
+    return readIn({ ...args, task: across.rest }, belowScope(lower, subtree, across.path === lower.node));
   }
   return readIn(args, { plan, log, readable, path: '', subtree });
 }
 
-function belowScope({ node, tasks, logs }: NodePlan, subtree: Subtree | null): ReadScope {
-  return { plan: tasks, log: logs, readable: new Set(flattenTasks(tasks).map((t) => t.id)), path: `${nodeText(node)}:`, subtree };
+/** `whole`: the reader wrote the path from the root, as one that could name two plans has to be, so what it reads next is named so too. */
+function belowScope({ node, tasks, logs }: NodePlan, subtree: Subtree | null, whole: boolean): ReadScope {
+  return { plan: tasks, log: logs, readable: new Set(flattenTasks(tasks).map((t) => t.id)), path: `${whole ? node : nodeText(node)}:`, subtree };
 }
 
 function readIn(args: ReadTaskArgs, scope: ReadScope): McpToolReply {
@@ -145,7 +146,7 @@ function namesIn({ plan, path }: ReadScope): HandoffTaskName {
 /** A logged handoff as a read gives it, what a report left out after it. `at` is the attempt as this reader names it, which is how it asks for more. */
 function wholeHandoff(handoff: StoredHandoff, of: string, at: string, args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   const lines = storedLines(handoff, args.include_report === true, namesIn(scope));
-  return { text: [wordsFrom('Handoff', of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
+  return { text: [handoff.byOrdewell ? endedUnreported(of) : wordsFrom('Handoff', of), '', ...lines, ...(handoff.subtree ? subtreeListing(handoff.subtree, scope.subtree, at, 1) : [])].join('\n') };
 }
 
 /** A page of what a report left out, and no more: the handoff has been read already (ADR-0057 R2). */

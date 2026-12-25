@@ -252,6 +252,8 @@ interface PendingMessage {
   from?: TaskMessageFrom;
   /** The runner's own command this runs (#66): a turn of its own, never handed into a running one. */
   command?: InvokedCommand;
+  /** What binds the task, said again after a compaction (ADR-0018 C3): at most one is in the queue. */
+  reminder?: true;
 }
 
 /** The person's own message, waiting in Ordewell's queue: what a force send or a turn's end glues together (ADR-0023, F1). */
@@ -259,7 +261,7 @@ function gluable(message: PendingMessage): boolean {
   return message.stage === 'queued' && !message.forced && !message.command && !message.from;
 }
 
-type Opening = Partial<Pick<PendingMessage, 'id' | 'forced' | 'from' | 'command'>>;
+type Opening = Partial<Pick<PendingMessage, 'id' | 'forced' | 'from' | 'command' | 'reminder'>>;
 
 interface SessionLaunch {
   runner: string;
@@ -274,6 +276,9 @@ interface SessionLaunch {
   post?: (args: PostArgs) => McpToolReply | Promise<McpToolReply>;
   applyPatch?: (args: ApplyPatchArgs) => Promise<McpToolReply>;
   waitFor?: (args: WaitForArgs) => Promise<McpToolReply>;
+  /** The first message without the rules, for an adapter whose runner's instructions hold them (ADR-0018 C2). */
+  promptWithoutRules?: string;
+  onCheckpointAnswer?: (text: string) => void;
   onNotice?: (message: string) => void;
   onAttaching?: (spawn: 1 | 2) => void;
 }
@@ -309,6 +314,9 @@ export class StructuredSession extends AbstractRunnerSession {
   private turn: OpenTurn | null = null;
   /** A `task_complete` report waiting for its turn to close; the verdict is published then. */
   private completionReport: TaskCompleteArgs | null = null;
+  private prompt = '';
+  /** A reminder that opens no turn of its own, until the next message takes it along (ADR-0018 C3). */
+  private heldReminder: string | null = null;
   private completionTimer: ReturnType<typeof setTimeout> | null = null;
   /** A terminal event ends the turn before the adapter releases its send. */
   private sending: OpenTurn | null = null;
@@ -362,6 +370,7 @@ export class StructuredSession extends AbstractRunnerSession {
    * it ended (ADR-0060, R5).
    */
   async start(prompt: string): Promise<void> {
+    this.prompt = prompt;
     await this.startAttached(this.launch.startOptions, prompt);
     // Callers attach their listeners once `spawn` resolves, so the first turn
     // waits for that or its opening events reach nobody.
@@ -438,6 +447,7 @@ export class StructuredSession extends AbstractRunnerSession {
           const accepted = this.secrets.hideIn(checked.handoff);
           this.completionReport = accepted;
           if (this.turn) this.turn.reported = true;
+          this.dropReminder();
           // The runner ends its turn on this reply. One that keeps it open has
           // its report published at the same grace; the verdict then stops it.
           if (this.completionTimer) clearTimeout(this.completionTimer);
@@ -450,7 +460,10 @@ export class StructuredSession extends AbstractRunnerSession {
           // Asked during the attach check, before the caller could answer.
           if (this.held) await this.held.settled;
           if (!this.checkpointHandler) return { text: 'checkpoint is not available in this session.', isError: true };
-          return checkpointReply(await this.checkpointHandler(question, signal));
+          const answer = await this.checkpointHandler(question, signal);
+          const reply = checkpointReply(answer);
+          if (answer.kind !== 'withdrawn') this.launch.onCheckpointAnswer?.(`(your checkpoint: ${question}) ${reply.text}`);
+          return reply;
         },
         ...(this.launch.readTask ? { readTask: async (args) => this.launch.readTask!(args) } : {}),
         ...(this.launch.post ? { post: async (args) => this.launch.post!(args) } : {}),
@@ -667,6 +680,49 @@ export class StructuredSession extends AbstractRunnerSession {
     return this.enqueue(text, from ? { from } : {});
   }
 
+  get holdsRules(): boolean {
+    return this.adapter?.holdsRules === true;
+  }
+
+  remind(text: string, { hold = false }: { hold?: boolean } = {}): void {
+    if (this.reported() || this.exited || this.exiting || this.stopping) return;
+    const waiting = this.queue.find((m) => m.reminder);
+    // One the runner was handed cannot be taken back, and it reads that one after this compaction too.
+    if (waiting && waiting.stage !== 'queued') return;
+    if (waiting) {
+      waiting.text = text;
+      this.emitEvent({ type: 'message_queued', messageId: waiting.id, text, from: 'ordewell' });
+    } else if (hold) this.heldReminder = text;
+    else {
+      this.heldReminder = null;
+      this.enqueue(text, { from: 'ordewell', reminder: true });
+    }
+  }
+
+  /** Whether the runner's `task_complete` stands: nothing is left to remind it of. */
+  private reported(): boolean {
+    return this.completionReport !== null || this.turn?.reported === true;
+  }
+
+  private dropReminder(): void {
+    this.heldReminder = null;
+    const waiting = this.queue.find((m) => m.reminder);
+    if (waiting) this.removeQueued(waiting.id);
+  }
+
+  /** The text the runner is sent for a turn: the first message without what its instructions hold, and what a compaction left owed ahead of any other but a command. */
+  private wireText(text: string, message?: Opening): string {
+    const { promptWithoutRules } = this.launch;
+    if (!message && text === this.prompt && promptWithoutRules !== undefined && this.holdsRules) return promptWithoutRules;
+    const held = this.heldReminder;
+    // A command typed as text is one only at the start of its message.
+    if (held === null || message?.command || /^\/\S/.test(text)) return text;
+    this.heldReminder = null;
+    this.messageCount += 1;
+    this.emitEvent({ type: 'message_delivered', messageId: `msg-${this.messageCount}`, text: held, from: 'ordewell', reminder: true });
+    return message?.reminder ? text : `${held}\n\n---\n\n${text}`;
+  }
+
   commands(): RunnerCommand[] {
     return this.adapter?.commands?.() ?? [];
   }
@@ -678,7 +734,7 @@ export class StructuredSession extends AbstractRunnerSession {
     return this.enqueue(text, { command: { name, ...(given ? { args: given } : {}) } });
   }
 
-  private enqueue(text: string, opening: Pick<Opening, 'from' | 'command'>): string {
+  private enqueue(text: string, opening: Pick<Opening, 'from' | 'command' | 'reminder'>): string {
     this.messageCount += 1;
     const id = `msg-${this.messageCount}`;
     const sender = opening.from ? { from: opening.from } : {};
@@ -951,6 +1007,7 @@ export class StructuredSession extends AbstractRunnerSession {
     const adapter = this.adapter;
     if (!adapter) return undefined;
     const turn = this.openTurn(text, message);
+    const wire = this.wireText(text, message);
     this.sending = turn;
     const generation = this.generation;
     const onEvent = (event: AgentEvent): void => {
@@ -960,7 +1017,7 @@ export class StructuredSession extends AbstractRunnerSession {
     const command = message?.command;
     const sent = command && adapter.invokeCommand
       ? adapter.invokeCommand(command.name, command.args ?? '', onEvent, turn.abort.signal)
-      : adapter.send(text, onEvent, turn.abort.signal);
+      : adapter.send(wire, onEvent, turn.abort.signal);
 
     void sent.catch((err: unknown) => {
       if (generation !== this.generation || this.exited) return;
@@ -1059,11 +1116,12 @@ export class StructuredSession extends AbstractRunnerSession {
     } else if (event.type === 'permission_request') this.openPermission(adapter, event);
     else if (event.type === 'permission_cancelled') this.cancelPermission(adapter, event.id);
     else if (event.type === 'message_delivered') {
-      // What the runner reported before reading a new message no longer counts
-      // (ADR-0023, D6), including a completion still waiting for its turn.
-      this.discardCompletion();
       const message = this.delivered(event.id);
-      if (message) this.emitEvent({ type: 'message_delivered', messageId: message.id, text: message.text, ...(message.from ? { from: message.from } : {}) });
+      // What the runner reported before reading a new message no longer counts
+      // (ADR-0023, D6), including a completion still waiting for its turn. A
+      // reminder asks for nothing new, so the report stands.
+      if (!message?.reminder) this.discardCompletion();
+      if (message) this.emitEvent({ type: 'message_delivered', messageId: message.id, text: message.text, ...(message.from ? { from: message.from } : {}), ...(message.reminder ? { reminder: true } : {}) });
     } else if (event.type === 'message_dropped') {
       const message = this.queue.find((m) => m.id === event.id);
       if (!message) return;
@@ -1291,12 +1349,14 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
         resumeSessionId: opts.resumeSessionId,
         resumeCost: opts.resumeCost,
         ...(opts.commits ? { commits: true } : {}),
+        ...(opts.standing?.rules ? { rules: opts.standing.rules } : {}),
+        ...(opts.afterCompaction ? { afterCompaction: opts.afterCompaction } : {}),
         ...(opts.runnerConfig ? { runnerConfig: opts.runnerConfig } : {}),
       },
       interruptGraceMs: this.interruptGraceMs,
       tools: {
         server: this.mcp,
-        scope: { sessionId: opts.planSessionId ?? '', taskId: opts.taskId, attempt: opts.attempt ?? 1, ...(readOnly ? { readOnly: true } : {}), ...(opts.post ? { board: true } : {}) },
+        scope: { sessionId: opts.planSessionId ?? '', taskId: opts.taskId, attempt: opts.attempt ?? 1, ...(readOnly ? { readOnly: true } : {}), ...(opts.post ? { board: true } : {}), ...(opts.check ? { check: true } : {}) },
         ...(opts.shell ? { shell: opts.shell } : {}),
         ...(opts.shell && opts.savePatch ? { savePatch: opts.savePatch } : {}),
         ...(readOnly && opts.webReads ? { webReads: opts.webReads } : {}),
@@ -1306,6 +1366,8 @@ export class StructuredRunner extends AbstractRunner<StructuredSession> {
       ...(opts.post ? { post: opts.post } : {}),
       ...(opts.applyPatch ? { applyPatch: opts.applyPatch } : {}),
       ...(opts.waitFor ? { waitFor: opts.waitFor } : {}),
+      ...(opts.onCheckpointAnswer ? { onCheckpointAnswer: opts.onCheckpointAnswer } : {}),
+      ...(opts.standing ? { promptWithoutRules: opts.standing.prompt } : {}),
       onNotice: opts.onNotice,
       onAttaching: opts.onAttaching,
     });

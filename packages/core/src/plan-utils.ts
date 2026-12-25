@@ -22,6 +22,7 @@ export { isAgentSettingsPath } from './services/repositoryRunnerConfig';
 // What the planner's decision record still holds (ADR-0067): a surface shows it without the closed entries, or marks each with what closed it.
 export { live as standingRecord, successors as recordSuccessors } from './services/decisionRecord';
 export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedLanded, repairedNotice } from './services/mergeResultNotice';
+export { exampleGoalsFor } from './services/exampleGoals';
 export { describeIsolationPreview } from './services/isolationPreviewText';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
@@ -115,6 +116,7 @@ export { otherMachineGuide, remoteControlGuide, sshOsOf, type GuideLine, type Gu
 // The phones list and the pairing code a renderer draws (ADR-0088).
 export { lastSeenWords } from './remote/phoneWords';
 export { RELAY_LIMITS } from './remote/relay/codec';
+export { groupTypedCode } from './remote/relay/typedCode';
 export { qrCode } from './utils/qrCode';
 // A folder on another machine is read by its path's own shape, drive letters and backslashes included.
 export { isWindowsPath, onMachine, remoteBasename, remoteJoin, remoteParent } from './remote/paths';

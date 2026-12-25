@@ -43,13 +43,13 @@ export function deletedWords(deleted: { sessions: number; days: number } | undef
     : null;
 }
 
-/** A surface's one line for `leftovers_swept`: what went and how much waits for the user; null when neither. */
+/** The terminal's one line for `leftovers_swept`: what went and how much waits for the user; null when neither. */
 export function leftoversNotice(frame: { freed: { bytes: number; runs: number; worktrees?: number }; trimmed?: { bytes: number; sessions: number; days?: number }; deleted?: { sessions: number; days: number }; unmerged: number; unreadable: number }): string | null {
   const waiting = [
     frame.unmerged > 0 ? `${counted(frame.unmerged, 'earlier run', 'earlier runs')} with unmerged work` : '',
     frame.unreadable > 0 ? `${counted(frame.unreadable, 'folder', 'folders')} git can no longer read` : '',
   ].filter(Boolean);
-  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (run \`ordewell leftovers\`, or see the desktop's Left over list).` : null;
+  const left = waiting.length > 0 ? `Left for you: ${waiting.join(' and ')} (run \`ordewell leftovers\`).` : null;
   const said = [freedWords(frame.freed), trimmedWords(frame.trimmed), deletedWords(frame.deleted), left].filter(Boolean).join(' ');
   return said || null;
 }

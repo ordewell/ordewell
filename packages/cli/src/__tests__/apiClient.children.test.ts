@@ -33,6 +33,20 @@ describe('ApiClient: the plans below a root', () => {
   const open: Array<{ close(): void }> = [];
   afterEach(() => { open.splice(0).forEach((s) => s.close()); });
 
+  it('stops a task of a child, and reads the tree or one plan of it', async () => {
+    const srv = await recorder(() => ({ body: {} }));
+    await srv.client.stopChildTask('root', 'c1', 'task/a');
+    await srv.client.getPlanTree('root');
+    await srv.client.getPlanTree('root', { under: '1/2', from: 31 });
+    srv.close();
+
+    expect(srv.hits.map((h) => h.line)).toEqual([
+      'POST /api/sessions/root/children/c1/tasks/task%2Fa/stop?workspace=%2Fw',
+      'GET /api/sessions/root/tree?workspace=%2Fw',
+      'GET /api/sessions/root/tree?under=1%2F2&from=31&workspace=%2Fw',
+    ]);
+  });
+
   it('lists a root\'s children and reads one, through the root', async () => {
     const srv = await recorder((req) => ({ body: path(req).endsWith('/children') ? { children: [] } : { child: { sessionId: 'c1' }, plan: null, position: { stream: 'x', seq: 0 } } }));
     open.push(srv);

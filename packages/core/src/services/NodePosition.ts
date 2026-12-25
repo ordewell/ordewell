@@ -29,6 +29,7 @@ import { childLease, processLeaseHost, UNLEASED, type LeaseHost, type SessionHel
 import type { SessionNotice } from './SessionMessage';
 import { RUN_SETTINGS_DEFAULTS } from './SettingsService';
 import type { SlotPool } from './SlotPool';
+import { workspaceRepoGroup } from './repoGroup';
 import { refuseUsersCheckout } from './stateRoot';
 import type { TaskOrchestratorOptions } from './TaskOrchestrator';
 import type { NodeBudget } from './TreeLedger';
@@ -52,7 +53,7 @@ export interface ChildSpec {
 export interface BuiltChild {
   /** Adopt the plan it saved, under the id it was seated by (ADR-0055 D17). */
   load(plan: LegacyPlanState, goal: string): void;
-  asNode(task: Task, mandate: Mandate, pins: readonly string[]): ChildNode;
+  asNode(task: Task, mandate: Mandate): ChildNode;
   destroy(): void;
 }
 
@@ -60,7 +61,7 @@ export interface BuiltChild {
 export type SeatHost = Omit<ChildSeatHost, 'link' | 'depth' | 'directory' | 'pool' | 'funds' | 'nodeRefusal' | 'withdrawn'>;
 
 /** The parts of a reading's host only the Session has; the position adds the ledger and the state root. */
-export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot'>;
+export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot' | 'directory' | 'tellAbove'>;
 
 /** What a position reads of the Session it places, afresh each time, once that Session has bound it. */
 export interface NodeHost {
@@ -86,6 +87,8 @@ export interface NodeHost {
   delegationLimit(): number;
   notice(level: SessionNotice['level'], message: string): void;
   childrenStopped(): Promise<unknown>;
+  /** What a plan below leaves to a person may have moved, and the root's list holds it (ADR-0053). */
+  waitsBelowMoved(): void;
   stopSubtree(): Promise<void>;
   /** A raise took: what its room lets start is the run's to start (ADR-0056 M5). */
   raised(): void;
@@ -184,6 +187,8 @@ export abstract class NodePosition {
       funds,
       delegationOffered: host.delegationOffered,
       stateRoot: () => this.stateRoot(host.workspace()),
+      directory: () => this.children,
+      ...(this.link ? { tellAbove: (line: string) => this.link?.tell(line) } : {}),
     });
     this.bound = { host, funds, reading, seat: this.seating(host, funds) };
   }
@@ -291,9 +296,23 @@ export abstract class NodePosition {
     return this.link ? 'the delegated task\'s branch' : 'the user\'s branch';
   }
 
+  /** The delegated task it plans as the plan above holds it now, and the handoffs that task was given (ADR-0057 R12); nothing at the root. */
+  taskAbove(): Readonly<Task> | undefined {
+    return this.link?.given();
+  }
+
+  handoffsAbove(): string {
+    return this.link?.handoffs() ?? '';
+  }
+
   /** Its parent's attempt hears something changed that a verdict or the completion reminder may read; nobody above the root does. */
   changed(): void {
     this.link?.changed();
+  }
+
+  /** Work below it went on: every level above reads it as life. */
+  alive(): void {
+    this.link?.alive();
   }
 
   /** What a child below it spent, rolled up to its parent's attempt (ADR-0055 D20). */
@@ -401,7 +420,7 @@ export abstract class NodePosition {
     const authority: NodeAuthority = { depth: host.depth + 1, mandate: () => heldMandate(mandate, [host.mandate()]) };
     const effects = unsealedEffects(mandate);
     const outward = mandate.unattended ? { outward: mandate.effectRules.some(userExclusions) ? 'but-excluded' as const : 'as-root' as const } : {};
-    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, ...(effects ? { effects } : {}), ...outward };
+    const brief: SubplannerBrief = { protectedPaths: mandate.exclusions.protectedPaths, readOnly: task.readOnly === true, runner: task.assignedRunner, tasksPerPlan: mandate.limits.tasksPerPlan, budgetTokens: mandate.limits.tokens, wallClockMs: mandate.limits.wallClockMs, ...(task.scope ? { scope: task.scope } : {}), ...(effects ? { effects } : {}), ...outward };
     const placement = this.hostChild(task.id);
     // Saved as it is seated: what a crash from here on leaves to reopen it by, or discard it (D17).
     host.store().setTaskRunnerSessionId(task.id, placement.sessionId, host.store().resolveTaskRunner(task));
@@ -413,7 +432,9 @@ export abstract class NodePosition {
       if (saved?.plan.isolation && saved.plan.isolation.run.workspaceRoot !== cwd) throw new Error(`Task "${task.title}" cannot reopen its child: its worktree has moved. Retry it fresh, which starts a new child.`);
       child = host.child({ task, cwd, placement, authority, brief, link });
       if (saved) child.load(pickedUp(saved.plan), saved.meta.goal);
-      return child.asNode(task, mandate, (await this.reading.board())?.pins() ?? []);
+      // Before the child reads what binds it: what was recorded here with no plan below goes on the board now (ADR-0057 R12).
+      await this.reading.board();
+      return child.asNode(task, mandate);
     } catch (err) {
       // A built child joined the tree's slot pool as it was made, and only its destroy leaves it: left, it counts as a sibling and is ticked for good.
       try { child?.destroy(); } catch { /* the refusal that sent us here is the one to report */ }
@@ -476,15 +497,18 @@ export class RootPosition extends NodePosition {
   get children(): ChildDirectory {
     const host = this.host;
     const rootSessionId = () => host.sessionId();
-    this.directory ??= new ChildDirectory({
+    if (this.directory) return this.directory;
+    this.directory = new ChildDirectory({
       rootSessionId,
       // A read opens no tree of its own: that would fix the root's limit before its run does.
       // The log answers for a tree whose every child was let go, so no task names one.
       ledger: async () => (this.funds.tree || hasTreeEventLog(rootSessionId(), host.workspace()) ? this.funds.ledger() : null),
       rootTask: (taskId) => host.store().get(taskId),
+      root: () => ({ goal: host.seat.goal(), tasks: host.seat.tasks(), question: (taskId) => (host.seat.awaitsCheckpoint(taskId) ? host.seat.checkpointQuestion(taskId) : undefined) }),
       saved: (sessionId) => loadChildSession({ baseDir: host.workspace(), rootSessionId: rootSessionId(), sessionId }),
       logLocation: (sessionId) => ({ baseDir: host.workspace(), sessionId, rootSessionId: rootSessionId() }),
     });
+    this.directory.onChange(() => host.waitsBelowMoved());
     return this.directory;
   }
 
@@ -597,7 +621,7 @@ export class ChildPosition extends NodePosition {
   }
 
   protected reader(_host: NodeHost, base: ReadingHost): NodeReading {
-    return new ChildReading({ ...base, rootSessionId: this.placement.rootSessionId });
+    return new ChildReading({ ...base, rootSessionId: this.placement.rootSessionId, ...(this.link ? { readAbove: (args) => this.link!.readAbove(args) } : {}) });
   }
 }
 
@@ -717,7 +741,10 @@ function childSignIn({ signIn, modelResolver }: SessionDeps, cwd: string): Sessi
  */
 export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, authority, brief, link }: ChildSpec): SessionDeps {
   const given = deps.childDeps?.(task) ?? {};
-  const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd);
+  const fsAdapter = given.fsAdapter ?? deps.fsAdapter.rootedAt?.(cwd, {
+    stateRoot: placement.stateRoot,
+    repos: () => workspaceRepoGroup(cwd, deps.config.workspaceRepos ?? []),
+  });
   if (!fsAdapter) throw new Error('This host cannot root a planner in a task\'s worktree, so it cannot run a child plan.');
   const signIn = childSignIn(deps, cwd);
   return {
@@ -736,6 +763,8 @@ export function childSessionDeps(deps: SessionDeps, { task, cwd, placement, auth
     config: subplannerConfig(deps.config, task),
     notifications: SILENT,
     broadcast: (message) => {
+      // Its own state changing is no life: a child flagged quiet would else put off its parent's flag for good.
+      if (message.type === 'task_log' || message.type === 'planner_text_delta') link.alive();
       link.changed();
       placement.directory.publish(placement.sessionId, message);
     },

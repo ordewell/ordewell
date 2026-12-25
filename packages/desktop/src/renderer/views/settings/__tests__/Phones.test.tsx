@@ -15,10 +15,12 @@ const NEW: PairedPhoneEntry = { id: 'BBBBBBBBBBBBBBBBBBBBBB', name: 'New iPhone'
 /** The daemon's phones, as a test changes them. */
 let state: PhonesResponse;
 let pairs: () => DaemonCallResult | Promise<DaemonCallResult>;
+let types: () => DaemonCallResult | Promise<DaemonCallResult>;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON });
   state = { relay: 'wss://relay.example', link: 'connected', phones: [MINE] };
+  types = () => ok({ code: 'K7QF9MXT3RDW' });
   // By another machine's clock, an hour behind: the dialog must not go by it.
   pairs = () => ok({ id: CODE, uri: URI, expires: NOON / 1000 + 300 - 3600, link: 'connected' });
 });
@@ -30,6 +32,7 @@ async function mount(host?: string) {
   const daemon = fakeDaemon({
     'phones.list': () => ok(structuredClone(state)),
     'phones.pair': () => pairs(),
+    'phones.typedCode': () => types(),
     'phones.endInvite': () => ok({ ended: true }),
     'phones.remove': (params) => { state = { ...state, phones: state.phones.filter((phone) => phone.id !== params?.id) }; return ok({ ok: true }); },
   });
@@ -103,6 +106,50 @@ describe("Settings' Phones", () => {
     expect(svg.querySelector('rect')).toHaveAttribute('fill', '#fff');
     expect(document.documentElement.outerHTML).not.toContain('ssssssss');
     expect(document.documentElement.outerHTML).not.toContain('ordewell://');
+  });
+
+  it('shows the same code to type under it, in groups, once the daemon has made it', async () => {
+    let made = (_: DaemonCallResult): void => undefined;
+    types = () => new Promise((resolve) => { made = resolve; });
+    const { daemon } = await mount();
+    const dialog = await openDialog();
+    expect(within(dialog).getByRole('img', { name: 'Pairing code' })).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('No camera?');
+
+    await act(async () => { made(ok({ code: 'K7QF9MXT3RDW' })); });
+    expect(dialog).toHaveTextContent('No camera? Type this code in the app.');
+    const typed = within(dialog).getByRole('img', { name: 'Code to type: K 7 Q F 9 M X T 3 R D W' });
+    expect([...typed.children].map((group) => group.textContent)).toEqual(['K7QF', '9MXT', '3RDW']);
+    expect(dialog).not.toHaveTextContent('relay');
+    expect(daemon.call).toHaveBeenCalledWith('phones.typedCode', { id: CODE }, undefined);
+  });
+
+  it('shows the address of a relay the app has to be told', async () => {
+    types = () => ok({ code: 'K7QF9MXT3RDW', relay: 'relay.example/mine' });
+    await mount();
+    expect(await openDialog()).toHaveTextContent('Your relay’s address: relay.example/mine');
+  });
+
+  it('says in one line why there is no code to type, and nothing on a daemon from before them', async () => {
+    types = () => ({ ok: false, status: 409, error: 'refused', data: { error: 'No code to type: this relay does not offer them yet.', code: 'typed_code_unavailable' } });
+    await mount();
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('No code to type: this relay does not offer them yet.');
+    expect(within(dialog).getByRole('img', { name: 'Pairing code' })).toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    types = () => ({ ok: false, status: 404, error: 'Not found' });
+    const older = await openDialog();
+    expect(within(older).getByRole('img', { name: 'Pairing code' })).toBeInTheDocument();
+    expect(older).not.toHaveTextContent(/to type|No camera|Not found/);
+  });
+
+  it('takes the code to type down with the other once a phone has used it or it expired', async () => {
+    await mount();
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('K7QF');
+    await pass(301_000);
+    expect(dialog).not.toHaveTextContent('K7QF');
   });
 
   it('counts down by its own clock, and names the phone that took the code', async () => {

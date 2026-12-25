@@ -31,7 +31,8 @@
  * Claude Code's own reads (`Read`, `Grep`, `Glob`, `LSP`) runs natively
  * instead, as the real CLI runs it: it raises `can_use_tool` first when the
  * `--settings` ask rules name the tool, and waits for the answer, and runs
- * unasked when they do not. `["Agent", { calls }]` runs those native reads
+ * unasked when they do not. `["Compact", {}]` reports that the CLI compacted
+ * its own context there. `["Agent", { calls }]` runs those native reads
  * in a subagent, as the CLI's `Agent` tool does. A file, since a plan's prompts
  * hold cues of their own. What is left of them is kept beside the session,
  * under FAKE_CLAUDE_STATE, for the session's next turn, in this process or in
@@ -103,8 +104,8 @@ function startupFile(name, missing) {
   }
 }
 
-// Ordewell hands its planner and task prompts over as a file (ADR-0010); the fake has no model to read them.
-startupFile('--append-system-prompt-file', 'Append system prompt file not found');
+// Ordewell hands its planner and task prompts over as a file (ADR-0010); the fake reads only a goal's cue there, which a subplanner's first message does not repeat (ADR-0057 R12).
+const systemPrompt = startupFile('--append-system-prompt-file', 'Append system prompt file not found') ?? '';
 
 /**
  * The tools the `--settings` ask rules name whole, as the real CLI reads
@@ -234,12 +235,13 @@ function stateFile() {
 }
 
 /**
- * This turn: from a first message's cue, or what a turn of this session left.
+ * This turn: from a first message's cue, what a turn of this session left, or
+ * for a session's first turn the cue of the goal its system prompt states.
  * Null when this is no scripted planner. A session's own file exists only once
  * a turn of it wrote one, since a new session's id is fresh.
  */
 function plannerTurn(cue) {
-  const from = cue.turnsFrom ?? (fs.existsSync(stateFile()) ? stateFile() : null);
+  const from = cue.turnsFrom ?? (fs.existsSync(stateFile()) ? stateFile() : readCue(systemPrompt).turnsFrom);
   const left = from ? JSON.parse(fs.readFileSync(from, 'utf8')) : null;
   if (!left) return null;
   const [turn = [], ...rest] = left;
@@ -345,6 +347,12 @@ async function makeCalls(calls) {
     const id = `toolu_fake_${randomUUID()}`;
     if (name === 'Agent') {
       await subagentCall(id, args.calls ?? []);
+      continue;
+    }
+    if (name === 'Compact') {
+      emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 100_000, post_tokens: 2_000 } });
+      // The real CLI calls its model before its next tool, so the boundary is always read first.
+      await sleep(100, new AbortController().signal);
       continue;
     }
     if (NATIVE_READS.has(name)) {

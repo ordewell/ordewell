@@ -1988,10 +1988,13 @@ sibling reads it. *Avoid:* "API" for the entry; "broadcast": only what the plan
 above declared rises.
 
 **Pin** (a `pin` entry; ADR-0057 R10) — a planner's decision every descendant must
-know, and the one thing pushed down a tree: each new descendant is told it as it
-starts, nearest ancestor first, within 2,000 characters then a count. Only a planner
-posts one, and it never holds a check. It is told as data, with whose decision it
-is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
+hold to, and the one thing pushed down a tree: each new descendant is told it whole
+as it starts, nearest ancestor first, and a running planner with its next turn, once
+to a context, waking none (R12). A board's standing pins hold 2,000 characters; one
+past that is refused, and one may replace another (`replaces`). Only a planner posts
+one, and it never holds a check. Ordewell keeps the user's own constraints of the
+*Decision record* as pins too, marked `said`, which no planner can write or replace.
+It is told as data, with whose decision it is. *Avoid:* "instruction", "rule": a pin says what was decided; "pinned reference"
 is another thing, a *Handoff*'s citation.
 
 **Commit message** (`commit` on the *Completion call*; ADR-0047, ADR-0013) — the
@@ -2227,6 +2230,8 @@ by acting on the run (a merge, run, retry or skip). The reply to the end-of-run
 wake-up alone is the wrap-up and asks nothing, so it is none; nor is any reply
 once the run ended with every task completed or skipped, no blocker or open item
 handed over, and no research as the last work done.
+A question in a child plan is one, on the root's list, only once its subplanner
+read it and left it, or half its ten minutes at Act are over; it then names the plan it is in (`Escalation.plan`).
 It carries an id that names the wait and not just its attempt, which can wait
 many times, so a later wait is another escalation; the task it belongs to, which
 links to the
@@ -4958,6 +4963,14 @@ daemon's snapshot.
 *Avoid:* "tunnel" (no HTTP or socket bytes pass), "resume" for a stream opened
 again, "phone API" (there is no second one).
 
+**Typed code** (`makeTypedCode`, `sealUnderCode`; ADR-0088): twelve characters that
+stand for an open pairing invite, shown under its QR code for a phone with no camera
+at hand. The computer leaves the invite at the relay's **code desk** (`CodeDesk`),
+sealed under a key only the code gives; the phone takes it from there and pairs as if
+it had scanned.
+*Avoid:* "PIN", "confirmation code" (nothing is compared), "pairing code" for the
+typed one alone (the QR code is one too).
+
 **Relay link** (`RelayLink`, `web/server/phone/`; ADR-0088): the computer's one
 connection to the relay, held by whichever of its daemons holds the **link
 lease** (`link.json`), and what each paired phone reaches that daemon through.
@@ -5117,7 +5130,8 @@ command run where it can compute anything and change nothing, so that no
 classifier has to vouch for it: the workspace read-only (a throwaway overlay on
 a bubblewrap that has one), its own *scratch directory* writable and its `HOME`,
 nothing else readable but the system's executables, libraries and minimal
-configuration, no network, none of the host's environment beyond `PATH` and
+configuration (and for a child plan, whose workspace is a task's worktree, the
+git directories and installed packages of the checkout it was cut from), no network, none of the host's environment beyond `PATH` and
 the locale, a `/tmp` of its own, limits on processes, memory and wall time, and
 dying with its parent. That holds as written on Linux. On macOS three things
 no Seatbelt rule closes stay open to it: what the user's other processes hold

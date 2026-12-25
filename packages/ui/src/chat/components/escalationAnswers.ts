@@ -14,6 +14,12 @@ export interface Refusal {
 
 export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : 'This run');
 
+/** Where a wait below the root is, `In plan 1/2: Reports › CSV writer`; none for the root's own. */
+export const escalationOrigin = (e: Pick<Escalation, 'plan'>): string | undefined => (e.plan ? `In plan ${e.plan.node}: ${e.plan.titles.join(' › ')}` : undefined);
+
+/** The plan that holds it, by its own title. */
+export const escalationPlanTitle = (plan: NonNullable<Escalation['plan']>): string => plan.titles.at(-1) ?? plan.node;
+
 export interface EscalationAnswers {
   /** The option each escalation's answer in flight was, by escalation id. */
   sending: ReadonlyMap<string, string>;

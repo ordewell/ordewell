@@ -15,6 +15,7 @@ import type { OrchestratorOption } from './services/ProviderRouting';
 import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
+import type { TreeOverview } from './models/TreeOverview';
 import type { CommandPayload } from './services/ExecutionCommands';
 import type { ResumeRunResult } from './services/resumeRun';
 import type { RunnerAuth } from './services/runnerAuth';
@@ -90,6 +91,8 @@ export type DaemonErrorCode =
   | 'account_not_found'
   /** No relay is set, or not one that can be used, so no phone can be paired (ADR-0088). */
   | 'relay_not_set'
+  /** The invite has no code to type, and the message says why; its QR code works without one (ADR-0088). */
+  | 'typed_code_unavailable'
   /** A paired phone this computer does not hold. */
   | 'phone_not_found'
   /** The child plan's attempt has ended: it reads, and Continue on its task is what speaks to it. */
@@ -531,6 +534,14 @@ export interface PairPhoneResponse {
   problem?: string;
 }
 
+/** The same invite as a code to type into the app, for a phone with no camera at hand. As secret as the `uri`. */
+export interface TypedCodeResponse {
+  /** Twelve characters, to be shown in groups (`groupTypedCode`). */
+  code: string;
+  /** The relay's address, to type beside the code. Absent for the relay the app asks by itself. */
+  relay?: string;
+}
+
 export interface EndInviteResponse {
   /** False when there was no such invite left to end: a phone has just taken it, a newer one replaced it, or it expired. */
   ended: boolean;
@@ -838,6 +849,15 @@ export interface ChildListResponse {
 }
 
 /**
+ * `GET /api/sessions/:id/tree`, with `under` a node's path for one plan of it
+ * and `from` for a later page: how the plans below the root are doing (ADR-0055
+ * D20). Derived as it is asked for and never pushed: `child_tree` frames say
+ * when to ask again. An older daemon has no such route and answers 404 with no
+ * `code`; a client then draws the list alone.
+ */
+export type PlanTreeResponse = TreeOverview;
+
+/**
  * `GET /api/sessions/:id/children/:childId`. Taken with `position`, which is
  * the last frame of the child's socket it accounts for. The numbering counts
  * only what a socket was watching, so a surface opens the socket first and
@@ -914,6 +934,31 @@ export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
 export type SessionListEntry = SessionMeta & { run?: SessionRunActivity; planner?: SessionPlannerActivity; needsYou?: SessionNeedsYou; connected?: ConnectedMachine[]; heldBy?: SessionHolder; dataBytes?: number };
 
 export type SessionListResponse = SessionListEntry[];
+
+/** The session a workspace's user changed last, as a start screen names it (`sessions.last`). */
+export interface LastGoal {
+  sessionId: string;
+  /** On one line and cut short, control characters removed. */
+  goal: string;
+  /** Tasks and subtasks completed, of `total`. */
+  done: number;
+  total: number;
+  /** Every completed task has a passing verdict: none was marked complete by hand. */
+  passed?: true;
+  failed?: number;
+  /** Tasks waiting on the user. */
+  waiting?: number;
+  skipped?: number;
+  /** At work now, or cut off when its host went with a task at work. */
+  run?: 'running' | 'interrupted';
+  /** Whether the last run's work is in the user's branch; absent where there was none to merge. */
+  merge?: 'unmerged' | 'merged';
+}
+
+/** `last` is null where the workspace has no session this machine saved. */
+export interface LastGoalResponse {
+  last: LastGoal | null;
+}
 
 export interface SettingsResponse {
   orchestratorModel: string;

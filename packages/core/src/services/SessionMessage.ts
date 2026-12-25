@@ -13,6 +13,7 @@ import type { ApprovalKind } from '../interfaces/IApproval';
 import type { ApprovalSource } from './ApprovalPolicy';
 import type { Escalation } from './escalations';
 import type { DelegatedRow } from '../models/Delegation';
+import type { TreePlanRow } from '../models/TreeOverview';
 import type { AutoMergeTrigger } from './TaskOrchestrator';
 import type { IsolationHandoff, IsolationMergeResult, TaskIsolation } from '../interfaces/IWorktreeIsolation';
 import type { QueuedTaskMessage } from '../interfaces/IRunner';
@@ -731,6 +732,8 @@ export interface ChildPlanEntry {
   refused?: string;
   /** Its tasks waiting at a checkpoint now, so a surface can tell without opening it. */
   checkpoints?: string[];
+  /** Those of them its subplanner read and left, so a person answers or nobody does (ADR-0053). Absent from an older daemon. */
+  leftToPerson?: string[];
 }
 
 /**
@@ -789,6 +792,8 @@ export function beforeOpenTurn<T extends { conversationHistory?: readonly unknow
 /** A child plan as a surface opens it: a session's own load, as {@link ChildPlanEntry} places it. */
 export interface ChildPlanView {
   child: ChildPlanEntry;
+  /** How it is doing, as the tree's own view says it: its spend, what it waits for and its last news. Absent once no task leads to it, and from an older daemon. */
+  row?: TreePlanRow;
   goal?: string;
   /** Null while nothing of it has been saved yet. */
   plan: SurfacePlan | null;
@@ -813,9 +818,11 @@ export type ChildMessageOutcome =
  * What a person may ask of one task of a child plan (ADR-0055 D20). `question`
  * is the one they read, so an answer cannot land on a later one. There is no
  * raise and no force: those stay with the plan above and with the root's user.
+ * A stop of a delegated task stops the whole plan below it.
  */
 export type ChildTaskControl =
   | { kind: 'message'; text: string }
+  | { kind: 'stop' }
   | { kind: 'checkpoint'; answer: 'approve' | 'reject'; question: string; reason?: string };
 
 /**

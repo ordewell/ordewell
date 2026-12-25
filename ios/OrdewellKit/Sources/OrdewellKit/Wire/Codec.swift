@@ -44,10 +44,14 @@ func refuse<T>(_ error: WireError, _ detail: String) -> WireResult<T> {
 public enum RelayLimits {
     public static let maxPayloadBytes = 65535
     public static let maxFrameBytes = 1 + 32 + 65535
+    /// The largest frame after any deflate: zlib's own bound, for its smallest tables.
+    public static let maxCompressedFrameBytes = maxFrameBytes + (maxFrameBytes + 7) / 8 + (maxFrameBytes + 63) / 64 + 11
     public static let maxControlBytes = 4096
     public static let maxPhones = 8
     public static let maxPushCiphertextBytes = 2048
     public static let maxPushNoticeBytes = 1792
+    /// An invite sealed under a typed code: 1,024 bytes and a tag.
+    public static let sealedInviteBytes = 1024 + 16
     public static let authWindowSeconds = 60
     public static let pairingTTLSeconds = 300
     public static let maxNameBytes = 64

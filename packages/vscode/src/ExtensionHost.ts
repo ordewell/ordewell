@@ -422,6 +422,9 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         close: () => childViews.close(),
         message: (childId, text) => childViews.message(childId, text),
         answer: (answer) => childViews.answer(answer),
+        plans: () => childViews.plans(),
+        tree: (query) => childViews.tree(query),
+        stop: (childId, taskId) => childViews.stop(childId, taskId),
         show: (childId) => childViews.show(childId),
         openTaskLog: (childId, taskId) => childTaskLogs.open(childId, taskId).catch((error: unknown) => {
           services.chatProvider.postMessage({ type: 'childNotice', childId, message: error instanceof Error ? error.message : String(error) });

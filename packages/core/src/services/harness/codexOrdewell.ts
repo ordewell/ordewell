@@ -14,7 +14,7 @@ export interface CodexOrdewellBinding extends OrdewellToolBinding<CodexAsk> {
   /** The thread config's `mcp_servers`; a planner's carries {@link CODEX_PLANNER_TOOL_TIMEOUT_SEC}. */
   threadServers(mcp: McpClientConfig, role: 'planner' | 'task'): Record<string, unknown>;
   /** What a task thread's instructions say about the tools, and how the task is to end. */
-  taskInstructions(task?: { readOnly?: boolean; commits?: true; extra?: readonly string[] }): string;
+  taskInstructions(task?: { readOnly?: boolean; commits?: true; extra?: readonly string[]; rules?: string }): string;
   /** What a planner thread's instructions add about the tools (ADR-0026), and where its web reads go (ADR-0027). */
   plannerInstructions(nativeSearch: boolean, hidden?: readonly string[], ownShell?: boolean, extra?: readonly string[]): string;
   /** The planner thread's `web_search` mode. */
@@ -97,7 +97,7 @@ export const CODEX_ORDEWELL: CodexOrdewellBinding = {
    * "call the task_complete tool" a model never looks there, so the thread's
    * instructions say where to look.
    */
-  taskInstructions({ readOnly = false, commits, extra }: { readOnly?: boolean; commits?: true; extra?: readonly string[] } = {}) {
+  taskInstructions({ readOnly = false, commits, extra, rules }: { readOnly?: boolean; commits?: true; extra?: readonly string[]; rules?: string } = {}) {
     const role = readOnly ? 'readOnlyTask' : 'task';
     const tools = ordewellToolNames(role, [], extra);
     const discovery = [
@@ -106,7 +106,7 @@ export const CODEX_ORDEWELL: CodexOrdewellBinding = {
       `Look for them before you finish; the task is reported complete through \`${TASK_COMPLETE_TOOL}\`.`,
     ].join(' ');
     const readOnlyNote = ` You have no native shell: read files, search the repository and run tests with \`${this.toolName('run_command')}\`. It is your only shell (ADR-0046). Read web pages with \`${this.toolName('fetch')}\` and search with \`${this.toolName('web_search')}\`: your own web search is off on this task.`;
-    return `${discovery}${readOnly ? readOnlyNote : ''}\n\n${taskCompletionContract(commits ? { commits } : {})}`;
+    return `${discovery}${readOnly ? readOnlyNote : ''}\n\n${taskCompletionContract({ ...(commits ? { commits } : {}), ...(rules ? { rules } : {}) })}`;
   },
 
   /**

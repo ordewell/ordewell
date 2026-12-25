@@ -25,6 +25,7 @@ import type {
   ChildMessageResponse,
   ChildPlanResponse,
   ChildTaskControlResponse,
+  PlanTreeResponse,
   ContainerChangeResponse,
   ConversationCompactResponse,
   ConversationForkResponse,
@@ -59,6 +60,7 @@ import type {
   IsolationDiffResponse,
   IsolationMergeResponse,
   IsolationPreviewResponse,
+  LastGoalResponse,
   LeftoverDiscardResponse,
   LeftoverMergeResponse,
   LeftoversResponse,
@@ -70,6 +72,7 @@ import type {
   OkResponse,
   EndInviteResponse,
   PairPhoneResponse,
+  TypedCodeResponse,
   PhonesResponse,
   PlanEditResponse,
   QueueMessageResponse,
@@ -243,6 +246,8 @@ export const DAEMON_ROUTES = {
   'workspaces.leftoverRemove': row<OkResponse, { path: string }>()({ method: 'POST', path: '/api/workspaces/leftovers/remove', query: WS, phone: 'in-project' }),
 
   'sessions.list': row<SessionListResponse>()({ method: 'GET', path: '/api/sessions', query: WS, phone: 'in-project' }),
+  // The session changed last, for a start screen: it opens a file or two, where the list reads every one.
+  'sessions.last': row<LastGoalResponse>()({ method: 'GET', path: '/api/sessions/last', query: WS, phone: 'computer-only' }),
   // The workspace's one pin list, every surface's: only these routes write it, and each change says `sessions_changed`.
   'sessions.pins': row<SessionPinsResponse>()({ method: 'GET', path: '/api/sessions/pins', query: WS, phone: 'in-project' }),
   'sessions.migratePins': row<MigratePinsResponse, MigratePinsRequest>()({ method: 'POST', path: '/api/sessions/pins/migrate', query: WS, phone: 'in-project' }),
@@ -271,6 +276,10 @@ export const DAEMON_ROUTES = {
   'children.taskMessage': row<ChildTaskControlResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/message', query: WS, live: 'id', phone: 'in-project' }),
   'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id', phone: 'in-project' }),
   'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id', phone: 'in-project' }),
+  // Ends one task of a child plan, and the plan below it where it is a delegated one: the plan that holds it is told.
+  'children.taskStop': row<ChildTaskControlResponse, Record<string, never>>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/stop', query: WS, live: 'id', phone: 'in-project' }),
+  // Not under `/children`, where a child's id would match it.
+  'children.tree': row<PlanTreeResponse>()({ method: 'GET', path: '/api/sessions/:id/tree', query: [...WS, 'under', 'from'], live: 'id', phone: 'in-project' }),
 
   'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId', phone: 'new-session' }),
   // Planning `ordewell mcp` starts (ADR-0083): answered once the goal is admitted, its first turn asking nobody.
@@ -349,6 +358,8 @@ export const DAEMON_ROUTES = {
   'phones.list': row<PhonesResponse>()({ method: 'GET', path: '/api/phones', phone: 'computer-only' }),
   // Answers the pairing code, which is a secret: to be shown, never kept or logged.
   'phones.pair': row<PairPhoneResponse>()({ method: 'POST', path: '/api/phones/pair', phone: 'computer-only' }),
+  // The same invite as a code to type, as secret. A call of its own, since it asks the relay: the QR code waits for nothing.
+  'phones.typedCode': row<TypedCodeResponse>()({ method: 'POST', path: '/api/phones/pair/:id/code', phone: 'computer-only' }),
   // Whoever showed the code puts it away once nobody watches for the phone that takes it.
   'phones.endInvite': row<EndInviteResponse>()({ method: 'DELETE', path: '/api/phones/pair/:id', phone: 'computer-only' }),
   'phones.remove': row<OkResponse>()({ method: 'DELETE', path: '/api/phones/:id', phone: 'computer-only' }),

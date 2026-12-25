@@ -32,6 +32,7 @@ function harness(options: { children?: boolean; answer?: (text: string, turn: Ch
       return options.answer?.(text, turn) ?? { ok: true };
     },
     tasks: () => [],
+    sessionId: () => 's1',
     advancesOnItsOwn: () => false,
     mergeGate: async () => [],
     revertPreview: async () => ({ revertible: true, tasks: [] }),

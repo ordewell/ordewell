@@ -160,8 +160,10 @@ describe('the listing a read of a report gives (ADR-0057 R2)', () => {
       plan: ({ sessionId }) => (sessionId === 'child' ? child : [task('deep', 1, 'completed', digest(1, ...findings(150)))]),
       logs: ({ sessionId }) => (sessionId === 'child' ? loggedReport(reportAt('root/1/1/1'), 'g') : noLogs),
     });
-    expect(textOf(readTask({ task: '1/1:#1' }, undefined, own.tasks, noLogs, below)).split('\n').at(-1)).toBe('+50 more: read "1/1:#1@1/from:101".');
-    expect(textOf(readTask({ task: '1/1:#1@1/from:101' }, undefined, own.tasks, noLogs, below))).toContain('- 1/1/1:#1@1/F150 [major] F150 says so');
+    // Here `1/1` is also this plan's `1`'s own `1`, so it is refused with the form that names one plan, and every page keeps to that form.
+    expect(textOf(readTask({ task: '1/1:#1' }, undefined, own.tasks, noLogs, below))).toContain('write the one you mean from the root, as "root/1/1"');
+    expect(textOf(readTask({ task: 'root/1/1:#1' }, undefined, own.tasks, noLogs, below)).split('\n').at(-1)).toBe('+50 more: read "root/1/1:#1@1/from:101".');
+    expect(textOf(readTask({ task: 'root/1/1:#1@1/from:101' }, undefined, own.tasks, noLogs, below))).toContain('- 1/1/1:#1@1/F150 [major] F150 says so');
   });
 
   describe('of a removed delegated task, reached by a citation (R1)', () => {

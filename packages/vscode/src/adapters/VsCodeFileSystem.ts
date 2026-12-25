@@ -23,6 +23,7 @@ import {
   type ReadFileOpts,
   type ShellLaunch,
   type ToolOutcome,
+  type DelegatedFrom,
 } from '@ordewell/core';
 import { workspaceFolderRoot } from './workspaceFolder';
 
@@ -104,7 +105,7 @@ export class VsCodeFileSystem extends BaseFileSystem {
   /** The folder this window last had open: the project a session it already holds is bound to. */
   private boundRoot: string | undefined;
 
-  constructor(private readonly fixedRoot?: string) { super(); }
+  constructor(private readonly fixedRoot?: string, from?: DelegatedFrom) { super(undefined, undefined, from); }
 
   /**
    * The open folder, read live. Once the last folder is removed, the one it
@@ -119,7 +120,7 @@ export class VsCodeFileSystem extends BaseFileSystem {
     return this.boundRoot ?? NO_FOLDER_ROOT;
   }
 
-  rootedAt(workspace: string): VsCodeFileSystem { return new VsCodeFileSystem(workspace); }
+  rootedAt(workspace: string, from?: DelegatedFrom): VsCodeFileSystem { return new VsCodeFileSystem(workspace, from); }
 
   /**
    * PATH for the search subprocesses. `execFile` starts them with no shell, so

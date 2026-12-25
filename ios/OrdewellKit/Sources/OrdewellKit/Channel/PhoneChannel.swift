@@ -158,7 +158,7 @@ public final class PhoneChannel {
             exchanges[exchange.id] = nil
             return exchange.last.map { bytes(of: .close(id: exchange.id, $0)) }
         }
-        let count = min(next.bytes.count - next.at, exchange.credit, ChannelLimits.maxPieceBytes)
+        let count = min(next.bytes.count - next.at, exchange.credit, party == .computer ? ChannelLimits.maxAnswerPieceBytes : ChannelLimits.maxPieceBytes)
         let start = next.bytes.startIndex + next.at
         let data = Data(next.bytes[start..<start + count])
         exchange.outgoing[0].at += count
@@ -232,7 +232,9 @@ public final class PhoneChannel {
     public func frame(_ id: UInt32, _ data: Data) -> Bool {
         guard let exchange = exchanges[id], exchange.request == nil, exchange.last == nil else { return false }
         let tooLarge = data.count > ChannelLimits.maxAnswerBytes
-        if tooLarge || exchange.waiting >= ChannelLimits.maxBacklogBytes {
+        // Not of the frame on its way: a snapshot over the limit goes whole, and what follows it at once is no sign of a slow phone.
+        let behind = exchange.waiting - (exchange.outgoing.first.map { $0.bytes.count - $0.at } ?? 0)
+        if tooLarge || behind >= ChannelLimits.maxBacklogBytes {
             close(id, ChannelClose(code: tooLarge ? ChannelClose.tooLarge : ChannelClose.behind))
             return false
         }

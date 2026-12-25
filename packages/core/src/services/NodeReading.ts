@@ -1,15 +1,18 @@
 import { isBoardRef } from '../models/Board';
 import { checkWords } from '../models/Delegation';
-import type { HandoffCheck } from '../models/Handoff';
-import { flattenTasks, type Task } from '../models/Task';
+import { parsePlanPath, type HandoffCheck } from '../models/Handoff';
+import { flattenTasks, type DecisionRecordEntry, type Task } from '../models/Task';
+import { parseTreeRef, treeOverviewText } from '../models/TreeOverview';
+import type { ChildDirectory } from './ChildDirectory';
 import { loadChildSession } from '../utils/sessionStore';
 import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from '../utils/taskLogStore';
 import { blobsIn, NodeBoard, type BoardGit } from './Board';
 import type { TakenReport } from './ChildPlanRunner';
-import type { McpToolReply, PostArgs, ReadTaskArgs, TaskCompleteArgs } from './mcp';
+import type { McpToolReply, PostArgs, ReadTaskArgs } from './mcp';
 import type { NodeFunding } from './NodeFunding';
 import { readTask, type TaskLogReader } from './readTask';
 import { Subtree, takeReport } from './Subtree';
+import { resolveTaskRef } from './TaskRefs';
 import type { TreeLedger } from './TreeLedger';
 
 /**
@@ -24,6 +27,10 @@ import type { TreeLedger } from './TreeLedger';
 export interface NodeReading {
   /** This node's board, read through what its tree's log holds; null where it has none. */
   board(): Promise<NodeBoard | null>;
+  /** The user's words of this node's decision record, onto its board as they stand (ADR-0057 R12): what that changed, and whom it reaches. Empty with no plan below. */
+  holdUserWords(): string[];
+  /** The board as a child reads what binds it from above, with nothing to wait for; null at the root, which nothing is above. */
+  above(): NodeBoard | null;
   /** A planner's `post`, in its own workspace. */
   post(args: PostArgs): Promise<McpToolReply>;
   /** What `task`'s landing owes the plan it landed in; undefined with no board, so a flat landing waits on nothing. */
@@ -33,7 +40,7 @@ export interface NodeReading {
   /** A planner's `read`: its whole plan, and what is below it (ADR-0057 R11). */
   read(args: ReadTaskArgs): Promise<McpToolReply>;
   /** A subplanner's report, read against its own plan and what is below it (ADR-0057 R1, R2). */
-  report(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
+  report(report: TakenReport): HandoffCheck<TakenReport>;
 }
 
 /** What a node's reading reads of its Session, afresh each time it asks. */
@@ -44,6 +51,8 @@ export interface ReadingHost {
   readonly delegationOffered: boolean;
   /** This node's plan as it stands. */
   tasks(): readonly Task[];
+  /** This node's decision record, whose constraints bind the plans below (ADR-0057 R12). */
+  record(): readonly DecisionRecordEntry[];
   /** The saved logs of this node's own attempts. */
   readonly logs: TaskLogReader;
   /** The root's workspace, under which every node's state sits (ADR-0055 D11). */
@@ -54,6 +63,10 @@ export interface ReadingHost {
   readonly git: BoardGit;
   /** The child session seated in `taskId`'s worktree, if one is. */
   childSession(taskId: string): string | undefined;
+  /** The tree's plans, one directory at every depth (ADR-0055 D20). */
+  directory(): Pick<ChildDirectory, 'overview'>;
+  /** A line for the plan above's next turn, which it does not open; absent at the root. */
+  readonly tellAbove?: (line: string) => void;
   /** The lines a landing owes this plan's running tasks (ADR-0057 R6). */
   addressed(task: Readonly<Task>): Promise<void>;
 }
@@ -66,7 +79,12 @@ export interface RootReadingHost extends ReadingHost {
 export interface ChildReadingHost extends ReadingHost {
   /** Its root's session, under which its own state and every sibling's sits. */
   readonly rootSessionId: string;
+  /** `read` of a task its delegated task depends on, in the plan above; absent for a child with no attempt over it. */
+  readAbove?(args: ReadTaskArgs): Promise<McpToolReply>;
 }
+
+/** `above:#3`, as a subplanner names a task of the plan above: its own plan has a #3 too. */
+const ABOVE_REF = /^#?above:(.+)$/;
 
 abstract class Reading implements NodeReading {
   constructor(private readonly host: ReadingHost) {}
@@ -88,7 +106,14 @@ abstract class Reading implements NodeReading {
 
   private boardOn(log: TreeLedger): NodeBoard {
     return new NodeBoard({
-      log,
+      log: {
+        post: (node, draft) => log.post(node, draft),
+        board: (node) => log.board(node),
+        boardBelow: (node) => (log.has(node) ? log.board(node) : []),
+        pinsTold: (node) => log.pinsTold(node),
+        tellPins: (node, refs) => log.tellPins(node, refs),
+        below: (node) => log.below(node),
+      },
       node: this.host.funds.path,
       git: this.host.git,
       checks: () => checkWords(this.host.tasks()),
@@ -98,13 +123,31 @@ abstract class Reading implements NodeReading {
   async board(): Promise<NodeBoard | null> {
     if (!this.holdsBoard) return null;
     const log = await this.tree();
-    return log && this.boardOn(log);
+    if (!log) return null;
+    const board = this.boardOn(log);
+    // Also here: a constraint recorded before the first plan below had no board to go on.
+    board.holdUserWords(this.host.record());
+    return board;
+  }
+
+  holdUserWords(): string[] {
+    const { tree } = this.host.funds;
+    return tree && this.holdsBoard ? this.boardOn(tree).holdUserWords(this.host.record()) : [];
+  }
+
+  above(): NodeBoard | null {
+    return null;
+  }
+
+  /** {@link above} for a node that has a tree over it. */
+  protected boardUnder(tree: TreeLedger | null): NodeBoard | null {
+    return tree && this.holdsBoard ? this.boardOn(tree) : null;
   }
 
   async post(args: PostArgs): Promise<McpToolReply> {
     const board = await this.board();
     if (!board) return { text: 'This plan has no board: it gains one with its first delegated task. Nothing was posted.', isError: true };
-    return board.post(args, {}, blobsIn(this.host.workspaceRoot()));
+    return board.post(args, {}, blobsIn(this.host.workspaceRoot()), this.host.tellAbove);
   }
 
   /**
@@ -134,7 +177,7 @@ abstract class Reading implements NodeReading {
   }
 
   /** A child's ledger is its root's, so nothing here waits. */
-  report(report: TaskCompleteArgs): HandoffCheck<TakenReport> {
+  report(report: TakenReport): HandoffCheck<TakenReport> {
     const { tree, path: node } = this.host.funds;
     return takeReport(report, {
       plan: { node, tasks: this.host.tasks(), logs: this.host.logs },
@@ -146,6 +189,11 @@ abstract class Reading implements NodeReading {
   async read(args: ReadTaskArgs): Promise<McpToolReply> {
     const board = isBoardRef(String(args.task)) ? await this.board() : null;
     if (board) return board.read(String(args.task));
+    const tree = parseTreeRef(String(args.task));
+    if (tree && !resolveTaskRef(this.host.tasks(), String(args.task))) {
+      const view = await this.host.directory().overview({ here: this.host.funds.path, ...tree });
+      return 'refused' in view ? { text: view.refused, isError: true } : { text: treeOverviewText(view) };
+    }
     return readTask(args, undefined, this.host.tasks(), this.host.logs, await this.subtree());
   }
 
@@ -190,6 +238,17 @@ export class ChildReading extends Reading {
 
   protected rootSessionId(): string {
     return this.child.rootSessionId;
+  }
+
+  override async read(args: ReadTaskArgs): Promise<McpToolReply> {
+    const above = ABOVE_REF.exec(String(args.task))?.[1];
+    if (above === undefined || !this.child.readAbove) return super.read(args);
+    // A plan's path, `above:1:#3`, is whole as it is; only a bare order takes its "#".
+    return this.child.readAbove({ ...args, task: /^[0-9]/.test(above) && !parsePlanPath(above) ? `#${above}` : above });
+  }
+
+  override above(): NodeBoard | null {
+    return this.boardUnder(this.child.funds.tree);
   }
 
   /** Null for a child no carve gave a budget, which holds no tree to read. */

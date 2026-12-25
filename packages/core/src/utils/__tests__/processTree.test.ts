@@ -222,6 +222,22 @@ describe('killTree on a runner that leads its own process group', () => {
     expect(signals).toEqual([[-UNUSED_PID, 'SIGTERM'], [-UNUSED_PID, 0], [-UNUSED_PID, 'SIGKILL']]);
   });
 
+  // `kill(-1)` is every process this user may signal, and `kill(0)` this one's own group.
+  it.each([1, 0, -1])('signals nothing for a process whose id is %i', (pid) => {
+    const child = new FakeChild();
+    child.pid = pid;
+    const kill = vi.spyOn(child, 'kill');
+    spawnInOwnGroup(() => child as unknown as ChildProcess, 'linux');
+    const signals: number[] = [];
+    for (const platform of ['linux', 'win32'] as const) {
+      const h = harness({ platform, killImpl: (target) => { signals.push(target); } });
+      killTree(child as unknown as ChildProcess, h.deps);
+      expect(h.isScheduled()).toBe(false);
+    }
+    expect(signals).toEqual([]);
+    expect(kill).not.toHaveBeenCalled();
+  });
+
   it('drops the escalation when the leader exits and nothing is left in its group', () => {
     const { child, signals } = leader();
     const h = harness({

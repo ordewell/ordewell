@@ -22,8 +22,9 @@
 </p>
 
 <p align="center">
-  Ordewell is an open-source tool that turns one goal into a plan of tasks that
-  your coding agents run in parallel, for you to review and merge.
+  Ordewell is an open source agent orchestrator. Give it one big goal: a planner
+  splits it into a plan, and Claude Code, Codex and other coding agents work on
+  the parts in parallel. You review and merge the result.
 </p>
 
 <p align="center">
@@ -59,7 +60,7 @@ No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your termi
 
 Use it in the [desktop app](#download-the-desktop-app), the
 [terminal](#install-the-terminal-app), [VS Code](#vs-code) or the command line.
-All of them drive the same plans, runners and settings. This README describes 0.18.7; see the
+All of them drive the same plans, runners and settings. This README describes 0.18.8; see the
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 

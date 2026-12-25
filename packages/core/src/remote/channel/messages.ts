@@ -20,6 +20,14 @@ export const CHANNEL_LIMITS = {
   /** What one Noise frame carries (`MAX_FRAME_BODY`): a message never spans two. */
   maxMessageBytes: 65518,
   maxPieceBytes: 65518 - HEADER_BYTES,
+  /**
+   * The most the computer puts in one piece, though a phone reads any up to
+   * `maxPieceBytes`. A relay may compress what it hands the phone, which makes
+   * ciphertext longer, and iOS ends the connection for a message whose
+   * compressed length is over the largest frame. By zlib's own bound for its
+   * smallest tables (an eighth and a 64th more) this stays under it.
+   */
+  maxAnswerPieceBytes: 56 * 1024,
   /** Bytes of one exchange a side may send before the other grants more. */
   windowBytes: 256 * 1024,
   /** Calls and streams a phone may have open at once. */
@@ -28,7 +36,7 @@ export const CHANNEL_LIMITS = {
   maxBodyBytes: 32 * 1024 * 1024,
   /** One answer's body, or one frame of a stream. */
   maxAnswerBytes: 64 * 1024 * 1024,
-  /** Stream frames waiting for credit; one more closes the stream as `behind`. */
+  /** Stream frames waiting behind the one on its way; one more closes the stream as `behind`. */
   maxBacklogBytes: 1024 * 1024,
   maxPathBytes: 16384,
   maxDetailBytes: 512,

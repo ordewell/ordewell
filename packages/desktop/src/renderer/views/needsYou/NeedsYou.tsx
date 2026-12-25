@@ -1,16 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Escalation, EscalationOption, IsolationMergeBlock } from '@ordewell/core';
+import { escalationOrigin } from '@ordewell/ui';
 import type { HostToWebview } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
-import { useFrameState } from '../../frame/store';
+import { useFrameState, useFrameStore } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
 import { StashAndMerge } from '../changes/StashAndMerge';
 import { useStashMerging } from '../changes/mergeAll';
 import { all } from '../Stub';
 import { startAttention } from './attention';
-import { showEscalatedTask } from './escalationView';
+import { showEscalation } from './escalationView';
 import { GuideAfterwards, GuideEffects, GuideRecommended, GuideWhy, RecommendedTag, isRecommended } from './EscalationGuide';
 import './needsYou.css';
 
@@ -92,6 +93,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   const { state, held, readOnly: heldElsewhere } = useSession(host);
   // The popover is drawn by the title bar, outside the body that goes inert while the daemon is away (W15), so it stops itself.
   const away = useFrameState().readOnly;
+  const frame = useFrameStore();
   const readOnly = heldElsewhere || away;
   // A Merge all beside a running Stash and merge would merge what it is merging: it waits.
   const merging = useStashMerging(host);
@@ -136,7 +138,9 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
   }, [escalations, draft]);
 
   const open = (escalation: Escalation): void => {
-    if (escalation.task) showEscalatedTask(host, escalation.task.id, escalation.kind);
+    // A child's plan takes the focus as it opens, so the popover would stay over it, out of the keyboard's reach.
+    if (escalation.plan) frame.setOverlay(undefined);
+    if (escalation.task) showEscalation(host, escalation);
     else api.openTab(PLANNER_TAB);
   };
 
@@ -195,6 +199,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-item-title" title={itemTitle(escalation)}>{itemTitle(escalation)}</span>
                 <button type="button" className="needs-open" aria-label={`Open ${itemTitle(escalation)}`} onClick={() => open(escalation)}>Open</button>
               </div>
+              {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
                 <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
                 {escalation.reason}

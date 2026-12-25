@@ -11,7 +11,9 @@ import PlannerPauseBar from './components/PlannerPauseBar';
 import EscalationInbox from './components/EscalationInbox';
 import DockResizeHandle from './components/DockResizeHandle';
 import { ConversationBlocks } from './components/ChatMessage';
-import ChildPlanPanel, { ChildChoice, ChildQuestions, findTask, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from './components/ChildPlanPanel';
+import { findTask } from './components/ChildPlanTasks';
+import ChildPlanPanel, { ChildChoice, ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice, type PanelLanding } from './components/ChildPlanPanel';
+import TreePlans, { standingPlans } from './components/TreePlans';
 import { reduceHost, runnersOn, INITIAL_HOST_STATE, type HostState } from './hostState';
 import ModelSelector, { API_PROVIDER_LABELS } from './components/ModelSelector';
 import PlanCardGroup from './components/PlanCardGroup';
@@ -28,7 +30,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -147,6 +149,8 @@ export default function App({ layout = 'chat', selection, goal }: {
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
   const childOpener = useRef<HTMLElement | null>(null);
+  /** What to land on in the child being opened. */
+  const [land, setLand] = useState<PanelLanding & { childId: string }>();
   /** The row whose child plans are listed. */
   const choiceOpener = useRef<HTMLElement | null>(null);
   const inChild = childView !== null;
@@ -159,8 +163,10 @@ export default function App({ layout = 'chat', selection, goal }: {
     setChildNotice(NO_CHILD_NOTICE);
   };
   useEffect(() => {
-    if (inChild) return;
-    childOpener.current?.focus();
+    if (inChild || !childOpener.current) return;
+    // What opened it may have gone with its tab: the focus then stays in the chat, not on <body>.
+    if (childOpener.current.isConnected) childOpener.current.focus();
+    else chatContainerRef.current?.focus();
     childOpener.current = null;
   }, [inChild]);
   // The webview's own switch is false in any build; the host says (ADR-0055 D21).
@@ -295,7 +301,15 @@ export default function App({ layout = 'chat', selection, goal }: {
       if (msg.type === 'childClosed') { setChildView(null); setChildChoice(null); setChildConversation(EMPTY_PATCHED_VIEW); return; }
       // The plan list only asks for a child: the conversation beside it is what draws one.
       if (layout === 'plan' && (msg.type === 'childView' || msg.type === 'childConversation')) return;
-      if (msg.type === 'childOpening') { setChildChoice(null); if (layout !== 'plan') expectChild(); return; }
+      if (msg.type === 'childOpening') {
+        setChildChoice(null);
+        if (layout === 'plan') return;
+        expectChild();
+        // This surface's own opening knows where to land; another's says it here.
+        const { childId, taskId } = msg;
+        setLand((own) => (taskId === undefined ? (own?.childId === childId ? own : undefined) : { childId, task: taskId }));
+        return;
+      }
       if (msg.type === 'childView') { if (!childLeft.current) setChildView(msg.view); return; }
       if (msg.type === 'childConversation') { setChildConversation((current) => applyConversationPatch(current, msg.message)); return; }
       if (msg.type === 'childNotice') { setChildNotice({ childId: msg.childId, message: msg.message }); return; }
@@ -709,7 +723,10 @@ export default function App({ layout = 'chat', selection, goal }: {
   // Whether the composer is empty, as it last said: the newest row's × must
   // do what Esc does, and Esc is told this by the composer itself.
   const composerEmptyRef = useRef(true);
-  const handleComposerEmpty = useCallback((empty: boolean) => { composerEmptyRef.current = empty; }, []);
+  const [composerEmpty, setComposerEmpty] = useState(true);
+  const handleComposerEmpty = useCallback((empty: boolean) => { composerEmptyRef.current = empty; setComposerEmpty(empty); }, []);
+  const [chosenGoal, setChosenGoal] = useState<{ text: string; seq: number } | null>(null);
+  const chooseGoal = useCallback((text: string) => setChosenGoal((last) => ({ text, seq: (last?.seq ?? 0) + 1 })), []);
 
   // Takes back the newest held prompt. It refills an empty composer; over a
   // draft it is discarded, so taking it back never buries what is being typed.
@@ -1127,6 +1144,9 @@ export default function App({ layout = 'chat', selection, goal }: {
     return m;
   }, [runnerList]);
 
+  /** The plans below whose waits the list of what needs the person already holds. */
+  const listedPlans = useMemo(() => new Set((run.escalations ?? []).flatMap(({ plan: below }) => (below ? [below.sessionId] : []))), [run.escalations]);
+
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
   const counts = useMemo(() => planCounts(liveTasks), [liveTasks]);
@@ -1148,7 +1168,7 @@ export default function App({ layout = 'chat', selection, goal }: {
           pausedAt={checkpoint.pausedAt}
           delegated={delegationOffered && checkpoint.delegated}
           // Only a checkpoint a runner still hears offers Approve: a reloaded one's guide is written for a fresh start, not for this card's buttons.
-          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && e.task?.id === checkpoint.taskId && e.options.some((o) => o.id === 'approve'))?.guide}
+          guide={(run.escalations ?? []).find((e) => e.kind === 'checkpoint' && !e.plan && e.task?.id === checkpoint.taskId && e.options.some((o) => o.id === 'approve'))?.guide}
           draft={rootAnswers.draft(checkpoint.taskId, checkpoint.summary)}
           onDraft={(draft) => rootAnswers.edit(checkpoint.taskId, checkpoint.summary, draft)}
           onApprove={handleApproveCheckpoint}
@@ -1218,6 +1238,9 @@ export default function App({ layout = 'chat', selection, goal }: {
         rows={layout === 'plan'}
         goal={goal}
         runControls={layout !== 'plan'}
+        subplanners={delegationOffered && !touch && childTree.children.length > 0
+          ? <TreePlans key={childTree.rootId} heading="Subplanners" count={standingPlans(childTree.children)} tree={childTree.children} onOpen={(childId) => openChild(childId)} />
+          : undefined}
       />
       {run.handoff && !isExecuting && !run.runMerge?.waitingAtGate && (
         <HandoffCard
@@ -1302,8 +1325,9 @@ export default function App({ layout = 'chat', selection, goal }: {
     );
   };
 
-  const openChild = (childId: string) => {
+  const openChild = (childId: string, on: PanelLanding = {}) => {
     expectChild();
+    setLand({ childId, ...on });
     bridge.post({ type: 'openChild', childId });
   };
   const leaveChild = () => {
@@ -1379,13 +1403,16 @@ export default function App({ layout = 'chat', selection, goal }: {
       notice={childNotice}
       composer={childComposer(childView.child)}
       answers={childAnswers.of(childView.child)}
-      rootQuestion={checkpoint?.taskTitle}
+      // Beside a list of what needs the person, the strip would only say it again.
+      rootQuestion={layout === 'conversation' && (run.escalations ?? []).some((e) => !e.plan && e.task?.id === checkpoint?.taskId) ? undefined : checkpoint?.taskTitle}
       post={bridge.post}
       rootGoal={goal ?? blocks.find((block): block is MessageBlock => block.type === 'message' && block.role === 'user')?.text}
-      onOpen={openChild}
+      {...(land ? { land } : {})}
+      {...(layout === 'conversation' ? { listed: listedPlans } : {})}
+      onOpen={(childId, from) => openChild(childId, from === undefined ? {} : { opens: from })}
       onRoot={leaveChild}
       // The depth, not the root id: the tree may not have been told yet.
-      onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent); }}
+      onBack={() => { if (childView.child.depth <= 1) leaveChild(); else openChild(childView.child.parent, { opens: childView.child.sessionId }); }}
       onRootQuestion={() => { leaveChild(); setDockExpanded(true); }}
     />}
     {/* Hidden, not unmounted: the composer's draft and the scroll position are the root's own. */}
@@ -1394,7 +1421,7 @@ export default function App({ layout = 'chat', selection, goal }: {
     <ErrorSignInContext.Provider value={errorSignIn}>
     <div className={`chat-container chat-layout-${layout}`} tabIndex={-1} hidden={inChild} ref={chatContainerRef}>
       {!inChild && childNotice.message && <p role="status">{childNotice.message}</p>}
-      <ChildQuestions tree={childTree.children} onOpen={openChild} />
+      <ChildQuestions tree={childTree.children} {...(touch || inboxView.enabled || layout === 'conversation' ? { listed: listedPlans } : {})} onOpen={(childId) => openChild(childId)} />
       {/* A refusal can come after the child plan has closed, with no panel left to read the words in. */}
       {!inChild && <UndeliveredAnswers
         items={childAnswers.stranded({
@@ -1663,6 +1690,7 @@ export default function App({ layout = 'chat', selection, goal }: {
             runSettings={host.runSettings}
             signedOut={signedOutPlanners}
             signInFirst={noAgentReady}
+            examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal, hidden: !composerEmpty }}
             isolationPreview={host.isolationPreview}
             plannerNote={planner.unusedPlanningKey && planner.runner ? describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER) : undefined}
           />
@@ -1710,7 +1738,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         block={usageBlock}
         limits={accountLimitsOf(accountLimits, planner.runner, modelConfig?.orchestrator)}
         inbox={!touch && inboxView.enabled && ((run.escalations ?? []).length > 0 || escalationAnswers.refusals.length > 0)
-          ? <EscalationInbox escalations={run.escalations ?? []} answers={escalationAnswers} open={inboxView.open} onToggle={handleToggleInbox} onOpenTask={handleOpenEscalatedTask} />
+          ? <EscalationInbox escalations={run.escalations ?? []} answers={escalationAnswers} open={inboxView.open} onToggle={handleToggleInbox} onOpenTask={handleOpenEscalatedTask} onOpenPlan={(childId, task) => openChild(childId, { task })} />
           : undefined}
       />
 
@@ -1756,6 +1784,7 @@ export default function App({ layout = 'chat', selection, goal }: {
         tipContext={tipContext}
         isTurnRunning={plannerBusy}
         unsent={unsent}
+        chosen={chosenGoal}
         skills={skills}
         readsImages={plannerReadsImages}
       />

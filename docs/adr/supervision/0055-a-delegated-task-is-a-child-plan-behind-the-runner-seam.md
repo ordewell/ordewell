@@ -580,20 +580,41 @@ the child cannot reach follows it in the parent's plan.**
   the same limit as any turn (D18). It is words only, under the actor and grants that
   child already holds, so it raises no budget, widens no Mandate and approves no
   effect, and the verdict's protected-path and merge checks ask what they always did; a
-  message that asks for a raise or a force is refused aloud, never read as words. It
-  stays with the child: nothing tells the plan above unless the subplanner passes it up
-  itself. A failed turn is told only on that child's stream, and so is a message held
+  message that asks for a raise or a force is refused aloud, never read as words. The
+  plan above is told in one line on its next turn, which this does not open, that a person
+  spoke there and what they said, cut short, and the same of an answer, a message to one of
+  its tasks and a stop, so that the two do not work against each other; what the subplanner
+  makes of it is its own to pass up. A failed turn is told only on that child's stream, and so is a message held
   for a usage limit or a pause that a Stop ends before its subplanner read it, since
   nobody is left waiting on its answer. A person may also act on a
   task of an open child: message its runner, or answer the checkpoint it waits at, a
   subplanner's question included where that plan's delegated task holds it. The
-  checkpoints waiting are listed with the child, so a surface need not open it to know.
+  checkpoints waiting are listed with the child, and which of them its subplanner
+  left to a person (ADR-0053), so a surface need not open it to know. A child as a surface
+  opens it carries its row of the tree's view: its spend, what it waits for and its last news.
   Each is that plan's own command under its subplanner's actor and grants, kept on its
   record as a person's, so it can do nothing the subplanner could not, and carries no
   raise and no force, which are refused aloud. It names the plan's task by its exact id:
   nothing resolves a reference, and nothing falls through to the root. An answer carries
   the question the person read, so it never lands on a later one. The subplanner hears
-  of it on its next turn, which this does not open. VS Code holds the Session itself, so
+  of it on its next turn, which this does not open. A **stop** reaches any depth: a person
+  stops one task of a child plan by its ids, and a planner one below it by the reference a
+  report or the tree's view shows (`1/2:#3`), under its own `control` grant and level and
+  never above or beside itself. Stopping a delegated task stops the whole plan below it.
+  The plan that holds the task carries it out and its subplanner is told who stopped it, on
+  its next turn, so it does not read the task as its own to run again. A stop only ends work,
+  so unlike a message or an answer it is not refused by that plan's own grants, a withdrawal
+  or its budget; an ended child refuses it. Nothing else reaches past a plan's own tasks.
+  **How a tree is doing** is one view, `ChildDirectory.overview`, read on demand and never
+  pushed: for each plan its goal in a few words, its own tasks by state, its tokens spent and
+  left, what it waits for, and its last important news (a failure, a task given up, a serious
+  finding, a posted change, or its end). It lists the plans nearest the reader first, 30 to a page,
+  and looks into one by its path, with that plan's tasks, those not done first. It is derived at each
+  read, opens files only for ended plans on the page or with plans below them, and leaves out
+  a child no task leads to any more. To a subplanner it names its own tasks bare and every plan
+  further down whole, `root/1/2:#3`: there a short path can also be read from its own plan, and
+  one that could name two plans, or the reader itself, stops nothing. A surface reads it at `GET /api/sessions/:id/tree`
+  (`under`, `from`) and a planner as `read "tree"` (ADR-0057 R11). VS Code holds the Session itself, so
   it asks `ChildDirectory` where the TUI asks the daemon, finding the child again for every
   action, and a child runner's tab reopens after a reload only if the tree still holds
   that child and its task. An ended child is view-only until its task is continued, and
@@ -609,7 +630,8 @@ the child cannot reach follows it in the parent's plan.**
   everything held at once, the composer last, without interrupting the turn. A child's
   task view keeps no queue keys: a child runner's messages have no take-back or force
   route. Its root's run keeps its keys: an overlay the root raises shows over a
-  child and answers on the root, and a Stop reaches the whole run from any depth. A
+  child and answers on the root, and a Stop below the root is the whole run's, so it is
+  asked first there, naming that every plan ends. A
   child's branch comes in through its task, so nothing below the root offers a merge.
   The subplanner's own question shows on its conversation and is answered from there, on
   the route of the plan that holds it, and only a root's carries a raise. Usage rolls up: each record its planner or
@@ -902,3 +924,7 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).
 - 2026-12-24: D21: a change of Subplanners reaches an open planner with the user's next message, on or off, where it had waited for a restart, a compaction or a change of model; the daemon says while it waits (`delegationPending`). A change made in another session or from the command line still reaches no open one (ADR-0030).
 - 2026-12-24: D19: the suggested tree budget is 200,000,000 and the warning is below 30,000,000, from what real tasks used; the surfaces take and show a tree's budget in millions of tokens, stored as before.
+- 2026-12-25 — D20: a stop of one task or one plan at any depth, for a person and for a planner over it, with the plan that holds the task told; and one bounded view of how a tree is doing, for a planner and for surfaces. `children.taskStop` and `children.tree` are new routes with no contract raise, as no client needs them yet: one that comes to raises it, or treats their absence as no view and no stop.
+- 2026-12-25: D18: Stop inside a child plan in the TUI is asked first, starting on the answer that keeps the run. It ended every plan of the run on one key, S or `/stop`.
+- 2026-12-25: D20: the plan above is told in one line when a person speaks, answers or stops in a child plan. It had heard of it only if the subplanner passed it up, and could work against what the user had asked for below.
+- 2026-12-25 — D3, from review: a message sent while a child opens waits for it, and one to a child that has ended is refused, where both answered with an id and were dropped; a child parked at its question hears a message, its question still open. D4: a subplanner is told its scope, budget and time, and its goal once, in its prompt. D17: a Continue tells what the plan above changed of the goal.

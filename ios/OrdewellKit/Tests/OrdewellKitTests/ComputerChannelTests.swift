@@ -30,6 +30,21 @@ struct ComputerChannelTests {
         #expect(phone.daemon.calls.map(\.path) == ["/api/plans/s1/converse", "/api/workspaces"])
     }
 
+    @Test func aCallGivenUpIsLetGoOnTheComputerAndLeavesTheNextOneAlone() async throws {
+        let phone = try await PairedPhone()
+        phone.daemon.answers = { _ in nil }
+        #expect(await waitUntil { phone.channel.state == .open })
+        let channel = phone.channel
+        let call = Task { await channel.call(.get, "/api/sessions/s1") }
+        #expect(await waitUntil { phone.daemon.calls.count == 1 })
+        call.cancel()
+        guard case .unanswered = await call.value else { return #expect(Bool(false), "it left the phone") }
+        #expect(await waitUntil { phone.daemon.letGo == 1 })
+        phone.daemon.answers = { _ in (200, "{}") }
+        #expect(await channel.call(.get, "/api/workspaces") == .answer(status: 200, body: Data("{}".utf8)))
+        #expect(phone.daemon.sessions == 1)
+    }
+
     @Test func aCallWhileTheComputerIsOfflineIsNotMadeThenOrLater() async throws {
         let phone = try await PairedPhone()
         #expect(await waitUntil { phone.channel.state == .open })

@@ -22,6 +22,7 @@ import type {
   SessionOpenedResponse,
   SessionPinsResponse,
   SessionsChangedFrame,
+  LastGoalResponse,
   LeftoversResponse,
   LeftoversSweptFrame,
   UnqueueMessageResponse,
@@ -37,6 +38,7 @@ import type {
   ChildPlanResponse,
   ChildTaskControlResponse,
   ChildTreeFrame,
+  PlanTreeResponse,
   ContainerChange,
   ContainerChangeResponse,
   ContainerStatus,
@@ -84,6 +86,7 @@ import type {
   OkResponse,
   EndInviteResponse,
   PairPhoneResponse,
+  TypedCodeResponse,
   PhonesResponse,
   GlobalRunSettings,
   PlanResponse,
@@ -548,6 +551,11 @@ export class ApiClient {
     return this.call('phones.pair', 'Failed to make a pairing code', {});
   }
 
+  /** The invite `id` as a code to type, as secret as its `uri`. The daemon asks the relay first, so this can take seconds. */
+  typedCode(id: string): Promise<TypedCodeResponse> {
+    return this.call('phones.typedCode', 'Failed to make a code to type', { params: { id } });
+  }
+
   /** Ends the invite `id`, unless a phone has taken it already. */
   endInvite(id: string): Promise<EndInviteResponse> {
     return this.call('phones.endInvite', 'Failed to end the pairing code', { params: { id } });
@@ -942,6 +950,11 @@ export class ApiClient {
     return this.call('workspaces.leftovers', 'Failed to read leftovers', { query: { workspace: workspace || this.workspace } });
   }
 
+  /** The session changed last, for the welcome; `last` is null where there is none. */
+  getLastGoal(workspace?: string): Promise<LastGoalResponse> {
+    return this.call('sessions.last', 'Failed to read the last session', { query: { workspace: workspace || undefined } });
+  }
+
   getSessions(workspace?: string): Promise<SessionListResponse> {
     return this.call('sessions.list', 'Failed to list sessions', { query: { workspace: workspace || undefined } });
   }
@@ -1005,6 +1018,11 @@ export class ApiClient {
     return this.call('children.get', 'Could not read the child plan', { params: { id: rootId, childId } });
   }
 
+  /** Every plan below the root, a page at a time from entry `from`; `under` looks into one of them. */
+  getPlanTree(rootId: string, { under, from }: { under?: string; from?: number } = {}): Promise<PlanTreeResponse> {
+    return this.call('children.tree', 'Could not read the plans of this session', { params: { id: rootId }, query: { ...(under ? { under } : {}), ...(from ? { from: String(from) } : {}) } });
+  }
+
   getChildTaskLogAttempts(rootId: string, childId: string, taskId: string): Promise<TaskLogAttemptsResponse> {
     return this.call('children.taskLog', 'Could not read the task log', { params: { id: rootId, childId, taskId } });
   }
@@ -1020,6 +1038,11 @@ export class ApiClient {
 
   messageChildTask(rootId: string, childId: string, taskId: string, message: string): Promise<ChildTaskControlResponse> {
     return this.call('children.taskMessage', 'Could not message the task', { params: { id: rootId, childId, taskId }, body: { message } });
+  }
+
+  /** Stops one task of that child plan; a delegated one takes every plan below it along. */
+  stopChildTask(rootId: string, childId: string, taskId: string): Promise<ChildTaskControlResponse> {
+    return this.call('children.taskStop', 'Could not stop the task', { params: { id: rootId, childId, taskId }, body: {} });
   }
 
   answerChildCheckpoint(rootId: string, childId: string, taskId: string, { answer, question, reason }: ChildCheckpointAnswer): Promise<ChildTaskControlResponse> {

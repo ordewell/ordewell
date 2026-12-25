@@ -76,6 +76,8 @@ interface PlanCardGroupProps {
   rows?: boolean;
   /** The goal the header names; drawn only with `rows`. */
   goal?: string;
+  /** The tree below the plan, folded over its tasks; absent where nothing is below. */
+  subplanners?: React.ReactNode;
   /** Execute and Stop, where the host has no run controls of its own (the desktop's title bar has them). */
   runControls?: boolean;
 }
@@ -195,6 +197,7 @@ export default function PlanCardGroup({
   rows = false,
   goal,
   runControls = true,
+  subplanners,
 }: PlanCardGroupProps) {
   // Accordion: at most one top-level task open at a time.
   const [internalExpandedTaskId, setInternalExpandedTaskId] = useState<string | null>(null);
@@ -274,6 +277,7 @@ export default function PlanCardGroup({
           )}
         </div>
       )}
+      {subplanners}
       <div className={`task-list${rows ? ' task-list-rows' : ''}`} onKeyDown={rows ? (e) => rowKeys(e, sorted, (id, open) => setExpandedTaskId(open ? id : null)) : undefined}>
         {sorted.map((task, index) => {
           const effectiveRunner = task.assignedRunner;

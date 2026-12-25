@@ -1,0 +1,17 @@
+import type { LastGoal } from '../daemonContract';
+
+/** How far the last goal came and what waits: "4 of 4 passed, not merged". Apart from the reader, so a renderer may import it. */
+export function lastGoalFacts(last: LastGoal): string {
+  if (last.total === 0) return 'no plan yet';
+  const started = last.done || last.failed || last.waiting || last.skipped || last.run || last.merge;
+  if (!started) return `${last.total} ${last.total === 1 ? 'task' : 'tasks'} planned, not run`;
+  return [
+    // A task marked complete by hand has no verdict, so the count is then of tasks done.
+    `${last.done} of ${last.total} ${last.passed ? 'passed' : 'done'}`,
+    last.failed ? `${last.failed} failed` : '',
+    last.waiting ? `${last.waiting} waiting for you` : '',
+    last.skipped ? `${last.skipped} skipped` : '',
+    last.run ?? '',
+    last.merge === 'unmerged' ? 'not merged' : last.merge ?? '',
+  ].filter(Boolean).join(', ');
+}

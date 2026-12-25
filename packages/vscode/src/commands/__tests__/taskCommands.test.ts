@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
-import { createEmptyPlan, createTask, type CommandOutcome, type Task } from '@ordewell/core';
+import { createEmptyPlan, createTask, type ChildPlanEntry, type CommandOutcome, type Task } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from '../CommandRegistry';
 
 const registerCommand = vscode.commands.registerCommand as unknown as ReturnType<typeof vi.fn>;
@@ -9,9 +9,9 @@ const showQuickPick = vscode.window.showQuickPick as unknown as ReturnType<typeo
 const showInformationMessage = vscode.window.showInformationMessage as unknown as ReturnType<typeof vi.fn>;
 const showWarningMessage = vscode.window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
 
-function registered(execute: () => Promise<CommandOutcome>, tasks: Task[] = []) {
+function registered(execute: () => Promise<CommandOutcome>, tasks: Task[] = [], plans: ChildPlanEntry[] = []) {
   registerCommand.mockClear();
-  const session = { execute: vi.fn(execute), retryTask: vi.fn(), cancelTask: vi.fn(), mergeGate: vi.fn((_id: string) => [] as string[]), planState: { tasks } };
+  const session = { execute: vi.fn(execute), retryTask: vi.fn(), cancelTask: vi.fn(), mergeGate: vi.fn((_id: string) => [] as string[]), planState: { tasks }, rootSessionId: 's1', children: { list: async () => plans } };
   const chatProvider = { clearIsolationHandoff: vi.fn() };
   const persistState = vi.fn();
   const getCurrentPlan = () => ({ ...createEmptyPlan(), tasks });
@@ -38,6 +38,18 @@ describe('the task commands', () => {
     expect(h.session.retryTask).not.toHaveBeenCalled();
     expect(h.session.cancelTask).not.toHaveBeenCalled();
     expect(h.persistState).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks before a cancel that ends a subplanner\'s plan, as its card does', async () => {
+    const delegated = { ...createTask({ id: 'd', order: 1, title: 'Reports' }), type: 'delegated' as const };
+    const h = registered(async () => ({ ok: true, message: 'done' }), [delegated], [{ sessionId: 'k1', parent: 's1', node: 'root/1', taskId: 'd', title: 'Reports', depth: 1, state: 'working' }]);
+    showWarningMessage.mockResolvedValueOnce(undefined);
+    await h.command('ordewell.cancelTask')('d');
+    expect(showWarningMessage.mock.lastCall?.[0]).toBe('Stop the plan "Reports"?');
+    expect(h.session.execute).not.toHaveBeenCalled();
+    showWarningMessage.mockResolvedValueOnce('Stop the plan');
+    await h.command('ordewell.cancelTask')('d');
+    expect(h.session.execute).toHaveBeenCalledWith({ command: 'stop_task', task: 'd' }, { kind: 'user' });
   });
 
   it('shows the seam\'s refusal', async () => {

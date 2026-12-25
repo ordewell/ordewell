@@ -1,6 +1,6 @@
-import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity } from '@ordewell/core';
-import { taskPlacement, typedRunnerModelId } from '@ordewell/core/plan-utils';
-import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
+import type { ConnectedMachine, SessionPlannerActivity, SessionRunActivity, LastGoal } from '@ordewell/core';
+import { taskPlacement, typedRunnerModelId, exampleGoalsFor } from '@ordewell/core/plan-utils';
+import { DEFAULT_DAEMON_PORT, DEFAULT_MAX_PARALLEL, EMPTY_CONVERSATION, TERMINAL_UI_SIGN_IN, describeRunnerSignIn, signInOfVerdict, type AccountsResponse, EMPTY_HOLD, EMPTY_RUN, NO_TURN, RUN_SETTINGS_DEFAULTS, isTaskRunning, logContinues, logResumes, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, type AccountLimitSnapshot, type GlobalRunSettings, type OverrideDirection, type TaskStatus, type AttemptUsage, type AiProvider, type ApprovalBlock, type AwaitingReason, type ChildPlanEntry, type TreePlanRow, type ConversationView, type DecisionRecordEntry, type HandoffDigest, type IsolationHandoff, type IsolationLandedTask, type IsolationPreview, type PromptHold, type QueuedTaskMessage, type RunTask, type RunView, type SessionHolder, type SkipOrigin, type SupervisorLevel, type TaskIsolation, type TaskLogFollow, type TaskType, type TurnGate } from '@ordewell/core';
 import type { PlannerPulse } from './plannerPulse';
 import type { ComposerFile } from './attachFiles';
 import { emptyEditor, type EditorState } from './editor';
@@ -271,6 +271,8 @@ export type PickerAction =
   /** The escalation inbox: choosing a row opens that escalation's answers (ADR-0053). */
   | { kind: 'inbox' }
   | { kind: 'inbox-answer'; escalationId: string }
+  /** `/plans`: every plan below the root, the page that starts at `from`; choosing a row opens that plan. */
+  | { kind: 'plans'; from: number }
   /** `/remote` while machines are connected: choosing one asks before disconnecting it. */
   | { kind: 'connected' };
 
@@ -289,6 +291,8 @@ export interface PickerState {
   items: PickerItem[];
   filter: string;
   index: number;
+  /** Each row keeps to one line, its detail cut rather than wrapped, and none is numbered. */
+  oneLine?: true;
   /** Multi-select pickers toggle with space and confirm the whole set on enter. */
   multi: boolean;
   chosen: string[];
@@ -414,6 +418,17 @@ export type PromptAction =
   /** The note an escalation's answer takes; `required` refuses an empty one. */
   | { kind: 'escalation-note'; escalationId: string; option: string; required: boolean; confirm?: string };
 
+/** One task to stop from below the root. `planId` holds the task, `viewedId` is the plan the person asked from, and `done` is what it says there afterwards. */
+export interface StopBelow {
+  rootId: string;
+  planId: string;
+  taskId: string;
+  viewedId: string;
+  /** The child plan the question named, for a stop that ends one: a later attempt at the same task is another. */
+  stops?: string;
+  done: string;
+}
+
 /** A confirmation overlay for destructive actions — enter confirms, escape cancels, unless it offers a `choice`. */
 export type ConfirmAction =
   /** Quitting during a live run: the TUI exits either way, and `keepRun` leaves its daemon to finish. */
@@ -422,6 +437,10 @@ export type ConfirmAction =
   /** `/update`: the TUI exits and the update runs on its terminal (ADR-0048). */
   | { kind: 'update' }
   | { kind: 'remove-task'; taskId: string }
+  /** Asked from a plan below the root: the run is the root's, and every plan in it ends (ADR-0055). */
+  | { kind: 'stop-run'; rootId: string }
+  /** Asked from there too: one task of a plan below the root, or that plan itself by the task it works for. */
+  | ({ kind: 'stop-below' } & StopBelow)
   | { kind: 'delete-session'; sessionId: string }
   /** Forgets a runner account; its folder is kept (ADR-0082). */
   | { kind: 'remove-account'; runnerId: string }
@@ -546,6 +565,10 @@ export interface FailureAhead {
 export interface ChildFrame {
   entry: ChildPlanEntry;
   parent: TuiState;
+  /** How it is doing, as the tree says it, as of the last read; an older daemon has none. */
+  row?: TreePlanRow;
+  /** Where the cursor goes once the plan is read, for one opened from elsewhere: `open` opens that task too. */
+  aim?: { taskId: string; open?: true };
   /** Until the first read of the child lands, there is nothing to show of it yet. */
   reading: boolean;
   /** Its socket is down and the effects side is bringing it back; what is on screen may be behind. */
@@ -744,6 +767,15 @@ export interface TuiState {
    * has been produced, and only a run's own start check is authoritative.
    */
   isolationPreview: IsolationPreview | null | undefined;
+  /**
+   * The session changed last here, which the start screen names: `undefined`
+   * while that is not known, `null` where there is none.
+   */
+  lastGoal: LastGoal | null | undefined;
+  /** An answer that came while the user typed, held back so nothing moves under them: shown once the composer is empty; undefined for none. */
+  lastGoalHeld: LastGoal | null | undefined;
+  /** Enter opened the last goal and its session is on its way: a goal sent meanwhile would race it. */
+  openingLast: boolean;
   /** The newest preview read this surface started; an older answer is dropped. */
   isolationPreviewRead: number;
   /** The version check's one-time notice (ADR-0048), on the one start that shows it; empty on every other. */
@@ -782,6 +814,10 @@ export interface TuiState {
   /** When the planner's open turn was last heard from, and its call in flight (see `plannerPulse.ts`). */
   plannerPulse: PlannerPulse | null;
   overlay: Overlay | null;
+  /** What came up while a stop's question was being answered, shown once it is: see `holdStopQuestion`. */
+  overlaysBehind: Overlay[];
+  /** The viewed plan went and this one took its place with the words written there: the first Enter says where they would go. */
+  movedUnasked: boolean;
   /**
    * Approval prompts not yet shown. The planner blocks on each one, so they are
    * answered one at a time rather than stacking modals on top of each other.
@@ -931,6 +967,9 @@ export function continuesTask(task: TaskView | undefined): boolean {
   return task ? logContinues(task) : false;
 }
 
+/** Whether a task has an attempt under way, at work or waiting: what a stop or a plain message reaches. */
+export const taskUnderWay = (task: TaskView | undefined): boolean => !!task && (isTaskRunning(task) || task.status === 'awaiting_user');
+
 /** A task paused on a usage limit, whose composer resumes it now with what is typed. */
 export function resumesTask(task: TaskView | undefined): boolean {
   return task ? logResumes(task) : false;
@@ -976,10 +1015,18 @@ export function questionAbove(state: TuiState): { task: TaskView; question: stri
   return task && question ? { task, question } : null;
 }
 
-/** The plans below `taskId` of `plan` that wait at a checkpoint, however deep: the root's inbox does not hold them. */
-export function checkpointsBelow(tree: readonly ChildPlanEntry[], plan: string, taskId: string): number {
-  const of = (child: ChildPlanEntry): number => (child.checkpoints?.length ?? 0) + tree.filter((next) => next.parent === child.sessionId).reduce((sum, next) => sum + of(next), 0);
+/** Those plans as a question or an answer names them; nothing for none. */
+export const andBelow = (plans: number): string => (plans === 0 ? '' : ` and the ${plans === 1 ? 'plan' : `${plans} plans`} below it`);
+
+/** The questions below `taskId` of `plan` that wait on the person, however deep: one its subplanner is on is not among them. */
+export function leftToPersonBelow(tree: readonly ChildPlanEntry[], plan: string, taskId: string): number {
+  const of = (child: ChildPlanEntry): number => (child.leftToPerson?.length ?? 0) + tree.filter((next) => next.parent === child.sessionId).reduce((sum, next) => sum + of(next), 0);
   return tree.filter((child) => child.parent === plan && child.taskId === taskId).reduce((sum, child) => sum + of(child), 0);
+}
+
+/** How many plans still going hang below the plan `sessionId`: what a stop of it takes along. */
+export function livePlansBelow(tree: readonly ChildPlanEntry[], sessionId: string): number {
+  return tree.filter((child) => child.parent === sessionId).reduce((sum, child) => sum + (child.state === 'ended' ? 0 : 1) + livePlansBelow(tree, child.sessionId), 0);
 }
 
 /**
@@ -1079,6 +1126,9 @@ export const STATE_SCOPE = {
   providersKnown: 'workspace',
   isolationPreview: 'workspace',
   isolationPreviewRead: 'workspace',
+  lastGoal: 'workspace',
+  lastGoalHeld: 'workspace',
+  openingLast: 'session',
   versionCheckNotice: 'screen',
   knownUpdate: 'screen',
   runAutoMerge: 'session',
@@ -1095,6 +1145,8 @@ export const STATE_SCOPE = {
   // An approval prompt is the session's, and `leaveSession` drops it; any other
   // overlay is the person's and stays.
   overlay: 'screen',
+  overlaysBehind: 'session',
+  movedUnasked: 'session',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
   composerFiles: 'session',
@@ -1204,6 +1256,9 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     providersKnown: false,
     isolationPreview: undefined,
     isolationPreviewRead: 0,
+    lastGoal: undefined,
+    lastGoalHeld: undefined,
+    openingLast: false,
     versionCheckNotice: '',
     knownUpdate: null,
     runAutoMerge: null,
@@ -1217,6 +1272,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     plannerPause: null,
     plannerPulse: null,
     overlay: null,
+    overlaysBehind: [],
+    movedUnasked: false,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
     composerFiles: [],
@@ -1242,4 +1299,20 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     ...overrides,
     run: seedRun(overrides),
   };
+}
+
+/** The welcome with nothing asked yet: no session, and none on its way. */
+export function onStartScreen(state: TuiState): boolean {
+  return state.sessionId === null && !state.child && !state.taskView && state.tasks.length === 0 && state.planner === 'idle';
+}
+
+/** The goals the start screen offers to try: none until something can plan them. */
+export function startExamples(state: TuiState): readonly string[] {
+  const canPlan = state.runnersKnown && (state.runners.length > 0 || state.configuredProviders.length > 0);
+  return canPlan && onStartScreen(state) ? exampleGoalsFor(state.isolationPreview) : [];
+}
+
+/** Whether the composer holds words or files of the user's own: an example filled in and left as it was is not theirs yet. */
+export function draftStarted(state: TuiState): boolean {
+  return state.composerFiles.length > 0 || (state.editor.text !== '' && !startExamples(state).includes(state.editor.text));
 }

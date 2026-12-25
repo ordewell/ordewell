@@ -597,6 +597,46 @@ describe('HttpWebFetcher isBlockedHost null-address guard', () => {
   });
 });
 
+describe('HttpWebFetcher body encoding', () => {
+  const read = async (body: Buffer, contentType: string) => {
+    const fetchImpl = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: (name: string) => (name === 'content-type' ? contentType : null) },
+      body: (async function* () { yield body; })(),
+      text: async () => '',
+    });
+    return (await makeFetcher({ approval: allow, fetchImpl }).fetch('https://docs.example/')).output;
+  };
+  const bytes = (...parts: Array<string | number[]>) => Buffer.concat(parts.map((part) => (typeof part === 'string' ? Buffer.from(part, 'latin1') : Buffer.from(part))));
+  // "日本" in Shift_JIS, "Привет" in windows-1251.
+  const SJIS = [0x93, 0xfa, 0x96, 0x7b];
+  const CP1251 = [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2];
+
+  it.each([
+    ['the header', bytes('<p>', SJIS, '</p>'), 'text/html; charset=Shift_JIS', '日本'],
+    ['the header before the page', bytes('<meta charset="utf-8"><p>', CP1251, '</p>'), 'text/html;charset="windows-1251"', 'Привет'],
+    ['a meta charset', bytes('<html><head><meta charset="shift_jis"></head><p>', SJIS, '</p>'), 'text/html', '日本'],
+    ['a meta http-equiv', bytes('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251"><p>', CP1251, '</p>'), 'text/html', 'Привет'],
+    ['an XML declaration', bytes('<?xml version="1.0" encoding="windows-1251"?><p>', CP1251, '</p>'), 'application/xml', 'Привет'],
+    ['windows-1252 punctuation in', bytes('<p>', [0x93, 0x94, 0x96], '</p>'), 'text/html; charset=windows-1252', '\u201c\u201d\u2013'],
+    ['a byte order mark', Buffer.from('\ufeff{"name":"日本"}', 'utf16le'), 'application/json', '{"name":"日本"}'],
+  ])('reads a page in the encoding %s names', async (_where, body, contentType, text) => {
+    expect(await read(body, contentType)).toBe(text);
+  });
+
+  it.each([
+    ['no encoding', '<p>日本</p>', 'text/html'],
+    ['one that does not exist', '<p>日本</p>', 'text/html; charset=klingon'],
+    ['UTF-16 in a page that is not', '<meta charset="utf-16"><p>日本</p>', 'text/html'],
+    ['one only in a description', '<meta name="description" content="Send charset=windows-1251"><p>日本</p>', 'text/html'],
+    ['one only in a comment', '<!-- <meta charset="shift_jis"> --><p>日本</p>', 'text/html'],
+    ['one only in a text file about pages', '<meta charset="shift_jis">日本', 'text/plain'],
+  ])('reads UTF-8 where %s is named', async (_what, body, contentType) => {
+    expect(await read(Buffer.from(body), contentType)).toContain('日本');
+  });
+});
+
 describe('HttpWebFetcher body byte cap', () => {
   it('caps an oversized stream and reports truncation rather than OOMing', async () => {
     // A streaming body larger than the byte ceiling must stop reading and mark

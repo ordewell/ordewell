@@ -55,6 +55,8 @@ interface ChatInputProps {
   onEmptyChange?: (empty: boolean) => void;
   disabledReason?: string;
   prefill?: string;
+  /** A goal the user chose from the first screen, put in place of the draft; `seq` tells a second choice of the same one. */
+  chosen?: { text: string; seq: number } | null;
   /** A state cue of the host's, drawn under the composer while it is empty (#137). */
   hint?: string;
   /** What the host has said that decides whether a tip is news, such as whether any provider key is set. */
@@ -220,6 +222,7 @@ export default function ChatInput({
   onEmptyChange,
   disabledReason,
   prefill,
+  chosen,
   unsent,
   skills = [],
   hint,
@@ -414,6 +417,16 @@ export default function ChatInput({
       textareaRef.current?.focus();
     }
   }, [prefill]);
+
+  // One chosen for the composer before this one, which a session switch replaces, was that session's.
+  const takenRef = useRef(chosen);
+  useEffect(() => {
+    if (!chosen || chosen === takenRef.current) return;
+    takenRef.current = chosen;
+    setText(chosen.text);
+    pendingCursorRef.current = chosen.text.length;
+    textareaRef.current?.focus();
+  }, [chosen]);
 
   useEffect(() => {
     if (!unsent) return;

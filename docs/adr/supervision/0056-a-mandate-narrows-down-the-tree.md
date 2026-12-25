@@ -377,7 +377,7 @@ Judgment stays the planner's.
     it does any checkpoint. At Watch the root's planner is woken and holds no `steer`,
     and at Off it is not woken, so the user answers. Deeper, a question is its parent
     subplanner's to handle, and is never a list item for the user unless that parent
-    asks it as its own. A person who opens that parent's plan may answer it there, under
+    asks it as its own, or read it and left it (ADR-0053). A person who opens that parent's plan may answer it there, under
     that parent's own `steer`, as any checkpoint it holds (ADR-0055 D20).
   - Whether a question concerns an outward effect stays judgment: a question is free
     text, so ADR-0029's rule that the supervisor never approves one on an irreversible
@@ -662,6 +662,8 @@ Judgment stays the planner's.
 - 2026-12-22 — from review: a turn's allowance is sized by its subplanner's own calls, where one large task call could refuse a finished child its closing turn; an ACP agent's turn total is an aggregate and sizes nothing (M5); and a child that holds `effect` is told the commands it covers and shown the push and the CI wait (M9).
 - 2026-12-22 — from a live run: a question's ten minutes at Act do not run while the planner that must answer it has its own question open, and start whole once that is over (M8). A question two levels down was rejected after ten minutes while a person still had it in front of them, asked again one level up.
 - 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.
+- 2026-12-25: M8: a question its subplanner read and left reaches the user's list from any depth (ADR-0053).
 - 2026-12-25 — from the first real trial, where two of three children ended with no report after 24 and 26 million tokens: what the report needs is kept from the node's own tasks, its subplanner is told early and has one last turn, a child that ended for its budget is raised as it is continued, its plan is weighed against its budget as it is written, and a wait for budget or a place is shown (M5).
 - 2026-12-25 — a child's approvals are its parent's, where they were allowlist mode whatever the parent's were (M8).
 - 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).
+- 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.

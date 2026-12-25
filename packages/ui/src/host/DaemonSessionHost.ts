@@ -1,7 +1,7 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
   SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
@@ -23,6 +23,7 @@ import type { ChatSessionHost, ChatTurn, TurnOutcome } from './ChatSessionHost';
 import { runSettingRiskConfirmations } from './confirmations';
 import { daemonCall, LostCall, messageOf, type DaemonRouteParams, type DaemonTransport, type HolderView, type JoinRefusal, type JoinResult } from './daemonTransport';
 import { DaemonChildHost } from './DaemonChildHost';
+import { FollowedChild } from './FollowedChild';
 import { daemonWebviewSession } from './daemonWebviewSession';
 import { DaemonSessionStream, type DaemonSessionState } from './DaemonStream';
 import type { Confirm, HostEnv } from './hostEnv';
@@ -56,6 +57,8 @@ export interface SessionSnapshotView {
   presence: Readonly<Record<string, readonly ConnectedMachine[]>>;
   /** The machine doing the work closed this window's connection, in its words; null while connected. */
   disconnected: string | null;
+  /** Every plan below the session, as the tree last said, parents before their children. */
+  children: readonly ChildPlanEntry[];
   /**
    * How many times the socket said the workspace's session list or pins
    * changed with no session frame to say it (`sessions_changed`): a pin or an
@@ -88,6 +91,8 @@ export type HeldLink =
 /** What only the frame can do for the session: open a tab, a file, the plan panel. */
 export interface SessionNavigator {
   openTask(taskId: string, view: 'chat' | 'changes', options?: { preview?: boolean }): void;
+  /** Show the log of a task of the child plan `childId`; absent where the frame has no place for one. */
+  openChildTask?(childId: string, taskId: string, title: string): void;
   openFile(path: string): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow for it. */
   showPlan(): void;
@@ -360,6 +365,8 @@ export class DaemonSessionHost {
   private readonly chat: ChatSessionHost;
   /** The plans below the open session (ADR-0055 D20), read through the daemon's child routes and the child's own socket. */
   private readonly children: DaemonChildHost;
+  /** The child plans a task tab is open on, or was. */
+  private readonly followed = new Map<string, FollowedChild>();
   private readonly ports = new Set<(msg: HostToWebview) => void>();
   private readonly sticky = new Map<HostToWebview['type'], HostToWebview>();
   private readonly taskLogs = new Map<string, TaskLogViewHost>();
@@ -493,6 +500,11 @@ export class DaemonSessionHost {
         if (message.type === 'childOpening') this.navigator?.showPlanner?.();
         this.emit(message);
       },
+      openTaskLog: (childId, taskId, title) => {
+        if (!this.navigator?.openChildTask) return false;
+        this.navigator.openChildTask(childId, taskId, title);
+        return true;
+      },
     });
     this.router = new ChatRouter(this.view.conversation, {
       generating: () => this.generating,
@@ -521,6 +533,8 @@ export class DaemonSessionHost {
           return { text: answer.text, ...(answer.attachments?.length ? { attachments: answer.attachments } : {}) };
         },
       },
+      sessionId: () => this.sessionId,
+      childPlans: () => this.children.plans(),
       tasks: () => this.planTasks(),
       advancesOnItsOwn: () => this.view.run.current.activity?.advancesOnItsOwn === true,
       mergeGate: async (taskId) => (await this.call('plans.mergeGate', { sessionId: this.sessionId, taskId })).mergeGate.map((t) => t.id),
@@ -543,7 +557,7 @@ export class DaemonSessionHost {
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => this.agents.windowFocused());
     const sessionId = options.newSessionId ?? mintSessionId();
-    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
+    this.snapshot = { sessionId, goal: '', state: INITIAL_HOST_STATE, held: null, restored: false, readOnly: false, link: null, presence: {}, disconnected: null, children: [], sessionsRevision: 0, leftovers: { revision: 0, freed: null, deleted: null } };
     this.follow(sessionId);
   }
 
@@ -880,6 +894,30 @@ export class DaemonSessionHost {
     return log;
   }
 
+  /** A plan below the open session, followed for as long as a task tab is open on it. */
+  childPlan(childId: string): FollowedChild {
+    let child = this.followed.get(childId);
+    if (!child) {
+      const subscribeChild = this.transport.subscribeChild?.bind(this.transport);
+      child = new FollowedChild(childId, {
+        call: (route, params, body) => this.call(route, params, body),
+        ...(subscribeChild ? { subscribeChild } : {}),
+        rootId: () => this.sessionId,
+        accountLimits: () => this.snapshot.state.accountLimits,
+        openFile: (path) => this.navigator?.openFile(path),
+      });
+      this.followed.set(childId, child);
+    }
+    return child;
+  }
+
+  /** Another session is shown from here on: the tabs on the last one's plans go with it. */
+  private leaveFollowed(next?: string): void {
+    if (next === this.sessionId) return;
+    for (const child of this.followed.values()) child.close();
+    this.followed.clear();
+  }
+
   /** A task of the run as it stands, with its plan label. */
   task(taskId: string): { task: RunTask; label: string } | undefined {
     for (const placed of walkPlan(this.view.run.current.tasks)) {
@@ -1179,6 +1217,7 @@ export class DaemonSessionHost {
 
   /** What a held session's saved state draws: its conversation, the plan, its run if the file carries one, and no socket. */
   private showReadOnly(sessionId: string, saved: SessionResponse): void {
+    this.leaveFollowed(sessionId);
     this.leaveHolder(sessionId);
     this.dispose();
     this.cancelRejoin();
@@ -1190,6 +1229,7 @@ export class DaemonSessionHost {
       disconnected: null,
       sessionId,
       goal: saved.meta.goal,
+      children: [],
       restored: false,
       readOnly: true,
       state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }),
@@ -1217,6 +1257,7 @@ export class DaemonSessionHost {
 
   /** The workspace's host is let go (tests): its window hooks and the catalog's own re-reads stop. */
   release(): void {
+    this.leaveFollowed();
     for (const gone of [...this.letGo]) gone(false);
     this.dispose();
     this.offFocus();
@@ -1226,6 +1267,7 @@ export class DaemonSessionHost {
   dispose(): void {
     // The plans below the session left go with it.
     this.children.leave();
+    for (const child of this.followed.values()) child.pause();
     this.cancelRejoin();
     this.cancelHolderWatch();
     this.stopWatching?.();
@@ -2368,6 +2410,7 @@ export class DaemonSessionHost {
   }
 
   private switchTo(sessionId: string, fresh: boolean, goal: string, link: Pick<SessionSnapshotView, 'held' | 'link'> = { held: null, link: null }): void {
+    this.leaveFollowed(sessionId);
     this.leaveHolder(sessionId);
     this.cancelHolderWatch();
     this.dispose();
@@ -2381,7 +2424,7 @@ export class DaemonSessionHost {
     this.leaveHeldRunners();
     this.dock = null;
     const same = sessionId === this.sessionId;
-    this.update({ sessionId, goal, opening: undefined, ...link, restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
+    this.update({ sessionId, goal, opening: undefined, ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
     this.emit({ type: 'restoreChat' });
     this.view.conversation.reset();
     this.view.run.reset();
@@ -2454,7 +2497,8 @@ export class DaemonSessionHost {
         return;
       }
       if (!isFrame(event.frame)) return;
-      this.rejoinBackoff.reset();
+      // A socket that greets and then closes, each time, is no success: the pause goes on growing.
+      if (event.frame.type !== 'connected') this.rejoinBackoff.reset();
       // Unstamped and about the machine, not this session: no transcript or run is drawn from it.
       if (isAccountsChanged(event.frame)) { this.accountsChanged(); return; }
       if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }
@@ -2656,6 +2700,10 @@ export class DaemonSessionHost {
   }
 
   private emit(msg: HostToWebview): void {
+    if (msg.type === 'children') {
+      this.update({ children: msg.children });
+      for (const child of this.followed.values()) child.refresh(msg.children);
+    }
     if (STICKY.has(msg.type)) this.sticky.set(msg.type, msg);
     const state = reduceHost(this.snapshot.state, { ...msg, now: Date.now() });
     if (state !== this.snapshot.state) this.update({ state });

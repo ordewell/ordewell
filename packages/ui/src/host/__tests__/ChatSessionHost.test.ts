@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createTask, type DaemonErrorCode, type ExecutionCommand, type MergeWordingHandoff, type Task, type TaskRevertPreview } from '@ordewell/core';
+import { createTask, type ChildPlanEntry, type DaemonErrorCode, type ExecutionCommand, type MergeWordingHandoff, type Task, type TaskRevertPreview } from '@ordewell/core';
 import { ChatSessionHost, type ChatTurn, type SessionPort, type TurnOutcome } from '../ChatSessionHost';
 import type { ConfirmationRequest } from '../confirmations';
 import { ConversationViewHost } from '../ConversationViewHost';
@@ -22,6 +22,10 @@ function harness(answer: (text: string, turn: ChatTurn) => TurnOutcome | Promise
   const state = {
     busy: false,
     answering: 0,
+    session: 's1',
+    plans: [] as ChildPlanEntry[],
+    /** What happens while a question is up. */
+    meanwhile: () => {},
     tasks: [] as Task[],
     advances: false,
     gate: [] as string[],
@@ -54,6 +58,8 @@ function harness(answer: (text: string, turn: ChatTurn) => TurnOutcome | Promise
       }
     },
     tasks: () => state.tasks,
+    sessionId: () => state.session,
+    childPlans: async () => state.plans,
     advancesOnItsOwn: () => state.advances,
     mergeGate: vi.fn(async () => state.gate),
     revertPreview: vi.fn(async () => state.preview),
@@ -64,6 +70,7 @@ function harness(answer: (text: string, turn: ChatTurn) => TurnOutcome | Promise
     },
     ask: async (request) => {
       asked.push(request);
+      state.meanwhile();
       return state.reply === 'accept' ? request.choices[0]?.id : state.reply;
     },
     starting: async (start) => {
@@ -343,6 +350,51 @@ describe('ChatSessionHost system commands', () => {
   });
 
   describe('Skip of a task that has not started (ADR-0029)', () => {
+    describe('a stop of a delegated task', () => {
+      const plan: ChildPlanEntry = { sessionId: 'k1', parent: 's1', node: 'root/1', taskId: 'd', title: 'Reports', depth: 1, state: 'working' };
+      const delegating = () => {
+        const h = harness();
+        h.state.tasks = [{ ...createTask({ id: 'd', order: 1, title: 'Reports' }), type: 'delegated' }, createTask({ id: 'p', order: 2, title: 'Plain' })];
+        h.state.plans = [plan, { ...plan, sessionId: 'k2', parent: 'k1', taskId: 'n', depth: 2 }];
+        return h;
+      };
+
+      it('asks first, naming the plan and what goes with it, and asks nothing of another task', async () => {
+        const h = delegating();
+        await h.chat.systemCommand('cancel', 'p');
+        expect(h.asked).toEqual([]);
+        await h.chat.systemCommand('cancel', 'd');
+        expect(h.asked).toEqual([{ kind: 'stop_plan', message: 'Stop the plan "Reports"?', detail: 'Its subplanner, its running tasks and the plan below it stop. The rest of the run goes on.', choices: [{ id: 'stop', label: 'Stop the plan' }] }]);
+        expect(h.executed).toEqual([{ command: 'stop_task', task: 'p' }, { command: 'stop_task', task: 'd' }]);
+      });
+
+      it('stops nothing on a no', async () => {
+        const h = delegating();
+        h.state.reply = null;
+        await h.chat.systemCommand('cancel', 'd');
+        expect(h.executed).toEqual([]);
+      });
+
+      it('refuses where a later attempt took the task while it was asked', async () => {
+        const h = delegating();
+        h.state.meanwhile = () => { h.state.plans = [{ ...plan, state: 'ended' }, { ...plan, sessionId: 'k9' }]; };
+        await h.chat.systemCommand('cancel', 'd');
+        expect(h.executed).toEqual([]);
+        expect(h.refused).toEqual(['"Reports" was started again while you were asked. The new attempt goes on: stop it if you mean that one.']);
+      });
+    });
+
+    it.each(['cancel', 'skip', 'markComplete', 'revertTask', 'forceStart'])('sends a %s answered after the window went to another session to neither', async (command) => {
+      const h = harness();
+      h.state.tasks = [{ ...createTask({ id: 'a', order: 1, title: 'Build' }), ...(command === 'cancel' ? { type: 'delegated' as const } : {}) }, { ...createTask({ id: 'b', order: 2, title: 'Ship' }), dependencies: ['a'] }];
+      h.state.plans = [{ sessionId: 'k1', parent: 's1', node: 'root/1', taskId: 'a', title: 'Build', depth: 1, state: 'working' }];
+      h.state.gate = ['b'];
+      h.state.meanwhile = () => { h.state.session = 's2'; };
+      await h.chat.systemCommand(command, 'a');
+      expect(h.asked).toHaveLength(1);
+      expect(h.executed).toEqual([]);
+    });
+
     it('skips a task nothing waits on, asking nothing', async () => {
       const h = harness();
       h.state.tasks = [ai('a', 1, 'Build'), ai('b', 2, 'Docs', { type: 'user' })];

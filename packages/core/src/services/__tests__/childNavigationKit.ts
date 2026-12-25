@@ -12,7 +12,7 @@ import { MIN_DELEGATED_TOKENS } from '../runSettingsDefaults';
 import type { SessionMessage } from '../SessionMessage';
 import type { IAiService } from '../AiService';
 import type { IRunner } from '../../interfaces/IRunner';
-import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
+import { createTask, type LegacyPlanState, type RunSettings, type Task } from '../../models/Task';
 import { fakeConfig, FakeRunnerSession } from '../../testing';
 import { saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
@@ -95,24 +95,25 @@ export const DONE: Turn = async (tools) => {
 
 export const REPLY: Turn = async () => undefined;
 
-/** `autonomous` is the root's level, which a child's mandate holds: Full unless it is false. */
-export interface TreeOptions { runner: IRunner; tasks?: Task[]; parallel?: number; autonomous?: boolean }
+/** `autonomous` is the root's level, which a child's mandate holds: Full unless it is false. `above`: the root planner's own turns. */
+export interface TreeOptions { runner: IRunner; tasks?: Task[]; parallel?: number; autonomous?: boolean; level?: RunSettings['supervisorLevel']; above?: Turn[] }
 
 /** A root over delegated tasks, each child's planner reading its task's own turns: `{ d: [...], n: [...] }`. */
-export function tree(turns: Record<string, Turn[]>, { runner, tasks = [delegated({ grants: ['delegate'] })], parallel = 3, autonomous = true }: TreeOptions) {
+export function tree(turns: Record<string, Turn[]>, { runner, tasks = [delegated({ grants: ['delegate'] })], parallel = 3, autonomous = true, level = 'off', above: aboveTurns }: TreeOptions) {
   const root = repo();
   const planners = Object.fromEntries(Object.entries(turns).map(([id, script]) => [id, scriptedPlanner(script)]));
+  const above = scriptedPlanner(aboveTurns ?? []);
   const frames: SessionMessage[] = [];
   const config = fakeConfig({ maxParallelSessions: parallel, autonomousMode: autonomous });
   const parent = makeSession({
     runner, isolation: isolation(), workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root', broadcast: (frame) => frames.push(frame),
-    config,
-    settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: 5_000_000, mergeAtGatesAutomatically: false } }),
+    config, ...(aboveTurns ? { aiService: { reset: vi.fn(), ...above.service } as unknown as IAiService } : {}),
+    settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: level, delegationTokens: 5_000_000, mergeAtGatesAutomatically: false } }),
     delegationOffered: true,
     childDeps: (task) => ({ aiService: { reset: vi.fn(), ...planners[task.id].service } as unknown as IAiService, fsAdapter: { ...fakeFs(), getWorkspaceRoot: () => root } }),
   });
   parent.loadPlan(planOf(tasks), 'the root goal', root, { sessionId: 'session-root' });
-  return { root, parent, planners, frames, config };
+  return { root, parent, planners, above, frames, config };
 }
 
 export const WAIT = { timeout: 20_000 };

@@ -34,6 +34,8 @@ import {
   type LeftoverSweepResult,
   type IWorktreeIsolation,
   LeftoverSweep,
+  findLastGoal,
+  type LastGoal,
   type AccountsResponse,
   type AddAccountRequest,
   type RunnerAccount,
@@ -157,6 +159,7 @@ import {
 import { ChildStreams } from './childStreams';
 import { StreamSequence } from './streamSequence';
 import { HeldStreams, SLOW_SOCKET_BYTES } from './heldStream';
+import { frameForPhone } from '../phone/lightCopy';
 import { WebConfig, type PlannerPick } from '../adapters/WebConfig';
 import { daemonPlannerChoice, PLANNER_CHOICE_ENV } from '../adapters/daemonPlannerChoice';
 import { sessionPlannerChoice } from '../adapters/sessionPlannerChoice';
@@ -647,6 +650,15 @@ export class OrchestratorPool {
     });
   }
 
+  /** The session the user changed last in `workspace`, for a start screen; null where there is none. */
+  lastGoal(workspace: string): Promise<LastGoal | null> {
+    const ws = workspaceKey(workspace);
+    return findLastGoal(ws, {
+      isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
+      running: (sessionId) => this.listedActivity(sessionId, ws).run !== undefined,
+    });
+  }
+
   /**
    * Delete a session the sweep found unused, as a delete by hand does but
    * never past anything: work the user's branch lacks refuses it, and so does
@@ -939,7 +951,14 @@ export class OrchestratorPool {
       const runner = task && assignedRunnerOf(task);
       if (runner) monitor?.invalidate(runner);
     }
-    this.send(sessionId, workspace, JSON.stringify({ ...msg, ...this.sequence.next(sessionId) } satisfies SessionFrame));
+    const frame = { ...msg, ...this.sequence.next(sessionId) } satisfies SessionFrame;
+    const whole = JSON.stringify(frame);
+    const sockets = [...(this.clients.get(sessionId) ?? [])];
+    const phones = sockets.filter((ws) => this.metered.has(ws));
+    if (phones.length === 0) return this.send(sessionId, workspace, whole);
+    this.send(sessionId, workspace, whole, sockets.filter((ws) => !this.metered.has(ws)));
+    // The same message under the same number: a phone's may be the shorter for a very large session.
+    this.send(sessionId, workspace, frameForPhone(frame, whole), phones);
   }
 
   private someSocket(sessionId: string, workspace: string | undefined, is: (ws: WebSocket) => boolean): boolean {

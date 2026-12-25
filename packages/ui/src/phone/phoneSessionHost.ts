@@ -9,6 +9,13 @@ import type { PhoneTransport } from './phoneTransport';
 /** The built-in commands that make sense in one session on a phone: the rest set something up on the computer or leave the session. */
 export const PHONE_COMMANDS: ReadonlySet<string> = new Set(['compact']);
 
+/**
+ * How often a session is opened by itself in a row when no answer comes. The
+ * connection is every screen's: one tunnel may break it once, but twice may be
+ * this load, which would break it at each return, the list of sessions' too.
+ */
+const MOST_LOST = 2;
+
 /** The app's own dialog; no answer, or one that was not offered, is no. */
 function confirmOver(bridge: PhoneBridge): Confirm {
   return async (request) => {
@@ -46,11 +53,24 @@ export class PhoneSessionHost extends DaemonSessionHost {
     return this.sessionId === this.start.sessionId;
   }
 
+  /** Whether it is no longer opened by itself: that is the person's to ask. */
+  get leftAlone(): boolean {
+    return !this.showing && this.phone.lostLoads - this.lostBefore >= MOST_LOST;
+  }
+
+  private lostBefore = 0;
+
   /** Opens the page's session, unless it is already open: its own socket keeps it from then on. */
   async show(): Promise<void> {
-    if (this.showing || this.getSnapshot().opening !== undefined) return;
+    if (this.showing || this.leftAlone || this.getSnapshot().opening !== undefined) return;
     if ((await this.phone.status()).state !== 'connected') return;
     await this.open(this.start.sessionId);
+  }
+
+  /** The person asks for it again, after it did not load: now, or once there is a connection. */
+  async tryAgain(): Promise<void> {
+    this.lostBefore = this.phone.lostLoads;
+    await this.show();
   }
 
   override async open(sessionId: string): Promise<void> {

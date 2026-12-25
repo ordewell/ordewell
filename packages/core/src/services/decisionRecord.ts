@@ -49,6 +49,8 @@ export interface RecordContext {
   userWords: readonly UserWords[];
   /** Applied to what is kept, after the constraint check has read the raw words (ADR-0061 P1). */
   redact: (text: string) => string;
+  /** The planner is a subplanner, whose goal and answers are the plan above's words and nobody's constraint. */
+  below?: boolean;
   /** A checkpoint's cleanup, which only retires and merges. */
   cleanup?: boolean;
 }
@@ -111,7 +113,7 @@ export function changeRecord(record: readonly DecisionRecordEntry[], change: Rec
     if (twice !== undefined) return fail(`it names ${twice} twice.`);
     const quoted = squeeze(text);
     if (input.kind === 'constraint' && !heard.some((words) => words.includes(quoted))) {
-      return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. Quote them, or record a decision.`);
+      return fail(`a constraint is the user's words, verbatim: "${text}" is not in any of their messages. ${context.below ? 'Your goal and what the plan above answers are that plan\'s words: record a decision. What the user said that binds you is told you as theirs, and needs no entry.' : 'Quote them, or record a decision.'}`);
     }
     const constraint = standing.find((entry) => entry.kind === 'constraint' && targets.includes(entry.id));
     if (constraint && !(input.kind === 'constraint' && targets.length === 1 && saidAfter(constraint, quoted))) {

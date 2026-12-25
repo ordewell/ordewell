@@ -1,7 +1,8 @@
 /**
  * The pairing QR code (ADR-0088): a URI the computer shows and the phone's
  * camera opens, with everything the phone needs to pair and nothing the relay
- * learns. It never passes through the relay.
+ * learns. It never passes through the relay but sealed under a code a person
+ * types (`remote/noise/typedCode.ts`).
  */
 import {
   type WireResult, RELAY_LIMITS, accept, encoded, isBase64urlOf, isDisplayName, isKey, refuse,
@@ -19,7 +20,7 @@ export interface PairingInvite {
   noise: string;
   /** 16 random bytes naming this pending pairing. The relay sees it. */
   pairing: string;
-  /** 32 random bytes, the Noise psk. Only the QR code carries it. */
+  /** 32 random bytes, the Noise psk. Only the QR code carries it, or an invite sealed under a typed code. */
   secret: string;
   /** Unix seconds; the invite is refused from this second on. */
   expires: number;

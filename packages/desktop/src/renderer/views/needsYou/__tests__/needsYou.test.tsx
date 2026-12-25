@@ -108,6 +108,26 @@ describe('the Needs you list', () => {
     expect(daemon.calls('plans.answerEscalation')).toEqual([]);
   });
 
+  it('says where a wait below the root comes from, and opens it in the plan that holds it', async () => {
+    // Its task shares an id with one of the root's own.
+    const below: Escalation = { id: 'checkpoint:below:1', kind: 'checkpoint', task: { id: 't1', ref: '1/2:#3', title: 'Quote the values' }, plan: { sessionId: 'nested', node: '1/2', titles: ['Reports', 'CSV writer'] }, reason: 'Checkpoint: Which separator?', options: [{ id: 'approve', label: 'Approve' }] };
+    const { store, host, daemon } = await mount({ 'plans.answerEscalation': ok({ ok: true }) }, { ...RUN, escalations: [below] });
+    const handle = vi.spyOn(host, 'handle').mockResolvedValueOnce(undefined);
+    const item = within(within(screen.getByRole('navigation', { name: 'Sessions' })).getByText('1/2:#3 Quote the values').closest('li') as HTMLElement);
+    expect(item.getByText('In plan 1/2: Reports › CSV writer')).toBeInTheDocument();
+    fireEvent.click(item.getByRole('button', { name: 'Open 1/2:#3 Quote the values' }));
+    expect(handle).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested', taskId: 't1' });
+    // Left open, the popover would lie over the plan it opened, out of the keyboard's reach.
+    act(() => store.setOverlay('needsYou'));
+    handle.mockResolvedValueOnce(undefined);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Needs you' })).getByRole('button', { name: /^Open 1\/2:#3/ }));
+    expect(screen.queryByRole('dialog', { name: 'Needs you' })).toBeNull();
+    expect(selectedTask(host)).toBeNull();
+    fireEvent.click(item.getByRole('button', { name: /^Approve/ }));
+    await waitFor(() => expect(daemon.calls('plans.answerEscalation')).toHaveLength(1));
+    expect(JSON.stringify(daemon.calls('plans.answerEscalation'))).toContain('checkpoint:below:1');
+  });
+
   it('leads each item with its task title and gives the kind a status word in the colour of its status', async () => {
     await mount();
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });

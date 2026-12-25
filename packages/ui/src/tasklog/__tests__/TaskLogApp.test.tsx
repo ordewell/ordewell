@@ -138,7 +138,8 @@ describe('a child runner chat', () => {
 
   it('says why the runner takes no message, in place of the box', () => {
     render(<TaskLogApp />);
-    init({ child: { id: 'nested', note: 'This child plan has ended, so it only reads.' }, working: true });
+    init({ child: { id: 'nested', plan: 'Reports', note: 'This child plan has ended, so it only reads.' }, working: true });
+    expect(screen.getByText('In Reports')).toBeTruthy();
     expect(screen.getByRole('note')).toHaveTextContent('This child plan has ended, so it only reads.');
     expect(screen.queryByPlaceholderText(/Message the task/)).toBeNull();
     expect(screen.getByText('hello from the agent')).toBeTruthy();

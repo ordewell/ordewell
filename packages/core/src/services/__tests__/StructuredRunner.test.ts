@@ -1309,3 +1309,88 @@ describe('StructuredRunner: a runner that exits while it starts', () => {
     expect(runner.activeCount).toBe(0);
   });
 });
+
+describe('a reminder after a compaction (ADR-0018 C3)', () => {
+  /** A runner that takes nothing mid-turn, whose turns end when the test says. */
+  async function idleable(overrides: Partial<RunnerSpawnOptions> = {}, holdsRules = false) {
+    const sent: string[] = [];
+    const starts: unknown[] = [];
+    let emit!: (event: AgentEvent) => void;
+    let end!: () => void;
+    let handler: TaskToolHandler | undefined;
+    const createAdapter = () => ({
+      agentId: 'fake', ...(holdsRules ? { holdsRules } : {}),
+      start: async (opts: unknown) => { starts.push(opts); },
+      mcpAttached: async () => true,
+      send: (text: string, onEvent: (event: AgentEvent) => void) => {
+        sent.push(text);
+        emit = onEvent;
+        return new Promise<void>((resolve) => { end = () => { onEvent({ type: 'turn_end' }); resolve(); }; });
+      },
+      invokeCommand: async (name: string, _args: string, onEvent: (event: AgentEvent) => void) => { sent.push(`/${name}`); onEvent({ type: 'turn_end' }); },
+      onProcessExit: () => {}, nativeSessionId: () => null, interrupt: async () => true, answerPermission: () => false, dispose: () => {}, kill: () => {},
+    }) as unknown as TaskModeAgentAdapter;
+    const server = {
+      issueTaskToken: async (_scope: unknown, h: TaskToolHandler) => { handler = h; return { token: 't', url: 'http://127.0.0.1:1', headers: {} }; },
+      revoke: () => {},
+    } as unknown as OrdewellMcpServer;
+    const session = await new StructuredRunner({ createAdapter, mcp: server }).spawn(options(overrides));
+    await until(() => sent.length === 1);
+    return { session, sent, starts, ask: (question: string) => handler!.checkpoint!({ question }, { signal: new AbortController().signal }), emit: (e: AgentEvent) => emit(e), end: async () => { end(); await tick(); }, complete: () => handler!.taskComplete!({ status: 'done', summary: 'did it' }, { signal: new AbortController().signal }) };
+  }
+
+  it('keeps one waiting, the newest, however often the runner compacts', async () => {
+    const h = await idleable();
+    h.session.remind('first');
+    h.session.remind('second');
+    expect(h.session.queued().map((m) => m.text)).toEqual(['second']);
+    await h.end();
+    expect(h.sent).toEqual(['Do the task', 'second']);
+    h.session.kill();
+  });
+
+  it('hands on a checkpoint\'s answer as something the task was told', async () => {
+    const answers: string[] = [];
+    const h = await idleable({ onCheckpointAnswer: (text) => answers.push(text) });
+    h.session.onToolCheckpoint(async () => ({ kind: 'rejected', reason: 'use Postgres' }));
+    await h.ask('SQLite?');
+    expect(answers).toEqual(['(your checkpoint: SQLite?) rejected: the user said no — use Postgres']);
+    h.session.kill();
+  });
+
+  it('drops the waiting one as the task reports it ended, and takes no other', async () => {
+    const h = await idleable();
+    h.session.remind('first');
+    await h.complete();
+    h.session.remind('late');
+    expect(h.session.queued()).toEqual([]);
+    await h.end();
+    expect(h.sent).toEqual(['Do the task']);
+    h.session.kill();
+  });
+
+  it('sends a held one ahead of the next message and opens no turn for it, nor spoils a command', async () => {
+    const h = await idleable();
+    await h.end();
+    h.session.remind('what binds you', { hold: true });
+    await tick();
+    expect(h.sent).toEqual(['Do the task']);
+    h.session.invokeCommand!('stats');
+    await tick();
+    h.session.sendMessage('go on');
+    await until(() => h.sent.length === 3);
+    expect(h.sent.slice(1)).toEqual(['/stats', 'what binds you\n\n---\n\ngo on']);
+    h.session.kill();
+  });
+
+  it('puts the rules in the instructions of a runner that holds them, and leaves them in the first message of any other', async () => {
+    const overrides = { prompt: 'RULES\n\nDo the task', standing: { rules: 'RULES', prompt: 'Do the task' } };
+    const holds = await idleable(overrides, true);
+    expect(holds.sent).toEqual(['Do the task']);
+    expect(holds.starts[0]).toMatchObject({ rules: 'RULES' });
+    const other = await idleable(overrides);
+    expect(other.sent).toEqual(['RULES\n\nDo the task']);
+    holds.session.kill();
+    other.session.kill();
+  });
+});

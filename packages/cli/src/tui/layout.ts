@@ -5,7 +5,7 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { checkpointsBelow, continuesTask, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState } from './state';
+import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, planRows, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, selectedPlanRow, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type PlanRow, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow } from './state';
 import { runnerRowChoice } from './runnerChoice';
 import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, formatTokenCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -171,7 +171,7 @@ export function footerHints(state: TuiState): string[] {
     if (state.taskEditor) {
       return ['type to edit prompt', 'pgup/pgdn scroll', 'alt-enter newline', 'enter save', 'esc cancel'];
     }
-    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', true)];
+    if (state.child) return [...(planPaneOpen(state) ? [] : ['esc back']), ...planFooterHints(selected, rootFrame(state).status === 'executing', viewOnly(state) ? 'ended' : 'live')];
     return [...(escHint ? [escHint] : []), ...planFooterHints(selected, state.status === 'executing')];
   }
   // The detail-all toggle names the direction it will go, like `m done` does.
@@ -185,7 +185,7 @@ export function footerHints(state: TuiState): string[] {
     readOnly ? 'read-only' : '/help',
     ...checkpointHints,
     ...(stopRunnerHint ? [stopRunnerHint] : []),
-    'tab plan',
+    startExamples(state).length > 0 && !draftStarted(state) ? 'tab example' : 'tab plan',
     ...detailHint,
     // A task view names its own Esc, in its header.
     ...(childHolds ? ['esc takes back the newest', 'ctrl-s sends all now'] : state.child && !tv ? ['esc back'] : []),
@@ -479,7 +479,8 @@ function runHold(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>)
  */
 export function runHints(state: Pick<TuiState, 'status' | 'run' | 'runMerge' | 'child'>): string[] {
   const hold = runHold(state);
-  const waiting = needsYou(state.run.escalations)?.count ?? 0;
+  // A plan below the root has questions its subplanner answers: only those it left are the person's.
+  const waiting = state.child ? state.child.entry.leftToPerson?.length ?? 0 : needsYou(state.run.escalations)?.count ?? 0;
   if (hold.length > 0 || waiting === 0) return hold;
   return [`${waiting} ${waiting === 1 ? 'needs' : 'need'} you`, `${waiting} waiting`];
 }
@@ -489,7 +490,7 @@ export const runHint = (state: TuiState): string => runHold(state)[0] ?? '';
 
 /** The status row's count of what waits on the person (ADR-0053); nothing while the list is empty. */
 export function inboxHint(state: TuiState): string {
-  const waiting = needsYou(state.run.escalations)?.count ?? 0;
+  const waiting = needsYou(rootFrame(state).run.escalations)?.count ?? 0;
   return waiting > 0 ? `${waiting} waiting: /inbox` : '';
 }
 
@@ -657,7 +658,7 @@ function chatParts(state: TuiState, rows: number, cols: number): ChatParts {
   // turns that have not gone out yet, and they travel where a sent message
   // would have appeared. A task's queue is its own, taken back one at a time.
   const bubbles = tv ? taskQueuedRows(state, cols) : [...queuedPromptRows(state, cols), ...composerFileRows(state, cols)];
-  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...presenceHeaderLines(state, rows, cols), ...childHeaderLines(state, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
+  const taskHeader = [...remoteHeaderLines(state, rows, cols), ...presenceHeaderLines(state, rows, cols), ...childHeaderLines(state, rows, cols), ...(tv ? taskHeaderLines(state, tv, cols) : [])];
   // The usage rows are the session's (or the opened task's), not lines of the
   // transcript: they keep the pane's bottom rows while everything above them
   // scrolls — unless the pane is a single row, which belongs to the conversation.
@@ -782,22 +783,53 @@ function childPathLine(state: TuiState, cols: number): string {
  * that changes what can be done here. Only the plan above can continue an ended
  * child, and only the root's route does, so that is all that is ever offered.
  */
-function childHeaderLines(state: TuiState, cols: number): string[] {
+function childHeaderLines(state: TuiState, rows: number, cols: number): string[] {
   const { child } = state;
   if (!child) return [];
   const path = childPathLine(state, cols);
   if (child.lost) return [path, style.yellow(truncate('Reconnecting to this plan…', cols))];
   if (child.entry.state === 'ended') {
     const task = child.entry.taskId && !child.parent.child ? findTask(child.parent.tasks, child.entry.taskId) : undefined;
-    return [path, style.grey(truncate(`Ended: read-only.${task?.continuable ? ' esc, then l continues it.' : ''}`, cols))];
+    const tokens = childTokens(state);
+    const next = task?.continuable ? ' esc, then l continues it.' : '';
+    // What can be done here comes first, so it outlasts what was spent where both do not fit.
+    const said = `Ended: read-only.${next}`;
+    const whole = tokens ? `${said} ${formatTokenCount(tokens.spent)} tokens spent.` : said;
+    return [path, style.grey(width(whole) <= cols ? whole : truncate(said, cols))];
   }
-  return child.entry.refused ? [path, style.yellow(truncate(sanitize(child.entry.refused).replace(/\s+/g, ' ').trim(), cols))] : [path];
+  if (child.entry.refused) return [path, style.yellow(truncate(sanitize(child.entry.refused).replace(/\s+/g, ' ').trim(), cols))];
+  // A log on screen has header rows of its own, and a pane this short is the conversation's.
+  const standing = state.taskView || rows < 8 ? '' : childStanding(state, cols);
+  return standing ? [path, style.grey(standing)] : [path];
+}
+
+/** What everything under the viewed plan spent and what is left, by the plan above, which hears of every change; else as last read. */
+function childTokens(state: TuiState): { spent: number; left: number } | undefined {
+  const { child } = state;
+  if (!child?.row?.tokens) return undefined;
+  const live = child.entry.taskId ? findTask(child.parent.tasks, child.entry.taskId)?.delegation?.tokens : undefined;
+  return live ? { spent: Math.max(child.row.tokens.spent, live.budget - live.left), left: live.left } : child.row.tokens;
+}
+
+/** Its spend and its wait on one line, the spend giving way first. */
+function childStanding(state: TuiState, cols: number): string {
+  const { child } = state;
+  if (!child?.row) return '';
+  const tokens = childTokens(state);
+  // The wait was read in one state: in another, it is over or not known yet.
+  const left = (child.entry.leftToPerson ?? []).flatMap((id) => findTask(state.tasks, id) ?? []).map((task) => refFor(state, task));
+  const waits = left.length > 0 ? `waits for you: ${left.join(', ')}` : child.row.waitsFor && child.row.state === child.entry.state ? `waits for ${sanitize(child.row.waitsFor).replace(/\s+/g, ' ').trim()}` : '';
+  const said = (spend: string): string => [spend, waits].filter(Boolean).join(' · ');
+  if (!tokens) return truncate(waits, cols);
+  const whole = said(`${formatTokenCount(tokens.spent)} tokens spent, ${formatTokenCount(tokens.left)} left`);
+  return width(whole) <= cols ? whole : truncate(said(`${formatTokenCount(tokens.left)} tokens left`), cols);
 }
 
 /** A child's runner takes messages and an answer: its stop and queue keys have no route. */
 function childTaskKeys(state: TuiState, task: TaskView | undefined): string[] {
   if (viewOnly(state)) return ['read-only'];
-  return waitingCheckpoint(task) ? ['enter reply', 'ctrl-y approve', 'ctrl-g reject'] : ['enter messages its runner'];
+  if (waitingCheckpoint(task)) return ['enter reply', 'ctrl-y approve', 'ctrl-g reject'];
+  return taskUnderWay(task) ? ['enter messages its runner'] : ['not running: ask its subplanner to go on with it'];
 }
 
 /** The planner turn waiting on its usage limit, pinned beside the usage rows so it stays in view as the chat scrolls. */
@@ -1249,6 +1281,62 @@ function noPlannerNotice(cols: number): string[] {
   ];
 }
 
+const OPEN_LAST = 'Enter to open';
+const OPENING_LAST = 'Opening…';
+
+/**
+ * The last goal, how far it came and the key that opens it: on one line where
+ * the goal still reads there, else the goal on its own and the rest below it.
+ * The key's words go while something is typed, since Enter then sends that.
+ */
+function lastGoalLines(state: TuiState, cols: number): string[] {
+  const last = onStartScreen(state) ? state.lastGoal : null;
+  if (!last) return [];
+  const room = Math.max(1, cols - 1);
+  const goal = sanitize(last.goal) || 'untitled';
+  const facts = lastGoalFacts(last);
+  const typing = state.editor.text !== '' || state.composerFiles.length > 0;
+  const open = (lead: string): string => (typing ? '' : style.grey(`${lead}${state.openingLast ? OPENING_LAST : OPEN_LAST}`));
+  const label = style.bold('Last: ');
+  const beside = room - width(`Last:  · ${facts} · ${OPEN_LAST}`);
+  if (beside >= Math.min(width(goal), 24)) return [`${label}${truncate(goal, beside)} · ${facts}${open(' · ')}`, ''];
+  const inline = width(`${facts} · ${OPEN_LAST}`) <= room;
+  return [
+    `${label}${truncate(goal, Math.max(1, room - 6))}`,
+    ...(inline ? [`${facts}${open(' · ')}`] : [...wrap(facts, room), truncate(open(''), room)]),
+    '',
+  ];
+}
+
+/** Whether Enter opens the last goal: the line that says so is on screen, not scrolled away by what was said since. */
+export function lastGoalOffered(state: TuiState): boolean {
+  if (state.openingLast || state.editor.text !== '' || state.composerFiles.length > 0) return false;
+  const { cols, parts, layout } = chatMeasure(state);
+  const said = lastGoalLines(state, cols).at(-2);
+  if (said === undefined) return false;
+  const end = layout.lines.length - Math.min(state.scroll, layout.maxScroll);
+  return layout.lines.slice(Math.max(0, end - parts.space), end).includes(said);
+}
+
+/**
+ * The goals to try, in the `rows` left under the welcome: all of them, one
+ * line that says how to get one, or nothing. Blank lines take their place once
+ * the user types, so what is above stays where it was.
+ */
+function exampleLines(state: TuiState, rows: number, cols: number): string[] {
+  const goals = startExamples(state);
+  if (goals.length === 0) return [];
+  const room = Math.max(1, cols - 1);
+  const all = [
+    '',
+    ...wrap(style.grey('Or try one of these: Tab fills it in, Enter sends it.'), room),
+    ...goals.flatMap((goal) => wrap(goal, Math.max(1, room - 2)).map((line, i) => `${i === 0 && goal === state.editor.text ? '›' : ' '} ${line}`)),
+  ];
+  const short = ['', ...wrap(style.grey('Tab fills in an example goal.'), room)];
+  const lines = [all, short].find((form) => form.length <= rows) ?? [];
+  return draftStarted(state) ? lines.map(() => '') : lines;
+}
+
 /** `rows` is the pane the welcome is painted into. */
 function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
   const planner = plannerSetup(state);
@@ -1326,9 +1414,16 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
     ...signedOutPlannerLines(state, cols),
   ];
 
-  const rest = ['', ...prompt, ...approval, '', ...setup, ...isolationPreviewLines(state, cols), ...tail];
-  const logo = welcomeLogo(rest.length, rows, cols);
-  return logo.length > 0 ? [...logo, ...rest] : rest.slice(1);
+  const last = lastGoalLines(state, cols);
+  const body = [...setup, ...isolationPreviewLines(state, cols), ...tail];
+  const whole = ['', ...prompt, ...approval, '', ...last, ...body];
+  // A pane too short for it all shows its end, so the last goal goes there, by the composer whose Enter opens it.
+  const said = whole.length - 1 > rows && last.length > 0 ? ['', ...prompt, ...approval, '', ...body, ...last.slice(0, -1)] : whole;
+  // The leading blank goes with a logo that does not fit.
+  const logo = welcomeLogo(said.length, rows, cols);
+  const top = logo.length > 0 ? [...logo, ...said] : said.slice(1);
+  // Last and from what is left, so goals that arrive after the first paint move nothing above them.
+  return [...top, ...exampleLines(state, rows - top.length, cols)];
 }
 
 // ── Plan pane ────────────────────────────────────────────────────────────────
@@ -1726,7 +1821,7 @@ function taskLines(state: PlanInputs, planRow: PlanRow, index: number, cols: num
   const skills = (task.skills ?? []).join(' · ');
   // A delegated task has no runner or model: its child's tasks and what is left of its budget take their place.
   const delegated = state.delegationOffered ? row.delegated : null;
-  const below = delegated && state.sessionId ? checkpointsBelow(state.childTree, state.sessionId, task.id) : 0;
+  const below = delegated && state.sessionId ? leftToPersonBelow(state.childTree, state.sessionId, task.id) : 0;
   const questions = below === 0 ? '' : `${below === 1 ? '1 question' : `${below} questions`} below: enter`;
   // A running row's tag says RUN, so the mark moves to the line beneath it.
   const meta = delegated
@@ -1962,16 +2057,16 @@ export interface HelpLayout {
 }
 
 /** The key sheet's rows: one table, grouped, built from the entries the footer picks its hints from. */
-function keySheetBody(cols: number): string[] {
+function keySheetBody(cols: number, belowRoot: boolean): string[] {
   const body: string[] = [];
-  for (const [group, keys] of planKeysByGroup()) {
+  for (const [group, keys] of planKeysByGroup(belowRoot)) {
     body.push(style.bold(group));
     for (const { keys: label, meaning } of keys) {
       body.push(`  ${pad(label, Math.min(14, cols - 6))} ${style.grey(meaning)}`);
     }
     body.push('');
   }
-  body.push(
+  if (!belowRoot) body.push(
     style.bold('While editing a task prompt'),
     ...TASK_EDITOR_KEYS.map(({ keys, meaning }) => `  ${pad(keys, Math.min(14, cols - 6))} ${style.grey(meaning)}`),
   );
@@ -2014,13 +2109,13 @@ function commandSheetBody(cols: number, listing: ListingContext): string[] {
     style.grey('  esc takes back the newest held message, then clears the draft, then goes back one plan'),
     style.grey('  while the subplanner answers, enter holds a message until its turn ends · ctrl-s sends everything held at once, without interrupting it'),
     style.grey('  the composer messages the subplanner, or the runner in a task chat · at a question, enter replies, ctrl-y approves, ctrl-g rejects (the text is its reason)'),
-    style.grey('  a plan that ended is read-only: continue or retry its task from the plan above · /stop stops the whole run: a plan below the root has no stop of its own'),
+    style.grey('  a plan that ended is read-only: continue or retry its task from the plan above · /stop asks whether to stop that plan or the whole run · c in its plan stops one task'),
   );
   return body;
 }
 
-export function helpLayout(rows: number, cols: number, sheet: HelpSheet = 'commands', listing: ListingContext = { resendPending: false }): HelpLayout {
-  const body = sheet === 'keys' ? keySheetBody(cols) : commandSheetBody(cols, listing);
+export function helpLayout(rows: number, cols: number, sheet: HelpSheet = 'commands', listing: ListingContext = { resendPending: false }, belowRoot = false): HelpLayout {
+  const body = sheet === 'keys' ? keySheetBody(cols, belowRoot) : commandSheetBody(cols, listing);
 
   // The sheet is a table: clip long descriptions to one row each rather than
   // wrapping them, which would break the two-column alignment.
@@ -2239,5 +2334,5 @@ export function explainScrollMax(state: TuiState): number {
 /** How far the help sheet can scroll at the size it is about to be painted. */
 export function helpScrollMax(state: TuiState): number {
   const sheet = state.overlay?.kind === 'help' ? state.overlay.sheet : undefined;
-  return helpLayout(bodyRows(state), state.cols, sheet, listingContext(state)).maxScroll;
+  return helpLayout(bodyRows(state), state.cols, sheet, listingContext(state), state.child !== null).maxScroll;
 }

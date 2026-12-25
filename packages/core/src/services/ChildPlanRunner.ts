@@ -7,7 +7,7 @@ import { countChildTasks, underProtectedPath, type ChildTaskCounts } from '../mo
 import { onOneLine } from '../models/lineBreaks';
 import type { UsageRecord } from '../models/Usage';
 import { AbstractRunner, AbstractRunnerSession, type RunnerSpawnOptions } from './AbstractRunner';
-import type { CheckpointAnswer, McpToolReply, TaskCompleteArgs } from './mcp/tools';
+import type { CheckpointAnswer, McpToolReply, ReadTaskArgs, TaskCompleteArgs } from './mcp/tools';
 import { textHead } from '../utils/textCut';
 
 /** Why a node may do nothing more, and the status that ends it with (ADR-0056 M5, M8). */
@@ -45,7 +45,7 @@ export interface NodeState {
 }
 
 /** A subplanner's report once Ordewell has read what it names (ADR-0057 R2). */
-export type TakenReport = TaskCompleteArgs & { subtree?: SubtreeReport };
+export type TakenReport = TaskCompleteArgs & { subtree?: SubtreeReport; byOrdewell?: true };
 
 /** The child, as its attempt drives it: nothing of the Session it is, or of a surface. */
 export interface ChildNode {
@@ -58,15 +58,17 @@ export interface ChildNode {
   heldSince(since: number): number;
   startPlanning(goal: string): Promise<unknown>;
   continueConversation(text: string): Promise<unknown>;
-  /** Reopened (ADR-0055 D17): acts as Execute there, and its subplanner goes on with `text`; one that never wrote a plan plans `goal`. */
-  goOn(text: string, goal: string): Promise<unknown>;
+  /** Reopened (ADR-0055 D17): acts as Execute there, and its subplanner goes on with `text`, and with what was `sent` as it reopened; one that never wrote a plan plans `goal`. */
+  goOn(text: string, goal: string, sent?: readonly string[]): Promise<unknown>;
+  /** What binds it from above that its planner has not read, which reading here tells it (ADR-0057 R12); null with nothing. */
+  unread(): string | null;
   /** A line for the subplanner's next turn, which opens none (ADR-0057 R6): a landing is no reason to wake it. */
   hear(line: string): void;
   /** Whether its subplanner waits on the plan above: what its own plan asks it waits too, on no deadline (ADR-0056 M8). */
   holdQuestions(held: boolean): void;
   state(): NodeState;
   /** A report held to its plan and subtree, its references pinned and what crosses a level read verbatim (ADR-0057 R1, R2). */
-  takeReport(report: TaskCompleteArgs): HandoffCheck<TakenReport>;
+  takeReport(report: TakenReport): HandoffCheck<TakenReport>;
   /** The host is going: it and every plan under it are saved as they stand, and no more (ADR-0081). */
   leaveAsItStands(): void;
   /** End its subtree (D16). Resolves once nothing of it is left, however long that takes. */
@@ -87,8 +89,18 @@ export interface SubplannerLink {
   reported(): boolean;
   /** What its planner or a task spent, as it arrives: charged where it was spent, and rolled up to each level for its row (ADR-0055 D20). */
   usage(record: UsageRecord): void;
+  /** The delegated task as the plan above holds it now: an edit there reaches the child with its next turn (ADR-0057 R12). */
+  given(): Readonly<Task> | undefined;
+  /** The handoffs of the tasks the delegated task depends on (ADR-0047). */
+  handoffs(): string;
+  /** `read` of one of those tasks, within what the delegated task may read. */
+  readAbove(args: ReadTaskArgs): Promise<McpToolReply>;
   /** The attempt is still open, so a person's message has a turn to reach (D20). */
   listening(): boolean;
+  /** Work somewhere below went on: its runner printed or spent. */
+  alive(): void;
+  /** A line for the plan above's next turn, which it does not open. */
+  tell(line: string): void;
   /** A turn a person's message opens: the attempt waits for it, and owes it nothing. */
   spoken(turn: () => Promise<unknown>): void;
 }
@@ -103,10 +115,18 @@ export interface ChildHost {
   openChild(task: Task, cwd: string, link: SubplannerLink, reopening?: string): Promise<ChildNode>;
   /** What the delegated task's branch changed since its base, as `changeNames` calls it; `both` asks for both names, where a protected path may use either. */
   changedPaths(taskId: string, names?: 'both'): Promise<string[]>;
+  /** The delegated task as this plan holds it now, and what it is handed of the tasks it depends on. */
+  given(taskId: string): Readonly<Task> | undefined;
+  handoffsFor(taskId: string): string;
+  readFor(taskId: string, args: ReadTaskArgs): Promise<McpToolReply>;
   /** A Stop stands over this node, or its report is taken: what its children read of their ancestors (D16). */
   stopped(): boolean;
   /** Usage on its way up the tree, past this level's row. */
   passUp(record: UsageRecord): void;
+  /** Work below went on, which every level above reads as life (ADR-0018 W1). */
+  alive(): void;
+  /** A child's line for this plan's next turn (ADR-0057 R4). */
+  told(line: string): void;
   /** A child's tasks moved, so the row of its delegated task is stale (ADR-0055 D20). */
   moved(): void;
 }
@@ -174,7 +194,10 @@ export class ChildPlanSession extends AbstractRunnerSession {
   private readonly events = new EventEmitter();
   private readonly turnEnds: Array<(reason: StructuredTurnEnd) => void> = [];
   private readonly completes: Array<(report: TaskCompleteArgs, refuted?: VerificationCheck) => void> = [];
+  private readonly lives: Array<() => void> = [];
   private node: ChildNode | null = null;
+  /** Sent while the child was still opening, for it to hear once it has. */
+  private early: { text: string; from?: TaskMessageFrom }[] = [];
   private output = '';
   /** Turns this opened and has not seen end: until they do, a quiet child is one still opening. */
   private opening = 0;
@@ -216,6 +239,11 @@ export class ChildPlanSession extends AbstractRunnerSession {
     super(id, taskId);
   }
 
+  private showLife(): void {
+    for (const listener of this.lives) listener();
+    this.setup.host.alive();
+  }
+
   /** Whoever spawned it attaches its listeners when the spawn resolves, so the child starts a macrotask later. */
   begin(): void {
     setImmediate(() => { this.seating = this.run(); });
@@ -231,10 +259,16 @@ export class ChildPlanSession extends AbstractRunnerSession {
         changed: () => this.queueCheck(),
         stopped: () => this.tombstone || this.halting !== null || host.stopped(),
         reported: () => this.accepted !== null,
+        alive: () => this.showLife(),
+        tell: (line) => { if (!this.ended) host.told(line); },
         usage: (record) => {
+          this.showLife();
           this.emitEvent({ type: 'usage', record: rolledUp(record) });
           host.passUp(record);
         },
+        given: () => host.given(task.id),
+        handoffs: () => host.handoffsFor(task.id),
+        readAbove: (args) => host.readFor(task.id, args),
         listening: () => !this.ended && !this.accepted && !this.tombstone && !this.halting,
         spoken: (turn) => this.spoken(turn),
       }, resume?.sessionId);
@@ -245,7 +279,13 @@ export class ChildPlanSession extends AbstractRunnerSession {
     }
     if (this.tombstone) return;
     this.watchClock(this.node, Date.now());
-    this.opened(resume ? this.node.goOn(resume.message, task.goal ?? '') : this.node.startPlanning(task.goal ?? ''));
+    // Read now: both may have changed while it opened.
+    const goal = host.given(task.id)?.goal ?? task.goal ?? '';
+    const early = this.early.splice(0);
+    if (!resume) this.opened(this.node.startPlanning(goal));
+    else this.opened(this.node.goOn(resume.message, goal, early.filter(({ from }) => from !== 'ordewell').map(({ text }) => text)));
+    // Behind the opening, which they would otherwise have to be refused by.
+    for (const { text, from } of early) if (!resume || from === 'ordewell') this.sendMessage(text, from);
   }
 
   /** Read again as it runs out, so a hold found meanwhile moves it on (ADR-0056 M3). */
@@ -472,6 +512,9 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (!node) return 'The child plan has not opened yet.';
     const state = node.state();
     if (state.unfinished.length > 0) return `Not done yet: ${state.unfinished.join('; ')}.`;
+    // The last moment it can still act on it: past its report nothing would.
+    const unread = node.unread();
+    if (unread) return `Not done yet: this came from above and your context does not hold it, as it is new or a compaction took it out, and your report must hold with it. If your work already does, call task_complete again.\n\n${unread}`;
     if (state.completed === 0) return 'Not done: no task of the child plan completed, so it did no work. If there was nothing to do, call task_complete with status "blocked" and say so, for the plan above to decide.';
     if (this.setup.task.readOnly) return null;
     const changed = await this.setup.host.changedPaths(this.taskId);
@@ -531,7 +574,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
   /** An end no subplanner reported: its handoff is what the plan and run show, and the verdict comes from there. */
   private end(status: 'blocked' | 'failed', why: string): void {
     if (this.ended || this.accepted) return;
-    const report: TaskCompleteArgs = { status, summary: textHead(why, 1500), reason: why };
+    const report: TakenReport = { status, summary: textHead(why, 1500), reason: why, byOrdewell: true };
     const taken = this.node?.takeReport(report);
     this.accepted = { report: taken?.ok ? taken.handoff : report };
     void this.publish();
@@ -583,6 +626,15 @@ export class ChildPlanSession extends AbstractRunnerSession {
     return this.ended ? undefined : this.counts;
   }
 
+  /** What is at work in it now, its planner first, which can think long and say nothing; undefined once it is over. */
+  running(): string[] | undefined {
+    if (this.ended || !this.node) return undefined;
+    const { tasks, plannerRunning, plannerBusy } = this.node.state();
+    const planner = plannerRunning ? ['its planner, in a turn'] : plannerBusy ? ['its planner, waiting for a turn'] : [];
+    return [...planner, ...tasks.filter(({ status }) => status === 'in_progress').map(({ label }) => label)];
+  }
+
+  onActivity(listener: () => void): void { this.lives.push(listener); }
   getOutput(): string { return this.output; }
   /** Nothing reads a child's input but a message. */
   write(): void {}
@@ -593,10 +645,12 @@ export class ChildPlanSession extends AbstractRunnerSession {
 
   /** A parent's message opens the subplanner's next turn (D3); Ordewell's own line waits for one. */
   sendMessage(text: string, from?: TaskMessageFrom): string {
-    if (this.node && !this.ended) {
-      if (from === 'ordewell') this.node.hear(text);
-      else this.opened(this.node.continueConversation(text));
-    }
+    if (this.ended || this.accepted || this.tombstone) {
+      // A line of Ordewell's is owed to a plan still at work; a person or a planner must hear that nobody reads theirs.
+      if (from !== 'ordewell') throw new Error('Its child plan has ended, so nobody would read the message.');
+    } else if (!this.node) this.early.push({ text, ...(from ? { from } : {}) });
+    else if (from === 'ordewell') this.node.hear(text);
+    else this.opened(this.node.continueConversation(text));
     return `${this.id}-message`;
   }
 
@@ -643,6 +697,11 @@ export class ChildPlanRunner extends AbstractRunner<ChildPlanSession> {
   /** Where the tasks of the child `taskId` runs stand, or nothing with no child live. */
   progressOf(taskId: string): ChildTaskCounts | undefined {
     return [...this.sessions.values()].find((session) => session.taskId === taskId)?.progress();
+  }
+
+  /** The tasks running in the child of `taskId`, or undefined with none live. */
+  liveIn(taskId: string): string[] | undefined {
+    return [...this.sessions.values()].find((session) => session.taskId === taskId)?.running();
   }
 
   async spawn(opts: RunnerSpawnOptions): Promise<IRunnerSession> {

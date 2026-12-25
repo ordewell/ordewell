@@ -26,6 +26,9 @@ function runnerRequest(taskId: string, event: PermissionRequest): ApprovalReques
  */
 export const ACT_DECISION_MS = 10 * 60_000;
 
+/** How long of that a checkpoint is its planner's alone: past it a person may answer too, whatever keeps the planner from it (ADR-0053). */
+export const PLANNER_DECISION_MS = ACT_DECISION_MS / 2;
+
 /** The note a request denied for want of an answer at Act carries to its runner. */
 export const NO_DECISION_NOTE = 'no decision in time, retry in a simpler form';
 

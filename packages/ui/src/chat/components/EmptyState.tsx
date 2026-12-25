@@ -42,6 +42,8 @@ interface EmptyStateProps {
    * planning because the detected agent plans (ADR-0076), worded by core.
    */
   plannerNote?: string;
+  /** Goals to try, each of which only fills the composer. `hidden` once the user writes a goal of their own. */
+  examples?: { goals: readonly string[]; onChoose: (goal: string) => void; hidden: boolean };
 }
 
 /** One Setup row: what is set, and the command that changes it. */
@@ -74,7 +76,7 @@ function afterLabel(row: SignedOutPlannerRow): string {
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote }: EmptyStateProps) {
+export default function EmptyState({ onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote, examples }: EmptyStateProps) {
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -168,6 +170,15 @@ export default function EmptyState({ onLoadSession, runSettings, signedOut, sign
         </div>
       )}
       <IsolationNotice preview={isolationPreview} />
+      {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
+      {examples && examples.goals.length > 0 && (
+        <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
+          <p className="empty-state-examples-lead">Or start from an example. It only fills the box below.</p>
+          {examples.goals.map((goal) => (
+            <button type="button" className="empty-state-example" key={goal} onClick={() => examples.onChoose(goal)}>{goal}</button>
+          ))}
+        </div>
+      )}
       {runSettings && (
         <div className="empty-state-setup">
           <SetupRow label="Autonomy" value={runSettings.autonomous ? 'Full' : 'Guarded'} warn={runSettings.autonomous} command="/settings" />

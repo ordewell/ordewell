@@ -1,7 +1,6 @@
 import type { RetryNote, Task, TaskOutputSummary, TaskSkillSnapshot } from '../models/Task';
 import { flattenTasksWithParents } from '../models/Task';
 import type { PreservedWork, PreviousWork } from '../interfaces/IWorktreeIsolation';
-import { TASK_COMPLETE_TOOL } from './mcp/tools';
 import { SELF_REPO } from './isolationRecord';
 import { renderTaskSkills } from './taskSkills';
 import { renderInstallGuard, type InstallGuard } from './sharedInstall';
@@ -138,6 +137,19 @@ export function renderPriorOutputs(outputs: PriorOutput[]): string {
   return `## Prior task outputs\n\n${pull}${blocks.join('\n\n')}`;
 }
 
+/**
+ * What a subplanner is handed of the tasks its delegated task depends on
+ * (ADR-0057 R12), in the shape a task is: named `above:3`, since its own plan
+ * has a #3 too, and that is what its `read` takes.
+ */
+export function priorOutputsAbove(task: Task, allTasks: readonly Task[]): string {
+  const outputs = collectDirectDependencyOutputs(task, allTasks);
+  // A child plan's report was written for the plan above: what it lists as open, and the paths it names, are that plan's.
+  const reported = outputs.some(({ handoff }) => handoff?.subtree) ? ' What one leaves open is for that plan to decide, not you, and a task a report names as 1:#3 is above:1:#3 to your `read`.' : '';
+  return renderPriorOutputs(outputs.map((output) => ({ ...output, label: `above:${output.label}` })))
+    .replace('## Prior task outputs', () => `## What the tasks before yours handed over\n\nThey are tasks of the plan above, which finished before this one.${reported}`);
+}
+
 export function augmentPromptWithPriorOutputs(task: Task, allTasks: readonly Task[]): string {
   const basePrompt = task.prompt ?? '';
   const outputs = collectDirectDependencyOutputs(task, allTasks);
@@ -179,7 +191,7 @@ export interface ComposeOptions {
  * write there, so it is told the folder is not its own. One since removed is
  * named with no path, which would only send the runner looking.
  */
-function withFiles(brief: string, files: readonly TurnFile[] | undefined, removed: readonly TurnFile[] | undefined): string {
+export function withFiles(brief: string, files: readonly TurnFile[] | undefined, removed: readonly TurnFile[] | undefined): string {
   const notes = [
     ...(files?.length ? [`${filesNote(files)}\nRead each where it is: the folder is read-only and outside your worktree. Copy one into the worktree only where the brief asks for the file there.`] : []),
     ...(removed?.length ? [removedFilesNote(removed)] : []),
@@ -476,23 +488,9 @@ function retryNoteTitle(note: RetryNote): string {
   return `The ${note.by === 'supervisor' ? 'supervisor' : 'planner'}'s note for this attempt`;
 }
 
-function renderRetryNote(note: RetryNote): string {
+export function renderRetryNote(note: RetryNote): string {
   const who = note.by === 'supervisor' ? 'supervisor' : 'planner';
   return `## ${retryNoteTitle(note)}\n\nThe last attempt at this task ended without passing, and the ${who} retried it with this note for this attempt. The task below is unchanged; read the note as a correction to how you go about it:\n\n${note.text}`;
-}
-
-/**
- * What a runner is told after it compacted its own context (ADR-0018, C3): its
- * summary may have dropped where the brief ended, so the brief is stated again,
- * with the way out. `lands` is whether its work lands as a commit.
- */
-export function composeCompactionNudge(task: Pick<Task, 'title' | 'prompt'>, opts: { lands: boolean }): string {
-  const brief = (task.prompt ?? '').trim();
-  return [
-    '(Ordewell) Your context was just compacted. Your task is:',
-    `${task.title}${brief ? `\n\n${brief}` : ''}`,
-    `If what the brief asks is done, ${opts.lands ? 'commit and call' : 'call'} \`${TASK_COMPLETE_TOOL}\` now. Work beyond the brief belongs to other tasks: leave it, and name it in your handoff. Leave content the brief does not name as it is; if you removed any, say so in your handoff.`,
-  ].join('\n\n');
 }
 
 /**

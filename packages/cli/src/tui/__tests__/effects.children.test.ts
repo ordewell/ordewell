@@ -29,8 +29,11 @@ function harness(over: Record<string, unknown> = {}) {
     }),
     getChild: vi.fn().mockResolvedValue(VIEW),
     listChildren: vi.fn().mockResolvedValue({ children: [] }),
+    getPlanTree: vi.fn(),
     messageChild: vi.fn().mockResolvedValue({ status: 'queued' }),
     messageChildTask: vi.fn().mockResolvedValue({ status: 'queued' }),
+    stopChildTask: vi.fn().mockResolvedValue({ message: 'Stopped.' }),
+    execute: vi.fn().mockResolvedValue({ message: 'Stopped.' }),
     answerChildCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
     approveTaskCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
     rejectTaskCheckpoint: vi.fn().mockResolvedValue({ ok: true }),
@@ -77,6 +80,90 @@ describe('a checkpoint answered from a plan below the one that holds it', () => 
 
     expect(of(h.actions, 'childFailed')).toEqual([]);
     expect(of(h.actions, 'failed')).toHaveLength(1);
+  });
+});
+
+describe('stopping a task from below the root', () => {
+  const stop = (planId: string) => ({ type: 'stopTaskBelow', rootId: ROOT, planId, taskId: 't', viewedId: CHILD, done: 'Stopped task #2 "Runner task" in plan 1 "Delegated".' }) as const;
+
+  it('goes to the child route of the plan that holds it, and says on the viewed plan what stopped', async () => {
+    const h = harness();
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.api.stopChildTask).toHaveBeenCalledWith(ROOT, 'deeper', 't');
+    expect(h.api.execute).not.toHaveBeenCalled();
+    expect(h.actions).toEqual([{ type: 'notice', message: 'Stopped task #2 "Runner task" in plan 1 "Delegated".', sessionId: CHILD }]);
+  });
+
+  it('is the root\'s own command where the root holds the task', async () => {
+    const h = harness();
+    await runEffect(stop(ROOT), h.deps);
+
+    expect(h.api.execute).toHaveBeenCalledWith(ROOT, { command: 'stop_task', task: 't' });
+    expect(h.api.stopChildTask).not.toHaveBeenCalled();
+  });
+
+  it('says so in plain words on a daemon that has no such route, and nothing stopped', async () => {
+    const h = harness({ stopChildTask: vi.fn().mockRejectedValue(new DaemonRefusal('Not Found', 404)) });
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.actions).toEqual([{ type: 'childFailed', sessionId: CHILD, message: expect.stringMatching(/older version that cannot stop a task in a subplanner's plan/) }]);
+  });
+
+  it('shows the daemon\'s own refusal', async () => {
+    const h = harness({ stopChildTask: vi.fn().mockRejectedValue(new DaemonRefusal('Task #2 is not running.', 409, { code: 'child_refused' })) });
+    await runEffect(stop('deeper'), h.deps);
+
+    expect(h.actions).toEqual([{ type: 'childFailed', sessionId: CHILD, message: 'Task #2 is not running.', code: 'child_refused' }]);
+  });
+});
+
+describe('reading the tree', () => {
+  const PAGE = { plans: [], from: 31, total: 0, states: { working: 0, parked: 0, ended: 0 } };
+
+  it('hands the page to the list that asked for it', async () => {
+    const h = harness({ getPlanTree: vi.fn().mockResolvedValue(PAGE) });
+    await runEffect({ type: 'readTree', rootId: ROOT, from: 31 }, h.deps);
+
+    expect(h.api.getPlanTree).toHaveBeenCalledWith(ROOT, { from: 31 });
+    expect(h.actions).toEqual([{ type: 'treeRead', sessionId: ROOT, view: PAGE }]);
+  });
+
+  it('says in plain words that the daemon is too old for it', async () => {
+    const h = harness({ getPlanTree: vi.fn().mockRejectedValue(new DaemonRefusal('Not Found', 404)) });
+    await runEffect({ type: 'readTree', rootId: ROOT, from: 1 }, h.deps);
+
+    expect(h.actions).toEqual([{ type: 'treeFailed', sessionId: ROOT, message: expect.stringMatching(/older version that cannot list every plan/) }]);
+  });
+
+  it('reads one at a time however often the tree moves, and once more for what moved meanwhile', async () => {
+    let answer: (page: unknown) => void = () => {};
+    const getPlanTree = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    const h = harness({ getPlanTree });
+    const read = () => runEffect({ type: 'readTree', rootId: ROOT, from: 1 }, h.deps);
+
+    const first = read();
+    await Promise.all([read(), read(), read()]);
+    expect(getPlanTree).toHaveBeenCalledTimes(1);
+
+    answer(PAGE);
+    await vi.waitFor(() => expect(getPlanTree).toHaveBeenCalledTimes(2));
+    answer(PAGE);
+    await first;
+    expect(getPlanTree).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the viewed plan\'s row, and leaves it standing when that fails', async () => {
+    const row = { sessionId: CHILD };
+    const h = harness({ getPlanTree: vi.fn().mockResolvedValue({ ...PAGE, at: row }) });
+    const effect = { type: 'readPlanRow', rootId: ROOT, childId: CHILD, node: 'root/1' } as const;
+    await runEffect(effect, h.deps);
+    expect(h.api.getPlanTree).toHaveBeenCalledWith(ROOT, { under: 'root/1' });
+    expect(h.actions).toEqual([{ type: 'planRow', sessionId: CHILD, row }]);
+
+    const older = harness({ getPlanTree: vi.fn().mockRejectedValue(new DaemonRefusal('Not Found', 404)) });
+    await runEffect(effect, older.deps);
+    expect(older.actions).toEqual([]);
   });
 });
 

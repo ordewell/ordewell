@@ -4,6 +4,7 @@ import type { Duplex } from 'stream';
 import { DAEMON_SUBPROTOCOL, machineFromHeaders, type MachineIdentity, type RunSnapshotFrame, type SessionFrame } from '@ordewell/core';
 import { OrchestratorPool } from '../pool/orchestratorPool';
 import { METERED_HEADER } from './metered';
+import { frameForPhone } from '../phone/lightCopy';
 
 const CHILD_PATH = /^\/ws\/session\/([^/]+)\/child\/([^/]+)$/;
 
@@ -53,7 +54,8 @@ export function createWsHandler(pool: OrchestratorPool) {
       }
     };
     const machine = machineFromHeaders(request.headers);
-    if (request.headers[METERED_HEADER] !== undefined) pool.meter(ws);
+    const metered = request.headers[METERED_HEADER] !== undefined;
+    if (metered) pool.meter(ws);
     const child = CHILD_PATH.exec(url.pathname);
     if (child) {
       const rootId = idOf(child[1]);
@@ -80,9 +82,11 @@ export function createWsHandler(pool: OrchestratorPool) {
     // broadcast can fall between the snapshot and the first message after it.
     const view = pool.runSnapshot(sessionId);
     if (view) {
-      ws.send(JSON.stringify({
+      const frame = {
         type: 'run_snapshot', sessionId, view, approvals: pool.announcedApprovals(sessionId), ...pool.streamPosition(sessionId),
-      } satisfies RunSnapshotFrame));
+      } satisfies RunSnapshotFrame;
+      const whole = JSON.stringify(frame);
+      ws.send(metered ? frameForPhone(frame, whole) : whole);
     }
     // A compaction has no turn id to adopt, so a client joining mid-way would
     // not know the planner is busy. Unstamped: the client's fold is idempotent

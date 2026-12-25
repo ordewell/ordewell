@@ -31,6 +31,7 @@ import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from '../PlanCha
 import { PlanChangeCheck, planChangeErrorText, requestScope } from '../PlanChangeCheck';
 import type { SkillLookup } from '../taskSkills';
 import { PLANNER_TURN_ENDED } from '../plannerTools';
+import { restateOnAnswer } from '../restateOnAnswer';
 import { settleReply, type ReplyAttempt } from '../settleReply';
 import { ReplySplitter } from '../replyStream';
 import { redactSourceText } from '../../utils/redactSecrets';
@@ -500,7 +501,8 @@ export class CliAgentAiService implements IAiService {
     };
     // Without an approval channel there is no gate, so nothing would decide a search.
     if (req.approval && fetcher?.searchesUnasked) session.searchesUnasked = (provider) => fetcher.searchesUnasked?.(provider) ?? false;
-    const tools = req.plannerTools;
+    // Every token of the conversation, a respawn's included, is served by this one handler.
+    const tools = { ...req.plannerTools, handler: restateOnAnswer(req.plannerTools.handler, req.compaction) };
     const gate = req.approval ? { approval: req.approval, fetcher: req.fetcher, workspaceRoot: startOptions.cwd } : undefined;
     const start = { startOptions, tools, gate, readLimit: req.readLimit };
     if (req.resume && opensUnder(req.resume.session, this.runner, startOptions)) {
@@ -560,7 +562,7 @@ export class CliAgentAiService implements IAiService {
       const named = adapter?.nativeSessionId();
       // Codex and OpenCode may answer a missing session with a new one, which heard none of what `since` leaves out.
       if (!named || named === sessionId) {
-        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since }), req.onProgress, req.signal, req.initialFiles);
+        const turn = await this.runConversation(session, this.openingMessage({ ...req, priorHistory: resume.since, ...(resume.message !== undefined ? { initialMessage: resume.message } : {}) }), req.onProgress, req.signal, req.initialFiles);
         // A turn failed in the session names it; one that named none never reached it.
         if (turn.kind !== 'message' || !turn.failed || turn.aborted || !session.takingUp) return turn;
       }

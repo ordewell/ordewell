@@ -162,7 +162,9 @@ export class PhoneChannel {
       this.exchanges.delete(id);
       return encodeChannelMessage(exchange.last as ChannelMessage);
     }
-    const data = next.bytes.subarray(next.at, next.at + Math.min(exchange.credit, CHANNEL_LIMITS.maxPieceBytes));
+    const { maxPieceBytes, maxAnswerPieceBytes } = CHANNEL_LIMITS;
+    const most = this.options.party === 'computer' ? maxAnswerPieceBytes : maxPieceBytes;
+    const data = next.bytes.subarray(next.at, next.at + Math.min(exchange.credit, most));
     next.at += data.length;
     exchange.waiting -= data.length;
     exchange.credit -= data.length;
@@ -240,7 +242,10 @@ export class PhoneChannel {
     const exchange = this.exchanges.get(id);
     if (!exchange || exchange.request || exchange.last) return false;
     const tooLarge = data.length > CHANNEL_LIMITS.maxAnswerBytes;
-    if (tooLarge || exchange.waiting >= CHANNEL_LIMITS.maxBacklogBytes) {
+    const [oldest] = exchange.outgoing;
+    // Not of the frame on its way: a snapshot over the limit goes whole, and what follows it at once is no sign of a slow phone.
+    const behind = exchange.waiting - (oldest ? oldest.bytes.length - oldest.at : 0);
+    if (tooLarge || behind >= CHANNEL_LIMITS.maxBacklogBytes) {
       this.close(id, tooLarge ? 'too-large' : 'behind');
       return false;
     }

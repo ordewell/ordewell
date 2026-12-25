@@ -366,14 +366,14 @@ describe('a wake\'s size (ADR-0057 R5)', () => {
     expect(lines(digest).at(-1)).toMatch(/passed/);
   });
 
-  it('keeps a report whole until the cap, then counts it, and never cuts one', () => {
+  it('keeps a report whole until the cap, then shows its head and what reads the rest, and drops none', () => {
     const report = (taskId: string): RunEvent => ({ kind: 'task_report', taskId, at: 0, report: { authority: 'supervisor', text: 'r'.repeat(10_000), passed: true } });
 
     const digest = wakeUpDigest({ attention: [report('t1'), report('t2'), report('t3')], sinceLast: [] }, describeTask);
 
     expect(digest.length).toBeLessThanOrEqual(WAKE_MAX_CHARS);
     expect(digest.match(/r{10000}/g)).toHaveLength(2);
-    expect(lines(digest).at(-1)).toBe('+1 more: 1 reported; task_query reads them.');
+    expect(lines(digest).at(-1)).toMatch(/^ {2}\(Ordewell cut this here: task_query \S+ reads the rest\)$/);
   });
 
   it('builds a turn\'s message from every update that waited, within the cap', () => {
