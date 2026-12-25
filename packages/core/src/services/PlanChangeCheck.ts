@@ -8,7 +8,6 @@ import { replacesRefusals, resolveReplaces } from './Replaces';
 import { applyTaskOps, opRefusalText, type ApplyTaskOpsResult, type OpRef, type TaskOp } from './TaskOps';
 import { numberTasks, NO_NUMBERS, readsAsNumber, type TaskNumbers } from './TaskNumbers';
 import * as PlanGraph from './PlanGraph';
-import { walkPlan } from './PlanTree';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
@@ -549,20 +548,16 @@ export function requestScope(request: {
  * The ids a submitted plan reuses for tasks of its own. Planners number their
  * ids alike in every plan ("task-1"), so one that starts over names each new
  * task as an old one. It starts over when none of the tasks it shares an id
- * with keeps its title or its prompt. A task that ran, or waits on someone,
- * stays the task it is whatever a plan says of it, with the tasks above and
- * below it (`keepExecutionState`).
+ * with keeps its title or its prompt. Those that ran stay in the plan beside
+ * its own, with what they are part of (`keepExecutionState`).
  */
 function writtenAnew(before: readonly Task[], written: readonly Task[]): ReadonlySet<string> {
   const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
   const shared = flattenTasks(written).flatMap((t) => { const was = had.get(t.id); return was ? [{ t, was }] : []; });
-  if (shared.some(({ t, was }) => t.title === was.title || (t.prompt !== undefined && t.prompt === was.prompt))) return new Set();
-  const held = new Set<string>();
-  for (const { task, parent } of walkPlan(before)) {
-    if ((parent && held.has(parent.id)) || flattenTasks([task]).some(isSettledTask)) held.add(task.id);
-  }
-  return new Set(shared.filter(({ was }) => !held.has(was.id)).map(({ t }) => t.id));
+  return shared.some(({ t, was }) => restates(t, was)) ? new Set() : new Set(shared.map(({ t }) => t.id));
 }
+
+const restates = (t: Task, was: Task): boolean => t.title === was.title || (t.prompt !== undefined && t.prompt === was.prompt);
 
 /** An id {@link withOwnIds} gave: the one that was written, and which task to have it this is. */
 const GIVEN_AGAIN = /^(.+)--(\d+)$/;
@@ -574,14 +569,14 @@ const GIVEN_AGAIN = /^(.+)--(\d+)$/;
  * would name one task by its id and another by its number. `landedAs` holds
  * each id that was written and is not the one its task has.
  *
- * A planner goes on writing the ids it wrote before, so one the plan does not
- * hold is read as the latest task that was given another for it. A task of the
- * plan keeps the id it has, whatever it is.
+ * A planner goes on writing the ids it wrote before, so one is read as the task
+ * it restates among those it was written for, else as the latest of them. A
+ * task of the plan keeps the id it has, whatever it is.
  */
 function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }: TaskNumbers): { tasks: Task[]; landedAs: ReadonlyMap<string, string> } {
-  const had = new Set(flattenTasks(before).map((t) => t.id));
-  const wrote = new Set(flattenTasks(written).map((t) => t.id));
-  const used = new Set([...had, ...gone.map((g) => g.id)]);
+  const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
+  const wrote = new Map(flattenTasks(written).map((t) => [t.id, t]));
+  const used = new Set([...had.keys(), ...gone.map((g) => g.id)]);
   const latest = (ids: Iterable<string>, stem: string): number => {
     let last = 0;
     for (const id of ids) {
@@ -591,20 +586,25 @@ function withOwnIds(before: readonly Task[], written: readonly Task[], { gone }:
     return last;
   };
   const known = new Map<string, string>();
-  for (const id of wrote) {
-    const again = had.has(id) ? 0 : latest(had, id);
-    if (again > 0 && !wrote.has(`${id}--${again}`)) known.set(id, `${id}--${again}`);
+  for (const [id, task] of wrote) {
+    // One that merely ends so was written so: no task was given another id for it.
+    if (!used.has(id) && !readsAsNumber(id)) continue;
+    const given = [...had.keys()]
+      .filter((other) => GIVEN_AGAIN.exec(other)?.[1] === id && !wrote.has(other))
+      .sort((a, b) => latest([b], id) - latest([a], id));
+    const read = [...(had.has(id) ? [id] : []), ...given].find((other) => restates(task, had.get(other)!)) ?? given[0];
+    if (read) known.set(id, read);
   }
   const read = renamed(written, known);
   const anew = writtenAnew(before, read);
   const landedAs = new Map<string, string>();
-  for (const id of wrote) {
+  for (const id of wrote.keys()) {
     const own = known.get(id) ?? id;
     if (had.has(own) && !anew.has(own)) {
       if (own !== id) landedAs.set(id, own);
     } else if (readsAsNumber(id) || used.has(id)) {
       const stem = GIVEN_AGAIN.exec(id)?.[1] ?? id;
-      const next = `${stem}--${Math.max(1, latest(used, stem), latest(wrote, stem)) + 1}`;
+      const next = `${stem}--${Math.max(1, latest(used, stem), latest(wrote.keys(), stem)) + 1}`;
       used.add(next);
       landedAs.set(id, next);
     }

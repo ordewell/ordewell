@@ -188,7 +188,7 @@ than cached or replayed.
     logs and the handoffs above it name the old tasks. A rewrite keeps the task
     whose id it restates. Planners give every plan the same ids (`task-1`), so
     where no task it shares an id with keeps its title or its prompt, the plan
-    is a new one and its tasks get new numbers. A task that ran stays itself.
+    is a new one and its tasks get new numbers. A task that ran stays beside them.
   - *Nor is an id given twice.* What a task did, handed over and was approved
     for is kept by its id, so a new task written with a used one lands under
     another (`task-1--2`), and takes over nothing of the old task. So does one

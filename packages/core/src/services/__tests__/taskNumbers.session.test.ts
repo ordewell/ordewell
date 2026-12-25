@@ -109,11 +109,26 @@ describe('a plan that starts over', () => {
     expect(ids()).toEqual([[5, 'task-1--3', 'A third plan'], [7, 'task-2--4', 'Another']]);
   });
 
-  it('leaves a task that ran as it is, with what hangs under it', async () => {
-    const { session, submit } = await editing([task('task-1', 1, { title: 'Old parent', status: 'completed', subtasks: [task('s1', 1, { title: 'Old part' })] })]);
-    await submit([spec('task-1', 'New parent', { subtasks: [spec('s1', 'New part')] }), spec('task-2', 'New two')]);
-    expect(listed(session.planTasks)).toEqual(['#1 Old parent', '#2 New two']);
-    expect(session.planTasks[0].subtasks.map((t) => [t.id, t.order, t.title])).toEqual([['s1', 1, 'Old part']]);
+  it.each([
+    ['ran', { status: 'completed' }, {}],
+    ['failed with a part of it done', { status: 'failed' }, { status: 'completed' }],
+  ] as const)('leaves a task that %s as it is, with what hangs under it, and loses none of its own', async (_what, parent, part) => {
+    const { session, submit } = await editing([task('task-1', 1, { title: 'Old parent', ...parent, subtasks: [task('s1', 1, { title: 'Old part', ...part }), task('s2', 2, { title: 'Old rest' })] })]);
+    await submit([spec('task-1', 'New parent', { subtasks: [spec('s1', 'New part')] }), spec('task-2', 'New two', { dependencies: ['task-1'] })]);
+    const shown = (tasks: readonly Task[]) => tasks.map((t) => [t.order, t.id, t.title, t.subtasks.map((s) => [s.order, s.id, s.title])]);
+    const held = [1, 'task-1', 'Old parent', [[1, 's1', 'Old part'], [2, 's2', 'Old rest']]];
+    expect(shown(session.planTasks as Task[]).sort()).toEqual([held, [2, 'task-1--2', 'New parent', [[1, 's1--2', 'New part']]], [3, 'task-2', 'New two', []]]);
+    expect(session.planTasks.find((t) => t.id === 'task-2')!.dependencies).toEqual(['task-1--2']);
+    expect(session.planTasks.find((t) => t.id === 'task-1--2')!.status).toBe('approved');
+    // The planner writes its plan again as it did before: the same tasks, though the old one's id is among them.
+    await submit([spec('task-1', 'New parent, in short'), spec('task-2', 'New two')]);
+    expect(session.planTasks.map((t) => [t.order, t.title]).sort()).toEqual([[1, 'Old parent'], [2, 'New parent, in short'], [3, 'New two']]);
+  });
+
+  it('takes an id the planner ended in "--2" itself for no other', async () => {
+    const { session, submit } = await editing([task('build--2', 1, { title: 'Build for Windows', status: 'failed' }), task('t', 2, { title: 'T' })]);
+    await submit([spec('build', 'Build docs'), spec('t', 'T')]);
+    expect(session.planTasks.map((t) => [t.order, t.id])).toEqual([[3, 'build'], [2, 't']]);
   });
 
   it('starts each of its tasks as a new one, whatever became of the one that had its id', async () => {
