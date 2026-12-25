@@ -13,6 +13,10 @@ export type Refusal =
   /** The relay knows no list for this room: its computer has not been here, or not for a long time. */
   | 'no-room'
   | 'address-limit' | 'key-limit' | 'socket-limit'
+  /** This address, or this computer's room, has used up its part of the day. */
+  | 'day-limit'
+  /** The relay has used up what it takes in a day, and leaves the rest to who is connected and to the website. */
+  | 'day-full'
   // Of a typed code (`/v1/code`):
   | 'bad-body'
   /** Nothing waits under that address: a wrong code, one that has expired, and one never made are the same. */
@@ -23,7 +27,7 @@ export type Refusal =
   | 'stopped' | 'limit-reached' | 'unavailable';
 
 /** Why the relay closed a socket that broke a rule. */
-export type Cut = 'frames' | 'bytes' | 'address-frames' | 'new-phones' | 'too-big' | 'bad-frame' | 'ignored-close' | 'stopped';
+export type Cut = 'frames' | 'bytes' | 'address-frames' | 'day' | 'new-phones' | 'too-big' | 'bad-frame' | 'ignored-close' | 'stopped';
 
 export type Count =
   | ['connect', 'computer' | 'phone']

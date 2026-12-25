@@ -4,7 +4,7 @@
  * Cloudflare holds without its rate limit binding. Beside them, honest traffic
  * at its busiest, which must get through.
  *
- *   npm run attack      # a minute or so; exits 1 when a limit did not hold
+ *   npm run attack      # two minutes or so; exits 1 when a limit did not hold
  *
  * It starts relays of its own with `wrangler dev` and attacks nothing else. It
  * says which address it comes from, which `wrangler dev` believes and Cloudflare
@@ -365,9 +365,93 @@ const unfiltered = {
     }));
     const taken = sockets.reduce((sum, { line }) => sum + line.frames, 0);
     const closed = sockets.filter(({ line }) => line.code === 4008).length;
-    // Of each socket up to two lots are not counted yet, or were on their way.
-    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 1024;
+    // Of each socket its connect's own frames are not counted by the second.
+    const most = 51_200 + 5120 * ((Date.now() - start) / 1000) + 100 * 128;
     return [closed > 0 && taken <= most, { rooms: 100, closed, taken, most: Math.round(most) }];
+  },
+};
+
+/**
+ * Against relays whose day is a 25th of the free plan's, so that it can be used up
+ * in seconds: a room has 20,000 frames of it, an address 40,000 and everyone 56,000.
+ */
+const SHORT_DAY = 4000;
+
+/** Sends from one socket until it has taken `most` or is closed. */
+async function flood({ line, room }, most) {
+  for (let i = 0; i < most && line.code === undefined && !line.cut; i++) {
+    await line.data(room, 1);
+    if (i % 128 === 0) await wait(0);
+  }
+  await line.until(() => line.code !== undefined || line.cut || line.frames >= most, 10_000);
+}
+/** Whether a refusal says to come back after midnight UTC, or in an hour when that is sooner. */
+const untilMidnight = ({ retryAfter }) => {
+  const left = Math.min(3600, Math.ceil((86_400_000 - (Date.now() % 86_400_000)) / 1000));
+  return Math.abs(Number(retryAfter) - left) <= 2;
+};
+
+const oneRoomThenEveryone = {
+  'one room uses up its part of the day, whoever is in it, and is refused until midnight': async () => {
+    const who = identity();
+    // One that lists a phone, and so keeps a record. Another is a stranger's, whose address alone is held to its day.
+    const first = await connect({ who });
+    await first.line.control({ type: 'allowlist', phones: [identity().key] });
+    await wait(200);
+    first.line.socket.destroy();
+    let taken = 0;
+    let last;
+    for (let i = 0; i < 40; i++) {
+      // A new address each time, so that only the room can count them together.
+      last = await connect({ who });
+      if (last.status !== 101) break;
+      await flood(last, 4000);
+      taken += last.line.frames;
+      last.line.socket.destroy();
+      await wait(3000);
+    }
+    const other = await connect();
+    other.line?.socket.destroy();
+    return [last.why === 'day-limit' && untilMidnight(last) && taken <= 20_000 && taken > 15_000 && other.status === 101, { taken, status: last.status, why: last.why, retryAfter: last.retryAfter, another: other.status }];
+  },
+  'when everyone\'s day is used up nobody new is let in, and who is connected stays': async () => {
+    const honest = await pair();
+    let last;
+    for (let i = 0; i < 60; i++) {
+      last = await connect();
+      if (last.status !== 101) break;
+      await flood(last, 3500);
+      last.line.socket.destroy();
+    }
+    // A front Worker goes by what it was told for some minutes, or until it counts a request again.
+    for (let i = 0; i < 20 && last.status === 101; i++) last = await connect();
+    const typed = await guess();
+    const before = honest.there.line.frames;
+    for (let i = 0; i < 100; i++) await honest.computer.line.data(honest.phone.key, 300);
+    const stays = await honest.there.line.until((line) => line.frames >= before + 100);
+    return [last.why === 'day-full' && untilMidnight(last) && typed.why === 'day-full' && stays, { status: last.status, why: last.why, retryAfter: last.retryAfter, typed: typed.why, stays }];
+  },
+};
+
+const oneAddress = {
+  'one address that opens its sockets first and then floods from all of them gets its part of the day and no more': async () => {
+    const from = freshAddress();
+    const sockets = [];
+    for (let i = 0; i < 100; i++) sockets.push(await connect({ from }));
+    await Promise.all(sockets.map((socket) => flood(socket, 4000)));
+    const taken = sockets.reduce((sum, { line }) => sum + (line?.frames ?? 0), 0);
+    const last = await connect({ from });
+    // A neighbour behind the same address waits with it; anybody else does not.
+    const other = await connect();
+    return [taken <= 40_000 && last.why === 'day-limit' && untilMidnight(last) && other.status === 101, { taken, status: last.status, why: last.why, retryAfter: last.retryAfter, another: other.status }];
+  },
+};
+
+const requestsAlone = {
+  'a flood of refused requests from many addresses stops the relay at 60 in 100 of the day, before the website\'s are gone': async () => {
+    const seen = await tally(1000, () => connect({ auth: 'nonsense' }));
+    const last = await connect();
+    return [last.why === 'day-full' && untilMidnight(last), { ...seen, last: last.why }];
   },
 };
 
@@ -384,7 +468,9 @@ const scratch = mkdtempSync(join(tmpdir(), 'relay-attack-'));
 const open = join(scratch, 'wrangler.jsonc');
 writeFileSync(open, readFileSync(join(folder, 'wrangler.jsonc'), 'utf8')
   .replace('"src/index.ts"', JSON.stringify(join(folder, 'src/index.ts'))).replace(/"limit": \d+/g, '"limit": 1000000000'));
-const failed = (await against(attacks)) + (await against(unfiltered, '--config', open)) + (await against(stopped, '--var', 'RELAY_STOP:1'));
+const short = ['--config', open, '--var', `RELAY_DAY_REQUESTS:${SHORT_DAY}`];
+const failed = (await against(attacks)) + (await against(unfiltered, '--config', open))
+  + (await against(oneRoomThenEveryone, ...short)) + (await against(oneAddress, ...short)) + (await against(requestsAlone, '--config', open, '--var', 'RELAY_DAY_REQUESTS:1000')) + (await against(stopped, '--var', 'RELAY_STOP:1'));
 rmSync(scratch, { recursive: true, force: true });
 console.log(failed ? `${failed} FAILED` : 'all held');
 process.exit(failed ? 1 : 0);

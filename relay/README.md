@@ -51,7 +51,11 @@ installing Ordewell does not install wrangler.
   never made get the same 404, `no-code`.
 - **One `AddressMeter` Durable Object per client address** counts what no room can
   see: the frames, and the phones added to lists, of one address over all its
-  rooms. A room asks it once in 512 frames and when a phone is added.
+  rooms. It is asked at each connect, once in 2,048 frames after that, and when a
+  phone is added. One more of them, `everyone`, counts the relay's day.
+- **A day has a budget** for each address, each room and the whole relay ("The
+  day's budgets" below). Past it a connect gets a 429 whose `Retry-After` is the time
+  to midnight UTC, or an hour when that is further away.
 - **The front Worker's filter is not a limit.** It is Cloudflare's rate limit
   binding, which counts late: 200 connects at once from one address all got by.
   `wrangler dev` counts exactly, so the tests and `npm run attack` also run with a
@@ -71,6 +75,7 @@ with `wrangler dev`, two daemons and a phone.
 | `src/address.ts`, `src/allowance.ts`, `src/stop.ts` | What an address is counted under; what is left of an allowance; the stop switch. |
 | `src/counts.ts` | The relay's own counts, which hold no key, address or content. |
 | `src/room.ts` | The `RelayRoom` Durable Object. |
+| `src/day.ts` | The day's budgets: who has used up theirs, and until when. |
 | `src/addressMeter.ts` | The `AddressMeter` Durable Object. |
 | `src/codeDesk.ts` | The `CodeDesk` Durable Object. |
 | `src/auth.ts` | The WebCrypto signature check. |
@@ -93,7 +98,7 @@ cd relay
 npm ci
 npm test            # vitest, inside the Workers runtime (@cloudflare/vitest-plugin)
 npm run typecheck
-npm run attack      # floods, many keys, many addresses, against its own wrangler dev; about a minute
+npm run attack      # floods, many keys, many addresses, against its own wrangler dev; about two minutes
 npm run dev         # wrangler dev: http://localhost:8787, ws://localhost:8787/v1/connect
 ```
 
@@ -120,7 +125,9 @@ To serve it on your own domain, add a `routes` entry with `custom_domain: true`
 to a copy of `wrangler.jsonc`. The `production` environment is the official
 relay's (`relay.ordewell.ai`) and needs that zone in the deploying account.
 The limits and the stop switch below work for your relay too, with `--env=""` in
-place of `--env production`.
+place of `--env production`. The day's budgets are parts of the free plan's 100,000
+requests: on the paid plan, say how many a day you are ready to pay for, in digits alone, with
+`echo 5000000 | npx wrangler secret put RELAY_DAY_REQUESTS --env=""`.
 
 Point a daemon at it with `ORDEWELL_RELAY_URL=wss://<your relay>`, exported or in
 `~/.ordewell/.env`, and restart it. There is no default relay. Pairing, the keys and the end-to-end encryption do not change.
@@ -226,8 +233,9 @@ CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... npm run counts -- 7
 
 `counts` prints connects by role, refusals and cut sockets by reason, and rooms
 stored and forgotten, by day. Its token needs Account Analytics: Read alone. Many
-`address-limit`, `frames`, `address-frames` or `ignored-close` are an attack; many `limit-reached`
-are the free plan's day used up. What is left of the day is in the dashboard, under
+`address-limit`, `frames`, `address-frames` or `ignored-close` are an attack; `day-limit` is an
+address or a room that used up its part of the day, `day-full` the relay's own budget, and
+many `limit-reached` the free plan's day used up. What is left of the day is in the dashboard, under
 Workers & Pages and Durable Objects. A count can take some minutes to show.
 
 ### Stop
@@ -252,7 +260,8 @@ npx wrangler rollback --env production              # to the version before, or 
 ```
 
 Cloudflare goes back to no version from before a new kind of Durable Object, so none
-from before `CodeDesk` (migration v3): there, stop the relay and deploy a fix.
+from before `CodeDesk` (migration v3): there, stop the relay and deploy a fix. The day's
+budgets came without a migration, so a version from before them can come back.
 A version carries its own settings, so check `RELAY_STOP` after it. Storage is not
 rolled back: a change to what a room stores must be readable by the version before
 it. A room whose record is lost is whole again once its computer connects.
@@ -265,14 +274,42 @@ the account's, shared with every other Worker in it, **the website's included**.
 
 | A day on the free plan | Is used up by |
 |---|---|
-| 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. |
-| 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | One address at its limit of 5,120 frames a second: 6 minutes. One room at its limit of 768: 42 minutes. |
+| 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. The relay takes no new connects after 60,000, which one address reaches in 8 hours; what is refused after that still counts. |
+| 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | No one address or room: their budgets end at a half and a quarter of it. An address reaches its own in 3 minutes at its limit of 5,120 frames a second, a room in 11 at 768. Two addresses close the relay to new connects. |
 | 13,000 GB-s of Durable Objects at work | 28 hours of one object that never pauses, or one hour of 28. A room that waits for the next frame may sleep and is not counted. |
 | 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. |
 
 Ten addresses that leave typed codes, or twenty that guess them, at their limits keep
 everyone else from using one, and people scan instead. Connects do not go by those
 limits.
+
+### The day's budgets
+
+Counted in frames, 20 to a request, from midnight to midnight UTC (`DAY` in `src/limits.ts`):
+
+| Who | A day | Which is |
+|---|---|---|
+| One room | 500,000 frames | One phone that watches four streaming tasks for 8 hours, or two for 4. Then everyone in it is closed with 4008. |
+| One address | 1,000,000 frames | Two rooms at their most, or four people who each watch so for 4 hours. A connect costs it 188, its first 128 frames included. |
+| Everyone, frames | 1,400,000 | New connects end. The 600,000 left are for who is connected, but for an address that has used 500,000. |
+| Everyone, requests to the Worker | 60,000 | New connects end; the 40,000 left are for the website and for refusals, which count too. |
+
+People behind one address share its budget, because the relay cannot tell a home from
+a stranger with many keys. A room that has never listed a phone keeps nothing, so only its
+addresses are held to a day. No one computer can use up more than half of it, so a heavy
+user does not lock out the others. Somebody who means to can, in minutes, until
+midnight; that was so by the minute before, and a larger budget would let one
+address end everyone's day. When every frame counts as a request (below), Cloudflare's own
+limit comes first, and the website is not touched by it.
+
+Two addresses at their most, which one home can have, still end the relay's day for
+new connects, in minutes. The free plan is too small to prevent that; the website stays
+up. A computer up to 0.18.6 sends so many frames that two phones watching four tasks use
+up its room in about 70 minutes: update it.
+
+Frames are paid for before they come, so none are used unpaid. A count is written once
+in some 16,000 frames, by chance, and is right on average after its object slept:
+three or four rows for each hour of four tasks.
 
 So one determined person can take the relay down for the rest of a day on the free
 plan, whatever the relay does, and no bill comes of it. Honest use has the same
@@ -300,9 +337,7 @@ and what it includes:
 | A million connects let in | $0.50, or $1.50 into rooms that keep a list |
 | One address at the rate limiting rule's limit, 172,800 connects a day at each Cloudflare location it reaches | $0.26 a day |
 | The same address adding phones to its rooms' lists at its limit | $0.01 a day more |
-| The same address sending frames at its limit, 512 more on each connect, and to sockets already closed | about $6 a day more |
-| One room at its limit all day, 66 million frames | $0.50 for requests and $0.14 for a room that never sleeps |
-| A thousand addresses doing all of this | about $6,000 a day |
+| All frames in a day, from everyone | About what `RELAY_DAY_REQUESTS` says: 100,000 requests are $0.015. Sockets already open may go on to their own budgets. |
 | Requests the Worker refuses, with no rate limiting rule | $0.30 a million, without end |
 | A million abandoned rooms, 16 KB each, until they are forgotten | $3.20 a month |
 
@@ -316,11 +351,13 @@ For the privacy page. The relay itself writes no log line.
 
 | Where | What | How long |
 |---|---|---|
-| A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
+| A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made; how much of its day the room used. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
 | The `CodeDesk`'s storage | Pairing invites sealed under typed codes, which it cannot read, each under an address derived from its code; and what each client address (an IPv6 one as its /48) that left one may still leave. | Up to six minutes, and then recoverable for 30 days as above. A code found by then pairs nothing: it shows the computer's name and public keys. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
 | The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
-| An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. Once its computers add a phone to a list, how many they added, in storage. | Ten seconds after the last frames; an hour or less after the last phone, and then recoverable for 30 days as above. |
+| An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. How much of its day it used, one number, in storage once it is some 16,000 frames. Once its computers add a phone to a list, how many they added, in storage. | Ten seconds after the last frames; until midnight UTC; an hour or less after the last phone. What was stored is then recoverable for 30 days as above. |
+| The `AddressMeter` named `everyone` | How many frames and requests the relay took today. Nothing about anyone. | Until the next day's are written over it. |
+| The front Worker's memory | The client addresses (an IPv6 one as its /48) that used up their day. | Until midnight UTC, or until Cloudflare ends that copy of the Worker. |
 | The `CodeDesk`'s memory | How many typed codes each client address asked for. | Ten to twenty seconds. |
 | The relay's own counts, in Analytics Engine | What happened and why (`connect`, `phone`), and the time. No key, room, address, size or content. | Three months. |
 | Workers Logs | Nothing: it is turned off. Turned on, it would keep each request's headers, and so addresses and keys, for up to 7 days. | |

@@ -15,6 +15,7 @@ import { verifySignature } from './auth';
 import { AUTH_HEADER, LIMITS, checkAuthTime, decodeAuth, decodeCodeRequest } from './codec';
 import { deskOf } from './codeDesk';
 import { REFUSAL_HEADER, count, type Refusal } from './counts';
+import { PRICE, countRequest, dayOver, untilTomorrow } from './day';
 import { RETRY_AFTER } from './limits';
 import { ADMIT_HEADER, type Admission } from './room';
 import { stopped } from './stop';
@@ -24,7 +25,7 @@ export { CodeDesk } from './codeDesk';
 export { RelayRoom } from './room';
 
 /** What a refusal says. Only `not-allowed` is a 403: a phone takes that for its removal and never asks again. */
-const REFUSALS: Record<Refusal, { status: number; text: string; retryAfter?: number }> = {
+const REFUSALS: Record<Refusal, { status: number; text: string; retryAfter?: number | 'tomorrow' }> = {
   'not-found': { status: 404, text: 'not found' },
   'no-upgrade': { status: 426, text: 'upgrade required' },
   'bad-header': { status: 400, text: `bad ${AUTH_HEADER}` },
@@ -36,12 +37,15 @@ const REFUSALS: Record<Refusal, { status: number; text: string; retryAfter?: num
   'address-limit': { status: 429, text: 'too many requests from this address', retryAfter: RETRY_AFTER.limited },
   'key-limit': { status: 429, text: 'too many connects', retryAfter: RETRY_AFTER.limited },
   'socket-limit': { status: 429, text: 'too many open sockets', retryAfter: RETRY_AFTER.limited },
+  // 429 and not 503: a computer up to 0.18.9 does not read Retry-After, and waits a minute after a 429 and half of one after a 503.
+  'day-limit': { status: 429, text: 'this address or this computer has used up its day', retryAfter: 'tomorrow' },
+  'day-full': { status: 429, text: 'the relay takes no more connections today', retryAfter: 'tomorrow' },
   'bad-body': { status: 400, text: 'bad body' },
   'no-code': { status: 404, text: 'no such code' },
   'code-taken': { status: 409, text: 'this code is in use' },
   'code-limit': { status: 429, text: 'too many typed codes', retryAfter: RETRY_AFTER.limited },
   stopped: { status: 503, text: 'the relay is stopped', retryAfter: RETRY_AFTER.closed },
-  'limit-reached': { status: 503, text: 'the relay has used up its limit for now', retryAfter: RETRY_AFTER.closed },
+  'limit-reached': { status: 503, text: 'the relay has used up its limit for now', retryAfter: 'tomorrow' },
   unavailable: { status: 503, text: 'the relay cannot take this now', retryAfter: RETRY_AFTER.unavailable },
 };
 
@@ -53,7 +57,7 @@ function refuse(env: Env, why: Refusal, detail?: string): Response {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       [REFUSAL_HEADER]: why,
-      ...(retryAfter === undefined ? {} : { 'Retry-After': String(retryAfter) }),
+      ...(retryAfter === undefined ? {} : { 'Retry-After': String(retryAfter === 'tomorrow' ? untilTomorrow(Date.now()) : retryAfter) }),
       ...(status === 426 ? { Upgrade: 'websocket' } : {}),
     },
   });
@@ -62,6 +66,7 @@ function refuse(env: Env, why: Refusal, detail?: string): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      await countRequest(env);
       const { pathname } = new URL(request.url);
       if (pathname === '/v1/connect' && request.method === 'GET') return await connect(request, env);
       if (pathname === '/v1/code' && request.method === 'POST') return await typedCode(request, env);
@@ -91,6 +96,8 @@ async function typedCode(request: Request, env: Env): Promise<Response> {
   if (!asked?.ok) return refuse(env, 'bad-body', asked?.error);
 
   const from = address.site ?? address.own;
+  const over = await dayOver(env, from, PRICE.code);
+  if (over) return refuse(env, over);
   if (asked.value.type === 'code.leave') {
     const refused = await deskOf(env).leave(asked.value.address, asked.value.sealed, from);
     if (refused) return refuse(env, refused);
@@ -138,8 +145,12 @@ async function connect(request: Request, env: Env): Promise<Response> {
   // and by room, since a phone has one key for every computer it is paired with.
   if (!(await env.CONNECT_LIMITER.limit({ key: `${auth.key} ${room}` })).success) return refuse(env, 'key-limit');
 
+  const from = address.site ?? address.own;
+  const over = await dayOver(env, from, PRICE.connect);
+  if (over) return refuse(env, over);
+
   const admission: Admission = {
-    role: auth.role, key: auth.key, room, ts: auth.ts, nonce: auth.nonce, from: address.site ?? address.own,
+    role: auth.role, key: auth.key, room, ts: auth.ts, nonce: auth.nonce, from,
     ...(auth.pairing === undefined ? {} : { pairing: auth.pairing }),
   };
   // A request of the Worker's own making, so no header the client sent reaches the room.
