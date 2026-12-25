@@ -417,9 +417,11 @@ is no sibling chat, lock tool, wait tool or broadcast.**
   alias at the call and leaves the list. That rename is the one change to a flat list: a session resumed
   across the build that ships it misses its prompt cache once. A planner holding delegated tasks gains `read` and `post`.
   It holds them from the moment its mandate lets it write one, since a list that grew with its first
-  delegated task would break its cache, and `post` before there is a board says so. A subplanner holds
+  delegated task would break its cache, and `post` before there is a board says so.
+  `tree` read so is how every plan below is doing, `tree:1/2` one of them, and either with `/from:31` a later page
+  (ADR-0055 D20): a planner asked how it is going reads that one bounded answer, and nothing pushes it. A subplanner holds
   them whether or not it may delegate, since it has a board from its first turn. An API planner has no
-  server list: `task_output` takes the same references for it, `board` and a listing's pages among them, on the
+  server list: `task_output` takes the same references for it, `board`, `tree` and a listing's pages among them, on the
   read budget of any read, and `post` comes last
   in its list where delegation reaches it, so a flat API list does not move by a byte. A role is one list, whichever attempt asks. Each
   role's set is fixed at session start, in a stable order
@@ -600,3 +602,4 @@ is no sibling chat, lock tool, wait tool or broadcast.**
 - 2026-12-22 — R4: from review: an edit to the plan reads again which reports still wait for a check, so deleting a done child's last check still to end sends its report, where it waited for the next task to settle.
 - 2026-12-23 — R5: the advice of a wake is sent to a planner context whole once, then in a line.
 - 2026-12-23 — R5: from review: a native session taken up again is sent the advice whole, and a running-long line names the call that hangs before the context figures, with room of its own.
+- 2026-12-25 — R11: `read` takes `tree`, how the plans below are doing (ADR-0055 D20), with no new tool.

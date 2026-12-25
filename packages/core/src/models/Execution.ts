@@ -24,8 +24,8 @@ export type ExecutionActor =
   | { kind: 'supervisor'; level: SupervisorLevel }
   /** The user's standing instruction to start each plan the planner submits (ADR-0030); `leavesFailed` is what failed in that reply, which it does not run again. */
   | { kind: 'autorun'; leavesFailed?: ReadonlySet<string> }
-  /** Every turn of a child plan's planner (ADR-0056 M6), a person's message opening it or not (ADR-0055 D20): its grants alone answer. `depth` is its level, the root being 0; `person` is a control a person pressed on its task, kept for the record and worth no authority. */
-  | { kind: 'subplanner'; depth: number; person?: true };
+  /** Every turn of a child plan's planner (ADR-0056 M6), a person's message opening it or not (ADR-0055 D20): its grants alone answer. `depth` is its level, the root being 0; `person` is a control a person pressed on its task, kept for the record and worth no authority, and `above` a stop a planner over it made: either may end work here whatever this plan is granted. */
+  | { kind: 'subplanner'; depth: number; person?: true; above?: true };
 
 /** Whose authority an actor's work runs under: a child has no user, so a subplanner's is a supervisor's (ADR-0056 M6). */
 export function actorAuthority(actor: ExecutionActor['kind']): TurnAuthority {
@@ -88,6 +88,8 @@ export interface ExecutionRecord {
   level?: SupervisorLevel;
   /** A person pressed it on a child plan's task, under that plan's subplanner (ADR-0055 D20). */
   person?: true;
+  /** A planner over this plan stopped it (ADR-0055 D20). */
+  above?: true;
   /** The machine the user acted on (ADR-0084 M9). */
   from?: MachineLabel;
   /** `ref` is how the plan numbers it: "#4", or "#4.1" for a subtask. */

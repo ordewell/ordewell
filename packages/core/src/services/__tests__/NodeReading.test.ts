@@ -64,6 +64,7 @@ function readingHost(funds: NodeFunding, run: Run, tasks: Task[], baseDir: strin
     tasks: () => tasks,
     logs: { attempts: () => [], events: () => [] },
     stateRoot: () => baseDir,
+    directory: () => ({ overview: async () => ({ plans: [], from: 1, total: 0, states: { working: 0, parked: 0, ended: 0 } }) }),
     workspaceRoot: () => baseDir,
     git: { branch: () => undefined, blob: () => Promise.resolve(undefined) },
     childSession: (taskId) => run.childSession(taskId),

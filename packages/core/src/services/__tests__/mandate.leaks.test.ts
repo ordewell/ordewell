@@ -52,11 +52,23 @@ describe('a subplanner at the seam (ADR-0056 M6)', () => {
   it('gives a person acting through it no more than the subplanner holds', () => {
     const person = { ...SUBPLANNER, person: true } as const;
     for (const command of COMMANDS) {
+      if (command === 'stop_task') continue;
       expect(seamAt(child(['observe'])).consent(person, command)).toEqual(seamAt(child(['observe'])).consent(SUBPLANNER, command));
       expect(seamAt(child([...GRANTS])).consent(person, command)).toEqual(seamAt(child([...GRANTS])).consent(SUBPLANNER, command));
     }
     expect(seamAt(child(['observe'])).consent(person, 'answer_checkpoint').kind).toBe('refuse');
     expect(seamAt(child([...GRANTS])).consent(person, 'mark_complete').kind).toBe('refuse');
+  });
+
+  // ADR-0055 D20: a stop only ends work, so a plan whose control was withdrawn can still be stopped by whoever stands over it, and by nobody else.
+  it('lets a person or a planner above end a task whatever the subplanner holds, and gives the subplanner itself no such stop', () => {
+    const withdrawn = seamAt(child(['observe']));
+    expect(withdrawn.consent({ ...SUBPLANNER, person: true }, 'stop_task')).toEqual({ kind: 'allow' });
+    expect(withdrawn.consent({ ...SUBPLANNER, above: true }, 'stop_task')).toEqual({ kind: 'allow' });
+    expect(withdrawn.consent(SUBPLANNER, 'stop_task').kind).toBe('refuse');
+    for (const command of COMMANDS) {
+      if (command !== 'stop_task') expect(withdrawn.consent({ ...SUBPLANNER, above: true }, command)).toEqual(withdrawn.consent(SUBPLANNER, command));
+    }
   });
 
   it('asks nobody even in Guarded, where a planner turn is asked', () => {

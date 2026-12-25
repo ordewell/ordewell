@@ -2,6 +2,8 @@ import { isBoardRef } from '../models/Board';
 import { checkWords } from '../models/Delegation';
 import type { HandoffCheck } from '../models/Handoff';
 import { flattenTasks, type Task } from '../models/Task';
+import { parseTreeRef, treeOverviewText } from '../models/TreeOverview';
+import type { ChildDirectory } from './ChildDirectory';
 import { loadChildSession } from '../utils/sessionStore';
 import { listTaskLogAttempts, readTaskLog, type TaskLogLocation } from '../utils/taskLogStore';
 import { blobsIn, NodeBoard, type BoardGit } from './Board';
@@ -10,6 +12,7 @@ import type { McpToolReply, PostArgs, ReadTaskArgs, TaskCompleteArgs } from './m
 import type { NodeFunding } from './NodeFunding';
 import { readTask, type TaskLogReader } from './readTask';
 import { Subtree, takeReport } from './Subtree';
+import { resolveTaskRef } from './TaskRefs';
 import type { TreeLedger } from './TreeLedger';
 
 /**
@@ -54,6 +57,8 @@ export interface ReadingHost {
   readonly git: BoardGit;
   /** The child session seated in `taskId`'s worktree, if one is. */
   childSession(taskId: string): string | undefined;
+  /** The tree's plans, one directory at every depth (ADR-0055 D20). */
+  directory(): Pick<ChildDirectory, 'overview'>;
   /** The lines a landing owes this plan's running tasks (ADR-0057 R6). */
   addressed(task: Readonly<Task>): Promise<void>;
 }
@@ -146,6 +151,11 @@ abstract class Reading implements NodeReading {
   async read(args: ReadTaskArgs): Promise<McpToolReply> {
     const board = isBoardRef(String(args.task)) ? await this.board() : null;
     if (board) return board.read(String(args.task));
+    const tree = parseTreeRef(String(args.task));
+    if (tree && !resolveTaskRef(this.host.tasks(), String(args.task))) {
+      const view = await this.host.directory().overview({ here: this.host.funds.path, ...tree });
+      return 'refused' in view ? { text: view.refused, isError: true } : { text: treeOverviewText(view) };
+    }
     return readTask(args, undefined, this.host.tasks(), this.host.logs, await this.subtree());
   }
 

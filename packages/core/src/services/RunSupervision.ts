@@ -667,7 +667,8 @@ export class RunSupervision {
    */
   runIdle(): void {
     if (!this.running || this.supervisor.turning || this.supervisor.wakeOwed) return;
-    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor')) return;
+    // A line that rides opens no turn, so nothing would see the holds with it.
+    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides)) return;
     // A check that cannot start sends no verdict: a report waiting for it goes now.
     if (this.owedReports().length > 0 && planWakeFacts(this.host.tasks(), this.host.startWaits(), true).nothingCanStart) this.reportChecked(true);
     // The holds below leave a failure out: one no wake was about is raised here, once (ADR-0057 R4).
@@ -709,7 +710,7 @@ export class RunSupervision {
     const closing = runEnd && !this.running;
     if (this.level !== 'act' || (!closing && (!this.running || this.idleHolds()))) return;
     // A turn that failed is retried with the same inputs, which see the task as it stands.
-    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor')) return;
+    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides)) return;
     const { describe } = this.digestReader();
     for (const taskId of closing ? standingCandidates(plan, waits) : new Set(tasks)) {
       const standing = standingBlock(plan, waits, taskId);

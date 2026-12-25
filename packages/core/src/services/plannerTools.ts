@@ -16,6 +16,7 @@ import { closedEntries, RECORD_BUDGET_TOKENS, type RecordChange } from './decisi
 import type { McpCaller } from './mcp/mcpCaller';
 import { commandReply, type McpToolReply, type PlannerToolHandler, type PostArgs, type ReadTaskArgs } from './mcp/tools';
 import { isBoardRef } from '../models/Board';
+import { parseTreeRef } from '../models/TreeOverview';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { namedHandoff, parseFindingRef, parseListingPage, parsePlanPath, resolveWrittenRef } from '../models/Handoff';
 import type { Subtree } from './Subtree';
@@ -279,8 +280,8 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
     },
 
     async taskOutput({ task: ref, lines, since, attempt: asked, kinds }) {
-      // An API planner has no `read`, so a board and a report's later pages are read here (ADR-0057 R11), on the budget every other read spends.
-      const carried = isBoardRef(String(ref)) ? 'board' : !resolveWrittenRef(host.tasks(), String(ref)) && parseListingPage(String(ref)) ? 'handoff' : undefined;
+      // An API planner has no `read`, so a board, the tree and a report's later pages are read here (ADR-0057 R11), on the budget every other read spends.
+      const carried = isBoardRef(String(ref)) ? 'board' : parseTreeRef(String(ref)) && !resolveWrittenRef(host.tasks(), String(ref)) ? 'tree' : !resolveWrittenRef(host.tasks(), String(ref)) && parseListingPage(String(ref)) ? 'handoff' : undefined;
       if (carried && host.readHandoff) {
         const { readHandoff } = host;
         let missed = false;

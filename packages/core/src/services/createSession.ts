@@ -1500,6 +1500,7 @@ export class Session {
       continueRun: (how) => (how === 'stash' ? this.continueWithStash() : this.continueWithoutIsolation()),
       switchMode: (taskId) => this.switchRefusedMode(taskId),
       moveOpsChange: (taskId) => this.moveOpsChange(taskId),
+      stopBelow: (written, by) => this.children.stopTask(written, this.funds.path, by),
     };
   }
 

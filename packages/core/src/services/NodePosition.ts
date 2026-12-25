@@ -59,7 +59,7 @@ export interface BuiltChild {
 export type SeatHost = Omit<ChildSeatHost, 'link' | 'depth' | 'directory' | 'pool' | 'funds' | 'nodeRefusal' | 'withdrawn'>;
 
 /** The parts of a reading's host only the Session has; the position adds the ledger and the state root. */
-export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot'>;
+export type ReadingParts = Omit<ReadingHost, 'funds' | 'delegationOffered' | 'stateRoot' | 'directory'>;
 
 /** What a position reads of the Session it places, afresh each time, once that Session has bound it. */
 export interface NodeHost {
@@ -179,6 +179,7 @@ export abstract class NodePosition {
       funds,
       delegationOffered: host.delegationOffered,
       stateRoot: () => this.stateRoot(host.workspace()),
+      directory: () => this.children,
     });
     this.bound = { host, funds, reading, seat: this.seating(host, funds) };
   }
@@ -466,6 +467,7 @@ export class RootPosition extends NodePosition {
       // The log answers for a tree whose every child was let go, so no task names one.
       ledger: async () => (this.funds.tree || hasTreeEventLog(rootSessionId(), host.workspace()) ? this.funds.ledger() : null),
       rootTask: (taskId) => host.store().get(taskId),
+      root: () => ({ goal: host.seat.goal(), tasks: host.seat.tasks(), question: (taskId) => (host.seat.awaitsCheckpoint(taskId) ? host.seat.checkpointQuestion(taskId) : undefined) }),
       saved: (sessionId) => loadChildSession({ baseDir: host.workspace(), rootSessionId: rootSessionId(), sessionId }),
       logLocation: (sessionId) => ({ baseDir: host.workspace(), sessionId, rootSessionId: rootSessionId() }),
     });
