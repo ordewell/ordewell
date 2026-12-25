@@ -15,6 +15,7 @@ import type { OrchestratorOption } from './services/ProviderRouting';
 import type { RunnerModeInfo } from './services/ModeResolver';
 import type { GlobalRunSettings, UserSettings } from './services/SettingsService';
 import type { TaskLogEvent } from './models/TaskLog';
+import type { TreeOverview } from './models/TreeOverview';
 import type { CommandPayload } from './services/ExecutionCommands';
 import type { ResumeRunResult } from './services/resumeRun';
 import type { RunnerAuth } from './services/runnerAuth';
@@ -836,6 +837,15 @@ export type AttachmentUploadResponse = Attachment;
 export interface ChildListResponse {
   children: ChildPlanEntry[];
 }
+
+/**
+ * `GET /api/sessions/:id/tree`, with `under` a node's path for one plan of it
+ * and `from` for a later page: how the plans below the root are doing (ADR-0055
+ * D20). Derived as it is asked for and never pushed: `child_tree` frames say
+ * when to ask again. An older daemon has no such route and answers 404 with no
+ * `code`; a client then draws the list alone.
+ */
+export type PlanTreeResponse = TreeOverview;
 
 /**
  * `GET /api/sessions/:id/children/:childId`. Taken with `position`, which is

@@ -30,6 +30,8 @@ import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
+import { parsePlanPath } from '../models/Handoff';
+import type { BelowStop } from './ChildDirectory';
 import { COMMAND_GRANTS, SCRIPT_PAST_THE_RULES, allowsCommand, missingGrant, rootAuthority, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 
 /** One call at the command seam, as every route words it (ADR-0029). Task references are resolved here. */
@@ -206,6 +208,8 @@ export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' |
  * lands exactly as the matching button press does, whoever asked.
  */
 export interface ExecutionHost {
+  /** Stop a task of a plan below this one, `1/2:#3` as a view or a report shows it (ADR-0055 D20); absent where nothing is below. */
+  stopBelow?(written: string, by: 'person' | 'above'): Promise<BelowStop>;
   /** The plan's task tree; null when there is no plan. */
   tasks(): readonly Task[] | null;
   /** Full autonomy: starts follow plan approval without a question. */
@@ -517,6 +521,7 @@ export class ExecutionCommands {
       ? { command: 'retry_task', task: asked.task, from: 'session', message: asked.text }
       : asked;
     const consent = this.consent(actor, command.command);
+    if (command.command === 'stop_task' && !located && parsePlanPath(command.task)) return this.stopBelow(command, actor, consent);
     if ('task' in command && !located) {
       if (actor.kind === 'user') return this.refuse(command, actor, undefined, `There is no task "${command.task}" in this plan.`);
       return this.refuse(command, actor, undefined, `No task matches "${command.task}" in the current plan. Name it by id, "#order" (a subtask "#order.sub"), exact title, or the handle an edit_plan call of this reply gave it.`);
@@ -540,6 +545,21 @@ export class ExecutionCommands {
     } finally {
       admission?.release();
     }
+  }
+
+  /**
+   * A stop of a task further down (ADR-0055 D20), under this plan's own grant
+   * and level, which hold everything below it: the plan that holds the task
+   * carries it out and is told. Only a stop reaches past a plan's own tasks:
+   * what else a task down there needs is its subplanner's to give.
+   */
+  private async stopBelow(command: Extract<ExecutionCommand, { command: 'stop_task' }>, actor: ExecutionActor, consent: Consent): Promise<CommandOutcome> {
+    if (consent.kind === 'refuse') return this.refuse(command, actor, undefined, consent.reason);
+    const outcome = await this.host.stopBelow?.(command.task, actor.kind === 'user' ? 'person' : 'above') ?? { ok: false as const, message: `No task matches "${command.task}": no plan is below this one.` };
+    if (!outcome.ok) return this.refuse(command, actor, undefined, outcome.message);
+    // Named by its path, since a task of this plan may have the same id.
+    this.keep(command, actor, { task: { ...outcome.task, id: outcome.ref }, ref: outcome.ref, paused: false, landsKept: false }, 'done');
+    return { ok: true, message: outcome.message };
   }
 
   /**
@@ -959,6 +979,8 @@ export class ExecutionCommands {
   }
 
   private grantConsent(actor: Extract<ExecutionActor, { kind: 'subplanner' }>, command: ExecutionCommandName): Consent {
+    // It only ends work, and was consented to above: a plan whose grants were withdrawn is one to be able to stop.
+    if (command === 'stop_task' && (actor.person || actor.above)) return { kind: 'allow' };
     const mandate = this.mandateOf(actor);
     return allowsCommand(mandate, command) ? { kind: 'allow' } : { kind: 'refuse', reason: missingGrant(actor.depth, mandate, COMMAND_GRANTS[command] ?? command) };
   }

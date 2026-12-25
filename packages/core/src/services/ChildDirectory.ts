@@ -1,15 +1,21 @@
-import { ROOT_NODE, parentPath, type NodePath } from '../models/TreeEvent';
+import { ambiguousPath, nodesNamed, ROOT_NODE, parentPath, type NodePath } from '../models/TreeEvent';
+import { endNews, planCounts, planNews, refFromRoot, taskRows, TREE_LIMITS, treeWords, type TreeOverview, type TreeOverviewRefused, type TreePlanRow } from '../models/TreeOverview';
 import { flattenTasks, type LegacyPlanState, type Task } from '../models/Task';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
 import { CHILD_PLAN_ENDED } from './childPlanText';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanEntry, type ChildPlanView, type ChildTaskControl, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { nodeText, parsePlanPath } from '../models/Handoff';
 import { EMPTY_RUN, reduceRun } from './runView';
+import { resolveTaskRef } from './TaskRefs';
 
 export const CHILD_ENDED = { ok: false, code: 'view_only', message: `${CHILD_PLAN_ENDED} Continue its task to speak to it.` } as const;
 
 /** A fresh retry let this one go or its task left the plan, so a Continue would not reach it. */
 const CHILD_LET_GO = { ok: false, code: 'view_only', message: 'This child plan has ended and its task no longer leads to it, so it only reads.' } as const;
+
+/** What became of a stop of a task below: `ref` is the task as the root names it. */
+export type BelowStop = { ok: true; message: string; ref: string; task: Task } | { ok: false; message: string };
 
 export type ChildFrame = SessionMessage | SessionNotice;
 type ChildListener = (frame: ChildFrame) => void;
@@ -25,9 +31,16 @@ export interface SeatedChild {
   refusal(): Extract<ChildMessageOutcome, { ok: false }> | null;
   view(): Omit<ChildPlanView, 'child'>;
   hear(text: string): ChildMessageOutcome;
+  /** Its plan's tasks as they stand. */
+  tasks(): readonly Task[];
+  /** What it cannot go on without that its own plan shows, in a few words. */
+  waitsFor(): string | undefined;
+  /** What a task of its plan asks at a checkpoint now. */
+  question(taskId: string): string | undefined;
   /** Its tasks waiting at a checkpoint now, each one {@link ChildPlanHandle.control} can answer. */
   checkpoints(): string[];
-  control(taskId: string, control: ChildTaskControl): Promise<ChildControlOutcome>;
+  /** `by`: a person, unless a planner over it asks, which only stops. */
+  control(taskId: string, control: ChildTaskControl, by?: 'person' | 'above'): Promise<ChildControlOutcome>;
 }
 
 /** The root, as the directory reads it. */
@@ -36,9 +49,19 @@ export interface ChildDirectoryHost {
   /** The tree's ledger, or null for a session that has never delegated: a flat run opens none. */
   ledger(): Promise<TreeLedger | null>;
   rootTask(taskId: string): Task | undefined;
+  /** The root's own plan, as {@link SeatedChild} says it of a child's. */
+  root(): { goal: string; tasks: readonly Task[]; question(taskId: string): string | undefined };
   /** A child's saved file: called only with an id the ledger names. */
   saved(sessionId: string): { meta: { goal: string }; plan: LegacyPlanState } | null;
   logLocation(sessionId: string): TaskLogLocation;
+}
+
+/** A plan the tree stands on, and the task of the plan above that leads to it. */
+interface StandingPlan {
+  entry: ChildPlanEntry;
+  task: Task;
+  /** The plan that holds `task`. */
+  tasks: readonly Task[];
 }
 
 /** One child plan, once the directory has found it in this tree. */
@@ -113,6 +136,140 @@ export class ChildDirectory {
   async list(): Promise<ChildPlanEntry[]> {
     const tree = await this.host.ledger();
     return tree ? this.entries(tree) : [];
+  }
+
+  /**
+   * How the plans below `here` are doing, one page of them, nearest first; with
+   * `under`, how that one is, with its tasks and the plans below it. Only what
+   * a page shows is read, so a tree of hundreds costs what a small one does. A
+   * plan no task of the tree leads to any more is left out: {@link list} keeps it.
+   */
+  async overview({ here = ROOT_NODE, under, from = 1 }: { here?: NodePath; under?: string; from?: number } = {}): Promise<TreeOverview | TreeOverviewRefused> {
+    const tree = await this.host.ledger();
+    const plans = tree ? this.standing(tree) : [];
+    const none = { refused: `${JSON.stringify(under)} names no plan below this one: read "tree" for those there are.` };
+    if (!tree) return under === undefined ? { plans: [], from, total: 0, states: { working: 0, parked: 0, ended: 0 } } : none;
+    const found = under === undefined ? undefined : this.sessionAt(tree, under, here);
+    if (found && 'refused' in found) return found;
+    const at = found && plans.find(({ entry }) => entry.sessionId === found.sessionId);
+    if (under !== undefined && !at) return none;
+    const top = at?.entry.sessionId ?? (here === ROOT_NODE ? this.host.rootSessionId() : tree.sessionOf(here));
+    const above = new Map(plans.map(({ entry }) => [entry.sessionId, entry.parent]));
+    const inside = (session: string, over: string): boolean => {
+      for (let up = above.get(session); up !== undefined; up = above.get(up)) if (up === over) return true;
+      return false;
+    };
+    const below = plans.filter(({ entry }) => inside(entry.sessionId, top)).sort((a, b) => a.entry.depth - b.entry.depth);
+    const hanging = new Map<string, number>();
+    for (const { entry } of plans) for (let up = above.get(entry.sessionId); up !== undefined; up = above.get(up)) hanging.set(up, (hanging.get(up) ?? 0) + 1);
+    const row = (plan: StandingPlan): TreePlanRow => this.planRow(tree, plan, hanging.get(plan.entry.sessionId) ?? 0);
+    const page = below.slice(from - 1, from - 1 + TREE_LIMITS.plans);
+    const next = from + page.length;
+    const states = { working: 0, parked: 0, ended: 0 };
+    for (const { entry } of below) states[entry.state] += 1;
+    const nodes = new Map(plans.map(({ entry }) => [entry.sessionId, entry.node]));
+    return {
+      ...(at ? { at: row(at), ...taskRows(at.entry.node, this.tasksIn(at.entry.sessionId) ?? [], (task) => (task.type === 'delegated' && task.runnerSessionId ? nodes.get(task.runnerSessionId) : undefined)) } : {}),
+      plans: page.map(row),
+      from,
+      total: below.length,
+      ...(page.length > 0 && next <= below.length ? { next } : {}),
+      states,
+    };
+  }
+
+  /**
+   * Stop the task `written` names in a plan below `here`, `1/2:#3`: its own plan
+   * carries it out and its subplanner is told (ADR-0055 D20). A delegated task
+   * takes the plan below it along.
+   */
+  async stopTask(written: string, here: NodePath, by: 'person' | 'above'): Promise<BelowStop> {
+    const across = parsePlanPath(written);
+    const tree = await this.host.ledger();
+    const found = across && tree ? this.sessionAt(tree, across.path, here) : undefined;
+    if (!across || !tree || !found) return { ok: false, message: `${JSON.stringify(written)} names no plan below this one: read "tree" for those there are.` };
+    if ('refused' in found) return { ok: false, message: found.refused };
+    const { sessionId } = found;
+    const node = this.nodeNow(tree, sessionId)!;
+    const tasks = this.tasksIn(sessionId) ?? [];
+    const task = resolveTaskRef(tasks, across.rest);
+    if (!task) return { ok: false, message: `The plan ${nodeText(node)} has no task ${JSON.stringify(across.rest)}: read "tree:${nodeText(node)}" for those it has.` };
+    const ref = refFromRoot(node, tasks, task.id);
+    const outcome = await this.seats.get(sessionId)?.control(task.id, { kind: 'stop' }, by) ?? CHILD_ENDED;
+    if (!outcome.ok) return { ok: false, message: outcome.message };
+    return { ok: true, ref, task, message: `Stopped ${ref} ${JSON.stringify(treeWords(task.title, TREE_LIMITS.goal))}${task.type === 'delegated' ? ' and the plan below it' : ''}. Its plan was told, and its subplanner decides what follows.` };
+  }
+
+  /** The child a written path names to a reader at `here`, or why it names none, or not one. */
+  private sessionAt(tree: TreeLedger, written: string, here: NodePath): { sessionId: string } | TreeOverviewRefused | undefined {
+    const nodes = new Map(tree.below(here).map((node) => [node.path, node]));
+    const named = nodesNamed(written, here).flatMap((path) => nodes.get(path) ?? []);
+    if (named.length > 1) return { refused: ambiguousPath(written, named.map(({ path }) => path)) };
+    return named[0];
+  }
+
+  /** A plan's tasks: a live one's as they stand, an ended one's from its file. */
+  private tasksIn(sessionId: string): readonly Task[] | undefined {
+    if (sessionId === this.host.rootSessionId()) return this.host.root().tasks;
+    return this.seats.get(sessionId)?.tasks() ?? this.host.saved(sessionId)?.plan.tasks;
+  }
+
+  /** Every plan a task still leads to, each with that task, in the order the tree opened them. */
+  private standing(tree: TreeLedger): StandingPlan[] {
+    const held = new Map<string, Map<string, { task: Task; tasks: readonly Task[] }>>();
+    const childrenOf = (session: string) => {
+      const known = held.get(session);
+      if (known) return known;
+      const tasks = this.tasksIn(session) ?? [];
+      const led = new Map(flattenTasks([...tasks]).flatMap((task) => (task.type === 'delegated' && task.runnerSessionId ? [[task.runnerSessionId, { task, tasks }] as const] : [])));
+      held.set(session, led);
+      return led;
+    };
+    const standing = new Set([this.host.rootSessionId()]);
+    return this.entries(tree).flatMap((entry) => {
+      const led = standing.has(entry.parent) ? childrenOf(entry.parent).get(entry.sessionId) : undefined;
+      if (!led) return [];
+      standing.add(entry.sessionId);
+      return [{ entry, ...led }];
+    });
+  }
+
+  private planRow(tree: TreeLedger, { entry, task, tasks: above }: StandingPlan, below: number): TreePlanRow {
+    const { sessionId, node, parent, depth, state } = entry;
+    const over = parentPath(node) ?? ROOT_NODE;
+    const own = this.tasksIn(sessionId);
+    const stated = task.budget?.tokens;
+    const spent = tree.taskSpent(node);
+    const budget = stated === undefined ? undefined : stated + tree.raisedOn(over, task.id);
+    const waitsFor = state === 'ended' ? undefined : this.waitOf(entry, task.id);
+    const news = (state === 'ended' ? endNews(task) : undefined) ?? (own && planNews(own, tree.boardOf(sessionId)));
+    return {
+      sessionId, node, parent, depth,
+      taskId: task.id,
+      task: refFromRoot(this.nodeNow(tree, parent) ?? over, above, task.id),
+      title: treeWords(task.title, TREE_LIMITS.goal),
+      goal: treeWords(task.goal ?? task.title, TREE_LIMITS.goal),
+      state,
+      status: task.status,
+      ...(own ? { tasks: planCounts(own) } : {}),
+      ...(budget !== undefined ? { tokens: { spent, budget, left: Math.max(0, budget - spent) } } : {}),
+      ...(waitsFor ? { waitsFor } : {}),
+      ...(news ? { news } : {}),
+      below,
+    };
+  }
+
+  /** Its own question first, since only the plan above can end that wait. */
+  private waitOf({ sessionId, parent, refused }: ChildPlanEntry, taskId: string): string | undefined {
+    const asked = parent === this.host.rootSessionId() ? this.host.root().question(taskId) : this.seats.get(parent)?.question(taskId);
+    if (asked !== undefined) return `the plan above to answer: ${treeWords(asked)}`;
+    if (refused) return `what stopped it to change: ${treeWords(refused)}`;
+    return this.seats.get(sessionId)?.waitsFor();
+  }
+
+  /** A session's node as the tree has it now, which a Continue moves. */
+  private nodeNow(tree: TreeLedger, sessionId: string): NodePath | undefined {
+    return sessionId === this.host.rootSessionId() ? ROOT_NODE : this.latest(tree).get(sessionId)?.path;
   }
 
   /** Null for anything the tree does not name, which is how an id from elsewhere, or a path, is refused. */

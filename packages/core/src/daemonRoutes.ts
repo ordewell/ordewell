@@ -25,6 +25,7 @@ import type {
   ChildMessageResponse,
   ChildPlanResponse,
   ChildTaskControlResponse,
+  PlanTreeResponse,
   ContainerChangeResponse,
   ConversationCompactResponse,
   ConversationForkResponse,
@@ -271,6 +272,10 @@ export const DAEMON_ROUTES = {
   'children.taskMessage': row<ChildTaskControlResponse, MessageRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/message', query: WS, live: 'id', phone: 'in-project' }),
   'children.checkpointApprove': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/approve', query: WS, live: 'id', phone: 'in-project' }),
   'children.checkpointReject': row<ChildTaskControlResponse, ChildCheckpointRequest>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/checkpoint/reject', query: WS, live: 'id', phone: 'in-project' }),
+  // Ends one task of a child plan, and the plan below it where it is a delegated one: the plan that holds it is told.
+  'children.taskStop': row<ChildTaskControlResponse, Record<string, never>>()({ method: 'POST', path: '/api/sessions/:id/children/:childId/tasks/:taskId/stop', query: WS, live: 'id', phone: 'in-project' }),
+  // Not under `/children`, where a child's id would match it.
+  'children.tree': row<PlanTreeResponse>()({ method: 'GET', path: '/api/sessions/:id/tree', query: [...WS, 'under', 'from'], live: 'id', phone: 'in-project' }),
 
   'plans.generate': row<GeneratePlanResponse, GoalRequest>()({ method: 'POST', path: '/api/plans/:sessionId/generate', query: ['workspace', 'runners'], turn: true, live: 'sessionId', phone: 'new-session' }),
   // Planning `ordewell mcp` starts (ADR-0083): answered once the goal is admitted, its first turn asking nobody.

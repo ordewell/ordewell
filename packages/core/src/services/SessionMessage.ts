@@ -806,9 +806,11 @@ export type ChildMessageOutcome =
  * What a person may ask of one task of a child plan (ADR-0055 D20). `question`
  * is the one they read, so an answer cannot land on a later one. There is no
  * raise and no force: those stay with the plan above and with the root's user.
+ * A stop of a delegated task stops the whole plan below it.
  */
 export type ChildTaskControl =
   | { kind: 'message'; text: string }
+  | { kind: 'stop' }
   | { kind: 'checkpoint'; answer: 'approve' | 'reject'; question: string; reason?: string };
 
 /**

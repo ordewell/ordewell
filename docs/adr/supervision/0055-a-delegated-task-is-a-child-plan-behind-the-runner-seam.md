@@ -589,7 +589,22 @@ the child cannot reach follows it in the parent's plan.**
   raise and no force, which are refused aloud. It names the plan's task by its exact id:
   nothing resolves a reference, and nothing falls through to the root. An answer carries
   the question the person read, so it never lands on a later one. The subplanner hears
-  of it on its next turn, which this does not open. VS Code holds the Session itself, so
+  of it on its next turn, which this does not open. A **stop** reaches any depth: a person
+  stops one task of a child plan by its ids, and a planner one below it by the reference a
+  report or the tree's view shows (`1/2:#3`), under its own `control` grant and level and
+  never above or beside itself. Stopping a delegated task stops the whole plan below it.
+  The plan that holds the task carries it out and its subplanner is told who stopped it, on
+  its next turn, so it does not read the task as its own to run again. A stop only ends work,
+  so unlike a message or an answer it is not refused by that plan's own grants, a withdrawal
+  or its budget; an ended child refuses it. Nothing else reaches past a plan's own tasks.
+  **How a tree is doing** is one view, `ChildDirectory.overview`, read on demand and never
+  pushed: for each plan its goal in a few words, its own tasks by state, its tokens spent and
+  left, what it waits for, and its last important news (a failure, a task given up, a serious
+  finding, a posted change, or its end). It lists the plans nearest the reader first, 30 to a page,
+  and looks into one by its path, with that plan's tasks, those not done first. It is derived at each
+  read, opens files only for ended plans on the page or with plans below them, and leaves out
+  a child no task leads to any more. A surface reads it at `GET /api/sessions/:id/tree`
+  (`under`, `from`) and a planner as `read "tree"` (ADR-0057 R11). VS Code holds the Session itself, so
   it asks `ChildDirectory` where the TUI asks the daemon, finding the child again for every
   action, and a child runner's tab reopens after a reload only if the tree still holds
   that child and its task. An ended child is view-only until its task is continued, and
@@ -898,3 +913,4 @@ the child cannot reach follows it in the parent's plan.**
 - 2026-12-23 — D18: a script marked `outsideCheckout` holds no slot (ADR-0059 L1).
 - 2026-12-24: D21: a change of Subplanners reaches an open planner with the user's next message, on or off, where it had waited for a restart, a compaction or a change of model; the daemon says while it waits (`delegationPending`). A change made in another session or from the command line still reaches no open one (ADR-0030).
 - 2026-12-24: D19: the suggested tree budget is 200,000,000 and the warning is below 30,000,000, from what real tasks used; the surfaces take and show a tree's budget in millions of tokens, stored as before.
+- 2026-12-25 — D20: a stop of one task or one plan at any depth, for a person and for a planner over it, with the plan that holds the task told; and one bounded view of how a tree is doing, for a planner and for surfaces. `children.taskStop` and `children.tree` are new routes with no contract raise, as no client needs them yet: one that comes to raises it, or treats their absence as no view and no stop.

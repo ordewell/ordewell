@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import WebSocket from 'ws';
 import {
   createSession, createTask, createWorktreeIsolation, DAEMON_SUBPROTOCOL, LeaseHost, ModelResolver, openTaskLog, RUN_SETTINGS_DEFAULTS, RunnerRegistry, saveSession,
-  type ChildListResponse, type ChildMessageResponse, type ChildPlanResponse, type ChildTaskControlResponse, type ChildTreeFrame, type ErrorBody, type IRunner, type LegacyPlanState, type RunSnapshotFrame, type Session, type SessionDeps, type SessionFrame, type Task, type TaskLogAttemptsResponse,
+  type ChildListResponse, type ChildMessageResponse, type ChildPlanResponse, type ChildTaskControlResponse, type ChildTreeFrame, type ErrorBody, type IRunner, type LegacyPlanState, type PlanTreeResponse, type RunSnapshotFrame, type Session, type SessionDeps, type SessionFrame, type Task, type TaskLogAttemptsResponse,
 } from '@ordewell/core';
 import { fakeConfig, fakeFileSystem, FakeRunnerSession, removeDir } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../../pool/orchestratorPool';
@@ -253,6 +253,34 @@ describe('navigating a tree over the daemon', () => {
 
     expect(ofType<ChildTreeFrame>(root.frames, 'child_tree')[0]).toMatchObject({ sessionId: ROOT, children: [{ sessionId: child.sessionId }] });
     expect(root.frames.findIndex((f) => (f as { type: string }).type === 'child_tree')).toBeGreaterThan(root.frames.findIndex((f) => (f as { type: string }).type === 'account_limits'));
+  });
+});
+
+describe('the tree and its stops over the daemon', () => {
+  it('answers how each plan is doing, looks into one, and stops a task two plans down by the ids it gave', async () => {
+    const { app, session, spawned, running, post } = await daemon({
+      d: [SUBMIT([nested('n', 1), { ...aiTask('c', 2, ['n']), title: 'Check n', readOnly: true }]), REPLY],
+      n: [SUBMIT([aiTask('a', 1)]), REPLY],
+    });
+    await session.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(spawned).toContain('a'), WAIT);
+    await running(2);
+
+    const read = async (query = '') => app.request(`/api/sessions/${ROOT}/tree${query}`);
+    const whole = await (await read()).json() as PlanTreeResponse;
+    expect(whole.plans.map((plan) => [plan.node, plan.task, plan.below])).toEqual([['root/1', '#1', 1], ['root/1/1', '1:#1', 0]]);
+    const one = await (await read('?under=1/1')).json() as PlanTreeResponse;
+    expect(one.at?.sessionId).toBe(whole.plans[1].sessionId);
+    expect(one.tasks).toMatchObject([{ id: 'a', ref: '1/1:#1', status: 'in_progress' }]);
+    expect((await read('?under=7')).status).toBe(404);
+    expect((await read('?from=0')).status).toBe(400);
+
+    const stopped = await post(`${one.at!.sessionId}/tasks/a/stop`, {});
+    expect(stopped.status).toBe(200);
+    expect(await stopped.json()).toMatchObject({ message: expect.stringContaining('Stopped') });
+    await vi.waitFor(async () => expect((await (await read('?under=1/1')).json() as PlanTreeResponse).tasks?.[0].status).toBe('pending'), WAIT);
+    expect((await post(`${one.at!.sessionId}/tasks/a/stop`, {})).status).toBe(409);
+    expect((await post(`${one.at!.sessionId}/tasks/gone/stop`, {})).status).toBe(404);
   });
 });
 

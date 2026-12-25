@@ -387,6 +387,11 @@ export class TreeLedger {
     return entry;
   }
 
+  /** The session `path` opened. */
+  sessionOf(path: NodePath): string {
+    return this.at(path).sessionId;
+  }
+
   /** What `path` and everything under it spent: a closed child is in its parent's `spent`, an open one still its own (M5). */
   subtreeSpent(path: NodePath): number {
     return this.at(path).spent + this.openChildren(path).reduce((sum, child) => sum + this.subtreeSpent(child.path), 0);
