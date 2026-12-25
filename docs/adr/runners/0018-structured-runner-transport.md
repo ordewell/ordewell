@@ -188,7 +188,7 @@ and completion evidence.
   the brief for its limits; or a repair's merge, and that the task itself is not
   to be done), its files' paths, the retry's note, what its first message
   said of the attempts before it, what a person or the planner sent it or
-  answered at a checkpoint since (the newest whole messages, up to 6,000
+  answered at a checkpoint or with a denial since (the newest whole messages, up to 6,000
   characters; a continue's earlier ones only while Ordewell keeps running), a loop's
   check its verdict rule (ADR-0045 L2) in place of "complete once the brief is
   done", the rules where its instructions do not hold them (C2), and where to

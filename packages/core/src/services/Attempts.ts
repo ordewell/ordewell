@@ -1311,6 +1311,8 @@ export class Attempts implements AttemptReads {
         if (attempt.opening !== null && event.text === attempt.opening) attempt.opening = null;
         else if (event.text && !event.from && !event.command) this.noteTold(task.id, attempt, event.text);
       } else if (event.type === 'message_delivered' && !event.from) this.noteTold(task.id, attempt, event.text);
+      // Why a request was refused is a rule for the rest of the task, though the runner read it as a call's result.
+      else if (event.type === 'permission_decided' && event.decision.decision === 'deny' && event.decision.note?.trim()) this.noteTold(task.id, attempt, `(a request of yours was denied) ${event.decision.note.trim()}`);
     });
     session.onTurnEnd((reason) => this.turnEnded(task.id, attempt, session, reason));
     // The runner names its session once it has begun, and no event says when.

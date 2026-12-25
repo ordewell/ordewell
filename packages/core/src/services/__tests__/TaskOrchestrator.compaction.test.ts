@@ -116,6 +116,19 @@ describe('a runner that compacts its own context is told to finish its brief', (
     expect(held).not.toContain('Nobody is watching this task as it runs');
   });
 
+  it('repeats the rule a denied request came with, and nothing of a bare denial', async () => {
+    const h = setup();
+    h.orchestrator.loadPlan([plan()]);
+    await h.orchestrator.forceStartTask('t1');
+    h.sessions[0].emitEvent({ type: 'permission_decided', id: 'p1', decision: { decision: 'deny', note: 'Never write to the shared install.' } });
+    h.sessions[0].emitEvent({ type: 'permission_decided', id: 'p2', decision: { decision: 'deny' } });
+
+    const text = h.runner.spawn.mock.calls[0][0].afterCompaction?.();
+
+    expect(text).toContain('- (a request of yours was denied) Never write to the shared install.');
+    expect(text?.match(/was denied/g)).toHaveLength(1);
+  });
+
   it('says nothing to a runner that compacts after its task_complete, before the verdict', async () => {
     const h = setup();
     h.orchestrator.loadPlan([plan()]);
