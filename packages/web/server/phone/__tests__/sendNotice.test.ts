@@ -36,7 +36,8 @@ it('arrives signed and sealed, opens with that phone\'s key alone, and tells the
   });
   expect(() => other.open(message.ciphertext)).toThrow();
   expect(message.credential).toBe(phone.credential);
-  expect(text).not.toMatch(/relay\/|ada|sess-1|endpoint|question|needs-you|checkpoint/i);
+  // Words too long for a ciphertext to spell by chance.
+  expect(text).not.toMatch(/Users\/ada|sess-1|endpoint|question|needs-you|checkpoint/i);
 });
 
 it('is as long as any other, and new each time, under the same id for the same wait', async () => {

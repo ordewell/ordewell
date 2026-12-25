@@ -75,7 +75,7 @@ it('tells the phone of a question a runner asks, sealed, and of nothing once it 
   expect(phone.open(message.ciphertext)).toEqual({
     v: 1, id: expect.any(String), ts: expect.any(Number), kind: 'needs-you', title: 'Rate limiting', body: '#1 Add the limiter: It asks you a question.', session: 'session-notice', workspace,
   });
-  expect(text).not.toMatch(/limiter|limiting|session-notice|hunter2|curl|checkpoint/i);
+  expect(text).not.toMatch(/limiter|limiting|session-notice|hunter2|internal\.example|checkpoint/i);
   await session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'approve' }, { kind: 'user' });
   await answer;
   expect(push.asked).toBe(1);
