@@ -135,6 +135,19 @@ are these, and `SessionWebViewTests.swift` attacks each:
   `SessionRoutes` holds it to the session on screen and to the table.
 - A link opens outside the app, after a tap, when it is `https`.
 
+To see a change to the page without a phone, draw it at iPhone sizes:
+
+```sh
+npm run build:core && npm run build:web && npm run build:phone   # in the repository's root
+node bench/live/webview-phone.mjs                                # writes .scratch/phone-screens/index.html
+```
+
+It draws a generated session, 393 and 320 points wide, light, dark and at a large text
+size, over an Ordewell of its own in a throwaway home. It also names text that is cut
+off and controls too small to tap, and fails when an empty chat is shown while a
+session opens. It uses Chromium (`npx playwright install chromium` once), so WebKit's
+own controls and the keyboard are still to be looked at on a simulator or a phone.
+
 ### New session and settings
 
 *New session* on the list asks for a project and a goal. The projects are the

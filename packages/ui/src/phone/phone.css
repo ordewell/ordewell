@@ -89,7 +89,11 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone, .phone-session, .phone-task, .phone-view { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
 .phone { height: 100%; }
 .phone [hidden] { display: none; }
-.phone-wait { align-items: center; justify-content: center; }
+.phone-wait, .phone-cover { align-items: center; justify-content: center; }
+/* Laid out all the same, so the chat is at its newest message when the cover goes. */
+.phone-covered { position: relative; }
+.phone-covered > :not(.phone-cover) { visibility: hidden; }
+.phone-cover { position: absolute; inset: 0; z-index: 1; display: flex; }
 .phone-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .phone ::-webkit-scrollbar { display: none; }
 
@@ -123,13 +127,29 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* What a screen is for sits at its foot, under the thumb. */
 .phone-run-bar, .phone-start-bar { flex: none; display: flex; flex-direction: column; gap: var(--ow-space-2); padding: var(--ow-space-2) var(--phone-side) var(--ow-space-3); }
 
-.phone-task-head { flex: none; padding: 0 var(--phone-side); }
-.phone-task-head h2 { margin: 0; font: 600 min(17px, calc(28px / var(--phone-scale)))/1.25 var(--ow-font-sans); overflow-wrap: anywhere; }
-.phone-task-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ow-space-2); min-height: var(--phone-hit); margin-bottom: var(--ow-space-1); }
-.phone-task-status { flex: 1 1 auto; display: flex; align-items: center; gap: var(--ow-space-1); min-width: 0; margin: 0; color: var(--ow-fg-secondary); font: 400 var(--phone-bar-type)/1.4 var(--ow-font-sans); }
-.phone-task-status > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); }
-.phone-task-head .phone-tabs { margin-inline: 0; }
+.phone-task-head { position: relative; z-index: 2; flex: none; padding: 0 var(--phone-side); }
+.phone-task-line { --row: calc(44px / var(--phone-scale)); position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0 var(--ow-space-1); padding-bottom: var(--ow-space-1); }
+/* With an answer to give, the narrowest screens take a second row before they squeeze it. */
+.phone-task-line:has(.phone-task-answer) { flex-wrap: wrap; }
+.phone-task-views { flex: none; }
+.phone-task-line .phone-tabs { margin: 0; }
+/* The word has its place or none: with no room for all of it, it wraps out of the row, and its ring and the words behind the tap still say it. */
+.phone-task-status { position: relative; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ow-space-1); min-width: var(--row); height: var(--row); overflow: hidden; padding: 0 16px 0 0; border: 0; background: none; color: var(--ow-fg); font: 500 var(--phone-bar-type)/1.3 var(--ow-font-sans); text-align: start; }
+.phone-task-status > * { height: var(--row); display: inline-flex; align-items: center; }
+.phone-task-word { white-space: nowrap; }
+.phone-task-status > svg { position: absolute; right: 0; top: 0; color: var(--ow-fg-muted); transition: transform 160ms; }
+.phone-task-status[aria-expanded='true'] > svg { transform: rotate(180deg); }
+/* Over the log, as the system's menus are, so nothing under it moves and a short screen still has room for all of it. */
+.phone-task-about { position: absolute; top: 100%; inset-inline: var(--phone-side); z-index: 1; padding: var(--ow-space-3) var(--phone-inset); max-height: 75vh; overflow-y: auto; border-radius: var(--phone-card); background: var(--ow-bg-overlay); box-shadow: 0 8px 32px rgb(0 0 0 / .28); }
+.phone-task-scrim { position: fixed; inset: 0; }
+.phone .phone-task-about .ow-button { background: color-mix(in srgb, var(--ow-fg) 10%, transparent); }
+.phone-task-about h2 { margin: 0 0 var(--ow-space-1); font: 600 min(15px, calc(24px / var(--phone-scale)))/1.3 var(--ow-font-sans); overflow-wrap: anywhere; }
+.phone-task-about p { margin: 0; color: var(--ow-fg-secondary); overflow-wrap: anywhere; }
+.phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); margin-top: var(--ow-space-2); }
+.phone .phone-task-line .ow-button.phone-task-answer { flex: none; min-height: calc(36px / var(--phone-scale)); padding: 0 calc(14px / var(--phone-scale)); font-size: var(--phone-bar-type); position: relative; }
+.phone-task-answer::after { content: ''; position: absolute; inset: -4px 0; }
+/* The row above has the answer already. */
+.phone-task-head:has(.phone-task-answer) + .phone-view .task-log-checkpoint { display: none; }
 
 .phone-files { margin: var(--ow-space-1) var(--phone-side) var(--ow-space-4); padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); list-style: none; }
 .phone-files > li + li { border-top: 1px solid var(--ow-border); }
@@ -221,10 +241,42 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .chat-input-inner:focus-within { border-color: var(--ow-border); box-shadow: none; }
 .phone :is(.chat-input-inner textarea, .chat-input-highlight-backdrop) { min-height: 0; padding: 7px 4px 7px 12px; font-size: 13px; line-height: 1.5; letter-spacing: normal; }
 .phone .chat-input-inner textarea::placeholder { font-size: 13px; white-space: nowrap; }
-.phone .send-btn { position: relative; width: 28px; height: 28px; min-width: 28px; min-height: 28px; margin: 3px; padding: 0; border-radius: 50%; background: var(--ow-accent-fill); color: var(--ow-accent-on); opacity: 1; }
-.phone .send-btn::after { content: ''; position: absolute; inset: -5px; }
+/* A field is as wide as its row leaves it: at its own width it pushed the button that sends off a large text size's screen. */
+.phone .chat-input-highlight-wrap, .phone .chat-input-row textarea { min-width: 0; }
+.phone .send-btn { flex: none; position: relative; width: 28px; height: 28px; min-width: 28px; min-height: 28px; margin: 3px; padding: 0; border-radius: 50%; background: var(--ow-accent-fill); color: var(--ow-accent-on); opacity: 1; }
+/* Its 44 pt reach up and to the sides, never down: under it are the keyboard's own words, and a tap meant for one of them must not send half a message. */
+.phone .send-btn::after { content: ''; position: absolute; inset: -9px -5px 0; }
 .phone .send-btn:disabled { background: var(--phone-fill); color: var(--ow-fg-muted); }
 .phone :is(.slash-suggestion-item) { min-height: 44px; }
+
+.phone .activity-group-toggle { position: relative; }
+.phone .activity-group-toggle::after { content: ''; position: absolute; inset: -6px 0; }
+
+/* What the chat stands on, in lines short enough to read whole; each opens onto the rest. */
+.phone .message-list { min-height: 0; }
+.phone .decision-record, .phone .touch-usage { border: 0; background: none; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.phone .decision-record-summary { position: relative; min-height: 26px; padding: var(--ow-space-1) calc(var(--phone-side) + var(--ow-space-1)); list-style: none; }
+.phone .decision-record-count { white-space: nowrap; }
+.phone .decision-record-count::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-inline-start: 7px; border: solid currentColor; border-width: 1.5px 0 0 1.5px; transform: translateY(1px) rotate(45deg); }
+.phone .decision-record[open] .decision-record-count::after { transform: translateY(-3px) rotate(225deg); }
+/* Open, each gives way before it pushes the composer off a short screen: one the keyboard has halved, or a large text size. */
+.phone .decision-record { flex: 0 1 auto; min-height: 26px; overflow-y: auto; }
+.phone .decision-record:not([open]) { flex: none; overflow: visible; }
+.phone .touch-usage { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 26px; }
+.touch-usage-details { flex: 0 1 auto; min-height: 0; }
+.phone .touch-usage:not(:has(.touch-usage-details)) { flex: none; }
+.touch-usage-line { flex: none; position: relative; display: flex; align-items: center; gap: var(--ow-space-1); width: 100%; min-height: 26px; padding: var(--ow-space-1) calc(var(--phone-side) + var(--ow-space-1)); border: 0; background: none; color: inherit; font: inherit; text-align: start; list-style: none; }
+.phone .decision-record-summary::-webkit-details-marker { display: none; }
+/* A finger's reach past the line it sees, away from the other line. */
+.phone .decision-record-summary::after { content: ''; position: absolute; inset: -8px 0 0; }
+.touch-usage-line::after { content: ''; position: absolute; inset: 0 0 -8px; }
+.touch-usage-line > span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.touch-usage-line > svg { flex: none; transition: transform 160ms; }
+.touch-usage-line[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.phone .decision-record-body, .touch-usage-details { margin: 0 var(--phone-side); padding: var(--ow-space-2) var(--phone-inset); max-height: 40vh; overflow-y: auto; border-radius: var(--phone-card); background: var(--ow-surface-card); color: var(--ow-fg); }
+.touch-usage-details h4 { margin: 0; color: var(--ow-fg-secondary); font: 600 11px/16px var(--ow-font-sans); }
+.touch-usage-details div + div { margin-top: var(--ow-space-2); }
+.touch-usage-details p { margin: 0; overflow-wrap: anywhere; }
 
 /* The plan: a card for each stage's tasks, and a row that opens one. */
 .phone .plan-list { padding: 0 var(--phone-side) var(--ow-space-4); }
@@ -282,8 +334,12 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-details .task-handoff { margin: 0; padding: var(--ow-space-2) 0; }
 
 /* A task's log: its head has said who works on it and how it stands. */
-.phone .task-log-header { border: 0; background: none; padding: 0 var(--phone-side); }
-.phone .task-log-header:not(:has(button, select)), .phone .task-log-header > :is(.task-log-runner:first-child, .task-log-state) { display: none; }
+.phone .task-log-header { border: 0; background: none; padding: 0; }
+/* What can be done to the task is under it, in the same words. */
+.phone .task-log-attempt { display: flex; align-items: center; gap: var(--ow-space-2); }
+.phone .task-log-attempt select { min-height: var(--phone-hit); font: inherit; }
+.phone .task-log-resumes { color: var(--ow-fg-secondary); font: var(--ow-type-body); }
+.phone .task-log-header:not(:has(select, .task-log-resumes)), .phone .task-log-header > :is(.task-log-runner:not(.task-log-resumes), .task-log-state, .task-log-detail, .task-log-spacer) { display: none; }
 .phone .task-log-body { background: none; }
 .phone .task-log-activity { padding-inline: calc(var(--phone-side) + var(--ow-space-1)); }
 .phone .approval-card { margin: var(--ow-space-2) var(--phone-side); padding: var(--phone-inset); border: 0; border-radius: var(--phone-card); background: var(--ow-surface-card); font: var(--ow-type-body); }
