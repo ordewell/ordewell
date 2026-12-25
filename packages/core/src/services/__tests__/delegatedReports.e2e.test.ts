@@ -169,7 +169,7 @@ describe('a report by reference (ADR-0057 R1, R2)', () => {
     const { parent } = tree([SUBMIT([childTask('a', 1)]), NOTHING, NOTHING], { runner: runner() });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(taskOf(parent, 'd')?.status).toBe('failed'), { timeout: 20_000 });
-    expect(taskOf(parent, 'd')?.handoff?.subtree).toMatchObject({ counts: { done: 1 }, findings: { major: 1, minor: 1 }, promoted: [], open: [] });
+    expect(taskOf(parent, 'd')?.handoff?.subtree).toMatchObject({ counts: { done: 1 }, findings: { major: 1, minor: 1 }, promoted: [{ finding: { severity: 'major', title: 'A race in the writer' } }], open: [] });
     parent.destroy();
   });
 

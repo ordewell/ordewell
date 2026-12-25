@@ -1,9 +1,9 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, parseBoardPage, parseBoardRef, pinLines, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost } from '../models/Board';
+import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, parseBoardPage, PASSED_UP, passedUpLine, parseBoardRef, pinLines, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost } from '../models/Board';
 import type { CheckWord } from '../models/Delegation';
-import { parentPath, type NodePath } from '../models/TreeEvent';
+import { isWithin, parentPath, type NodePath } from '../models/TreeEvent';
 import type { McpToolReply } from './mcp/tools';
 import { escapeRegex } from './symbolPatterns';
 import { allowedPath } from './taskDiffRead';
@@ -20,6 +20,8 @@ export interface BoardGit {
 export interface BoardLog {
   post(node: NodePath, draft: BoardDraft): BoardEntry | null;
   board(node: NodePath): readonly BoardEntry[];
+  /** The same for a node under this one, or none where the tree has no such node. */
+  boardBelow?(node: NodePath): readonly BoardEntry[];
 }
 
 export interface NodeBoardDeps {
@@ -117,8 +119,8 @@ export class NodeBoard {
       : null;
   }
 
-  /** `work` reads where the author works: its files are pinned from there (R9). */
-  async post(entry: BoardPost, by: Omit<BoardAuthor, 'node'>, work?: WorkBlobs): Promise<McpToolReply> {
+  /** `tellAbove`: a subplanner's own post, whose changes of scope or of a shared interface its parent hears of. `work` reads where the author works: its files are pinned from there (R9). */
+  async post(entry: BoardPost, by: Omit<BoardAuthor, 'node'>, work?: WorkBlobs, tellAbove?: (line: string) => void): Promise<McpToolReply> {
     const refused = this.refusal(entry);
     if (refused) return { text: refused, isError: true };
     const { files, ...fields } = entry;
@@ -130,6 +132,10 @@ export class NodeBoard {
     };
     const posted = this.deps.log.post(this.deps.node, draft);
     if (!posted) return { text: `This board is full, at ${BOARD_LIMITS.entries} entries: nothing was posted.`, isError: true };
+    if (tellAbove && PASSED_UP.has(posted.type)) {
+      tellAbove(passedUpLine(posted));
+      return { text: `Posted ${boardRef(posted)}. The plan above reads its title in one line on its next turn, which this does not open.` };
+    }
     return { text: `Posted ${boardRef(posted)}. Nobody was told: it waits for whoever reads the board.` };
   }
 
@@ -167,7 +173,9 @@ export class NodeBoard {
       return { text: boardMapLines(this.chain(), await this.marked(all.slice(from - 1, from - 1 + BOARD_LIMITS.mapped)), from, all.length).join('\n') };
     }
     const ref = parseBoardRef(written);
-    const entry = ref && this.readable().find((one) => one.node === ref.node && one.id === ref.id);
+    // One entry of a board below is read by the reference that rose here; the map stays this node's and those above.
+    const held = ref && isWithin(ref.node, this.node) && ref.node !== this.node ? this.deps.log.boardBelow?.(ref.node) ?? [] : this.readable();
+    const entry = ref && held.find((one) => one.node === ref.node && one.id === ref.id);
     if (!entry) return { text: `${JSON.stringify(written)} names no entry of this board or the boards above it: read "${BOARD_REF}" for what they hold.`, isError: true };
     const [{ marks }] = await this.marked([entry]);
     return { text: boardEntryLines(entry, marks).join('\n') };

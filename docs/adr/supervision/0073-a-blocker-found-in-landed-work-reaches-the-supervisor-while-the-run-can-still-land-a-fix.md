@@ -40,8 +40,9 @@ fix.**
   one of two ways, and nothing read from its words (`LandedBlockers`):
   - a `task` reference with no finding id, at the attempt that landed or
     unpinned. A reference with a finding id cites that report, which may be
-    about anyone's work, and a reference to a plan below is that plan's
-    supervisor's;
+    about anyone's work, and a reference to another plan is that plan's
+    supervisor's: "this plan" is the node the reference is pinned to, the
+    root or any below it, so a subplanner is woken for its own;
   - a `file` it cites that a landing changed: the first such file in its
     evidence, which is where the defect is, not the callers it shows in after
     it. Of several landings that changed that file, the last before the
@@ -228,3 +229,4 @@ recorded data is committed, and fixtures are synthetic.
 - 2026-11-21 — a consequence recorded: a task reference to a sibling that landed mid-attempt is raised against it.
 - 2026-12-02 — the rate guard pauses rather than lowers ([ADR-0078](0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-23 — a planner context is sent the guidance whole once, then in a few words ([ADR-0057](0057-information-moves-by-reference.md) R5).
+- 2026-12-25 — below the root a citation by task reference counted for nothing, as it was compared with the root's node; it is compared with the plan's own.
