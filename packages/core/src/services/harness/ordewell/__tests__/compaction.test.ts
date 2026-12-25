@@ -115,12 +115,11 @@ describe('a token count as the model reads it', () => {
 describe('the verbatim tail', () => {
   const pairs = (n: number, size: number): ModelMessage[] => Array.from({ length: n }, (_, i) => [user(`q${i}${chars(size)}`), assistant(`a${i}`)]).flat();
 
-  it('starts at the earliest user message whose suffix fits, after the task message', () => {
+  it('starts at the earliest user or assistant message whose suffix fits, after the task message', () => {
     const messages = [user('task'), ...pairs(6, 400)];
     const split = splitForCompaction(messages, 330);
-    // Each pair is about 108 tokens: the last three fit 330.
-    expect(split).toEqual({ head: 1, tailFrom: 1 + 3 * 2 });
-    expect(messages[split?.tailFrom ?? 0]?.role).toBe('user');
+    // Each pair is about 108 tokens: the last three fit 330, and the reply before them.
+    expect(split).toEqual({ head: 1, tailFrom: 1 + 3 * 2 - 1 });
   });
 
   it('never starts the tail at a tool result, so a call stays with its result', () => {
@@ -136,7 +135,12 @@ describe('the verbatim tail', () => {
     expect(splitForCompaction(messages, 60)).toEqual({ head: 1, tailFrom: 5 });
   });
 
-  it('prefers a user boundary and falls back to an assistant one when no user message fits', () => {
+  it('keeps the steps that fit before a user message, not that message alone', () => {
+    const messages: ModelMessage[] = [user('task'), withCall('c1'), result('c1', chars(4_000)), withCall('c2'), result('c2', 'ok'), user('a note')];
+    expect(splitForCompaction(messages, 100)).toEqual({ head: 1, tailFrom: 3 });
+  });
+
+  it('starts at an assistant message when no user message fits', () => {
     const messages: ModelMessage[] = [user('task'), user(chars(4_000)), withCall('c1'), result('c1', 'ok'), withCall('c2'), result('c2', 'ok')];
     expect(splitForCompaction(messages, 100)).toEqual({ head: 1, tailFrom: 2 });
   });
@@ -481,7 +485,7 @@ describe('overflow recovery', () => {
   });
 
   it('keeps the smaller window for the rest of the attempt, so it does not walk back into the same refusal', async () => {
-    const store = await longConversation(60);
+    const store = await longConversation(90);
     // Refused once; the retry, at 85% of the 100k window, measures 50k and adds a 25k tool result.
     // 75k is under the full window's 84k threshold but past the shrunk 85k window's 69k.
     const client = splitClient((_request, index) => {
@@ -516,7 +520,7 @@ describe('overflow recovery', () => {
   });
 
   it('reports the start in force once a refusal leaves a window whose guard is under the start set', async () => {
-    const store = await longConversation(60);
+    const store = await longConversation(90);
     const client = splitClient((_request, index) => {
       if (index === 0) return overflow();
       if (index === 1) return [call('c1', 'note', {}), usage(50_000), STOP];
