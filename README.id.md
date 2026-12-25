@@ -70,7 +70,7 @@ Belum memiliki agen coding? `npx ordewell demo` memutar satu eksekusi Ordewell l
 Gunakan di [aplikasi desktop](#unduh-aplikasi-desktop),
 [terminal](#instal-aplikasi-terminal), [VS Code](#vs-code), atau baris perintah (CLI).
 Semuanya menggerakkan rencana, runner, dan pengaturan yang sama. README ini menjelaskan
-versi 0.18.8; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
+versi 0.18.9; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
 untuk versi yang dapat diinstal beserta catatan rilisnya.
 
 ## Mengapa Ordewell
