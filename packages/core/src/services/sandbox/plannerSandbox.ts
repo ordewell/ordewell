@@ -286,6 +286,9 @@ export function sealedShellProfile(
   // read-only, so a sealed run cannot plant a repository there (ADR-0046). One
   // repository keeps its writable directory whole.
   const groupRoot = writable !== undefined && worktrees.length > 0 && worktrees.every((worktree) => strictlyWithin(worktree, writable));
+  // That root holds the links to what the workspace shares live, and a child
+  // plan's workspace, unlike a flat one's, does not hold its tasks' roots.
+  const ownRoot = groupRoot && !strictlyWithin(writable, opts.workspace) ? [writable] : [];
   const writes = opts.writes;
   const groupWrites = writes ? worktrees.filter((worktree) => writes.includes(worktree)) : worktrees;
   return {
@@ -298,7 +301,7 @@ export function sealedShellProfile(
     ...(gitEntries.length ? { gitEntries } : {}),
     // The whole writable directory, since a repo group's runner starts its git at the task workspace's root, which holds no worktree's `.git`.
     ...(writable && host.platform === 'darwin' ? { gitless: [writable] } : {}),
-    read: [...host.reads, opts.workspace, ...(opts.reads ?? []), ...(opts.attachments ? [opts.attachments] : [])],
+    read: [...host.reads, opts.workspace, ...ownRoot, ...(opts.reads ?? []), ...(opts.attachments ? [opts.attachments] : [])],
     ...(host.overlay ? { throwaway: [opts.workspace] } : {}),
     masked: host.masked,
     network: opts.network === true,
@@ -749,6 +752,16 @@ export const SEALED_RUN_AGAIN = `${SEALED_RUN_MARK}]`;
 
 /** A read-only task's {@link SEALED_FAILURE_NOTE}: it has nowhere to send the work but its report (ADR-0046). */
 export const TASK_SEALED_FAILURE_NOTE = "A sealed run cannot reach the network, the user's credentials or their files outside the workspace, and writes nothing but this task's worktree and scratch directory, so running it again fails the same way. If what it could not do matters, say so in your report.";
+
+/** Said wherever a sealed run's output calls a worktree prunable: git does so of any it cannot see, and the seal hides those outside the workspace. */
+export const PRUNABLE_NOTE = 'A sealed run cannot see a worktree outside the workspace, so git calls it prunable even while a task works in it. Never prune or remove one for that.';
+
+/** `git worktree list` in each of its forms: the mark at a line's end, `-v`'s line under it, and `--porcelain`'s. */
+const PRUNABLE = /[\])] prunable$|^\s*prunable:? gitdir file /m;
+
+export function prunableNote(output: string): string {
+  return PRUNABLE.test(output) ? `\n\n[${PRUNABLE_NOTE}]` : '';
+}
 
 /**
  * Appended to a sealed run the wall-time limit ended (ADR-0036 S1), in place

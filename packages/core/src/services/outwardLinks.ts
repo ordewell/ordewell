@@ -200,14 +200,15 @@ async function removeGitEntry(entry: string): Promise<boolean> {
 
 /**
  * Remove every link under `dir` that leads outside `roots`, but one to what is
- * there in `installs`, whose paths are canonical, and, when `git`
+ * there in `kept`, a child plan's installs and shared folders, whose paths are
+ * canonical, and, when `git`
  * says what was there before, every `.git` the run planted after it. Returns
  * what was removed and what could not be. The walk never follows a link, a
  * directory the run left closed to its owner is opened to them, and a
  * directory that no longer resolves to where the walk found it is skipped
  * rather than removed from.
  */
-export async function removeOutwardLinks(dir: string, roots: readonly string[], git?: GitBefore, installs: readonly string[] = []): Promise<SealedSweep> {
+export async function removeOutwardLinks(dir: string, roots: readonly string[], git?: GitBefore, kept: readonly string[] = []): Promise<SealedSweep> {
   const top = await canonical(dir);
   const inside = await Promise.all(roots.map(canonical));
   const worktrees = new Set(await Promise.all((git?.worktrees ?? []).map(canonical)));
@@ -240,7 +241,7 @@ export async function removeOutwardLinks(dir: string, roots: readonly string[], 
         return;
       }
       if (entry.isDirectory()) return walk(full, checkGit);
-      if (!entry.isSymbolicLink() || within(await destination(full), inside) || await leadsInto(full, installs)) return;
+      if (!entry.isSymbolicLink() || within(await destination(full), inside) || await leadsInto(full, kept)) return;
       if ((await canonical(at)) !== at) return;
       try {
         await fs.unlink(full);

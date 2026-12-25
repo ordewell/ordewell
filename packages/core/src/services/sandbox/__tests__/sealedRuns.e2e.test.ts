@@ -6,12 +6,13 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
-import { PlannerShellSandbox, resolvePlannerSandbox, SEALED_LIMITS, TASK_SEALED_LIMITS, type SealedRunOptions } from '../plannerSandbox';
+import { PlannerShellSandbox, resolvePlannerSandbox, PRUNABLE_NOTE, SEALED_LIMITS, TASK_SEALED_LIMITS, type SealedRunOptions } from '../plannerSandbox';
 import { createNativeShellLauncher } from '../nativeShellLauncher';
 import { mirrorDir } from '../../worktreeLink';
 import { BaseFileSystem } from '../../BaseFileSystem';
 import { ApprovalPolicy } from '../../ApprovalPolicy';
 import { ranSealed } from '../../researchStepSummary';
+import { decideReadOnlyTaskPermission } from '../../harness/plannerPermissions';
 import type { ResearchShell, ShellLaunch } from '../../researchShell';
 import { MEMORY_LIMIT_SIGNAL, type SandboxLimits } from '../SandboxBackend';
 import type { DelegatedFrom, TaskShell, ToolOutcome } from '../../../interfaces/IFileSystem';
@@ -936,6 +937,139 @@ describe('sealed runs', async () => {
       it.skipIf(process.platform !== 'darwin' || !existsSync(commandLineTools))("reads history through Apple's shim where the command-line tools are selected and no Xcode", async () => {
         const launch = await sandbox.launchSealed(POSIX, { workspace: checkout });
         expect(await run(launch, `DEVELOPER_DIR='${commandLineTools}' /usr/bin/git log -1 --format=%s`, checkout)).toMatchObject({ code: 0, out: 'second commit\n' });
+      });
+    });
+
+    describe('the folders a repo group shares live, in a flat plan and in child plans (ADR-0046)', () => {
+      const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+      const loop = (command: string) => `for once in 1; do ${command}; done`;
+      const SHARED = ['docs', '.vscode', 'NOTES.md'];
+      let checkout: string;
+      let outside: string;
+      let live: string;
+      let codeRoots: string[];
+      let shells: TaskShell[];
+      const from = (depth: number): DelegatedFrom | undefined => (depth === 0 ? undefined : { stateRoot: checkout, repos: () => ['api'], workspaceRepos: () => ['api'] });
+      /** As the isolation links them at every depth: straight to the checkout (`GitWorktreeIsolation.sharedSource`). */
+      const share = (target: string) => {
+        for (const name of [...SHARED, '.env', 'away', 'state']) symlinkSync(join(checkout, name), join(target, name));
+      };
+
+      const review = (depth: number, name: string) => {
+        const task = join(checkout, '.ordewell', 'worktrees', `run${depth}`, name);
+        mkdirSync(task, { recursive: true });
+        git(join(codeRoots[depth], 'api'), 'worktree', 'add', '-q', '--detach', join(task, 'api'));
+        share(task);
+        const fs = new HostFileSystem(codeRoots[depth], sandbox, from(depth));
+        const shell = fs.taskShell({ cwd: task, writable: task, worktrees: [join(task, 'api')] });
+        shells.push(shell);
+        const site = { cwd: task, workspaceRoot: codeRoots[depth], ...(shell.shared ? { shared: shell.shared } : {}) };
+        const native = (path: string) => decideReadOnlyTaskPermission({ kind: 'path', path, directory: false }, site).decision;
+        return { shell, task, native };
+      };
+
+      beforeEach(() => {
+        shells = [];
+        checkout = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-shared-')));
+        outside = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-shared-outside-')));
+        live = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-shared-live-')));
+        writeFileSync(join(outside, 'secret.txt'), 'outside-secret\n');
+        for (const dir of ['api', 'docs/deep', '.vscode', 'state/.ordewell', '.ordewell/sessions']) mkdirSync(join(checkout, dir), { recursive: true });
+        writeFileSync(join(checkout, 'docs', 'deep', 'contract.md'), 'the contract\n');
+        writeFileSync(join(checkout, '.vscode', 'settings.json'), '{"shared":true}\n');
+        writeFileSync(join(checkout, 'NOTES.md'), 'the notes\n');
+        writeFileSync(join(checkout, '.env'), 'TOKEN=env-secret\n');
+        writeFileSync(join(checkout, '.ordewell', 'sessions', 's.json'), 'session-secret\n');
+        writeFileSync(join(checkout, 'state', '.ordewell', 's.json'), 'session-secret\n');
+        // The user's own link out of the workspace, and one somebody left in a shared folder.
+        symlinkSync(outside, join(checkout, 'away'));
+        symlinkSync(join(outside, 'secret.txt'), join(checkout, 'docs', 'leak'));
+        symlinkSync(join(checkout, 'api', '.env.local'), join(checkout, 'docs', 'inner'));
+        writeFileSync(join(checkout, 'api', 'a.ts'), 'one\n');
+        git(join(checkout, 'api'), 'init', '-q');
+        git(join(checkout, 'api'), 'add', '-A');
+        git(join(checkout, 'api'), '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base');
+        writeFileSync(join(checkout, 'api', '.env.local'), 'TOKEN=env-secret\n');
+        codeRoots = [checkout];
+        for (const name of ['1-part', '2-inner']) {
+          const at = join(checkout, '.ordewell', 'worktrees', 'plans', name);
+          mkdirSync(at, { recursive: true });
+          git(join(codeRoots.at(-1)!, 'api'), 'worktree', 'add', '-q', '--detach', join(at, 'api'));
+          share(at);
+          codeRoots.push(at);
+        }
+        git(join(checkout, 'api'), 'worktree', 'add', '-q', '-b', 'live-work', join(live, 'wt'));
+      });
+
+      afterEach(() => {
+        for (const shell of shells) shell.end();
+        for (const dir of [checkout, outside, live]) rmSync(dir, { recursive: true, force: true });
+      });
+
+      it.each([0, 1, 2])('reads them by either path before and after a sealed command, at depth %i', async (depth) => {
+        const { shell, task, native } = review(depth, '9-review');
+        const paths = (root: string) => [join(root, 'docs', 'deep', 'contract.md'), join(root, '.vscode', 'settings.json'), join(root, 'NOTES.md')];
+        const all = [task, codeRoots[depth], checkout].flatMap(paths);
+        for (const file of all) expect(native(file), file).toBe('allow');
+        const first = await shell.run(loop(`cat ${all.map((file) => `'${file}'`).join(' ')}`));
+        expect(first.success, first.output).toBe(true);
+        for (const name of SHARED) expect(lstatSync(join(task, name)).isSymbolicLink(), name).toBe(true);
+        for (const file of all) {
+          expect(native(file), file).toBe('allow');
+          expect((await shell.run(`cat '${file}'`)).output, file).toMatch(/the contract|"shared":true|the notes/);
+        }
+      });
+
+      it.each([0, 1, 2])('writes none of them, by either path, at depth %i', async (depth) => {
+        const { shell, task } = review(depth, '9-review');
+        for (const root of [task, codeRoots[depth], checkout]) {
+          await shell.run(loop(`echo changed > '${join(root, 'docs', 'deep', 'contract.md')}'; echo changed > '${join(root, 'NOTES.md')}'; touch '${join(root, 'docs', 'new')}'; rm -rf '${join(root, 'docs', 'deep')}'; mv '${join(root, 'docs')}' '${join(root, 'moved')}'`));
+        }
+        expect(readFileSync(join(checkout, 'docs', 'deep', 'contract.md'), 'utf8')).toBe('the contract\n');
+        expect(readFileSync(join(checkout, 'NOTES.md'), 'utf8')).toBe('the notes\n');
+        expect(readdirSync(join(checkout, 'docs')).sort()).toEqual(['deep', 'inner', 'leak']);
+      });
+
+      it.each([1, 2])('follows no link out of them, and reads nothing else of the checkout, at depth %i', async (depth) => {
+        const { shell, task, native } = review(depth, '9-review');
+        const refused = [
+          ...[task, codeRoots[depth], checkout].flatMap((root) => [join(root, 'docs', 'leak'), join(root, 'docs', 'inner'), join(root, '.env'), join(root, 'away', 'secret.txt'), join(root, 'state', '.ordewell', 's.json')]),
+          join(checkout, 'api', '.env.local'), join(checkout, 'docs', '..', 'api', '.env.local'), join(checkout, '.ordewell', 'sessions', 's.json'), join(outside, 'secret.txt'),
+        ];
+        for (const file of refused) expect(native(file), file).toBe('deny');
+        for (const file of refused) {
+          const read = await shell.run(loop(`cat '${file}'`));
+          expect(read.success, file).toBe(false);
+          expect(read.output, file).not.toContain('-secret');
+          // A link the run's sweep took away leaves nothing there to refuse.
+          if (existsSync(file)) expect(native(file), file).toBe('deny');
+        }
+        for (const name of ['.env', 'away', 'state']) expect(existsSync(join(task, name)), name).toBe(false);
+      });
+
+      it('leaves a link planted beside them only where it leads to what is there in one', async () => {
+        const { shell, task } = review(1, '9-review');
+        const plant = (name: string, target: string) => symlinkSync(target, join(task, 'api', name));
+        plant('kept', join(checkout, 'docs', 'deep'));
+        plant('through', join(checkout, 'docs', 'leak'));
+        plant('later', join(checkout, 'docs', 'not-there-yet'));
+        plant('up', join(checkout, 'docs', '..', '.env'));
+        await shell.run(loop('true'));
+        expect(readdirSync(join(task, 'api')).filter((name) => ['kept', 'through', 'later', 'up'].includes(name))).toEqual(['kept']);
+      });
+
+      it('says what git means by prunable where the sandbox hides a live worktree, and prunes none', async () => {
+        const { shell, task } = review(1, '9-review');
+        for (const list of ['git worktree list', 'git worktree list --porcelain', 'git worktree list -v']) {
+          const result = await shell.run(loop(`cd '${join(task, 'api')}' && ${list}`));
+          expect(result.output).toContain(join(live, 'wt'));
+          expect(result.output).toMatch(/prunable/);
+          expect(result.output).toContain(PRUNABLE_NOTE);
+        }
+        expect((await shell.run('echo done')).output).not.toContain(PRUNABLE_NOTE);
+        await shell.run(loop(`cd '${join(task, 'api')}' && git worktree prune -v --expire=now; git worktree remove --force '${join(live, 'wt')}'`));
+        expect(git(join(checkout, 'api'), 'worktree', 'list').stdout).toContain(`${join(live, 'wt')} `);
+        expect(existsSync(join(live, 'wt', 'a.ts'))).toBe(true);
       });
     });
 

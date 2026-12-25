@@ -156,6 +156,8 @@ export interface TaskShell {
   hold?<T>(work: (runs: OwnSealedRuns) => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** This attempt's own sealed scratch directory, once a sealed run has made it: its runner's native reads may read it, never write it (ADR-0046). */
   scratch?(): string | undefined;
+  /** What a child plan's workspace shares live from the user's checkout (`IFileSystem.sharedReads`), which the attempt's native reads may read and never write. */
+  shared?(): readonly string[];
   /** The attempt ended: its scratch directory goes. */
   end(): void;
 }
@@ -165,6 +167,12 @@ export interface DelegatedFrom {
   stateRoot: string;
   /** The repositories of the child's code root, relative to it and so to the state root. */
   repos(): readonly string[];
+  /**
+   * The repositories of the state root itself, read there and not in the
+   * child's worktree, which a task may have changed: what is in none of them
+   * is shared live (ADR-0014). Absent, nothing is taken to be shared.
+   */
+  workspaceRepos?(): readonly string[];
 }
 
 export interface IFileSystem {
@@ -215,6 +223,13 @@ export interface IFileSystem {
    * runs also read, of the checkout that worktree was cut from (ADR-0036 S1).
    */
   rootedAt?(workspace: string, from?: DelegatedFrom): IFileSystem;
+  /**
+   * The folders and files a child plan's workspace shares live from the user's
+   * checkout, canonical: readable to its planner and tasks as the workspace
+   * is, though they lie outside it (ADR-0046). Empty for a flat plan, whose
+   * workspace holds them.
+   */
+  sharedReads?(): readonly string[];
   /** A read-only task's shell at `site`, held to this session's allowlist and never asking (ADR-0046). */
   taskShell?(site: TaskShellSite): TaskShell;
 }

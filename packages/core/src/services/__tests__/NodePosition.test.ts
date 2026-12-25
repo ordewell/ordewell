@@ -653,6 +653,7 @@ describe('childSessionDeps', () => {
     const stateRoot = stateDir();
     const cwd = path.join(worktreesDirOf(stateRoot), 'run', '1-part');
     for (const repo of ['api', 'nested/web']) mkdirSync(path.join(cwd, repo, '.git'), { recursive: true });
+    mkdirSync(path.join(stateRoot, 'api', '.git'), { recursive: true });
     childSessionDeps(
       { config: { aiProvider: 'claude-code', workspaceRepos: ['api', 'nested/web'] }, fsAdapter: { rootedAt }, runner: {}, settings: () => ({}) } as unknown as SessionDeps,
       { task: { title: 'delegated task', assignedRunner: 'claude-code' }, cwd, placement: { stateRoot }, authority: {}, brief: {}, link: { changed() {} } } as unknown as ChildSpec,
@@ -661,6 +662,8 @@ describe('childSessionDeps', () => {
     expect(workspace).toBe(cwd);
     expect(from?.stateRoot).toBe(stateRoot);
     expect(from?.repos()).toEqual(['api', 'nested/web']);
+    // Read in the checkout itself, whatever the child's worktree holds.
+    expect(from?.workspaceRepos?.()).toEqual(['api']);
   });
 
   it('spawns the child\'s processes with the root session\'s planner variables', () => {

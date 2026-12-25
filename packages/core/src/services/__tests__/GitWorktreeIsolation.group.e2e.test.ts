@@ -293,6 +293,19 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       expect(existsSync(join(cwd, 'api', '.env'))).toBe(false);
     });
 
+    // How a check runs a branch's tests on the branch's own packages rather than the user's older install.
+    it('gives a read-only task an install of its own where the setup command makes one', async () => {
+      const dir = group();
+      mkdirSync(join(dir, 'api', 'node_modules', 'old'), { recursive: true });
+      const install = setupCommand("require('fs').mkdirSync('node_modules/new', { recursive: true });");
+      const iso = create({ config: fakeConfig({ worktreeIsolation: true, worktreeSetupCommand: install }) });
+      const run = await iso.startRun(dir);
+      const { cwd } = await iso.prepare(task(1, 'Review'), run, 'fresh', { readOnly: true });
+
+      expect(readdirSync(join(cwd, 'api', 'node_modules'))).toEqual(['new']);
+      expect(readdirSync(join(dir, 'api', 'node_modules'))).toEqual(['old']);
+    });
+
     it('a setup command that fails in some repositories gives just those the default links', async () => {
       const dir = group();
       const iso = create({

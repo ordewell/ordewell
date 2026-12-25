@@ -299,6 +299,8 @@ export interface TaskStartOptions extends AgentStartCommon {
    * since the directory is made at the first sealed run.
    */
   sealedScratch?: () => string | undefined;
+  /** What a child plan's workspace shares live from the user's checkout: a read-only attempt's native reads may read it, and never write it (ADR-0046). */
+  shared?: () => readonly string[];
   /**
    * The session's attachments folder, absolute, where the files the brief
    * names are read in place: the runner may read there, and never write.

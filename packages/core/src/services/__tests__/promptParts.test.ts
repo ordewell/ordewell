@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { attemptPrompt, composeAttemptPrompt } from '../attemptKind';
+import { attemptPrompt, composeAttemptPrompt, standingRules } from '../attemptKind';
 import { joinPromptParts, promptPartSpans } from '../../models/PromptPart';
 import { withBoardPins } from '../promptAugment';
 import type { TurnFile } from '../harness/turnFiles';
@@ -120,6 +120,15 @@ describe('the guard on the shared install', () => {
       if (kinds.includes('landingBeside')) expect(kinds.indexOf('installs')).toBe(kinds.indexOf('landingBeside') - 1);
       expect(kinds.at(-1)).toBe('brief');
     }
+  });
+
+  it('tells a task which repositories it only reads, and that git there knows no branches (ADR-0014)', () => {
+    const { kind, src } = found('change, beside and retried');
+    const textOf = (snapshots: string[]) => composeAttemptPrompt(kind, { ...src, snapshots }).parts?.find((p) => p.kind === 'snapshots')?.text;
+    expect(textOf(['web'])).toBe('`web`: read-only here, a snapshot where git shows no local branches or other worktrees.');
+    expect(textOf(['infra', 'web'])).toBe('`infra`, `web`: read-only here, snapshots where git shows no local branches or other worktrees.');
+    expect(textOf([])).toBeUndefined();
+    expect(standingRules(kind, { ...src, snapshots: ['web'] })).toContain('`web`: read-only here');
   });
 
   it('tells a read-only task, whose commands have no network, never to start an install', () => {
