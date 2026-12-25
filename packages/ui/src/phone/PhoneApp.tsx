@@ -8,12 +8,13 @@ import { useEscalationAnswers } from '../chat/components/escalationAnswers';
 import { OpenLinkContext } from '../chat/openLink';
 import { planStatusCounts } from '../chat/planFilter';
 import { runActions } from '../chat/runActions';
-import { TouchContext, type TouchSurface } from '../chat/touch';
+import { TouchContext, type KeptDraft, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { ChildScreen } from './ChildScreen';
-import { CHAT, childChat, PhoneDrafts, taskChat } from './drafts';
+import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, taskChat } from './drafts';
+import { landOn, leaveLanding } from './landing';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
 import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type Place, type PlanLook } from './place';
 import { FilteredPlan } from './PlanFilter';
@@ -68,28 +69,33 @@ interface NeedsYouProps {
   onOpenTask: (taskId: string) => void;
   /** The task whose question a person came to answer. */
   land?: { taskId: string };
+  /** The notes half written on its cards. */
+  notes: KeptDraft;
 }
 
 /** What waits on the person (ADR-0053): the chat's own list, with a screen to itself. */
-function NeedsYou({ host, onOpenTask, land }: NeedsYouProps): JSX.Element {
+function NeedsYou(props: NeedsYouProps): JSX.Element {
+  const { host } = props;
   const bridge = useMemo(() => host.port('needs-you'), [host]);
-  return <ChatBridgeContext.Provider value={bridge}><NeedsYouList host={host} onOpenTask={onOpenTask} land={land} /></ChatBridgeContext.Provider>;
+  return <ChatBridgeContext.Provider value={bridge}><NeedsYouList {...props} /></ChatBridgeContext.Provider>;
 }
 
-function NeedsYouList({ host, onOpenTask, land }: NeedsYouProps): JSX.Element {
+function NeedsYouList({ host, onOpenTask, land, notes }: NeedsYouProps): JSX.Element {
   const { state, readOnly } = useSession(host);
   const answers = useEscalationAnswers(useCallback((answer) => { void host.handle({ type: 'answerEscalation', ...answer }); }, [host]));
   const escalations = state.run.escalations ?? [];
   // At its own card: on another's, the button under the thumb would act on the wrong task.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (land) [...list.current?.querySelectorAll<HTMLElement>('[data-waiting-task]') ?? []].find(({ dataset }) => dataset.waitingTask === land.taskId)?.scrollIntoView({ block: 'start' });
+    if (land) landOn([...list.current?.querySelectorAll<HTMLElement>('[data-waiting-task]') ?? []].find(({ dataset }) => dataset.waitingTask === land.taskId));
   }, [land]);
+  const answered = land !== undefined && !escalations.some(({ plan, task }) => !plan && task?.id === land.taskId);
+  useEffect(() => { if (answered) leaveLanding(list.current); }, [answered]);
   if (readOnly) return <p className="phone-empty">Answer this on the computer, where the session is open.</p>;
   if (escalations.length === 0 && answers.refusals.length === 0) return <p className="phone-empty">Nothing needs you.</p>;
   return (
     <div ref={list}>
-      <EscalationInbox escalations={escalations} answers={answers} open onToggle={() => undefined} onOpenTask={onOpenTask}
+      <EscalationInbox escalations={escalations} answers={answers} kept={notes} open onToggle={() => undefined} onOpenTask={onOpenTask}
         onOpenPlan={(childId, taskId) => { void host.handle({ type: 'openChild', childId, taskId }); }} />
     </div>
   );
@@ -130,6 +136,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
 }): JSX.Element {
   const [drafts] = useState(() => given ?? new PhoneDrafts());
   const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, draft: drafts.of(CHAT) }), [drafts]);
+  const notes = useMemo(() => drafts.of(NEEDS), [drafts]);
   const session = useSession(host);
   const { state, children: tree } = session;
   const [was] = useState(() => readKept(kept));
@@ -176,7 +183,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
     const timer = setTimeout(() => setSent(NO_CHILD_NOTICE), 4_000);
     return () => clearTimeout(timer);
   }, [sent]);
-  const answers = useChildAnswers(below, setNotice, landed);
+  const answers = useChildAnswers(below, setNotice, landed, useMemo(() => drafts.of(ANSWERS), [drafts]));
   useEffect(() => below.subscribe((msg) => { if (msg.type === 'childNotice') setNotice({ childId: msg.childId, message: msg.message }); }), [below]);
 
   const [land, setLand] = useState<{ childId: string; taskId: string }>();
@@ -306,7 +313,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept, drafts
             <RunBar host={host} />
           </section>
           <section className="phone-view" id="view-needs" role="tabpanel" aria-labelledby="tab-needs" hidden={view !== 'needs'}>
-            <div className="phone-scroll phone-needs"><NeedsYou host={host} onOpenTask={openTask} land={answering} /></div>
+            <div className="phone-scroll phone-needs"><NeedsYou host={host} onOpenTask={openTask} land={answering} notes={notes} /></div>
           </section>
         </Layer>
         {gone.current.map((childId) => (

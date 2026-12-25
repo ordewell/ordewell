@@ -47,6 +47,15 @@ describe('following a live log', () => {
     expect(geometry.top).toBe(600);
   });
 
+  it('is not taken for a reader leaving when the event of its own scroll comes after more has grown', () => {
+    geometry.content = 600;
+    rerender(['one', 'two']);
+    geometry.content = 900;
+    act(() => { fireEvent.scroll(log); });
+    rerender(['one', 'two', 'three']);
+    expect(geometry.top).toBe(900);
+  });
+
   it('stays put once the reader scrolls up to read back', () => {
     geometry.content = 600;
     readerScrollsTo(100);

@@ -314,6 +314,23 @@ describe('subplanners on a phone', () => {
     expect(words(/^Message/)).toBe('Half a hint');
   });
 
+  it('gives the app an answer half written to a subplanner\'s question, and finds it on the next page', async () => {
+    const drafts = vi.fn();
+    const answer = () => shown(screen.getAllByRole('textbox').filter((one) => one.closest('.child-question'))) as HTMLTextAreaElement;
+    await show(undefined, 0, new PhoneDrafts(drafts));
+    await toSecond();
+    await tap(tab(/^Plan/));
+    await tap(shown(screen.getAllByRole('button', { name: /Reject/ })));
+    fireEvent.change(answer(), { target: { value: 'Keep it for a year' } });
+    const kept = drafts.mock.lastCall![0] as string;
+    const place = open.kept();
+    cleanup();
+    open.host.release();
+
+    await show(place, 0, new PhoneDrafts(drafts, kept));
+    expect(answer().value).toBe('Keep it for a year');
+  });
+
   it('says that a subplanner has ended, and takes no words for it', async () => {
     const phone = await show();
     phone.held.tree = phone.held.tree.map((one) => (one.sessionId === 's-two' ? { ...one, state: 'ended' } : one));

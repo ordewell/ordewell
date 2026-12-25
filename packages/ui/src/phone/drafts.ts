@@ -1,8 +1,10 @@
 import type { KeptDraft } from '../chat/touch';
 
-/** Where words are written in a session: the main planner's chat, a new session's goal, a subplanner's chat, or a task's. */
+/** Where words are written in a session: the main planner's chat, a new session's goal, the notes on Needs you and the answers to subplanners' questions, a subplanner's chat, or a task's. */
 export const CHAT = 'chat';
 export const GOAL = 'goal';
+export const NEEDS = 'needs';
+export const ANSWERS = 'answers';
 export const childChat = (childId: string): string => `child/${childId}`;
 export const taskChat = (childId: string | undefined, taskId: string): string => `task/${childId ?? ''}/${taskId}`;
 

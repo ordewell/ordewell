@@ -24,10 +24,19 @@ export interface TaskAt {
 
 const TOO_OLD = 'This computer cannot show what a subplanner\'s task changed yet. Update Ordewell on the computer, then try again.';
 
-/** The daemon's own words for it are for a planner: worktrees and isolated runs. */
+/** The daemon's own words for these are for a planner: worktrees, isolated runs and git commands. */
 const NO_RUN = 'No changes to show: this session has no run to read them from.';
 
-const nothingOf = ({ cause, reason }: { cause: string; reason: string }): { error: string } | { nothing: string } => (cause === 'error' ? { error: reason } : { nothing: cause === 'no-run' ? NO_RUN : reason });
+/** One cause covers both, and a run that shares the checkout: only the words tell them apart (taskDiffRead.ts). */
+const OVER: ReadonlyArray<[RegExp, string]> = [
+  [/run was merged and closed/, 'This run is merged, so its changes are in your branch on the computer.'],
+  [/run that landed this task has closed/, 'This run has ended. If its changes were merged, they are in your branch on the computer.'],
+];
+
+function nothingOf({ cause, reason }: { cause: string; reason: string }): { error: string } | { nothing: string } {
+  if (cause === 'error') return { error: reason };
+  return { nothing: cause === 'no-run' ? NO_RUN : OVER.find(([said]) => said.test(reason))?.[1] ?? reason };
+}
 
 async function read(transport: DaemonTransport, { sessionId, childId, taskId }: TaskAt, file?: { repo: string; path: string }): Promise<TaskDiffResponse> {
   if (childId === undefined) return daemonCall(transport, 'plans.taskDiff', { sessionId, taskId, ...(file ?? {}) });

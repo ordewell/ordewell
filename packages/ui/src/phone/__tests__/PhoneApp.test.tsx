@@ -200,6 +200,59 @@ describe('the session screen on a phone', () => {
     expect(shownCards[0]).toContain('#1 Parse the config');
   });
 
+  it('gives the last cards the room to come to the top, and takes it back once they are answered', async () => {
+    const last: Escalation = { ...waits, id: 'failed:t1:1' };
+    const first: Escalation = { ...waits, id: 'failed:t0:1', task: { id: 't0', ref: '#0', title: 'Another one' } };
+    const phone = computer();
+    phone.held.run = runView([first, last]);
+    await show(phone);
+    const scroller = document.querySelector<HTMLElement>('.phone-needs')!;
+    // A list that ends 120 px before its last card is at the top.
+    const room = () => Number.parseInt(scroller.style.getPropertyValue('--phone-land-room') || '0', 10);
+    window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) { return { top: this.dataset.waitingTask === 't1' ? 220 - room() : 100 } as DOMRect; };
+    try {
+      fireEvent.click(tab(/^Plan/));
+      fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+      expect(room()).toBe(120);
+      expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2);
+      await act(async () => { phone.transport.events.frame(phone.bridge.follow.mock.calls[0]![0], JSON.stringify({ type: 'run_snapshot', sessionId: 's1', view: runView([first]), stream: 'd1', seq: 1 })); });
+      await waitFor(() => expect(room()).toBe(0));
+    } finally {
+      // The one jsdom has is on Element.
+      delete (window.HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect;
+    }
+  });
+
+  it('gives the app a note half written on a card, and finds it on the next page and after another card\'s', async () => {
+    const reply = (id: string, title: string): Escalation => ({ id: `input:${id}:1`, kind: 'input', task: { id, ref: `#${id}`, title }, attempt: 1, reason: 'Waiting for your input.', options: [{ id: 'reply', label: 'Reply', note: 'required' }] });
+    const asking = () => { const phone = computer(); phone.held.run = runView([reply('1', 'Name the store'), reply('2', 'Pick a colour')]); return phone; };
+    const note = () => screen.getByRole('textbox', { name: /Note/ }) as HTMLTextAreaElement;
+    const keep = vi.fn();
+    await show(asking(), new PhoneDrafts(keep));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reply: #1 Name the store' }));
+    fireEvent.change(note(), { target: { value: 'Call it Shelf' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Pick a colour' }));
+    expect(note().value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Name the store' }));
+    expect(note().value).toBe('Call it Shelf');
+    const kept = keep.mock.lastCall![0] as string;
+    cleanup();
+    open.host.release();
+
+    const phone = await show(asking(), new PhoneDrafts(keep, kept));
+    expect(note().value).toBe('Call it Shelf');
+    // Nobody tapped it on this page, so no keyboard comes up by itself.
+    expect(document.activeElement).not.toBe(note());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(keep.mock.lastCall).toEqual(['']);
+    fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Name the store' }));
+    expect(note().value).toBe('');
+    fireEvent.change(note(), { target: { value: 'Shelf' } });
+    await act(async () => { fireEvent.click(within(note().closest('form')!).getByRole('button', { name: 'Reply' })); });
+    expect(JSON.stringify(phone.asked)).toContain('"note":"Shelf"');
+  });
+
   it('leaves a failure the planner is on out of what needs the person', async () => {
     const phone = computer();
     phone.held.run = runView([{ ...waits, withPlanner: true }]);

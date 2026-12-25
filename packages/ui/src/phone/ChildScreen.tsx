@@ -18,6 +18,7 @@ import { patchedBlocks } from '../shared/conversationPatch';
 import { rootTaskActions, TaskFacts } from './TaskScreen';
 import { TaskHead, ViewTabs } from './TaskHead';
 import { FilteredPlan } from './PlanFilter';
+import { landOn } from './landing';
 import { pathTo, subplannersOf, type PlanLook } from './place';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useSession } from './useSession';
@@ -55,7 +56,7 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   const drawn = view !== undefined;
   useEffect(() => {
     if (!land || !drawn) return;
-    [...list.current?.querySelectorAll<HTMLElement>('[data-child-task]') ?? []].find(({ dataset }) => dataset.childTask === land.taskId)?.scrollIntoView({ block: 'start' });
+    landOn([...list.current?.querySelectorAll<HTMLElement>('[data-child-task]') ?? []].find(({ dataset }) => dataset.childTask === land.taskId));
   }, [land, drawn]);
 
   if (!view) return gone ? <p className="phone-empty" role="status">{gone}</p> : <LoadingState label="Loading the subplanner…" />;

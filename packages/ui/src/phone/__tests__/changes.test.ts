@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TASK_DIFF_RUN_CLOSED, TASK_DIFF_RUN_MERGED } from '../../../../core/src/services/taskDiffRead';
 import type { DaemonTransport } from '../../host/daemonTransport';
 import { runSettingRiskConfirmations } from '../../host/confirmations';
 import { MAX_PATCH_LINES, patchLines, readTaskFiles } from '../changes';
@@ -7,6 +8,12 @@ describe('what the phone says', () => {
   it('of a task whose session has not run, without the daemon\'s own terms', async () => {
     const transport = { call: async () => ({ ok: true, status: 200, data: { available: false, cause: 'no-run', reason: 'Task diff is not available: this session has no isolated run.' } }) } as unknown as DaemonTransport;
     expect(await readTaskFiles(transport, { sessionId: 's1', taskId: 't1' })).toEqual({ nothing: 'No changes to show: this session has no run to read them from.' });
+  });
+
+  it('of a task whose run is over, where its changes are now', async () => {
+    const of = (reason: string) => readTaskFiles({ call: async () => ({ ok: true, status: 200, data: { available: false, cause: 'not-attributable', reason } }) } as unknown as DaemonTransport, { sessionId: 's1', taskId: 't1' });
+    expect(await of(TASK_DIFF_RUN_MERGED)).toEqual({ nothing: 'This run is merged, so its changes are in your branch on the computer.' });
+    expect(await of(TASK_DIFF_RUN_CLOSED)).toEqual({ nothing: 'This run has ended. If its changes were merged, they are in your branch on the computer.' });
   });
 
   it('before Subplanners are turned on, once', () => {
