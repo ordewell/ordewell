@@ -906,7 +906,10 @@ function renderConfirm(overlay: Extract<Overlay, { kind: 'confirm' }>, rows: num
     const shown = wrapped.length > room ? [...wrapped.slice(0, room - 1), '…'] : wrapped;
     quoted.push('', ...shown.map((l) => `${style.grey('│')} ${l}`));
   }
-  return frame(overlay.title, [overlay.message, ...quoted, ...rest], rows, cols);
+  const body = [overlay.message, ...quoted, ...rest];
+  // A key still picks an answer that is cut off, so on too few rows the answers stay and the words go: the title asks the question.
+  const cut = options.length > 0 && 1 + body.flatMap((line) => wrap(line, inner)).length > rows;
+  return frame(overlay.title, cut ? [...options, hint] : body, rows, cols);
 }
 
 /** A titled box the width of the pane, padded or clipped to exactly `rows`. */

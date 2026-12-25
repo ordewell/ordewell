@@ -18,7 +18,7 @@ const SHARED_FIELDS = [
   'orchestratorModels', 'providerErrors', 'providerStale', 'runnerErrors', 'plannerErrors', 'orchestratorModel', 'plannerProvider', 'plannerEffort', 'plannerModels',
   'maxParallel', 'configuredProviders', 'customEndpoint', 'allowlist', 'autonomous', 'runSettings', 'runSettingsKnown', 'settingsRead',
   'runSettingsRead', 'plannerKnown', 'runnersKnown', 'providersKnown', 'isolationPreview', 'isolationPreviewRead',
-  'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'pendingApprovals', 'toast', 'rows', 'cols',
+  'versionCheckNotice', 'knownUpdate', 'mouseCapture', 'selection', 'workspace', 'overlay', 'overlaysBehind', 'pendingApprovals', 'toast', 'rows', 'cols',
   'exiting', 'remoteHost', 'reachedAs', 'quitAsks', 'keepRunOnExit', 'spinnerFrame', 'now', 'childTree',
 ] as const satisfies ReadonlyArray<keyof TuiState>;
 
@@ -319,20 +319,36 @@ const stopQuestion = ({ overlay }: TuiState) => (overlay?.kind === 'confirm' && 
  */
 export function holdStopQuestion(before: TuiState, result: Step): Step {
   const asked = stopQuestion(before);
-  if (!asked) return result;
+  if (!asked) return before.overlay && !result.state.overlay ? { ...result, state: showWaiting(result.state) } : result;
   const { state } = result;
-  const { behind, ...question } = asked.overlay;
   if (rootId(state) !== asked.rootId) return stopQuestion(state) ? { ...result, state: { ...state, overlay: null } } : result;
   if (state.overlay === asked.overlay || stopQuestion(state)) return result;
   if (state.overlay === null) {
-    const [next, ...pendingApprovals] = state.pendingApprovals;
-    if (behind) return { ...result, state: { ...state, overlay: behind } };
-    return next ? { ...result, state: { ...state, overlay: { kind: 'approval', request: next }, pendingApprovals } } : result;
+    // A start held on uncommitted changes went with the run.
+    const stopped = result.effects.some((effect) => effect.type === 'stopExecution');
+    const kept = stopped ? state.overlaysBehind.filter((one) => !(one.kind === 'picker' && one.picker.action.kind === 'isolation-blocked')) : state.overlaysBehind;
+    return { ...result, state: showWaiting({ ...state, overlaysBehind: kept }) };
   }
   if (state.overlay.kind === 'approval') {
     return { ...result, state: { ...state, overlay: asked.overlay, pendingApprovals: [...state.pendingApprovals, state.overlay.request] } };
   }
-  return { ...result, state: { ...state, overlay: { ...question, behind: state.overlay } } };
+  return { ...result, state: { ...state, overlay: asked.overlay, overlaysBehind: [...state.overlaysBehind, state.overlay] } };
+}
+
+/** The next of what waits behind the question, once nothing is open: the planner blocks on an approval, so none may be left unseen. */
+export function showWaiting(state: TuiState): TuiState {
+  if (state.overlay !== null) return state;
+  const [behind, ...overlaysBehind] = state.overlaysBehind;
+  if (behind) return { ...state, overlay: behind, overlaysBehind };
+  const [request, ...pendingApprovals] = state.pendingApprovals;
+  return request ? { ...state, overlay: { kind: 'approval', request }, pendingApprovals } : state;
+}
+
+/** Enter on words that came along from a plan that went: they were written to that plan, so sending them here is asked for again. */
+export function confirmMoved(state: TuiState, key: Key): Step | null {
+  if (!state.movedUnasked || state.overlay || state.focus !== 'chat' || key.name !== 'enter') return null;
+  const settled = { ...state, movedUnasked: false };
+  return state.editor.text.trim() ? step(say(settled, 'system', 'You are back on the plan above. Enter again sends your words here.')) : null;
 }
 
 /** Whether a built-in command means anything on a plan below the root. */
@@ -381,7 +397,7 @@ export function childGone(state: TuiState, message: string, text?: string): Step
   const left = leaveChild(state);
   const landed = viewOnly(state) ? left.state : givenBack(left.state, ownWords(state));
   // Not back on the plan's keys: the person did not choose to be here, and `S` stops the run at once at the root.
-  return { ...left, state: refused({ ...landed, focus: 'chat' }, message, text) };
+  return { ...left, state: refused({ ...landed, focus: 'chat', taskView: null, movedUnasked: true }, message, text) };
 }
 
 /** What the person typed on this plan and has not sent: what it holds, in the order typed, then the draft. */

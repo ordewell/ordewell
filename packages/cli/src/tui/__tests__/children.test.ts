@@ -417,6 +417,25 @@ describe('stopping from below the root', () => {
     expect(render(state).join('\n')).toContain('rm -rf build');
   });
 
+  const blocked: Action = { type: 'isolationBlocked', sessionId: 'root', message: 'dirty tree', repos: [] };
+
+  it.each([['the approval first', [approval, blocked]], ['the approval last', [blocked, approval]]])('shows everything that came up meanwhile, one after the other: %s', (_order, arrivals) => {
+    const during = (arrivals as Action[]).reduce(step, byKey(inChild()).state);
+
+    const first = step(during, key('enter'));
+    expect(first.overlay?.kind).toBe('picker');
+    const second = step(first, key('escape'));
+    expect(second.overlay?.kind).toBe('approval');
+    expect(second.pendingApprovals).toEqual([]);
+  });
+
+  it('asks nothing about starting a run that was just stopped', () => {
+    const { state, effects } = reduce(step(byKey(inChild()).state, blocked), key('char', '2'));
+
+    expect(effects).toEqual([{ type: 'stopExecution', sessionId: 'root' }]);
+    expect(state.overlay).toBeNull();
+  });
+
   it('stays open when a run asks about uncommitted changes, which is asked next', () => {
     const during = step(byKey(inChild()).state, { type: 'isolationBlocked', sessionId: 'root', message: 'dirty tree', repos: [] } as Action);
     const { state, effects } = reduce(during, key('enter'));
@@ -425,9 +444,9 @@ describe('stopping from below the root', () => {
     expect(state.overlay?.kind).toBe('picker');
   });
 
-  it('shows both answers on a small terminal, whatever the plan is called', () => {
+  it.each([[12, 40], [10, 30]])('shows both answers on a small terminal, whatever the plan is called: %i rows, %i columns', (rows, cols) => {
     const named = inChild();
-    const long = { ...named, rows: 12, cols: 40, child: { ...named.child!, entry: { ...named.child!.entry, title: `\u001b[2JA\nvery ${'long '.repeat(60)}title` } } };
+    const long = { ...named, rows, cols, child: { ...named.child!, entry: { ...named.child!.entry, title: `\u001b[2JA\nvery ${'long '.repeat(60)}title` } } };
     const shown = render(byKey(long).state).join('\n');
 
     expect(shown).toContain('1. Keep it running');
@@ -446,6 +465,16 @@ describe('stopping from below the root', () => {
 
     expect(gone.sessionId).toBe('root');
     expect(effectsOf(gone, key('char', 'S'))).toEqual([]);
+  });
+
+  it('words written to a plan that goes are not sent to the plan above by the Enter meant for it', () => {
+    const gone = step({ ...typed(inChild(), 'drop the retry'), focus: 'chat' }, { type: 'childFailed', sessionId: 'c1', code: 'child_not_found', message: 'Not held.' });
+
+    const { state, effects } = reduce(gone, key('enter'));
+    expect(effects).toEqual([]);
+    expect(state.editor.text).toBe('drop the retry');
+    expect(said(state)).toMatch(/Enter again sends/);
+    expect(effectsOf(state, key('enter'))).toMatchObject([{ type: 'sendMessage', sessionId: 'root', message: 'drop the retry' }]);
   });
 
   it('/stop leaves the composer as the root\'s does', () => {

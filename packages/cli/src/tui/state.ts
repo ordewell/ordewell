@@ -379,8 +379,6 @@ export type Overlay =
       note?: string;
       /** Named answers in place of the bare enter/esc; absent, enter runs `action` and esc cancels. */
       choice?: ConfirmChoice;
-      /** What came up while a `stop-run` was being answered, shown once it is: see `holdStopQuestion`. */
-      behind?: Overlay;
     };
 
 export interface ConfirmOption {
@@ -784,6 +782,10 @@ export interface TuiState {
   /** When the planner's open turn was last heard from, and its call in flight (see `plannerPulse.ts`). */
   plannerPulse: PlannerPulse | null;
   overlay: Overlay | null;
+  /** What came up while `stop-run` was being answered, shown once it is: see `holdStopQuestion`. */
+  overlaysBehind: Overlay[];
+  /** The viewed plan went and this one took its place with the words written there: the first Enter says where they would go. */
+  movedUnasked: boolean;
   /**
    * Approval prompts not yet shown. The planner blocks on each one, so they are
    * answered one at a time rather than stacking modals on top of each other.
@@ -1097,6 +1099,8 @@ export const STATE_SCOPE = {
   // An approval prompt is the session's, and `leaveSession` drops it; any other
   // overlay is the person's and stays.
   overlay: 'screen',
+  overlaysBehind: 'session',
+  movedUnasked: 'session',
   pendingApprovals: 'session',
   queuedPrompts: 'session',
   composerFiles: 'session',
@@ -1219,6 +1223,8 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     plannerPause: null,
     plannerPulse: null,
     overlay: null,
+    overlaysBehind: [],
+    movedUnasked: false,
     pendingApprovals: [],
     queuedPrompts: EMPTY_HOLD,
     composerFiles: [],
