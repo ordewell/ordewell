@@ -624,12 +624,12 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
   });
 
   it('turns delegation on with the tree\'s budget, and off again, saying what it accepts', async () => {
-    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 3, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 }, delegationOffered: true } });
+    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 3 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(d.port)));
     expect(shown.stdout).toContain('Delegation: off');
-    expect(shown.stdout).toContain('Tree shape: up to 3 levels below the root, 8 delegated tasks per plan, 30 tasks per child plan');
+    expect(shown.stdout).toContain('Tree depth: up to 3 levels below the root');
     expect(d.sent).toEqual([]);
 
     const on = await capture(() => handleDelegation(['5000000'], new ApiClient(d.port)));
@@ -672,30 +672,36 @@ describe('ordewell supervisor, automerge, trailer and autorun (ADR-0030)', () =>
     none.close();
   });
 
-  it('sets each limit of the tree\'s shape, for new sessions, kept while delegation is off', async () => {
-    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 }, delegationOffered: true } });
+  it('sets the tree\'s depth, for new sessions, kept while delegation is off', async () => {
+    const d = await fakeDaemon({ settings: { run: { ...RUN, delegationTokens: 0, delegationDepth: 2 }, delegationOffered: true } });
     const { handleDelegation } = await import('../runSettings');
 
     const shown = await capture(() => handleDelegation([], new ApiClient(d.port)));
     expect(shown.stdout).toContain('depth <n> (1 to 4)');
-    expect(shown.stdout).toContain('tasks <n> (1 to 30)');
-    expect(shown.stdout).toContain('child-tasks <n> (1 to 100)');
+    expect(shown.stdout).not.toContain('tasks <n>');
 
     const depth = await capture(() => handleDelegation(['depth', '3'], new ApiClient(d.port)));
     expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegationDepth: 3 } });
-    expect(depth.stdout).toContain('Tree shape: up to 3 levels below the root');
+    expect(depth.stdout).toContain('Tree depth: up to 3 levels below the root');
     expect(depth.stdout).toContain('for new sessions');
 
-    await capture(() => handleDelegation(['tasks', '30'], new ApiClient(d.port)));
-    expect(d.sent.at(-1)?.body).toMatchObject({ run: { delegatedTasksPerPlan: 30 } });
-    await capture(() => handleDelegation(['child-tasks', '100'], new ApiClient(d.port)));
-    expect(d.sent.at(-1)?.body).toMatchObject({ run: { tasksPerChildPlan: 100 } });
+    d.close();
+  });
+
+  it.each([['tasks', '12'], ['child-tasks', '50'], ['tasks']])('answers %s in one line that the limit no longer exists, sending nothing', async (...args) => {
+    const d = await fakeDaemon({ settings: { run: RUN } });
+    const { handleDelegation } = await import('../runSettings');
+    const { exitCode, stdout, stderr } = await capture(() => handleDelegation(args, new ApiClient(d.port)));
+    expect(exitCode ?? 0).toBe(0);
+    expect(stdout.trim()).toMatch(/^This limit no longer exists: .*[^\n]$/);
+    expect(stderr).toBe('');
+    expect(d.sent).toEqual([]);
     d.close();
   });
 
   it.each([
-    [['depth', '5']], [['depth', '0']], [['depth']], [['tasks', '31']], [['tasks', 'many']], [['child-tasks', '101']], [['child-tasks', '1.5']],
-  ] as const)('refuses the shape limit %j, sending nothing and naming the cap', async (args) => {
+    [['depth', '5']], [['depth', '0']], [['depth']], [['depth', '1.5']],
+  ] as const)('refuses the depth %j, sending nothing and naming the cap', async (args) => {
     const d = await fakeDaemon({ settings: { run: RUN } });
     const { handleDelegation } = await import('../runSettings');
     const { exitCode, stderr } = await capture(() => handleDelegation([...args], new ApiClient(d.port)));

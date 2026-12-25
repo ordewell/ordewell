@@ -501,7 +501,6 @@ describe('the subplanners of a session', () => {
   });
 
   const ON = { delegationTokens: 20_000_000, delegationBudget: 20_000_000 };
-  const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
   const leave = async (field: HTMLInputElement, text: string) => {
     type(field, text);
     await act(async () => { fireEvent.blur(field); });
@@ -552,22 +551,7 @@ describe('the subplanners of a session', () => {
     expect(sent(pc)).toEqual([{ delegationDepth: 4 }]);
     expect((screen.getByRole('button', { name: 'Maximum depth: one more' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Child plans may open up to 4 levels below your plan, at most 4.')).toBeTruthy();
-  });
-
-  it.each([
-    ['Delegated tasks per plan', 30, 'delegatedTasksPerPlan'],
-    ['Tasks per child plan', 100, 'tasksPerChildPlan'],
-  ] as const)('refuse %s past %i beside the box', async (name, hard, key) => {
-    const pc = await settings(ON);
-    expect(box(name).inputMode).toBe('numeric');
-    for (const bad of [String(hard + 1), '0', '1.5']) {
-      await leave(box(name), bad);
-      expect(wrong(box(name))).toBe(`A whole number from 1 to ${hard}.`);
-    }
-    expect(update(pc)).toEqual([]);
-    await leave(box(name), String(hard));
-    expect(sent(pc)).toEqual([{ [key]: hard }]);
-    expect(wrong(box(name))).toBe('');
+    expect(screen.queryByRole('textbox', { name: /tasks per/i })).toBeNull();
   });
 
   /** A change made on the computer, or another device, told to the phone. */
@@ -595,12 +579,12 @@ describe('the subplanners of a session', () => {
     await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 45_000_000 }]));
   });
 
-  it.each([['Tree budget', '200', '20'], ['Tasks per child plan', '50', '30']])('put %s back to the saved number when the computer does not take the new one', async (name, typed, saved) => {
+  it('put the budget back to the saved number when the computer does not take the new one', async () => {
     const pc = await settings(ON);
     pc.instead['settings.update'] = [() => refused(500, 'The settings file is read-only.')];
-    await leave(box(name), typed);
-    expect(box(name).value).toBe(saved);
-    await act(async () => { box(name).focus(); box(name).blur(); });
+    await leave(budget(), '200');
+    expect(budget().value).toBe('20');
+    await act(async () => { budget().focus(); budget().blur(); });
     expect(sent(pc)).toHaveLength(1);
   });
 

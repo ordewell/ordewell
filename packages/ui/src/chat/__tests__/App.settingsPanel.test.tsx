@@ -231,38 +231,30 @@ describe('run settings in the Settings panel', () => {
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 
-    it('shows the tree\'s shape beside the budget while on, each with its hard cap, and sends one change at a time', () => {
+    it('shows the tree\'s depth beside the budget while on, with its hard cap, and no limit on a plan\'s tasks', () => {
       expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
-      settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 });
+      settings({ delegationTokens: 100, delegationBudget: 100, delegationDepth: 2 });
       const block = screen.getByRole('region', { name: 'Run' });
       expect(screen.getByRole('spinbutton', { name: 'Depth' })).toHaveValue(2);
-      expect(screen.getByRole('spinbutton', { name: 'Delegated tasks per plan' })).toHaveValue(8);
-      expect(screen.getByRole('spinbutton', { name: 'Tasks per child plan' })).toHaveValue(30);
+      expect(screen.queryByRole('spinbutton', { name: /tasks per/i })).toBeNull();
       expect(block).toHaveTextContent('at most 4');
-      expect(block).toHaveTextContent('at most 30');
-      expect(block).toHaveTextContent('at most 100');
 
       fireEvent.change(screen.getByRole('spinbutton', { name: 'Depth' }), { target: { value: '4' } });
       fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Depth' }), { key: 'Enter' });
       expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { delegationDepth: 4 } } });
-      fireEvent.change(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }), { target: { value: '100' } });
-      fireEvent.blur(screen.getByRole('spinbutton', { name: 'Tasks per child plan' }));
-      expect(api.post).toHaveBeenLastCalledWith({ type: 'changeSettings', change: { run: { tasksPerChildPlan: 100 } } });
     });
 
     it('sends nothing past a hard cap', () => {
       settings({ delegationTokens: 100, delegationBudget: 100 });
-      for (const [name, over] of [['Depth', '5'], ['Delegated tasks per plan', '31'], ['Tasks per child plan', '101']] as const) {
-        const box = screen.getByRole('spinbutton', { name });
-        fireEvent.change(box, { target: { value: over } });
-        fireEvent.keyDown(box, { key: 'Enter' });
-        fireEvent.blur(box);
-        expect(box).toHaveAttribute('aria-invalid', 'true');
-      }
+      const box = screen.getByRole('spinbutton', { name: 'Depth' });
+      fireEvent.change(box, { target: { value: '5' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      fireEvent.blur(box);
+      expect(box).toHaveAttribute('aria-invalid', 'true');
       expect(api.post).not.toHaveBeenCalled();
     });
 
-    it('shows no shape while Subplanners is off, the limits being kept', () => {
+    it('shows no depth while Subplanners is off, it being kept', () => {
       settings({ delegationTokens: 0, delegationBudget: 100, delegationDepth: 3 });
       expect(screen.queryByRole('spinbutton', { name: 'Depth' })).toBeNull();
     });

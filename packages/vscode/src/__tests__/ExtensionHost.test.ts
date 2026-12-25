@@ -1191,10 +1191,10 @@ describe("the Settings panel's Run block", () => {
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationTokens: 5000000, supervisorLevel: 'off' }));
   });
 
-  it('saves a change of the tree\'s shape as it is, with no question: only turning Subplanners on asks', async () => {
-    h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationDepth: 3, tasksPerChildPlan: 50 } } });
+  it('saves a change of the tree\'s depth as it is, with no question: only turning Subplanners on asks', async () => {
+    h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationDepth: 3, autorun: false } } });
 
-    await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationDepth: 3, tasksPerChildPlan: 50 }));
+    await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ delegationDepth: 3, autorun: false }));
     expect(warning).not.toHaveBeenCalled();
   });
 

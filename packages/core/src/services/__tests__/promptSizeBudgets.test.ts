@@ -36,8 +36,8 @@ const MODELS: Partial<Record<RunnerId, DiscoveredModel[]>> = {
 const ISOLATED: IsolatedExecution = { repos: ['.'], shared: [] };
 
 const HARNESS: ConversationVariant = { harness: true, runner: 'claude-code', isolatedExecution: ISOLATED, execution: true, autorun: false };
-const DELEGATION = { tokens: 1_000_000, depth: 2, delegatedTasks: 3, tasksPerPlan: 8, grantable: [] };
-const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, tasksPerPlan: 8, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
+const DELEGATION = { tokens: 1_000_000, depth: 2, grantable: [] };
+const SUBPLANNER = { protectedPaths: [], readOnly: false, runner: 'claude-code' as const, budgetTokens: 30_000_000, wallClockMs: 86_400_000 };
 
 const conversationPrompt = (variant: ConversationVariant): string => buildConversationSystemPrompt('A goal', '', MODELS, RUNNERS, undefined, variant);
 

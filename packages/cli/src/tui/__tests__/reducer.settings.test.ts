@@ -444,8 +444,8 @@ describe('/settings', () => {
     });
   });
 
-  describe('the tree\'s shape, while Subplanners is on', () => {
-    const on = () => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100, delegationDepth: 2, delegatedTasksPerPlan: 8, tasksPerChildPlan: 30 } });
+  describe('the tree\'s depth, while Subplanners is on', () => {
+    const on = () => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 100, delegationBudget: 100, delegationDepth: 2 } });
     const at = (label: string, state: TuiState = on()): TuiState => {
       let s = typed(state, '/settings').state;
       for (let i = 0; i < 12 && onScreen(s).step !== label; i += 1) s = walk(s, 'tab');
@@ -454,35 +454,25 @@ describe('/settings', () => {
     };
     const hint = (state: TuiState): string => stepper(state).definition.steps[stepper(state).current].hint ?? '';
 
-    it('follows the budget with its depth, delegated tasks per plan and tasks per child plan, as saved', () => {
-      expect(stepper(at('Tree budget')).trail.map((t) => t.label).slice(-4)).toEqual(['Tree budget', 'Depth', 'Delegated tasks', 'Child plan tasks']);
+    it('follows the budget, as saved, and is the last step', () => {
+      expect(stepper(at('Tree budget')).trail.map((t) => t.label).slice(-2)).toEqual(['Tree budget', 'Depth']);
       expect(onScreen(at('Depth'))).toEqual({ step: 'Depth', highlighted: '2' });
-      expect(onScreen(at('Delegated tasks'))).toEqual({ step: 'Delegated tasks', highlighted: '8' });
-      expect(onScreen(at('Child plan tasks'))).toEqual({ step: 'Child plan tasks', highlighted: '30' });
     });
 
-    it('shows none of them while Subplanners is off', () => {
+    it('is not shown while Subplanners is off', () => {
       const off = base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationBudget: 100 } });
       const labels = stepper(typed(off, '/settings').state).trail.map((t) => t.label);
       expect(labels).not.toContain('Depth');
-      expect(labels).not.toContain('Delegated tasks');
-      expect(labels).not.toContain('Child plan tasks');
     });
 
-    it('saves each, within its hard cap, saying what the cap is', () => {
+    it('is saved within its hard cap, saying what the cap is', () => {
       expect(hint(at('Depth'))).toContain('at most 4');
-      expect(hint(at('Delegated tasks'))).toContain('at most 30');
-      expect(hint(at('Child plan tasks'))).toContain('at most 100');
       expect(press(type(at('Depth'), '3'), 'enter').effects).toEqual([save({ delegationDepth: 3 }, 'Settings: Depth 3')]);
-      expect(press(type(at('Delegated tasks'), '30'), 'enter').effects).toEqual([save({ delegatedTasksPerPlan: 30 }, 'Settings: Delegated tasks 30')]);
-      expect(press(type(at('Child plan tasks'), '100'), 'enter').effects).toEqual([save({ tasksPerChildPlan: 100 }, 'Settings: Child plan tasks 100')]);
     });
 
     it('takes nothing past the cap, or below one', () => {
       expect(press(type(at('Depth'), '5'), 'enter').effects).toEqual([]);
       expect(press(type(at('Depth'), '0'), 'enter').effects).toEqual([]);
-      expect(press(type(at('Delegated tasks'), '31'), 'enter').effects).toEqual([]);
-      expect(press(type(at('Child plan tasks'), '101'), 'enter').effects).toEqual([]);
       expect(onScreen(walk(type(at('Depth'), '5'), 'enter'))).toEqual({ step: 'Depth', highlighted: '5' });
     });
 

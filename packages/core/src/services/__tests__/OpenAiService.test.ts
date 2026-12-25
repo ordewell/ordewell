@@ -620,7 +620,7 @@ describe('OpenAiService: what a wake leaves in the prefix', () => {
 describe('OpenAiService delegation prompt (ADR-0055 D21)', () => {
   beforeEach(() => createSpy.mockReset());
 
-  const delegation = { tokens: 2_000_000, depth: 2, delegatedTasks: 4, tasksPerPlan: 8, grantable: ['research' as const, 'delegate' as const] };
+  const delegation = { tokens: 2_000_000, depth: 2, grantable: ['research' as const, 'delegate' as const] };
 
   async function systemPromptFor(extra: Partial<ConversationRequest>): Promise<string> {
     createSpy.mockImplementation(() => streamOf([{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }]));

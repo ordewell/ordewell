@@ -48,7 +48,7 @@ describe('a held session\'s cleanup', () => {
       await settled();
       const ledger = await session.ledger();
       const mandate = rootAuthority(() => ({ autorun: false, autonomous: false, delegationTokens: 100_000, runners: ['claude-code'], models: {} })).mandate('off');
-      const carved = ledger.carve('root', mandate, { level: 1, tokens: 5000, depth: 1, delegatedTasks: 1, tasksPerPlan: 10 }, { sessionId: 'child-x', taskId: 'd' });
+      const carved = ledger.carve('root', mandate, { level: 1, tokens: 5000, depth: 1 }, { sessionId: 'child-x', taskId: 'd' });
       expect(carved.ok).toBe(true);
 
       taker.lease(() => undefined).claim('root', workspace);

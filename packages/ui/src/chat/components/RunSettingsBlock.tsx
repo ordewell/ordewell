@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { NOT_A_TREE_BUDGET, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
+import { DEPTH_LIMIT, NOT_A_TREE_BUDGET, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUGGESTED_TREE_BUDGET, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, USE_SUGGESTED_BUDGET, keptDelegationBudget, parallelHint, supervisorPausedLine, parseCount, parseTreeBudget, treeBudgetField, treeBudgetHint, treeBudgetWarning, treeTokens } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';
@@ -305,23 +305,11 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
             <BudgetRow value={run.delegationTokens} host={value} onCommit={(delegationTokens) => onChange({ run: { delegationTokens } })} />
           )}
           {on && (
-            <>
-              <NumberRow
-                label="Depth" value={run.delegationDepth} min={1} max={SHAPE_LIMITS.depth.hard} host={value}
-                hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${SHAPE_LIMITS.depth.hard}.`}
-                onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
-              />
-              <NumberRow
-                label="Delegated tasks per plan" value={run.delegatedTasksPerPlan} min={1} max={SHAPE_LIMITS.delegatedTasks.hard} host={value}
-                hint={(n) => `Any one plan may hand up to ${plural(n, 'task', 'tasks')} to subplanners, at most ${SHAPE_LIMITS.delegatedTasks.hard}.`}
-                onCommit={(delegatedTasksPerPlan) => onChange({ run: { delegatedTasksPerPlan } })}
-              />
-              <NumberRow
-                label="Tasks per child plan" value={run.tasksPerChildPlan} min={1} max={SHAPE_LIMITS.tasksPerPlan.hard} host={value}
-                hint={(n) => `A child plan may hold up to ${plural(n, 'task', 'tasks')}, at most ${SHAPE_LIMITS.tasksPerPlan.hard}. Your own plan has no such limit.`}
-                onCommit={(tasksPerChildPlan) => onChange({ run: { tasksPerChildPlan } })}
-              />
-            </>
+            <NumberRow
+              label="Depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} host={value}
+              hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${DEPTH_LIMIT.hard}.`}
+              onCommit={(delegationDepth) => onChange({ run: { delegationDepth } })}
+            />
           )}
         </>
       )}

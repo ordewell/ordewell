@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
 import {
-  keptDelegationBudget, NOT_A_TREE_BUDGET, parseCount, parseTreeBudget, SHAPE_LIMITS, SUBPLANNER_APPLIES, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET,
+  DEPTH_LIMIT, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, SUBPLANNER_APPLIES, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET,
   TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, TREE_BUDGET_UNIT, treeBudgetField, treeBudgetHint, treeBudgetRefusal, treeBudgetWarning, treeTokens, USE_SUGGESTED_BUDGET,
 } from '@ordewell/core/plan-utils';
 import type { HostState } from '../chat/hostState';
 import { Badge } from '../design/Badge';
 import { Button } from '../design/Button';
-import { childTasksHint, delegatedTasksHint, depthHint, SUBPLANNERS_HINT } from '../design/runSettings';
+import { depthHint, SUBPLANNERS_HINT } from '../design/runSettings';
 import { NumberField, StepField, SwitchField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
 import { useSaving } from './useSession';
@@ -55,16 +55,8 @@ export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; s
         <>
           <SavedBudget answered={answered} value={run.delegationTokens} disabled={disabled} onCommit={(delegationTokens) => sendNumber({ delegationTokens })} />
           <StepField
-            label="Maximum depth" value={run.delegationDepth} min={1} max={SHAPE_LIMITS.depth.hard} disabled={disabled}
-            hint={depthHint(run.delegationDepth, SHAPE_LIMITS.depth.hard)} onChange={(delegationDepth) => save(() => send({ delegationDepth }))}
-          />
-          <SavedCount
-            label="Delegated tasks per plan" answered={answered} value={run.delegatedTasksPerPlan} max={SHAPE_LIMITS.delegatedTasks.hard} disabled={disabled}
-            hint={delegatedTasksHint} onCommit={(delegatedTasksPerPlan) => sendNumber({ delegatedTasksPerPlan })}
-          />
-          <SavedCount
-            label="Tasks per child plan" answered={answered} value={run.tasksPerChildPlan} max={SHAPE_LIMITS.tasksPerPlan.hard} disabled={disabled}
-            hint={childTasksHint} onCommit={(tasksPerChildPlan) => sendNumber({ tasksPerChildPlan })}
+            label="Maximum depth" value={run.delegationDepth} min={1} max={DEPTH_LIMIT.hard} disabled={disabled}
+            hint={depthHint(run.delegationDepth, DEPTH_LIMIT.hard)} onChange={(delegationDepth) => save(() => send({ delegationDepth }))}
           />
         </>
       )}
@@ -125,29 +117,6 @@ function SavedBudget({ answered, value, disabled, onCommit }: { answered: number
       />
       <UseSuggested budget={read.tokens ?? value} disabled={disabled} onUse={commit} />
     </>
-  );
-}
-
-/** One of the tree's shape limits, refused past its cap as the computer would refuse it. */
-function SavedCount({ label, answered, value, max, disabled, hint, onCommit }: {
-  label: string; answered: number; value: number; max: number; disabled: boolean; hint: (n: number, hard: number) => string; onCommit: (n: number) => void;
-}): JSX.Element {
-  const box = useDraft(String(value), answered);
-  const counted = parseCount(box.draft, 1);
-  const n = counted !== null && counted <= max ? counted : null;
-  return (
-    <NumberField
-      label={label} text={box.draft} disabled={disabled} error={n === null && box.draft !== '' ? `A whole number from 1 to ${max}.` : null}
-      hint={hint(n ?? value, max)} onText={box.type}
-      onDone={() => {
-        if (!box.typed()) return;
-        if (box.draft === '') box.settle(String(value));
-        else if (n !== null) {
-          box.settle(String(n));
-          if (n !== value) onCommit(n);
-        }
-      }}
-    />
   );
 }
 
