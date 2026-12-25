@@ -22,6 +22,8 @@ function readBudget(text: string): { tokens: number; error: null } | { tokens: n
 /** Subplanners in Desktop's words and rules (ADR-0055 D19): one switch, a tree budget of 0 being off. */
 export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; settings: NonNullable<HostState['runSettings']>; off: boolean }): JSX.Element {
   const [saving, save] = useSaving(host);
+  // Apart: leaving the box is what sends its number, so the tap that left it is on another control, and must find it on.
+  const [, saveNumber] = useSaving(host);
   const [asking, setAsking] = useState(false);
   const [answered, setAnswered] = useState(0);
   const { run, delegationPending } = settings;
@@ -29,7 +31,7 @@ export function Subplanners({ host, settings, off }: { host: PhoneSessionHost; s
   const kept = keptDelegationBudget(run);
   const disabled = off || saving;
   const send = (next: Partial<GlobalRunSettings>): Promise<void> => host.handle({ type: 'changeSettings', change: { run: next } });
-  const sendNumber = (next: Partial<GlobalRunSettings>): void => save(() => send(next).finally(() => setAnswered((n) => n + 1)));
+  const sendNumber = (next: Partial<GlobalRunSettings>): void => saveNumber(() => send(next).finally(() => setAnswered((n) => n + 1)));
   // Turned on, here or elsewhere, there is nothing left to ask.
   useEffect(() => { if (on) setAsking(false); }, [on]);
   return (
