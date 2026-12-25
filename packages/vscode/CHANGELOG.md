@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [0.18.7] - 2026-12-25
+
+### Fixed
+
+- **Code examples on a web page that Ordewell fetches keep their line breaks and
+  indentation**, so a YAML or Python example reads as the page shows it (#767;
+  thanks @FayazNoor).
+- **Quotes, dashes and symbols on a fetched web page read as the page shows
+  them**, instead of as codes such as `&#34;`. A page that explains HTML keeps
+  its `&lt;` (#770; thanks @FayazNoor).
+
 ## [0.18.6] - 2026-12-24
 
 ### Fixed

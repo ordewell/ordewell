@@ -8,9 +8,27 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.18.7] - 2026-12-25
+
 ### Fixed
 
-- **Desktop: a view opened while the daemon is still starting now loads by itself**, instead of keeping "The daemon is not running." until you clicked Try again.
+- **Desktop: what you open while Ordewell is still starting now loads by
+  itself.** Before, it could keep saying "The daemon is not running." until you
+  clicked Try again, often right after an update. This covers the Explorer, file
+  tabs, Changes, the Git history, Settings and task logs. They also recover by
+  themselves when Ordewell's background service restarts (#764).
+- **Desktop: the window keeps its layout while it waits for Ordewell to start.**
+  The title bar and the status row no longer shrink into a column on the left
+  (#768).
+- **Code examples on a web page that Ordewell fetches keep their line breaks and
+  indentation**, so a YAML or Python example reads as the page shows it (#767;
+  thanks @FayazNoor).
+- **Quotes, dashes and symbols on a fetched web page read as the page shows
+  them**, instead of as codes such as `&#34;`. A page that explains HTML keeps
+  its `&lt;` (#770; thanks @FayazNoor).
+- **Building the container task image now fails when npm left out the Claude Code
+  or Codex program**, instead of making an image in which every task for that
+  runner fails (#769).
 
 ## [0.18.6] - 2026-12-24
 
