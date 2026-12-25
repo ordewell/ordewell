@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
 import { useTouch } from '../chat/touch';
@@ -12,6 +13,7 @@ import { LoadingState } from '../design/LoadingState';
 import { taskCommand, useRunnerCommands } from '../chat/components/RunnerCommands';
 import ElapsedTime from '../chat/components/ElapsedTime';
 import AccountLimitRows from '../chat/components/AccountLimitRows';
+import TouchUsage from '../chat/components/TouchUsage';
 import PendingMessages, { QUEUE_TITLE, SendKeyHint, isSendNowKey, type PendingMessage } from '../chat/components/PendingMessages';
 import type { AccountLimitSnapshot, TaskActivity, TaskLogHeaderUsage, TaskLogHeaderView } from '@ordewell/core';
 
@@ -63,11 +65,13 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
  * box that also stops the turn, the pending messages, and an attempt switcher. The host
  * reduces the log and patches blocks in; nothing here knows the event format.
  */
-export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
+export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }: {
   /** Who a message goes to, as a surface names it: the composer's accessible name. */
   composerLabel?: string;
   /** Shows the card a checkpoint is answered on, where the surface has one to show. */
   onShowCheckpoint?: () => void;
+  /** Where the surface draws the log's header, when that is not above the log; null until that place is there. */
+  headerIn?: HTMLElement | null;
 } = {}) {
   const bridge = useTaskLogBridge();
   const nameOf = useRunnerName();
@@ -286,6 +290,36 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
   const stops = !script && !child && working && !canSend;
   const sendLabel = resumes ? 'Resume' : continues ? 'Continue' : 'Send';
 
+  const logHeader = status && (
+    <div className="task-log-header">
+      {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
+      {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
+      {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
+      {header?.resumes && <span className="task-log-runner task-log-resumes">{header.resumes}</span>}
+      {resumes && (
+        <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'resumeNow' })}
+          title="The limit has reset: resume it in its saved session now">
+          Resume now
+        </button>
+      )}
+      {!child && header?.resumes && (
+        <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'cancelResume' })}
+          title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
+          Don't resume
+        </button>
+      )}
+      <span className="task-log-spacer" />
+      {status.attempts.length > 1 && (
+        <label className="task-log-attempt">
+          Attempt
+          <select className="ow-select" value={status.attempt} onChange={(e) => { setLoading(true); bridge.post({ type: 'selectAttempt', attempt: Number(e.target.value) }); }}>
+            {status.attempts.map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+
   return (
     <OpenPatchContext.Provider value={touch ? null : (path) => bridge.post({ type: 'openFile', path })}>
     {/* Focus targets for a mouse selection, never tab stops. VS Code 1.143+
@@ -296,35 +330,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         rests on <body>. The body is its own target so arrow keys and Page Down
         still scroll it after a click. */}
     <div className="task-log-container" tabIndex={-1}>
-      {status && (
-        <div className="task-log-header">
-          {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
-          {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
-          {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
-          {header?.resumes && <span className="task-log-runner">{header.resumes}</span>}
-          {resumes && (
-            <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'resumeNow' })}
-              title="The limit has reset: resume it in its saved session now">
-              Resume now
-            </button>
-          )}
-          {!child && header?.resumes && (
-            <button type="button" className="task-log-detail" onClick={() => bridge.post({ type: 'cancelResume' })}
-              title="Keep it from resuming on its own: resume or retry it yourself once the limit resets">
-              Don't resume
-            </button>
-          )}
-          <span className="task-log-spacer" />
-          {status.attempts.length > 1 && (
-            <label className="task-log-attempt">
-              Attempt
-              <select className="ow-select" value={status.attempt} onChange={(e) => { setLoading(true); bridge.post({ type: 'selectAttempt', attempt: Number(e.target.value) }); }}>
-                {status.attempts.map((attempt) => <option key={attempt} value={attempt}>{attempt}</option>)}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
+      {headerIn === undefined ? logHeader : headerIn && createPortal(logHeader, headerIn)}
 
       {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
       {state?.kind === 'checkpoint' && (
@@ -360,11 +366,18 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
         </div>
       )}
 
-      {header?.usage.map((row, i, rows) => (
-        <UsageRow key={i} row={row} total={i > 0} limits={i === rows.length - 1 ? shownLimits : []} />
-      ))}
+      {touch ? (
+        <TouchUsage context={header?.usage[0]?.contextFill} limits={shownLimits} cost={header?.usage[0]?.text}
+          details={(header?.usage ?? []).map((row, i, rows) => ({ heading: i > 0 ? 'All attempts' : rows.length > 1 ? 'This attempt' : 'This task', text: row.text, more: row.contextFill && contextMeterTitle(row.contextFill) }))} />
+      ) : (
+        <>
+          {header?.usage.map((row, i, rows) => (
+            <UsageRow key={i} row={row} total={i > 0} limits={i === rows.length - 1 ? shownLimits : []} />
+          ))}
 
-      {!header?.usage.length && shownLimits.length > 0 && <div className="usage-line"><AccountLimitRows limits={shownLimits} /></div>}
+          {!header?.usage.length && shownLimits.length > 0 && <div className="usage-line"><AccountLimitRows limits={shownLimits} /></div>}
+        </>
+      )}
 
       {stopArmed && <div className="stop-hint" role="status">Press Esc again to stop</div>}
 
@@ -381,7 +394,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
           <div className="chat-input-inner">
             <div className="chat-input-row">
               <textarea className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message this task' : 'Message the task…'}
+                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? 'Message' : 'Message the task…'}
                 onChange={(e) => completion.change(e.target.value)} onKeyDown={onComposerKeyDown} />
               <button type="button" className={`send-btn${stops ? ' processing' : ''}`}
                 disabled={!stops && !canSend}
