@@ -9,6 +9,17 @@ export const BRIEF_REF = 'brief';
 /** What later messages may add to a reminder: the newest whole ones that fit, since a later instruction outranks an earlier one. */
 const TOLD_MAX_CHARS = 6_000;
 
+/** How many refused requests a reminder names, the newest distinct reasons, and how much of each. */
+const DENIALS_MAX = 5;
+const DENIAL_NOTE_MAX_CHARS = 600;
+const DENIAL_SUBJECT_MAX_CHARS = 200;
+
+/** A request of the runner's a person or the planner refused, saying why. */
+export interface Denial {
+  readonly refused: string;
+  readonly note: string;
+}
+
 /** The attempt's job in hand, which only a fresh attempt's is its brief. */
 export type JobInHand =
   | { readonly kind: 'brief' }
@@ -76,6 +87,26 @@ function toldText(told: readonly string[]): string {
   return told.length ? `## Messages you were sent since, oldest first; a later one outranks what is above\n\n${newest(told)}` : '';
 }
 
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** Why a request was refused is a rule for the rest of the task, though the runner read it as that call's result. */
+function deniedText(denied: readonly Denial[]): string {
+  // The newest of each reason, so one said twice is said once.
+  const latest = [...denied].reverse().filter((denial, i, all) => all.findIndex(({ note }) => note === denial.note) === i);
+  if (!latest.length) return '';
+  const lines = latest.slice(0, DENIALS_MAX).map(({ refused, note }) =>
+    `- Refused \`${cut(refused.replace(/\s+/g, ' '), DENIAL_SUBJECT_MAX_CHARS)}\`: ${cut(note, DENIAL_NOTE_MAX_CHARS).replace(/\n/g, '\n  ')}`);
+  const dropped = latest.length - lines.length;
+  return `## Requests of yours that were denied, newest first, with what you were told\n\nWhat each says still holds.\n\n${lines.join('\n')}${dropped > 0 ? `\n\n(${dropped} older ${dropped === 1 ? 'one is' : 'ones are'} not repeated here.)` : ''}`;
+}
+
+/** What has happened in the session since its first message, and what the runner it is said to holds already. */
+export interface Since {
+  readonly withRules: boolean;
+  /** Oldest first. */
+  readonly denied?: readonly Denial[];
+}
+
 /** Named with where each is read again, since a body or a handoff repeated here would fill the context just freed. */
 function readAgainText({ skills, priorTasks, pinned }: AttemptBinding): string {
   const lines = [
@@ -95,16 +126,17 @@ function closing({ check, lands, job }: AttemptBinding): string {
 
 /**
  * Everything that binds an attempt, said once (ADR-0018 C3): its job in hand,
- * its brief, its retry's note, what it was told since, where to read the rest
- * again, and how it ends. `withRules` adds the standing rules, for a runner
- * whose instructions do not hold them.
+ * its brief, its retry's note, what it was told since and why requests of its
+ * were denied, where to read the rest again, and how it ends. `withRules` adds
+ * the standing rules, for a runner whose instructions do not hold them.
  */
-export function composeBinding(binding: AttemptBinding, told: readonly string[], opts: { withRules: boolean }): string {
+export function composeBinding(binding: AttemptBinding, told: readonly string[], opts: Since): string {
   return [
     jobText(binding),
     ...binding.situation,
     binding.retryNote ? renderRetryNote(binding.retryNote) : '',
     toldText(told),
+    deniedText(opts.denied ?? []),
     opts.withRules ? binding.rules : '',
     readAgainText(binding),
     closing(binding),
@@ -112,7 +144,7 @@ export function composeBinding(binding: AttemptBinding, told: readonly string[],
 }
 
 /** {@link composeBinding} as a runner is told it after it compacted its own context. */
-export function composeCompactionReminder(binding: AttemptBinding, told: readonly string[], opts: { withRules: boolean }): string {
+export function composeCompactionReminder(binding: AttemptBinding, told: readonly string[], opts: Since): string {
   return `(Ordewell) Your context was just compacted, and a summary can lose what binds you. This is it again, word for word; where the summary differs, this holds.\n\n${composeBinding(binding, told, opts)}`;
 }
 

@@ -116,17 +116,43 @@ describe('a runner that compacts its own context is told to finish its brief', (
     expect(held).not.toContain('Nobody is watching this task as it runs');
   });
 
-  it('repeats the rule a denied request came with, and nothing of a bare denial', async () => {
+  it('repeats why requests were denied, newest first, each reason once', async () => {
     const h = setup();
     h.orchestrator.loadPlan([plan()]);
     await h.orchestrator.forceStartTask('t1');
-    h.sessions[0].emitEvent({ type: 'permission_decided', id: 'p1', decision: { decision: 'deny', note: 'Never write to the shared install.' } });
-    h.sessions[0].emitEvent({ type: 'permission_decided', id: 'p2', decision: { decision: 'deny' } });
+    h.orchestrator.noteDenial('t1', 'Bash: rm -rf a*', 'Delete nothing through a pattern.');
+    h.orchestrator.noteDenial('t1', 'Write: /shared/x', 'Never write to the shared install.');
+    h.orchestrator.noteDenial('t1', 'Bash: rm -rf b*', 'Delete nothing through a pattern.');
 
-    const text = h.runner.spawn.mock.calls[0][0].afterCompaction?.();
+    const text = h.runner.spawn.mock.calls[0][0].afterCompaction?.() ?? '';
 
-    expect(text).toContain('- (a request of yours was denied) Never write to the shared install.');
-    expect(text?.match(/was denied/g)).toHaveLength(1);
+    expect(text).toContain('- Refused `Bash: rm -rf b*`: Delete nothing through a pattern.\n- Refused `Write: /shared/x`: Never write to the shared install.');
+    expect(text).not.toContain('rm -rf a*');
+  });
+
+  it('limits how many denials it repeats and how long each is', async () => {
+    const h = setup();
+    h.orchestrator.loadPlan([plan()]);
+    await h.orchestrator.forceStartTask('t1');
+    for (let i = 1; i <= 7; i++) h.orchestrator.noteDenial('t1', `Bash: ${'c'.repeat(500)}`, `rule ${i} ${'x'.repeat(2000)}`);
+
+    const text = h.runner.spawn.mock.calls[0][0].afterCompaction?.() ?? '';
+
+    expect(text.match(/- Refused /g)).toHaveLength(5);
+    expect(text).toContain('rule 7 ');
+    expect(text).not.toContain('rule 2 ');
+    expect(text).toContain('(2 older ones are not repeated here.)');
+    expect(text).not.toContain('x'.repeat(600));
+    expect(text).not.toContain('c'.repeat(200));
+  });
+
+  it('takes no rule from a denial on the session alone, as one for want of an answer in time is', async () => {
+    const h = setup();
+    h.orchestrator.loadPlan([plan()]);
+    await h.orchestrator.forceStartTask('t1');
+    h.sessions[0].emitEvent({ type: 'permission_decided', id: 'p1', decision: { decision: 'deny', note: 'no decision in time, retry in a simpler form' } });
+
+    expect(h.runner.spawn.mock.calls[0][0].afterCompaction?.()).not.toContain('no decision in time');
   });
 
   it('says nothing to a runner that compacts after its task_complete, before the verdict', async () => {
