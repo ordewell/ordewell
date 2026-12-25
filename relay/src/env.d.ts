@@ -17,6 +17,8 @@ declare namespace Cloudflare {
     COUNTS?: AnalyticsEngineDataset;
     /** The stop switch. Set to anything but `0`, `off` or nothing, the relay takes no connection. */
     RELAY_STOP?: string;
+    /** How many requests a day the relay's budgets are parts of. Digits alone, 1,000 or more; anything else is the free plan's 100,000. */
+    RELAY_DAY_REQUESTS?: string;
   }
 }
 
