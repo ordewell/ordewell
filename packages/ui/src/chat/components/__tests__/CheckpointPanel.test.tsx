@@ -15,17 +15,17 @@ function summary(): HTMLElement {
 }
 
 describe('reading a full checkpoint summary', () => {
-  it('shows only the first line until the reader expands it, then the whole text', () => {
+  it('shows the whole question, which the reader can fold to its first line', () => {
     const text = 'Shipped the endpoint\nand left the tests for later';
     render(<CheckpointPanel {...props} summary={text} />);
 
-    expect(summary().textContent).toBe('Shipped the endpoint');
-
-    fireEvent.click(screen.getByText('Show full'));
     expect(summary().textContent).toBe(text);
 
     fireEvent.click(screen.getByText('Show less'));
     expect(summary().textContent).toBe('Shipped the endpoint');
+
+    fireEvent.click(screen.getByText('Show full'));
+    expect(summary().textContent).toBe(text);
   });
 
   it('offers no expand control when there is nothing hidden', () => {
@@ -33,15 +33,15 @@ describe('reading a full checkpoint summary', () => {
     expect(document.querySelector('.checkpoint-summary-toggle')).toBeNull();
   });
 
-  it('lets the reader see the tail of a single overlong line', () => {
+  it('never hides the tail of a single overlong line unasked', () => {
     const long = 'x'.repeat(200);
     render(<CheckpointPanel {...props} summary={long} />);
 
+    expect(summary().textContent).toBe(long);
+
+    fireEvent.click(screen.getByText('Show less'));
     expect(summary().textContent!.length).toBe(120);
     expect(summary().textContent!.endsWith('…')).toBe(true);
-
-    fireEvent.click(screen.getByText('Show full'));
-    expect(summary().textContent).toBe(long);
   });
 });
 
@@ -104,28 +104,27 @@ describe('the plain-words guide on a checkpoint (#505)', () => {
 
   it('draws nothing of it without a guide', () => {
     render(<CheckpointPanel {...props} summary="ready for review" />);
-    expect(document.querySelector('.escalation-guide-why')).toBeNull();
     expect(document.querySelector('details')).toBeNull();
     expect(screen.getByText('Approve & Continue').getAttribute('title')).toBeNull();
   });
 
-  it('shows why it stopped, what each button does, and whether the run goes on by itself', () => {
+  it('says under Details what each button does and whether the run goes on by itself, and makes neither answer look the safe one', () => {
     render(<CheckpointPanel {...props} summary="ready for review" guide={guide} />);
-    expect(screen.getByText(guide.why)).toBeTruthy();
-    expect(screen.getByText(guide.afterwards.text)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Approve & Continue' }).getAttribute('title')).toBe(guide.effects.approve);
     expect(screen.getByRole('button', { name: 'Reject' }).getAttribute('title')).toBe(guide.effects.reject);
     const details = document.querySelector('details') as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(details.textContent).toContain(guide.effects.approve);
     expect(details.textContent).toContain(guide.effects.reject);
-    expect(screen.getByText(/No recommendation/)).toBeTruthy();
+    expect(details.textContent).toContain(guide.afterwards.text);
+    expect(screen.getByRole('button', { name: 'Approve & Continue' }).className).toBe(screen.getByRole('button', { name: 'Reject' }).className);
   });
 
-  it('tags the recommended button and keeps both buttons\' names', () => {
+  it('fills the advised button and keeps both buttons\' names', () => {
     render(<CheckpointPanel {...props} summary="ready for review" guide={{ ...guide, recommended: { option: 'approve', reason: 'It only asks to go on.' } }} />);
     const approve = screen.getByRole('button', { name: /Approve & Continue/ });
-    expect(approve.textContent).toContain('Recommended');
+    expect(approve.textContent).toBe('Approve & Continue');
+    expect(approve.className).toBe('checkpoint-approve-btn');
     expect(document.getElementById(approve.getAttribute('aria-describedby')!)!.textContent).toContain('It only asks to go on.');
     expect(screen.getByRole('button', { name: 'Reject' }).textContent).toBe('Reject');
   });

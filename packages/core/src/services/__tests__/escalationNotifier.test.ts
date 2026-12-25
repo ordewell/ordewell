@@ -92,6 +92,19 @@ describe('EscalationNotifier', () => {
     expect(run.mock.calls[0][1].ORDEWELL_ESCALATION_REASON).toBe(`${'x'.repeat(498)}😀…`);
   });
 
+  it('tells of a failure the planner is on only once its turn leaves it, and once', async () => {
+    const { subject, run } = notifier();
+
+    subject.changed([waiting('failed:t1:1', { withPlanner: true })]);
+    await settled();
+    expect(run).not.toHaveBeenCalled();
+    subject.changed([waiting('failed:t1:1')]);
+    subject.changed([waiting('failed:t1:1', { withPlanner: true })]);
+    subject.changed([waiting('failed:t1:1')]);
+    await settled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('counts what already waits as told, so a load sends nothing, and goes on with what is new', async () => {
     const { subject, run } = notifier();
 

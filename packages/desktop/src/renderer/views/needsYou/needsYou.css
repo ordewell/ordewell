@@ -18,14 +18,16 @@
 .needs-open { flex: none; min-width: var(--ow-hit); min-height: var(--ow-hit); border: 0; border-radius: var(--ow-radius-sm); background: transparent; color: var(--ow-fg-link); font: var(--ow-type-small); cursor: pointer; padding: 0 var(--ow-space-1); }
 .needs-open:hover { background: var(--ow-bg-hover); }
 .needs-origin { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
-.needs-reason { margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
-/* Even cells, never a ragged last row: up to three share one row, four or more two columns. */
-.needs-actions, .needs-form .needs-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ow-space-1); }
-.needs-actions:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.needs-actions > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.needs-actions button, .needs-refusal button { min-height: var(--ow-hit); padding: 0 var(--ow-space-1); border: 1px solid var(--ow-border-widget); border-radius: var(--ow-radius-sm); background: var(--ow-bg-widget); color: var(--ow-fg); font: var(--ow-type-small); cursor: pointer; }
+.needs-reason { margin: var(--ow-space-1) 0; color: var(--ow-fg); font: var(--ow-type-small); overflow-wrap: anywhere; }
+.needs-with-planner { margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+/* A row takes as many whole names as it holds, and a name wraps in its button before any of it is lost. None grows: a last button alone on its row would look like the one to press. */
+.needs-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-1); }
+.needs-actions > button { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.needs-actions button, .needs-refusal button { min-height: var(--ow-hit); padding: 0 var(--ow-space-2); border: 1px solid var(--ow-border-widget); border-radius: var(--ow-radius-sm); background: var(--ow-bg-widget); color: var(--ow-fg); font: var(--ow-type-small); cursor: pointer; }
 .needs-actions button:hover { background: var(--ow-bg-hover); }
+/* The advised answer, or the one that sends what was written. */
 .needs-actions .needs-primary { border-color: var(--ow-accent); background: var(--ow-accent-emphasis); color: var(--ow-accent-on); }
+.needs-actions .needs-primary:hover { background: var(--ow-accent-emphasis); }
 .needs-form { display: flex; flex-direction: column; gap: var(--ow-space-1); }
 .needs-confirm { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
 .needs-note { display: flex; flex-direction: column; gap: var(--ow-space-half); color: var(--ow-fg-secondary); font: var(--ow-type-small); }
@@ -34,18 +36,6 @@
 .needs-refusal { display: flex; gap: var(--ow-space-2); align-items: flex-start; margin: var(--ow-space-1) var(--ow-space-3); padding: var(--ow-space-1); border: 1px solid var(--ow-status-error); border-radius: var(--ow-radius-md); background: var(--ow-bg-widget); color: var(--ow-fg); font: var(--ow-type-small); }
 .needs-refusal span { flex: 1; }
 
-/* The plain-words guide (#505): muted small text that wraps wherever it must. The tag is outlined in the button's own text colour, so it holds its contrast in both themes. */
-.needs-guide-why, .needs-guide-recommended, .needs-guide-afterwards { margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); overflow-wrap: anywhere; }
-.needs-guide-why, .needs-guide-recommended strong { color: var(--ow-fg); }
-.needs-guide-recommended strong { font-weight: 600; }
-/* The buttons are single-line cells; the tag sits after the label and the label gives way first. */
-.needs-actions > button[data-recommended] { display: inline-flex; align-items: center; justify-content: center; gap: var(--ow-space-1); }
-.needs-guide-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.needs-guide-tag { flex: none; padding: 0 var(--ow-space-1); border: 1px solid currentColor; border-radius: var(--ow-radius-pill); font: var(--ow-type-caption); font-weight: 600; white-space: nowrap; }
-.needs-guide-effects { margin: var(--ow-space-1) 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
-.needs-guide-effects summary { width: fit-content; min-height: var(--ow-hit); display: flex; align-items: center; cursor: pointer; }
-.needs-guide-effects summary:hover { color: var(--ow-fg); }
-.needs-guide-effects summary:focus-visible { outline: 1px solid var(--ow-accent); outline-offset: 2px; }
-.needs-guide-effects dl { margin: 0; }
-.needs-guide-effects dt { color: var(--ow-fg); font-weight: 600; overflow-wrap: anywhere; }
-.needs-guide-effects dd { margin: 0 0 var(--ow-space-1); overflow-wrap: anywhere; }
+/* What a card says beyond its one line and its buttons (#505). */
+.needs-item .escalation-guide-effects { margin: var(--ow-space-1) 0 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
+.needs-item .escalation-guide-effects > summary { min-height: var(--ow-hit); line-height: var(--ow-hit); }

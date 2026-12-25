@@ -1371,6 +1371,7 @@ export class Session {
       live: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId) !== undefined,
       checkpoint: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.facts.checkpoint,
       plannerAnswers: (taskId) => answers.running && answers.level === 'act' && this.questionWithPlanner(taskId),
+      withPlanner: (taskId) => this.supervisorActs && this.turns.wokenFor(taskId) && !this.supervision.gathered(taskId),
       turnFailure: (taskId) => this.orchestrator.attemptReads.liveAttempt(taskId)?.turnFailure,
       waitsForApproval: (taskId) => this.record.waitsForApproval(taskId),
       startQueued: (taskId) => this.orchestrator.startQueuedFor(taskId),
@@ -3464,6 +3465,8 @@ export class Session {
     if (changes.supervisorLevel !== undefined) {
       this.runnerApprovals.delegationChanged();
       this.orchestrator.delegationChanged();
+      // A failure the planner was on at Act is the person's below it, and no task moves to say so.
+      this.events.waitsMayHaveChanged(this.plan);
     }
     // The scheduler reads the setting as it decides; a gate already reached merges now, not at the next event.
     if (changes.mergeAtGatesAutomatically !== undefined) this.orchestrator.runSettingsChanged();

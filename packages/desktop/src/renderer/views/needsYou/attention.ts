@@ -1,5 +1,5 @@
 import type { Escalation } from '@ordewell/core';
-import { EMPTY_RUN } from '@ordewell/core/plan-utils';
+import { EMPTY_RUN, onPerson } from '@ordewell/core/plan-utils';
 import { escalationOrigin, type HostState } from '@ordewell/ui';
 import type { NotificationClick } from '../../../shared/bridge';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -106,7 +106,7 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
 
     const snapshot = host.getSnapshot();
     const openId = snapshot.sessionId;
-    const escalationsCount = (snapshot.state.run.escalations ?? []).length;
+    const escalationsCount = onPerson(snapshot.state.run.escalations).length;
     const rows = listSnapshot.rows;
     listed = rows;
 
@@ -146,13 +146,14 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     if (clearRows) {
       listed = [];
       const snapshot = host.getSnapshot();
-      syncCount(snapshot.sessionId, (snapshot.state.run.escalations ?? []).length);
+      syncCount(snapshot.sessionId, onPerson(snapshot.state.run.escalations).length);
     }
   };
 
   const update = (): void => {
     const snapshot = host.getSnapshot();
-    const escalations = snapshot.state.run.escalations ?? [];
+    const allWaits = snapshot.state.run.escalations ?? [];
+    const escalations = onPerson(allWaits);
     const sessionChanged = snapshot.sessionId !== sessionId;
     const revisionChanged = snapshot.sessionsRevision !== lastRevision;
     lastRevision = snapshot.sessionsRevision;
@@ -176,7 +177,8 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
       live = isLive(snapshot.state);
     }
 
-    const ids = new Set(escalations.map((e) => e.id));
+    // One the planner takes and leaves again was told of already; one it had from the start is told of only once it leaves it.
+    const ids = new Set(allWaits.filter((e) => !e.withPlanner || seen.has(e.id)).map((e) => e.id));
     if (baseline) {
       // What already waits when a session opens is on screen: no notification for it.
       seen = ids;

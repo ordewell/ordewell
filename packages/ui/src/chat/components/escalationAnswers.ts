@@ -12,7 +12,14 @@ export interface Refusal {
   heldBy?: IsolationMergeBlock[];
 }
 
-export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : 'This run');
+/** What a wait of the run itself is listed under; a task names itself. */
+const RUN_TITLES: Partial<Record<Escalation['kind'], string>> = {
+  'merge-all': 'The run is waiting to be merged',
+  'blocked-run': 'The run could not start',
+  planner: 'The planner is waiting on you',
+};
+
+export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : RUN_TITLES[e.kind] ?? 'This run');
 
 /** Where a wait below the root is, `In plan 1/2: Reports › CSV writer`; none for the root's own. */
 export const escalationOrigin = (e: Pick<Escalation, 'plan'>): string | undefined => (e.plan ? `In plan ${e.plan.node}: ${e.plan.titles.join(' › ')}` : undefined);
