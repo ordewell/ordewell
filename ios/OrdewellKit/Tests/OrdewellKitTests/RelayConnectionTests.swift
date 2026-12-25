@@ -271,8 +271,8 @@ struct RelayConnectionTests {
 
     @MainActor @Test func aWaitTheRelayAsksForIsKeptUpToAnHour() async throws {
         let cases: [(Int, Double, ClosedRange<Double>)] = [
-            (503, 3600, 3600...4500), (503, 60, 60...75), (502, 90, 90...112.5), (429, 60, 60...75), (429, 600, 600...750), (404, 120, 120...150),
-            (503, 1e12, 3600...4500), (503, 0, 0.5...1),
+            (503, 3600, 3600...4500), (503, 60, 60...75), (502, 90, 90...112.5), (429, 60, 60...75), (429, 600, 600...750), (429, 3600, 3600...4500),
+            (404, 120, 120...150), (503, 1e12, 3600...4500), (503, 0, 0.5...1),
         ]
         for (status, retryAfter, delays) in cases {
             let sockets = FakeSockets(answers: [.refuse(status, retryAfter), .accept])

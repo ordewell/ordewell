@@ -776,7 +776,7 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
 - 2026-12-25: a code to type under the QR code: the invite, sealed under a key that
   twelve characters and a slow function give, waits at the relay for five minutes
   (*A typed code*), with vectors in `protocol/vectors/code.json`.
-- 2026-12-25: budgets for a day, of a room, an address and the whole relay
-  (*Limits*).
 - 2026-12-25: both ends wait as long as the relay asks, and the computer connects
   only while a phone is paired or an invite is open.
+- 2026-12-25: budgets for a day, of a room, an address and the whole relay
+  (*Limits*).
