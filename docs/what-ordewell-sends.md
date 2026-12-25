@@ -16,8 +16,9 @@ set (to anything but `0`, `false` or `no`) send nothing and show no notice.
 They can still tell you about a newer release that an installed copy on the same
 machine has heard of.
 
-The first time a run on your machine ends with every task passed, the terminal
-UI, the desktop app or VS Code asks once how it went, with links to the
+The first time a run on your machine ends with its changes merged into your
+branch, or with every task passed, and with nothing waiting for you, the
+terminal UI, the desktop app or VS Code asks once how it went, with links to the
 [feedback discussion](https://github.com/ordewell/ordewell/discussions/115) and
 the repository. It sends nothing: a browser opens only if you pick a link. It is
 recorded in `~/.ordewell/first-run-feedback.json`, so it never appears again on

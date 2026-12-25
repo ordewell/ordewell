@@ -1,7 +1,7 @@
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
-  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, ExecutionSummary, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
+  AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, GlobalRunSettings, ModelsResponse, PlanResponse, RunTask,
   SessionHeld, SessionMessage, SessionPlannerChoice, SessionResponse, SettingsResponse, SettingsUpdateResponse, StreamStamp, SurfacePlan,
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
@@ -383,7 +383,7 @@ export class DaemonSessionHost {
   private readonly sticky = new Map<HostToWebview['type'], HostToWebview>();
   private readonly taskLogs = new Map<string, TaskLogViewHost>();
   private readonly storeListeners = new Set<() => void>();
-  private readonly passedListeners = new Set<(summary: ExecutionSummary) => void>();
+  private readonly feedbackListeners = new Set<() => void>();
   private readonly reread = new Coalesced(() => this.readPlan());
   /** An account change in Settings and its own socket frame often come together: one detection runs, one more queued. */
   private readonly accountsReread = new Coalesced(() => this.refreshCatalog('accounts'));
@@ -584,13 +584,17 @@ export class DaemonSessionHost {
   };
 
   /**
-   * A run of this session ended, its end standing, with every task passed:
-   * the first-run feedback notice's cue (ADR-0075). An event, not state: a
-   * window that opens the session later did not see it end.
+   * This session's run came to where the first-run feedback notice is due
+   * (ADR-0075): its end standing, or a merge after it. An event, not state: a
+   * window that opens the session later did not see it happen.
    */
-  onRunPassed(listener: (summary: ExecutionSummary) => void): () => void {
-    this.passedListeners.add(listener);
-    return () => { this.passedListeners.delete(listener); };
+  onFeedbackDue(listener: () => void): () => void {
+    this.feedbackListeners.add(listener);
+    return () => { this.feedbackListeners.delete(listener); };
+  }
+
+  private feedbackDue(): void {
+    for (const listener of [...this.feedbackListeners]) listener();
   }
 
   readonly getSnapshot = (): SessionSnapshotView => this.snapshot;
@@ -2393,11 +2397,13 @@ export class DaemonSessionHost {
       case 'commands':
         void this.router.taskCommands(cue.taskId);
         return;
-      case 'passed':
-        for (const listener of [...this.passedListeners]) listener(cue.summary);
+      case 'feedbackDue':
+        this.feedbackDue();
         return;
       case 'merged':
+        // The hint is asked for first: main hands out none while the notice is owed, so one merge never brings both.
         this.sayShareHint();
+        if (cue.feedbackDue) this.feedbackDue();
         return;
     }
   }

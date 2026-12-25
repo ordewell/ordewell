@@ -564,7 +564,7 @@ describe('Session with worktree isolation', () => {
       const update = messages.filter((m) => m.type === 'status_update').at(-1);
       expect(update?.type === 'status_update' && update.tasks.every((t) => t.isolation === undefined)).toBe(true);
       // The timeline's record of the user's Merge all follows what it did.
-      expect(messages.slice(-3).map((m) => (m.type === 'execution_action' ? m.record.command : m))).toEqual([{ type: 'isolation_merge', result: { outcome: 'merged' } }, { type: 'run_closed' }, 'merge_all']);
+      expect(messages.slice(-3).map((m) => (m.type === 'execution_action' ? m.record.command : m))).toEqual([{ type: 'isolation_merge', result: { outcome: 'merged' }, feedbackDue: true }, { type: 'run_closed' }, 'merge_all']);
       await expect(session.cleanupRun()).rejects.toThrow('This plan has no isolated run');
     });
 

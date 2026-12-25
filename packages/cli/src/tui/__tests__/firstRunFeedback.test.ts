@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { claimFirstRunFeedback, type ChildPlanEntry, type ExecutionSummary } from '@ordewell/core';
+import { claimFirstRunFeedback, claimShareHint, SHARE_HINT, type ChildPlanEntry, type ExecutionSummary } from '@ordewell/core';
 import type { WsEvent } from '../../apiClient';
 import { runEffect, type EffectDeps, type OrdewellApi } from '../effects';
 import { createInbound } from '../inbound';
@@ -14,6 +14,12 @@ const NOTICE = 'How did it go? Ordewell is open source and built in the open, an
   + 'Tell us how it went: /feedback · Star on GitHub: /star · Share this run: ordewell report';
 
 const PASSED: ExecutionSummary = { total: 2, completed: 2, failed: 0, blocked: 0, skipped: 0 };
+const SKIPPED: ExecutionSummary = { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 };
+const FAILED: ExecutionSummary = { total: 2, completed: 1, failed: 1, blocked: 0, skipped: 0 };
+
+/** A run's end as the daemon says it, with whether it is one to ask about (core's `feedbackDue`). */
+const concluded = (summary: ExecutionSummary, feedbackDue = true) => ({ type: 'run_concluded', summary, feedbackDue });
+const MERGED = { type: 'isolation_merge', result: { outcome: 'merged' } };
 
 /**
  * One TUI as the daemon's stream drives it: a frame through the inbound
@@ -77,49 +83,84 @@ describe('the first-run feedback notice in the terminal UI (ADR-0075)', () => {
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  /** The machine's real record, in a directory of the test's own. */
-  const machine = (summary: ExecutionSummary): boolean => claimFirstRunFeedback(summary, { interactive: true, env: {}, stateDir });
+  /** The machine's real records, in a directory of the test's own. */
+  const machine = (): boolean => claimFirstRunFeedback({ interactive: true, env: {}, stateDir });
+  const hint = (workspace: string): boolean => claimShareHint({ workspace, interactive: true, env: {}, stateDir });
 
-  it('is a line in the conversation once a run ends with every task passed', async () => {
+  it('is a line in the conversation once a run with a skipped task and merged work ends', async () => {
     const tui = terminalUi({ claimFirstRunFeedback: machine });
-    await tui.hear({ type: 'run_concluded', summary: PASSED });
+    await tui.hear(concluded(SKIPPED));
     expect(tui.lines()).toContain(NOTICE);
   });
 
-  it.each<[string, ExecutionSummary]>([
-    ['a task failed', { total: 2, completed: 1, failed: 1, blocked: 0, skipped: 0 }],
-    ['a task was skipped', { total: 2, completed: 1, failed: 0, blocked: 0, skipped: 1 }],
-  ])('says nothing, and asks nothing of the machine, when %s', async (_, summary) => {
+  it.each<[string, Record<string, unknown>]>([
+    ['with a task failed', concluded(FAILED, false)],
+    ['with a skipped task and nothing merged', concluded(SKIPPED, false)],
+  ])('says nothing, and asks nothing of the machine, at an end %s', async (_, event) => {
     const claim = vi.fn(machine);
     const tui = terminalUi({ claimFirstRunFeedback: claim });
-    await tui.hear({ type: 'run_concluded', summary });
+    await tui.hear(event);
     expect(claim).not.toHaveBeenCalled();
     expect(tui.lines().join('\n')).not.toContain('/feedback');
+  });
+
+  it.each<[string, ExecutionSummary, boolean]>([
+    ['every task passed', PASSED, true],
+    ['a task was skipped', SKIPPED, false],
+  ])('judges an older daemon\'s end, which says neither, by whether %s', async (_, summary, shown) => {
+    const tui = terminalUi({ claimFirstRunFeedback: machine });
+    await tui.hear({ type: 'run_concluded', summary });
+    expect(tui.lines().includes(NOTICE)).toBe(shown);
+  });
+
+  it('is a line at the merge the person makes after the run ended', async () => {
+    const tui = terminalUi({ claimFirstRunFeedback: machine });
+    await tui.hear(concluded(SKIPPED, false));
+    await tui.hear({ ...MERGED, feedbackDue: true });
+    expect(tui.lines()).toContain(NOTICE);
   });
 
   it('says nothing at the run\'s first end, which a closing turn may still continue, only once that end stands', async () => {
     const tui = terminalUi({ claimFirstRunFeedback: machine });
     await tui.hear({ type: 'execution_complete', summary: PASSED });
     expect(tui.lines().join('\n')).not.toContain('/feedback');
-    await tui.hear({ type: 'run_concluded', summary: PASSED });
+    await tui.hear(concluded(PASSED));
     expect(tui.lines()).toContain(NOTICE);
   });
 
-  it('is shown once on the machine: not at the next passed run, nor in another TUI', async () => {
+  it('is shown once on the machine: not at the second run, nor in another TUI', async () => {
     const first = terminalUi({ claimFirstRunFeedback: machine });
-    await first.hear({ type: 'run_concluded', summary: PASSED });
-    await first.hear({ type: 'run_concluded', summary: PASSED });
+    await first.hear(concluded(SKIPPED));
+    await first.hear(concluded(SKIPPED));
     expect(first.lines().filter((line) => line === NOTICE)).toHaveLength(1);
 
     const another = terminalUi({ claimFirstRunFeedback: machine });
-    await another.hear({ type: 'run_concluded', summary: PASSED });
+    await another.hear(concluded(PASSED));
     expect(another.lines()).not.toContain(NOTICE);
+  });
+
+  it.each<[string, Record<string, unknown>[]]>([
+    ['an automatic merge and the end that follows it', [MERGED, concluded(SKIPPED)]],
+    ['a merge after the run ended', [{ ...MERGED, feedbackDue: true }]],
+  ])('shows alone, without the hint to `ordewell report`, at %s', async (_, events) => {
+    const tui = terminalUi({ claimFirstRunFeedback: machine, claimShareHint: hint });
+    for (const event of events) await tui.hear(event);
+    expect(tui.lines()).toContain(NOTICE);
+    expect(tui.lines()).not.toContain(SHARE_HINT);
+  });
+
+  it('leaves the next merge to the hint once it has been shown', async () => {
+    const tui = terminalUi({ claimFirstRunFeedback: machine, claimShareHint: hint });
+    await tui.hear({ ...MERGED, feedbackDue: true });
+    await tui.hear({ ...MERGED, feedbackDue: true });
+    expect(tui.lines().filter((line) => line === NOTICE)).toHaveLength(1);
+    expect(tui.lines().filter((line) => line === SHARE_HINT)).toHaveLength(1);
   });
 
   it('opens a browser only when an action is picked: /feedback the discussion, /star the repository', async () => {
     const openLink = vi.fn(async () => true);
     const tui = terminalUi({ claimFirstRunFeedback: machine, openLink });
-    await tui.hear({ type: 'run_concluded', summary: PASSED });
+    await tui.hear(concluded(PASSED));
     expect(openLink).not.toHaveBeenCalled();
 
     await tui.type('/feedback');
@@ -145,14 +186,14 @@ describe('the first-run feedback notice in the terminal UI (ADR-0075)', () => {
     };
     expect(reduce(inChild, { type: 'runConcluded', summary: PASSED, sessionId: 'c1' }).effects).toEqual([]);
     // The root's own end, heard while the child is on screen, is the run's.
-    expect(reduce(inChild, { type: 'runConcluded', summary: PASSED, sessionId: 's1' }).effects).toEqual([{ type: 'firstRunFeedback', summary: PASSED }]);
+    expect(reduce(inChild, { type: 'runConcluded', summary: PASSED, sessionId: 's1' }).effects).toEqual([{ type: 'firstRunFeedback' }]);
   });
 
   it('is not shown where another surface on the machine already showed it', async () => {
     // What the desktop app or VS Code leaves when it shows the notice first.
-    expect(claimFirstRunFeedback(PASSED, { interactive: true, env: {}, stateDir })).toBe(true);
+    expect(machine()).toBe(true);
     const tui = terminalUi({ claimFirstRunFeedback: machine });
-    await tui.hear({ type: 'run_concluded', summary: PASSED });
+    await tui.hear(concluded(PASSED));
     expect(tui.lines()).not.toContain(NOTICE);
   });
 });

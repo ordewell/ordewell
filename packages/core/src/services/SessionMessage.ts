@@ -389,9 +389,10 @@ export type SessionMessage =
    * once. A run the closing turn continued sends none until its next end.
    * `supervisorHeld` says why a closing turn that was owed could not run: the
    * planner waits on its usage limit or its context, and the end stands
-   * without it.
+   * without it. `feedbackDue`: this end is one to show the first-run feedback
+   * notice at (ADR-0075); absent from an older daemon.
    */
-  | { type: 'run_concluded'; summary: ExecutionSummary; supervisorHeld?: string }
+  | { type: 'run_concluded'; summary: ExecutionSummary; supervisorHeld?: string; feedbackDue?: boolean }
   | { type: 'execution_stopped' }
   // A call at the command seam (ADR-0029), with who made it: `text` is the
   // line the transcript keeps for it, so a reload shows what was shown live.
@@ -423,7 +424,9 @@ export type SessionMessage =
   // that asked: merged, blocked with each repo and why, or stopped part-way
   // with the repos that stay merged. `trigger`: Ordewell ran it by itself,
   // at a merge gate or at the run's end, with merge at gates automatically on.
-  | { type: 'isolation_merge'; result: IsolationMergeResult; trigger?: AutoMergeTrigger }
+  // `feedbackDue`: the run was over already, and this merge is the moment to
+  // show the first-run feedback notice at (ADR-0075).
+  | { type: 'isolation_merge'; result: IsolationMergeResult; trigger?: AutoMergeTrigger; feedbackDue?: true }
   // The Session cleared the isolated run up and forgot it: a Merge all that
   // left nothing to hand over, or a discard. Sent after the `isolation_merge`
   // that caused it, and never for a merge that leaves the run going. The one

@@ -40,7 +40,7 @@ import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
-import { hasLedgeredLanding, hasReverted, keepLandedOn, landingsOf, revertReach } from './LandingLedger';
+import { hasLedgeredLanding, hasReverted, keepLandedOn, landedWork, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
 import { revertScope, type RevertScope, type RevertScopeInput } from './taskRevert';
 import { handoffBranchName } from './mergeWording';
@@ -330,6 +330,8 @@ export class IsolationRunController {
   private run: IsolationRun | null = null;
   /** See {@link mergedRun}. */
   private merged: string | null = null;
+  /** See {@link mergedIntoCheckout}. */
+  private sawLandedMerge = false;
   /** An adoption stays scoped even while cleanup temporarily leaves no run record. */
   private adoptions = 0;
   /** Copied paths already reported for the current run: every task gets the same copies. */
@@ -647,6 +649,7 @@ export class IsolationRunController {
     this.run = foreign ? null : state?.run ?? null;
     this.resolvers = foreign ? {} : { ...(state?.resolvers ?? {}) };
     this.merged = this.run ? null : mergedRun ?? null;
+    this.sawLandedMerge = false;
     const run = this.run;
     if (!run) return foreign ? 'changed' : 'unchanged';
     try {
@@ -1072,10 +1075,22 @@ export class IsolationRunController {
     return Object.values(this.run?.tasks ?? {}).some((r) => r.status === 'merged' && r.inHead);
   }
 
+  /**
+   * Whether changes a task of this plan made are in the user's checkout by a
+   * merge. A run whose tasks changed nothing also clears up as merged, so
+   * {@link mergedRun} does not say it. Remembered past the record a full merge
+   * clears, until another plan is loaded.
+   */
+  get mergedIntoCheckout(): boolean {
+    return this.sawLandedMerge;
+  }
+
   /** Mark the run's landed work as git finds it now; true when a mark changed. */
   private async findLanded(run: IsolationRun): Promise<boolean> {
     if (!Object.values(run.tasks).some((r) => r.status === 'merged')) return false;
     const changed = await this.isolation.findInHead(run).catch((): string[] => []);
+    // Every record, not the changed ones alone: a saved run comes back already marked.
+    if (Object.values(run.tasks).some((r) => r.inHead && landedWork(run, r.taskId))) this.sawLandedMerge = true;
     return changed.length > 0;
   }
 
