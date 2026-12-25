@@ -375,8 +375,8 @@ describe('attachments carried with the message they were sent with', () => {
     await session.compactConversation();
 
     expect(requests[0].replay).toBeUndefined();
-    // The PDF is no image: it has no placeholder.
-    expect(requests[0].images).toEqual(['[image: 3x2.png, 3x2], sent with "this screen breaks"']);
+    // Each with its id, by which a task is handed it: the summary is all the next context has of them.
+    expect(requests[0].images).toEqual([`[image: 3x2.png, 3x2] id=${image.id}, sent with "this screen breaks"`, `[PDF: ${pdf.name}] id=${pdf.id}, sent with "this screen breaks"`]);
     expect(session.planState!.conversationHistory!.find((m) => m.content === 'this screen breaks')!.attachments).toEqual([image, pdf]);
   });
 
@@ -387,7 +387,7 @@ describe('attachments carried with the message they were sent with', () => {
 
     await session.compactConversation();
 
-    expect(continueConversation.mock.calls.at(-1)![0]).toContain('[image: 3x2.png, 3x2], sent with "this screen breaks"');
+    expect(continueConversation.mock.calls.at(-1)![0]).toMatch(/\[image: 3x2\.png, 3x2\] id=\S+, sent with "this screen breaks"/);
   });
 
   it('tells no images to a summary of a context sent none', async () => {

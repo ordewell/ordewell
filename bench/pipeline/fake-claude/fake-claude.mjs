@@ -31,7 +31,8 @@
  * Claude Code's own reads (`Read`, `Grep`, `Glob`, `LSP`) runs natively
  * instead, as the real CLI runs it: it raises `can_use_tool` first when the
  * `--settings` ask rules name the tool, and waits for the answer, and runs
- * unasked when they do not. `["Agent", { calls }]` runs those native reads
+ * unasked when they do not. `["Compact", {}]` reports that the CLI compacted
+ * its own context there. `["Agent", { calls }]` runs those native reads
  * in a subagent, as the CLI's `Agent` tool does. A file, since a plan's prompts
  * hold cues of their own. What is left of them is kept beside the session,
  * under FAKE_CLAUDE_STATE, for the session's next turn, in this process or in
@@ -345,6 +346,12 @@ async function makeCalls(calls) {
     const id = `toolu_fake_${randomUUID()}`;
     if (name === 'Agent') {
       await subagentCall(id, args.calls ?? []);
+      continue;
+    }
+    if (name === 'Compact') {
+      emit({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 100_000, post_tokens: 2_000 } });
+      // The real CLI calls its model before its next tool, so the boundary is always read first.
+      await sleep(100, new AbortController().signal);
       continue;
     }
     if (NATIVE_READS.has(name)) {

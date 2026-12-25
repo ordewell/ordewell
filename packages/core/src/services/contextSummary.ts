@@ -1,6 +1,6 @@
 import type { UsageRecord } from '../models/Usage';
 import { RECOVERABLE_READ_TOOLS, type CompactableMessage } from './contextCompaction';
-import { currentPlanBlock, extractSummary, historyKeeps, imagesBeside, oneLine, recordBeside, SUMMARY_KEEPS, SUMMARY_TAGS } from './conversationSummary';
+import { currentPlanBlock, extractSummary, historyKeeps, imagesBeside, oneLine, recordBeside, SUMMARY_KEEPS, SUMMARY_TAGS, wordsBeside } from './conversationSummary';
 import { PLANNER_TASK_READ_TOOLS } from './mcp/tools';
 import { CONTEXT_BUDGET, callBudget, replyTokens, type ModelLimits } from './plannerContextBudget';
 import { textHead } from '../utils/textCut';
@@ -36,6 +36,8 @@ export const SUMMARY_LIMITS = {
   /** What a call's arguments and a result's head are cut to in the list of calls not to repeat. */
   ledgerArgsChars: 300,
   ledgerResultChars: 200,
+  /** What a call asked for again is answered with of what it returned: enough to go on from, as it is not run again. */
+  receiptChars: 8_000,
 };
 
 /** One summary call: instructions and the text to condense in, the reply's text out. */
@@ -109,8 +111,10 @@ export interface CondenseRequest {
   planLines?: readonly string[] | null;
   /** The decision record a summary of the history is written beside (ADR-0067). */
   record?: string | null;
-  /** The images sent with the history's messages, which `messages` hold only the words of (`imagesSent`). */
+  /** The images sent with the history's messages, which `messages` hold only the words of (`filesSentWith`). */
   images?: readonly string[];
+  /** The user's own words the messages no longer hold (`earlierWords`). */
+  words?: readonly string[];
   limits: SummaryLimits;
   signal?: AbortSignal;
   /**
@@ -130,7 +134,7 @@ export interface CondenseRequest {
  */
 export async function condense(call: SummaryCall, request: CondenseRequest): Promise<string> {
   const { limits, signal } = request;
-  const instructions = summaryInstructions(request.subject, request.planLines ?? null, request.record ?? null, request.images ?? []);
+  const instructions = summaryInstructions(request.subject, request.planLines ?? null, request.record ?? null, request.images ?? [], request.words ?? []);
   const allowance = Math.ceil(limits.maxOutputTokens * limits.charsPerToken);
   const partChars = limits.inputChars - instructions.length - allowance - PART_FRAME_CHARS;
   if (partChars < SUMMARY_LIMITS.minPartChars) {
@@ -240,11 +244,13 @@ function pack(blocks: readonly string[], max: number): string[] {
 /** Reads a stub or a second call does no harm to: everything else a call does is listed as done. */
 const REPEATABLE_READS: ReadonlySet<string> = new Set([...RECOVERABLE_READ_TOOLS, ...PLANNER_TASK_READ_TOOLS.map((t) => t.name)]);
 
+const NO_RESULT = 'no result recorded';
+
 interface EffectCall {
   name: string;
   args: string;
-  /** The head of what it returned. */
-  outcome: string;
+  /** What it returned, whole; undefined where none was recorded. */
+  result: string | undefined;
 }
 
 /**
@@ -259,20 +265,18 @@ function effectCalls(messages: readonly CompactableMessage[]): EffectCall[] {
   return messages.flatMap((m) => (m.tool_calls ?? []).flatMap((call) => {
     const name = call.function?.name;
     if (!name || REPEATABLE_READS.has(name)) return [];
-    const result = call.id !== undefined ? results.get(call.id) : undefined;
-    const outcome = result === undefined ? 'no result recorded' : oneLine(result, SUMMARY_LIMITS.ledgerResultChars);
-    return [{ name, args: call.function?.arguments ?? '', outcome }];
+    return [{ name, args: call.function?.arguments ?? '', result: call.id !== undefined ? results.get(call.id) : undefined }];
   }));
 }
 
 /** {@link effectCalls} as lines: each call with its arguments and the head of what it returned. */
 export function effectLedger(messages: readonly CompactableMessage[]): string[] {
-  return effectCalls(messages).map(({ name, args, outcome }) => `- ${name}(${oneLine(args, SUMMARY_LIMITS.ledgerArgsChars)}) → ${outcome}`);
+  return effectCalls(messages).map(({ name, args, result }) => `- ${name}(${oneLine(args, SUMMARY_LIMITS.ledgerArgsChars)}) → ${result === undefined ? NO_RESULT : oneLine(result, SUMMARY_LIMITS.ledgerResultChars)}`);
 }
 
 /** {@link effectCalls} keyed by {@link callKey}, each to the head of what it returned. */
 export function effectReceipts(messages: readonly CompactableMessage[]): Array<[key: string, outcome: string]> {
-  return effectCalls(messages).map(({ name, args, outcome }) => [callKey(name, args), outcome]);
+  return effectCalls(messages).map(({ name, args, result }) => [callKey(name, args), result === undefined ? NO_RESULT : textHead(result, SUMMARY_LIMITS.receiptChars)]);
 }
 
 /** One call as a receipt knows it: its tool and its arguments, whatever order the model wrote their keys in. */
@@ -311,7 +315,7 @@ export function turnProgressNote(summary: string, ledger: readonly string[]): st
   ].join('\n');
 }
 
-function summaryInstructions(subject: SummarySubject, planLines: readonly string[] | null, record: string | null, images: readonly string[]): string {
+function summaryInstructions(subject: SummarySubject, planLines: readonly string[] | null, record: string | null, images: readonly string[], words: readonly string[]): string {
   const common = [
     ...SUMMARY_KEEPS,
     'Write plain prose or short lists. Do not address the user, do not call tools, and do not write task operations or plan JSON: nothing you write is acted on.',
@@ -333,5 +337,6 @@ function summaryInstructions(subject: SummarySubject, planLines: readonly string
     ...common,
     ...recordBeside(record),
     ...imagesBeside(images),
+    ...wordsBeside(words),
   ].join('\n');
 }

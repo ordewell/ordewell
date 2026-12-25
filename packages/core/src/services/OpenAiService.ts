@@ -44,8 +44,7 @@ import {
   streamReply,
   usageRecordOf,
   type ModelClientFactory,
-  type PlannerMessage,
-} from './modelPlannerChat';
+  type PlannerMessage, refusedAsTooLong } from './modelPlannerChat';
 
 /** What an API planner is built with beyond its config. */
 export interface OpenAiServiceDeps extends PlannerContextDeps {
@@ -100,7 +99,7 @@ export class OpenAiService extends BaseAiService implements IAiService {
 
   private summarizer(): ContextSummarizer {
     const model = this.requireModel('orchestratorModel', this.config.orchestratorModel);
-    return { model, limits: this.limitsOf(model), wantedReply: CONTEXT_BUDGET.defaultMaxOutputTokens, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall };
+    return { model, limits: this.gauge.limits(model, this.limitsOf(model), true), wantedReply: CONTEXT_BUDGET.defaultMaxOutputTokens, charsPerToken: this.gauge.charsPerToken(model), call: this.summaryCall, clean: this.cleanupCall, refused: (err, chars) => refusedAsTooLong(this.gauge, model, err, chars) };
   }
 
   async condenseContext(request: ContextCondenseRequest): Promise<string> {

@@ -49,7 +49,7 @@ export function currentPlanBlock(planLines: readonly string[] | null): string[] 
  * failure as an ordinary reply, so a reply without them is how a dead agent
  * is told apart from a summary before it can replace the transcript.
  */
-export function summaryRequest(planLines: readonly string[] | null, record: string | null = null, images: readonly string[] = []): string {
+export function summaryRequest(planLines: readonly string[] | null, record: string | null = null, images: readonly string[] = [], words: readonly string[] = []): string {
   return [
     'The user asked to condense this planning conversation. Write a summary that will replace everything said so far, so the conversation can carry on from it alone.',
     historyKeeps(record),
@@ -59,18 +59,49 @@ export function summaryRequest(planLines: readonly string[] | null, record: stri
     ...currentPlanBlock(planLines),
     ...recordBeside(record),
     ...imagesBeside(images),
+    ...wordsBeside(words),
   ].join('\n');
 }
 
 /**
  * The images a summary of a live context is told of: that context holds only
  * the words their messages were sent with, so without this the summary could
- * not keep that an image was there (see {@link imagesSent}).
+ * not keep that an image was there (see {@link filesSentWith}).
  */
 export function imagesBeside(images: readonly string[]): string[] {
   return images.length > 0 ? [
-    'The user sent these images with messages in the conversation, which shows only those messages\' words. Keep each image that still matters in the summary, as its placeholder is written:',
+    'The user sent these files with messages in the conversation, which may show only those messages\' words. Keep each file that still matters in the summary, its name and id as written here, since a task is handed a file by its id:',
     ...images,
+  ] : [];
+}
+
+/** What of the user's own words goes with a summary: enough for what they asked to stand in them, bounded however long the session. */
+const EARLIER_WORDS = { messageChars: 600, maxChars: 16_000 };
+
+/**
+ * The user's own words from before `end`, each message cut short, oldest
+ * first: what an earlier summary stands for, so the next one is not written
+ * from a summary alone. Past the limit the oldest go.
+ */
+export function earlierWords(transcript: readonly ConversationMessage[], end: number): string[] {
+  const words: string[] = [];
+  let room = EARLIER_WORDS.maxChars;
+  for (const message of transcript.slice(0, end).filter(isUserMessage).reverse()) {
+    const said = oneLine(message.content, EARLIER_WORDS.messageChars);
+    if (said === '') continue;
+    if (said.length > room) break;
+    room -= said.length;
+    words.unshift(said);
+  }
+  return words;
+}
+
+export function wordsBeside(words: readonly string[]): string[] {
+  return words.length > 0 ? [
+    'The user said the following before the last summary, which is all the conversation shows of it. Where an instruction, constraint or preference among it still stands and neither the conversation nor a decision record holds it, keep it in the user\'s words:',
+    '<earlier_user_messages>',
+    ...words.map((said) => `- ${said}`),
+    '</earlier_user_messages>',
   ] : [];
 }
 
@@ -150,15 +181,15 @@ export function attachmentsRemoved(messages: readonly ConversationMessage[]): Co
 }
 
 /**
- * Each image the user's messages were sent with, as its {@link imagePlaceholder}
+ * Each file the user's messages were sent with, an image as its
+ * {@link imagePlaceholder}, with its id, by which a task is handed it,
  * and the start of the message it came with: what a summary of a live context
  * is told beside it, where {@link imagesAsText} cannot reach, since the
  * backend holds the conversation and not the transcript.
  */
-export function imagesSent(messages: readonly ConversationMessage[]): string[] {
+export function filesSentWith(messages: readonly ConversationMessage[]): string[] {
   return messages.flatMap((message) => (message.attachments ?? [])
-    .filter((a) => a.kind === 'image')
-    .map((image) => `${imagePlaceholder(image)}, sent with "${oneLine(message.content, 80)}"`));
+    .map((file) => `${file.kind === 'image' ? imagePlaceholder(file) : `[PDF: ${file.name}]`} id=${file.id}, sent with "${oneLine(message.content, 80)}"`));
 }
 
 export function oneLine(text: string, max: number): string {
