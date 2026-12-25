@@ -23,5 +23,6 @@ describe('a search VS Code killed at its time limit', () => {
     const outcome = await new VsCodeFileSystem(root).grep('x');
     expect(outcome.success).toBe(false);
     expect(outcome.output).toContain('time limit');
+    expect(outcome.output).not.toMatch(/output_mode|include/);
   });
 });

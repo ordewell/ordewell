@@ -17,7 +17,7 @@ vi.mock('../run', () => ({
 
 describe('a search killed at its time limit', () => {
   let root: string;
-  beforeEach(() => { root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pfs-limit-'))); });
+  beforeEach(() => { root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pfs-limit-'))); });
   afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
   it.each([['ripgrep', true], ['grep and find', false]])('never reads as no matches with %s', async (_, rg) => {
@@ -26,6 +26,7 @@ describe('a search killed at its time limit', () => {
     for (const outcome of [await planner.grep('x'), await planner.glob('**/*.ts'), await planner.findSymbol('x')]) {
       expect(outcome.success).toBe(false);
       expect(outcome.output).toContain('time limit');
+      expect(outcome.output).not.toMatch(/output_mode|include/);
     }
   });
 

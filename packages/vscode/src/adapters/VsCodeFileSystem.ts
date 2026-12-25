@@ -282,9 +282,12 @@ export class VsCodeFileSystem extends BaseFileSystem {
       ? filterFallbackByAnchoredInclude(printed, anchoredInclude, anchor, opts.outputMode)
       : printed;
     const capped = applyHeadLimit(filteredStdout, headLimit, result.timedOut);
-    const hint = opts.outputMode === 'content'
-      ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
-      : 'Narrow with include/path.';
+    // find_symbol passes a stopped search's message on, and takes a path but no include or output_mode.
+    const hint = result.timedOut
+      ? 'Narrow with path.'
+      : opts.outputMode === 'content'
+        ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
+        : 'Narrow with include/path.';
     return searchOutcome(capped, anchor, { emptyMessage: 'No matches found.', hint });
   }
 
