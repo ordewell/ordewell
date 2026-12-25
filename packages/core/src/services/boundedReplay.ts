@@ -1,3 +1,4 @@
+import { isUserMessage, type ConversationMessage } from '../models/Task';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -15,46 +16,39 @@ export const REPLAY_LIMITS = {
   userMessageChars: 1_000,
 };
 
-interface ReplayEntry {
-  user: boolean;
-  text: string;
-}
+const sizeOf = ({ content, skill }: ConversationMessage): number => content.length + (skill?.content.length ?? 0);
 
 /**
- * The entries of a replay, all of them within the limit. Past it, the first,
- * which is the goal or the last summary, and the newest stay whole; of what
- * is between, the user's own messages stay, cut short, newest first while
- * they fit, and a line says how many entries were left out.
+ * A replay within the limit: all of it where it fits. Past it, the first
+ * entry, which is the goal or the last summary, and the newest stay whole; of
+ * what is between, the user's own messages stay, cut short, newest first while
+ * they fit, and a line says how many entries were left out. A skill between
+ * goes whole or not at all, for the caller to name.
  */
-export function boundedReplay(entries: readonly ReplayEntry[], { maxChars, userShare, userMessageChars }: typeof REPLAY_LIMITS = REPLAY_LIMITS): string[] {
-  const total = entries.reduce((n, { text }) => n + text.length, 0);
-  if (total <= maxChars) return entries.map(({ text }) => text);
+export function boundedReplay(entries: ConversationMessage[], { maxChars, userShare, userMessageChars }: typeof REPLAY_LIMITS = REPLAY_LIMITS): ConversationMessage[] {
+  if (entries.reduce((n, entry) => n + sizeOf(entry), 0) <= maxChars) return entries;
   const wordsMax = Math.floor(maxChars * userShare);
   const [first, ...rest] = entries;
-  const opening = cut(first.text, wordsMax);
-  let room = maxChars - wordsMax - opening.length;
+  const opening = cut(first, wordsMax);
+  let room = maxChars - wordsMax - sizeOf(opening);
   let from = rest.length;
-  while (from > 0 && rest[from - 1].text.length <= room) room -= rest[--from].text.length;
+  while (from > 0 && sizeOf(rest[from - 1]) <= room) room -= sizeOf(rest[--from]);
   // The newest alone may be past the limit: its start is kept rather than nothing.
-  const newest = from === rest.length && rest.length > 0 ? [cut(rest[--from].text, room)] : [];
+  const newest = from === rest.length && rest.length > 0 && !rest[from - 1].skill ? [cut(rest[--from], room)] : [];
   let words = wordsMax;
-  const between: string[] = [];
-  for (const { user, text } of rest.slice(0, from).reverse()) {
-    const said = cut(text, userMessageChars);
-    if (!user || said.length > words) continue;
-    words -= said.length;
+  const between: ConversationMessage[] = [];
+  for (const entry of rest.slice(0, from).reverse()) {
+    if (!isUserMessage(entry)) continue;
+    const said = cut(entry, userMessageChars);
+    if (said.content.length > words) break;
+    words -= said.content.length;
     between.unshift(said);
   }
   const left = from - between.length;
-  return [
-    opening,
-    `[Ordewell left ${left} earlier message${left === 1 ? '' : 's'} out here to keep this replay within your context, and cut long ones short. ${between.length > 0 ? 'The user\'s own words from that part follow. ' : ''}The current plan and the decision record are given whole; ask the user about anything else you miss.]`,
-    ...between,
-    ...newest,
-    ...rest.slice(from + newest.length).map(({ text }) => text),
-  ];
+  const note = `[Ordewell left ${left} earlier message${left === 1 ? '' : 's'} out here to keep this replay within the context, and cut long ones short. ${between.length > 0 ? 'The user\'s own words from that part follow. ' : ''}The current plan and the decision record are given whole; ask the user about anything else that is missing.]`;
+  return [opening, { role: 'assistant', content: note, timestamp: first.timestamp }, ...between, ...newest, ...rest.slice(from + newest.length)];
 }
 
-function cut(text: string, max: number): string {
-  return text.length > max ? `${textHead(text, Math.max(0, max - 1))}…` : text;
+function cut(entry: ConversationMessage, max: number): ConversationMessage {
+  return entry.content.length > max ? { ...entry, content: `${textHead(entry.content, Math.max(0, max - 1))}…` } : entry;
 }

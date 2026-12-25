@@ -771,6 +771,23 @@ describe('a planner model whose window no catalog states', () => {
     expect(session.planState!.plannerContextPause).toBeUndefined();
     expect(history(session).some((m) => m.content === 'All steps done.')).toBe(true);
     expect(ran(bash)).toEqual(allSteps);
+    // The guess fitted the Retry; a later reply is not cut down to it.
+    await session.continueConversation('anything else?');
+    expect(provider.requests.at(-1)!.max_tokens).toBe(32_000);
+  });
+
+  it('is condensed by /compact in parts its provider takes, after it refused the whole as too long', async () => {
+    const provider = new FakeProvider([says('One.'), says('Two.'), says('Three.')]);
+    provider.statesWindow = false;
+    const { session } = plannerSession(provider, fakeFileSystem({}));
+    for (const word of ['alpha', 'beta', 'gamma']) await session.continueConversation(`${word} ${'w'.repeat(40_000)}`);
+    provider.windows[MODEL] = 20_000;
+
+    await expect(session.compactConversation()).resolves.toMatchObject({ summary: expect.any(String) });
+
+    const refused = provider.summaries.filter((s) => s.refused).length;
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThanOrEqual(3);
   });
 });
 

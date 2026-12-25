@@ -429,6 +429,23 @@ describe('an API planner whose context is condensed in the middle of a turn', ()
     expect(provider.requests.at(-1)!.messages.at(-1)!.content).toContain('The plan is unchanged since it was last shown above.');
   });
 
+  it('does not count a note as told when the message that carried it was dropped', async () => {
+    const provider = new FakeProvider([callsTool('bash_0', 'bash', { command: 'make step0' }), says('Built.'), says('Short.')]);
+    const { session, catalog } = await onPlan(provider, async () => out(90_000, 's'), 1.25);
+    await session.continueConversation(`too long ${'m'.repeat(120_000)}`);
+    expect(session.planState!.plannerContextPause).toBeDefined();
+    expect(history(session).some((m) => m.kind === 'compaction')).toBe(true);
+    expect(session.abortPlannerTurn()).toBe(true);
+    catalog.windows['vendor/model'] = 1_000_000;
+
+    await session.continueConversation('short');
+
+    const last = provider.requests.at(-1)!.messages;
+    expect(last.some((m) => (m.content ?? '').includes('too long mmm'))).toBe(false);
+    expect(wholePlans(provider.requests.at(-1)!)).toBe(1);
+    expect(last.some((m) => (m.content ?? '').includes('SURFACE AND SETTINGS'))).toBe(true);
+  });
+
   it('keeps one note however often the turn is condensed, and says nothing again while the turn\'s own message holds it whole', async () => {
     const steps = 8;
     const provider = new FakeProvider([says('Hi.'), ...Array.from({ length: steps }, (_, i) => callsTool(`bash_${i}`, 'bash', { command: `make step${i}` })), says('All steps done.')]);

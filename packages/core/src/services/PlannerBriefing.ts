@@ -78,13 +78,15 @@ export class PlannerBriefing {
   private toldAutorun = false;
   /** Null until a conversation opens in this scope. */
   private toldScope: AssignmentScope | null = null;
-  /** What the opening's own prompt states of both, which no compaction takes out: what a change told since falls back to. */
+  /** What the opening's own prompt states of both, which no compaction takes out: where one may have taken out a change told since, that change is judged against this as well. */
   private prompted: { autorun: boolean; scope: AssignmentScope | null } = { autorun: false, scope: null };
   /** The backend's count as the changes above were told. */
   private toldAt = 0;
   /** What the newest turn's own message carries, which a compaction of what came before it leaves. */
   private inMessage: InMessage = {};
   private openWake: WakeBrief | undefined;
+  /** The newest turn: what makes it told, which a note said within it replaces, and whether it landed. */
+  private open: { tell: () => void; heard: boolean } | null = null;
   private untold: string[] = [];
   private briefs: HeldBriefs | null = null;
   /** The facts block the live context holds, and the backend's count when it was told: a compaction since may have taken it out. */
@@ -144,11 +146,12 @@ export class PlannerBriefing {
     const compactions = this.source.compactions();
     const facts = this.source.surfaceFacts();
     const factsHeld = facts !== null && this.toldFacts?.text === facts && this.toldFacts.compactions === compactions;
-    const told = this.toldAt === compactions ? { autorun: this.toldAutorun, scope: this.toldScope } : this.prompted;
-    const runners = this.runnersChanged(told.scope, scope);
+    const counted = this.toldAt === compactions;
+    const autorunSaid = autorun !== this.toldAutorun || (!counted && autorun !== this.prompted.autorun);
+    const runners = this.runnersChanged(this.toldScope, scope) ?? (counted ? null : this.runnersChanged(this.prompted.scope, scope));
     const blocks = [
       facts === null || factsHeld ? null : facts,
-      autorun === told.autorun ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
+      !autorunSaid ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
       runners,
       updates.length > 0 ? ['Run update:', ...updates.map((update) => `- ${update}`)].join('\n') : null,
     ].filter((block): block is string => block !== null);
@@ -157,21 +160,23 @@ export class PlannerBriefing {
     const advised = adviceOnce(wakeUps, this.adviceHeld(compactions));
     this.openWake = wake;
     this.inMessage = {
-      ...(facts !== null && !factsHeld ? { facts } : {}), ...(autorun !== told.autorun ? { autorun } : {}),
+      ...(facts !== null && !factsHeld ? { facts } : {}), ...(autorunSaid ? { autorun } : {}),
       ...(runners !== null ? { scope } : {}), ...(wake && wakeBrief === wake.whole ? { brief: true } : {}),
     };
+    const open = {
+      heard: false,
+      tell: () => this.told({ autorun, scope, facts, compactions }, wake && { whole: new Set([...(held?.whole ?? []), wake.key]), line: wake.line, compactions }),
+    };
+    this.open = open;
     return {
       blocks,
       wakeUps: advised.digests,
       ...(wakeBrief ? { wakeBrief } : {}),
       heard: () => {
-        this.toldAutorun = autorun;
-        this.toldScope = scope;
-        this.toldAt = compactions;
-        if (facts !== null) this.toldFacts = { text: facts, compactions };
+        open.heard = true;
+        open.tell();
         // Updates only ever join at the end, and one turn lands at a time.
         this.untold = this.untold.slice(updates.length);
-        if (wake) this.briefs = { whole: new Set([...(held?.whole ?? []), wake.key]), line: wake.line, compactions };
         this.toldAdvice = { whole: advised.whole, compactions };
       },
     };
@@ -184,24 +189,31 @@ export class PlannerBriefing {
    */
   restate(lost: LostContext): Omit<RestatedBlocks, 'binding'> {
     if (lost !== 'all' && !lost.landed) return { blocks: [], sent: () => undefined };
+    const open = this.open;
     const kept: InMessage = lost === 'all' ? {} : this.inMessage;
     const [facts, autorun, scope, compactions, wake] = [this.source.surfaceFacts(), this.source.autorun(), this.source.scope(), this.source.compactions(), this.openWake];
     const blocks = [
       facts === kept.facts ? null : facts,
-      autorun === (kept.autorun ?? this.prompted.autorun) ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
-      this.runnersChanged(kept.scope ?? this.prompted.scope, scope),
+      autorun === (kept.autorun ?? this.prompted.autorun) && (kept.autorun !== undefined || autorun === this.toldAutorun) ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
+      this.runnersChanged(kept.scope ?? this.prompted.scope, scope) ?? (kept.scope ? null : this.runnersChanged(this.toldScope, scope)),
       !wake || kept.brief ? null : wake.whole,
     ].filter((block): block is string => block !== null);
     return {
       blocks,
       sent: () => {
-        this.toldAutorun = autorun;
-        this.toldScope = scope;
-        this.toldAt = compactions;
-        if (facts !== null) this.toldFacts = { text: facts, compactions };
-        if (wake) this.briefs = { whole: new Set([wake.key]), line: wake.line, compactions };
+        if (!open) return;
+        open.tell = () => this.told({ autorun, scope, facts, compactions }, wake && { whole: new Set([wake.key]), line: wake.line, compactions });
+        if (open.heard) open.tell();
       },
     };
+  }
+
+  private told({ autorun, scope, facts, compactions }: { autorun: boolean; scope: AssignmentScope; facts: string | null; compactions: number }, briefs: HeldBriefs | undefined): void {
+    this.toldAutorun = autorun;
+    this.toldScope = scope;
+    this.toldAt = compactions;
+    if (facts !== null) this.toldFacts = { text: facts, compactions };
+    if (briefs) this.briefs = briefs;
   }
 
   /** The plan scope is gone: nothing told in it carries to the next. */
@@ -210,6 +222,7 @@ export class PlannerBriefing {
     this.toldScope = null;
     this.prompted = { autorun: false, scope: null };
     this.openWake = undefined;
+    this.open = null;
     this.inMessage = {};
     this.untold = [];
     this.briefs = null;

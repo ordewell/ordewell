@@ -32,7 +32,6 @@ import { PlanChangeCheck, planChangeErrorText, requestScope } from '../PlanChang
 import type { SkillLookup } from '../taskSkills';
 import { PLANNER_TURN_ENDED } from '../plannerTools';
 import { restateOnAnswer } from '../restateOnAnswer';
-import { boundedReplay } from '../boundedReplay';
 import { settleReply, type ReplyAttempt } from '../settleReply';
 import { ReplySplitter } from '../replyStream';
 import { redactSourceText } from '../../utils/redactSecrets';
@@ -596,7 +595,9 @@ export class CliAgentAiService implements IAiService {
   private openingMessage(req: ConversationRequest): string {
     const history = req.priorHistory ?? [];
     if (history.length === 0) return req.initialMessage ?? req.goal;
-    const transcript = boundedReplay(history.map((m) => ({ user: m.role === 'user', text: `${m.role === 'user' ? 'User' : 'You'}: ${m.content}` }))).join('\n\n');
+    const transcript = history
+      .map((m) => `${m.role === 'user' ? 'User' : 'You'}: ${m.content}`)
+      .join('\n\n');
     return [
       'This planning conversation is being resumed. Here is what has been said so far:',
       '',

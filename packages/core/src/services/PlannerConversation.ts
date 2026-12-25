@@ -25,6 +25,7 @@ import { PLANNER_TURN_ENDED, recordReply } from './plannerTools';
 import { classifyRunnerStop, type TurnFailure } from './runnerExit';
 import type { PlannerLimit } from './PlannerResend';
 import type { AssignmentScope } from './AssignmentScope';
+import { boundedReplay } from './boundedReplay';
 import { PlannerBriefing, type TurnBriefing } from './PlannerBriefing';
 import { PromptBlocks, type LoadedSkills, type LostContext, type PlanRow, type PlanView, type TurnBlocks, type UnlistedRow } from './PromptBlocks';
 import { listedIds, namedRefs, unlistedSummary } from './planWindow';
@@ -623,6 +624,11 @@ function interrupted(planner: PlannerTurn, err: unknown): unknown {
 }
 
 /** What a call cut off by something other than its turn's own stop is saved as. */
+/** The skills whose text `entries` carry, by name. */
+function skillsNamed(entries: readonly ConversationMessage[]): string[] {
+  return entries.flatMap(({ kind, skill }) => (kind === 'skill_load' && skill && !skill.attaches ? [skill.name] : []));
+}
+
 /** Heads what is said again after a compaction in the middle of a turn. */
 const RESTATED = '[Context note from Ordewell] Your context was compacted during this turn, and what Ordewell told you before may be gone from it. This is how it stands now, in place of any earlier copy; the user did not write it, and the turn goes on as it was.';
 const CUT_OFF = "The planner's call was cut off before it answered.";
@@ -727,6 +733,10 @@ export class PlannerConversation {
   private requestedAt: number | null = null;
   /** The Subplanners setting the live context opened on; null with no live context. */
   private toldDelegation: string | null = null;
+  /** The skills the live context's replay left out of a transcript too long for one message. */
+  private replayCut: ReadonlySet<string> = new Set();
+  /** The skills the planner loaded in the turn that paused: its writes are dropped, while a Retry goes on in the context that read them. */
+  private pausedSkills: string[] = [];
   /**
    * What an API planner's chat condenses its context through during a turn
    * (ADR-0002): the open turn, the history that landed before it, and the
@@ -1021,11 +1031,10 @@ export class PlannerConversation {
 
   private loadedSkills(): LoadedSkills {
     const turn = this.openTurn;
-    const named = (entries: readonly ConversationMessage[]) => entries.flatMap(({ kind, skill }) => (kind === 'skill_load' && skill && !skill.attaches ? [skill.name] : []));
     const held = turn?.writes.entries.map(({ entry }) => entry) ?? [];
     return {
-      loaded: [...new Set(named([...this.transcript, ...held]))],
-      replayed: named(modelContext(this.transcript)),
+      loaded: [...new Set([...skillsNamed([...this.transcript, ...held]), ...turn?.called ?? []])],
+      replayed: skillsNamed(modelContext(this.transcript)).filter((name) => !this.replayCut.has(name)),
       message: turn?.message.skills.flatMap(({ name, attaches }) => (attaches ? [] : [name])) ?? [],
       called: turn?.called ?? [],
     };
@@ -1199,10 +1208,16 @@ export class PlannerConversation {
     this.briefing.runUpdate(text);
   }
 
+  /** What a replay sends of `history`: a harness planner takes it in one message, which must be one its agent can read; an API planner's chat budgets its own. */
+  private boundedFor(history: ConversationMessage[]): ConversationMessage[] {
+    return this.host.aiService().condenseContext ? history : boundedReplay(history);
+  }
+
   /** Drop the live model context alone: the next turn replays from the transcript. */
   private dropContext(): void {
     this.host.aiService().reset();
     this.blocks.forget();
+    this.replayCut = new Set();
     this.requestedAt = null;
     const waited = this.delegationPending;
     this.toldDelegation = null;
@@ -1613,7 +1628,10 @@ export class PlannerConversation {
     // this turn's digests need not. A native session taken up again is sent no
     // replay, and may have compacted the advice away before this process: it
     // holds none, so all it is sent says the advice whole.
-    const replay = reopened && !native ? this.briefing.replayed(priorHistory) : priorHistory;
+    const bounded = reopened && !native ? this.boundedFor(priorHistory) : priorHistory;
+    const whole = new Set(skillsNamed(bounded));
+    this.replayCut = new Set(skillsNamed(priorHistory).filter((name) => !whole.has(name)));
+    const replay = reopened && !native ? this.briefing.replayed(bounded) : priorHistory;
     const asides = userTurn.asides ?? [];
     // Never saved, as the brief is not: a replay is told it again from the record it is read from.
     const account = userTurn.wakeUp && !fromUser ? lastWakeAccount(this.requirePlan().conversationHistory ?? []) : undefined;
@@ -1686,6 +1704,7 @@ export class PlannerConversation {
   private pauseOnContext(err: PlannerContextExhaustedError, userTurn: UserTurn): PlannerContextPausedError {
     this.assertCurrent(userTurn);
     const listed = err.done;
+    this.pausedSkills = userTurn.called ?? [];
     // What is too long by itself takes a larger window: a Retry on this model compacts what is beside it and pauses again.
     const action = err.tooLong !== undefined
       ? `The planner is paused: switch it to a model with a larger window, then Retry compaction, or stop it to drop the ${err.tooLong === 'message' ? 'message' : 'turn'}.`
@@ -1808,6 +1827,7 @@ export class PlannerConversation {
       writes: { entries: [], research: [], subagents },
       ...(wakeUp ? { wakeUp } : {}), ...(forced ? { forced } : {}),
       ...(recovery && retry ? { recovery: { pause: recovery, live: retry.live } } : {}),
+      ...(retry && retry.live && this.pausedSkills.length > 0 ? { called: [...this.pausedSkills] } : {}),
     };
     this.openTurn = turn;
     this.requestedAt = Date.now();
@@ -1988,7 +2008,8 @@ export class PlannerConversation {
   ): Promise<ConversationTurn> {
     // An earlier message's files are named, with where each is, as a replay carries no file.
     const place = this.host.attachmentPlace?.();
-    const replayed = plannerTranscript(filesNamed(priorHistory, place));
+    // Within the limit already where the turn bounded it; a native session's fallback and a hidden turn did not.
+    const replayed = plannerTranscript(filesNamed(this.boundedFor(priorHistory), place));
     // The opening message as typed, unless a compaction has since condensed it
     // away. Its skill bodies replay with it in the transcript, not in the goal.
     // A session opened from a file this machine did not write has the file's goal: the user's own first message since stands for it.

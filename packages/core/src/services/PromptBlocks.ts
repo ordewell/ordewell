@@ -65,7 +65,8 @@ export interface LoadedSkills {
 /**
  * What a compaction took out of the live context: `all` of it, by an agent
  * that compacted its own; or the history that landed before the open turn, or
- * that turn's older rounds, or both, the turn's own message staying as it is.
+ * that turn's older rounds, or both, the turn's own message staying as it is:
+ * all that went since the turn opened, not in the newest compaction alone.
  */
 export type LostContext = 'all' | { landed: boolean; rounds: boolean };
 
@@ -122,8 +123,6 @@ interface OpenBlocks {
   opening: Held;
   /** What the message holds by itself, whatever went before it. */
   own: Held;
-  /** What was condensed away since: once the history before the message is, `opening` holds no more. */
-  lost: { landed: boolean; rounds: boolean };
   /** What the context holds now, and whether the turn landed an answer, so the next turn may build on it. */
   now: Held;
   heard: boolean;
@@ -189,7 +188,7 @@ export class PromptBlocks {
 
   private opened({ blocks, now, own }: Said, toldRecord: RecordHeld): TurnBlocks {
     const wholeRecord = toldRecord.entries === 0;
-    const open: OpenBlocks = { opening: now, own: { ...own, record: wholeRecord ? now.record : NO_RECORD }, lost: { landed: false, rounds: false }, now, heard: false };
+    const open: OpenBlocks = { opening: now, own: { ...own, record: wholeRecord ? now.record : NO_RECORD }, now, heard: false };
     this.open = open;
     return {
       blocks,
@@ -223,7 +222,7 @@ export class PromptBlocks {
     const open = this.open;
     const compactions = this.source.compactions();
     if (!open || (lost === 'all' && open.now.compactions === compactions)) return null;
-    const gone = lost === 'all' ? open.lost : { landed: open.lost.landed || lost.landed, rounds: open.lost.rounds || lost.rounds };
+    const gone = lost === 'all' ? { landed: true, rounds: true } : lost;
     const kept = gone.landed ? { ...open.own, record: most(open.own.record, this.source.seeded()) } : open.opening;
     const called = gone.rounds ? [] : this.source.skills().called;
     const base = lost === 'all' ? this.nothing(compactions) : { ...kept, skills: new Set([...kept.skills, ...called]) };
@@ -233,7 +232,6 @@ export class PromptBlocks {
       binding,
       sent: () => {
         if (this.open !== open) return;
-        open.lost = gone;
         open.now = now;
         this.unseenPast = null;
         if (open.heard) this.hold(open);

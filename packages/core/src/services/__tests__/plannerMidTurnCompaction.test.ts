@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConversationCompactionHost } from '../budgetedChat';
 import { restateOnAnswer } from '../restateOnAnswer';
 import type { PlannerToolHandler } from '../mcp/tools';
-import { AUTORUN_ON } from '../PlanPrompts';
+import { AUTORUN_OFF, AUTORUN_ON } from '../PlanPrompts';
 import type { ConversationTurn, IAiService } from '../AiService';
 import type { DecisionRecordEntry, LegacyPlanState, SkillLoad, Task } from '../../models/Task';
 import { PlannerConversation, type PlannerConversationHost, type PlannerConversationOptions } from '../PlannerConversation';
@@ -117,18 +117,22 @@ function withPlan() {
   const kit = planner(plan);
   const ran: string[] = [];
   const long = { text: '' };
+  /** Moved on by hand: calls made at one instant are one round's. */
+  const clock = { now: 1_000 };
+  let handler: PlannerToolHandler | undefined;
   /** Ordewell's tools as the agent is served them, once a conversation is open. */
   const call = async (name: keyof PlannerToolHandler, caller?: { subagent: true }) => {
-    const handler = restateOnAnswer({
+    // One for the conversation, as its token serves it.
+    handler ??= restateOnAnswer({
       editPlan: async () => { ran.push('editPlan'); return { text: 'edited' }; },
       taskQuery: async () => { ran.push('taskQuery'); return { text: 'read' }; },
       taskOutput: async () => ({ text: long.text }),
       stopTask: async () => { ran.push('stopTask'); return { text: 'stopped' }; },
-    }, kit.tools.host);
+    }, kit.tools.host, () => clock.now);
     const run = handler[name] as (args: unknown, context: unknown) => Promise<{ text: string; isError?: boolean }>;
     return run({}, { signal: new AbortController().signal, ...(caller ? { caller } : {}) });
   };
-  return { ...kit, ran, long, call };
+  return { ...kit, ran, long, clock, call };
 }
 
 describe('a harness planner whose agent compacts its context in the middle of a turn', () => {
@@ -165,14 +169,22 @@ describe('a harness planner whose agent compacts its context in the middle of a 
   });
 
   it('runs no change to the plan made without them: it is asked to make the call again, which then runs once', async () => {
-    const { conversation, during, compact, call, ran } = withPlan();
+    const { conversation, during, compact, call, ran, clock } = withPlan();
     const replies: Array<{ text: string; isError?: boolean }> = [];
-    during.push(async () => { compact(); replies.push(await call('editPlan'), await call('editPlan')); });
+    during.push(async () => {
+      compact();
+      replies.push(await call('editPlan'), await call('editPlan'));
+      expect(ran).toEqual([]);
+      clock.now += 2_000;
+      replies.push(await call('editPlan'));
+    });
 
     await conversation.reply('Go on.');
 
     expect(replies[0]).toMatchObject({ isError: true, text: expect.stringMatching(/^Not run, and nothing was changed[\s\S]*Never add a runtime dependency/) });
-    expect(replies[1]).toEqual({ text: 'edited' });
+    // Made beside the first, before the planner could have read its answer.
+    expect(replies[1]).toMatchObject({ isError: true, text: expect.stringMatching(/^Not run, and nothing was changed: another call of this round/) });
+    expect(replies[2]).toEqual({ text: 'edited' });
     expect(ran).toEqual(['editPlan']);
   });
 
@@ -228,19 +240,51 @@ describe('a harness planner whose agent compacts its context in the middle of a 
     let reply = '';
     during.push(async () => { compact(); reply = (await call('taskQuery')).text; });
     await conversation.reply('Next.');
+    await conversation.reply('And?');
     compact();
     await conversation.reply('And now?');
 
     expect(sent[1]).toContain(AUTORUN_ON);
     expect(reply).toContain(AUTORUN_ON);
+    // The note told it: the next turn does not.
+    expect(sent[2]).not.toContain(AUTORUN_ON);
+    expect(sent[3]).toContain(AUTORUN_ON);
+  });
+
+  it('is told that a change was undone, though a compaction came between', async () => {
+    const { conversation, sent, state, compact } = withPlan();
+    await conversation.reply('Go on.');
+    state.autorun = true;
+    await conversation.reply('Next.');
+    compact();
+    state.autorun = false;
+    await conversation.reply('And now?');
+
+    expect(sent[2]).toContain(AUTORUN_OFF);
+  });
+
+  it('counts a note as told only where the turn lands', async () => {
+    const { conversation, during, sent, state, compact, call } = withPlan();
+    await conversation.reply('Go on.');
+    state.autorun = true;
+    during.push(async () => {
+      compact();
+      expect((await call('taskQuery')).text).toContain(AUTORUN_ON);
+      throw new Error('the agent went away');
+    });
+    await expect(conversation.reply('Next.')).rejects.toThrow();
+
+    await conversation.reply('And now?');
+
     expect(sent[2]).toContain(AUTORUN_ON);
+    expect(sent[2]).toContain('<current_plan>\n');
   });
 
   it('names the skills it loaded, whose text the compaction may have dropped', async () => {
     const { conversation, during, compact, call } = withPlan();
     let reply = '';
     during.push(async () => {
-      conversation.recordPlannerSkill({ name: 'tdd', invokedBy: 'planner', body: 'Red, then green.', location: '/skills/tdd', sha256: 'a'.repeat(64) } as unknown as SkillLoad);
+      conversation.recordPlannerSkill({ name: 'tdd', invokedBy: 'planner', source: 'workspace', path: '/skills/tdd/SKILL.md', content: 'Red, then green.' } as SkillLoad);
       expect((await call('taskQuery')).text).toBe('read');
       compact();
       reply = (await call('taskQuery')).text;
