@@ -436,7 +436,8 @@ Judgment stays the planner's.
   entries, of either allowlist: once the user has written one that a script can be held to,
   what runs unsealed is a `commands` body whose words no exclusion names, addresses with no
   scheme among them, and whose every command is `git push`, `fetch` or `tag` with options
-  listed whole, or a listed gh or glab subcommand (`isDirect`), and what an effect rule of
+  listed whole and a remote that is `origin`, `upstream` or on a host, since a push into a
+  folder runs its hooks here, or a listed gh or glab subcommand (`isDirect`), and what an effect rule of
   the user's covers. Options are listed because git takes one by its first letters, and some
   name a program to run or a file to write. Everything else runs sealed, since a launcher, a shell, an
   interpreter or an alias spells an excluded command in more ways than a list could hold. At

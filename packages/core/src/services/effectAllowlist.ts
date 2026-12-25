@@ -194,14 +194,23 @@ const DIRECT: Readonly<Record<string, ReadonlySet<string>>> = {
   ]),
 };
 
-/** A repository in a folder, whose hooks a push to it runs here, or an address that names a command (`ext::`). */
-const RUNS_HERE = /^([.~\\/]|[A-Za-z]:[\\/]|file:)|::/;
+/** A remote by its usual name, or on a host. Any other word may be a folder, and a push to a repository in one runs its hooks here. */
+const ON_A_HOST = /^(origin|upstream|(https?|ssh):\/\/[^/].*|[\w.-]+@[\w.-]+:(?!:).+)$/;
 
 function isDirect([program = '', ...args]: readonly string[]): boolean {
-  if (program !== 'git') return Object.hasOwn(DIRECT, program) && DIRECT[program].has(args.slice(0, 2).join(' '));
   const [subcommand = '', ...rest] = args;
+  if (program !== 'git') {
+    const words = args.slice(0, 2).join(' ');
+    return Object.hasOwn(DIRECT, program) && DIRECT[program].has(words)
+      // Short options in one word hide where a value starts: `-dF/a/path`.
+      && !args.some((arg) => /^-[^-]./.test(arg))
+      // gh expands a file's wildcards itself, so its name is not what it says.
+      && !(/^release (create|upload)$/.test(words) && args.some((arg) => /[*?[]/.test(arg)));
+  }
   if (!Object.hasOwn(GIT_OPTIONS, subcommand)) return false;
-  return rest.every((arg) => (arg.startsWith('-') ? GIT_OPTIONS[subcommand].has(arg.split('=')[0]) : !RUNS_HERE.test(arg)));
+  const named = rest.filter((arg) => !arg.startsWith('-'));
+  return rest.every((arg) => !arg.startsWith('-') || GIT_OPTIONS[subcommand].has(arg.split('=')[0]))
+    && (subcommand === 'tag' || named.length === 0 || ON_A_HOST.test(named[0]));
 }
 
 /** Entries about a tool, a tool server or a search engine, which no script is. */
