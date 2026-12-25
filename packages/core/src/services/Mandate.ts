@@ -400,7 +400,9 @@ export interface DelegationStance {
  * spends, and the check of each budget written answers for it.
  */
 export function delegationStance(mandate: Mandate, { offered, level }: { offered: boolean; level: number }): DelegationStance {
-  const { grants, limits: { depth } } = mandate;
+  const { limits: { depth }, unattended } = mandate;
+  // A list that names nothing else would seal a child's scripts with its planner never told the word that keeps them open (M9).
+  const grants = new Set<Grant>([...mandate.grants, ...(unattended ? ['effect' as const] : [])]);
   const taught = offered && mayDelegate(grants, depth);
   return {
     taught,

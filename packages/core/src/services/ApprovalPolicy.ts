@@ -63,10 +63,10 @@ export interface ApprovalPolicyOptions {
   preApproved?: readonly string[] | (() => readonly string[]);
   /**
    * The policy of the plan above, for a child plan (ADR-0056 M8): it decides
-   * as it stands now, its standing grants and refusals with it, and what it
-   * would ask about is refused here, since nobody is at a child.
+   * as it stands now, its allowlist and refusals with it, and what it would
+   * ask about is refused here, since nobody is at a child.
    */
-  above?: Pick<ApprovalPolicy, 'peek' | 'grantsUnasked' | 'commandPolicy'>;
+  above?: Pick<ApprovalPolicy, 'peek' | 'commandPolicy'>;
   /** The human channel. Absent means there is nobody to ask. */
   ask?: (req: ApprovalRequest, signal?: AbortSignal) => Promise<boolean>;
   /** Why nobody may be asked now, read per request: a request that would ask is denied at once with this note instead. */
@@ -220,7 +220,9 @@ export class ApprovalPolicy implements IApproval {
   peek(req: ApprovalRequest): StandingDecision {
     if (this.above) {
       const above = this.above.peek(req);
-      return above.decision === 'ask' ? { decision: 'deny', source: 'no-channel' } : above;
+      // A person's yes to a command was to what it runs in their own checkout, and a child writes the files its commands run: only a yes to the web carries down.
+      const theirs = above.decision === 'allow' && above.source === 'remembered' && req.kind !== 'url_fetch' && req.kind !== 'web_search';
+      return above.decision === 'ask' || theirs ? { decision: 'deny', source: 'no-channel' } : above;
     }
     const list = this.allowlist();
     if (approvalScopes(req).some((scope) => scopeExcluded(list, scope))) return { decision: 'deny', source: 'excluded' };
@@ -253,7 +255,7 @@ export class ApprovalPolicy implements IApproval {
   }
 
   grantsUnasked({ kind, scope }: Pick<ApprovalRequest, 'kind' | 'scope'>): boolean {
-    if (this.above) return this.above.grantsUnasked({ kind, scope });
+    if (this.above) return this.peek({ kind, scope, subject: scope, detail: '' }).decision === 'allow';
     const list = this.allowlist();
     if (scopeExcluded(list, scope)) return false;
     if (this.granted.has(scope) || scopeAllowed(list, scope)) return true;

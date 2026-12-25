@@ -661,12 +661,10 @@ function subplannerConfig(config: IConfig, task: Task): IConfig {
  * merges its own subtree (ADR-0055 D10). Its runners and its own process load
  * what they need unless the settings file says otherwise: a subtree multiplies
  * what each attempt's context carries, and each of a subplanner's calls is
- * charged all of it (ADR-0057 R2, R11). A user who lets tasks use their
- * connectors has said so for a child's tasks too, which `minimal` would drop.
+ * charged all of it (ADR-0057 R2, R11).
  */
 function subplannerSettings(settings: SessionRuntimeSettings): SessionRuntimeSettings {
-  const taskRunnerConfig = settings.taskRunnerConfig ?? (settings.run?.tasksUseClaudeAiConnectors ? undefined : 'minimal');
-  return { ...settings, taskRunnerConfig, run: { ...RUN_SETTINGS_DEFAULTS, ...settings.run, supervisorLevel: 'act', autorun: true, mergeAtGatesAutomatically: true } };
+  return { ...settings, taskRunnerConfig: settings.taskRunnerConfig ?? 'minimal', run: { ...RUN_SETTINGS_DEFAULTS, ...settings.run, supervisorLevel: 'act', autorun: true, mergeAtGatesAutomatically: true } };
 }
 
 /**

@@ -385,7 +385,9 @@ Judgment stays the planner's.
   - A child works under its parent's approval settings. Each request of its planner and
     of its read-only tasks is decided by the policy of the plan above as it stands at
     that moment: its mode for that kind of request, the user's standing approvals and
-    exclusions, and what the person allowed or declined in that conversation. So a web
+    exclusions, what the person declined in that conversation, and what they allowed there
+    of the web. A yes to a command is not carried down: it was to what it runs in the
+    checkout they work in, and a child writes the files its own commands run. So a web
     read the parent's settings let through unasked passes at any depth, and one they
     refuse is refused at every depth. What they would ask about is refused below, since
     a subplanner never prompts, as a research subagent's is
@@ -431,15 +433,24 @@ Judgment stays the planner's.
   Full or autorun seals the next script at once, and one that landed under it is refused
   as it starts. Three things still narrow it. A `grants` list that leaves `effect` out, on
   any level above, and a task that lands nothing and does not name it. The user's own `!`
-  entries, of either allowlist: a command one names runs sealed, looked for at every word
-  and inside an argument that is a command line, and once the user has written one that a
-  script can be held to, so do shell text, a shell and a program named by its path, which
-  nothing can be matched against. At the root an exclusion stops no script in that mode,
-  since the planner speaks for the user in front of it; a child has no such person, so it
-  does not pass one. What a named program goes on to run by itself is not seen, as nowhere
-  an exclusion is read ([ADR-0026](../planner-envelope/0026-one-envelope-for-every-planner.md)). The built-in
-  exclusions do not count: they keep a read from writing. And what was never a child's:
-  ops tasks (ADR-0055 D2) and protected paths. Every script a child starts unsealed, in any mode, is in
+  entries, of either allowlist: once the user has written one that a script can be held to,
+  what runs unsealed is a `commands` body of a few git, gh and glab subcommands (`DIRECT`)
+  whose words no exclusion names, addresses with no scheme among them, and what an effect
+  rule of the user's covers. Everything else runs sealed, since a launcher, a shell, an
+  interpreter or an alias spells an excluded command in more ways than a list could hold. At
+  the root an exclusion stops no script in that mode, since the planner speaks for the user
+  in front of it; a child has no such person, so it does not pass one. The words are read as
+  written: the same effect in other words, and what a hook, a link or a remote's name leads
+  to, are not seen, as nowhere an exclusion is read
+  ([ADR-0026](../planner-envelope/0026-one-envelope-for-every-planner.md)). The built-in
+  exclusions do not count: they keep a read from writing. And what was never a child's: ops
+  tasks (ADR-0055 D2).
+
+  What that accepts, plainly: such a script acts before the child's check has read the work,
+  as the main planner's does before the user has. Protected paths and the merge into the
+  delegated task's branch hold what Ordewell lands, not what a script pushes or writes
+  elsewhere. A change task's runner could do as much in Full already. The confirmation of
+  delegation says it, and a parent that wants none of it leaves `effect` out. Every script a child starts unsealed, in any mode, is in
   the tree's log as `effect_started`, with its plan, its depth and its body, and what
   `run_script` ran is in that plan's timeline as the subplanner's act at its depth, never as
   the user's or the main planner's.
@@ -467,11 +478,12 @@ Judgment stays the planner's.
   | a runner's request that needs a person | denied at once (M8) | allowing one widens the mode the plan set (ADR-0001), and nobody is there |
   | runner modes | the parent's autonomy, as it stands (M6) | the same |
   | supervisor level and autorun, wake-up turns included | always Act with autorun, inside the mandate (M7) | nobody else would carry its run. It gives no more than the mandate, and turning delegation on is the consent to it |
-  | merges | into the delegated task's branch only (ADR-0055 D12) | the user's branch is judged by the check above and landed there |
+  | a command the person allowed above | sealed (M8) | it runs files the child has changed since |
+  | merges Ordewell makes | into the delegated task's branch only (ADR-0055 D12) | the user's branch is judged by the check above and landed there |
   | ops and manual tasks | none (ADR-0055 D2) | they act from the user's checkout, or wait on a person |
-  | protected paths | held at every level (M4) | a child that rewrites its check passes it |
+  | protected paths | held at every level, on what lands (M4) | a child that rewrites its check passes it |
   | `delegate`, `research` | asked for by default (M2) | bounded by the budget and the depth |
-  | claude.ai connectors, for its tasks | the user's setting, as in a flat run | the same |
+  | claude.ai connectors, for its tasks | the user's setting, once `taskRunnerConfig` is `user` | they come with the user's whole setup, in the next row |
   | claude.ai connectors, for its planner | none | the main planner has them because the user may ask it to use one, and no user speaks here; its tools act on the user's accounts, in reach of what a page says ([ADR-0028](../planner-envelope/0028-planners-never-run-repository-config.md)) |
   | the user's settings and MCP servers | not loaded unless the settings file says so ([ADR-0057](0057-information-moves-by-reference.md) R11) | not an approval: a subtree multiplies what each call carries |
   | saved sessions and private files | closed, as to a flat task | the same |
@@ -550,6 +562,8 @@ Judgment stays the planner's.
   user wrote for Guarded in a child nobody named `effect` for.
 - **Every script sealed as soon as the user has written an exclusion.** Rejected: one about
   `kubectl` would have stopped every push.
+- **A list of the shells and spellings that could hide an excluded command.** Dropped: review
+  passed it by a launcher, a git alias, an interpreter and an address with no scheme.
 - **Excluding cache reads from spend.** Rejected: they are most of a long session's cost, and
   a budget that ignores them would let context grow unbounded.
 - **A raise that moves one node's limit alone.** Dropped: a Continue or a fresh retry
@@ -647,4 +661,4 @@ Judgment stays the planner's.
 - 2026-12-23 — a subplanner's question has its ten minutes at Act from when the turn of the planner above that reads it runs (M8). Reproduced: with the only slot taken for 25 minutes, or that planner waiting out a usage limit, it was rejected before anyone could read it.
 - 2026-12-25 — from the first real trial, where two of three children ended with no report after 24 and 26 million tokens: what the report needs is kept from the node's own tasks, its subplanner is told early and has one last turn, a child that ended for its budget is raised as it is continued, its plan is weighed against its budget as it is written, and a wait for budget or a place is shown (M5).
 - 2026-12-25 — a child's approvals are its parent's, where they were allowlist mode whatever the parent's were (M8).
-- 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); a child's tasks load the user's connectors where the user turned them on for tasks; and what still differs is one table (M11).
+- 2026-12-25 — while the root is Full with autorun a child's scripts run as the root's do, but for the user's exclusions, and each is in the tree's log (M9); a running child's autonomy follows the root's as it changes, where a switch to Guarded had left it at Full (M1); and what still differs is one table (M11). From review: a list of excluded spellings became a list of what still runs, and a person's yes to a command stays in their own checkout (M8, M9).

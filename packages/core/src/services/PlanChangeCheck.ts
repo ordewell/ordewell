@@ -464,12 +464,13 @@ function broughtOverlaps(before: readonly Task[], after: readonly Task[]): strin
  * boundary, so all of them do but a body the rules of every level cover, in a
  * child that holds `effect`. A script body is covered by nothing (ADR-0035).
  * While the root is Full with autorun a child's run as the root's do, but for
- * one the user's own exclusions hold for at any level.
+ * one the user's own exclusions hold for at any level, which a rule of theirs
+ * can still cover: `unattended` stands for `effect` there.
  */
 export function runsSealed({ grants, effectRules, unattended }: Mandate, task: Pick<Task, 'commands' | 'script' | 'timeoutMs'>): boolean {
   const body = scriptBodyOf({ ...task, type: 'script' });
   if (body && unattended && effectRules.length > 0 && !effectRules.some((rules) => userExcludes(rules, body))) return false;
-  return !grants.has('effect') || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body));
+  return !(unattended || grants.has('effect')) || !body || effectRules.length === 0 || !effectRules.every((rules) => effectRuleFor(rules, body));
 }
 
 /**

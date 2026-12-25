@@ -40,7 +40,7 @@ interface EffectRule {
 export interface EffectRules {
   rules: EffectRule[];
   exclusions: PlannerAllowlist;
-  /** The exclusions the user wrote, without the built-in ones, which only keep a read from writing. */
+  /** The exclusions the user wrote that a script can be held to, without the built-in ones, which only keep a read from writing. */
   written: PlannerAllowlist;
   platform: NodeJS.Platform;
   /** The entries that are no rule, each with the warning that says why it is ignored. */
@@ -124,7 +124,8 @@ export function parseEffectAllowlist(
   userEntries: readonly string[] = plannerEntries,
 ): EffectRules {
   const exclusionsOf = (list: readonly string[]) => parseAllowlist([...list, ...entries].filter((e) => e.trim().startsWith('!')));
-  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written: exclusionsOf(userEntries), platform, ignored: [] };
+  const written = parseAllowlist([...userEntries, ...entries].filter((e) => e.trim().startsWith('!') && !NOT_A_SCRIPTS.test(e.trim())));
+  const list: EffectRules = { rules: [], exclusions: exclusionsOf(plannerEntries), written, platform, ignored: [] };
   for (const raw of entries) {
     const text = raw.trim();
     if (!text || text.startsWith('!')) continue;
@@ -162,34 +163,60 @@ function scopeExclusionHolds({ exclusions, platform }: Pick<EffectRules, 'exclus
   return args.some((arg) => targetSpellings(arg, platform).some((target) => scopeExcluded(exclusions, target)));
 }
 
-/** Programs that read their work as shell text, which no exclusion can be matched against. */
-const SHELL = /^(sh|bash|dash|ash|zsh|ksh|fish|csh|tcsh|cmd|powershell|pwsh)$/i;
+/**
+ * The commands whose words say what they do outside the repository: what is
+ * left to run unsealed once the user has written an exclusion. An allowlist,
+ * since a launcher, a shell, an interpreter or an alias can spell an excluded
+ * command in ways no list of them would end. The subcommand comes first, so
+ * no option can define an alias or move the command to another folder.
+ */
+const DIRECT: Readonly<Record<string, ReadonlySet<string>>> = {
+  git: new Set(['add', 'commit', 'diff', 'fetch', 'log', 'ls-remote', 'push', 'show', 'status', 'tag']),
+  gh: new Set(['issue', 'label', 'pr', 'release', 'run', 'workflow']),
+  glab: new Set(['ci', 'issue', 'label', 'mr', 'release']),
+};
 
-const bareName = (program: string): string => program.replace(/\.(exe|com|cmd|bat)$/i, '');
+/** Git options that name a program to run, abbreviated as git takes them. */
+const RUNS_A_PROGRAM = /^--(ex|re|up)/;
 
-/** Whether the user wrote an exclusion a script can be held to: one of a tool's name is about no script. */
+/** Entries about a tool, a tool server or a search engine, which no script is. */
+const NOT_A_SCRIPTS = /^!\s*(mcp:|mcp__|mcp-server:|web_search:)/;
+
+/** Whether the user wrote an exclusion a script can be held to. */
 export function userExclusions({ written }: EffectRules): boolean {
   return written.commandExclusions.length > 0 || written.scopeExclusions.length > 0;
 }
 
+/** The hosts a word names without an `https://` before them: `host/owner/repo`, `git@host:repo`, `ssh://host/repo`, and a URL's with a dot after it. */
+function hostSpellings(word: string): string[] {
+  const starts = [0, ...[...word.matchAll(/[=@,]|:\/\//g)].map((m) => m.index + m[0].length)];
+  return starts.flatMap((start) => {
+    const named = /^([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?(?::\d+)?(?:[/:](.*))?$/.exec(word.slice(start));
+    if (!named) return [];
+    const [, host, rest = ''] = named;
+    return ['https', 'http'].flatMap((scheme) => [`${scheme}://${host.toLowerCase()}/${rest}`, `${scheme}://${host.toLowerCase()}/*`]);
+  });
+}
+
 /**
  * Whether an exclusion the user wrote holds for a body that would otherwise
- * run with nobody asked (ADR-0056 M9). Read wide, since over-excluding costs
- * a sealed run and no more: at every word, and inside an argument that is
- * itself a command line. With any exclusion written, shell text, a shell and a
- * program named by its path are held to it too, as nothing says what they run.
- * What a named program goes on to run by itself is not seen, as nowhere an
- * exclusion is read (ADR-0026).
+ * run with nobody asked (ADR-0056 M9): it names a command, an address or a
+ * path of it, or the body is not one of the {@link DIRECT} commands, so
+ * nothing says what it would run. Over-excluding costs a sealed run. The words
+ * are read as they are written: the same effect asked for in other words, and
+ * what a hook, a link or a remote's name leads to, are not seen.
  */
 export function userExcludes(list: EffectRules, body: ScriptBody): boolean {
   if (!userExclusions(list)) return false;
   if (!('commands' in body)) return true;
   const { written, platform } = list;
-  return body.commands.some(([program = '', ...args]) => {
-    const name = bareName(program);
-    if (!name || isPath(name) || SHELL.test(name)) return true;
-    const inner = args.filter((arg) => /\s/.test(arg)).map((arg) => arg.split(/[\s;&|()<>`'"$]+/).filter(Boolean));
-    return [[name, ...args], ...inner].some((words) => commandExcludedBy(written, words.map(bareName)) !== undefined || scopeExclusionHolds({ exclusions: written, platform }, words));
+  return body.commands.some((argv) => {
+    const [program = '', ...args] = argv;
+    const direct = Object.hasOwn(DIRECT, program) && DIRECT[program].has(args[0] ?? '');
+    if (!direct || args.some((arg) => (program === 'git' && RUNS_A_PROGRAM.test(arg)) || /(^|[\\/=@,])\.\.([\\/]|$)/.test(arg))) return true;
+    return commandExcludedBy(written, argv) !== undefined
+      || scopeExclusionHolds({ exclusions: written, platform }, args)
+      || args.flatMap(hostSpellings).some((scope) => scopeExcluded(written, scope));
   });
 }
 

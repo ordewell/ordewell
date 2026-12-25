@@ -2317,6 +2317,11 @@ const WHO: Record<ExecutionActor['kind'], string> = {
   subplanner: 'The subplanner',
 };
 
+/** A title inside a line's quotes: on one line, and with no quote of its own, or a planner's title could end the quote and go on as Ordewell's words. */
+function titleInLine(title: string): string {
+  return title.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').replace(/["\u201c\u201d]/g, '\'').trim();
+}
+
 /** The timeline's line for one call: who asked, what, and how it ended. */
 function describeExecution(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession = 'continue'): string {
   const line = executionLine(record, command, fromSession);
@@ -2328,7 +2333,7 @@ function describeExecution(record: ExecutionRecord, command: ExecutionCommand, f
 function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
   const who = record.person ? 'A person' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
-  const label = record.task ? `task ${record.task.ref} "${record.task.title}"` : 'task' in command ? `"${command.task}"` : '';
+  const label = record.task ? `task ${record.task.ref} "${titleInLine(record.task.title)}"` : 'task' in command ? `"${titleInLine(command.task)}"` : '';
   const continued = command.command === 'retry_task' && command.from === 'session' ? fromSession : null;
   if (record.ended) return `Script ${label}, which ${WHO[record.actor].toLowerCase()} ran, ${SCRIPT_ENDED[record.result ?? 'stopped']}`;
   if (record.outcome !== 'done') {
@@ -2353,7 +2358,7 @@ function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromS
       answer_checkpoint: `answer the checkpoint of ${label}`,
       approve_review: 'run the plan',
       resume_run: 'resume the run',
-      run_script: record.task ? `run script ${label}` : `run a script task${command.command === 'run_script' ? ` "${command.title}"` : ''}`,
+      run_script: record.task ? `run script ${label}` : `run a script task${command.command === 'run_script' ? ` "${titleInLine(command.title)}"` : ''}`,
     }[record.command];
     return record.outcome === 'declined'
       ? `${who} asked to ${asked}; you declined.${record.command === 'run_script' ? ' It stays in the plan, not approved.' : ''}`

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApprovalPolicy, effectiveApprovalMode, type ApprovalModeSetting } from '../ApprovalPolicy';
+import { decide, type GateWho } from '../commandGate';
+import { ParsedLine } from '../parsedLine';
 import type { ApprovalRequest } from '../../interfaces/IApproval';
 
 /**
@@ -74,6 +76,23 @@ describe('what the parent would ask about', () => {
     // A switch to Full does not take back their no, above or below.
     no.settings.setting = 'allow';
     for (const policy of [no.root, ...no.below]) expect(await policy.request(PAGE)).toBe(false);
+  });
+
+  it('runs sealed for a command, for its planner, its tasks and its agents alike, a yes to it above or not', async () => {
+    const { root, below, ask } = treeOf({ autonomous: false });
+    const at = async (who: GateWho, policy: ApprovalPolicy, command: string): Promise<string> => {
+      const verdict = await decide(ParsedLine.parse(command), { who, root: '/workspace', approval: policy, canSeal: async () => true, outboundSecrets: () => [], vetEgress: async () => ({ ok: true as const, addresses: ['93.184.216.34'] }), probe: async () => ({ success: true, output: '', truncated: false }) });
+      return verdict.kind === 'ask' ? (await verdict.answer(await policy.request(verdict.request))).kind : verdict.kind;
+    };
+    const everywhere = async () => {
+      for (const policy of below) for (const who of ['planner', 'task', 'subagent'] as const) for (const command of ['npm test', 'cat /etc/hosts']) expect(await at(who, policy, command), `${who}: ${command}`).toBe('sealed');
+    };
+    await everywhere();
+    // Their yes was to their own checkout's code: a child has rewritten what `npm test` runs.
+    for (const command of ['npm test', 'cat /etc/hosts']) expect(await at('planner', root, command)).toBe('native');
+    expect(ask).toHaveBeenCalledTimes(2);
+    await everywhere();
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('follows the setting as it changes, the narrower way too', async () => {
