@@ -2089,8 +2089,8 @@ export class Attempts implements AttemptReads {
    * A change attempt's `wait_for` (ADR-0074). Granted, the attempt is decided:
    * nothing it reports from here counts, and it ends as parked once its turn
    * does, so the runner's session holds the reply it goes on from, or past
-   * {@link PARK_GRACE_MS} if the runner keeps the turn open. Refused, nothing
-   * changes and the reply says what to do instead. The reply names what it
+   * {@link PARK_GRACE_MS} if the runner keeps the turn open. A first call
+   * refused changes nothing and says what to do instead. The reply names what it
    * waits for, and until the attempt ends another call takes the wait's place,
    * so a runner that reads it named the wrong task can put it right: that call
    * refused, the wait is let go and the attempt goes on.
@@ -2115,26 +2115,26 @@ export class Attempts implements AttemptReads {
       attempt.decided = false;
       attempt.parking = null;
       dropParkTimer(attempt);
-      this.verifier.resumeIdle(taskId);
+      // A checkpoint open beside it still waits on a person.
+      if (this.verifier.getCheckpointQuestion(taskId) === undefined) this.verifier.resumeIdle(taskId);
       return { text: `${decision.refusal}\nThis task no longer waits for ${named(earlier.waitsOn)} either, and this attempt goes on. Call wait_for again if you still need that work.`, isError: true };
     }
     attempt.decided = true;
     attempt.parking = { waitsOn: decision.waitsOn, added: decision.added, count: before + 1, reason: args.reason };
-    if (!earlier) {
-      attempt.parkTimer = setTimeout(() => this.endParked(taskId, attempt), PARK_GRACE_MS);
-      attempt.parkTimer.unref?.();
-      this.verifier.pauseIdle(taskId);
-    }
+    dropParkTimer(attempt);
+    attempt.parkTimer = setTimeout(() => this.endParked(taskId, attempt), PARK_GRACE_MS);
+    attempt.parkTimer.unref?.();
+    this.verifier.pauseIdle(taskId);
     const dropped = earlier?.waitsOn.filter((id) => !decision.waitsOn.includes(id)) ?? [];
     const instead = dropped.length > 0 ? `, and no longer for ${named(dropped)}: each call replaces the one before it` : '';
     return { text: `Waiting for ${named(decision.waitsOn)}${instead}. This attempt ends with your turn and its slot goes to other work; Ordewell continues this session once that work has landed. If that is not the work you meant, call wait_for again now with every task you do mean, by title. Otherwise end your turn now.` };
   }
 
-  /** The plan's numbers as they stand, one copy for every session that began on the same ones. */
+  /** The plan's numbers and titles as they stand, one copy for every session that began on the same ones. */
   private refsNow(): ShownRefs {
     const now = shownRefs(this.deps.store.planTasks);
     const latest = [...this.refsShown.values()].at(-1);
-    return latest?.size === now.size && [...now].every(([ref, { id }]) => latest.get(ref)?.id === id) ? latest : now;
+    return latest?.size === now.size && [...now].every(([ref, { id, title }]) => latest.get(ref)?.id === id && latest.get(ref)?.title === title) ? latest : now;
   }
 
   /** A granted park, ended: no verdict, and the task saves what it waits for (ADR-0074). */

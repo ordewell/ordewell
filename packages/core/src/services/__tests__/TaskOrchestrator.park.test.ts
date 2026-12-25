@@ -425,6 +425,52 @@ describe('a wait on the wrong task is put right in the same turn (ADR-0074 P1)',
     expect((await h.waitFor('c', ['Task b', 'd', '#1'])).isError).toBeUndefined();
   });
 
+  it('watches a task\'s silence again once its wait is let go, but not while a checkpoint waits on a person', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('done', 3, { status: 'completed' })]);
+    const idle = () => h.orchestrator.attemptReads.liveAttempt('c')!.facts.idleSince;
+    vi.useFakeTimers();
+    try {
+      await h.waitFor('c', ['a']);
+      void h.latest('c').callCheckpoint('May I?');
+      await h.waitFor('c', ['done']);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(idle()).toBeNull();
+
+      h.orchestrator.approveCheckpoint('c');
+      await h.waitFor('c', ['a']);
+      await h.waitFor('c', ['done']);
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(idle()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives a corrected wait the whole grace period, so the answer reaches the session', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('b', 3)]);
+    vi.useFakeTimers();
+    try {
+      await h.waitFor('c', ['a']);
+      await vi.advanceTimersByTimeAsync(29_000);
+      await h.waitFor('c', ['b']);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(h.stored('c').status).toBe('in_progress');
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(h.stored('c')).toMatchObject({ status: 'pending', dependencies: ['b'] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names a moved number by the title its task had when the session began, a rename before that included', async () => {
+    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
+    h.orchestrator.storeInstance.update('d', { title: 'Renamed d' });
+    h.pass('a');
+    await vi.waitFor(() => expect(h.spawnsOf('x')).toHaveLength(1));
+    h.orchestrator.storeInstance.remove('b');
+    expect((await h.waitFor('x', ['#5'])).text).toContain('"#5" was "Renamed d" when this session began');
+  });
+
   it('reads a number a continued session was told at its first start as it was then', async () => {
     const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
     await h.waitFor('c', ['a']);

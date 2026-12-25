@@ -37,13 +37,13 @@ next start continues its saved session, on its branch, once they have landed.**
   parked twice since its last fresh attempt (`MAX_PARKS`), and an attempt that
   is not a change's (an ops task, a repair). A number that meant another task
   when the session began is refused too, naming both (ADR-0012 T11); that is
-  kept in memory, so a session continued after a restart is judged by the
-  numbers at that start. The rule is `parkDecision`
+  kept in memory, so a session continued after a restart, and a park that goes
+  on in a fresh session, are judged by the numbers at that start. The rule is `parkDecision`
   (`Parking.ts`); the call's handler is the attempt's (`Attempts.waitFor`).
 - **A wrong wait is put right in the same turn (P9).** The answer names each
   task it waits for by number and title. Until the attempt ends, another call
   takes the wait's place, and its answer says what is no longer waited for; it
-  counts as the same park. Where that call is refused the wait is let go and
+  counts as the same park and gets the whole grace period. Where that call is refused the wait is let go and
   the attempt goes on, rather than park on the task it did not mean.
 - **No verdict (P2).** A granted call ends the attempt as a usage-limit pause
   does (ADR-0018 U1): once its turn ends, or after a 30-second grace if the

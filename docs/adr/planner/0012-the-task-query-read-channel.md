@@ -182,7 +182,9 @@ than cached or replayed.
   lands in the order it was written. Numbers still move where the list itself
   changes: a removal, a merge, a split, a rewrite, the planner's `reorder`. The
   planner is then sent the whole plan (T10), and a runner's `wait_for` refuses
-  a number that means another task than when its session began, naming both.
+  a number that means another task than when its session began, naming both. A
+  brief written before such a change and started after it is not covered: it
+  still says the old number.
 
 ## Live output field
 

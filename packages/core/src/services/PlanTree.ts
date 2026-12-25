@@ -42,11 +42,11 @@ export function subtreeIds<T extends TreeTask<T>>(tasks: readonly T[], id: strin
   return new Set(found ? [...walkPlan([found.task])].map(({ task }) => task.id) : []);
 }
 
-/** Pickers offer earlier siblings; API validity is independent of display order. */
-export function dependencyCandidates<T extends TreeTask<T>>(tasks: readonly T[], taskId?: string): T[] {
+/** Pickers offer earlier siblings, and a later one the task already waits for, so it can be taken off; API validity is independent of display order. */
+export function dependencyCandidates<T extends DependencyTask<T>>(tasks: readonly T[], taskId?: string): T[] {
   if (!taskId) return [...tasks];
   const found = taskPlacement(tasks, taskId);
-  return found ? found.siblings.filter((t) => t.order < found.task.order) : [];
+  return found ? found.siblings.filter((t) => t.order < found.task.order || found.task.dependencies.includes(t.id)) : [];
 }
 
 /** The surviving tasks whose dependency lists a subtree removal will change. */
