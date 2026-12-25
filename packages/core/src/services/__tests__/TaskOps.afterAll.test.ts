@@ -25,9 +25,9 @@ const covered = (tasks: Task[], id = 'suite'): readonly string[] => afterAllRead
 const titles = (tasks: Task[], ids: readonly string[]) => ids.map((id) => tasks.find((t) => t.id === id)!.title);
 
 describe('an edit of a plan with "*"', () => {
-  it('covers a task added later, and puts the check after it, its list still "*"', () => {
+  it('covers a task added later, listed after the check, whose list is still "*"', () => {
     const tasks = applied(plan(), [{ op: 'add', task: { title: 'Docs', prompt: 'docs' } }]);
-    expect(tasks.map((t) => t.title)).toEqual(['A', 'B', 'Docs', 'SUITE', 'PR']);
+    expect(tasks.map((t) => t.title)).toEqual(['A', 'B', 'SUITE', 'PR', 'Docs']);
     expect(tasks.find((t) => t.id === 'suite')!.dependencies).toEqual(['*']);
     expect(titles(tasks, covered(tasks))).toEqual(['A', 'B', 'Docs']);
   });
