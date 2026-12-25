@@ -125,6 +125,11 @@ function isSessionMeta(value: unknown): value is SessionMeta {
     && typeof meta.createdAt === 'string' && !Number.isNaN(Date.parse(meta.createdAt));
 }
 
+/** Whether a parsed file is a session this version lists: a usable header, and not one from before a plan had runners. */
+export function hasOwnHeader(parsed: unknown): parsed is SessionData {
+  return !!parsed && typeof parsed === 'object' && !hasScalarRunner(parsed) && isSessionMeta((parsed as SessionData).meta);
+}
+
 function hasScalarRunner(parsed: { meta?: unknown; plan?: unknown }): boolean {
   const meta = parsed.meta as Record<string, unknown> | undefined;
   const plan = parsed.plan as Record<string, unknown> | undefined;
@@ -428,7 +433,11 @@ export function forgetSavedRun(sessionId: string, runId: string, opts: { merged:
   if (opts.merged) plan.mergedRun = runId;
   // Sealed only if it was: a sweep's rewrite must not vouch for a file this machine did not write.
   const json = JSON.stringify({ ...found.session, plan });
-  writeFileAtomic(path.join(sessionsDir, found.file), found.sealed ? sealJson(json) : json);
+  const file = path.join(sessionsDir, found.file);
+  const { atime, mtime } = fs.statSync(file);
+  writeFileAtomic(file, found.sealed ? sealJson(json) : json);
+  // Its time is when the session last changed, which a search for the newest goes by (`findLastGoal`).
+  fs.utimesSync(file, atime, mtime);
   return true;
 }
 
