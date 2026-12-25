@@ -274,10 +274,11 @@ describe('what one address may send', () => {
     const [first, second] = [await computer(from), await computer(from)];
     const other = await computer();
     const move = stopClock();
-    expect(await elsewhere(from, 51_200 - 1024)).toBe(true);
-    expect(await speak(first, 'daemon', 1024)).toBe(1024);
+    expect(await elsewhere(from, 51_200 - 2048)).toBe(true);
+    // A connect has 256 of its own, and then its address pays for 2,048 more.
+    expect(await speak(first, 'daemon', 2000)).toBe(2000);
     expect(first.peer.closed).toBeUndefined();
-    expect(await speak(second, 'daemon', 511)).toBe(511);
+    expect(await speak(second, 'daemon', 255)).toBe(255);
     // What is left to count is not forgotten in the room's sleep.
     await evictDurableObject(second.stub);
     expect(await speak(second, 'daemon', 1)).toBe(0);
@@ -288,9 +289,11 @@ describe('what one address may send', () => {
     expect(await elsewhere(from, 1)).toBe(false);
   });
 
-  it('is counted without a write, and asks for no more than sleep gives back anyway', async () => {
+  it('is counted by the second without a write, and asks for no more than sleep gives back anyway', async () => {
+    // Its day is written now and then (day.test.ts).
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const from = freshAddress();
-    await elsewhere(from, 51_200);
+    for (let i = 0; i < 25; i++) await elsewhere(from, 2048);
     const meter = env.ADDRESS_METER.getByName(from);
     expect(await runInDurableObject(meter, (_: AddressMeter, state) => [...state.storage.kv.list()])).toEqual([]);
     // Cloudflare forgets an idle object's memory after ten seconds.
@@ -300,7 +303,7 @@ describe('what one address may send', () => {
   it('is nothing more when its count cannot be asked', async () => {
     const room = await computer();
     await withoutMeter(room);
-    expect(await speak(room, 'daemon', 9000)).toBe(511);
+    expect(await speak(room, 'daemon', 9000)).toBe(255);
     expect(await room.peer.waitClosed()).toMatchObject({ code: 4008 });
   });
 });
@@ -322,6 +325,24 @@ describe('a socket that ignores its close', () => {
       expect(aborted).toHaveBeenCalledOnce();
     });
     expect(phonePeer.frames).toEqual([]);
+  });
+});
+
+describe('a socket whose address has nothing left', () => {
+  it('is cut with the room after 64 messages more, which nobody has paid for', async () => {
+    const room = await computer();
+    await withoutMeter(room);
+    await runInDurableObject(room.stub, async (instance: RelayRoom, state) => {
+      const aborted = vi.spyOn(state, 'abort').mockImplementation(() => undefined);
+      const [server] = state.getWebSockets('daemon');
+      const frame = new Uint8Array(34);
+      frame[0] = 0x01;
+      frame.set(fromBase64url(room.key) as Uint8Array, 1);
+      for (let i = 0; i < 256 + 64; i++) await instance.webSocketMessage(server, frame.buffer);
+      expect(aborted).not.toHaveBeenCalled();
+      await instance.webSocketMessage(server, frame.buffer);
+      expect(aborted).toHaveBeenCalledOnce();
+    });
   });
 });
 
@@ -381,6 +402,8 @@ describe('what a stranger can make the relay store', () => {
       return await room.peer.quiet() ? 'stored' : room.peer.waitClosed();
     };
     const start = Date.now();
+    // Its day is not written meanwhile (day.test.ts).
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     for (let i = 0; i < 7; i++) expect(await allow(await computer(from), 8)).toBe('stored');
     expect(await allow(await computer(from), 4)).toBe('stored');
     const late = await computer(from);

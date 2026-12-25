@@ -62,10 +62,39 @@ export const ROOM_FLOW: Flow = {
 export const ADDRESS_FRAMES: Rate = { burst: 51_200, perSecond: 5120 };
 
 /**
- * How many frames of a socket go by before its address is asked about: billed
- * as 26 requests, so that the asking is one more. A connect has this many free.
+ * How many frames of a socket its address pays for at a time, before they come:
+ * billed as 102 requests, so that the asking is one more.
  */
-export const FRAMES_PER_LOT = 512;
+export const FRAMES_PER_LOT = 2048;
+
+/** The frames a connect pays for itself. A phone that only looks sends fewer, and so asks nothing more. */
+export const FIRST_FRAMES = 256;
+
+/** What a connect is billed for, in frames: the requests to its room, to its address's meter and, at times, to everyone's. */
+export const CONNECT_FRAMES = 60;
+
+/**
+ * The day (UTC). `requests` is what Cloudflare's free plan gives an account, of
+ * Worker requests and again of Durable Object requests; the setting
+ * RELAY_DAY_REQUESTS puts another number in its place. The rest are parts of it.
+ *
+ * One phone that watches four streaming tasks costs 1,017 frames a minute.
+ * - A room, 500,000 frames: that for eight hours, or two such phones for four.
+ * - An address, 1,000,000: two rooms at their most, or four people who each watch
+ *   so for four hours. No one computer can use up what others behind the address
+ *   have. More would let two addresses end the relay's day.
+ * - Everyone, 1,400,000 frames: what is left is for those already connected.
+ * - Everyone, 60,000 requests to the Worker. The website shares these, and a
+ *   refused request is one too, so 40,000 are left for it and for refusals.
+ * A count is written, and told to everyone's, once in 1/128 of the day's frames
+ * (15,625) on average; of requests, once in 1/2,000 (50).
+ */
+export const DAY = {
+  requests: 100_000, framesPerRequest: 20, room: 0.25, address: 0.5, everyoneFrames: 0.7, everyoneRequests: 0.6, lots: 128, requestLots: 2000,
+} as const;
+
+/** How long a front Worker goes by what it was told of everyone's day. One that is asked for much hears it sooner. */
+export const ASK_EVERYONE_EVERY_MS = 10 * 60 * 1000;
 
 /**
  * Connects of one key that its room lets in. A phone or a computer that is
@@ -103,6 +132,9 @@ export const MAX_SOCKETS = { room: 128, key: 32 } as const;
  * the close, and each frame would still wake the room and be billed.
  */
 export const MAX_FRAMES_AFTER_CLOSE = 1024;
+
+/** The same once the socket's address may send nothing more: these frames nobody has paid for. */
+export const MAX_UNPAID_FRAMES = 64;
 
 /**
  * How often a room that keeps a list wakes to see whether it is still used. It
