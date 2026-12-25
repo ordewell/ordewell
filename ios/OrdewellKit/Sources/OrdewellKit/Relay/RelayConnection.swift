@@ -89,8 +89,8 @@ public final class RelayRest {
 
     public init() {}
 
-    func begin(_ seconds: Double, _ failure: RelayFailure) {
-        asked = (Date(timeIntervalSinceNow: seconds), failure)
+    func begin(_ seconds: Double, _ failure: RelayFailure, now: Date = Date()) {
+        asked = (now.addingTimeInterval(seconds), failure)
     }
 
     func end() {
@@ -98,10 +98,14 @@ public final class RelayRest {
     }
 
     /// What is left of it.
-    var left: (seconds: Double, failure: RelayFailure)? {
-        guard let asked, asked.until.timeIntervalSinceNow > 0 else { return nil }
-        // Capped, for a clock that was set back.
-        return (min(asked.until.timeIntervalSinceNow, RelayFailure.longestRest), asked.failure)
+    func left(now: Date = Date()) -> (seconds: Double, failure: RelayFailure)? {
+        guard let asked, asked.until > now else { return nil }
+        // Capped, and counted from here on, for a clock that was set back.
+        let seconds = min(asked.until.timeIntervalSince(now), RelayFailure.longestRest)
+        var failure = asked.failure
+        if case .resting = failure { failure = .resting(until: now.addingTimeInterval(seconds)) }
+        begin(seconds, failure, now: now)
+        return (seconds, failure)
     }
 }
 
@@ -216,7 +220,7 @@ public final class RelayConnection {
 
     private func run() async {
         var attempt = 0
-        if let left = rest.left {
+        if let left = rest.left() {
             state = .waiting(left.seconds, left.failure)
             do {
                 try await sleep(left.seconds, .reconnect)

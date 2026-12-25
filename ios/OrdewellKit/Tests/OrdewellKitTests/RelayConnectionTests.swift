@@ -291,6 +291,15 @@ struct RelayConnectionTests {
         #expect(RelayFailure.spread(3600, random: 1) == 4500)
     }
 
+    @MainActor @Test func aClockSetBackDoesNotStartTheWaitAgainAtEachLook() {
+        let rest = RelayRest()
+        let now = Date()
+        rest.begin(3600, .unreachable, now: now)
+        #expect(rest.left(now: now.addingTimeInterval(-86400))?.seconds == 4500)
+        #expect(rest.left(now: now.addingTimeInterval(-86400 + 3000))?.seconds == 1500)
+        #expect(rest.left(now: now.addingTimeInterval(-86400 + 4500)) == nil)
+    }
+
     @MainActor @Test func aRestingRelaySaysWhenItIsAskedAgain() async throws {
         let sockets = FakeSockets(answers: [.refuse(503, 3600)])
         let connection = connection(sockets, Sleeps(holdsRests: true))

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LinkLease } from '../linkLease';
 import { startComputer, type Computer } from './linkHarness';
 import { until } from './testPhone';
 import { TestRelay } from './testRelay';
@@ -27,7 +28,7 @@ async function refused(status: number, retryAfter?: string): Promise<number> {
   Object.assign(relay, { refuseWith: status, retryAfter, asked: 0 });
   const timers = vi.spyOn(globalThis, 'setTimeout');
   relay.computer?.terminate();
-  await until(() => computer.phones.list().problem?.match(/refused|wait|resting/) !== null && relay.asked > 0, 'the refusal');
+  await until(() => /refused|wait|resting/.test(computer.phones.list().problem ?? '') && relay.asked > 0, 'the refusal');
   const waits = timers.mock.calls.map(([, ms]) => ms ?? 0);
   timers.mockRestore();
   return Math.max(...waits);
@@ -96,4 +97,42 @@ it('goes on waiting when the computer wakes too soon, and asks at once when it w
   clock.mockReturnValue(slept + HOUR + 1_000);
   computer.link.look();
   await until(() => relay.asked === 2, 'the next try', 900);
+});
+
+/** Waits armed from now on, longest last. */
+function armed(): () => number {
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  return () => Math.max(0, ...timers.mock.calls.map(([, ms]) => ms ?? 0));
+}
+
+it('waits out one wait, not one more at each wake, after its clock was set back', async () => {
+  await computer.pairedPhone();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  await refused(503, '3600');
+  const back = Date.now() - 24 * HOUR;
+  const clock = vi.spyOn(Date, 'now');
+  const wakeAt = (hours: number) => {
+    clock.mockReturnValue(back + hours * HOUR);
+    computer.link.look();
+  };
+  wakeAt(0);
+  wakeAt(0.5);
+  const longest = armed();
+  wakeAt(1);
+  expect(longest()).toBe(0.75 * HOUR);
+  wakeAt(1.8);
+  await until(() => relay.asked === 2, 'the next try', 900);
+});
+
+it('keeps the wait when the link\'s file could not be written for a moment', async () => {
+  await computer.pairedPhone();
+  await refused(503, '3600');
+  const take = vi.spyOn(LinkLease.prototype, 'take').mockImplementation(() => { throw new Error('locked'); });
+  const later = Date.now() + 11_000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+  computer.link.look();
+  take.mockRestore();
+  clock.mockRestore();
+  await settled(2_500);
+  expect(relay.asked).toBe(1);
 });

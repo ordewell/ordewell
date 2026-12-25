@@ -1,7 +1,7 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CHANNEL_LIMITS, NoiseError, PAIRING_DIR, acceptConnect, acceptPairing, fromBase64url,
+  CHANNEL_LIMITS, DEVICES_FILE, NoiseError, PAIRING_DIR, acceptConnect, acceptPairing, fromBase64url,
   type AcceptedPairing, type ControlMessage, type E2eStore, type KeyPair, type PendingPairing, type RelayFrame,
 } from '@ordewell/core';
 import type { IsProject } from '../security/phoneGate';
@@ -85,6 +85,10 @@ export class RelayLink {
   private dialledFor: string | undefined;
   /** The relay may still list a phone, so it is to hear that there is none before the computer leaves. */
   private toClear = false;
+  /** The word that there is none is on its way. */
+  private clearing: object | undefined;
+  /** What was left of a wait the relay asked for when the last connection was given up. */
+  private restsUntil: number | undefined;
   /** A send found no room: the pump goes on when what is there has gone. */
   private full = false;
   private readonly lines = new Allowance(10, 1 / 60);
@@ -115,14 +119,18 @@ export class RelayLink {
     const now = Date.now();
     const slept = now - this.lookedAt > SLEPT_MS;
     this.lookedAt = now;
-    if (slept || now - this.beatAt >= LINK_BEAT_MS || !this.held) {
+    // Also when the clock was set back: a beat from the future counts for nothing.
+    if (slept || now - this.beatAt >= LINK_BEAT_MS || now < this.beatAt || !this.held) {
       this.beatAt = now;
+      const held = this.held;
       // A lease that cannot be read or written is not held: two daemons must never both think they hold it.
       this.held = this.quietly(() => this.lease.take()) ?? false;
       if (!this.held) {
         void this.leave();
         return;
       }
+      // The daemon that held it before may have gone before the relay heard of the last removal. The file is there once a phone was ever paired.
+      if (!held) this.toClear = existsSync(join(this.deps.store.dir, DEVICES_FILE));
     }
     if (!this.connection) {
       if (this.quietly(() => this.needed())) this.quietly(() => this.connect());
@@ -177,20 +185,23 @@ export class RelayLink {
     }
     // Neither may keep a paired phone waiting.
     this.quietly(() => this.lease.say({ link: 'connecting' }));
-    this.dialledFor = this.quietly(() => this.openInvite())?.id;
+    const invite = this.quietly(() => this.openInvite());
+    const rest = invite && invite.id !== this.dialledFor ? undefined : this.restsUntil;
+    this.dialledFor = invite?.id ?? this.dialledFor;
     this.connection = new RelayConnection(this.deps.relay, key, {
       opened: () => this.quietly(() => this.opened()),
       frame: (frame) => this.quietly(() => this.read(frame)) ?? false,
       closed: () => this.forgetAll(),
       word: (word) => this.quietly(() => this.lease.say(word)),
     });
-    this.connection.start();
+    this.connection.start(rest);
   }
 
   private async leave(): Promise<void> {
     const { connection } = this;
     if (!connection) return;
     this.connection = undefined;
+    this.restsUntil = connection.restsUntil;
     this.quietly(() => this.lease.say({ link: 'off' }));
     for (const [peer, session] of this.sessions) {
       session.end();
@@ -203,6 +214,7 @@ export class RelayLink {
   private opened(): void {
     this.allowed = undefined;
     this.announced = undefined;
+    this.clearing = undefined;
     this.sync();
   }
 
@@ -235,8 +247,28 @@ export class RelayLink {
       for (const phone of listed) if (!this.allowed.has(phone)) this.tell({ type: 'allow', phone });
     }
     this.allowed = listed;
-    this.toClear = listed.size > 0;
+    this.clear(listed.size);
     this.syncPairing();
+  }
+
+  /**
+   * Once the relay was told of no phone: asks whether it took that in, before
+   * which the computer does not leave. On a network that went away without a
+   * word, what is sent goes nowhere.
+   */
+  private clear(listed: number): void {
+    if (listed > 0) {
+      this.toClear = true;
+      this.clearing = undefined;
+    } else if (this.toClear && !this.clearing) {
+      const asked = this.clearing = {};
+      this.connection?.whenTaken(() => {
+        if (this.clearing !== asked) return;
+        this.clearing = undefined;
+        this.toClear = false;
+        this.look();
+      });
+    }
   }
 
   private dropRemoved(): void {
@@ -271,8 +303,9 @@ export class RelayLink {
   private pairingNames(): string {
     try {
       return readdirSync(join(this.deps.store.dir, PAIRING_DIR)).filter((name) => name.endsWith('.json') && !name.startsWith('.')).sort().join('\n');
-    } catch {
-      return '';
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
+      throw err;
     }
   }
 

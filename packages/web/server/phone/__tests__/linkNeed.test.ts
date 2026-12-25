@@ -10,6 +10,8 @@ const settled = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let relay: TestRelay;
 let computer: Computer;
+/** The next daemon of this computer. */
+const nextLink = () => new RelayLink({ relay: relay.url, store: computer.store, doors: { } as never, isProject: () => true });
 const told = () => relay.told.map((message) => message.type);
 const link = () => computer.phones.list().link;
 
@@ -19,6 +21,7 @@ beforeEach(async () => {
   computer = await startComputer(relay);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await computer.stopAll();
   await relay.stop();
@@ -74,7 +77,7 @@ describe('a computer with a phone', () => {
     await computer.link.stop();
     await until(() => relay.computer === undefined, 'the daemon to go');
 
-    const next = new RelayLink({ relay: relay.url, store: computer.store, doors: { } as never, isProject: () => true });
+    const next = nextLink();
     next.start();
     await until(() => relay.computer !== undefined, 'the next daemon to connect', 900);
     await until(() => told().at(-1) === 'allowlist', 'its list');
@@ -110,6 +113,46 @@ describe('a computer with a phone', () => {
     await until(() => relay.computer === undefined, 'the computer to leave');
   });
 
+  it('tells the relay after a restart, when the last phone was removed while it was away', async () => {
+    await computer.pairedPhone();
+    relay.refuseWith = 500;
+    relay.computer?.terminate();
+    await until(() => link() === 'connecting', 'the link to be lost');
+    computer.phones.remove(computer.store.phones()[0].id);
+    await computer.link.stop();
+    relay.told.length = 0;
+    relay.refuseWith = undefined;
+
+    const next = nextLink();
+    next.start();
+    await until(() => relay.told.length > 0, 'the relay to be told');
+    expect(relay.told).toEqual([{ type: 'allowlist', phones: [] }]);
+    await until(() => relay.computer === undefined, 'the computer to leave');
+    await next.stop();
+  });
+
+  it('does not leave before the relay took in that the last phone was removed', async () => {
+    await computer.pairedPhone();
+    // A network that went away without a word: what is sent goes nowhere, and nothing answers.
+    relay.computer?.pause();
+    computer.phones.remove(computer.store.phones()[0].id);
+    await settled(1_300);
+    expect(link()).toBe('connected');
+
+    relay.told.length = 0;
+    relay.computer?.terminate();
+    await until(() => told().includes('allowlist'), 'the relay to be told again');
+    expect(relay.told.at(-1)).toEqual({ type: 'allowlist', phones: [] });
+    await until(() => link() === 'off', 'the computer to leave');
+  });
+
+  it('goes on saying it holds the link after its clock was set back', async () => {
+    await computer.pairedPhone();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 86_400_000 });
+    computer.link.look();
+    expect(link()).toBe('connected');
+  });
+
   it('stays while the list cannot be read', async () => {
     await computer.pairedPhone();
     writeFileSync(join(computer.store.dir, 'devices.json'), '{ damaged');
@@ -123,7 +166,7 @@ describe('a computer with a phone', () => {
     await until(() => relay.computer === undefined, 'the daemon to go');
     computer.store.openPairing(Math.floor(Date.now() / 1000));
     vi.spyOn(computer.store, 'pendingPairing').mockImplementation(() => { throw new Error('locked'); });
-    const next = new RelayLink({ relay: relay.url, store: computer.store, doors: { } as never, isProject: () => true });
+    const next = nextLink();
     next.start();
     await until(() => relay.told.filter(({ type }) => type === 'allowlist').length === 2, 'the next daemon to connect', 3_000);
     await phone.greet();

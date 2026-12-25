@@ -493,8 +493,10 @@ leave open, it settles so:
   holder lets go as it stops. The file also says which relay the holder is on and
   how the connection stands, so any daemon can answer its own user.
 - **Only when needed.** The holder connects while a phone is paired or an invite
-  is open, at once when either begins, and leaves when the last ends, once it has
-  told the relay which phone was removed. A list that cannot be read counts as a
+  is open, at once when either begins, and leaves when the last ends, once the
+  relay has answered a ping sent after the removal. A daemon that takes the link on a
+  computer that ever paired a phone tells the relay its list once, even an empty one,
+  since the last holder may not have. A list that cannot be read counts as a
   phone. `phones.list` says `off` meanwhile, so `ordewell pair` makes its code
   first and then waits for the connection.
 - **The phones API.** `phones.list`, `phones.pair`, `phones.typedCode`,

@@ -60,11 +60,21 @@ export class RelayConnection {
   private askedUntil: number | undefined;
   private over = false;
   private open = false;
+  /** A ping whose pong says the relay has all that was sent before it. */
+  private awaited: { mark: Buffer; then: () => void } | undefined;
 
   constructor(private readonly relay: string, private readonly key: KeyPair, private readonly events: RelayEvents) {}
 
-  start(): void {
-    if (!this.over && !this.socket && !this.retry) this.dial();
+  /** Dials, or first waits until `asked`, the rest of a wait the relay asked an earlier connection for. */
+  start(asked?: number): void {
+    if (this.over || this.socket || this.retry) return;
+    this.askedUntil = asked;
+    if (!this.waitOn()) this.dial();
+  }
+
+  /** When the wait the relay asked for is over, while it is in one. */
+  get restsUntil(): number | undefined {
+    return this.askedUntil;
   }
 
   get isOpen(): boolean {
@@ -80,17 +90,21 @@ export class RelayConnection {
     if (this.open) this.socket?.send(encodeRelayFrame(frame), () => sent?.());
   }
 
+  /** Calls `then` once the relay has taken in all that was sent. Never, if the connection is lost before. */
+  whenTaken(then: () => void): void {
+    if (!this.open) return;
+    this.awaited = { mark: randomBytes(8), then };
+    this.socket?.ping(this.awaited.mark);
+  }
+
   /**
    * Drops a connection that cannot be trusted to be alive, as after the computer
    * slept, and dials again at once, or when the wait the relay asked for is over.
    */
   redial(): void {
     if (this.over) return;
-    const left = this.askedUntil === undefined ? 0 : this.askedUntil - Date.now();
-    if (!this.socket && left > 0) {
-      // Set again: a timer may not have counted the time asleep. Capped, for a clock that was set back.
-      return this.dialIn(Math.min(left, LONGEST_ASKED_MS * (1 + ASKED_SPREAD)));
-    }
+    // Set again: a timer may not have counted the time asleep.
+    if (!this.socket && this.waitOn()) return;
     this.failures = 0;
     clearTimeout(this.retry);
     this.retry = undefined;
@@ -128,8 +142,20 @@ export class RelayConnection {
     });
   }
 
+  /** Waits out what is left of the wait the relay asked for. False when nothing is. */
+  private waitOn(): boolean {
+    const now = Date.now();
+    // Capped, and counted from here on, for a clock that was set back.
+    const left = Math.min((this.askedUntil ?? now) - now, LONGEST_ASKED_MS * (1 + ASKED_SPREAD));
+    if (left <= 0) return false;
+    this.askedUntil = now + left;
+    this.dialIn(left);
+    return true;
+  }
+
   private dial(): void {
     this.askedUntil = undefined;
+    this.awaited = undefined;
     // `@types/ws` does not know `maxFragments` yet.
     const options: WebSocket.ClientOptions & { maxFragments: number } = {
       headers: { [RELAY_AUTH_HEADER]: connectHeader(this.relay, this.key) },
@@ -172,7 +198,12 @@ export class RelayConnection {
       this.events.opened();
     });
     socket.on('ping', count);
-    socket.on('pong', () => {
+    socket.on('pong', (data: Buffer) => {
+      const { awaited } = this;
+      if (current() && awaited?.mark.equals(data)) {
+        this.awaited = undefined;
+        return awaited.then();
+      }
       if (answered) count();
       answered = true;
     });

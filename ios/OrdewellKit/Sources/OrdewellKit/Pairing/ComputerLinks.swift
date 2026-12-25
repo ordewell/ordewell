@@ -86,7 +86,7 @@ public final class ComputerLinks: ObservableObject {
     /// Tries again now: one computer, one that removed this phone included.
     public func retry(_ computer: PairedComputer) {
         try? store.setRemoved(room: computer.room, at: nil)
-        rests[computer.room] = nil
+        rests[computer.room]?.end()
         if let link = links[computer.room] { link.retry() } else { connectAll() }
     }
 

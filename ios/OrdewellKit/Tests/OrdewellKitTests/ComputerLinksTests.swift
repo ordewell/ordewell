@@ -140,6 +140,15 @@ struct ComputerLinksTests {
         try await Task.sleep(for: .milliseconds(50))
         #expect(relay.sockets.count == sockets)
 
+        // The one try a person asked for, and the relay's answer to that one holds too.
+        links.retry(paired)
+        #expect(await waitUntil { relay.sockets.count == sockets + 1 && isResting() })
+        links.setActive(false)
+        links.setActive(true)
+        #expect(await waitUntil { isResting() })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(relay.sockets.count == sockets + 1)
+
         relay.refuseAll(with: nil)
         links.retry(paired)
         #expect(await waitUntil { links.state(of: paired) == .connected })
