@@ -50,6 +50,8 @@ public final class SessionWebView: NSObject {
     private var streams: [Int: ComputerChannel.StreamToken] = [:]
     /// What it is reading, given up with the page. What it told the computer to do is not.
     private var reads: [UUID: Task<ComputerChannel.Outcome, Never>] = [:]
+    /// Where the page last said it was, in words of its own that nothing here reads: a page iOS made it give up opens there again.
+    private var place: String?
     /// Counts pages, so an event of one never reaches the page that replaced it.
     private var page = 0
     private var ready = false
@@ -191,6 +193,7 @@ public final class SessionWebView: NSObject {
             page += 1
             ready = true
             var start: [String: Any] = ["sessionId": session.id, "workspace": session.workspace, "connected": channel.state == .open, "scale": scale]
+            if let place { start["place"] = place }
             if let starting { start["start"] = ["projects": starting.projects, "begun": starting.begun] as [String: Any] }
             return start
         case "call": return try await call(message)
@@ -228,6 +231,9 @@ public final class SessionWebView: NSObject {
         case "screen":
             let title = message["title"] as? String
             guard title != nil || message["title"] == nil, (title?.utf8.count ?? 0) <= 200 else { throw BridgeRefusal.malformed }
+            let place = message["place"] as? String
+            guard place != nil || message["place"] == nil, (place?.utf8.count ?? 0) <= 2048 else { throw BridgeRefusal.malformed }
+            self.place = place
             showing(true, title.map(Inner.init))
             return nil
         case "project":

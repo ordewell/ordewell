@@ -283,9 +283,9 @@ describe('a new session', () => {
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Codex' })); });
     await waitFor(() => expect((screen.getByRole('switch', { name: 'Codex' }) as HTMLInputElement).checked).toBe(true));
     expect(screen.queryByText('Autonomy')).toBeNull();
-    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Planner and runners');
+    expect(pc.bridge.screen.mock.lastCall?.[0]).toBe('Planner and runners');
     act(() => pc.navigation.goBack());
-    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(pc.bridge.screen.mock.lastCall?.[0]).toBe(undefined);
     expect((await ready()).textContent).toMatch(/Codex|gpt/i);
     goal('Ship it');
     fireEvent.click(startButton());
@@ -394,9 +394,9 @@ describe('the settings of a session', () => {
 
   it('goes back to the session it covered', async () => {
     const pc = await settings();
-    expect(pc.bridge.screen).toHaveBeenLastCalledWith('Settings');
+    expect(pc.bridge.screen.mock.lastCall?.[0]).toBe('Settings');
     act(() => pc.navigation.goBack());
-    expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(pc.bridge.screen.mock.lastCall?.[0]).toBe(undefined);
     expect(screen.queryByRole('heading', { name: 'Session settings' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy();
   });

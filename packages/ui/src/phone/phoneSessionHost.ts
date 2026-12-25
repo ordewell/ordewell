@@ -3,6 +3,7 @@ import type { WebviewToHost } from '../shared/protocol';
 import { lessAskingConfirmation } from '../host/confirmations';
 import { DaemonSessionHost, type DaemonSessionHostOptions } from '../host/DaemonSessionHost';
 import type { Confirm, HostEnv } from '../host/hostEnv';
+import type { ChildPlanPort } from '../host/WebviewHandler';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
 import type { PhoneTransport } from './phoneTransport';
 
@@ -92,6 +93,27 @@ export class PhoneSessionHost extends DaemonSessionHost {
       if (!PHONE_COMMANDS.has(command.slice(1))) return this.say(`${command} is not available on the phone.`);
     }
     return super.handle(msg);
+  }
+
+  /**
+   * A subplanner has a screen of its own here, over the socket its tasks are
+   * read from too, so opening one is the page's to do from wherever it is
+   * asked, and a person's words go to the one on screen.
+   */
+  protected override childPort(pane: ChildPlanPort): ChildPlanPort {
+    return {
+      refresh: () => pane.refresh(),
+      open: async (childId, taskId) => { this.navigator?.openChild?.(childId, taskId); },
+      close: () => undefined,
+      message: (childId, text) => this.childPlan(childId).message(text),
+      answer: (answer) => this.childPlan(answer.childId).answer(answer),
+      plans: () => pane.plans(),
+      tree: (query) => pane.tree(query),
+      stop: (childId, taskId) => pane.stop(childId, taskId),
+      // Its own socket tells its screen what became of an act on it.
+      show: async () => undefined,
+      openTaskLog: async (childId, taskId) => { this.navigator?.openChildTask?.(childId, taskId, taskId); },
+    };
   }
 
   /** Whether the session is there: always, but for one still to be started. */

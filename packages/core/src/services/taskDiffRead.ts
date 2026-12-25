@@ -344,9 +344,10 @@ const lockFree = (invoker: GitInvoker): GitInvoker => ({
  * What a task changed, read from the merges that landed it, in the checkout
  * under `workspace`: each against the tip it merged onto, which is its first
  * parent. A file two of its landings changed counts both and shows both
- * patches.
+ * patches. `belowRoot`: a child plan's task, whose merge is in the plan above
+ * it, so in the checkout only once that plan's work is merged there.
  */
-export async function readLandedDiff(invoker: GitInvoker, workspace: string, landings: readonly HandoffLanding[], options: TaskDiffRead, sides?: SideReader): Promise<TaskDiffResult> {
+export async function readLandedDiff(invoker: GitInvoker, workspace: string, landings: readonly HandoffLanding[], options: TaskDiffRead, sides?: SideReader, belowRoot = false): Promise<TaskDiffResult> {
   if (options.path !== undefined && !allowedPath(options.path)) return taskDiffUnavailable('error', REFUSED_PATH);
   const wanted = landings.filter((landing) => options.repo === undefined || landing.repo === options.repo);
   if (wanted.length === 0) return taskDiffUnavailable('error', `No repository matches "${options.repo}" in this task's landed work.`);
@@ -364,7 +365,7 @@ export async function readLandedDiff(invoker: GitInvoker, workspace: string, lan
     const absent: typeof merges = [];
     for (const landing of merges) {
       const held = await isAncestor(reader, landing.cwd, landing.merge, 'HEAD');
-      if (held === 'no') absent.push(landing);
+      if (held === 'no' && !belowRoot) absent.push(landing);
       else if (held === 'unknown') {
         const kept = await tryGit(reader, landing.cwd, ['cat-file', '-e', `${landing.merge}^{commit}`]);
         if (kept.ok) throw new Error('git could not say whether the checkout holds the landing.');

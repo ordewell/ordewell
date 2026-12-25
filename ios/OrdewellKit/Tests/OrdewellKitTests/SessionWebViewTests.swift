@@ -276,6 +276,18 @@ struct SessionWebViewTests {
         #expect(await waitUntil { (try? await Self.run("return heard.map((h) => h[0]).join()", in: web)) == "back" })
     }
 
+    /// iOS may end the page while the phone is locked: the next one is told where it was, in the page's own words.
+    @Test func aPageMadeAnewIsToldWhereTheLastOneWas() async throws {
+        let isTold = "return String((await post({ type: 'ready' })).place)"
+        #expect(try await Self.run(isTold, in: web) == "undefined")
+        _ = try await post("{ type: 'screen', title: 'Task 1', place: 'the first task' }")
+        #expect(try await post("{ type: 'screen', place: 7 }") == "refused")
+        #expect(try await post("{ type: 'screen', place: 'x'.repeat(2049) }") == "refused")
+        #expect(try await Self.run(isTold, in: web) == "the first task")
+        _ = try await post("{ type: 'screen' }")
+        #expect(try await Self.run(isTold, in: web) == "undefined")
+    }
+
     /// iOS ends the page's process while the app is away: the page comes back, and asks nothing by itself.
     @Test func aScreenThatIsLeftGivesUpWhatItWasReadingAndNotWhatItWasTold() async throws {
         phone.daemon.answers = { _ in nil }
