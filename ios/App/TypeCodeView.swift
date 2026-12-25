@@ -29,9 +29,8 @@ struct TypeCodeView: View {
 
     var body: some View {
         ScrollView {
+            // The field and what came of it first: with large text the keyboard covers the rest.
             VStack(spacing: 20) {
-                Text("On your computer, open Settings > Phones > Pair a phone, or run `ordewell pair`. Type the code under the QR code.")
-                    .multilineTextAlignment(.center)
                 CodeField(text: $typed, takesTyping: search == nil)
                     .padding(.vertical, 16)
                     .padding(.horizontal, 12)
@@ -70,6 +69,10 @@ struct TypeCodeView: View {
                 if problem.canRetry { Button("Try again", action: look).otherAction().padding(.top, 8) }
             }
             .multilineTextAlignment(.center)
+        } else {
+            Text("On your computer, open Settings > Phones > Pair a phone, or run `ordewell pair`. Type the code under the QR code.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
     }
 
