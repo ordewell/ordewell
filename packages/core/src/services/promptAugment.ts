@@ -9,7 +9,7 @@ import { joinPromptParts, type PromptPart } from '../models/PromptPart';
 import { betweenRounds, loopRoundOf, type TaskLoop } from '../models/Loop';
 import { quotedMessageArgs } from './landingMessage';
 import { afterAllReader } from './AfterAll';
-import { REPORT_MAX_CHARS, artifactLines, boundedHandoffLines, findingLines, namedHandoff, openingLines, wordsFrom, type HandoffDigest, type StoredHandoff } from '../models/Handoff';
+import { REPORT_MAX_CHARS, artifactLines, boundedHandoffLines, findingLines, handoffFrom, namedHandoff, openingLines, wordsFrom, type HandoffDigest, type StoredHandoff } from '../models/Handoff';
 import { textHead, textTail } from '../utils/textCut';
 
 const MAX_TAIL_CHARS = 500;
@@ -123,7 +123,7 @@ export function renderPriorOutputs(outputs: PriorOutput[]): string {
       if (o.skipped && !o.handoff && !o.reviewReason && !o.report && !o.logTail) return `${heading}\n${skip}`;
       const reason = o.reviewReason || '(no review note)';
       // Whose words, and that they are data: what a dependency says is never this task's brief (ADR-0057 R3).
-      const output = o.handoff ? `- ${wordsFrom('Handoff', `#${o.label}`)}\n${indent(handoffText(o.handoff, o.label))}`
+      const output = o.handoff ? `- ${handoffFrom(o.handoff, `#${o.label}`)}\n${indent(handoffText(o.handoff, o.label))}`
         : o.report ? `- ${wordsFrom('Report', `#${o.label}`)}\n${indent(dependencyReport(o.report))}`
         : `- ${wordsFrom('Tail', `#${o.label}`)}\n${o.logTail ? indent(o.logTail) : '  (no output captured)'}`;
       const answer = o.handoff?.findingCount ? `Answer its findings ${findingRange(o.handoff.findingCount)}. ` : '';

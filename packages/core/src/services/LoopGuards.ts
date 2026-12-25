@@ -216,6 +216,15 @@ export function stoppedByUser(task: GuardedTask): GuardTrip {
   };
 }
 
+/** The same below the root, where a person's stop holds until a person or the plan above speaks to the subplanner again (ADR-0055 D20). */
+export function stoppedByPerson(task: GuardedTask): GuardTrip {
+  return {
+    key: `person-stopped:${task.id}`,
+    refusal: `Refused: a person stopped ${named(task)}, so it does not start again unless you are asked to start it; nothing was changed. Go on without it, or say in your report or a question what is missing.`,
+    escalation: `Loop guard: I tried to start ${named(task)} after a person stopped it, and was refused. Message me if it should run again.`,
+  };
+}
+
 function reverted(task: Readonly<Task>, field: string): GuardTrip {
   return {
     key: `revert:${task.id}:${field}`,

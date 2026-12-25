@@ -1245,6 +1245,7 @@ export class Session {
       plan: () => this.plan,
       wakeUpsParked: () => this.turns.parked,
       subplanner: () => this.position.answersToParent,
+      askedAt: () => this.position.askedAt,
       userSettings: () => this.userRunSettings(),
       tasks: () => this.store.planTasks,
       startWaits: () => this.orchestrator.planStartWaits(),
@@ -1506,6 +1507,7 @@ export class Session {
       stopTask: (taskId, actor) => {
         // Before it ends: its release can outlast a held event's timer, which must find the stop.
         if (actorAuthority(actor.kind) === 'user') this.supervision.taskStoppedByUser(taskId);
+        if (actor.kind === 'subplanner' && (actor.person || actor.above)) this.supervision.stoppingFromAbove(taskId, actor.person ? 'person' : 'above');
         return this.controls.cancelTask(taskId);
       },
       stopRun: (actor) => this.stopExecution(actor),
@@ -2092,6 +2094,7 @@ export class Session {
         turnUnderWay: () => this.conversation.isTurnInFlight || this.turns.turnRunning,
         limitWaits: () => this.plan?.plannerResend?.at !== undefined,
         opened: () => this.plan !== null || this.opening !== null,
+        stopperAbove: (taskId) => this.supervision.stopperAbove(taskId),
         turns: () => this.turns,
         follow: (input) => this.behindOpening(input) ?? this.turns.follow(input),
         startPlanning: (goal) => this.startPlanning(goal),

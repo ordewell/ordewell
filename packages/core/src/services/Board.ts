@@ -84,8 +84,9 @@ function holdsCheck(said: string, { text, command }: CheckWord): boolean {
 
 /**
  * One node's view of the tree's boards (ADR-0057 R8 to R10): it posts to its
- * own, and reads that and its ancestors' by pull. Nothing here wakes or tells
- * anyone, so it is no channel between siblings (R7). What is stale or contested
+ * own, and reads that and its ancestors' by pull. Nothing here wakes anyone, and
+ * only a subplanner's own `contract` or `scope_change` is told, to the plan above
+ * in one line, so it is no channel between siblings (R7). What is stale or contested
  * is worked out here, as a reader asks, from what the log and git hold.
  */
 export class NodeBoard {

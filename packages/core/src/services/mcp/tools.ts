@@ -659,7 +659,7 @@ const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
 ];
 
 /** What `post` is, said once to whoever holds it (ADR-0057 R7, R8). */
-const POST_TEXT = `Leave an entry on your plan's board: \`read\` with task "${BOARD_REF}" shows the map, and an entry by its reference. Nobody is told and nobody wakes, and it changes nothing of your task or scope.`;
+const POST_TEXT = `Leave an entry on your plan's board: \`read\` with task "${BOARD_REF}" shows the map, and an entry by its reference. It wakes nobody, says whom it told, and changes nothing of your task or scope.`;
 
 /** Has a task's `post`, which takes no planner's entry (ADR-0057 R8), in the place R11 gives it: past the first three, so what follows keeps its order. */
 const TASK_POST = tool<TaskToolHandler, typeof taskPostInput>('post', POST_TEXT, taskPostInput, (h) => h.post?.bind(h) as Run<z.infer<typeof taskPostInput>> | undefined, { readOnlyHint: true });

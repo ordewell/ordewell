@@ -12,6 +12,7 @@ import type { NodeFunding } from './NodeFunding';
 import { PlannerTurnDiscardedError, PlannerTurnStoppedError } from './PlannerConversation';
 import { PERSON_SPOKE, type PlanTurnInput } from './PlanTurns';
 import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanView, type ChildTaskControl, type PlannerTurnReplay, type RunView, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { STOPPED_ABOVE } from './runHolds';
 import type { SlotPool } from './SlotPool';
 import { taskRefOf } from './TaskRefs';
 
@@ -66,6 +67,8 @@ export interface ChildSeatHost {
   turnUnderWay(): boolean;
   /** A usage limit cut its planner's turn, which goes again by itself at the reset. */
   limitWaits(): boolean;
+  /** Who stopped this task of its plan from above it, while it has not been started again. */
+  stopperAbove(taskId: string): string | undefined;
   /** Its conversation is under way, or opening. */
   opened(): boolean;
   turns(): SeatTurns;
@@ -354,12 +357,15 @@ export class ChildSeat implements NodeSeat {
     const label = (task: Task) => `${taskRefOf(planTasks, task.id) ?? `#${task.order}`} ${JSON.stringify(onOneLine(task.title))}`;
     const live = host.runIsLive();
     const open = tasks.filter((task) => task.status !== 'completed' && task.status !== 'skipped');
+    // The line that tells of a stop waits for the next turn, and this one may ask before that.
+    const stoppers = new Map(open.flatMap((task) => { const by = host.stopperAbove(task.id); return by ? [[task.id, by] as const] : []; }));
     return {
       unfinished: [
         ...(tasks.length === 0 ? ['the child plan holds no tasks'] : []),
         ...(live ? ['its run has not settled'] : []),
-        ...open.map((task) => `${label(task)} is ${task.status}`),
+        ...open.map((task) => `${label(task)} is ${task.status}${stoppers.has(task.id) ? `, stopped by ${stoppers.get(task.id)}` : ''}`),
         ...(host.unmerged() ? ['what landed is not merged into the delegated task\'s branch'] : []),
+        ...(stoppers.size > 0 ? [STOPPED_ABOVE] : []),
       ],
       completed: tasks.filter((task) => task.status === 'completed').length,
       live,

@@ -10,14 +10,14 @@ import type { WakeUpTurn } from './PlannerConversation';
 import { namedFirst, Supervisor, WAKE_DEBOUNCE_MS, type DigestReader, type RunEventInput, type SupervisorHost, type SupervisorOptions } from './Supervisor';
 import { cut, endsUnaided, planWakeFacts, type WakeCacheClock } from './WakePolicy';
 import type { StartWait } from './readiness';
-import { SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
+import { stoppedByPerson, SupervisionMemory, type GuardTarget, type GuardTrip } from './LoopGuards';
 import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
 import { executionSummary } from './SessionMessage';
 import { blockingFailures, repeatingChecks } from './blocking';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { reportEnded, researchReport, runUpdateReport } from './taskReport';
 import { researchReportTo } from './ResearchTasks';
-import { heldBy, heldByCall, runHeldDetail, runHolds, runHoldsKey, standingBlock, standingDetail, standingKey, untoldDetail } from './runHolds';
+import { FROM_ABOVE, heldBy, heldByCall, runHeldDetail, runHolds, runHoldsKey, standingBlock, standingDetail, standingKey, untoldDetail } from './runHolds';
 import { taskRefOf } from './TaskRefs';
 import { landedBlockers } from './LandedBlockers';
 import { FAN_OUT_ROLE_WORDS, notedRole } from './PlanFanOut';
@@ -119,6 +119,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   wakeUpsParked(): boolean;
   /** This plan is a child's, with no user above it (ADR-0055 D4). */
   subplanner(): boolean;
+  /** When a person or the plan above last spoke to it, for a child's. */
+  askedAt?(): number;
   /** The user's run settings as they stand now (ADR-0030). */
   userSettings(): GlobalRunSettings;
   /** The plan's task tree, as the guards and the run updates read it. */
@@ -191,6 +193,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
  */
 export class RunSupervision {
   private readonly supervisor: Supervisor;
+  /** The tasks stopped from above this plan and not started again; one reopened starts clear of them, as a Continue asks for them all. */
+  private readonly stoppedAbove = new Map<string, { by: keyof typeof FROM_ABOVE; at: number }>();
   /** What the loop guards remember from the user's start of a run to their next. */
   private readonly guards = new SupervisionMemory();
   /** The run's handoff went out marked as an Act supervisor's, and is owed unmarked unless it merges. */
@@ -429,6 +433,23 @@ export class RunSupervision {
     this.guards.stopped(taskId);
   }
 
+  /** A person, or a planner over this child plan, stops this task: noted as they do, since the call is on record only once the stop has wound down (ADR-0055 D20). */
+  stoppingFromAbove(taskId: string, by: keyof typeof FROM_ABOVE): void {
+    this.stoppedAbove.set(taskId, { by, at: Date.now() });
+  }
+
+  /** Who stopped this task from above its plan, while no start of it went through since. */
+  stopperAbove(taskId: string): string | undefined {
+    const stop = this.stoppedAbove.get(taskId);
+    return stop && FROM_ABOVE[stop.by];
+  }
+
+  /** Whether a person stopped this task and nobody has spoken to its subplanner since. */
+  private personHolds(taskId: string): boolean {
+    const stop = this.stoppedAbove.get(taskId);
+    return stop?.by === 'person' && stop.at > (this.host.askedAt?.() ?? 0);
+  }
+
   /** The user asked for a start, which ends their Stop whatever the run's state: not every start opens a run of its own (ADR-0029). */
   userStarting(): void {
     this.supervisor.userStarted();
@@ -473,7 +494,7 @@ export class RunSupervision {
     const byId = new Map(flattenTasks([...plan]).map((t) => [t.id, t]));
     let raised = false;
     for (const taskId of standingCandidates(plan, waits)) {
-      if (this.told.has(taskId) || this.guards.allStopped([taskId])) continue;
+      if (this.told.has(taskId) || this.guards.allStopped([taskId]) || this.stoppedAbove.has(taskId)) continue;
       const standing = standingBlock(plan, waits, taskId);
       if (!standing || standing.holdsBack === 0) continue;
       const task = byId.get(taskId);
@@ -697,7 +718,7 @@ export class RunSupervision {
     this.gather({
       kind: 'run_held',
       taskIds: idle.holds.map((h) => h.taskId),
-      detail: runHeldDetail(idle.holds, describe, (taskId) => heldBy(history, taskId)),
+      detail: runHeldDetail(idle.holds, describe, (taskId) => this.stopperAbove(taskId) ?? heldBy(history, taskId)),
     });
   }
 
@@ -730,7 +751,7 @@ export class RunSupervision {
     const { describe } = this.digestReader();
     for (const taskId of closing ? standingCandidates(plan, waits) : new Set(tasks)) {
       const standing = standingBlock(plan, waits, taskId);
-      if (!standing || standing.holdsBack === 0 || this.guards.allStopped([taskId])) continue;
+      if (!standing || standing.holdsBack === 0 || this.guards.allStopped([taskId]) || this.stoppedAbove.has(taskId)) continue;
       const key = standingKey(standing);
       if (this.standingWoken.get(taskId) === key) continue;
       this.standingWoken.set(taskId, key);
@@ -821,9 +842,12 @@ export class RunSupervision {
     return landed;
   }
 
-  /** The command seam's loop guard: a supervisor's call checked against what this run remembers. */
+  /** The command seam's loop guard: a supervisor's call checked against what this run remembers, and a subplanner's start against a person's stop. */
   readonly guard: LoopGuard = (actor, command: ExecutionCommand, target: GuardTarget | undefined) =>
-    (actor.kind === 'supervisor' ? this.guards.check(command, target, [...this.host.tasks()], this.retryLimit()) : null);
+    (actor.kind === 'supervisor' ? this.guards.check(command, target, [...this.host.tasks()], this.retryLimit())
+      : actor.kind === 'subplanner' && target && STARTING_COMMANDS.has(command.command) && this.personHolds(target.task.id)
+        ? stoppedByPerson({ id: target.task.id, ref: target.ref, title: target.task.title })
+        : null);
 
   /** A call went through the seam: a supervisor's retry is counted, and a hold it left is told. */
   executed(record: ExecutionRecord): void {
@@ -831,7 +855,10 @@ export class RunSupervision {
     // Not caught up as untold: a hold a call left is its caller's, and the idle run_held names who (ADR-0057 R4).
     const held = heldByCall(record);
     if (held) this.told.add(held);
-    else if (record.outcome === 'done' && record.task && STARTING_COMMANDS.has(record.command)) this.told.delete(record.task.id);
+    else if (record.outcome === 'done' && record.task && STARTING_COMMANDS.has(record.command)) {
+      this.told.delete(record.task.id);
+      this.stoppedAbove.delete(record.task.id);
+    }
     // A hold or a skip settles no task, and may be the check's a report waits for.
     this.reportChecked();
   }
