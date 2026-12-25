@@ -124,7 +124,7 @@ describe('subplanners on a phone', () => {
     await toSecond();
     await tap(shown(screen.getAllByRole('button', { name: 'Main planner' })));
     expect(phone.bar()).toBeUndefined();
-    expect(tab(/^Chat/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Plan/).getAttribute('aria-selected')).toBe('true');
   });
 
   it('filters the plan of any level, and finds the filter as it was left', async () => {

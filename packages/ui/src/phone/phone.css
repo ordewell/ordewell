@@ -326,9 +326,9 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-row-status { min-height: 0; font: var(--ow-type-small); }
 .phone .task-row-status-text { white-space: normal; }
 /* The ring says so, and the row opens the task. */
-.phone :is(.task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-status > .task-row-action) { display: none; }
+.phone :is(.task-list:not(.task-list-grouped) .task-summary-row[data-status='not-started'] .task-row-status-text, .task-row-status > .task-row-action) { display: none; }
 /* An answer is one tap from the plan; whatever else a row offers is on its task's own screen. */
-.phone .task-summary-row[data-status] .task-row-status > .task-row-answer { display: inline-flex; align-items: center; min-height: calc(36px / var(--phone-scale)); padding: 0 var(--ow-space-3); border-radius: var(--ow-radius-pill); font: var(--ow-type-label); }
+.phone .task-list .task-summary-row[data-status] .task-row-status > .task-row-answer { display: inline-flex; align-items: center; min-height: calc(36px / var(--phone-scale)); padding: 0 var(--ow-space-3); border-radius: var(--ow-radius-pill); font: var(--ow-type-label); }
 
 /* The plans under a subplanner's row, each a line a finger can take. */
 .phone .plan-group-fold { min-height: calc(44px / var(--phone-scale)); margin: calc(-1 * var(--ow-space-2)) 0; font: inherit; }

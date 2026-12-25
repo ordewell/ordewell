@@ -642,6 +642,9 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
           density={asRow ? 'row' : undefined} idleSince={idleSince} status={look} line={look && place && planRowLine(place, look, idleSince)}>
           {asks && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer in ${asks.plan.title}`}
             onClick={(e) => { e.stopPropagation(); branches!.open(asks.plan.sessionId, asks.taskId); }}>Answer</button>}
+          {asRow && !expanded && place?.standing === 'stuck' && row.status === 'failed' && row.actions.includes('retry') && onRetry && (
+            <button type="button" className="task-row-action" aria-label={`Retry ${task.title}`} onClick={(e) => { e.stopPropagation(); onRetry(task.id); }}>Retry</button>
+          )}
           {asRow && openSubplanner}
           {asRow ? delegated?.stopping && <span className="task-delegated-stopping">{delegated.stopping}</span> : <DelegatedMeta delegated={delegated} />}
           {asRow && approveButton}

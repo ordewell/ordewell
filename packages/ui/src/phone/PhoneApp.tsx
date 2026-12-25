@@ -284,7 +284,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
         </Layer>
         {gone.current.map((childId) => (
           <Layer key={childId} shown={place.childId === childId && place.taskId === undefined && !settings}>
-            <Trail onMain={() => toMain('chat')} above={pathTo(childId, known).slice(0, -1).map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
+            <Trail onMain={() => go(MAIN)} above={pathTo(childId, known).slice(0, -1).map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
             {sent.message && sent.childId === childId && <p className="phone-notice" role="status">{sent.message}</p>}
             <ChildScreen childId={childId} host={host} look={looks[childId] ?? {}} onLook={(look) => setLook(childId, look)} {...(land?.childId === childId ? { land } : {})}
               composer={composer} answers={answers} onOpenTask={(task) => openRow(childId, task)} onOpenChild={openChild} />
@@ -296,7 +296,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, kept }: { ho
               <TaskScreen taskId={place.taskId} host={host} transport={transport} onAnswer={() => toMain('needs')} subplanner={subplanner} />
             ) : (
               <>
-                <Trail onMain={() => toMain('chat')} above={path.map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
+                <Trail onMain={() => go(MAIN)} above={path.map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
                 <ChildTaskScreen childId={place.childId} taskId={place.taskId} host={host} transport={transport} onAnswer={() => openChild(place.childId!, place.taskId)} />
               </>
             )}
