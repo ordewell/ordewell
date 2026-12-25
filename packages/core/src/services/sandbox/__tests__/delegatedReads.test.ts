@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { delegatedReads } from '../delegatedReads';
 
 /** What a child plan's sealed runs read of the user's checkout, and what a repository cannot add to it. */
@@ -29,7 +29,10 @@ describe('the reads of a child plan beyond its worktree', () => {
     init(checkout);
   });
 
-  afterEach(() => rmSync(base, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(base, { recursive: true, force: true });
+  });
 
   it("names the repository's git directory and its installs, a workspace package's included", async () => {
     writeFileSync(join(checkout, 'package.json'), '{"workspaces":["packages/*"]}');
@@ -90,8 +93,9 @@ describe('the reads of a child plan beyond its worktree', () => {
     writeFileSync(join(dir(checkout, folder, 'node_modules', 'app'), 'index.js'), 'live');
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: checkout, input: 'committed', encoding: 'utf8' }).trim();
     git(checkout, '-c', 'core.precomposeunicode=false', '-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${spelling}/node_modules/app/index.js`);
+    // An accented folder is never named, and neither is one that differs in case alone, even where they are two.
     const apart = !existsSync(join(checkout, spelling));
-    expect((await reads()).installs).toEqual(apart && spelling !== 'Src' ? [join(checkout, folder, 'node_modules')] : []);
+    expect((await reads()).installs).toEqual(apart && folder === 'src' && spelling !== 'Src' ? [join(checkout, folder, 'node_modules')] : []);
   });
 
   it.skipIf(process.platform === 'win32')('leaves out a folder whose name holds a backslash, which Windows cannot hold', async () => {
@@ -116,6 +120,27 @@ describe('the reads of a child plan beyond its worktree', () => {
     dir(checkout, 'vendor');
     writeFileSync(join(dir(checkout, '.venv'), '.gitignore'), '*\n');
     expect((await reads()).installs).toEqual([join(checkout, '.venv')]);
+  });
+
+  it('leaves out a folder with new source in it that a pattern keeps, or that a repository says it ignores', async () => {
+    writeFileSync(join(checkout, 'package.json'), '{"workspaces":["src"]}');
+    writeFileSync(join(checkout, '.gitignore'), 'vendor/*\n!vendor/ours\n.ordewell-install\n');
+    writeFileSync(join(dir(checkout, 'vendor', 'ours'), 'new.go'), '');
+    writeFileSync(join(dir(checkout, 'src', 'node_modules', 'app'), 'index.js'), '');
+    expect((await reads()).installs).toEqual([]);
+  });
+
+  it.each(['node_modules/acme', 'node_modules/@acme/lib', 'vendor/github.com/acme/lib'])('leaves out an install with a clone at %s', async (at) => {
+    init(checkout, at);
+    expect((await reads()).installs).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('runs no git the repository holds, whatever the PATH (Windows seals nothing, so asks nothing)', async () => {
+    dir(checkout, 'node_modules');
+    writeFileSync(join(checkout, 'git'), `#!/bin/sh\ntouch '${join(base, 'ran')}'\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `:.:${process.env.PATH}`);
+    expect((await reads()).installs).toEqual([join(checkout, 'node_modules')]);
+    expect(existsSync(join(base, 'ran'))).toBe(false);
   });
 
   it("starts nothing the repository's config names, and takes no answer from an index it cannot read whole", async () => {

@@ -91,15 +91,15 @@ below, and on Linux but for what `/etc/hosts` lists), so no path is asked about.
   the tree's state root down. A link anywhere on the way, one that is the
   folder itself included, leaves it out, and so does a `.git` that is a file,
   since a repository can commit the first and a task can write the second. A
-  name does not make an install. Git must ignore the folder, the checkout's own
-  index must track nothing in it, whatever a task did to it in its worktree,
-  and it must be in no nested repository; `.venv` and `vendor` must hold no
-  repository or Ordewell workspace just inside them either. Folders are
-  compared as the file system does, which folds case and accents git tells
-  apart. The two git reads behind this (`check-ignore`, `ls-files`) run outside
-  the seal before each run, so they start nothing the repository's config names,
-  a lazy fetch included (ADR-0028), and where git does not say, there is no
-  install. At most 128 install folders are named, a
+  name does not make an install. Git must ignore the folder and all that is in
+  it, the checkout's own index must track nothing there, whatever a task did to
+  it in its worktree, and it must be in no nested repository and hold none, nor
+  an Ordewell workspace, where a package goes. Folders are compared as the file
+  system does, which folds case and accents git tells apart, and one whose name
+  is not ASCII is never an install. The git reads behind this (`check-ignore`,
+  `ls-files`) run outside the seal before each run, so they start nothing the
+  repository's config names, a lazy fetch included (ADR-0028), and where git
+  does not say, there is no install. At most 128 install folders are named, a
   repository's own before its packages', since Seatbelt compiles the profile
   for every command in a time that grows with the square of their number. The
   rest of the checkout stays closed: its source, a linked `.env`, and all of
