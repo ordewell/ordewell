@@ -482,7 +482,7 @@ the child cannot reach follows it in the parent's plan.**
   that thinks. One pool counts every attempt in the tree against the root's limit, but
   for a delegated task, which works through its children and would deadlock with them,
   and a script that only waits outside the checkout. A delegated task opens with every
-  slot taken, and no planner's turn takes or waits for a slot, at any depth.
+  slot taken, its worktree's setup command included, one at a time, and no planner's turn takes or waits for a slot, at any depth.
   - The pool refuses at the claim, and readiness stays each Session's own: it counts
     that Session's attempts that hold a slot, so a task the pool refused stays ready
     and its run is not settled, and no child parks on `waitOnUser` for a slot.
@@ -510,8 +510,9 @@ the child cannot reach follows it in the parent's plan.**
     keep going first, the oldest is let past the ceiling, one each ten minutes
     (`TURN_WAIT_MS`), so none waits for ever.
   - What a subplanner runs itself is no way round the limit. A script is a task and
-    takes a slot. A command is a read or sealed: a minute, 4 GiB, no network and the
-    workspace read-only (ADR-0036 S1). Nothing bounded how many ran at once, so a tree
+    takes a slot. A command is a read, one the user's own allowlist lets run, for two
+    minutes, or sealed: a minute, 4 GiB, no network and the workspace read-only
+    (ADR-0036 S1). Nothing bounded how many ran at once, so a tree
     runs 4 of them (`MAX_COMMANDS_AT_ONCE`), the rest waiting. A harness's own shell,
     where the user turned it on (ADR-0036 N1), is not counted.
   - A usage limit found by one node holds for the whole tree: `LimitPauses`' waits

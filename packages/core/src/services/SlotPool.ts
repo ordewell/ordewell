@@ -40,7 +40,7 @@ export const MAX_TURNS_AT_ONCE = 8;
 /** How long the turns past that wait before one is let in all the same: no turn is held for ever by turns that do not end. */
 export const TURN_WAIT_MS = 10 * 60_000;
 
-/** How many commands subplanners run themselves at once across a tree: each is a read or sealed, and a sealed one may hold 4 GiB (ADR-0036 S1). */
+/** How many commands subplanners run themselves at once across a tree: each is short, but a sealed one may hold 4 GiB (ADR-0036 S1). */
 export const MAX_COMMANDS_AT_ONCE = 4;
 
 /** How many `wait` scripts, those that work outside the checkout, a tree runs at once: a bound on a runaway plan, not a setting. */
@@ -170,6 +170,8 @@ export class SlotPool {
         live = false;
         this.turns -= 1;
         this.offerTurns();
+        // Nothing says the user raised the limit: each end asks.
+        this.offerSlots();
       },
     };
   }

@@ -144,8 +144,10 @@ describe('StartLedger owed starts', () => {
   it('a claim takes the reopen a Continue owed the task, once', () => {
     const { ledger } = ledgerOf();
     ledger.oweReopen('a', REOPEN);
+    expect([ledger.owesReopen('a'), ledger.owesReopen('b')]).toEqual([true, false]);
     expect(ledger.claimed('b')).toBeNull();
     expect(ledger.claimed('a')).toEqual(REOPEN);
+    expect(ledger.owesReopen('a')).toBe(false);
     expect(ledger.claimed('a')).toBeNull();
   });
 

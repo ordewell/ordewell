@@ -306,6 +306,20 @@ describe('one pool across a tree (ADR-0055 D18)', () => {
       expect(opened).toEqual([]);
     });
 
+    it('offers the slots again as a turn ends, so a limit raised meanwhile reaches who was refused', async () => {
+      let limit = 1;
+      const pool = new SlotPool(() => limit);
+      const [root, a, b] = [node(), node(), node()];
+      for (const one of [root, a, b]) pool.join(one);
+      const turn = granted(pool.take(a, TURN));
+      granted(pool.take(root, task('long')));
+      expect(pool.take(b, task('b1'))).toHaveProperty('refused');
+      limit = 2;
+      turn.free();
+      await flushed();
+      expect(b.tick).toHaveBeenCalledTimes(1);
+    });
+
     it('opens a planner something below it asked ahead of those that waited longer', () => {
       const { running, kept: [a, b, c], opened } = crowded(3);
       c.asks = true;

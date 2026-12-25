@@ -32,7 +32,7 @@ The research measured one daemon and read the limits above it, on 2026-10-31:
 
 ## Decision
 
-**A node is a row and a live session is a slot. What limits scale is provider limits, memory per harness,
+**A node is a row and a working task is a slot. What limits scale is provider limits, memory per harness,
 merge verification and money, not the control plane. One machine runs tens of live sessions; a tree may hold
 thousands of nodes over its life. Tens of thousands live is not a goal for a tool one person runs. Large trees
 need API or cloud-provider credentials: a subscription login is for ordinary individual use.**

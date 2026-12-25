@@ -489,6 +489,52 @@ describe('what waits for a slot another Session holds is a wait, not a failure (
     expect(env.childPlans.spawnedIds()).toEqual(['d']);
   });
 
+  describe('a delegated task whose work conflicts', () => {
+    /** `d` landed on a conflict its repair is owed for. */
+    async function conflicted(limit: number) {
+      const isolation = new FakeWorktreeIsolation();
+      isolation.outcomes.set('d', 'conflict');
+      const env = shared({ value: limit }, isolation);
+      const children: FakeRunnerSession[] = [];
+      env.childPlans.runner.spawn.mockImplementation(async ({ taskId }) => {
+        const session = new FakeRunnerSession(`child-${children.length}`, taskId, 'child-session');
+        children.push(session);
+        return session;
+      });
+      env.orchestrator.loadPlan([task('d', 1, { type: 'delegated', goal: 'do d', budget: { tokens: 3_000_000 }, protectedPaths: ['tests/'] })]);
+      // It opens with the only slot taken.
+      const slot = env.held();
+      await env.orchestrator.approveReview();
+      await until(() => children.length === 1);
+      return { ...env, children, slot, lands: () => children[0].reportComplete({ status: 'done', summary: 'Done.' }) };
+    }
+
+    it('has its repair, a runner\'s work, wait for a slot and hold it', async () => {
+      const { run, slot, lands, held } = await conflicted(1);
+      lands();
+      await settled();
+      expect(run.spawnedIds()).toEqual([]);
+      slot.free();
+      await until(() => run.spawnedIds().includes('d'));
+      expect(held).toThrow('already running');
+    });
+
+    it('goes on in its child plan when continued, on no slot, a repair left or not', async () => {
+      const { orchestrator, children, slot, lands, held } = await conflicted(1);
+      const release = orchestrator.holdStarts();
+      lands();
+      await settled();
+
+      await orchestrator.continueTask('d', 'Go on.');
+      release();
+      await settled();
+
+      expect(children).toHaveLength(2);
+      slot.free();
+      expect(held().holdsSlot).toBe(true);
+    });
+  });
+
   it('a repair owed stays owed, and starts when the sibling\'s slot frees', async () => {
     const isolation = new FakeWorktreeIsolation();
     isolation.outcomes.set('a', 'conflict');
