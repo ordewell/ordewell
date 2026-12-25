@@ -34,12 +34,13 @@ function task(id, order, title, extra = {}) {
   };
 }
 
-export function phoneSession(now = Date.now()) {
+/** `count`: how many tasks the main plan has, for a look at a plan of weeks. */
+export function phoneSession(now = Date.now(), count = 28) {
   const at = (minutes) => new Date(now + minutes * 60_000).toISOString();
   const id = 'session-0123456789abcdef0123456789abcdef';
   const goal = 'Move the upload pipeline to the new storage layer, without losing a file';
 
-  const tasks = Array.from({ length: 28 }, (_, i) => task(`t${i + 1}`, i + 1, i < WORK.length ? WORK[i] : `${WORK[i % WORK.length]} (part ${Math.floor(i / WORK.length) + 1})`, i > 6 ? { dependencies: [`t${i - 6}`] } : {}));
+  const tasks = Array.from({ length: count }, (_, i) => task(`t${i + 1}`, i + 1, i < WORK.length ? WORK[i] : `${WORK[i % WORK.length]} (part ${Math.floor(i / WORK.length) + 1})`, i > 6 ? { dependencies: [`t${i - 6}`] } : {}));
   tasks[10] = task('t11', 11, 'Rework the import screen', { type: 'delegated', goal: 'Rework the import screen, its tests and its docs', prompt: undefined });
 
   const say = (role, content, minute, extra = {}) => ({ role, content, timestamp: at(minute), ...extra });
@@ -94,20 +95,28 @@ export function phoneSession(now = Date.now()) {
       guide: { why: 'It found files it cannot convert, and was told to ask before it deletes.', recommended: { option: 'reject', reason: 'Nothing is lost while they stay.' }, effects: { approve: 'Deletes the 14 files.', reject: 'Keeps them and goes on.' }, afterwards: { byItself: true, text: 'The run carries on by itself.' } },
     },
     { id: 'failed:t5:1', kind: 'failed', task: { id: 't5', ref: '#5', title: WORK[4] }, attempt: 1, reason: 'Task #5 failed on attempt 1.', options: [{ id: 'retry', label: 'Retry' }, { id: 'skip', label: 'Skip' }] },
+    {
+      id: 'checkpoint:child-fields:g3:1', kind: 'checkpoint', plan: { sessionId: 'child-fields', node: 'node-fields', titles: ['Rework the import screen', 'Rework the import form and its fields'] }, task: { id: 'g3', ref: '#3', title: 'Remove the old field and what reads it' }, attempt: 1,
+      reason: 'Checkpoint: The old field is still read by two screens. Remove it there too?', options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }],
+    },
   ];
 
   const child = (key, parent, taskId, depth, title, state) => ({ sessionId: `child-${key}`, node: `node-${key}`, parent, taskId, title, depth, state });
   const children = [
     child('import', id, 't11', 1, 'Rework the import screen', 'working'),
-    child('fields', 'child-import', 'c2', 2, 'Rework the import form and its fields', 'parked'),
+    { ...child('fields', 'child-import', 'c2', 2, 'Rework the import form and its fields', 'parked'), leftToPerson: ['g3'] },
   ];
+  const row = (entry, below, list) => ({
+    node: entry.node, sessionId: entry.sessionId, title: entry.title, depth: entry.depth, state: entry.state, status: 'in_progress', below,
+    tasks: { pending: 0, running: 1, awaiting: 0, blocked: 0, completed: 1, failed: 0, skipped: 0, ...(list === undefined ? {} : { pending: list - 2 }) }, tokens: { spent: 412_000, left: 1_588_000 },
+  });
   const childPlan = (entry, list) => ({
     child: entry, goal: entry.title,
     plan: { ...plan, tasks: list, decisionRecord: undefined, conversationHistory: [say('user', entry.title, -50), say('assistant', `The plan has ${list.length} tasks.`, -48)] },
-    run: asRun(list.map(liveTask)), position: { stream: 'drawn', seq: 0 },
+    run: asRun(list.map((one, i) => (one.id === 'g3' ? { ...one, ...STATUSES[2][1], checkpoint: 'The old field is still read by two screens. Remove it there too?' } : liveTask(one, i)))), row: row(entry, entry.depth === 1 ? 1 : 0, list.length), position: { stream: 'drawn', seq: 0 },
   });
   const importTasks = [task('c1', 1, 'List what the import screen does today'), task('c2', 2, 'Rework the import form and its fields', { type: 'delegated', goal: 'Rework the form' }), task('c3', 3, 'Write its tests')];
-  const fieldTasks = [task('g1', 1, 'Split the form into fields'), task('g2', 2, 'Check each field as it is typed')];
+  const fieldTasks = [task('g1', 1, 'Split the form into fields'), task('g2', 2, 'Check each field as it is typed'), task('g3', 3, 'Remove the old field and what reads it')];
 
   const log = (attempt) => ({
     attempt,
@@ -125,6 +134,7 @@ export function phoneSession(now = Date.now()) {
     id, saved,
     live: {
       // Agents that are all signed in, where the throwaway home has none.
+      tree: { from: 1, total: children.length, plans: children.map((entry) => row(entry, entry.depth === 1 ? 1 : 0)) },
       settings: { aiProvider: 'claude-code', orchestratorModel: 'opus', plannerThinkingEffort: 'high' },
       runners: [['claude-code', 'Claude Code'], ['codex', 'Codex'], ['opencode', 'OpenCode']].map(([runner, name]) => ({ id: runner, name, displayName: name, enabled: true, installed: true, usable: true, version: '1.0.0', auth: { state: 'signed-in' } })),
       modelsByRunner: Object.fromEntries(RUNNERS.map(([runner, model, label]) => [runner, [{ modelId: model, modelLabel: label, variants: [] }]])),

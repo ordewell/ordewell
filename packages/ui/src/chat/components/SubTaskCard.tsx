@@ -144,7 +144,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
   };
 
   return (
-    <div className="task-with-controls subtask-with-controls" data-status={statusId}>
+    <div className="task-with-controls subtask-with-controls" data-status={statusId} data-subtask-id={task.id}>
       <div className={`subtask-card ${expanded ? 'expanded' : ''}`}>
         <div className="subtask-card-header" onClick={() => setExpanded(!expanded)}>
           <TaskCheck row={row} />

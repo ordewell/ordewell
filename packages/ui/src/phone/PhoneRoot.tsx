@@ -51,5 +51,5 @@ export function PhoneRoot({ start, bridge, transport, navigation, onSettings }: 
   if (start.start && !started) {
     return <StartScreen host={host} transport={transport} navigation={navigation} projects={start.start.projects} onProject={choose} goal={goal} onGoal={setGoal} />;
   }
-  return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} />;
+  return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} kept={start.place} />;
 }

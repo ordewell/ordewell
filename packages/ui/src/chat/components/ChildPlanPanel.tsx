@@ -14,7 +14,7 @@ import TreePlans from './TreePlans';
 import PlanHeader, { goalTitle } from './PlanHeader';
 
 /** The questions this plan draws a form for, as task id and question: a refused answer to any other has no form to return to. */
-function offeredQuestions(plan: ChildPlanView['plan'], run: readonly RunTask[]): Set<string> {
+export function offeredQuestions(plan: ChildPlanView['plan'], run: readonly RunTask[]): Set<string> {
   const offered = new Set<string>();
   const walk = (tasks: readonly SurfaceTask[]) => {
     for (const task of tasks) {
@@ -99,7 +99,7 @@ export interface ChildNotice { childId: string; message: string }
 export const NO_CHILD_NOTICE: ChildNotice = { childId: '', message: '' };
 
 /** The plans between the root and this child, outermost first; `whole` is false where the tree has not been told of one yet. */
-function plansAbove(child: ChildPlanEntry, tree: readonly ChildPlanEntry[]): { above: ChildPlanEntry[]; whole: boolean } {
+export function plansAbove(child: ChildPlanEntry, tree: readonly ChildPlanEntry[]): { above: ChildPlanEntry[]; whole: boolean } {
   const above: ChildPlanEntry[] = [];
   let at = child;
   while (at.depth > 1) {
@@ -116,7 +116,7 @@ function plansAbove(child: ChildPlanEntry, tree: readonly ChildPlanEntry[]): { a
  * first message, so the goal is drawn as that message until it arrives, and
  * never a second time beside it.
  */
-function withGoal(blocks: DisplayBlock[], goal: string | undefined): DisplayBlock[] {
+export function withGoal(blocks: DisplayBlock[], goal: string | undefined): DisplayBlock[] {
   const text = goal?.trim();
   if (!text) return blocks;
   const first = blocks.find((block) => block.type === 'message' && block.role === 'user');
@@ -125,7 +125,7 @@ function withGoal(blocks: DisplayBlock[], goal: string | undefined): DisplayBloc
 }
 
 /** What the plan spent and has left, and what it cannot go on without. The words after "Waits for" may be an author's, so they are text and nothing else. */
-function PlanFacts({ row }: { row: TreePlanRow }) {
+export function PlanFacts({ row }: { row: TreePlanRow }) {
   if (!row.tokens && !row.waitsFor) return null;
   return <div className="child-plan-facts">
     {row.tokens && <p>{formatTokenCount(row.tokens.spent)} tokens spent, {formatTokenCount(row.tokens.left)} left</p>}
@@ -133,14 +133,15 @@ function PlanFacts({ row }: { row: TreePlanRow }) {
   </div>;
 }
 
-/** The planner's composer, for a child: Enter sends and Shift+Enter takes a new line. A child takes words alone, so no commands and no files. */
-function ChildMessageBox({ composer, title }: { composer: ChildComposer; title: string }) {
+/** The planner's composer, for a child: Enter sends and Shift+Enter takes a new line, and on a phone Return does. A child takes words alone, so no commands and no files. */
+export function ChildMessageBox({ composer, title }: { composer: ChildComposer; title: string }) {
+  const touch = useTouch();
   return <form className="chat-input child-plan-message" onSubmit={(event) => { event.preventDefault(); composer.send(); }}>
     <div className="chat-input-wrapper"><div className="chat-input-inner"><div className="chat-input-row">
-      <textarea aria-label="Message subplanner" placeholder={`Message ${title}…`} rows={2} value={composer.text}
+      <textarea aria-label="Message subplanner" placeholder={touch ? 'Message this subplanner…' : `Message ${title}…`} rows={touch ? 1 : 2} value={composer.text}
         onChange={(event) => composer.write(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (touch || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           composer.send();
         }} />
@@ -183,7 +184,6 @@ interface ChildPlanPanelProps {
 export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, land, listed, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
   const { child } = view;
   const childId = child.sessionId;
-  const touch = useTouch();
   const heading = useRef<HTMLHeadingElement>(null);
   const tasks = useRef<HTMLElement>(null);
   // Not child.refused: that is a message's refusal, and an answer opens no turn.
@@ -201,7 +201,7 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
   const plan = (view.plan?.tasks ?? []) as Task[];
   const rows = useMemo(() => childTaskRows(plan, view.run.tasks), [view]);
   // An older daemon sends no row, and has no view of the tree either.
-  const below = touch ? 0 : view.row?.below ?? 0;
+  const below = view.row?.below ?? 0;
   const progress = planProgressCount<Task | RunTask>(view.run.tasks.length > 0 ? view.run.tasks : plan);
   const { above, whole } = plansAbove(child, tree);
   const rootTitle = goalTitle(rootGoal);

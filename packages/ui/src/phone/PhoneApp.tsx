@@ -1,20 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { planProgressCount, titledTaskRefOf, withRunStatus } from '@ordewell/core/plan-utils';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { planProgressCount, titledTaskRefOf, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
 import ChatApp, { type ChatLayout } from '../chat/App';
+import { useChildAnswers, useChildDrafts } from '../chat/childDrafts';
+import { ChildQuestions, NO_CHILD_NOTICE, UndeliveredAnswers, type ChildNotice } from '../chat/components/ChildPlanPanel';
 import EscalationInbox from '../chat/components/EscalationInbox';
 import { useEscalationAnswers } from '../chat/components/escalationAnswers';
 import { OpenLinkContext } from '../chat/openLink';
+import { planStatusCounts } from '../chat/planFilter';
 import { runActions } from '../chat/runActions';
 import { TouchContext, type TouchSurface } from '../chat/touch';
 import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
+import { ChildScreen } from './ChildScreen';
 import { PHONE_COMMANDS, type PhoneSessionHost } from './phoneSessionHost';
+import { above, keptText, MAIN, MAIN_PLAN, pathTo, readKept, subplannersOf, type Place, type PlanLook } from './place';
+import { FilteredPlan } from './PlanFilter';
 import { barTitle, useScreen, type PhoneNavigation } from './navigation';
 import type { PhoneTransport } from './phoneTransport';
 import type { OnSettings } from './PhoneRoot';
 import { SettingsScreen, useConnected } from './SettingsScreen';
-import { TaskScreen } from './TaskScreen';
+import { ChildTaskScreen, TaskScreen } from './TaskScreen';
+import { Trail } from './Trail';
 import { useSession } from './useSession';
 
 const TOUCH: TouchSurface = { commands: PHONE_COMMANDS };
@@ -36,10 +43,25 @@ function Surface({ host, layout, onOpenTask }: { host: PhoneSessionHost; layout:
   return (
     <ChatBridgeContext.Provider value={bridge}>
       <OpenLinkContext.Provider value={openLink}>
-        <ChatApp layout={layout} selection={selection} />
+        {/* A task inside a task opens its own screen too, where its card here would only unfold in the list. */}
+        <div className="phone-surface" onClickCapture={(event) => {
+          const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-subtask-id]') : null;
+          if (!inner?.dataset.subtaskId) return;
+          event.stopPropagation();
+          onOpenTask(inner.dataset.subtaskId);
+        }}>
+          <ChatApp layout={layout} selection={selection} />
+        </div>
       </OpenLinkContext.Provider>
     </ChatBridgeContext.Provider>
   );
+}
+
+/** A screen that stays as it was while another is over it, and moves as the app's own do: in from the side, and back from under. */
+function Layer({ shown, first = false, children }: { shown: boolean; first?: boolean; children: ReactNode }): JSX.Element {
+  const covered = useRef(false);
+  if (!shown) covered.current = true;
+  return <div className={`phone-session${covered.current ? ' phone-returns' : first ? '' : ' phone-enters'}`} hidden={!shown}>{children}</div>;
 }
 
 /** What waits on the person (ADR-0053): the chat's own list, with a screen to itself. */
@@ -58,6 +80,11 @@ function NeedsYouList({ host, onOpenTask }: { host: PhoneSessionHost; onOpenTask
     onOpenPlan={(childId, taskId) => { void host.handle({ type: 'openChild', childId, taskId }); }} />;
 }
 
+/** What came of something, until the person has read it. */
+function Said({ text, alert = false, onDone }: { text: string; alert?: boolean; onDone: () => void }): JSX.Element {
+  return <p className="phone-notice phone-problem" role={alert ? 'alert' : 'status'}><span>{text}</span> <button type="button" className="phone-link" onClick={onDone}>OK</button></p>;
+}
+
 /** Run and Stop, over the plan they act on. Merging is the handoff card's, in the plan itself. */
 function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
   const { state, readOnly } = useSession(host);
@@ -73,16 +100,23 @@ function RunBar({ host }: { host: PhoneSessionHost }): JSX.Element | null {
 }
 
 /**
- * The session screen: Chat, Plan and Needs you, one at a time, and a task over
- * them. All three stay mounted, so a draft and a place in the conversation
- * outlive a look at the plan. The app draws the title, the way back and what
- * the connection is doing (navigation.ts).
+ * The session screen: Chat, Plan and Needs you, one at a time, and over them a
+ * subplanner, one inside it, and a task of any of them (place.ts). What was
+ * gone through to get there stays mounted, so a draft and a place in the
+ * conversation outlive a look further down. The app draws the title, the way
+ * back and what the connection is doing (navigation.ts).
  */
-export function PhoneApp({ host, transport, navigation, onSettings }: { host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings }): JSX.Element {
+export function PhoneApp({ host, transport, navigation, onSettings, kept }: { host: PhoneSessionHost; transport: PhoneTransport; navigation: PhoneNavigation; onSettings?: OnSettings; /** Where the page before this one was. */ kept?: string }): JSX.Element {
   const session = useSession(host);
-  const { state } = session;
-  const [view, setView] = useState<View>('chat');
-  const [taskId, setTaskId] = useState<string | null>(null);
+  const { state, children: tree } = session;
+  const [was] = useState(() => readKept(kept));
+  const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
+  const [looks, setLooks] = useState<Readonly<Record<string, PlanLook>>>(was?.looks ?? {});
+  const setLook = useCallback((plan: string, look: PlanLook) => setLooks((now) => ({ ...now, [plan]: look })), []);
+  const main = looks[MAIN_PLAN] ?? {};
+  const view: View = main.view === 'plan' || main.view === 'needs' ? main.view : 'chat';
+  const setView = useCallback((next: View) => setLooks((now) => ({ ...now, [MAIN_PLAN]: { ...now[MAIN_PLAN], view: next } })), []);
+  const atMain = place.childId === undefined && place.taskId === undefined;
   const [settings, setSettings] = useState(false);
   useEffect(() => onSettings?.(() => setSettings(true)), [onSettings]);
   const waiting = state.run.escalations?.length ?? 0;
@@ -90,40 +124,78 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
   const { done, total } = planProgressCount(tasks);
 
   // A session that waits on the person opens on what it waits for, until they choose for themselves: writing here is choosing.
-  const chosen = useRef(false);
+  const chosen = useRef(was !== undefined);
   useEffect(() => {
     if (!chosen.current && waiting > 0) setView('needs');
     if (waiting > 0) chosen.current = true;
-  }, [waiting]);
-  const choose = (next: View): void => { chosen.current = true; setView(next); };
+  }, [waiting, setView]);
+  const choose = useCallback((next: View): void => { chosen.current = true; setView(next); }, [setView]);
+  const toMain = useCallback((next: View): void => { setPlace(MAIN); choose(next); }, [choose]);
 
   // The chat draws an error where it is read; on every other view it is said here.
   const [problem, setProblem] = useState('');
   useEffect(() => host.port('problems').subscribe((msg) => { if (msg.type === 'showError') setProblem(msg.error); }), [host]);
-  const inChat = view === 'chat' && taskId === null && !settings;
+  const inChat = view === 'chat' && atMain && !settings;
   useEffect(() => { if (inChat) setProblem(''); }, [inChat, problem]);
 
-  const openTask = useCallback((id: string) => { chosen.current = true; setTaskId(id); }, []);
+  // What a person writes and answers below is kept here, above the screens it is written on.
+  const below = useMemo(() => host.port('below'), [host]);
+  const [notice, setNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
+  const composer = useChildDrafts(below, setNotice);
+  const answers = useChildAnswers(below, setNotice);
+  useEffect(() => below.subscribe((msg) => { if (msg.type === 'childNotice') setNotice({ childId: msg.childId, message: msg.message }); }), [below]);
+
+  const [land, setLand] = useState<{ childId: string; taskId: string }>();
+  const go = useCallback((to: Place) => { chosen.current = true; setNotice(NO_CHILD_NOTICE); setPlace(to); }, []);
+  const openTask = useCallback((taskId: string) => go({ taskId }), [go]);
+  const openChild = useCallback((childId: string, taskId?: string) => {
+    if (taskId !== undefined) {
+      setLand({ childId, taskId });
+      setLook(childId, { view: 'plan' });
+    }
+    go({ childId });
+  }, [go, setLook]);
+  const openChildTask = useCallback((childId: string, taskId: string) => go({ childId, taskId }), [go]);
   useEffect(() => {
-    host.setNavigator({ openTask, openFile: () => undefined, showPlan: () => choose('plan'), showPlanner: () => { setTaskId(null); choose('chat'); } });
+    host.setNavigator({ openTask, openChild, openChildTask, openFile: () => undefined, showPlan: () => choose('plan'), showPlanner: () => toMain('chat') });
     return () => host.setNavigator(null);
-  }, [host, openTask]);
+  }, [host, openTask, openChild, openChildTask, choose, toMain]);
+
+  /** A row of a plan: a delegated task is its subplanner, once it has one. */
+  const openRow = (holder: string | undefined, task: { id: string; type: string }): void => {
+    const { current } = task.type === 'delegated' ? subplannersOf(holder ?? host.sessionId, task.id, tree) : {};
+    if (current) openChild(current.sessionId);
+    else go({ ...(holder === undefined ? {} : { childId: holder }), taskId: task.id });
+  };
+  /** A question waiting below is on one of the plan's tasks: land on the first. */
+  const openWaiting = (childId: string): void => openChild(childId, tree.find(({ sessionId }) => sessionId === childId)?.leftToPerson?.[0]);
+
+  const path = pathTo(place.childId, tree);
+  // Only what was gone through is drawn: one opened from afar has its plans above it still to be read.
+  const gone = useRef<readonly string[]>([]);
+  gone.current = path.filter((id) => id === place.childId || gone.current.includes(id));
+  const nameOf = (childId: string): string => tree.find(({ sessionId }) => sessionId === childId)?.title ?? host.childPlan(childId).getSnapshot().view?.child.title ?? 'Subplanner';
 
   const connected = useConnected(transport);
   const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
-  const inner = settings ? 'Settings' : taskId !== null ? barTitle(titledTaskRefOf(tasks, taskId) ?? 'Task') : undefined;
-  const leave = useCallback(() => { if (settings) setSettings(false); else setTaskId(null); }, [settings]);
+  const holds = place.childId === undefined ? tasks : host.childPlan(place.childId).getSnapshot().view?.plan?.tasks ?? [];
+  const inner = settings ? 'Settings'
+    : place.taskId !== undefined ? barTitle(titledTaskRefOf(holds, place.taskId) ?? 'Task')
+      : place.childId !== undefined ? barTitle(nameOf(place.childId)) : undefined;
+  const back = useRef(() => undefined as void);
+  back.current = () => { if (settings) setSettings(false); else go(above(place, tree)); };
+  const leave = useCallback(() => back.current(), []);
   // The session is drawn under the one loading sign, so it is whole when the sign goes. A step behind the host, as each chat instance is.
   const drawn = host.showing && session.conversation === 'drawn';
   const [ready, setReady] = useState(drawn);
   useEffect(() => setReady(drawn), [drawn]);
   const lost = host.showing && session.conversation === 'lost';
-  useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave);
-  // The session comes back from under the screen that left it, as the app's own screens do.
-  const covered = useRef(false);
-  const returns = covered.current && inner === undefined;
-  if (inner !== undefined) covered.current = true;
+  useScreen(navigation, ready || failed || lost, ready ? inner : undefined, leave, ready ? keptText({ place, looks }, tree) : kept);
+  // The name of what is on screen may come with its plan, a moment after it.
+  const [, named] = useState(0);
+  const { childId: at } = place;
+  useEffect(() => (at === undefined ? undefined : host.childPlan(at).subscribe(() => named((n) => n + 1))), [host, at]);
 
   if (!host.showing) {
     return (
@@ -142,6 +214,9 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
       </main>
     );
   }
+
+  const { current: carries } = place.taskId === undefined || place.childId !== undefined ? {} : subplannersOf(host.sessionId, place.taskId, tree);
+  const subplanner = carries && (() => openChild(carries.sessionId));
 
   const tab = (id: View, label: string, note: string | undefined, spoken: string): JSX.Element => (
     <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={view === id} aria-controls={`view-${id}`} aria-label={spoken}
@@ -165,9 +240,9 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
           </div>
         )}
         {problem && !inChat && (
-          <p className="phone-notice phone-problem" role="alert"><span>{problem}</span> <button type="button" className="phone-link" onClick={() => setProblem('')}>OK</button></p>
+          <Said alert text={problem} onDone={() => setProblem('')} />
         )}
-        <div className={returns ? 'phone-session phone-returns' : 'phone-session'} hidden={inner !== undefined}>
+        <Layer first shown={atMain && !settings}>
           <div className="phone-tabs" role="tablist" aria-label="Session">
             {tab('chat', 'Chat', undefined, 'Chat')}
             {tab('plan', 'Plan', total > 0 ? `${done}/${total}` : undefined, total > 0 ? `Plan, ${done} of ${total} done` : 'Plan')}
@@ -181,18 +256,39 @@ export function PhoneApp({ host, transport, navigation, onSettings }: { host: Ph
             <Surface host={host} layout="conversation" onOpenTask={openTask} />
           </section>
           <section className="phone-view" id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden={view !== 'plan'}>
-            <div className="phone-scroll"><Surface host={host} layout="plan" onOpenTask={openTask} /></div>
+            <FilteredPlan counts={planStatusCounts(tasks, state.run)} filter={main.filter} onFilter={(filter) => setLook(MAIN_PLAN, { ...main, filter })}>
+              <div className="phone-waits">
+                <ChildQuestions tree={tree} onOpen={openWaiting} />
+                <UndeliveredAnswers named items={answers.stranded({ inTree: (childId) => tree.some(({ sessionId }) => sessionId === childId), offered: () => false })} onDismiss={answers.dismiss} />
+              </div>
+              <Surface host={host} layout="plan" onOpenTask={(id) => openRow(undefined, [...walkPlan(tasks)].find(({ task }) => task.id === id)?.task ?? { id, type: 'ai' })} />
+            </FilteredPlan>
             <RunBar host={host} />
           </section>
           <section className="phone-view" id="view-needs" role="tabpanel" aria-labelledby="tab-needs" hidden={view !== 'needs'}>
             <div className="phone-scroll phone-needs"><NeedsYou host={host} onOpenTask={openTask} /></div>
           </section>
-        </div>
-        {taskId !== null && (
-          <div className="phone-session phone-enters" hidden={settings}>
-            <TaskScreen key={taskId} taskId={taskId} host={host} transport={transport}
-              onAnswer={() => { setTaskId(null); choose('needs'); }} />
-          </div>
+        </Layer>
+        {gone.current.map((childId) => (
+          <Layer key={childId} shown={place.childId === childId && place.taskId === undefined && !settings}>
+            <Trail onMain={() => toMain('chat')} above={pathTo(childId, tree).slice(0, -1).map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
+            {notice.message && (!notice.childId || notice.childId === childId) && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
+            <ChildScreen childId={childId} host={host} look={looks[childId] ?? {}} onLook={(look) => setLook(childId, look)} {...(land?.childId === childId ? { land } : {})}
+              composer={composer} answers={answers} onOpenTask={(task) => openRow(childId, task)} onOpenChild={openChild} />
+          </Layer>
+        ))}
+        {place.taskId !== undefined && (
+          <Layer key={`${place.childId ?? ''}/${place.taskId}`} shown={!settings}>
+            {place.childId === undefined ? (
+              <TaskScreen taskId={place.taskId} host={host} transport={transport} onAnswer={() => toMain('needs')} subplanner={subplanner} />
+            ) : (
+              <>
+                <Trail onMain={() => toMain('chat')} above={path.map((id) => ({ id, title: nameOf(id), go: () => go({ childId: id }) }))} />
+                {notice.message && (!notice.childId || notice.childId === place.childId) && <Said text={notice.message} onDone={() => setNotice(NO_CHILD_NOTICE)} />}
+                <ChildTaskScreen childId={place.childId} taskId={place.taskId} host={host} transport={transport} onAnswer={() => openChild(place.childId!, place.taskId)} />
+              </>
+            )}
+          </Layer>
         )}
         {settings && <SettingsScreen host={host} transport={transport} />}
       </main>

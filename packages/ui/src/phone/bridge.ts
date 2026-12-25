@@ -12,8 +12,12 @@ export type PhoneRequest =
   | { type: 'unfollow'; stream: number }
   | { type: 'ask'; message: string; detail?: string; choices: { id: string; label: string }[] }
   | { type: 'openLink'; url: string }
-  /** The page shows the session, or with a title a screen inside it: the app draws the title and the way back. */
-  | { type: 'screen'; title?: string }
+  /**
+   * The page shows the session, or with a title a screen inside it: the app
+   * draws the title and the way back. `place` is where that is in words of the
+   * page's own, which the app holds unread for a page it has to make anew.
+   */
+  | { type: 'screen'; title?: string; place?: string }
   /** A new session is to start in another of the projects the app was given; refused once it has begun. */
   | { type: 'project'; workspace: string }
   /** The new session is there: the page is that session's from now on. */
@@ -26,6 +30,8 @@ export interface PhoneSessionStart {
   connected: boolean;
   /** How much larger than ui's own sizes everything is drawn. */
   scale: number;
+  /** Where the last page of this screen was, in its own words (`screen`), when iOS ended it. */
+  place?: string;
   /**
    * Set while the session is still to be started, under the id the app made
    * for it: the computer's projects, the last used first, and whether a start
@@ -56,7 +62,7 @@ export interface PhoneBridge {
   unfollow(stream: number): Promise<void>;
   ask(message: string, detail: string | undefined, choices: { id: string; label: string }[]): Promise<string | null>;
   openLink(url: string): Promise<void>;
-  screen(title?: string): Promise<void>;
+  screen(title?: string, place?: string): Promise<void>;
   project(workspace: string): Promise<void>;
   started(goal: string): Promise<void>;
 }
@@ -74,7 +80,7 @@ export function phoneBridge(post: PostToApp): PhoneBridge {
     unfollow: async (stream) => { await post({ type: 'unfollow', stream }); },
     ask: async (message, detail, choices) => await post({ type: 'ask', message, ...(detail !== undefined ? { detail } : {}), choices }) as string | null,
     openLink: async (url) => { await post({ type: 'openLink', url }); },
-    screen: async (title) => { await post({ type: 'screen', ...(title !== undefined ? { title } : {}) }); },
+    screen: async (title, place) => { await post({ type: 'screen', ...(title !== undefined ? { title } : {}), ...(place !== undefined ? { place } : {}) }); },
     project: async (workspace) => { await post({ type: 'project', workspace }); },
     started: async (goal) => { await post({ type: 'started', goal }); },
   };

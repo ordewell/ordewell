@@ -153,9 +153,9 @@ describe('the session screen on a phone', () => {
     const phone = await show();
     fireEvent.click(tab(/^Plan/));
     fireEvent.click(await screen.findByRole('button', { name: /Parse the config/ }));
-    expect(phone.bridge.screen).toHaveBeenLastCalledWith('#1 Parse the config');
+    expect(phone.bridge.screen.mock.lastCall?.[0]).toBe('#1 Parse the config');
     act(() => phone.navigation.goBack());
-    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(phone.bridge.screen.mock.lastCall?.[0]).toBe(undefined);
     expect(tab(/^Plan/).getAttribute('aria-selected')).toBe('true');
   });
 
@@ -215,7 +215,7 @@ describe('the session screen on a phone', () => {
     expect(phone.asked).toEqual([]);
     await act(async () => { phone.transport.events.status(true); });
     await waitFor(() => expect(tab(/^Chat/)).toBeTruthy());
-    expect(phone.bridge.screen).toHaveBeenLastCalledWith(undefined);
+    expect(phone.bridge.screen.mock.lastCall?.[0]).toBe(undefined);
   });
 
   it('stops asking for a session that broke the connection twice, says so, and opens it when the person tries again', async () => {
@@ -292,7 +292,8 @@ describe('the session screen on a phone', () => {
     it('ends for a session with no message yet', async () => {
       const phone = await show();
       expect(loading()).toBeNull();
-      expect(phone.bridge.screen).toHaveBeenCalledWith(undefined);
+      expect(phone.bridge.screen).toHaveBeenCalled();
+      expect(phone.bridge.screen.mock.lastCall?.[0]).toBeUndefined();
     });
 
     it('ends for a session another window holds, which can only be read here', async () => {
