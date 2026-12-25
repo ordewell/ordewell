@@ -307,6 +307,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone .task-list-rows > :not(.plan-stage-head) + :not(.plan-stage-head) { border-top: 1px solid var(--ow-border); }
 .phone .task-list-rows > :is(:first-child, .plan-stage-head + *):not(.plan-stage-head) { border-start-start-radius: var(--phone-card); border-start-end-radius: var(--phone-card); }
 .phone .task-list-rows > :is(:last-child, :has(+ .plan-stage-head)) { border-end-start-radius: var(--phone-card); border-end-end-radius: var(--phone-card); }
+/* A filter is asked for its tasks: what else stands over them would push them down a small screen. */
+.phone [data-filter] :is(.plan-usage, .plan-head, .tree-plans), .phone [data-filter]:not([data-filter='needs-you']) .child-questions { display: none; }
 /* Under a filter the rows left are one card, whichever of the stages they are from. */
 .phone [data-filter] .task-list-rows { margin-top: var(--ow-space-2); overflow: hidden; border-radius: var(--phone-card); }
 /* A tap opens the task, never the card in place, so its grid for that is not needed, and it cuts a wrapped title. */
@@ -336,7 +338,7 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 
 /* Every plan below, folded to its count. */
 .phone .tree-plans { margin: var(--ow-space-2) 0 0; padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); }
-.phone .tree-plans-head { width: 100%; min-height: calc(44px / var(--phone-scale)); padding: 0 var(--ow-space-3); font: var(--ow-type-label); color: var(--ow-fg); }
+.phone .tree-plans-head { width: 100%; margin: 0; text-align: start; min-height: calc(44px / var(--phone-scale)); padding: 0 var(--ow-space-3); font: var(--ow-type-label); color: var(--ow-fg); }
 .phone .tree-plan { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--ow-space-2); align-items: center; width: 100%; min-height: calc(44px / var(--phone-scale)); padding: var(--ow-space-2) var(--ow-space-3); border-top: 1px solid var(--ow-border); }
 .phone .tree-plan-node { display: none; }
 .phone :is(.tree-plan-title, .tree-plan-facts) { grid-column: 2; margin: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-align: start; }
