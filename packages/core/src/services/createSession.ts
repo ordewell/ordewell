@@ -3198,7 +3198,12 @@ export class Session {
     if (!this.plan) return { ok: false, errors: [{ field: 'tasks', message: 'No planning turn is open to take the plan.' }] };
     const committed = await this.conversation.commitFromTool({ kind: 'plan', tasks }, turn);
     if (!committed.ok) return committed;
-    const { adjustments, warnings } = committed.passed;
+    const { adjustments, landedAs } = committed.passed;
+    const otherIds = [...landedAs ?? []].map(([wrote, id]) => `"${wrote}" is "${id}"`);
+    const warnings = [
+      ...committed.passed.warnings ?? [],
+      ...(otherIds.length > 0 ? [`An id that was used before, or reads as a task's number, is not given to a new task: ${otherIds.join(', ')}.`] : []),
+    ];
     return { ok: true, summary: [], coerced: adjustments, warnings, tasks: this.taskHeads(flattenTasks(this.store.planTasks)) };
   }
 

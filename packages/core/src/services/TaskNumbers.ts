@@ -41,8 +41,6 @@ const labelOf = (prefix: string, order: number): string => (prefix ? `${prefix}.
 export interface NumberingOf {
   /** For each task a merge or a split built, the ids of the tasks it was built from. */
   made?: ReadonlyMap<string, readonly string[]>;
-  /** Tasks that share an id with one of the plan and are not that task (see `PlanChangeCheck`). */
-  anew?: ReadonlySet<string>;
   /** A whole plan was written, so what it leaves out was not removed one by one. */
   rewrite?: boolean;
 }
@@ -65,7 +63,7 @@ export function numberTasks<T extends Numbered<T>>(before: readonly T[], after: 
     const kept = new Map<string, number>();
     const taken = new Set<number>();
     for (const { id } of tasks) {
-      const was = how.anew?.has(id) ? undefined : had.get(id);
+      const was = had.get(id);
       if (!was || was.parent !== parent || !isNumber(was.order) || taken.has(was.order)) continue;
       kept.set(id, was.order);
       taken.add(was.order);
@@ -81,7 +79,7 @@ export function numberTasks<T extends Numbered<T>>(before: readonly T[], after: 
 }
 
 /** `numbers` once the plan went from `before` to `after`, which holds its numbers already. */
-export function numbersAfter<T extends Numbered<T>>(before: readonly T[], after: readonly T[], numbers: TaskNumbers, { made = new Map(), rewrite = false, anew = new Set() }: NumberingOf = {}): TaskNumbers {
+export function numbersAfter<T extends Numbered<T>>(before: readonly T[], after: readonly T[], numbers: TaskNumbers, { made = new Map(), rewrite = false }: NumberingOf = {}): TaskNumbers {
   const now = new Map([...walkPlan(after)].map(({ task, label }) => [task.id, label]));
   const became = new Map<string, { number: string; from: number }[]>();
   for (const [id, from] of made) {
@@ -95,7 +93,7 @@ export function numbersAfter<T extends Numbered<T>>(before: readonly T[], after:
     if (number === label || !isLabel(label)) continue;
     const results = became.get(task.id);
     let fate: Pick<GoneTask, 'how' | 'into'>;
-    if (number && !anew.has(task.id)) fate = { how: 'moved', into: [number] };
+    if (number) fate = { how: 'moved', into: [number] };
     else if (results) fate = { how: results.length === 1 && results[0].from > 1 ? 'merged' : 'split', into: results.map((r) => r.number) };
     // A subtask goes the way of the task it was part of.
     else fate = (parent && gone.get(parent.id)) || { how: rewrite ? 'rewritten' : 'removed' };

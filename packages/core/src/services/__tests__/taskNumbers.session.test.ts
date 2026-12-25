@@ -93,6 +93,29 @@ describe('a plan that starts over', () => {
     expect(session.planTasks[4].dependencies).toEqual([session.planTasks[0].id]);
   });
 
+  it('gives a new task no id another had, so nothing kept by the id is read as its own, and says so', async () => {
+    const { session, submit } = await editing([task('task-1', 1, { title: 'Old one', status: 'failed' }), task('task-2', 2, { title: 'Old two' })]);
+    const ids = () => session.planTasks.map((t) => [t.order, t.id, t.title]);
+    const first = [spec('task-1', 'Write docs'), spec('task-2', 'Publish docs', { dependencies: ['task-1'] })];
+    expect(body(await submit(first)).warnings).toEqual(["An id that was used before, or reads as a task's number, is not given to a new task: \"task-1\" is \"task-1--2\", \"task-2\" is \"task-2--2\"."]);
+    expect(ids()).toEqual([[3, 'task-1--2', 'Write docs'], [4, 'task-2--2', 'Publish docs']]);
+    // Written again it is the same plan; the ids it was answered with say so as well.
+    await submit([first[0], { ...first[1], id: 'task-2--2' }]);
+    expect(ids()).toEqual([[3, 'task-1--2', 'Write docs'], [4, 'task-2--2', 'Publish docs']]);
+    await submit([spec('task-1', 'A third plan'), spec('task-2--2', 'Its second')]);
+    expect(ids()).toEqual([[5, 'task-1--3', 'A third plan'], [6, 'task-2--3', 'Its second']]);
+    await session.removeTask('task-2--3');
+    await submit([spec('task-1', 'A third plan'), spec('task-2', 'Another')]);
+    expect(ids()).toEqual([[5, 'task-1--3', 'A third plan'], [7, 'task-2--4', 'Another']]);
+  });
+
+  it('leaves a task that ran as it is, with what hangs under it', async () => {
+    const { session, submit } = await editing([task('task-1', 1, { title: 'Old parent', status: 'completed', subtasks: [task('s1', 1, { title: 'Old part' })] })]);
+    await submit([spec('task-1', 'New parent', { subtasks: [spec('s1', 'New part')] }), spec('task-2', 'New two')]);
+    expect(listed(session.planTasks)).toEqual(['#1 Old parent', '#2 New two']);
+    expect(session.planTasks[0].subtasks.map((t) => [t.id, t.order, t.title])).toEqual([['s1', 1, 'Old part']]);
+  });
+
   it('starts each of its tasks as a new one, whatever became of the one that had its id', async () => {
     const { session, submit } = await editing([
       task('task-1', 1, { title: 'Run tests', type: 'script', commands: [['npm', 'test']], prompt: undefined, status: 'failed' }),
@@ -108,8 +131,8 @@ describe('a plan that starts over', () => {
     await submit(written);
     expect(listed(session.planTasks)[1]).toBe('#5 New task-2');
     planner.calls[0].finish({ kind: 'message', text: 'Written.', researchLog: [] } as never);
-    const read = (deps: string[]) => parsePlanJson(JSON.stringify({ tasks: [...written, spec('task-6', 'Last', { dependencies: deps })] }), ['claude-code'], undefined, false, undefined, undefined, undefined, session.planTasks as Task[]);
-    expect(read(['#5']).at(-1)!.dependencies).toEqual(['task-2']);
+    const read = (deps: string[]) => parsePlanJson(JSON.stringify({ tasks: [...session.planTasks.map((t) => spec(t.id, t.title)), spec('task-6', 'Last', { dependencies: deps })] }), ['claude-code'], undefined, false, undefined, undefined, undefined, session.planTasks as Task[]);
+    expect(read(['#5']).at(-1)!.dependencies).toEqual(['task-2--2']);
     expect(() => read(['#2'])).toThrow('Unknown dependency "#2"');
   });
 });
