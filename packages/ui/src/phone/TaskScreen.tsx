@@ -52,7 +52,7 @@ export function TaskScreen({ taskId, host, transport, onAnswer }: {
   const status = statusOf(row.status);
   const runner = live?.assignedRunner ?? task.assignedRunner;
   const actions = readOnly ? [] : taskScreenActions({ id: task.id, type: task.type, status: (live ?? task).status }, row, state.isExecuting);
-  const waits = (state.run.escalations ?? []).some((e) => e.task?.id === taskId);
+  const waits = (state.run.escalations ?? []).some((e) => !e.plan && e.task?.id === taskId);
 
   return (
     <div className="phone-task">

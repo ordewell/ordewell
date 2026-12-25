@@ -1,7 +1,9 @@
 import { flattenTasks, type LegacyPlanState, type PendingPlanTurn, type Task } from '../models/Task';
-import type { HandoffCheck } from '../models/Handoff';
+import { nodeText, type HandoffCheck } from '../models/Handoff';
 import { onOneLine } from '../models/lineBreaks';
 import type { ExecutionActor, SupervisorLevel } from '../models/Execution';
+import type { NodePath } from '../models/TreeEvent';
+import { textHead } from '../utils/textCut';
 import { CHILD_ENDED, type ChildDirectory } from './ChildDirectory';
 import type { ChildNode, NodeEnd, NodeState, SubplannerLink, TakenReport } from './ChildPlanRunner';
 import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
@@ -39,6 +41,8 @@ export interface ChildSeatHost {
   readonly link: SubplannerLink;
   /** Its level, the actor a person's control runs as. */
   readonly depth: number;
+  /** Where it stands in the tree, as the plan above reads it named. */
+  node(): NodePath;
   /** The root's, which a surface finds this child through (D20). */
   readonly directory: Pick<ChildDirectory, 'seat'>;
   /** The root's, which knows how long the tree was held on a usage limit (ADR-0056 M3). */
@@ -74,6 +78,8 @@ export interface ChildSeatHost {
   actor(): ExecutionActor;
   awaitsCheckpoint(taskId: string): boolean;
   checkpointQuestion(taskId: string): string | undefined;
+  /** This plan's own planner answers the task's question, or will: only what it read and left is a person's (ADR-0053). */
+  questionWithPlanner(taskId: string): boolean;
   /** Its planner waits on the plan above, or no longer does: what this plan's tasks ask waits with it (ADR-0056 M8). */
   holdQuestions(held: boolean): void;
   /** What its children are owed on a Continue, which its subplanner hears with `text` (ADR-0055 D17). */
@@ -98,6 +104,19 @@ export interface ChildSeatHost {
   /** Destroy the Session; resolves once everything under it has gone. */
   destroy(): Promise<void>;
   leaveAsItStands(): void;
+}
+
+const THEIRS_TO_ACT_ON = ' (their words to that plan, which acts on them: do not repeat or undo it).';
+
+/** How much of a person's words the plan above is told; the whole of them is the subplanner's. */
+const TOLD_WORDS = 300;
+
+/** And of a task's title, which a model wrote: quoted whole, it could pass for a person's words beside it. */
+const NAMED_TITLE = 80;
+
+function quotedWords(text: string, max = TOLD_WORDS): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return JSON.stringify(line.length > max ? `${textHead(line, max - 1)}…` : line);
 }
 
 /** How many tasks a wait names before it counts them. */
@@ -126,6 +145,7 @@ export class ChildSeat implements NodeSeat {
   asNode(task: Task, mandate: Mandate): ChildNode {
     const { host } = this;
     let toldOfHeld = false;
+    const asking = () => flattenTasks(host.tasks()).filter((held) => host.awaitsCheckpoint(held.id)).map((held) => held.id);
     const leave = host.directory.seat({
       sessionId: host.sessionId(),
       taskId: task.id,
@@ -137,7 +157,9 @@ export class ChildSeat implements NodeSeat {
       tasks: () => host.tasks(),
       waitsFor: () => this.waitsFor(),
       question: (taskId) => (host.awaitsCheckpoint(taskId) ? host.checkpointQuestion(taskId) : undefined),
-      checkpoints: () => flattenTasks(host.tasks()).filter((held) => host.awaitsCheckpoint(held.id)).map((held) => held.id),
+      checkpoints: () => asking(),
+      leftToPerson: () => asking().filter((taskId) => !host.questionWithPlanner(taskId)),
+      node: () => host.node(),
       control: (taskId, control, by) => (control.kind === 'stop' ? this.stoppedFromAbove(taskId, by ?? 'person') : this.controlledByPerson(taskId, control)),
     });
     return {
@@ -218,8 +240,9 @@ export class ChildSeat implements NodeSeat {
    * A person's message to this child (ADR-0055 D20): a turn of its subplanner
    * as any other, its actor and mandate unchanged, so no budget, grant or
    * effect moves here. Skills are not resolved, which would be a person
-   * loading them past the allowlist. It goes no higher: what the plan above
-   * hears of it is what the subplanner chooses to pass up.
+   * loading them past the allowlist. The plan above is told in one line, so
+   * the two do not work against each other; what comes of it is the
+   * subplanner's to pass up.
    */
   private hearPerson(text: string): ChildMessageOutcome {
     const refused = this.personRefused();
@@ -236,7 +259,17 @@ export class ChildSeat implements NodeSeat {
         if (told) host.notice('warn', told);
       }
     });
+    this.tellAbove(`a person wrote to its subplanner: ${quotedWords(text)}${THEIRS_TO_ACT_ON}`);
     return { ok: true, status: !taken && host.turns().turnRunning ? 'woken' : 'queued' };
+  }
+
+  /** On the next turn of the plan above, opening none (ADR-0057 R4). */
+  private tellAbove(what: string): void {
+    this.host.link.tell(`- plan ${nodeText(this.host.node())} below: ${what}`);
+  }
+
+  private named(task: Task): string {
+    return `${taskRefOf(this.host.tasks(), task.id) ?? task.id} ${quotedWords(task.title, NAMED_TITLE)}`;
   }
 
   /**
@@ -251,7 +284,8 @@ export class ChildSeat implements NodeSeat {
     const refused = this.personRefused({ opensTurn: control.kind !== 'checkpoint' });
     if (refused) return refused;
     const { host } = this;
-    if (!flattenTasks(host.tasks()).some((task) => task.id === taskId)) {
+    const task = flattenTasks(host.tasks()).find((one) => one.id === taskId);
+    if (!task) {
       return { ok: false, code: 'no_task', message: `This child plan has no task "${taskId}".` };
     }
     if (control.kind === 'checkpoint' && !(host.awaitsCheckpoint(taskId) && host.checkpointQuestion(taskId) === control.question)) {
@@ -265,6 +299,8 @@ export class ChildSeat implements NodeSeat {
     );
     if (!outcome.ok) return { ok: false, code: 'refused', message: outcome.message };
     const said = control.kind === 'message' ? control.text : control.reason;
+    const did = control.kind === 'message' ? `wrote to its task ${this.named(task)}` : `${control.answer === 'approve' ? 'approved' : 'rejected'} what its task ${this.named(task)} asked`;
+    this.tellAbove(`a person ${did}${said ? `: ${quotedWords(said)}` : ''}${THEIRS_TO_ACT_ON}`);
     void host.turns().enqueue({ source: 'supervisor', text: `A person acted on your plan: ${outcome.message}${said ? ` They said: ${said}` : ''}`, rides: true }).catch(() => undefined);
     return { ok: true, message: outcome.message, ...(outcome.payload?.kind === 'message' ? { id: outcome.payload.id } : {}) };
   }
@@ -281,9 +317,11 @@ export class ChildSeat implements NodeSeat {
     if (!host.link.listening()) return CHILD_ENDED;
     const task = flattenTasks(host.tasks()).find((one) => one.id === taskId);
     if (!task) return { ok: false, code: 'no_task', message: `This child plan has no task "${taskId}".` };
-    const name = `${taskRefOf(host.tasks(), taskId) ?? taskId} "${onOneLine(task.title)}"`;
+    const name = this.named(task);
     const outcome = await host.execute({ command: 'stop_task', task: taskId }, { kind: 'subplanner', depth: host.depth, ...(by === 'person' ? { person: true } : { above: true }) });
     if (!outcome.ok) return { ok: false, code: 'refused', message: outcome.message };
+    // A planner that stopped it knows, or is over one that will read of it here.
+    if (by === 'person') this.tellAbove(`a person stopped its task ${name}${task.type === 'delegated' ? ' and the plan below it' : ''} (that plan was told: do not start it again unless asked to).`);
     void host.turns().enqueue({ source: 'supervisor', text: `${by === 'person' ? 'A person' : 'A plan above'} stopped ${name}${task.type === 'delegated' ? ' and the plan below it' : ''}. Do not start it again unless asked to: go on without it, or say in your report or a question what is missing.`, rides: true }).catch(() => undefined);
     return { ok: true, message: outcome.message };
   }

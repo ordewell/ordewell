@@ -367,6 +367,8 @@ describe('the child plan routes (ADR-0055 D20)', () => {
     ['children.message', { id: 'root', childId: 'c1' }, { message: 'hi' }, 'POST', '/api/sessions/root/children/c1/message'],
     ['children.checkpointApprove', { id: 'root', childId: 'c1', taskId: 't1' }, { question: 'May I?' }, 'POST', '/api/sessions/root/children/c1/tasks/t1/checkpoint/approve'],
     ['children.checkpointReject', { id: 'root', childId: 'c1', taskId: 't1' }, { question: 'May I?', reason: 'No.' }, 'POST', '/api/sessions/root/children/c1/tasks/t1/checkpoint/reject'],
+    ['children.taskStop', { id: 'root', childId: 'c1', taskId: 't1' }, {}, 'POST', '/api/sessions/root/children/c1/tasks/t1/stop'],
+    ['children.tree', { id: 'root', under: 'root/1/2', from: '31' }, undefined, 'GET', '/api/sessions/root/tree?under=root%2F1%2F2&from=31'],
   ] as const)('builds %s', (route, params, body, method, path) => {
     expect(isRouteId(route)).toBe(true);
     const built = buildRequest(route, params, body);

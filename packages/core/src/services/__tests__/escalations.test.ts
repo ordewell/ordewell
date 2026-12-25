@@ -24,6 +24,8 @@ interface Setup {
   live?: string[];
   attempts?: Record<string, number>;
   checkpoints?: Record<string, string>;
+  /** Tasks whose question the planner above still answers. */
+  plannerAnswers?: string[];
   /** Task id → why its live attempt's last turn failed, in its runner's words. */
   turnFailures?: Record<string, string>;
   added?: string[];
@@ -78,6 +80,7 @@ function listFor(tasks: Task[], setup: Setup = {}): Escalation[] {
     },
     live: (id) => (setup.live ?? []).includes(id),
     checkpoint: (id) => setup.checkpoints?.[id],
+    ...(setup.plannerAnswers ? { plannerAnswers: (id: string) => setup.plannerAnswers!.includes(id) } : {}),
     turnFailure: (id) => setup.turnFailures?.[id],
     waitsForApproval: (id) => (setup.added ?? []).includes(id),
     startQueued: (id) => (setup.startsAlone ?? []).includes(id),
@@ -223,6 +226,20 @@ describe('a loop carried on with no scheduler (ADR-0045 L5)', () => {
 });
 
 /** Each row's id, and the option ids it offers: what the table pins. */
+describe('a question of a child plan', () => {
+  const asking = (type: 'delegated' | 'ai') => task('d', 1, { type, status: 'awaiting_user', awaitingReason: 'checkpoint', ...(type === 'delegated' ? { goal: 'Reach it', budget: { tokens: 1 } } : {}) });
+  const setup = { live: ['d'], checkpoints: { d: 'Which API?' } };
+
+  it('is no person\'s while the planner above it answers, and is once that left it', () => {
+    expect(listFor([asking('delegated')], { ...setup, plannerAnswers: ['d'] })).toEqual([]);
+    expect(listFor([asking('delegated')], setup)).toMatchObject([{ kind: 'checkpoint', reason: 'The child plan of #1 asks: Which API?' }]);
+  });
+
+  it('leaves a runner\'s own checkpoint on the list, whoever may answer first', () => {
+    expect(listFor([asking('ai')], { ...setup, plannerAnswers: ['d'] })).toHaveLength(1);
+  });
+});
+
 const shape = (list: readonly Escalation[]) => list.map(({ id, kind, options }) => ({ id, kind, options: options.map((o) => o.id) }));
 
 const continuable: Partial<Task> = { runnerSessionId: 'sess-1', runnerSessionOwner: 'claude-code', assignedRunner: 'claude-code' };

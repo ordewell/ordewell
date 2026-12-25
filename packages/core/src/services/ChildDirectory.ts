@@ -1,6 +1,8 @@
 import { ambiguousPath, childPath, isWithin, ROOT_NODE, parentPath, type NodePath } from '../models/TreeEvent';
 import { endNews, planCounts, planNews, refFromRoot, taskRows, TREE_LIMITS, treeWords, type TreeOverview, type TreeOverviewRefused, type TreePlanRow } from '../models/TreeOverview';
 import { flattenTasks, type LegacyPlanState, type Task } from '../models/Task';
+import { createHash } from 'crypto';
+import type { Escalation } from './escalations';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
 import { CHILD_PLAN_ENDED } from './childPlanText';
@@ -39,6 +41,9 @@ export interface SeatedChild {
   question(taskId: string): string | undefined;
   /** Its tasks waiting at a checkpoint now, each one {@link ChildPlanHandle.control} can answer. */
   checkpoints(): string[];
+  /** Those its own planner leaves to a person (ADR-0053). */
+  leftToPerson(): string[];
+  node(): NodePath;
   /** `by`: a person, unless a planner over it asks, which only stops. */
   control(taskId: string, control: ChildTaskControl, by?: 'person' | 'above'): Promise<ChildControlOutcome>;
 }
@@ -66,6 +71,22 @@ interface StandingPlan {
 
 /** The plans one plan's tasks lead to, by session. */
 type LedPlans = ReadonlyMap<string, Pick<StandingPlan, 'task' | 'tasks'>>;
+
+/** What starts the id of an escalation below the root, whose task is no task of the root's. */
+export const BELOW_WAIT = 'below:';
+
+/** One wait of one task: a later question, or the same one asked again, is another. */
+function waitId(sessionId: string, task: Readonly<Task>, question: string): string {
+  return `${BELOW_WAIT}${sessionId}:${task.id}:${task.waitsEnded ?? 0}:${createHash('sha256').update(question).digest('hex').slice(0, 12)}`;
+}
+
+/** How many plans hang below each, by session. */
+function plansBelow(plans: readonly StandingPlan[]): Map<string, number> {
+  const above = new Map(plans.map(({ entry }) => [entry.sessionId, entry.parent]));
+  const hanging = new Map<string, number>();
+  for (const { entry } of plans) for (let up = above.get(entry.sessionId); up !== undefined; up = above.get(up)) hanging.set(up, (hanging.get(up) ?? 0) + 1);
+  return hanging;
+}
 
 /** One child plan, once the directory has found it in this tree. */
 export interface ChildPlanHandle {
@@ -126,7 +147,7 @@ export class ChildDirectory {
     this.telling = true;
     setImmediate(() => {
       this.telling = false;
-      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints()]));
+      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints(), child.leftToPerson()]));
       if (now === this.told) return;
       this.told = now;
       for (const listener of [...this.listeners]) listener();
@@ -137,6 +158,65 @@ export class ChildDirectory {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /**
+   * The questions below the root that only a person will answer now, for the
+   * root's one list (ADR-0053): each its subplanner read and left. One a
+   * subplanner took to the plan above in its own words waits there instead.
+   */
+  waitsOnPerson(): Escalation[] {
+    return [...this.seats.values()].flatMap((seat) => {
+      if (seat.refusal()?.code === 'view_only') return [];
+      const node = seat.node();
+      return this.leftIn(seat).flatMap((taskId): Escalation[] => {
+        const task = flattenTasks([...seat.tasks()]).find((one) => one.id === taskId);
+        const question = seat.question(taskId);
+        if (!task || question === undefined) return [];
+        const ref = refFromRoot(node, seat.tasks(), taskId);
+        const delegated = task.type === 'delegated';
+        return [{
+          id: waitId(seat.sessionId, task, question),
+          kind: 'checkpoint',
+          task: { id: taskId, ref, title: task.title },
+          plan: { sessionId: seat.sessionId, node: nodeText(node), titles: this.titlesTo(node) },
+          reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner has not answered it.`,
+          // What a subplanner asked wants words, where a runner's yes takes none.
+          options: [{ id: 'approve', label: 'Approve', ...(delegated ? { note: 'optional' as const } : {}) }, { id: 'reject', label: 'Reject', note: 'required' }],
+        }];
+      });
+    });
+  }
+
+  /**
+   * A person's answer to one of {@link waitsOnPerson}, on the plan that holds
+   * it and under what its subplanner may do. Taken while the task still waits
+   * at that very question, on the list or not: a planner may have taken it up
+   * since the person read it, and they may still come first.
+   */
+  async answerWait(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }> {
+    if (answer !== 'approve' && answer !== 'reject') return { ok: false, message: `"${answer}" is not an answer to this: use "approve" or "reject". Nothing was changed.` };
+    for (const seat of this.seats.values()) {
+      for (const taskId of seat.checkpoints()) {
+        const task = flattenTasks([...seat.tasks()]).find((one) => one.id === taskId);
+        const question = seat.question(taskId);
+        if (!task || question === undefined || waitId(seat.sessionId, task, question) !== id) continue;
+        const { ok, message } = await seat.control(taskId, { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) });
+        return { ok, message };
+      }
+    }
+    return { ok: false, message: 'That question is not waiting any more. Nothing was changed.' };
+  }
+
+  private leftIn(seat: SeatedChild): string[] {
+    const over = parentPath(seat.node());
+    const above = over === ROOT_NODE ? this.host.root() : [...this.seats.values()].find((one) => one.node() === over);
+    return above?.question(seat.taskId) === undefined ? seat.leftToPerson() : [];
+  }
+
+  private titlesTo(node: NodePath): string[] {
+    const seats = [...this.seats.values()];
+    return seats.filter((seat) => isWithin(node, seat.node())).sort((a, b) => a.node().length - b.node().length).map(({ title }) => title);
   }
 
   async list(): Promise<ChildPlanEntry[]> {
@@ -170,8 +250,7 @@ export class ChildDirectory {
       return false;
     };
     const below = plans.filter(({ entry }) => inside(entry.sessionId, top)).sort((a, b) => a.entry.depth - b.entry.depth);
-    const hanging = new Map<string, number>();
-    for (const { entry } of plans) for (let up = above.get(entry.sessionId); up !== undefined; up = above.get(up)) hanging.set(up, (hanging.get(up) ?? 0) + 1);
+    const hanging = plansBelow(plans);
     const row = (plan: StandingPlan): TreePlanRow => this.planRow(tree, plan, hanging.get(plan.entry.sessionId) ?? 0, reader, whole);
     const page = below.slice(from - 1, from - 1 + TREE_LIMITS.plans);
     const next = from + page.length;
@@ -290,6 +369,13 @@ export class ChildDirectory {
     };
   }
 
+  /** One plan's row as the root's own view has it. */
+  private rowOf(tree: TreeLedger, sessionId: string): TreePlanRow | undefined {
+    const plans = this.standing(tree);
+    const plan = plans.find(({ entry }) => entry.sessionId === sessionId);
+    return plan && this.planRow(tree, plan, plansBelow(plans).get(sessionId) ?? 0, this.host.rootSessionId(), false);
+  }
+
   /** Its own question first, since only the plan above can end that wait. */
   private waitOf({ sessionId, parent, refused }: ChildPlanEntry, taskId: string): string | undefined {
     const asked = parent === this.host.rootSessionId() ? this.host.root().question(taskId) : this.seats.get(parent)?.question(taskId);
@@ -310,7 +396,10 @@ export class ChildDirectory {
     const entry = () => this.entries(tree).find((child) => child.sessionId === sessionId)!;
     return {
       entry,
-      view: () => this.view(sessionId, entry()),
+      view: () => {
+        const row = this.rowOf(tree, sessionId);
+        return { ...this.view(sessionId, entry()), ...(row ? { row } : {}) };
+      },
       watch: (listener) => this.watch(sessionId, listener),
       message: (text) => this.seats.get(sessionId)?.hear(text) ?? this.ended(entry()),
       control: async (taskId, control) => (await this.seats.get(sessionId)?.control(taskId, control)) ?? this.ended(entry()),
@@ -359,6 +448,7 @@ export class ChildDirectory {
       const over = refusal?.code === 'view_only';
       const refused = refusal && !over ? refusal.message : undefined;
       const checkpoints = over ? [] : seat?.checkpoints() ?? [];
+      const left = seat && !over ? this.leftIn(seat) : [];
       return {
         sessionId: node.sessionId,
         node: node.path,
@@ -369,6 +459,7 @@ export class ChildDirectory {
         state: !seat || over ? 'ended' : seat.working() ? 'working' : 'parked',
         ...(refused ? { refused } : {}),
         ...(checkpoints.length > 0 ? { checkpoints } : {}),
+        ...(left.length > 0 ? { leftToPerson: left } : {}),
       };
     });
   }

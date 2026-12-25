@@ -11,7 +11,7 @@ function selected(overrides: Partial<ChildPlanHandle>) {
   const handle = { entry: () => entry, view: () => ({ child: entry, plan: null, run: { tasks: [], runMerge: null, handoff: null, mergeResult: null } }), watch: () => () => {}, ...overrides } as unknown as ChildPlanHandle;
   const directory = { list: async () => [entry], find: vi.fn(async (_id: string): Promise<ChildPlanHandle | null> => handle), onChange: () => () => {} };
   const post = vi.fn<(message: HostToWebview) => void>();
-  return { host: new ChildViewHost(() => directory, post), post, directory };
+  return { host: new ChildViewHost(() => directory as never, post), post, directory };
 }
 
 describe('child view host', () => {
@@ -21,7 +21,7 @@ describe('child view host', () => {
     const handle = { view: () => ({ child: entry, plan: null, run: { tasks: [], runMerge: null, handoff: null, mergeResult: null } }), watch: () => () => {} } as unknown as ChildPlanHandle;
     const directory = { list: async () => [], find: async () => handle, onChange: () => () => {} };
     const post = vi.fn();
-    const host = new ChildViewHost(() => directory, post, () => root);
+    const host = new ChildViewHost(() => directory as never, post, () => root);
     await host.refresh();
     await host.open('child');
     root = 'other';
@@ -35,7 +35,7 @@ describe('child view host', () => {
     const handle = { entry: () => entry, view: () => ({ child: { ...entry }, plan: null, run: { tasks: [], runMerge: null, handoff: null, mergeResult: null } }), watch: () => () => {} } as unknown as ChildPlanHandle;
     const directory = { list: async () => [entry], find: async () => handle, onChange: (listener: () => void) => { changed = listener; return () => {}; } };
     const post = vi.fn();
-    const host = new ChildViewHost(() => directory, post);
+    const host = new ChildViewHost(() => directory as never, post);
     host.start();
     await host.open('child');
     entry.state = 'ended';
@@ -49,7 +49,7 @@ describe('child view host', () => {
     const handle = { entry: () => entry, view: () => ({ child: entry, plan: null, run: { tasks: [], runMerge: null, handoff: null, mergeResult: null } }), watch: () => () => {}, message } as unknown as ChildPlanHandle;
     const directory = { list: async () => [entry], find: async (id: string) => id === 'child' ? handle : null, onChange: () => () => {} };
     const post = vi.fn();
-    const host = new ChildViewHost(() => directory, post);
+    const host = new ChildViewHost(() => directory as never, post);
     await host.open('child');
     expect(await host.message('child', 'Please check rounding.')).toBe('queued');
     expect(message).toHaveBeenCalledWith('Please check rounding.');
@@ -65,6 +65,29 @@ describe('child view host', () => {
     await expect(host.message('child', 'Carry on')).rejects.toThrow(NOT_OPEN);
     await expect(host.message('child', 'Carry on')).rejects.toThrow(NOT_OPEN);
     expect(message).not.toHaveBeenCalled();
+    host.dispose();
+  });
+  it('reads a page of the tree, and refuses in its words', async () => {
+    const { host, directory } = selected({});
+    const page = { plans: [], from: 1, total: 0, states: { working: 0, parked: 0, ended: 0 } };
+    const overview = vi.fn(async (): Promise<unknown> => page);
+    Object.assign(directory, { overview });
+    expect(await host.tree({ under: 'root/1', from: 1 })).toEqual(page);
+    expect(overview).toHaveBeenCalledWith({ under: 'root/1', from: 1 });
+    overview.mockResolvedValue({ refused: '"root/9" names no plan below this one.' });
+    await expect(host.tree({ under: 'root/9', from: 1 })).rejects.toThrow('"root/9" names no plan below this one.');
+    host.dispose();
+  });
+  it('stops a task of the plan that holds it, open or not, and refuses in the tree\'s words', async () => {
+    const control = vi.fn(async () => ({ ok: true as const, message: 'Stopped #2 "Write the CSV".' }));
+    const { host, directory } = selected({ control });
+    expect(await host.plans()).toHaveLength(1);
+    expect(await host.stop('child', 'nested')).toBe('Stopped #2 "Write the CSV".');
+    expect(control).toHaveBeenCalledWith('nested', { kind: 'stop' });
+    control.mockResolvedValue({ ok: false, code: 'view_only', message: 'Continue its task.' } as never);
+    await expect(host.stop('child', 'nested')).rejects.toThrow('This child plan has ended, so it only reads.');
+    directory.find.mockResolvedValue(null);
+    await expect(host.stop('child', 'nested')).rejects.toThrow(NOT_OPEN);
     host.dispose();
   });
   it('closes a child that leaves the tree, rather than draw a plan nothing can reach', async () => {

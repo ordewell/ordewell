@@ -1,5 +1,6 @@
 import { flag, hasFlag, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
+import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
 import { parseCount, pastGateConfirmation, taskActionCommand, titledTaskRef, type TaskAction } from '@ordewell/core';
@@ -18,6 +19,7 @@ async function sessionAndRef(
   subArgs: string[],
   usage: string,
   injectedApi: ApiClient | undefined,
+  takesBelow = false,
 ): Promise<{ api: ApiClient; sessionId: string; ref: string; workspace: string }> {
   const options = optionArgs(subArgs);
   const workspace = workspaceOf(options);
@@ -37,8 +39,28 @@ async function sessionAndRef(
     process.exit(1);
   }
 
+  if (!takesBelow && parseBelow(ref)) fail(NOT_BELOW(ref));
+
   const api = injectedApi || new ApiClient(await ensureDaemon(resolvePort(options)), workspace);
   return { api, sessionId, ref, workspace };
+}
+
+const NOT_BELOW = (ref: string): string => `${ref} is a task of a subplanner's plan, and it can only be stopped (\`ordewell cancel\`), messaged (\`ordewell continue\`) or answered (\`ordewell checkpoint\`) from here. For anything else ask its subplanner: \`ordewell tui\`.`;
+
+/**
+ * Acts on one task of a plan below the root, `1/2:#3`: that plan's own task,
+ * never the root's of the same number, and the answer says which plan it was.
+ */
+async function actBelow(api: ApiClient, sessionId: string, ref: string, what: { failed: string; cannot: string }, act: (at: BelowTask) => Promise<{ message: string }>): Promise<void> {
+  let at: BelowTask;
+  let message: string;
+  try {
+    at = await findBelow(api, sessionId, ref);
+    ({ message } = await act(at));
+  } catch (err) {
+    fail(`${what.failed}: ${belowFailure(err, what.cannot)}`);
+  }
+  console.log(`In ${planNamed(at.plan)}: ${message}`);
 }
 
 /**
@@ -50,9 +72,11 @@ export async function withTaskRef(
   usage: string,
   injectedApi: ApiClient | undefined,
   run: (api: ApiClient, sessionId: string, ref: string) => Promise<void>,
+  /** What it does to a task of a plan below the root; a command without it refuses one. */
+  below?: (api: ApiClient, sessionId: string, ref: string) => Promise<void>,
 ): Promise<void> {
-  const { api, sessionId, ref } = await sessionAndRef(subArgs, usage, injectedApi);
-  await run(api, sessionId, ref);
+  const { api, sessionId, ref } = await sessionAndRef(subArgs, usage, injectedApi, below !== undefined);
+  await (below && parseBelow(ref) ? below : run)(api, sessionId, ref);
 }
 
 /** `ordewell status` alone lists sessions; the task numbers print only for one session. */
@@ -105,6 +129,17 @@ async function confirmPastGate(subArgs: string[], api: ApiClient, sessionId: str
   return true;
 }
 
+/** A delegated task's plans are on no screen here, so stopping them is asked first, as in the TUI. */
+async function stopBelow(subArgs: string[], api: ApiClient, sessionId: string, ref: string, confirm: (question: string) => Promise<boolean>): Promise<void> {
+  await actBelow(api, sessionId, ref, { failed: 'Failed to cancel task', cannot: 'stop a task in a subplanner\'s plan' }, async (at) => {
+    if (at.task.type === 'delegated' && !hasFlag(subArgs, '--yes')) {
+      const below = andBelow(await plansUnder(api, sessionId, at));
+      if (!(await confirm(`${ref} "${at.task.title}" is a plan of its own: its tasks${below} stop with it. Stop it?`))) fail('Not stopped: nothing was changed. Pass --yes to stop it without a prompt.');
+    }
+    return api.stopChildTask(sessionId, at.plan.sessionId, at.task.id);
+  });
+}
+
 function makeHandler(action: Action, command: string = action) {
   const yes = PASSES_GATE.has(action) ? ' [--yes]' : '';
   return async function handle(subArgs: string[], injectedApi?: ApiClient, confirm: (question: string) => Promise<boolean> = askYesNo): Promise<void> {
@@ -123,6 +158,7 @@ function makeHandler(action: Action, command: string = action) {
           process.exit(1);
         }
       },
+      action === 'cancel' ? (api, sessionId, ref) => stopBelow(subArgs, api, sessionId, ref, confirm) : undefined,
     );
   };
 }
@@ -130,7 +166,8 @@ function makeHandler(action: Action, command: string = action) {
 /**
  * Continue a finished structured task in its saved runner session, with the
  * rest of the line as its next turn (ADR-0018, K1). The daemon starts the new
- * attempt; its progress is followed like any run (`ordewell status`).
+ * attempt; its progress is followed like any run (`ordewell status`). Below the
+ * root the words go to the task's runner as a plain message.
  */
 export async function handleContinue(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const usage = 'Usage: ordewell continue <task-id-or-order> <message> [--raise <tokens>] [--session-id <id>] [--workspace /path]';
@@ -149,18 +186,22 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
       console.error(`Failed to continue task: ${(err as Error).message}`);
       process.exit(1);
     }
-  });
+  }, (api, sessionId, ref) => actBelow(api, sessionId, ref, { failed: 'Failed to message task', cannot: 'message a task in a subplanner\'s plan' },
+    ({ plan, task }) => api.messageChildTask(sessionId, plan.sessionId, task.id, message)));
 }
 
 /**
  * Answer the checkpoint a task waits at. Approving carries no note — what the
  * runner is told is only that it was approved — so one given is refused rather than
- * dropped; a rejection's reason is the rest of the line.
+ * dropped; a rejection's reason is the rest of the line. A question below the
+ * root is on no screen here and may have been replaced since it was read, so an
+ * approval shows it and asks first.
  */
-export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--session-id <id>] [--workspace /path]`;
+export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient, confirm: (question: string) => Promise<boolean> = askYesNo): Promise<void> {
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--yes] [--session-id <id>] [--workspace /path]`;
   const answer = positionals(subArgs)[1];
-  const reason = textAfter(subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
+  // A rejection asks nothing, so there the word is part of its reason.
+  const reason = textAfter(answer === 'approve' ? subArgs.filter((arg) => arg !== '--yes') : subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);
   if (answer !== 'approve' && answer !== 'reject') {
     console.error(usage);
     process.exit(1);
@@ -186,7 +227,18 @@ export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClien
       console.error(`Failed to ${answer} checkpoint: ${(err as Error).message}`);
       process.exit(1);
     }
-  });
+  }, (api, sessionId, ref) => actBelow(api, sessionId, ref, { failed: `Failed to ${answer} checkpoint`, cannot: 'answer a task in a subplanner\'s plan' }, async ({ plan, task }) => {
+    if (raiseTokens !== undefined) throw new Error('A raise is the plan above\'s to give: answer without it here.');
+    const question = questionOf(task);
+    if (question === undefined) throw new Error(`${ref} "${task.title}" is not waiting at a checkpoint.`);
+    const asked = oneLine(question, Infinity);
+    if (answer === 'approve' && !hasFlag(optionArgs(subArgs), '--yes') && !(await confirm(`${ref} "${oneLine(task.title)}" asks: ${asked}\nApprove it?`))) {
+      fail(`Not answered: nothing was changed. ${ref} asks: ${asked}`, 'Pass --yes to approve it without a prompt.');
+    }
+    const words = answer === 'approve' ? said : reason;
+    const { message } = await api.answerChildCheckpoint(sessionId, plan.sessionId, task.id, { answer, question, ...(words ? { reason: words } : {}) });
+    return { message: `${message} It asked: ${asked}` };
+  }));
 }
 
 export const handleRunTask = makeHandler('run', 'run-task');

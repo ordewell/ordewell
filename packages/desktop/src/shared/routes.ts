@@ -53,6 +53,10 @@ const RENDERER_ROUTES = [
   // A person's answer to a question held by a task in a child plan, on that plan's own task.
   'children.checkpointApprove',
   'children.checkpointReject',
+  // A person's stop of one task of a child plan, which takes along the plans below it.
+  'children.taskStop',
+  // Every plan below the root, a page at a time.
+  'children.tree',
 
   'plans.generate',
   'plans.execute',

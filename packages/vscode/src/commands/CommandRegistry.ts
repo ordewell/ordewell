@@ -22,7 +22,7 @@ import { seedSavedRunners, takeDefaultRunners, toggleRunner, windowRunners } fro
 import { resumeRun } from './resumeRun';
 import { pickSession, recordSessionOpen, unreadableSessionMessage } from './sessionPicker';
 import { sessionStatusWord } from './sessionStatusWord';
-import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand } from '../plan/PlanManager';
+import { executeUserCommand, forceStartPastGate, handleNewSession, markTaskByHand, skipTaskByHand, stopTaskByHand } from '../plan/PlanManager';
 
 export interface CommandDeps {
   session: Session;
@@ -373,7 +373,7 @@ export function registerCommands(context: vscode.ExtensionContext, deps: Command
     vscode.commands.registerCommand('ordewell.cancelTask', async (taskItem?: Task | string) => {
       const taskId = await pickTaskFor('cancel', deps.getCurrentPlan(), taskItem);
       if (!taskId) return;
-      await userCommand(taskActionCommand('cancel', taskId));
+      await userCommand(() => stopTaskByHand(taskId, deps));
     }),
   );
   context.subscriptions.push(

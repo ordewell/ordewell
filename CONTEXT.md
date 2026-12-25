@@ -2230,6 +2230,8 @@ by acting on the run (a merge, run, retry or skip). The reply to the end-of-run
 wake-up alone is the wrap-up and asks nothing, so it is none; nor is any reply
 once the run ended with every task completed or skipped, no blocker or open item
 handed over, and no research as the last work done.
+A question in a child plan is one, on the root's list, only once its subplanner
+read it and left it, or half its ten minutes at Act are over; it then names the plan it is in (`Escalation.plan`).
 It carries an id that names the wait and not just its attempt, which can wait
 many times, so a later wait is another escalation; the task it belongs to, which
 links to the

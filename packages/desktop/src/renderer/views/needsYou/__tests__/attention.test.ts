@@ -173,6 +173,11 @@ describe('startAttention', () => {
       sessionId: 's1',
       taskId: 't1',
     }));
+
+    const below: Escalation = { ...NEW_WAIT, id: 'checkpoint:below:1', reason: 'Checkpoint: Which separator?', plan: { sessionId: 'nested', node: '1/2', titles: ['Reports', 'CSV writer'] } };
+    daemon.push('s1', { type: 'run_snapshot', sessionId: 's1', view: { ...WAITING_RUN, escalations: [EXISTING_WAIT, NEW_WAIT, below] }, stream: 'd1', seq: 2 });
+    await tick();
+    expect(notify.show).toHaveBeenLastCalledWith(expect.objectContaining({ taskId: 't1', childId: 'nested', body: 'In plan 1/2: Reports › CSV writer. Checkpoint: Which separator?' }));
   });
 
   it('still notifies when a live run genuinely stops in the open session', async () => {
@@ -341,7 +346,7 @@ describe('startAttention', () => {
       const host = daemonHost(WORKSPACE);
       await host.open('s2');
       offs.push(startAttention(store.api, host));
-      const [[click]] = notify.onClick.mock.calls as unknown as [[(click: { sessionId?: string; taskId?: string }) => void]];
+      const [[click]] = notify.onClick.mock.calls as unknown as [[(click: { sessionId?: string; taskId?: string; childId?: string }) => void]];
       const open = vi.spyOn(host, 'open');
       const reveal = vi.spyOn(host, 'revealTask');
       const openTab = vi.spyOn(store.api, 'openTab');
@@ -362,6 +367,17 @@ describe('startAttention', () => {
       expect(open).toHaveBeenCalledWith('s1');
       expect(host.sessionId).toBe('s1');
       expect(openTab).not.toHaveBeenCalled();
+    });
+
+    it('opens a wait below the root in the plan that holds its task', async () => {
+      const { host, click, reveal } = await shownInAnotherSession(loads);
+      const handle = vi.spyOn(host, 'handle').mockResolvedValue(undefined);
+
+      click({ sessionId: 's1', taskId: 't1', childId: 'nested' });
+
+      await vi.waitFor(() => expect(handle).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested', taskId: 't1' }));
+      expect(host.sessionId).toBe('s1');
+      expect(reveal).not.toHaveBeenCalled();
     });
 
     it('opens the session it came from, then its planner, for a run that ended', async () => {

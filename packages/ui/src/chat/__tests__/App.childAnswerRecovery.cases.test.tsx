@@ -236,7 +236,7 @@ describe('child answers that were refused or never sent', () => {
   const landed = (answerId = lastAnswerId()) => post({ type: 'checkpointResult', answerId });
   const back = () => fireEvent.click(screen.getByRole('button', { name: 'Back to parent' }));
   const reopen = (view: ChildPlanView) => {
-    post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'] })] });
+    post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'], leftToPerson: ['n'] })] });
     fireEvent.click(screen.getByRole('button', { name: 'A question waits in Delegate' }));
     post({ type: 'childView', view });
   };

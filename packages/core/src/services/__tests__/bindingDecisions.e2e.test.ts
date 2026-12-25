@@ -15,6 +15,7 @@ import { fakeConfig, FakeRunnerSession, patient, removeDir } from '../../testing
 import { saveSession } from '../../utils/sessionStore';
 import { openTaskLog } from '../../utils/taskLogStore';
 import { closeSessions, fakeFs, makeSession, NOT_YET, scriptedPlanner, type PlannerTurn as Turn } from './sessionTestKit';
+import { heldTasks as askingTasks } from './childNavigationKit';
 import { roots, repo, isolation, planOf, delegated, check, heldTasks, SUBMIT, childTask, statusOf, DONE } from './delegatedTaskKit';
 
 afterEach(async () => {
@@ -319,6 +320,88 @@ describe('a person who speaks to a child plan itself (ADR-0055 D20)', () => {
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 60_000 });
     expect(times(planners.e.asked, WORDS)).toBe(1);
     expect(planners.e.asked[1]).toContain('the user, to root/1:');
+    parent.destroy();
+  }, patient(120_000));
+});
+
+describe('what a person says below, as the plan above reads it (ADR-0055 D20, ADR-0057 R12)', () => {
+  const HEARD = `a person wrote to its subplanner: "${WORDS}"`;
+  const tried = (said: string[]): Turn => async (tools) => {
+    const reply = await tools.record!({ entries: [{ kind: 'constraint', text: WORDS }] } as never, quiet());
+    said.push(`${reply.isError ? 'refused' : 'taken'}: ${reply.text}`);
+  };
+
+  it('is told it once as news, is no word of its own user, and goes down to no plan from there', async () => {
+    const said: string[] = [];
+    const held = heldTasks({ a: ['a.txt'], b: ['b.txt'] }, ['a']);
+    const planners = {
+      d: scriptedPlanner([SUBMIT([subtree('e', 10_000_000), checkOf('f', 'e')]), tried(said), DONE]),
+      e: scriptedPlanner([SUBMIT([childTask('a', 1), childTask('b', 2, ['a'])]), async () => undefined, DONE]),
+    };
+    const { parent, above } = threeLevels([tried(said), read('board', said)], planners, held.runner);
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(held.runner.spawned).toEqual(['a']), { timeout: 60_000 });
+    const below = async (node: string) => (await parent.children.find((await parent.children.list()).find((entry) => entry.node === node)!.sessionId))!;
+
+    // To the plan two levels down: the one over it hears, and the root does not.
+    expect((await below('root/1/1')).message(WORDS)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(planners.e.asked).toHaveLength(2), { timeout: 30_000 });
+    expect(planners.d.asked).toHaveLength(1);
+    expect((await parent.execute({ command: 'message_task', task: 'd', text: 'How is it going?' }, { kind: 'user' })).ok).toBe(true);
+    await vi.waitFor(() => expect(said).toHaveLength(1), { timeout: 30_000 });
+    expect(planners.d.asked[1]).toContain(`plan 1/1 below: ${HEARD}`);
+    expect(said[0]).toMatch(/^refused: [^]*not in any of their messages/);
+
+    // To the plan below the root, whose words the root's own user never wrote to it.
+    expect((await below('root/1')).message(WORDS)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(planners.d.asked).toHaveLength(3), { timeout: 30_000 });
+    expect(above.asked).toHaveLength(0);
+    await parent.continueConversation('How is it going?');
+    await parent.continueConversation('What is pinned?');
+    expect(above.asked[0]).toContain(`plan 1 below: ${HEARD}`);
+    expect(times(above.asked, WORDS)).toBe(1);
+    expect(said[1]).toMatch(/^refused: [^]*not in any of their messages/);
+    expect(said[2]).not.toContain(WORDS);
+
+    held.release('a');
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
+    // Each plan read what was said to it, and one line of what was said to the plan below it: nothing came back down.
+    expect(times(planners.e.asked, WORDS)).toBe(1);
+    expect(times(planners.d.asked, WORDS)).toBe(2);
+    const prompts = (held.runner.spawn as ReturnType<typeof vi.fn>).mock.calls.map(([opts]) => opts.prompt as string);
+    expect(times(prompts, WORDS)).toBe(0);
+    parent.destroy();
+  }, patient(120_000));
+
+  it('hears once of an answer a person gave, and neither it nor the plan that asked is asked again', async () => {
+    const QUESTION = 'May I drop the users table?';
+    const held = askingTasks(['a']);
+    const planners = {
+      d: scriptedPlanner([SUBMIT([subtree('e', 10_000_000), checkOf('f', 'e')]), async () => undefined, DONE]),
+      e: scriptedPlanner([SUBMIT([childTask('a', 1)]), async () => undefined, DONE]),
+    };
+    const { parent, above } = threeLevels([], planners, held.runner);
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(held.sessions.has('a')).toBe(true), { timeout: 60_000 });
+    const answer = held.sessions.get('a')!.callCheckpoint(QUESTION);
+    await vi.waitFor(() => expect(parent.escalations().map(({ task }) => task?.ref)).toEqual(['1/1:#1']), { timeout: 60_000 });
+    const [wait] = parent.escalations();
+    expect(await parent.answerEscalation(wait.id, 'reject', 'Archive it first.')).toMatchObject({ ok: true });
+    await expect(answer).resolves.toMatchObject({ kind: 'rejected', reason: 'Archive it first.' });
+    expect(parent.escalations()).toEqual([]);
+
+    expect((await parent.execute({ command: 'message_task', task: 'd', text: 'How is it going?' }, { kind: 'user' })).ok).toBe(true);
+    await vi.waitFor(() => expect(planners.d.asked).toHaveLength(2), { timeout: 30_000 });
+    expect(planners.d.asked[1]).toMatch(/plan 1\/1 below: a person rejected what its task #1 "Write a" asked: "Archive it first\."/);
+    await parent.continueConversation('How is it going?');
+    held.release('a');
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
+
+    expect(times(planners.d.asked, 'Archive it first.')).toBe(1);
+    expect(times(planners.e.asked, 'Archive it first.')).toBe(1);
+    expect(times(planners.e.asked, QUESTION)).toBe(1);
+    expect(times(planners.d.asked, QUESTION)).toBe(0);
+    expect(times(above.asked, 'Archive it first.') + times(above.asked, QUESTION)).toBe(0);
     parent.destroy();
   }, patient(120_000));
 });

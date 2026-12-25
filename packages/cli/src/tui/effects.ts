@@ -40,7 +40,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
   | 'respondToApproval' | 'followSession' | 'disconnectMachine'
-  | 'listChildren' | 'getChild' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'followChild'
+  | 'listChildren' | 'getChild' | 'getPlanTree' | 'getChildTaskLogAttempts' | 'getChildTaskLog' | 'messageChild' | 'messageChildTask' | 'answerChildCheckpoint' | 'stopChildTask' | 'followChild'
 >;
 
 export interface EffectDeps {
@@ -610,6 +610,27 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'childrenListed', sessionId: effect.rootId, children, ...(effect.open ? { open: effect.open } : {}) });
       return;
     }
+    case 'readTree': {
+      const { rootId, from } = effect;
+      await latestOnly(api, 'tree', async () => {
+        try {
+          dispatch({ type: 'treeRead', sessionId: rootId, view: await api.getPlanTree(rootId, { from }) });
+        } catch (err) {
+          if (!(err instanceof DaemonRefusal)) throw err;
+          dispatch({ type: 'treeFailed', sessionId: rootId, message: err.status === 404 && !err.code ? NO_TREE : err.message });
+        }
+      });
+      return;
+    }
+    case 'readPlanRow': {
+      const { rootId, childId, node } = effect;
+      await latestOnly(api, childId, async () => {
+        // It only refreshes a line on screen, so any failure leaves the last one standing.
+        const row = (await api.getPlanTree(rootId, { under: node }).catch(() => undefined))?.at;
+        if (row) dispatch({ type: 'planRow', sessionId: childId, row });
+      });
+      return;
+    }
     case 'messageChild': {
       const { rootId, childId, text } = effect;
       await refusable(deps, childId, async () => {
@@ -626,6 +647,15 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'answerChildCheckpoint': {
       const { rootId, childId, taskId, answer, question, reason } = effect;
       await refusable(deps, childId, () => api.answerChildCheckpoint(rootId, childId, taskId, { answer, question, ...(reason ? { reason } : {}) }), reason);
+      return;
+    }
+    case 'stopTaskBelow': {
+      const { rootId, planId, taskId, viewedId, done } = effect;
+      await refusable(deps, viewedId, async () => {
+        if (planId === rootId) await api.execute(rootId, taskActionCommand('cancel', taskId));
+        else await stopChildTask(api, rootId, planId, taskId);
+        dispatch({ type: 'notice', message: done, sessionId: viewedId });
+      });
       return;
     }
 
@@ -1316,6 +1346,35 @@ function dispatchSettings(deps: EffectDeps, settings: Partial<SettingsAnswer>, s
   deps.dispatch({ type: 'settingsLoaded', settings, read, ...(sessionId ? { sessionId } : {}) });
 }
 
+const NO_TREE = 'The Ordewell server running here is an older version that cannot list every plan. Restart it to update it; Enter on a delegated task still opens its plan.';
+
+/** Per client and name, whether a read is out and the last one asked for meanwhile. */
+const reads = new WeakMap<object, Map<string, { next: (() => Promise<void>) | null }>>();
+
+/** One read of a kind at a time: a tree can move many times while one is out, and only the last asked for is owed then. */
+async function latestOnly(api: object, name: string, read: () => Promise<void>): Promise<void> {
+  const mine = reads.get(api) ?? new Map<string, { next: (() => Promise<void>) | null }>();
+  reads.set(api, mine);
+  const out = mine.get(name);
+  if (out) {
+    out.next = read;
+    return;
+  }
+  const slot: { next: (() => Promise<void>) | null } = { next: read };
+  mine.set(name, slot);
+  try {
+    while (slot.next) {
+      const now = slot.next;
+      slot.next = null;
+      await now();
+    }
+  } finally {
+    mine.delete(name);
+  }
+}
+
+const CANNOT_STOP_BELOW = 'The Ordewell server running here is an older version that cannot stop a task in a subplanner\'s plan. Restart it to update it, or stop the whole run.';
+
 async function refusable(deps: EffectDeps, childId: string, call: () => Promise<unknown>, text?: string): Promise<void> {
   try {
     await call();
@@ -1324,6 +1383,16 @@ async function refusable(deps: EffectDeps, childId: string, call: () => Promise<
     // refusal is the daemon's word on this plan, and the person's text is theirs.
     if (!(err instanceof DaemonRefusal)) throw err;
     deps.dispatch({ type: 'childFailed', sessionId: childId, message: err.message, ...(err.code ? { code: err.code } : {}), ...(text ? { text } : {}) });
+  }
+}
+
+/** An older daemon has no such route, and says so with a bare 404. */
+async function stopChildTask(api: OrdewellApi, rootId: string, planId: string, taskId: string): Promise<void> {
+  try {
+    await api.stopChildTask(rootId, planId, taskId);
+  } catch (err) {
+    if (err instanceof DaemonRefusal && err.status === 404 && !err.code) throw new DaemonRefusal(CANNOT_STOP_BELOW, err.status);
+    throw err;
   }
 }
 

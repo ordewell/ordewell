@@ -661,13 +661,24 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
   - *A row with a waiting approval or checkpoint* grows a third line with its
     options, so the commonest answer is one click from the plan.
   - *Needs you* heads the Sessions sidebar, and the Sessions activity shows its
-    count.
+    count. A wait below the root says its plan, `In plan 1/2: Reports › CSV
+    writer`, and opens that plan at its task.
+  - *Subplanners*, over the rows and only where the run has any, is folded to a
+    count. Open, it is one line per plan of the tree, thirty at a time.
 - **Actions.**
   - *Open subplanner* on a delegated task's row opens its child plan in the
     planner tab, brought to the front, beside the plan it belongs to. It reads
     as the main plan does: the plans above it by name, its title, progress and
-    count, its tasks as the same rows by stage, then its conversation and a
-    message box. *Back* goes up one level, and from the first gives the focus
+    count, what it spent and has left and what it waits for, its tasks as the
+    same rows by stage, then its conversation and a message box. Past eight
+    tasks the rows are those that wait, failed or run first, eight at the most, then
+    the next to start up to four, and *Show all N tasks* draws the whole by stage, so the conversation
+    stays in reach. *Stop* is on each task that runs or waits, and *Stop this
+    plan* in the header; a stop that ends a plan asks first, naming it and how
+    many plans go with it. A task that resumes by itself has no
+    stop there and says so. *Open chat* opens the task's log in a tab of its
+    own, named as the tree names it, `1/2:#3 Write the CSV`, with its
+    subplanner. *Back* goes up one level, and from the first gives the focus
     back to the row; the name of any plan above goes straight there. A retried
     task's several child plans are listed at the top of the panel to pick from.
   - Select a row (↑ and ↓ with the panel focused). Its header is a toggle:
@@ -2746,7 +2757,8 @@ existing route that gains a field.
 | GET | `/api/sessions/:id` | plan, conversation, isolation view | |
 | POST | `/api/sessions/:id/load`, `/:id/close`; DELETE `/:id` | adopt, close, delete | |
 | GET | `/api/sessions/:id/tasks/:taskId/log[/:attempt]` | a task's log | |
-| GET, POST | `/api/sessions/:id/children[/:childId]`, their task logs, `message`, task `message` and `checkpoint/approve` or `reject` | child plans | |
+| GET, POST | `/api/sessions/:id/children[/:childId]`, their task logs, `message`, task `message`, `stop` and `checkpoint/approve` or `reject` | child plans | |
+| GET | `/api/sessions/:id/tree` | the plans below the root, a page at a time | |
 | POST | `/api/plans/:sessionId/converse/start`, `converse/message`, `converse/message/now`, `converse/resend/cancel` | `message`; a start's `goal`, `planner?` and **`enabledRunners?`**, the new session's runner list, an unknown id refused with a 400 | changed — ADR-0085, ADR-0086 |
 | GET/POST | `/api/plans/:sessionId/conversation/rewind-targets`, `/rewind`, `/fork`, `/compact` | | |
 | POST | `/api/plans/:sessionId/generate`, `planning/stop`, `review/approve`, `execute`, `stop` | generate takes `planner?` and **`enabledRunners?`** as a start does | |

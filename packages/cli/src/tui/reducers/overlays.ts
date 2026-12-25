@@ -13,7 +13,9 @@ import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, as
 import { say } from '../transcript';
 import { clamp, digitRow, editText, exit, fail, step, type Step } from './shared';
 import { answerSaveSettings } from './settings';
+import { stopAnswered } from './children';
 import { chooseAnswer, chooseEscalation, confirmedAnswer, noteEntered } from './inbox';
+import { choosePlan } from './plans';
 import { handleStepperKey } from './stepper';
 import { accountHomePrompt, addAccount, chooseAccountAction, chooseAccountRow } from './accounts';
 
@@ -82,6 +84,10 @@ function runConfirm(
     // Events keep arriving while the question is open, a run's start among them.
     const refusal = updateRefusal(state);
     return refusal ? fail(closed, refusal) : step(closed, [{ type: 'selfUpdate' }]);
+  }
+  if (overlay.action.kind === 'stop-run') return step(say(closed, 'system', 'Stopping the whole run.'), [{ type: 'stopExecution', sessionId: overlay.action.rootId }]);
+  if (overlay.action.kind === 'stop-below') {
+    return stopAnswered(closed, overlay.action);
   }
   if (overlay.action.kind === 'remove-task') {
     if (!state.sessionId) return step(closed);
@@ -225,7 +231,8 @@ function handlePickerKey(state: TuiState, picker: PickerState, key: Key): Step {
   }
 
   if (!picker.filterable) {
-    const row = digitRow(key);
+    // A row that starts with a plan's own number is chosen with the arrows alone.
+    const row = picker.oneLine ? null : digitRow(key);
     if (row === null || !items[row]) return reopen(picker);
     if (!picker.multi) return choose(state, { ...picker, index: row }, items[row]);
     return toggle({ ...picker, index: row }, items[row]);
@@ -291,6 +298,8 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
   switch (picker.action.kind) {
     case 'load-session':
       return step(closed, [{ type: 'loadSession', sessionId: item.id }]);
+    case 'plans':
+      return choosePlan(state, item.id, picker.action.from);
     case 'inbox':
       return chooseEscalation(state, item.id);
     case 'inbox-answer':

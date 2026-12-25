@@ -298,6 +298,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint }: {
     <div className="task-log-container" tabIndex={-1}>
       {status && (
         <div className="task-log-header">
+          {child?.plan && <span className="task-log-plan" title={child.plan}>In {child.plan}</span>}
           {status.runner && <span className="task-log-runner">{nameOf(status.runner, { listed: status.runnerListedName })}</span>}
           {state && <span className={`task-log-state ${STATE_CLASS[state.kind]}`}>{state.label}</span>}
           {header?.resumes && <span className="task-log-runner">{header.resumes}</span>}

@@ -429,7 +429,7 @@ describe('/resend, listed only while a planner turn waits on its usage limit', (
 
   it('leaves completions() state-free, and the other commands unconditional', () => {
     expect(completions('/res').map((c) => c.name)).toContain('resend');
-    expect(SLASH_COMMANDS.filter((c) => c.listedWhen).map((c) => c.name)).toEqual(['resend']);
+    expect(SLASH_COMMANDS.filter((c) => c.listedWhen).map((c) => c.name)).toEqual(['resend', 'plans']);
     expect(SLASH_COMMANDS.every((c) => listedNow(c, idle) === !c.listedWhen)).toBe(true);
   });
 

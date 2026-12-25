@@ -82,6 +82,15 @@ export interface EscalationOption {
   confirm?: string;
 }
 
+/** Where a wait below the root is. */
+export interface EscalationPlan {
+  sessionId: string;
+  /** As a view writes it, `1/2`. */
+  node: string;
+  /** The titles that lead to it, the first level's first and its own last. */
+  titles: string[];
+}
+
 /**
  * One thing the run waits on a person for, derived and never stored
  * (ADR-0053). No deadline and no default answer: answering for the user on a
@@ -98,6 +107,8 @@ export interface Escalation {
   kind: EscalationKind;
   /** The task it belongs to, the link to its evidence; absent on the run's own. */
   task?: { id: string; ref: string; title: string };
+  /** The plan below the root that holds `task`, where one does: a surface opens it there, never as a task of the root's plan. */
+  plan?: EscalationPlan;
   /** The attempt it was raised in; absent before any ran. */
   attempt?: number;
   /** The runner request it answers, for `approval`. */
@@ -182,6 +193,8 @@ export interface EscalationInput {
   live: (taskId: string) => boolean;
   /** What the task's waiting checkpoint asks, whole. */
   checkpoint: (taskId: string) => string | undefined;
+  /** The planner above the child plan that asks answers its question, or will: it is no person's until that planner read it and left it. */
+  plannerAnswers?: (taskId: string) => boolean;
   /** Why the task's live attempt's last turn failed, in its runner's words: what a wait for input follows from (ADR-0018 E1). */
   turnFailure: (taskId: string) => string | undefined;
   /** Added since the user approved the plan, and left for them (ADR-0035). */
@@ -342,6 +355,7 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
     }
     case 'checkpoint': {
       if (!live) return { kind: 'checkpoint', ...ended(row, 'It stopped at a checkpoint, and no runner is left to hear an answer.', input, rows) };
+      if (task.type === 'delegated' && input.plannerAnswers?.(task.id)) return null;
       const question = input.checkpoint(task.id);
       return {
         kind: 'checkpoint',

@@ -84,16 +84,18 @@ function confirmSpec(value: unknown): ConfirmSpec | undefined {
 
 function notificationRequest(value: unknown): NotificationRequest | undefined {
   if (!isRecord(value)) return undefined;
-  const { id, title, body, sessionId, taskId } = value;
+  const { id, title, body, sessionId, taskId, childId } = value;
   if (typeof id !== 'string' || !id || typeof title !== 'string' || typeof body !== 'string') return undefined;
   if (sessionId !== undefined && typeof sessionId !== 'string') return undefined;
   if (taskId !== undefined && typeof taskId !== 'string') return undefined;
+  if (childId !== undefined && typeof childId !== 'string') return undefined;
   return {
     id,
     title,
     body,
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(taskId !== undefined ? { taskId } : {}),
+    ...(childId !== undefined ? { childId } : {}),
   };
 }
 
@@ -376,6 +378,7 @@ export function registerIpc(deps: IpcDeps): void {
       const click: NotificationClick = {
         ...(request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),
         ...(request.taskId !== undefined ? { taskId: request.taskId } : {}),
+        ...(request.childId !== undefined ? { childId: request.childId } : {}),
       };
       event.sender.send(EVENTS.notifyClick, click);
     });

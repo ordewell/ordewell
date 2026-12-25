@@ -433,6 +433,12 @@ describe('the command seam: stop_task and stop_run', () => {
     expect(env.timeline().at(-1)!.text).toBe('The planner stopped task #1 "Task t1".');
   });
 
+  it('names a person who stopped it in a child plan no command of its subplanner\'s', async () => {
+    const env = await running();
+    const outcome = await env.session.execute({ command: 'stop_task', task: 't1' }, { kind: 'subplanner', depth: 1, person: true });
+    expect(outcome).toEqual({ ok: true, message: 'Stopped task #1 "Task t1": it is back to not started and held until it is retried, and its open approvals were denied.' });
+  });
+
   it('refuses to stop a task that is not running', async () => {
     const env = await running();
 

@@ -29,7 +29,7 @@ const viewOf = (over: Partial<ChildPlanView> = {}): ChildPlanView & { position: 
 type Called = [DaemonRouteId, Record<string, string> | undefined, unknown];
 type Answers = Partial<{ [Id in DaemonRouteId]: (params: Record<string, string> | undefined, body: unknown) => unknown }>;
 
-function setup(answers: Answers = {}, options: { sockets?: boolean } = {}) {
+function setup(answers: Answers = {}, options: { sockets?: boolean; openTaskLog?: (childId: string, taskId: string, title: string) => boolean } = {}) {
   const posted: HostToWebview[] = [];
   const calls: Called[] = [];
   const open = new Map<string, (event: StreamEvent) => void>();
@@ -47,6 +47,7 @@ function setup(answers: Answers = {}, options: { sockets?: boolean } = {}) {
       return answer(params, body) as RouteResponse<Id>;
     },
     ...(options.sockets === false ? {} : { subscribeChild }),
+    ...(options.openTaskLog ? { openTaskLog: options.openTaskLog } : {}),
     rootId: () => root,
     post: (message) => posted.push(message),
   });
@@ -123,6 +124,30 @@ describe('opening a child plan', () => {
     t.push('child', { type: 'task_updated', sessionId: 'child', stream: 's1', seq: 6, taskId: 'n', task: {} });
     await vi.waitFor(() => expect(t.ofType('childView')).toHaveLength(2));
     expect(t.ofType('childView')[1].view.plan?.tasks[0].title).toBe('Second');
+  });
+
+  it('reads a busy child about once a second, and always its last change', async () => {
+    vi.useFakeTimers();
+    let title = 'First';
+    let slow = Promise.resolve();
+    let seq = 5;
+    const t = setup({ 'children.get': async () => { const now = title; await slow; return viewOf({ plan: planOf(now) }); } });
+    await t.host.open('child');
+    const moves = async (n: number) => { for (let i = 0; i < n; i++) { title = `Move ${i}`; t.push('child', { type: 'status_update', sessionId: 'child', stream: 's1', seq: ++seq, tasks: [] }); await vi.advanceTimersByTimeAsync(20); } };
+    await moves(40);
+    expect(t.called('children.get')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.called('children.get')).toHaveLength(2);
+    expect(t.ofType('childView').at(-1)?.view.plan?.tasks[0].title).toBe('Move 39');
+    // A move that comes while a read is out is one more read after it.
+    slow = new Promise((resolve) => { setTimeout(resolve, 1_500); });
+    await moves(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    title = 'Last';
+    t.push('child', { type: 'status_update', sessionId: 'child', stream: 's1', seq: ++seq, tasks: [] });
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(t.ofType('childView').at(-1)?.view.plan?.tasks[0].title).toBe('Last');
+    expect(t.called('children.get').length).toBeLessThanOrEqual(4);
   });
 
   it('shows the child\'s run as its own snapshot says', async () => {
@@ -240,9 +265,58 @@ describe('speaking to a child plan', () => {
 });
 
 describe('a child task\'s log', () => {
-  it('says this app does not open it yet, rather than doing nothing', async () => {
+  it('is the window\'s to open, on the child that holds the task', async () => {
+    const openTaskLog = vi.fn(() => true);
+    const t = setup({ 'children.get': () => viewOf() }, { openTaskLog });
+    await t.host.open('child');
+    await t.host.openTaskLog('child', 'n');
+    expect(openTaskLog).toHaveBeenCalledWith('child', 'n', '1:#1 First');
+    expect(t.ofType('childNotice')).toEqual([]);
+  });
+
+  it('says where it can be read, in a window with no place for one', async () => {
     const t = setup({});
     await t.host.openTaskLog('child', 'n');
-    expect(t.ofType('childNotice')).toEqual([expect.objectContaining({ childId: 'child', message: expect.stringMatching(/log/i) })]);
+    expect(t.ofType('childNotice')).toEqual([{ type: 'childNotice', childId: 'child', message: 'This screen does not show the log of a subplanner\'s task. Open the session on your computer to read it.' }]);
+  });
+});
+
+describe('stopping below the root', () => {
+  it('stops one task of the plan that holds it, and answers in the daemon\'s words', async () => {
+    const t = setup({ 'children.taskStop': () => ({ message: 'Stopped #1 "Nested".' }), 'children.list': () => ({ children: [entry()] }) });
+    expect(await t.host.plans()).toEqual([entry()]);
+    expect(await t.host.stop('child', 'n')).toBe('Stopped #1 "Nested".');
+    expect(t.called('children.taskStop')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: {} }]);
+  });
+
+  it('says that a daemon with no such route cannot stop it, and any refusal in the daemon\'s words', async () => {
+    const older = setup({ 'children.taskStop': () => { throw new DaemonRefusal('Not Found', 404); } });
+    await expect(older.host.stop('child', 'n')).rejects.toThrow('This daemon is older than this window and cannot stop a subplanner\'s task.');
+    const gone = setup({ 'children.taskStop': () => { throw new DaemonRefusal('This child plan has no task "n".', 404, { code: 'child_task_not_found' }); } });
+    await expect(gone.host.stop('child', 'n')).rejects.toThrow('This child plan has no task "n".');
+    const over = setup({ 'children.taskStop': () => { throw refusal('child_view_only', 'Its attempt is over.'); } });
+    await expect(over.host.stop('child', 'n')).rejects.toThrow('This child plan has ended, so it only reads.');
+  });
+});
+
+describe('the whole tree', () => {
+  const PAGE = { plans: [], from: 31, total: 40, states: { working: 0, parked: 0, ended: 0 } };
+
+  it('is read a page at a time, for the root or under one plan', async () => {
+    const t = setup({ 'children.tree': () => PAGE });
+    expect(await t.host.tree({ from: 1 })).toEqual(PAGE);
+    await t.host.tree({ under: 'root/1/2', from: 31 });
+    expect(t.called('children.tree')).toEqual([{ params: { id: ROOT, from: '1' }, body: undefined }, { params: { id: ROOT, from: '31', under: 'root/1/2' }, body: undefined }]);
+  });
+
+  it('says when the daemon is too old to have it', async () => {
+    const t = setup({ 'children.tree': () => { throw new DaemonRefusal('Not Found', 404); } });
+    await expect(t.host.tree({ from: 1 })).rejects.toThrow('This daemon is older than this window and cannot list its subplanners.');
+  });
+
+  it('carries the task to land on to the surface that draws the child', async () => {
+    const t = setup({ 'children.get': () => viewOf() });
+    await t.host.open('child', 'n');
+    expect(t.posted[0]).toEqual({ type: 'childOpening', childId: 'child', taskId: 'n' });
   });
 });

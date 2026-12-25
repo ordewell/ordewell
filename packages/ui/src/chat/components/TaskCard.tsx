@@ -405,7 +405,7 @@ const DEFAULT_MODES: RunnerMode[] = [
  * displaying some other runner and misreport what the task will be spawned on.
  */
 /** The first line with words on it: a prompt or summary often opens on a blank one. */
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   return text.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== '') ?? '';
 }
 
@@ -414,7 +414,7 @@ function firstLine(text: string): string {
  * card stays a summary until the reader asks for more. It starts folded each
  * time the card opens, since the fold unmounts with the card's body.
  */
-function TaskFold({ label, preview, className, children }: {
+export function TaskFold({ label, preview, className, children }: {
   label: string;
   preview: string;
   className: string;

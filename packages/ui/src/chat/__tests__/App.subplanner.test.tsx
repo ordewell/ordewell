@@ -64,7 +64,7 @@ describe('subplanner navigation', () => {
     fireEvent.change(screen.getByLabelText('Message subplanner'), { target: { value: 'Please check it' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(api.post).toHaveBeenCalledWith({ type: 'messageChild', childId: 'child', text: 'Please check it' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open chat of #1 Nested, in Delegate' }));
     expect(api.post).toHaveBeenCalledWith({ type: 'openChildTaskLog', childId: 'child', taskId: 'n' });
     fireEvent.click(screen.getByRole('button', { name: /Open subplanner: Nested/ }));
     expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested' });
@@ -242,15 +242,15 @@ describe('subplanner navigation', () => {
     });
     it('is found from the root, wherever in the tree it sits', () => {
       render(<App />);
-      post({ type: 'children', rootId: 'root', children: [entry(), entry({ sessionId: 'nested', parent: 'child', node: '0/1/1', taskId: 'n', title: 'Nested', depth: 2, checkpoints: ['r'] })] });
+      post({ type: 'children', rootId: 'root', children: [entry(), entry({ sessionId: 'nested', parent: 'child', node: '0/1/1', taskId: 'n', title: 'Nested', depth: 2, checkpoints: ['r'], leftToPerson: ['r'] })] });
       const questions = screen.getByRole('region', { name: 'Questions in subplanners' });
       fireEvent.click(within(questions).getByRole('button', { name: /Nested/ }));
       expect(api.post).toHaveBeenCalledWith({ type: 'openChild', childId: 'nested' });
     });
     it('is found from another child, and not offered again on the one that holds it', () => {
       render(<App />);
-      const child = entry({ checkpoints: ['n'] });
-      const other = entry({ sessionId: 'other', node: '0/2', taskId: 'e', title: 'Other', checkpoints: ['t'] });
+      const child = entry({ checkpoints: ['n'], leftToPerson: ['n'] });
+      const other = entry({ sessionId: 'other', node: '0/2', taskId: 'e', title: 'Other', checkpoints: ['t'], leftToPerson: ['t'] });
       post({ type: 'children', rootId: 'root', children: [child, other] });
       post({ type: 'childView', view: asking(child) });
       const questions = screen.getByRole('region', { name: 'Questions in subplanners' });
@@ -285,7 +285,7 @@ describe('subplanner navigation', () => {
     });
     it('gives focus back to what opened the child', () => {
       render(<App />);
-      post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'] })] });
+      post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'], leftToPerson: ['n'] })] });
       const opener = screen.getByRole('button', { name: /Delegate/ });
       opener.focus();
       fireEvent.click(opener);
@@ -319,7 +319,7 @@ describe('subplanner navigation', () => {
     });
     it('opens a child the person left, when they ask for it again', () => {
       render(<App />);
-      post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'] })] });
+      post({ type: 'children', rootId: 'root', children: [entry({ checkpoints: ['n'], leftToPerson: ['n'] })] });
       post({ type: 'childView', view: asking(entry()) });
       fireEvent.click(screen.getByRole('button', { name: 'Back to parent' }));
       fireEvent.click(screen.getByRole('button', { name: /A question waits in Delegate/ }));

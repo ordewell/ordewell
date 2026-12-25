@@ -3,7 +3,8 @@ import {
   topRowInView,
 } from '../layout';
 import { selectedText } from '../render';
-import type { Cell, Focus, Selection, TuiState } from '../state';
+import { planRows, type Cell, type Focus, type Selection, type TuiState } from '../state';
+import { taskPlacement } from '@ordewell/core';
 import type { Key } from '../keys';
 import { clamp, step, type Step } from './shared';
 
@@ -114,6 +115,14 @@ export function settlePlan(state: TuiState): TuiState {
   const layout = planScrollExtent(state);
   if (layout.rows === 0) return state;
   return { ...state, planScroll: revealOffset(layout, planOffset(layout, state.planScroll), layout.anchor) };
+}
+
+/** The plan's cursor on `taskId`, its parent revealed so that a subtask has a row to land on; unchanged for a task the plan does not hold. */
+export function cursorOn(state: TuiState, taskId: string): TuiState {
+  const parent = taskPlacement(state.tasks, taskId)?.parent;
+  const revealed = parent ? { ...state, expandedTaskId: parent.id, taskEditor: null } : state;
+  const index = planRows(revealed).findIndex((row) => row.task.id === taskId);
+  return index < 0 ? state : settlePlan({ ...revealed, selectedTask: index });
 }
 
 /**

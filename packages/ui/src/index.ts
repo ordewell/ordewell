@@ -7,6 +7,10 @@ export { default as TaskLogApp } from './tasklog/TaskLogApp';
 export { default as TaskHandoff } from './chat/components/TaskHandoff';
 // A task's summary line, the same in every list, for a host that draws tasks its own way (the desktop's plan graph).
 export { default as TaskSummary, type TaskSummaryDensity } from './chat/components/TaskSummary';
+// A retried task's child plans told apart, for a host that opens one from a task drawn its own way.
+export { useFocusAfter } from './chat/focusAfter';
+export { escalationOrigin, escalationPlanTitle } from './chat/components/escalationAnswers';
+export { childNames, type ChildOwner } from './chat/childAttempts';
 export { checkLabel, verdictSummary } from './chat/checkLabel';
 export { runActions, type RunAction } from './chat/runActions';
 export { taskScreenActions, type TaskScreenAction } from './chat/taskActions';

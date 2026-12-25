@@ -1,28 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task } from '@ordewell/core';
-import { planProgressCount, scriptTaskText } from '@ordewell/core/plan-utils';
+import React, { useEffect, useMemo, useRef } from 'react';
+import type { ChildPlanEntry, ChildPlanView, DisplayBlock, RunTask, SurfaceTask, Task, TreePlanRow } from '@ordewell/core';
+import { formatTokenCount, planProgressCount } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
-import { StatusIndicator, statusOf } from '../../design/status';
+import { StatusIndicator } from '../../design/status';
 import { patchedBlocks, type PatchedView } from '../../shared/conversationPatch';
 import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers, ChildComposer, Undelivered, UndeliveredPart, UndeliveredWords } from '../childDrafts';
+import { useTouch } from '../touch';
 import { childNames, type ChildOwner } from '../childAttempts';
 import { ConversationBlocks } from './ChatMessage';
-import { stagesOf } from './PlanCardGroup';
+import ChildPlanTasks, { childTaskRows, findTask, StopPlanButton } from './ChildPlanTasks';
+import TreePlans from './TreePlans';
 import PlanHeader, { goalTitle } from './PlanHeader';
-import { cardRowView } from './TaskCard';
-import TaskSummary, { DelegatedMeta } from './TaskSummary';
-import CheckpointPanel, { type CheckpointDraft } from './CheckpointPanel';
-
-/** A task by id, its subtasks searched too. */
-export function findTask<T extends { id: string; subtasks: readonly NoInfer<T>[] }>(tasks: readonly T[], id: string): T | undefined {
-  for (const task of tasks) {
-    if (task.id === id) return task;
-    const found = findTask(task.subtasks, id);
-    if (found) return found;
-  }
-  return undefined;
-}
 
 /** The questions this plan draws a form for, as task id and question: a refused answer to any other has no form to return to. */
 function offeredQuestions(plan: ChildPlanView['plan'], run: readonly RunTask[]): Set<string> {
@@ -47,12 +36,12 @@ function WaitingQuestion({ onOpen, children }: { onOpen: () => void; children: R
 }
 
 /**
- * Where the tree is waiting on a person. A child's questions stay out of the
- * root inbox (ADR-0055 D20), and a depth-2 one has no row in the root's plan at
- * all, so this is how it is found without opening each child in turn.
+ * Where the tree waits on a person: a question its subplanner read and left,
+ * never one it is still on (ADR-0053). `listed` are the plans whose waits
+ * Needs you already lists on the same screen, which are not said twice.
  */
-export function ChildQuestions({ tree, current, onOpen }: { tree: readonly ChildPlanEntry[]; current?: string; onOpen: (childId: string) => void }) {
-  const waiting = tree.filter((entry) => entry.sessionId !== current && entry.checkpoints?.length);
+export function ChildQuestions({ tree, current, listed, onOpen }: { tree: readonly ChildPlanEntry[]; current?: string; listed?: ReadonlySet<string>; onOpen: (childId: string) => void }) {
+  const waiting = tree.filter((entry) => entry.sessionId !== current && !listed?.has(entry.sessionId) && entry.leftToPerson?.length);
   if (waiting.length === 0) return null;
   return <div className="child-questions" role="region" aria-label="Questions in subplanners">
     {waiting.map((entry) => <WaitingQuestion key={entry.sessionId} onOpen={() => onOpen(entry.sessionId)}>A question waits in {entry.title}</WaitingQuestion>)}
@@ -109,30 +98,6 @@ export interface ChildNotice { childId: string; message: string }
 
 export const NO_CHILD_NOTICE: ChildNotice = { childId: '', message: '' };
 
-interface AnswerableProps {
-  taskId: string;
-  title: string;
-  question: string;
-  delegated: boolean;
-  answering: boolean;
-  draft: CheckpointDraft;
-  onDraft: (draft: CheckpointDraft) => void;
-  onAnswer: (answer: 'approve' | 'reject', words?: string) => void;
-}
-
-/**
- * Disabled rather than replaced while the answer is out: a refusal has to find
- * the person's words where they left them. A raise is the parent's to give
- * (ADR-0056 M8), so the panel offers none here.
- */
-function AnswerableQuestion({ taskId, title, question, delegated, answering, draft, onDraft, onAnswer }: AnswerableProps) {
-  const [pausedAt] = useState(() => Date.now());
-  return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`}>
-    <CheckpointPanel taskId={taskId} taskTitle={title} summary={question} pausedAt={pausedAt} delegated={delegated} raisable={false} draft={draft} onDraft={onDraft}
-      onApprove={(words) => onAnswer('approve', words)} onReject={(reason) => onAnswer('reject', reason)} />
-  </fieldset>;
-}
-
 /** The plans between the root and this child, outermost first; `whole` is false where the tree has not been told of one yet. */
 function plansAbove(child: ChildPlanEntry, tree: readonly ChildPlanEntry[]): { above: ChildPlanEntry[]; whole: boolean } {
   const above: ChildPlanEntry[] = [];
@@ -159,11 +124,20 @@ function withGoal(blocks: DisplayBlock[], goal: string | undefined): DisplayBloc
   return [{ type: 'message', id: 'child-goal', role: 'user', text, streaming: false }, ...blocks];
 }
 
+/** What the plan spent and has left, and what it cannot go on without. The words after "Waits for" may be an author's, so they are text and nothing else. */
+function PlanFacts({ row }: { row: TreePlanRow }) {
+  if (!row.tokens && !row.waitsFor) return null;
+  return <div className="child-plan-facts">
+    {row.tokens && <p>{formatTokenCount(row.tokens.spent)} tokens spent, {formatTokenCount(row.tokens.left)} left</p>}
+    {row.waitsFor && <p>Waits for {row.waitsFor}</p>}
+  </div>;
+}
+
 /** The planner's composer, for a child: Enter sends and Shift+Enter takes a new line. A child takes words alone, so no commands and no files. */
-function ChildMessageBox({ composer }: { composer: ChildComposer }) {
+function ChildMessageBox({ composer, title }: { composer: ChildComposer; title: string }) {
   return <form className="chat-input child-plan-message" onSubmit={(event) => { event.preventDefault(); composer.send(); }}>
     <div className="chat-input-wrapper"><div className="chat-input-inner"><div className="chat-input-row">
-      <textarea aria-label="Message subplanner" placeholder="Message the subplanner…" rows={2} value={composer.text}
+      <textarea aria-label="Message subplanner" placeholder={`Message ${title}…`} rows={2} value={composer.text}
         onChange={(event) => composer.write(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -179,6 +153,9 @@ function ChildMessageBox({ composer }: { composer: ChildComposer }) {
   </form>;
 }
 
+/** What to land on in a plan: the button of the child a person came back from, or a task they were sent to. */
+export interface PanelLanding { opens?: string; task?: string }
+
 interface ChildPlanPanelProps {
   view: ChildPlanView;
   tree: readonly ChildPlanEntry[];
@@ -191,76 +168,47 @@ interface ChildPlanPanelProps {
   post: (message: WebviewToHost) => void;
   /** The session's own goal: the name of the plan above a first-level child. */
   rootGoal?: string;
-  onOpen: (childId: string) => void;
+  /** Where the focus goes once the plan is drawn; its heading, where nothing here says or it is not on screen. */
+  land?: PanelLanding;
+  /** The plans whose waits Needs you lists within reach of this panel. */
+  listed?: ReadonlySet<string>;
+  /** `from` is the child under it that a person goes up from. */
+  onOpen: (childId: string, from?: string) => void;
   onBack: () => void;
   onRoot: () => void;
   onRootQuestion: () => void;
 }
 
 /** One child plan. App keys it by session, so another child starts clean, and holds what is written or answered to it. */
-export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
+export default function ChildPlanPanel({ view, tree, conversation, notice, composer, answers, rootQuestion, rootGoal, land, listed, post, onOpen, onBack, onRoot, onRootQuestion }: ChildPlanPanelProps) {
   const { child } = view;
   const childId = child.sessionId;
-  const [unstarted, setUnstarted] = useState<string | null>(null);
+  const touch = useTouch();
   const heading = useRef<HTMLHeadingElement>(null);
   const tasks = useRef<HTMLElement>(null);
   // Not child.refused: that is a message's refusal, and an answer opens no turn.
   const answerable = child.state !== 'ended';
 
-  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => {
+    const marked = [...tasks.current?.querySelectorAll<HTMLElement>('[data-opens], [data-child-task]') ?? []];
+    (marked.find(({ dataset }) => (land?.task === undefined ? land?.opens !== undefined && dataset.opens === land.opens : dataset.childTask === land.task)) ?? heading.current)?.focus();
+  }, [land]);
 
   // An ended child offers no form, so what was refused to it has none to return to.
   const offered = answerable ? offeredQuestions(view.plan, view.run.tasks) : new Set<string>();
   const undelivered = answers.undelivered((taskId, question) => offered.has(JSON.stringify([taskId, question])));
 
   const plan = (view.plan?.tasks ?? []) as Task[];
-  const stages = stagesOf(plan);
-  const planned = [...plan].sort((a, b) => stages.get(a.id)! - stages.get(b.id)! || a.order - b.order);
-  const byStage = [...new Set(stages.values())].sort((a, b) => a - b)
-    .map((stage) => ({ stage, tasks: planned.filter((task) => stages.get(task.id) === stage) }));
-
-  const drawTask = (task: Task, parent?: { order: number; label: string }): React.ReactNode => {
-    const live = findTask(view.run.tasks, task.id);
-    const row = cardRowView(task, live, { tasks: plan, parent });
-    const question = live?.awaitingReason === 'checkpoint' ? live.checkpoint : undefined;
-    // A retried task keeps its ended child alongside the fresh one: both read.
-    const descendants = task.type === 'delegated' ? tree.filter((entry) => entry.parent === childId && entry.taskId === task.id) : [];
-    const names = childNames(descendants, live ?? task);
-    return <li className="child-task" key={task.id}>
-      <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
-        <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince}
-          onOpenChat={() => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
-          <DelegatedMeta delegated={row.delegated} />
-          {descendants.map((entry, i) =>
-            <button type="button" className="task-row-action" key={entry.sessionId} aria-label={`Open subplanner: ${names[i]}`} onClick={() => onOpen(entry.sessionId)}>
-              {/* One child needs no telling apart: the row beside it has its name and its state. */}
-              {descendants.length > 1 ? `Open subplanner: ${names[i]}` : 'Open subplanner'}
-            </button>)}
-          {task.type === 'delegated' && descendants.length === 0 && <button type="button" className="task-row-action" onClick={() => setUnstarted(task.id)}>Open subplanner</button>}
-        </TaskSummary>
-        {row.failure && <p className="task-failure-peek">{row.failure}</p>}
-        {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p className="child-task-note">No child plan has started.</p>}
-        {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
-        {task.type === 'script' && <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>}
-        {question && (answerable
-          ? <AnswerableQuestion key={question} taskId={task.id} title={task.title} question={question} delegated={task.type === 'delegated'} answering={answers.out(task.id)} draft={answers.draft(task.id, question)} onDraft={(draft) => answers.edit(task.id, question, draft)} onAnswer={(answer, words) => { answers.give(task.id, { question, answer, words }); }} />
-          : <p className="child-task-note">{question}</p>)}
-      </div></div>
-      {task.subtasks.length > 0 && <ul className="subtasks">
-        {[...task.subtasks].sort((a, b) => a.order - b.order).map((sub) => drawTask(sub, { order: task.order, label: row.orderLabel }))}
-      </ul>}
-    </li>;
-  };
-
-  // Never "Waiting for merge": a child's work lands in its parent's by itself (ADR-0055), so that merge is not the person's to make.
-  const looks = planned.map((task) => statusOf(cardRowView(task, findTask(view.run.tasks, task.id), { tasks: plan }).status));
+  const rows = useMemo(() => childTaskRows(plan, view.run.tasks), [view]);
+  // An older daemon sends no row, and has no view of the tree either.
+  const below = touch ? 0 : view.row?.below ?? 0;
   const progress = planProgressCount<Task | RunTask>(view.run.tasks.length > 0 ? view.run.tasks : plan);
   const { above, whole } = plansAbove(child, tree);
   const rootTitle = goalTitle(rootGoal);
   const parentTitle = child.depth <= 1 ? rootTitle : above.at(-1)?.title;
   const crumbs = [
     ...(whole && rootTitle ? [{ id: '', title: rootTitle, go: onRoot }] : []),
-    ...above.map((entry) => ({ id: entry.sessionId, title: entry.title, go: () => onOpen(entry.sessionId) })),
+    ...above.map((entry, i) => ({ id: entry.sessionId, title: entry.title, go: () => onOpen(entry.sessionId, above[i + 1]?.sessionId ?? childId) })),
   ];
 
   // A mouse selection in the panel must not fall to <body>, where VS Code
@@ -279,20 +227,20 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
         </ol>}
       </nav>
       {rootQuestion && <div className="child-questions"><WaitingQuestion onOpen={onRootQuestion}>A question awaits: {rootQuestion}</WaitingQuestion></div>}
-      <ChildQuestions tree={tree} current={childId} onOpen={onOpen} />
+      <ChildQuestions tree={tree} current={childId} {...(listed ? { listed } : {})} onOpen={onOpen} />
       <header className="child-plan-head">
         <div className="child-plan-title">
           <h2 ref={heading} tabIndex={-1}>{child.title}</h2>
           {progress.total > 0 && <span className="child-plan-count">{progress.done} of {progress.total} done</span>}
+          <StopPlanButton child={child} post={post} />
         </div>
-        {planned.length > 0 && <PlanHeader looks={looks} />}
+        {rows.length > 0 && <PlanHeader looks={rows.map(({ look }) => look)} />}
+        {view.row && <PlanFacts row={view.row} />}
       </header>
+      {below > 0 && <TreePlans heading="Plans below" count={below} under={view.row?.node ?? child.node} tree={tree} onOpen={onOpen} />}
       <section className="child-plan-tasks" ref={tasks} tabIndex={-1} aria-label="Tasks">
-        {byStage.map(({ stage, tasks: staged }) => <React.Fragment key={stage}>
-          <h3 className="plan-stage-head">Stage {stage}</h3>
-          <ul className="task-list task-list-rows">{staged.map((task) => drawTask(task))}</ul>
-        </React.Fragment>)}
-        {planned.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}
+        <ChildPlanTasks view={view} rows={rows} tree={tree} answers={answers} post={post} onOpen={onOpen} />
+        {rows.length === 0 && <p className="plan-list-empty">{child.state === 'working' ? 'The planner is drafting the plan.' : child.state === 'ended' ? 'It ended without a plan.' : 'No plan yet.'}</p>}
       </section>
       <UndeliveredAnswers items={undelivered} onDismiss={(item, part) => answers.dismiss(item.taskId, item.question, part)} />
       <section className="child-plan-conversation" aria-label="Conversation">
@@ -304,6 +252,6 @@ export default function ChildPlanPanel({ view, tree, conversation, notice, compo
     {(!notice.childId || notice.childId === childId) && notice.message && <p className="child-plan-notice" role="status">{notice.message}</p>}
     {child.state === 'ended' ? <p className="child-plan-closed"><strong>View only</strong><span>: this subplanner has ended.</span></p>
       : child.refused ? <p className="child-plan-closed">{child.refused}</p>
-        : <ChildMessageBox composer={composer} />}
+        : <ChildMessageBox composer={composer} title={child.title} />}
   </div>;
 }
