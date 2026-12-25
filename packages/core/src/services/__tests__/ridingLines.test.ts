@@ -43,8 +43,7 @@ describe('a line waiting to ride on the next turn', () => {
   });
 
   it('is told apart from an update that opens a turn, which sees the holds itself', async () => {
-    const { rides: _rides, ...update } = line;
-    const deliver = idleRun([update]);
+    const deliver = idleRun([{ ...line, rides: undefined }]);
     await vi.advanceTimersByTimeAsync(600_000);
     expect(deliver).not.toHaveBeenCalled();
   });
