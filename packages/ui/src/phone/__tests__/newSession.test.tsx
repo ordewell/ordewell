@@ -1,7 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createTask, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
+import { createTask, rememberDelegationBudget, RUN_SETTINGS_DEFAULTS } from '@ordewell/core';
 import type { PhoneBridge, PhoneCallAnswer, PhoneSessionStart } from '../bridge';
 import { PhoneNavigation } from '../navigation';
 import { PhoneRoot } from '../PhoneRoot';
@@ -25,12 +25,14 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
   const held = {
     planner: { aiProvider: 'claude-code', orchestratorModel: 'opus', plannerThinkingEffort: 'high' },
     on: ['claude-code'] as string[], autonomousMode: false, maxParallel: 3, run: { ...RUN_SETTINGS_DEFAULTS },
+    // Absent, as from a computer whose Ordewell is older than the field.
+    delegationOffered: undefined as boolean | undefined, delegationPending: undefined as boolean | undefined,
     task: { ...createTask({ id: 't1', order: 1, title: 'Parse the config', assignedRunner: 'claude-code' }), assignedModel: { modelId: 'opus', modelLabel: 'Opus' } as { modelId: string; modelLabel: string } | undefined, status: 'pending' as string, subtasks: [] },
   };
   /** The sessions the computer has, by id. */
   const sessions = new Map<string, string>();
   if (!start) sessions.set('s1', 'Ship it');
-  const settings = () => ({ ...held.planner, autonomousMode: held.autonomousMode, maxParallel: held.maxParallel, run: held.run });
+  const settings = () => ({ ...held.planner, autonomousMode: held.autonomousMode, maxParallel: held.maxParallel, run: held.run, delegationOffered: held.delegationOffered, delegationPending: held.delegationPending });
   const runner = (id: string, name: string) => ({ id, name, enabled: held.on.includes(id), auth: { state: 'signed-in' }, readiness: { kind: 'ready' } });
   const plan = () => ({ tasks: start ? [] : [held.task], generatedAt: '', lastUpdated: '', status: 'approved', runners: ['claude-code'], conversationHistory: [] });
   const loaded = (id: string) => ok({ ok: true, goal: sessions.get(id), plan: plan(), run: { tasks: start ? [] : [held.task], runMerge: null, handoff: null, mergeResult: null, escalations: [] } });
@@ -51,7 +53,7 @@ function computer(start: PhoneSessionStart['start'] | null = { projects: ['/p/si
         if (typeof body.plannerThinkingEffort === 'string') held.planner.plannerThinkingEffort = body.plannerThinkingEffort;
         if (typeof body.autonomousMode === 'boolean') held.autonomousMode = body.autonomousMode;
         if (env?.ORDEWELL_MAX_PARALLEL) held.maxParallel = Number(env.ORDEWELL_MAX_PARALLEL);
-        Object.assign(held.run, body.run);
+        Object.assign(held.run, rememberDelegationBudget((body.run ?? {}) as Partial<typeof held.run>));
         return ok(settings());
       }
       case 'runners.list': return ok({ runners: [runner('claude-code', 'Claude Code'), runner('codex', 'Codex')] });
@@ -397,6 +399,240 @@ describe('the settings of a session', () => {
     expect(pc.bridge.screen).toHaveBeenLastCalledWith(undefined);
     expect(screen.queryByRole('heading', { name: 'Session settings' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Chat' })).toBeTruthy();
+  });
+});
+
+describe('the subplanners of a session', () => {
+  async function settings(over: Partial<Computer['held']['run']> = {}, offered: 'offered' | 'refused' | 'unknown' = 'offered'): Promise<Computer> {
+    const pc = computer(null);
+    Object.assign(pc.held.run, over);
+    pc.held.delegationOffered = offered === 'unknown' ? undefined : offered === 'offered';
+    await show(pc);
+    await chat();
+    act(() => pc.openSettings());
+    await screen.findByRole('group', { name: 'Autonomy' });
+    return pc;
+  }
+  const toggle = () => screen.getByRole('switch', { name: /^Subplanners/ }) as HTMLInputElement;
+
+  it.each(['unknown', 'refused'] as const)('are not shown for a computer whose offer is %s', async (offered) => {
+    await settings({}, offered);
+    expect(screen.queryByRole('switch', { name: /Subplanners/ })).toBeNull();
+    expect(screen.queryByText('Experimental')).toBeNull();
+  });
+
+  it('are off by default, marked Experimental, and say what they do', async () => {
+    await settings();
+    expect(toggle().checked).toBe(false);
+    const section = screen.getByRole('region', { name: 'Subplanners' });
+    expect(section.textContent).toContain('Experimental');
+    expect(section.textContent).toContain('A plan\'s task may be handed to a subplanner, which plans and runs a child plan of its own.');
+    expect(screen.queryByLabelText('Tree budget')).toBeNull();
+  });
+
+  const budget = () => screen.getByRole('textbox', { name: 'Tree budget' }) as HTMLInputElement;
+  const update = (pc: Computer) => pc.of('settings.update').map(({ body }) => body);
+  const idle = () => waitFor(() => expect(toggle().disabled).toBe(false));
+
+  it('offer 200 million tokens first, and ask the shared question before turning on', async () => {
+    const pc = await settings();
+    fireEvent.click(toggle());
+    expect(budget().value).toBe('200');
+    expect(budget().inputMode).toBe('decimal');
+    expect(update(pc)).toEqual([]);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn on' })); });
+    await idle();
+    expect(pc.bridge.ask.mock.calls[0]?.[0]).toBe('Turn Subplanners on?');
+    expect(update(pc)).toEqual([]);
+    expect(toggle().checked).toBe(false);
+
+    pc.bridge.ask.mockResolvedValueOnce('accept');
+    fireEvent.click(toggle());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn on' })); });
+    await waitFor(() => expect(toggle().checked).toBe(true));
+    expect(update(pc)).toEqual([{ run: { delegationTokens: 200_000_000 }, workspace: '/p/site', sessionId: 's1' }]);
+  });
+
+  it('are left off by Cancel, with nothing asked or sent', async () => {
+    const pc = await settings();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(toggle().checked).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
+    expect(pc.bridge.ask).not.toHaveBeenCalled();
+    expect(update(pc)).toEqual([]);
+  });
+
+  const turnOn = () => screen.getByRole('button', { name: 'Turn on' }) as HTMLButtonElement;
+  /** What is said to be wrong with a box, which its description names first. */
+  const wrong = (field: HTMLInputElement) => document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!)!.textContent;
+  const type = (field: HTMLInputElement, text: string) => fireEvent.change(field, { target: { value: text } });
+
+  it('refuse a budget under 3 million beside the box, and warn under 30', async () => {
+    await settings();
+    fireEvent.click(toggle());
+    type(budget(), '2.9');
+    expect(budget().getAttribute('aria-invalid')).toBe('true');
+    expect(wrong(budget())).toBe('A tree budget is at least 3 million tokens: a smaller one can pay for no subplanner.');
+    expect(turnOn().disabled).toBe(true);
+    type(budget(), 'lots');
+    expect(wrong(budget())).toBe('A number of millions, such as 200 or 7.5.');
+    type(budget(), '');
+    expect(wrong(budget())).toBe('');
+    expect(turnOn().disabled).toBe(true);
+    type(budget(), '3');
+    expect(wrong(budget())).toBe('');
+    expect(screen.getByText(/Under 30 million tokens a tree may spend it all/)).toBeTruthy();
+    expect(turnOn().disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' }));
+    expect(budget().value).toBe('200');
+    expect(screen.queryByText(/Under 30 million/)).toBeNull();
+  });
+
+  it('keep the budget a person saved, and turn back on with it, never a higher one', async () => {
+    const pc = await settings({ delegationBudget: 10_000_000 });
+    expect(screen.getByText('Your budget of 10 million tokens is kept. Turning Subplanners on asks first.')).toBeTruthy();
+    fireEvent.click(toggle());
+    expect(budget().value).toBe('10');
+    pc.bridge.ask.mockResolvedValueOnce('accept');
+    await act(async () => { fireEvent.click(turnOn()); });
+    await waitFor(() => expect(update(pc)).toEqual([{ run: { delegationTokens: 10_000_000 }, workspace: '/p/site', sessionId: 's1' }]));
+  });
+
+  const ON = { delegationTokens: 20_000_000, delegationBudget: 20_000_000 };
+  const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+  const leave = async (field: HTMLInputElement, text: string) => {
+    type(field, text);
+    await act(async () => { fireEvent.blur(field); });
+    await idle();
+  };
+  const sent = (pc: Computer) => update(pc).map((body) => body?.run);
+
+  it('send a new budget when its box is left, without asking again, and never one refused or unchanged', async () => {
+    const pc = await settings(ON);
+    expect(budget().value).toBe('20');
+    await leave(budget(), '20');
+    await leave(budget(), '2');
+    expect(budget().value).toBe('2');
+    expect(wrong(budget())).toMatch(/at least 3 million/);
+    expect(update(pc)).toEqual([]);
+    await leave(budget(), '45,5');
+    expect(sent(pc)).toEqual([{ delegationTokens: 45_500_000 }]);
+    expect(budget().value).toBe('45.5');
+    expect(pc.bridge.ask).not.toHaveBeenCalled();
+  });
+
+  it('go back to the saved budget when the box is left empty', async () => {
+    const pc = await settings(ON);
+    await leave(budget(), '');
+    expect(budget().value).toBe('20');
+    expect(update(pc)).toEqual([]);
+  });
+
+  it('raise a saved budget to the suggestion only when asked to', async () => {
+    const pc = await settings(ON);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use 200 million tokens' })); });
+    await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 200_000_000 }]));
+    await waitFor(() => expect(budget().value).toBe('200'));
+  });
+
+  it('send a number still being typed when the app leads back', async () => {
+    const pc = await settings(ON);
+    act(() => { budget().focus(); });
+    type(budget(), '60');
+    await act(async () => { pc.navigation.goBack(); });
+    await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 60_000_000 }]));
+  });
+
+  it('hold the depth to its limit', async () => {
+    const pc = await settings({ ...ON, delegationDepth: 3 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Maximum depth: one more' })); });
+    await idle();
+    expect(sent(pc)).toEqual([{ delegationDepth: 4 }]);
+    expect((screen.getByRole('button', { name: 'Maximum depth: one more' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Child plans may open up to 4 levels below your plan, at most 4.')).toBeTruthy();
+  });
+
+  it.each([
+    ['Delegated tasks per plan', 30, 'delegatedTasksPerPlan'],
+    ['Tasks per child plan', 100, 'tasksPerChildPlan'],
+  ] as const)('refuse %s past %i beside the box', async (name, hard, key) => {
+    const pc = await settings(ON);
+    expect(box(name).inputMode).toBe('numeric');
+    for (const bad of [String(hard + 1), '0', '1.5']) {
+      await leave(box(name), bad);
+      expect(wrong(box(name))).toBe(`A whole number from 1 to ${hard}.`);
+    }
+    expect(update(pc)).toEqual([]);
+    await leave(box(name), String(hard));
+    expect(sent(pc)).toEqual([{ [key]: hard }]);
+    expect(wrong(box(name))).toBe('');
+  });
+
+  /** A change made on the computer, or another device, told to the phone. */
+  const changedElsewhere = async (pc: Computer, run: Partial<Computer['held']['run']>) => {
+    Object.assign(pc.held.run, run);
+    await act(async () => { pc.frame({ type: 'settings_changed' }); });
+  };
+
+  it('never send an untouched box back over a newer number from another device', async () => {
+    const pc = await settings(ON);
+    act(() => { budget().focus(); });
+    await changedElsewhere(pc, { delegationTokens: 100_000_000 });
+    await waitFor(() => expect(budget().value).toBe('100'));
+    await act(async () => { budget().blur(); });
+    expect(update(pc)).toEqual([]);
+  });
+
+  it('keep what is being typed when another device changes the number meanwhile', async () => {
+    const pc = await settings(ON);
+    act(() => { budget().focus(); });
+    type(budget(), '45');
+    await changedElsewhere(pc, { delegationTokens: 100_000_000 });
+    expect(budget().value).toBe('45');
+    await act(async () => { budget().blur(); });
+    await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 45_000_000 }]));
+  });
+
+  it.each([['Tree budget', '200', '20'], ['Tasks per child plan', '50', '30']])('put %s back to the saved number when the computer does not take the new one', async (name, typed, saved) => {
+    const pc = await settings(ON);
+    pc.instead['settings.update'] = [() => refused(500, 'The settings file is read-only.')];
+    await leave(box(name), typed);
+    expect(box(name).value).toBe(saved);
+    await act(async () => { box(name).focus(); box(name).blur(); });
+    expect(sent(pc)).toHaveLength(1);
+  });
+
+  it('are switched off by one tap after another device turned them on under an open form', async () => {
+    const pc = await settings();
+    fireEvent.click(toggle());
+    await changedElsewhere(pc, ON);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Maximum depth: one more' })).toBeTruthy());
+    await act(async () => { fireEvent.click(toggle()); });
+    await waitFor(() => expect(sent(pc)).toEqual([{ delegationTokens: 0 }]));
+    await waitFor(() => expect(toggle().checked).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+  });
+
+  it('are turned off with no question, the budget kept', async () => {
+    const pc = await settings(ON);
+    await act(async () => { fireEvent.click(toggle()); });
+    await waitFor(() => expect(toggle().checked).toBe(false));
+    expect(sent(pc)).toEqual([{ delegationTokens: 0 }]);
+    expect(screen.getByText(/Your budget of 20 million tokens is kept/)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Tree budget' })).toBeNull();
+    expect(pc.bridge.ask).not.toHaveBeenCalled();
+  });
+
+  it('say that a change still waits for the next message', async () => {
+    const pc = computer(null);
+    pc.held.delegationOffered = true;
+    pc.held.delegationPending = true;
+    await show(pc);
+    await chat();
+    act(() => pc.openSettings());
+    expect((await screen.findByText('Your change applies with your next message.')).getAttribute('role')).toBe('status');
   });
 });
 

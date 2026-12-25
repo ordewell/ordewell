@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Badge, Button } from '@ordewell/ui/design';
+import { Badge, Button, childTasksHint, delegatedTasksHint, depthHint, SUBPLANNERS_HINT } from '@ordewell/ui/design';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { DELEGATION_NETWORK_RISK, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, plural, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
+import { DELEGATION_NETWORK_RISK, keptDelegationBudget, NOT_A_TREE_BUDGET, parseTreeBudget, SHAPE_LIMITS, SUBPLANNER_ACCOUNTING, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUGGESTED_TREE_BUDGET, TREE_BUDGET_BUYS, TREE_BUDGET_SUGGESTION, treeBudgetField, treeBudgetHint, treeTokens } from '@ordewell/core/plan-utils';
 import NumberField from './NumberField';
 import TreeBudgetField, { TreeBudgetInput, UseSuggestedBudget } from './TreeBudgetField';
 
@@ -35,7 +35,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
           }}
         />
         <span className="settings-toggle-label">Subplanners <Badge tone="neutral">Experimental</Badge></span>
-        <span className="settings-hint">A plan&apos;s task may be handed to a subplanner, which plans and runs a child plan of its own.</span>
+        <span className="settings-hint">{SUBPLANNERS_HINT}</span>
         <span className="settings-hint">{SUBPLANNER_APPLIES}</span>
         {pending && <span className="settings-hint" role="status">{SUBPLANNER_PENDING_HINT}</span>}
         {!on && keptDelegationBudget(run) !== null && (
@@ -58,7 +58,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
             min={1}
             max={SHAPE_LIMITS.depth.hard}
             busy={busy}
-            hint={(n) => `Child plans may open up to ${plural(n, 'level', 'levels')} below your plan, at most ${SHAPE_LIMITS.depth.hard}.`}
+            hint={(n) => depthHint(n, SHAPE_LIMITS.depth.hard)}
             onCommit={(delegationDepth) => { void onChange({ delegationDepth }); }}
           />
           <NumberField
@@ -67,7 +67,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
             min={1}
             max={SHAPE_LIMITS.delegatedTasks.hard}
             busy={busy}
-            hint={(n) => `Any one plan may hand up to ${plural(n, 'task', 'tasks')} to subplanners, at most ${SHAPE_LIMITS.delegatedTasks.hard}.`}
+            hint={(n) => delegatedTasksHint(n, SHAPE_LIMITS.delegatedTasks.hard)}
             onCommit={(delegatedTasksPerPlan) => { void onChange({ delegatedTasksPerPlan }); }}
           />
           <NumberField
@@ -76,7 +76,7 @@ export function Subplanners({ run, pending, busy, onChange }: {
             min={1}
             max={SHAPE_LIMITS.tasksPerPlan.hard}
             busy={busy}
-            hint={(n) => `A child plan may hold up to ${plural(n, 'task', 'tasks')}, at most ${SHAPE_LIMITS.tasksPerPlan.hard}. Your own plan has no such limit.`}
+            hint={(n) => childTasksHint(n, SHAPE_LIMITS.tasksPerPlan.hard)}
             onCommit={(tasksPerChildPlan) => { void onChange({ tasksPerChildPlan }); }}
           />
         </div>

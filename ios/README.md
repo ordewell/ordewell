@@ -162,8 +162,10 @@ A task and the settings are screens inside the session: the page names each to
 the app, which draws the title and the one way back.
 
 The sliders button in a session opens its settings, in the words of Desktop's
-Settings: Planner, Runners and Run. Full autonomy, a supervisor that acts,
-Autorun and merging at gates are confirmed first. A task's runner and model are
+Settings: Planner, Runners, Run and, where the computer offers them,
+Subplanners, marked Experimental. Full autonomy, a supervisor that acts,
+Autorun, merging at gates and turning Subplanners on are confirmed first. A tree
+budget under the 3 million tokens a delegated task needs is refused. A task's runner and model are
 under *Details* on the task, for as long as Desktop's card lets them change. All
 names, their order and what is chosen come from the computer.
 
@@ -174,7 +176,7 @@ Left to the computer on purpose:
   refuses a phone all of these.
 - Skills are neither added nor removed from a phone, which has no route for it.
   It does read their names, for the composer's `/` list.
-- What Desktop keeps under *Advanced* (Subplanners, log cleanup, the commit
+- The rest of what Desktop keeps under *Advanced* (log cleanup, the commit
   trailer, wake-up reads), the models each runner may offer, and typing a model
   id that is not listed.
 

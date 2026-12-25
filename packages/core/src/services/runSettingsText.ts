@@ -197,6 +197,13 @@ export function treeBudgetWarning(budget: number): string | null {
     : null;
 }
 
+/** Why a typed tree budget is refused: under what one delegated task asks at least (D19), none can be handed out. */
+export function treeBudgetRefusal(budget: number): string | null {
+  return budget < MIN_DELEGATED_TOKENS
+    ? `A tree budget is at least ${treeTokens(MIN_DELEGATED_TOKENS)}: a smaller one can pay for no subplanner.`
+    : null;
+}
+
 /** What a tree budget comes to, wherever a surface shows one: `note` is what that surface adds, and a budget too small to get past planning carries its warning last (ADR-0055 D19). */
 export function treeBudgetHint(budget: number, note?: string): string {
   return [`A tree of plans may spend up to ${treeTokens(budget)}.`, note, treeBudgetWarning(budget)].filter(Boolean).join(' ');
