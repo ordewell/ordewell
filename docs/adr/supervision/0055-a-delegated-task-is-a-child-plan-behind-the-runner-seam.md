@@ -603,7 +603,9 @@ the child cannot reach follows it in the parent's plan.**
   finding, a posted change, or its end). It lists the plans nearest the reader first, 30 to a page,
   and looks into one by its path, with that plan's tasks, those not done first. It is derived at each
   read, opens files only for ended plans on the page or with plans below them, and leaves out
-  a child no task leads to any more. A surface reads it at `GET /api/sessions/:id/tree`
+  a child no task leads to any more. To a subplanner it names its own tasks bare and every plan
+  further down whole, `root/1/2:#3`: there a short path can also be read from its own plan, and
+  one that could name two plans, or the reader itself, stops nothing. A surface reads it at `GET /api/sessions/:id/tree`
   (`under`, `from`) and a planner as `read "tree"` (ADR-0057 R11). VS Code holds the Session itself, so
   it asks `ChildDirectory` where the TUI asks the daemon, finding the child again for every
   action, and a child runner's tab reopens after a reload only if the tree still holds
