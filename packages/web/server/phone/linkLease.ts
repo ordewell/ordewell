@@ -34,7 +34,7 @@ export interface LinkRecord extends LinkWord {
  */
 export class LinkLease {
   private readonly host = randomUUID();
-  private word: LinkWord = { link: 'connecting' };
+  private word: LinkWord = { link: 'off' };
   private held = false;
 
   constructor(private readonly dir: string, private readonly relay: string, private readonly pid: number = process.pid) {}

@@ -497,6 +497,13 @@ leave open, it settles so:
   the link once that process is gone, 45 seconds pass without a beat, or the
   holder lets go as it stops. The file also says which relay the holder is on and
   how the connection stands, so any daemon can answer its own user.
+- **Only when needed.** The holder connects while a phone is paired or an invite
+  is open, at once when either begins, and leaves when the last ends, once the
+  relay has answered a ping sent after the removal. A daemon that takes the link on a
+  computer that ever paired a phone tells the relay its list once, even an empty one,
+  since the last holder may not have. A list that cannot be read counts as a
+  phone. `phones.list` says `off` meanwhile, so `ordewell pair` makes its code
+  first and then waits for the connection.
 - **The phones API.** `phones.list`, `phones.pair`, `phones.typedCode`,
   `phones.endInvite` and
   `phones.remove` (`DAEMON_ROUTES`), all computer-only. They work on the files below, so any
@@ -552,7 +559,11 @@ leave open, it settles so:
   and waits a minute.
 - **Reconnecting** waits half a second, doubling to 30 seconds, spread by a
   quarter either way, and starts again after a connection that lasted 30 seconds.
-  A 429 or a 4008 waits a minute. A computer that slept dials again at once.
+  A refusal's `Retry-After` is kept, up to an hour, and a 429 without one or a 4008
+  waits a minute, each up to a quarter longer at random and never shorter. The app
+  does the same, also when it is opened again or its network changes. Only a person
+  cuts such a wait short, for one try: a new invite here, *Try now* in the app. A
+  computer that slept dials again at once, or when such a wait is over.
 - **The log** has the link's own words alone: no key, invite, name, address or
   message, and nothing the relay or a phone wrote but an error's code.
 
@@ -767,3 +778,5 @@ is BoringSSL. `scripts/change-scope.mjs` runs core's suites for a change under
   (*A typed code*), with vectors in `protocol/vectors/code.json`.
 - 2026-12-25: budgets for a day, of a room, an address and the whole relay
   (*Limits*).
+- 2026-12-25: both ends wait as long as the relay asks, and the computer connects
+  only while a phone is paired or an invite is open.

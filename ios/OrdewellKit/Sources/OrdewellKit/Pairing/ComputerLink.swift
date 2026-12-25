@@ -48,7 +48,8 @@ public final class ComputerLink {
     public init(
         computer: PairedComputer, identity: PhoneIdentity, pairing: String? = nil,
         sockets: RelaySocketFactory = URLSessionRelaySockets(), answerDeadline: Double = 10,
-        backoff: ReconnectBackoff = ReconnectBackoff(), sleep: @escaping RelayConnection.Sleep = RelayConnection.realSleep
+        backoff: ReconnectBackoff = ReconnectBackoff(), rest: RelayRest? = nil,
+        sleep: @escaping RelayConnection.Sleep = RelayConnection.realSleep
     ) throws {
         guard let roomKey = Base64URL.decode(computer.room), let noise = Base64URL.decode(computer.noise) else {
             throw WireFailure(.badKey, "the computer's keys do not decode")
@@ -59,7 +60,7 @@ public final class ComputerLink {
         )
         connection = RelayConnection(
             endpoint: RelayEndpoint(relay: computer.relay, room: computer.room, pairing: pairing), signer: identity.relayKey,
-            sockets: sockets, backoff: backoff, sleep: sleep
+            sockets: sockets, backoff: backoff, rest: rest, sleep: sleep
         )
         self.answerDeadline = answerDeadline
         self.sleep = sleep

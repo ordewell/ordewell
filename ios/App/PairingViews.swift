@@ -143,6 +143,8 @@ struct InviteView: View {
             return Problem(title: "Check this phone’s clock", detail: "It is more than a minute off, so this phone cannot connect. Turn on Set Automatically in Settings > General > Date & Time.", canRetry: true)
         case PairingError.connection(.rateLimited):
             return Problem(title: "Too many tries", detail: "Wait a minute, then try again.", canRetry: true)
+        case PairingError.connection(.resting(let until)):
+            return Problem(title: "The relay is resting", detail: "Try again at \(until.formatted(date: .omitted, time: .shortened)).", canRetry: true)
         case PairingError.connection, PairingError.relay:
             return Problem(title: "No connection", detail: "Check this phone’s internet connection, then try again.", canRetry: true)
         case is KeyStoreError:
