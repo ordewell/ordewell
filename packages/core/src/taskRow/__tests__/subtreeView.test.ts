@@ -25,6 +25,7 @@ describe('a delegated task\'s report, as a surface says it', () => {
 
   it('says nothing of what is zero', () => {
     const quiet = report({ counts: { done: 1, failed: 0, blocked: 0, skipped: 0, commits: 0, tokens: 900 }, findings: { blocker: 0, major: 0, minor: 0, info: 0 } });
+    expect(subtreeView({ ...quiet, counts: { ...quiet.counts, estimatedTokens: 100 } }).summary).toBe('1 done · ≈900 tokens · no findings below');
     expect(subtreeView(quiet).summary).toBe('1 done · 900 tokens · no findings below');
   });
 
@@ -45,6 +46,8 @@ describe('a delegated task\'s report, as a surface says it', () => {
 
   it('names what its branch changed outside its scope, the first paths and how many', () => {
     const view = subtreeView(report({ outsideScope: { paths: ['a.ts', 'b.ts'], count: 5 } }));
+    expect(subtreeView(report({ elsewhere: ['https://example.test/pull/1'] })).elsewhere).toBe('Its branch is unchanged. Its author names the work at: https://example.test/pull/1');
+    expect(view.elsewhere).toBeNull();
     expect(view.outsideScope).toBe('Changed outside its declared scope: a.ts, b.ts (+3 more)');
     expect(subtreeView(report()).outsideScope).toBeNull();
   });

@@ -439,7 +439,7 @@ describe('a runner whose exit leaves its pipes held', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await turn;
 
-    expect(events).toContainEqual({ type: 'error', message: expect.stringMatching(/exited with code 3\.\n\nfatal: out of memory/) });
+    expect(events).toContainEqual({ type: 'error', message: expect.stringMatching(/exited with code 3\.\n\nfatal: out of memory/), died: true });
     expect(exits).toEqual([3]);
     adapter.dispose();
   });
@@ -505,7 +505,7 @@ describe('a runner\'s output split mid-character', () => {
     spawned.processes[0].exit(1);
     await turn;
 
-    expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('Fehler: Schlüssel ungültig') });
+    expect(events).toContainEqual({ type: 'error', message: expect.stringContaining('Fehler: Schlüssel ungültig'), died: true });
   });
 });
 

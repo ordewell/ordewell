@@ -1248,6 +1248,8 @@ export interface PlannerNativeSession {
   effort?: string;
   /** What was counted of its running cost, so taking it up counts nothing twice (ADR-0056 M10). */
   cost?: RunnerSessionCost;
+  /** What its context was thought to hold, where the runner reports no tokens: what an estimate of its next turn goes on from. */
+  context?: number;
 }
 
 /**

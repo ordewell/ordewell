@@ -455,7 +455,7 @@ describe('Pi\'s command line', () => {
     kit.processes[0].exit(1);
     await turn;
 
-    expect(events).toEqual([{ type: 'error', message: 'The pi task runner exited with code 1.\n\nError: No API key found for openai.' }]);
+    expect(events).toEqual([{ type: 'error', message: 'The pi task runner exited with code 1.\n\nError: No API key found for openai.', died: true }]);
   });
 
   it('names Ordewell\'s tools as Pi does under direct exposure, hides none from a planner and holds none of Pi\'s requests for them', () => {

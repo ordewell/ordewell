@@ -74,7 +74,7 @@ describe('CliAgentAiService serves Ordewell\'s research agent to an OpenCode pla
     expect([...chats[0]].sort()).toEqual(['find_symbol', 'glob', 'grep', 'list_dir', 'read_file', 'read_files']);
     const started = events.find((e) => e.type === 'subagent_started');
     expect(started).toMatchObject({ brief: 'map src', model: 'deepseek/deepseek-v4.1-flash' });
-    const usage = events.filter((e) => e.type === 'usage');
+    const usage = events.filter((e) => e.type === 'usage' && !e.record?.estimate);
     expect(usage.map((u) => u.record?.subagentId)).toEqual([started!.subagentId, started!.subagentId]);
     expect(events.find((e) => e.type === 'subagent_finished')).toMatchObject({ usage: { inputTokens: 110, outputTokens: 11 } });
     // Its step persists with the turn, under its subagent.

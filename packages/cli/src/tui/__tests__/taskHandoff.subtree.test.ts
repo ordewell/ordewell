@@ -43,6 +43,11 @@ describe('a delegated task\'s handoff in its view', () => {
     expect(out).toContain('F1 · Minor · A flaky timer');
   });
 
+  it('says that nothing landed, and where its author says the work is', () => {
+    const out = plain(opened([{ type: 'handoff', handoff: { ...handoff, subtree: { ...subtree, elsewhere: ['https://example.test/pull/1'] } } }]));
+    expect(out).toContain('Its branch is unchanged. Its author names the work at: https://example.test/pull/1');
+  });
+
   it('draws nothing of it on a handoff that has no subtree', () => {
     const out = plain(opened([{ type: 'handoff', handoff: { summary: 'Done.', findings: [], findingCount: 0 } }]));
     expect(out).not.toMatch(/Subtree:|Open, for you|Passed up/);

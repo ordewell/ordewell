@@ -16,7 +16,7 @@ import { pulseActivity } from './plannerPulse';
 import { plannerNamesOr } from '../runnerNames';
 import { TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, formatTokenCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, spendCount, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -794,7 +794,7 @@ function childHeaderLines(state: TuiState, rows: number, cols: number): string[]
     const next = task?.continuable ? ' esc, then l continues it.' : '';
     // What can be done here comes first, so it outlasts what was spent where both do not fit.
     const said = `Ended: read-only.${next}`;
-    const whole = tokens ? `${said} ${formatTokenCount(tokens.spent)} tokens spent.` : said;
+    const whole = tokens ? `${said} ${spendCount(tokens.spent, tokens.estimated)} tokens spent.` : said;
     return [path, style.grey(width(whole) <= cols ? whole : truncate(said, cols))];
   }
   if (child.entry.refused) return [path, style.yellow(truncate(sanitize(child.entry.refused).replace(/\s+/g, ' ').trim(), cols))];
@@ -804,11 +804,11 @@ function childHeaderLines(state: TuiState, rows: number, cols: number): string[]
 }
 
 /** What everything under the viewed plan spent and what is left, by the plan above, which hears of every change; else as last read. */
-function childTokens(state: TuiState): { spent: number; left: number } | undefined {
+function childTokens(state: TuiState): { spent: number; left: number; estimated?: true } | undefined {
   const { child } = state;
   if (!child?.row?.tokens) return undefined;
   const live = child.entry.taskId ? findTask(child.parent.tasks, child.entry.taskId)?.delegation?.tokens : undefined;
-  return live ? { spent: Math.max(child.row.tokens.spent, live.budget - live.left), left: live.left } : child.row.tokens;
+  return live ? { spent: Math.max(child.row.tokens.spent, live.budget - live.left), left: live.left, ...(live.estimated ? { estimated: true } : {}) } : child.row.tokens;
 }
 
 /** Its spend and its wait on one line, the spend giving way first. */
@@ -821,8 +821,8 @@ function childStanding(state: TuiState, cols: number): string {
   const waits = left.length > 0 ? `waits for you: ${left.join(', ')}` : child.row.waitsFor && child.row.state === child.entry.state ? `waits for ${sanitize(child.row.waitsFor).replace(/\s+/g, ' ').trim()}` : '';
   const said = (spend: string): string => [spend, waits].filter(Boolean).join(' · ');
   if (!tokens) return truncate(waits, cols);
-  const whole = said(`${formatTokenCount(tokens.spent)} tokens spent, ${formatTokenCount(tokens.left)} left`);
-  return width(whole) <= cols ? whole : truncate(said(`${formatTokenCount(tokens.left)} tokens left`), cols);
+  const whole = said(`${spendCount(tokens.spent, tokens.estimated)} tokens spent, ${spendCount(tokens.left, tokens.estimated)} left`);
+  return width(whole) <= cols ? whole : truncate(said(`${spendCount(tokens.left, tokens.estimated)} tokens left`), cols);
 }
 
 /** A child's runner takes messages and an answer: its stop and queue keys have no route. */

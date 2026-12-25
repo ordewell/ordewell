@@ -72,7 +72,7 @@ export abstract class StdioAgentAdapter extends ProcessLifecycle implements Agen
   constructor(deps: AgentProcessDeps) {
     super(deps);
     // One listener for the process lifetime; completed turns retain no exit closure.
-    void this.runner.ended.then(() => this.turnEmit?.({ type: 'error', message: this.exitMessage() }));
+    void this.runner.ended.then(() => this.turnEmit?.({ type: 'error', message: this.exitMessage(), died: true }));
   }
 
   /**
