@@ -84,6 +84,21 @@ describe('saved and sent', () => {
     expect(session.planTasks[1].subtasks.map((t) => t.id)).toEqual(['b1', 'b2']);
   });
 
+  it('opens a session file of an old release as it was, and saves it so', async () => {
+    const file = path.join(__dirname, '../../utils/__tests__/fixtures/terminal-transport-session.json');
+    const held = JSON.parse(fs.readFileSync(file, 'utf8')) as { plan: LegacyPlanState };
+    fs.mkdirSync(path.join(workspace, '.ordewell', 'sessions'), { recursive: true });
+    fs.copyFileSync(file, path.join(workspace, '.ordewell', 'sessions', 'session-0f1e2d3c4b5a6978.json'));
+    const session = makeSession({ saveSession: sessionStore.saveSession });
+    session.loadPlan(sessionStore.loadSession('session-0f1e2d3c4b5a6978', workspace)!.plan, 'goal', workspace, { sessionId: 'session-0f1e2d3c4b5a6978' });
+    const numbered = (tasks: readonly Task[]): unknown => tasks.map((t) => [t.id, t.order, t.title, t.status, numbered(t.subtasks)]);
+    expect(numbered(session.planTasks as Task[])).toEqual(numbered(held.plan.tasks));
+    await session.removeTask('t2');
+    const reopened = sessionStore.loadSession('session-0f1e2d3c4b5a6978', workspace)!.plan;
+    expect(reopened.tasks.map((t) => t.order)).toEqual([1, 3]);
+    expect(reopened.taskNumbers!.gone.map((g) => [g.number, g.title])).toEqual([['2', 'Parse arrays'], ['2.1', held.plan.tasks[1].subtasks[0].title]]);
+  });
+
   it('remembers over a restart which numbers were given, and the order of the list', async () => {
     const planner = heldPlanner();
     const session = makeSession({ aiService: planner.aiService, saveSession: sessionStore.saveSession });
