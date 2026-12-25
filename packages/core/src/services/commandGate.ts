@@ -97,7 +97,7 @@ function refusedNote(reason: string): string {
  * the user's choice.
  */
 const MODE_NOTE = 'Full runs only commands the planner allowlist covers, and it does not cover this one, so it ran sealed, without the network. '
-  + 'Which commands the allowlist covers is the user\'s choice: it is the ordewell.plannerAllowlist setting in VS Code and ORDEWELL_APPROVAL_ALLOW elsewhere, described in "ordewell --help". '
+  + 'Which commands the allowlist covers is the user\'s choice: it is the ordewell.plannerAllowlist setting in VS Code and ORDEWELL_APPROVAL_ALLOW elsewhere, described in "ordewell setup --help". '
   + 'To read a web page, use the fetch tool; for anything else that needs the network, plan a task.';
 
 /** Why a command naming a path the research shell reads by rules confinement cannot follow is refused (ADR-0010). */

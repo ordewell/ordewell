@@ -1748,7 +1748,7 @@ export class TaskOrchestrator {
         const { task } = ended;
         this.store.markAwaitingUser(task.id, 'files-changed');
         this.store.markOpsReverted(task.id, { files: ended.unrequested, patch: ended.patch });
-        this.tell('warn', `Ops task "${task.title}" changed tracked files its brief does not name: ${capConflictFiles(ended.unrequested)}. They were put back as they were before it, and their diff is kept in ${ended.patch}. The change belongs in a change task that this one depends on.`);
+        this.tell('warn', `Ops task "${task.title}" changed tracked files its brief does not name: ${capConflictFiles(ended.unrequested)}. An ops task must not change repository files, so they were put back as they were before it, and their diff is kept in ${ended.patch}. The change belongs in a change task that this one depends on.`);
         this.tellOpsChanges(task, { kept: ended.named, foreign: ended.foreign });
         this.logAndArchive(task, ended.verdict);
         break;

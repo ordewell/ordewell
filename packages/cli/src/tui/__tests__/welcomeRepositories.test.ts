@@ -92,7 +92,7 @@ describe('the welcome repositories and branches', () => {
 
     expect(out).toContain('api · on main (a1b2c3d) · uncommitted changes to tracked files');
     expect(out).toContain('web · on main (a1b2c3d)');
-    expect(out).toContain('asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation');
+    expect(out).toContain('asks: stash uncommitted changes, or run without isolation? Supervisor Act omits them without asking');
     expect(out).toContain('Shared live between tasks: web');
   });
 

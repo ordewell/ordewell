@@ -23,7 +23,7 @@ export const GROK_ACP_ARGS = ['agent', '--no-leader', 'stdio'];
  */
 export const GROK_FIRST_USE_NOTICE =
   'Grok Build is using your own grok.com sign-in, not an OpenRouter key from Ordewell. '
-  + 'As of 2026-12-03 xAI\'s documentation presents Grok Build\'s use from other apps, while its Acceptable Use Policy bars access by "unauthorized automated or non-human means" and its terms bar sharing account credentials. '
+  + 'As of 2026-12-03 xAI\'s documentation presents headless and ACP use from other apps, while its Acceptable Use Policy bars access by "unauthorized automated or non-human means" and its terms bar sharing account credentials. '
   + 'Whether this use is authorized is xAI\'s to decide, and a breach can suspend your account: https://x.ai/legal/terms-of-service and https://x.ai/legal/acceptable-use-policy. '
   + 'Ordewell never reads, copies or touches grok\'s credentials.';
 

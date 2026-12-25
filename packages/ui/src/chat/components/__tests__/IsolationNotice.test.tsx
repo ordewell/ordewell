@@ -99,7 +99,7 @@ describe.each([
   it('marks a dirty tree as waiting on the start-time decision, with the dirty repository named', () => {
     const { container } = render(screen(preview('dirty', [on('api', 'main', { dirty: true }), on('web', 'main')])));
 
-    expect(notice(container)?.textContent).toContain('asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation');
+    expect(notice(container)?.textContent).toContain('asks: stash uncommitted changes, or run without isolation? Supervisor Act omits them without asking');
     expect(rows(container)[0]).toContain('uncommitted changes');
     expect(rows(container)[1]).not.toContain('uncommitted changes');
   });

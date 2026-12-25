@@ -5,6 +5,8 @@ import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
 import { Button } from '../../design/Button';
 import { useTouch } from '../touch';
 
+const RUN_PLAN = 'Run plan';
+
 interface PlanApprovalCardProps {
   tasks: readonly { assignedRunner?: string | null; subtasks?: readonly unknown[] }[];
   isolationPreview?: IsolationPreview | null;
@@ -49,11 +51,10 @@ export default function PlanApprovalCard({ tasks, isolationPreview, runSettings,
           {onEditSettings && <Button variant="ghost" size="sm" onClick={onEditSettings}>Edit</Button>}
         </div>
       )}
-      {/* With autorun off the title and Run plan already say that nothing has started. */}
-      {runSettings?.run.autorun && <PlanApprovalNote runSettings={runSettings} />}
+      {(!touch || runSettings?.run.autorun) && <PlanApprovalNote runSettings={runSettings} startsWith={RUN_PLAN} />}
       <div className="plan-approval-actions">
         <Button onClick={onAskForChanges}>Ask for changes</Button>
-        <Button variant="primary" onClick={onApprove}>Run plan</Button>
+        <Button variant="primary" onClick={onApprove}>{RUN_PLAN}</Button>
       </div>
     </section>
   );

@@ -57,7 +57,7 @@ export function describeIsolationPreview(preview: IsolationPreview): IsolationPr
       return notice('Code tasks run in isolated git worktrees from the branches below.', `${OPS_TASKS} Each run reads the branches again.`);
     case 'dirty':
       return notice(
-        'Starting a run asks whether to stash your uncommitted changes, so code tasks get isolated worktrees, or run without isolation.',
+        'A run asks: stash uncommitted changes, or run without isolation? Supervisor Act omits them without asking.',
         OPS_TASKS,
       );
     case 'disabled':

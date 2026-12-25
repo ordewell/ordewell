@@ -169,16 +169,17 @@ describe('App — the desktop planner tab (docs/desktop/design.md, W2/W3)', () =
     expect(api.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'sendSystemCommand', command: 'executePlan' }));
   });
 
-  it('warns on the run card only while autorun is on: off, the title and Run plan say it waits', () => {
+  it('says on the run card that nothing runs until Run plan while autorun is off, and warns while it is on', () => {
     mount('conversation');
     converse();
     post({ type: 'planUpdated', plan: plan('draft') });
     const card = screen.getByRole('region', { name: 'Plan ready to run' });
     post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: false }, maxParallel: 5 });
-    expect(card.querySelector('.plan-approval-note')).toBeNull();
+    expect(card).toHaveTextContent('Nothing runs until Run plan.');
 
     post({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: true }, maxParallel: 5 });
     expect(card).toHaveTextContent('Autorun is on. A plan starts as soon as the planner submits it.');
+    expect(card).not.toHaveTextContent('Nothing runs');
   });
 
   it('offers no run card once the plan is approved', () => {
