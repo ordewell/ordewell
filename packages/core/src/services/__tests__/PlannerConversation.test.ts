@@ -1689,11 +1689,13 @@ describe('the plan block: whole once per live context, then what changed', () =>
 
   it.each([
     ['a reorder', [task('b', 1), task('a', 2)]],
+    ['a reorder that leaves each task its number', [task('b', 2), task('a', 1)]],
+    ['a new task put ahead of one it lists', [task('a', 1), task('n', 3), task('b', 2)]],
     ['an insert that renumbers the tasks after it', [task('n', 1), task('a', 2), task('b', 3)]],
     ['a removal that renumbers the tasks after it', [task('b', 1)]],
     ['a new task taking a removed one\'s reference', [task('a', 1), task('n', 2)]],
     ['a task moved under another', [{ ...task('a', 1), subtasks: [task('b', 1)] }]],
-  ])('sends the whole plan again after %s, since its references now name other tasks', async (_change, after) => {
+  ])('sends the whole plan again after %s, since a change block would be read against another list', async (_change, after) => {
     const { conversation, sent, live } = planned([task('a', 1), task('b', 2)]);
 
     await conversation.reply('one');
@@ -1702,6 +1704,17 @@ describe('the plan block: whole once per live context, then what changed', () =>
 
     expect(sent[1]).toMatch(WHOLE);
     expect(sent[1]).not.toContain('<plan_changes>');
+  });
+
+  it('sends only what changed when a removal leaves a gap and a new task goes last', async () => {
+    const { conversation, sent, live } = planned([task('a', 1), task('b', 2), task('c', 3)]);
+
+    await conversation.reply('one');
+    live.tasks = [task('a', 1), task('c', 3), task('n', 4)];
+    await conversation.reply('two');
+
+    expect(sent[1]).toContain('<plan_changes>');
+    expect(sent[1]).toContain('removed: #2 id=b');
   });
 
   it('sends the whole plan when saying what changed would take longer', async () => {

@@ -53,6 +53,12 @@ describe('a pinned reference to a task removed from the plan (ADR-0057 R1)', () 
     expect(readTask({ task: 'gone@2/F1' }, 'd', plan, log)).toEqual({ isError: true, text: '"gone@2/F1" names no task in the plan: give its "#order", its id or its title.' });
   });
 
+  it('reads a removed task by the number it had too, and says what became of one nothing cites', () => {
+    const numbers = { last: 9, gone: [{ number: '9', id: 'gone', title: 'The race', how: 'removed' as const }] };
+    expect(readTask({ task: '#9@2/F1' }, 'c', plan, log, null, numbers).text).toContain('F1 [major] The race');
+    expect(readTask({ task: '#9@2/F1' }, 'd', plan, log, null, numbers)).toEqual({ isError: true, text: '#9 was "The race", which was removed from the plan.' });
+  });
+
   it('refuses an attempt the citation does not name', () => {
     expect(readTask({ task: 'gone@1' }, 'c', plan, log).isError).toBe(true);
   });

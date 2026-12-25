@@ -204,6 +204,8 @@ export interface IsolationRunControllerDeps {
    * and what it returns does not, so many tasks are named with one call.
    */
   taskLabels?: () => (taskId: string) => string | undefined;
+  /** A task's place in the plan's list, by which tasks waiting to land together go; absent, their numbers stand for it. */
+  placeOf?: (taskId: string) => number;
 }
 
 type SharedRootReason = Exclude<IsolationInactiveReason, 'dirty'>;
@@ -321,6 +323,7 @@ export class IsolationRunController {
   private readonly sessionId: () => string;
   private readonly actsForUser: () => boolean;
   private readonly taskLabels: () => (taskId: string) => string | undefined;
+  private readonly placeOf: ((taskId: string) => number) | undefined;
   /** Each repository's install, checked at a run's start and after each attempt (ADR-0013). */
   private readonly installs = new InstallWatch();
 
@@ -383,6 +386,7 @@ export class IsolationRunController {
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
     this.taskLabels = deps.taskLabels ?? (() => () => undefined);
+    this.placeOf = deps.placeOf;
   }
 
   /** What a child works through: this run's own, so a tree takes one admin lock (ADR-0055 D11). */
@@ -936,7 +940,7 @@ export class IsolationRunController {
     // A landing decides the record, whatever it comes to: what a Mark complete lands is not the ended spawn's to let go.
     const record = run.tasks[task.id];
     if (record) this.reached.set(record, 'landed');
-    const outcome = await this.isolation.integrate(task, run, () => this.listener.changed(), commit).catch((): IsolationOutcome => 'failed');
+    const outcome = await this.isolation.integrate(task, run, () => this.listener.changed(), commit, this.placeOf?.(task.id)).catch((): IsolationOutcome => 'failed');
     if (outcome === 'merged') this.keepLandedOn(run, task.id);
     this.listener.changed();
     // Below Act there is nothing to say, and the landing settles on the same tick as it always has.

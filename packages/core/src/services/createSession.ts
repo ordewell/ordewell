@@ -102,7 +102,8 @@ import { takeUserActions } from '../utils/userActionLog';
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import { checkAttachmentCount, MAX_ATTACHMENTS_PER_MESSAGE, type Attachment } from '../models/Attachment';
 import type { HeldPrompt } from '../conversation/promptHold';
-import { approvalRecordOf, flattenTasks, migrateLoadedPlan, stampOrigin, closedWithNothingLeft, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
+import { NO_NUMBERS, type TaskNumbers } from './TaskNumbers';
+import { approvalRecordOf, flattenTasks, migrateLoadedPlan, placedTasks, stampOrigin, closedWithNothingLeft, wakeUpReply, type LegacyPlanState, type SessionPlannerChoice, type PlanState, type Task, type TaskReportTo, type TaskSnapshot, type RunnerId, type RetryNote, type OpsReverted, type PlanSender } from '../models/Task';
 import { sessionPlannerChoiceOf } from './sessionPlannerChoice';
 import { sessionRunnerListOf } from './sessionRunnerList';
 import { AlreadyExecutingError, NoPlanError } from './SessionErrors';
@@ -984,6 +985,7 @@ export class Session {
     record: (change, turn) => this.conversation.recordFromTool(change, turn),
     decisionRecord: () => this.planState?.decisionRecord ?? [],
     tasks: () => this.store.planTasks,
+    numbers: () => this.store.numbers,
     read: (signature, answer) => this.conversation.read(signature, answer),
     liveOutput: (taskId, opts) => this.orchestrator.attemptReads.liveTail(taskId, opts),
     lastAttempt: (taskId) => lastAttemptDigest(this.taskLogLocation, taskId),
@@ -1113,6 +1115,7 @@ export class Session {
       delegationSetting: () => this.delegationSetting(),
       delegationTold: parts.onDelegationTold,
       tasks: () => this.store.planTasks,
+      numbers: () => this.store.numbers,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
       startWaits: (task) => (this.record.planApproved || task.research ? this.orchestrator.startWaits(task) : []),
       roomWait: (taskId) => this.orchestrator.roomWait(taskId),
@@ -1126,7 +1129,7 @@ export class Session {
       turnLanded: (turnId, settled) => this.turnRecord.landed(turnId, settled),
       planChanges: this.planChanges,
       notice: (level, message) => this.notice(level, message),
-      adoptTasks: (tasks, how) => this.adoptPlannerTasks(tasks, how),
+      adoptTasks: (tasks, how, numbers) => this.adoptPlannerTasks(tasks, how, numbers),
       capturePrd: (text) => this.capturePrd(text),
       // Where the user's files are kept, so a planner turn hands each to the planner in place.
       attachmentPlace: () => this.attachmentPlace,
@@ -1492,6 +1495,7 @@ export class Session {
   private executionHost(): ExecutionHost {
     return {
       tasks: () => (this.plan ? this.store.planTasks : null),
+      numbers: () => this.store.numbers,
       autonomous: () => this.autonomous(),
       userControls: () => SURFACE_CONTROLS[this.userSurface.current()],
       mergesByThemselves: () => this.automaticMerging() === 'on',
@@ -1720,6 +1724,7 @@ export class Session {
   private changeScope(guarded: () => boolean): PlanChangeScope {
     return {
       tasks: () => this.store.planTasks,
+      numbers: () => this.store.numbers,
       runners: (kind) => this.catalog.runnersFor(kind === 'plan' ? 'plan' : 'edit') ?? [],
       catalog: (runners) => this.catalog.edit([...new Set([...(this.plan?.runners ?? []), ...runners])]),
       skills: () => this.workspaceSkills(),
@@ -2140,6 +2145,7 @@ export class Session {
         goal: () => this.goal,
         plan: () => this.plan,
         tasks: () => this.store.planTasks,
+        numbers: () => this.store.numbers,
         snapshot: () => this.store.snapshot(),
         run: () => this.runSnapshot(),
         plannerTurnId: () => this.plannerTurnId,
@@ -2179,6 +2185,7 @@ export class Session {
       },
       reading: {
         tasks: () => this.store.planTasks,
+        numbers: () => this.store.numbers,
         record: () => this.conversation.bindingRecord(),
         logs: { attempts: (taskId) => this.taskLogAttempts(taskId), events: (taskId, attempt) => this.taskLog(taskId, attempt) },
         workspaceRoot: () => this.workspaceRoot,
@@ -2238,7 +2245,7 @@ export class Session {
   /** `read` by that child, within what its delegated task may read, as a runner's is (ADR-0047). */
   async readFor(taskId: string, args: ReadTaskArgs): Promise<McpToolReply> {
     const subtree = await this.reading.subtree();
-    return readTask(args, taskId, this.store.planTasks, { attempts: (id) => this.taskLogAttempts(id), events: (id, attempt) => this.taskLog(id, attempt) }, subtree?.reachedBy(readableTaskIds(this.store.planTasks, taskId)) ?? null);
+    return readTask(args, taskId, this.store.planTasks, { attempts: (id) => this.taskLogAttempts(id), events: (id, attempt) => this.taskLog(id, attempt) }, subtree?.reachedBy(readableTaskIds(this.store.planTasks, taskId)) ?? null, this.store.numbers);
   }
 
   /** A delegated task's next attempt is fresh: the child its last one left goes (ADR-0055 D15). */
@@ -2426,7 +2433,7 @@ export class Session {
    * store's back.
    */
   private syncPlanTasks(): void {
-    if (this.plan) this.plan.tasks = this.store.snapshot();
+    if (this.plan) this.store.writeTo(this.plan);
   }
 
   /** Persists PlanStore state to disk, through {@link SessionSaves}: PlanStore is the single authority. */
@@ -2572,7 +2579,7 @@ export class Session {
    */
   private beginFreshPlan(opts: { keepGrants?: boolean } = {}): void {
     this.dropPlanScope(opts);
-    this.orchestrator.loadPlan([]);
+    this.orchestrator.loadPlan([], undefined, false, NO_NUMBERS);
     void this.runs.adopt(null);
     this.escalationNotifier.baseline([]);
   }
@@ -2619,10 +2626,11 @@ export class Session {
    */
   get currentPlanState(): PlanState | null {
     if (!this.plan) return null;
-    const executionLog = this.store.getExecutionLog().map((s) => ({ ...s, ...this.store.get(s.id) }));
+    const executionLog = this.store.getExecutionLog().map((s) => ({ ...s, ...this.store.get(s.id), position: this.store.placeOf(s.id) }));
     const logged = new Set(executionLog.map((s) => s.id));
-    const pendingTasks = this.store.planTasks.filter((t) => !logged.has(t.id));
-    const record = approvalRecordOf(this.plan);
+    const placed = placedTasks(this.store.planTasks as readonly Task[]);
+    const pendingTasks = placed.filter((t) => !logged.has(t.id));
+    const record = { ...approvalRecordOf(this.plan), taskNumbers: this.store.numbers };
     if (executionLog.length === 0 && !this.orchestrator.isRunning) {
       return { phase: 'planning', history: [], message: '', pendingTasks, ...record };
     }
@@ -3094,7 +3102,7 @@ export class Session {
 
   private saveFork(dialogue: ForkedDialogue, alsoAttached: readonly Attachment[] = []): ConversationFork {
     const sessionId = mintSessionId();
-    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), { planner: this.plannerValue, enabledRunners: this.runnerListValue });
+    const plan = forkPlanState(this.plan!, this.store.planTasks, dialogue, new Date().toISOString(), { planner: this.plannerValue, enabledRunners: this.runnerListValue, taskNumbers: this.store.numbers });
     // Before the save: a fork is listed only once the files its transcript and its tasks name are its own.
     // A rewind keeps the tasks as they are, so a task may hold a file sent after the message it rewound to.
     const attachments = [
@@ -3341,7 +3349,7 @@ export class Session {
    * (ADR-0022 P2), so a planner that answers "add a task" with the full plan
    * cannot undo the work already done.
    */
-  private adoptPlannerTasks(tasks: readonly Task[], how: 'edit' | 'commit'): number {
+  private adoptPlannerTasks(tasks: readonly Task[], how: 'edit' | 'commit', numbers?: TaskNumbers): number {
     this.turnEffects.landed(how, this.orchestrator.admittedNow());
     // A runner the planner was allowed to use joins the plan as its tasks land (#69).
     for (const runner of runnersOf(tasks)) this.editor.admitRunner(runner, this.catalog.known(runner));
@@ -3359,7 +3367,7 @@ export class Session {
     // than what was approved waits for approval again, read before any rule
     // below approves what this edit wrote.
     const rewritten = rewrittenScripts(before, coerced);
-    this.orchestrator.adoptEdit(coerced, runners);
+    this.orchestrator.adoptEdit(coerced, runners, numbers);
     this.record.withdraw(rewritten);
     // Once they are in the plan: approval is only ever of a task the plan holds.
     if (bySupervisor) this.record.approve(added);
@@ -3638,7 +3646,7 @@ export class Session {
   runSnapshot(): RunView {
     if (!this.plan) return EMPTY_RUN;
     // Without the transcript: the fold reads the tasks and the run settings, so a long conversation and its research log are not copied to be dropped.
-    const planned = reduceRun(EMPTY_RUN, { type: 'plan_snapshot', plan: surfacePlan({ ...this.plan, tasks: this.store.snapshot(), conversationHistory: undefined, researchLog: undefined, pendingTurns: undefined }) });
+    const planned = reduceRun(EMPTY_RUN, { type: 'plan_snapshot', plan: surfacePlan({ ...this.plan, tasks: this.store.snapshot(), taskNumbers: this.store.numbers, conversationHistory: undefined, researchLog: undefined, pendingTurns: undefined }) });
     // The status last, as the stream's newest word: it drops what of the handoff git has found merged since it was sent.
     const handed = this.sentHandoff ? reduceRun(planned, { type: 'isolation_handoff', ...this.sentHandoff }) : planned;
     return reduceRun(handed, this.events.statusMessage());
@@ -3972,7 +3980,7 @@ export class Session {
     // attempt logs it left, so upgrading keeps the chats it already had. A
     // manual task's handoff log is not an attempt, and stays no chat.
     if (adopting) this.creditLoggedAttempts(plan.tasks);
-    this.saves.load(() => this.orchestrator.loadPlan(plan.tasks, plan.runners), () => {
+    this.saves.load(() => this.orchestrator.loadPlan(plan.tasks, plan.runners, false, plan.taskNumbers), () => {
       // Loading normalizes statuses (a stored `blocked` goes) on the store's
       // copy; the adopted plan shows that result, not the caller's input.
       this.syncPlanTasks();

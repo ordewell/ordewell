@@ -40,14 +40,9 @@ describe('isPlanRevision', () => {
     expect(isPlanRevision(before, after)).toBe(false);
   });
 
-  it('is insensitive to the array order the host happens to send', () => {
-    const a = task({ id: 't1', order: 1, title: 'First' });
-    const b = task({ id: 't2', order: 2, title: 'Second' });
-    expect(isPlanRevision([a, b], [b, a])).toBe(false);
-  });
-
   it.each([
     ['a task added', [task()], [task(), task({ id: 't2', order: 2, title: 'And another' })]],
+    ['a task moved in the list, which changes no number', [task(), task({ id: 't2', order: 2 })], [task({ id: 't2', order: 2 }), task()]],
     ['a task removed', [task(), task({ id: 't2', order: 2 })], [task()]],
     ['a retarget', [task()], [task({ assignedRunner: 'opencode' })]],
     ['a mode flip', [task()], [task({ taskMode: 'plan' })]],

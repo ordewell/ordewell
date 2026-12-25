@@ -1,6 +1,7 @@
 import { flattenTasks, type Task } from './Task';
 import { checkOf } from './Loop';
 import { onOneLine, splitLines } from './lineBreaks';
+import { goneTask, goneTaskText, type TaskNumbers } from '../services/TaskNumbers';
 import { resolveTaskRef, taskRefOf, taskRefsOf, titledTaskRefOf } from '../services/TaskRefs';
 import { afterAllReader } from '../services/AfterAll';
 import { redactAgentText } from '../utils/redactSecrets';
@@ -459,6 +460,23 @@ export function resolveWrittenRef(plan: readonly Task[], written: string): (Omit
   return target && { task: target, ...pin };
 }
 
+/** {@link goneTaskText} of a written reference, its pin apart: what became of the task `#4@2/F3` names, where it left the plan. */
+export function goneRefText(numbers: TaskNumbers | undefined, plan: readonly Task[], written: string): string | undefined {
+  return goneTaskText(numbers, plan, written) ?? goneTaskText(numbers, plan, parseFindingRef(written).task);
+}
+
+/**
+ * A written reference to a task that left the plan, by the id its logs are kept
+ * under in place of its number. As written where that id says less: a task of
+ * the plan has it now, or two that left had it.
+ */
+export function byGoneId(numbers: TaskNumbers | undefined, plan: readonly Task[], written: string): string {
+  const { task } = parseFindingRef(written);
+  const gone = goneTask(numbers, task);
+  if (!gone || gone.how === 'moved' || numbers!.gone.filter((g) => g.id === gone.id && g.how !== 'moved').length > 1 || flattenTasks(plan).some((t) => t.id === gone.id)) return written;
+  return `${gone.id}${written.slice(task.length)}`;
+}
+
 /**
  * The attempt of a removed task a reference naming no task in the plan reaches,
  * by the id it renders with: a removed task keeps its log (ADR-0057 R1). The
@@ -899,6 +917,8 @@ export interface HandoffPins {
   below?: (path: string) => BelowPlan | undefined;
   /** The handoff goes up a level, so what it cites keeps the name its plan gives it. */
   crossing?: true;
+  /** The numbers the plan gave, read only to say what became of a task that left it. */
+  numbers?: () => TaskNumbers | undefined;
 }
 
 /** A plan of the subtree, as a reference reads it. */
@@ -906,6 +926,7 @@ export interface BelowPlan {
   node: string;
   tasks: readonly Task[];
   logs: HandoffLogs;
+  numbers?: () => TaskNumbers | undefined;
 }
 
 /** Where a reference is read: a plan, and what the producer may read of it. */
@@ -916,6 +937,7 @@ interface ReferenceScope {
   node: string;
   /** Keep the task's own name: what names it here is no name where it is read. */
   crossing: boolean;
+  numbers?: () => TaskNumbers | undefined;
 }
 
 /** What a reference with no attempt means: the plan's digest, or the newest log's where a retry cleared that digest and kept the logs (ADR-0057 R1). */
@@ -949,9 +971,9 @@ function pinIn(scope: ReferenceScope, producer: { id: string; attempt?: number; 
   };
   const resolved = resolveWrittenRef(plan, written);
   if (!resolved) {
-    const removed = logs && removedAttempt(plan, readable, logs, written);
+    const removed = logs && removedAttempt(plan, readable, logs, byGoneId(scope.numbers?.(), plan, written));
     if (!removed) {
-      refuse(`${field}.task: ${JSON.stringify(written)} names no task in the plan: give its "#order", its id or its title.`);
+      refuse(`${field}.task: ${goneRefText(scope.numbers?.(), plan, written) ?? `${JSON.stringify(written)} names no task in the plan: give its "#order", its id or its title.`}`);
       return undefined;
     }
     const given = oneFinding(removed.finding);
@@ -1011,9 +1033,9 @@ export function pinReference(plan: readonly Task[], producerId: string, pins: Ha
       return undefined;
     }
     const tasks = flattenTasks(lower.tasks).map((t) => t.id);
-    return pinIn({ plan: lower.tasks, readable: new Set(tasks), logs: lower.logs, node: lower.node, crossing: true }, producer, ref, across.rest, field, refuse);
+    return pinIn({ plan: lower.tasks, readable: new Set(tasks), logs: lower.logs, node: lower.node, crossing: true, ...(lower.numbers ? { numbers: lower.numbers } : {}) }, producer, ref, across.rest, field, refuse);
   }
-  const scope: ReferenceScope = { plan, readable: pins.readable ?? readableTaskIds(plan, producerId), node: pins.node ?? ROOT_NODE, crossing: pins.crossing === true, ...(pins.logs ? { logs: pins.logs } : {}) };
+  const scope: ReferenceScope = { plan, readable: pins.readable ?? readableTaskIds(plan, producerId), node: pins.node ?? ROOT_NODE, crossing: pins.crossing === true, ...(pins.numbers ? { numbers: pins.numbers } : {}), ...(pins.logs ? { logs: pins.logs } : {}) };
   return pinIn(scope, producer, ref, ref.task, field, refuse);
 }
 
@@ -1023,7 +1045,7 @@ export function pinReference(plan: readonly Task[], producerId: string, pins: Ha
  * a `url` must be http or https, so no surface renders a `javascript:` link.
  * A `file` or `commit` is a claim about a tree Ordewell may not see, so it is
  * taken as given. An accepted handoff names each task by its id, which a
- * later edit of the plan does not renumber, and the attempt it read, so a
+ * title or a number written in another plan cannot confuse, and the attempt it read, so a
  * retry or a loop round that numbers its findings anew leaves it meaning what
  * it meant (ADR-0057 R1). A task with nothing to say its attempt by stays
  * unpinned, and reads the latest, as a reference saved before pinning does. A

@@ -69,7 +69,7 @@ describe('a task removed after the user approved it', () => {
     await turn(env, 'run t1', async () => { start = await env.planner.tools().runTask!({ task: 't1' }, ctx); });
 
     expect(start!.isError).toBe(true);
-    expect(answer(start!).reason).toBe('Task #1 "Deploy" was added after the user ran the plan, so it waits for them. Ask the user to start it, or to run the plan again.');
+    expect(answer(start!).reason).toBe('Task #3 "Deploy" was added after the user ran the plan, so it waits for them. Ask the user to start it, or to run the plan again.');
     expect(env.session.isApproved('t1')).toBe(false);
     expect(env.session.isApproved('t2')).toBe(true);
     expect(env.run.spawnedIds().filter((id) => id === 't1')).toHaveLength(1);
@@ -85,8 +85,8 @@ describe('a task removed after the user approved it', () => {
     await until(() => cards(env).length === 1);
 
     expect(cards(env)[0]).toMatchObject({
-      subject: 'Start task #1 "Deploy"',
-      detail: expect.stringContaining('Allowing approves task #1 "Deploy", added since you ran the plan.'),
+      subject: 'Start task #3 "Deploy"',
+      detail: expect.stringContaining('Allowing approves task #3 "Deploy", added since you ran the plan.'),
     });
     expect(env.run.spawnedIds().filter((id) => id === 't1')).toHaveLength(1);
     env.session.resolveApproval(cards(env)[0].id, false);

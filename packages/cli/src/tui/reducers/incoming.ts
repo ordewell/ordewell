@@ -181,8 +181,6 @@ const sameTask = (a: RunTask, b: RunTask): boolean =>
  */
 const madeFrom = new WeakMap<TaskView, RunTask>();
 
-const byOrder = (a: RunTask, b: RunTask): number => (a.order ?? 0) - (b.order ?? 0);
-
 /** `views` itself when every one of `next` is the same view, in the same place. */
 function sameViews(views: readonly TaskView[] | undefined, next: readonly TaskView[]): boolean {
   return views !== undefined && views.length === next.length && next.every((view, i) => view === views[i]);
@@ -195,7 +193,7 @@ function taskViews(tasks: readonly RunTask[], was: readonly TaskView[] | undefin
 }
 
 function taskView(task: RunTask, was: TaskView | undefined): TaskView {
-  const subtasks = task.subtasks.length > 0 ? taskViews([...task.subtasks].sort(byOrder), was?.subtasks) : undefined;
+  const subtasks = task.subtasks.length > 0 ? taskViews(task.subtasks, was?.subtasks) : undefined;
   const source = was ? madeFrom.get(was) : undefined;
   if (was && source && was.subtasks === subtasks && sameTask(source, task)) {
     madeFrom.set(was, task);

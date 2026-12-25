@@ -12,6 +12,7 @@ import type { McpToolReply, PostArgs, ReadTaskArgs } from './mcp';
 import type { NodeFunding } from './NodeFunding';
 import { readTask, type TaskLogReader } from './readTask';
 import { Subtree, takeReport } from './Subtree';
+import type { TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef } from './TaskRefs';
 import type { TreeLedger } from './TreeLedger';
 
@@ -51,6 +52,8 @@ export interface ReadingHost {
   readonly delegationOffered: boolean;
   /** This node's plan as it stands. */
   tasks(): readonly Task[];
+  /** The numbers it gave. */
+  numbers?(): TaskNumbers;
   /** This node's decision record, whose constraints bind the plans below (ADR-0057 R12). */
   record(): readonly DecisionRecordEntry[];
   /** The saved logs of this node's own attempts. */
@@ -180,7 +183,7 @@ abstract class Reading implements NodeReading {
   report(report: TakenReport): HandoffCheck<TakenReport> {
     const { tree, path: node } = this.host.funds;
     return takeReport(report, {
-      plan: { node, tasks: this.host.tasks(), logs: this.host.logs },
+      plan: { node, tasks: this.host.tasks(), logs: this.host.logs, numbers: () => this.host.numbers?.() },
       subtree: tree && this.subtreeOn(tree),
       tokens: tree?.taskSpent(node) ?? 0,
     });
@@ -194,7 +197,7 @@ abstract class Reading implements NodeReading {
       const view = await this.host.directory().overview({ here: this.host.funds.path, ...tree });
       return 'refused' in view ? { text: view.refused, isError: true } : { text: treeOverviewText(view) };
     }
-    return readTask(args, undefined, this.host.tasks(), this.host.logs, await this.subtree());
+    return readTask(args, undefined, this.host.tasks(), this.host.logs, await this.subtree(), this.host.numbers?.());
   }
 
   /** The plans below this one on `tree`, each read when asked for (ADR-0055 D17, ADR-0057 R1). */
@@ -207,6 +210,7 @@ abstract class Reading implements NodeReading {
       tasks: () => this.host.tasks(),
       nodes: () => tree.below(here),
       plan: ({ sessionId }) => loadChildSession({ baseDir, rootSessionId, sessionId })?.plan.tasks,
+      numbers: ({ sessionId }) => loadChildSession({ baseDir, rootSessionId, sessionId })?.plan.taskNumbers,
       logs: ({ sessionId }) => {
         const location: TaskLogLocation = { baseDir, sessionId, rootSessionId };
         return { attempts: (taskId) => listTaskLogAttempts(location, taskId), events: (taskId, attempt) => readTaskLog(location, taskId, attempt) };

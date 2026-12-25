@@ -16,8 +16,7 @@ import { isTaskRunning, planProgressCount, walkPlan } from '@ordewell/core/plan-
  * fingerprint that included status would call each tick a revision.
  */
 function fingerprint(tasks: SurfaceTask[]): string {
-  return [...tasks]
-    .sort((x, y) => x.order - y.order)
+  return tasks
     .map((t) => [
       t.id,
       t.order,

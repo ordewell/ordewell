@@ -1,11 +1,12 @@
 import { isReadOnly } from './TaskEdit';
 import { namedFew } from '../models/Board';
-import { flattenTasks, isSettledTask, keepExecutionState, renumberTasks, type RunnerId, type Task } from '../models/Task';
+import { flattenTasks, isSettledTask, keepExecutionState, type RunnerId, type Task } from '../models/Task';
 import { carryPlannedModes, type RunnerModeInfo } from './ModeResolver';
 import { validatePlanTasks, type PlanTasksResult } from './PlanValidator';
 import { checkPlanInvariants, newBreaches, type IntakeCatalog, type PlanTaskError } from './PlannedTask';
 import { replacesRefusals, resolveReplaces } from './Replaces';
 import { applyTaskOps, opRefusalText, type ApplyTaskOpsResult, type OpRef, type TaskOp } from './TaskOps';
+import { numberTasks, NO_NUMBERS, type TaskNumbers } from './TaskNumbers';
 import * as PlanGraph from './PlanGraph';
 import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog } from './TaskAssignment';
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
@@ -64,6 +65,8 @@ export type CheckedChange =
     summary: string[];
     /** The id each of an edit's handles names. */
     handles: ReadonlyMap<string, string>;
+    /** The plan's numbers once `tasks` land; absent at submit, where a plan has none yet. */
+    numbers?: TaskNumbers;
   }
   | {
     ok: false;
@@ -87,6 +90,8 @@ export interface NodeFunds {
 export interface PlanChangeScope {
   /** The plan's tasks as they stand. */
   tasks(): readonly Task[];
+  /** The numbers the plan gave, for what a change adds to take the next; absent, it gave none. */
+  numbers?(): TaskNumbers;
   /** The runners a change may put a task on (`assignableRunners`): those enabled now, for a whole plan and an edit alike. */
   runners(kind: PlannerChange['kind']): RunnerId[];
   /** What an assignment is resolved against, with the modes of `runners` and of any a task may be left on. */
@@ -142,7 +147,7 @@ type ChangeCatalog = ReturnType<PlanChangeScope['catalog']>;
  */
 type Normalized = { before: readonly Task[]; runners: RunnerId[]; catalog: ChangeCatalog } & (
   | { kind: 'ops'; applied: ApplyTaskOpsResult }
-  | { kind: 'plan'; tasks: Task[]; adjustments: AssignmentAdjustment[] }
+  | { kind: 'plan'; tasks: Task[]; adjustments: AssignmentAdjustment[]; anew?: ReadonlySet<string> }
 );
 
 /**
@@ -246,13 +251,13 @@ export class PlanChangeCheck {
     const before = this.scope.tasks();
     const base = { before, runners, catalog };
     if (change.kind === 'ops') {
-      return { ...base, kind: 'ops', applied: applyTaskOps(before, change.ops, runners, catalog, this.scope.handles?.(), this.intakeRules()) };
+      return { ...base, kind: 'ops', applied: applyTaskOps(before, change.ops, runners, catalog, this.scope.handles?.(), this.intakeRules(), this.scope.numbers?.()) };
     }
     const written = read?.ok ? read.tasks : [...landing(change)];
     const resolved = resolveAssignments(written, before, catalog);
     if (phase !== 'land') return { ...base, kind: 'plan', tasks: written, adjustments: resolved.adjustments };
     const modes = { runnerModes: catalog.runnerModes ?? {}, ...(catalog.autonomousDefault !== undefined ? { autonomousDefault: catalog.autonomousDefault } : {}) };
-    return { ...base, kind: 'plan', tasks: keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before)), adjustments: resolved.adjustments };
+    return { ...base, kind: 'plan', tasks: keepExecutionState(before, resolveReplaces(carryPlannedModes(before, resolved.tasks, modes), before)), adjustments: resolved.adjustments, anew: writtenAnew(before, written) };
   }
 
   private rules<P extends CheckPhase>(change: PlannerChange<P>, phase: P, skills: SkillCheck, read: PlanTasksResult | undefined, normal: Normalized, canSeal?: boolean, lookup?: SkillLookup): CheckedChange {
@@ -274,10 +279,12 @@ export class PlanChangeCheck {
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
       const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, tasks, catalog, this.scope.node?.())];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
-      // A rewrite that keeps any of the plan's tasks lands in the order it was written: a sort would move their numbers past what the planner asked (ADR-0012 T11).
+      // A rewrite that keeps any of the plan's tasks lands in the order it was written, which is its word on what starts first (ADR-0012 T11).
+      const anew = normal.anew ?? new Set<string>();
       const had = new Set(before.map((t) => t.id));
-      const listed = tasks.some((t) => had.has(t.id)) ? tasks : PlanGraph.listDependenciesFirst(tasks);
-      return { ok: true, tasks: renumberTasks(listed), adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
+      const listed = tasks.some((t) => had.has(t.id) && !anew.has(t.id)) ? tasks : PlanGraph.listDependenciesFirst(tasks);
+      const numbered = numberTasks(before, listed, this.scope.numbers?.() ?? NO_NUMBERS, { anew, rewrite: true });
+      return { ok: true, tasks: numbered.tasks, numbers: numbered.numbers, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
     }
 
     if (skillErrors.length > 0) return this.refused(change, skillErrors);
@@ -302,6 +309,7 @@ export class PlanChangeCheck {
       warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal), ...pastBudget(before, resolved.tasks, catalog, this.scope.node?.())],
       summary: applied.summary,
       handles: applied.handles ?? new Map(),
+      ...(applied.numbers ? { numbers: applied.numbers } : {}),
     };
   }
 
@@ -530,4 +538,19 @@ export function requestScope(request: {
     ...(taskSkills ? { skills: () => taskSkills } : {}),
     ...(isolatedExecution ? { repos: () => isolatedExecution.repos } : {}),
   };
+}
+
+/**
+ * The ids a submitted plan reuses for tasks of its own. Planners number their
+ * ids alike in every plan ("task-1"), so one that starts over would hand each
+ * new task the number the old one was known by. It starts over when none of
+ * the tasks it shares an id with keeps its title or its prompt. A task that
+ * ran, or waits on someone, stays the task it is whatever a plan says of it
+ * (`keepExecutionState`).
+ */
+function writtenAnew(before: readonly Task[], written: readonly Task[]): ReadonlySet<string> {
+  const had = new Map(flattenTasks(before).map((t) => [t.id, t]));
+  const shared = flattenTasks(written).flatMap((t) => { const was = had.get(t.id); return was ? [{ t, was }] : []; });
+  if (shared.some(({ t, was }) => t.title === was.title || (t.prompt !== undefined && t.prompt === was.prompt))) return new Set();
+  return new Set(shared.filter(({ was }) => !isSettledTask(was)).map(({ t }) => t.id));
 }

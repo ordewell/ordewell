@@ -147,9 +147,10 @@ than cached or replayed.
   of a change block, what a running plan allows and that last line, goes whole
   to a context once and in a few words after; that execution runs and which
   tasks it locks is said every turn. The whole block
-  goes again when a task's reference changed (a reorder, or an insert or
-  removal that renumbers `#order` or a dotted label: every line names its
-  dependencies by reference) and when saying what changed would take longer.
+  goes again when the list stands in another order than the planner would read
+  out of its own copy (a reorder, or a new task put between others: a change
+  block names no place), when a task's reference changed (one moved under
+  another parent) and when saying what changed would take longer.
   The catalog block follows the same rule: once per live context, and again
   when it changes. A planner with Ordewell's tools gets the tools reminder in
   its place by that rule too, once per live context, since the reminder never
@@ -170,21 +171,41 @@ than cached or replayed.
   another thread's, and a vendor planner's pruning or condensing of its
   history, a turn's own rounds included (`IAiService.compactions`). A vendor
   planner's model switch keeps its message list, so it is none of these.
-- **Adding a dependency moves no task (T11).** `#order` is how the planner, a
+- **A task's number is its own for good (T11).** `#order` is how the planner, a
   task's brief, a handoff, a message and the user name a task, so a number that
-  comes to mean another task misleads all of them with no error. Dependencies
-  decide when a task starts and the list only displays it, so an edit that adds
-  an edge or a new prerequisite, and a park (ADR-0074 P3), leave every task
-  where it is: the new one takes the next number, and a task may be listed
-  ahead of what it waits for, which a user's own edit always allowed. Only a
-  first plan, whose tasks have no number yet, is listed with dependencies
-  first (`PlanGraph.listDependenciesFirst`); a rewrite that keeps any task
-  lands in the order it was written. Numbers still move where the list itself
-  changes: a removal, a merge, a split, a rewrite, the planner's `reorder`. The
-  planner is then sent the whole plan (T10), and a runner's `wait_for` refuses
-  a number that means another task than when its session began, naming both. A
-  brief written before such a change and started after it is not covered: it
-  still says the old number.
+  comes to mean another task misleads all of them with no error. A number is
+  therefore given once, never again, and says nothing of where the task stands
+  in the list. `TaskNumbers` owns it:
+  - *One rule for every change.* A task that stays under its parent keeps its
+    number through an add, a remove, a merge, a split, a re-arm, a reorder, a
+    rewrite, a reload and a fork. A new task takes the next number its parent
+    never gave, and so do the result of a merge and the parts of a split, in the
+    place of what they came from. Subtasks (`#2.1`) count within their parent,
+    and a plan below (`1/2:#3`) within itself. Gaps, and numbers out of sequence
+    after a reorder, are accepted.
+  - *A plan that starts over goes on counting.* A `submit_plan` in the same
+    session starts from the highest number used, since the conversation, the
+    logs and the handoffs above it name the old tasks. A rewrite keeps the task
+    whose id it restates. Planners give every plan the same ids (`task-1`), so
+    where no task it shares an id with keeps its title or its prompt, the plan
+    is a new one and its tasks get new numbers; a task that ran stays itself.
+  - *Place is the list's.* The order of the saved `tasks` is what a reorder
+    changes, what the scheduler starts first and what the surfaces draw. Where a
+    list is sent in two parts, finished and not, each task carries its
+    `position`. A rewrite that keeps any task lands in the order it was written;
+    only a plan that keeps none is listed dependencies first
+    (`PlanGraph.listDependenciesFirst`). A task may be listed ahead of what it
+    waits for.
+  - *A number whose task is gone is answered.* The plan saves `taskNumbers`: the
+    highest number given, and for each number no task has now its title and what
+    became of it. `wait_for`, `read`, `apply_patch`, a handoff's references,
+    every planner tool and edit, the execution commands and the CLI and TUI say
+    `#3 was "Deploy", which was merged into #7 "Ship".`, never "not found" alone.
+  - *Old data and old readers.* `order` stays the saved and sent field, so an
+    older app or phone shows and resolves the right task, listed by number. A
+    session with no `taskNumbers` keeps every number it shows and is listed by
+    them once, as every surface listed it. A daemon older than this numbers a
+    plan by its places again as it edits it.
 
 ## Live output field
 
@@ -338,11 +359,14 @@ ADR-0008's exploration envelope is unchanged.
   moved tasks again, and a task that called `wait_for` with "#499" waited for a
   third one. The sort also refused any edit it could not make without moving a
   task that had started.
-- **Numbers that are never given twice, with gaps after a removal (M9).** Not
-  chosen here, not ruled out: it alone keeps a number's meaning through a
-  removal, a merge, a split and a reorder. But every surface sorts by `order`
-  and reads it as a place in the list, and the user would see gaps, and numbers
-  out of sequence after a reorder.
+- **Renumber on a removal, a merge, a split, a rewrite and a reorder, and
+  refuse a number that moved (M9).** The design of 2026-12-25 for the changes
+  T11 did not cover then. Dropped within a day: only a running task's `wait_for`
+  could be guarded, from memory, and a brief written before such a change and
+  started after it still named another task.
+- **A second field for the permanent number, `order` left the place (M10).**
+  Rejected: every older app, phone and saved reference reads `order` as the
+  number, so each would show a number that names another task.
 
 ## History
 
@@ -360,4 +384,5 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-11-02 — T4: one answer is bounded, stopping at a task and naming what it left unread, and a task named twice is read once.
 - 2026-12-08 — a completed task is still read after its run closes, from its landing merges, and a task with no diff to give answers `available: false` instead of an error. Seen live: an Act supervisor asked after the automatic Merge all, and the user was shown a red "this session has no isolated run".
 - 2026-12-23 — T10: a change block's fixed wording goes whole once per context, then in a few words.
-- 2026-12-25 — T11: adding a dependency moves no task, so a number keeps its meaning (M8, M9).
+- 2026-12-25 — T11: adding a dependency moves no task, so a number keeps its meaning (M8).
+- 2026-12-25 — T11: a number is given once and never again, and a task's place is kept apart from it (M9, M10).

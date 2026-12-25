@@ -3,7 +3,7 @@ import { canSetDependencies, typedRunnerModelId, dependencyCandidates, noExecuto
 import { assignedModelFor, effortsForTask, modelsForTask, modesForTask, runnerAccepts } from '../tui/taskAssignment';
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
-import { positionals, workspaceOf } from '../utils';
+import { goneText, numbersOf, positionals, workspaceOf } from '../utils';
 import { fail, fetchCatalog, headlessSignedOut, sessionEnabledRunners, taskViews } from './shared';
 import { taskNotFoundHint, withResolvedTask } from './task-control';
 
@@ -25,7 +25,7 @@ async function withTask(
   subArgs: string[],
   usage: string,
   injectedApi: ApiClient | undefined,
-  run: (api: ApiClient, sessionId: string, task: TaskView, tasks: TaskView[], value: string | undefined) => Promise<void>,
+  run: (api: ApiClient, sessionId: string, task: TaskView, tasks: TaskView[], value: string | undefined, plan: unknown) => Promise<void>,
   { joinValue = false }: { joinValue?: boolean } = {},
 ): Promise<void> {
   await withResolvedTask(subArgs, usage, injectedApi, async (api, sessionId, taskId, plan) => {
@@ -35,7 +35,7 @@ async function withTask(
     // The first positional is the task identifier itself; the value is the second.
     const [, ...rest] = positionals(subArgs);
     const value = joinValue ? (rest.join(' ') || undefined) : rest[0];
-    await run(api, sessionId, task, tasks, value);
+    await run(api, sessionId, task, tasks, value, plan);
   });
 }
 
@@ -196,7 +196,7 @@ export async function handleTaskMode(subArgs: string[], injectedApi?: ApiClient)
 const DEPS_USAGE = 'Usage: ordewell task-deps <task-id-or-order> [<id,id,…>|none] [--session-id <id>]';
 
 export async function handleTaskDeps(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  await withTask(subArgs, DEPS_USAGE, injectedApi, async (api, sessionId, task, tasks, value) => {
+  await withTask(subArgs, DEPS_USAGE, injectedApi, async (api, sessionId, task, tasks, value, plan) => {
     const candidates = dependencyCandidates(tasks, task.id);
     // A value replaces the whole list, so one the task holds that is not on
     // offer — another task's subtask, say — is shown too, or an edit made from
@@ -223,7 +223,12 @@ export async function handleTaskDeps(subArgs: string[], injectedApi?: ApiClient)
       : value.split(',').map((s) => s.trim()).filter(Boolean)
           // Accept order numbers and ids as every other task-scoped command
           // resolves its argument, and the user's unique id prefix with them.
-          .map((token) => resolveUserTaskRef(tasks, token)?.id ?? token);
+          .map((token) => {
+            const found = resolveUserTaskRef(tasks, token, numbersOf(plan));
+            const gone = found ? undefined : goneText(plan, token);
+            if (gone) fail(gone);
+            return found?.id ?? token;
+          });
 
     // The same pre-flight the API applies, run here so the refusal names the
     // task rather than arriving as a bare HTTP error.

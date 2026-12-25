@@ -1,7 +1,8 @@
 import { flattenTasks, type Task } from '../models/Task';
 import type { TaskLogEvent } from '../models/TaskLog';
 import { voidsReport } from '../models/settleFromLog';
-import { handoffFrom, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
+import type { TaskNumbers } from './TaskNumbers';
+import { byGoneId, goneRefText, handoffFrom, handoffLines, nodeText, parseListingPage, parsePlanPath, readableTaskIds, removedAttempt, resolveWrittenRef, wordsFrom, type HandoffDigest, type HandoffLogs, type HandoffTaskName, type StoredHandoff } from '../models/Handoff';
 import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { listed } from './harness/ordewellBinding';
 import { subtreeListing, type NodePlan, type Subtree } from './Subtree';
@@ -38,6 +39,8 @@ interface ReadScope {
   /** The reader's plan names its own tasks; a plan below names them with its path. */
   path: string;
   subtree: Subtree | null;
+  /** The numbers the plan gave, read only where a reference names no task of it. */
+  numbers?: () => TaskNumbers | undefined;
 }
 
 /**
@@ -52,7 +55,7 @@ interface ReadScope {
  * with a path, `3/2:#4@2/F3`, reads a plan below, as a delegated task's report
  * shows it, within what `subtree` reaches.
  */
-export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan: readonly Task[], log: TaskLogReader, subtree: Subtree | null = null): McpToolReply {
+export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan: readonly Task[], log: TaskLogReader, subtree: Subtree | null = null, numbers?: TaskNumbers): McpToolReply {
   const text = String(args.task);
   const readable = readerId === undefined ? new Set(flattenTasks(plan).map((t) => t.id)) : readableTaskIds(plan, readerId);
   const across = subtree && !resolveWrittenRef(plan, text) ? parsePlanPath(text) : undefined;
@@ -61,12 +64,12 @@ export function readTask(args: ReadTaskArgs, readerId: string | undefined, plan:
     if (!lower) return { isError: true, text: subtree?.unclear(across.path) ?? `${JSON.stringify(text)} names no plan below this one that you may read.` };
     return readIn({ ...args, task: across.rest }, belowScope(lower, subtree, across.path === lower.node));
   }
-  return readIn(args, { plan, log, readable, path: '', subtree });
+  return readIn(args, { plan, log, readable, path: '', subtree, numbers: () => numbers });
 }
 
 /** `whole`: the reader wrote the path from the root, as one that could name two plans has to be, so what it reads next is named so too. */
-function belowScope({ node, tasks, logs }: NodePlan, subtree: Subtree | null, whole: boolean): ReadScope {
-  return { plan: tasks, log: logs, readable: new Set(flattenTasks(tasks).map((t) => t.id)), path: `${whole ? node : nodeText(node)}:`, subtree };
+function belowScope({ node, tasks, logs, numbers }: NodePlan, subtree: Subtree | null, whole: boolean): ReadScope {
+  return { plan: tasks, log: logs, readable: new Set(flattenTasks(tasks).map((t) => t.id)), path: `${whole ? node : nodeText(node)}:`, subtree, ...(numbers ? { numbers } : {}) };
 }
 
 function readIn(args: ReadTaskArgs, scope: ReadScope): McpToolReply {
@@ -74,7 +77,7 @@ function readIn(args: ReadTaskArgs, scope: ReadScope): McpToolReply {
   const page = resolveWrittenRef(plan, String(args.task)) ? undefined : parseListingPage(String(args.task));
   const task = page?.rest ?? String(args.task);
   const written = resolveWrittenRef(plan, task);
-  if (!written) return readRemoved({ ...args, task }, scope, page?.from) ?? { isError: true, text: `${JSON.stringify(String(args.task))} names no task in the plan: give its "#order", its id or its title.` };
+  if (!written) return readRemoved({ ...args, task }, scope, page?.from) ?? { isError: true, text: goneRefText(scope.numbers?.(), plan, task) ?? `${JSON.stringify(String(args.task))} names no task in the plan: give its "#order", its id or its title.` };
   const target = written.task;
   const named = (id: string) => { const name = titledTaskRefOf(plan, id) ?? id; return `${path}${name}`; };
   const name = named(target.id);
@@ -127,7 +130,7 @@ function earlierHandoff(target: Task, attempts: readonly number[], latest: numbe
 /** A read of a removed task, reached by citation ({@link removedAttempt}); a reader with none is told what any unknown reference is told. */
 function readRemoved(args: ReadTaskArgs, scope: ReadScope, from?: number): McpToolReply | undefined {
   const { plan, log, readable, path } = scope;
-  const pin = removedAttempt(plan, readable, handoffLogs(log), String(args.task), args.attempt);
+  const pin = removedAttempt(plan, readable, handoffLogs(log), byGoneId(scope.numbers?.(), plan, String(args.task)), args.attempt);
   if (!pin) return undefined;
   const handoff = loggedHandoff(log.events(pin.taskId, pin.attempt));
   const name = `${path}${pin.taskId}, removed from the plan`;

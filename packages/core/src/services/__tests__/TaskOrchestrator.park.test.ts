@@ -411,18 +411,17 @@ describe('a wait on the wrong task is put right in the same turn (ADR-0074 P1)',
     expect(h.stored('c').parked).toBeUndefined();
   });
 
-  it('refuses a number that has come to mean another task since the session began, naming both', async () => {
+  it('reads a number as the task it was given to, whatever left the plan since, and says what became of one that did', async () => {
     const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
     h.orchestrator.storeInstance.remove('x');
 
-    const moved = await h.waitFor('c', ['#4']);
-    expect(moved.isError).toBe(true);
-    expect(moved.text).toContain('"#4" was "Task b" when this session began and is "Task d" now');
-    const gone = await h.waitFor('c', ['5']);
-    expect(gone.text).toContain('"5" was "Task d" when this session began and is no task now');
+    const gone = await h.waitFor('c', ['#3']);
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toContain('#3 was "Task x", which was removed from the plan.');
 
-    // By title, by id, and by a number that means what it did.
-    expect((await h.waitFor('c', ['Task b', 'd', '#1'])).isError).toBeUndefined();
+    const waits = await h.waitFor('c', ['#4', '5']);
+    expect(waits.isError).toBeUndefined();
+    expect(waits.text).toContain('Waiting for #4 "Task b", #5 "Task d"');
   });
 
   it('watches a task\'s silence again once its wait is let go, but not while a checkpoint waits on a person', async () => {
@@ -460,27 +459,6 @@ describe('a wait on the wrong task is put right in the same turn (ADR-0074 P1)',
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('names a moved number by the title its task had when the session began, a rename before that included', async () => {
-    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
-    h.orchestrator.storeInstance.update('d', { title: 'Renamed d' });
-    h.pass('a');
-    await vi.waitFor(() => expect(h.spawnsOf('x')).toHaveLength(1));
-    h.orchestrator.storeInstance.remove('b');
-    expect((await h.waitFor('x', ['#5'])).text).toContain('"#5" was "Renamed d" when this session began');
-  });
-
-  it('reads a number a continued session was told at its first start as it was then', async () => {
-    const h = await start([task('a', 1), task('c', 2), task('x', 3), task('b', 4), task('d', 5)]);
-    await h.waitFor('c', ['a']);
-    h.latest('c').emitTurnEnd('completed');
-    await vi.waitFor(() => expect(h.stored('c').status).toBe('pending'));
-    h.orchestrator.storeInstance.remove('x');
-    h.pass('a');
-    await vi.waitFor(() => expect(h.spawnsOf('c')).toHaveLength(2));
-
-    expect((await h.waitFor('c', ['#4'])).text).toContain('"#4" was "Task b" when this session began');
   });
 });
 

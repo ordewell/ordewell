@@ -41,9 +41,9 @@ describe('PlanGraph.remove', () => {
     expect(after.get('c2')!.dependencies).toEqual(['a']);
   });
 
-  it('renumbers the siblings it leaves', () => {
+  it('leaves the numbers of the siblings it leaves', () => {
     const after = PlanGraph.remove(tree(), 'a');
-    expect(after.map((t) => [t.id, t.order])).toEqual([['b', 1], ['c', 2]]);
+    expect(after.map((t) => [t.id, t.order])).toEqual([['b', 2], ['c', 3]]);
   });
 
   it('takes the task out of a loop body, and ends a loop it leaves with no body', () => {
@@ -91,9 +91,9 @@ describe('PlanGraph.replace', () => {
     expect(after.get('c')!.dependencies).toEqual(['ab', 'x']);
   });
 
-  it('puts the new tasks where the first replaced one was, and renumbers', () => {
+  it('puts the new tasks where the first replaced one was, in the list', () => {
     const after = PlanGraph.replace(tree(), ['b', 'c'], [task('b1'), task('b2')], 'b2');
-    expect(after.map((t) => [t.id, t.order])).toEqual([['a', 1], ['b1', 2], ['b2', 3]]);
+    expect(after.map((t) => t.id)).toEqual(['a', 'b1', 'b2']);
   });
 
   it('puts them last when none of the replaced ids is in the plan', () => {
@@ -109,7 +109,7 @@ describe('PlanGraph.replace', () => {
 
   it('puts the new tasks at the level the first replaced one was on', () => {
     const after = PlanGraph.replace(tree(), ['c1'], [task('n1'), task('n2')], 'n2');
-    expect(byId(after).get('c')!.subtasks.map((t) => [t.id, t.order])).toEqual([['n1', 1], ['n2', 2], ['c2', 3]]);
+    expect(byId(after).get('c')!.subtasks.map((t) => t.id)).toEqual(['n1', 'n2', 'c2']);
   });
 
   it('does not rewire an edge into a subtask it drops, which the plan invariants refuse', () => {

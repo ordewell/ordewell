@@ -4,6 +4,7 @@ import type { Attachment } from '../models/Attachment';
 import { v4 as uuidv4 } from 'uuid';
 import type { RunnerSignIn } from './signInHint';
 import type { ConversationRequest, ConversationTurn, IAiService, TurnRun } from './AiService';
+import type { TaskNumbers } from './TaskNumbers';
 import { reEmitPlanPrompt, repairLoop, resubmitEditPrompt, resubmitPlanPrompt, taskOpsRejectedPrompt, type RepairVerdict } from './PlanRepair';
 import { renderTaskQueryAnswer, taskQuerySignature, TASK_QUERY_ANSWER_OR_OPS, TASK_QUERY_REMINDER, TASK_READ_TOOLS_REMINDER, type LiveOutputLookup, type TaskQuery, type TaskQueryCatalog } from './TaskQuery';
 import { taskOpsProtocol, type TaskOp } from './TaskOps';
@@ -408,6 +409,8 @@ export interface PlannerConversationHost {
   /** The enabled runners and allowlist as of now; the planner is told in the turn after either changes. */
   assignmentScope(): AssignmentScope;
   tasks(): readonly Task[];
+  /** The numbers the plan gave, to say what became of a task that left it. */
+  numbers?(): TaskNumbers;
   /**
    * Why a task cannot start now, from the scheduler's start rule (ADR-0034);
    * none once nothing holds it back, or while the plan is not yet approved.
@@ -443,7 +446,7 @@ export interface PlannerConversationHost {
   /** Tell the user something the transcript does not carry. */
   notice(level: SessionNotice['level'], message: string): void;
   /** Load planner-produced tasks: an edit keeps run state, a commit starts over. Returns how many landed. */
-  adoptTasks(tasks: readonly Task[], how: 'edit' | 'commit'): number;
+  adoptTasks(tasks: readonly Task[], how: 'edit' | 'commit', numbers?: TaskNumbers): number;
   capturePrd(text: string): void;
   /** The planner turn was stopped or abandoned: whatever it is waiting on (a parked approval) will never be answered. */
   turnAborted(): void;
@@ -2138,7 +2141,7 @@ export class PlannerConversation {
    * later turn is exactly the cost this channel exists to avoid.
    */
   private taskQueryAnswer(query: TaskQuery): string {
-    return renderTaskQueryAnswer(query, this.host.tasks(), this.host.catalog(), this.host.liveOutput);
+    return renderTaskQueryAnswer(query, this.host.tasks(), this.host.catalog(), this.host.liveOutput, this.host.numbers?.());
   }
 
   /**
@@ -2276,13 +2279,13 @@ export class PlannerConversation {
     const said = reply ? this.said(reply, userTurn) : undefined;
     return this.land(userTurn, reply?.researchLog ?? [], () => {
       if (kind === 'task_ops') {
-        this.host.adoptTasks(passed.tasks, 'edit');
+        this.host.adoptTasks(passed.tasks, 'edit', passed.numbers);
         return [...(said ? [said] : []), { content: `${TASKS_UPDATED}\n- ${passed.summary.join('\n- ')}` }];
       }
       // A cheap model may emit the PRD block and the plan JSON in one turn —
       // capture the PRD here too so it isn't dropped with the plan preamble.
       if (reply) this.host.capturePrd(reply.text);
-      const count = this.host.adoptTasks(passed.tasks, 'commit');
+      const count = this.host.adoptTasks(passed.tasks, 'commit', passed.numbers);
       return [...(said ? [said] : []), { content: `Plan generated with ${count} task${count === 1 ? '' : 's'}.`, kind: 'plan_generated' }];
     }, {
       skillWarnings: passed.warnings,

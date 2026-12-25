@@ -12,17 +12,17 @@ function built(model: GraphModel) {
 }
 
 describe('buildGraph: dependencies', () => {
-  it('has one node per top-level task, in order, and an edge per dependency', () => {
+  it('has one node per top-level task, in list order whatever their numbers, and an edge per dependency', () => {
     const model = built(buildGraph([
       runTask({ id: 'c', order: 3, dependencies: ['a', 'b'] }),
       runTask({ id: 'a', order: 1 }),
       runTask({ id: 'b', order: 2, dependencies: ['a'] }),
     ], CTX));
-    expect(model.nodes.map((n) => n.id)).toEqual(['a', 'b', 'c']);
+    expect(model.nodes.map((n) => n.id)).toEqual(['c', 'a', 'b']);
     expect(model.edges.map((e) => e.id).sort()).toEqual(['a->b', 'a->c', 'b->c']);
     const c = model.nodes.find((n) => n.id === 'c')!;
     expect(c.dependsOn.sort()).toEqual(['a', 'b']);
-    expect(model.nodes[0]!.dependents.sort()).toEqual(['b', 'c']);
+    expect(model.nodes.find((n) => n.id === 'a')!.dependents.sort()).toEqual(['b', 'c']);
   });
 
   it('draws a dependency on a subtask as one on the top-level task that holds it', () => {

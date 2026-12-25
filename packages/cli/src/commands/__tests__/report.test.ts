@@ -128,6 +128,13 @@ describe('handleReport', () => {
     expect(out.trimEnd().split('\n').at(-1)).toBe('Planned with Ordewell: https://github.com/ordewell/ordewell');
   });
 
+  it('writes no numbered list where Markdown would count other numbers than the tasks have', async () => {
+    const [first, second] = SESSION.plan.pendingTasks;
+    const out = await reportOf({ ...SESSION, plan: { pendingTasks: [{ ...second, order: 5, position: 0 }, { ...first, order: 1, position: 1 }] } }, ['--run', 'session-20261201-abcd1234']);
+
+    expect(out.split('\n').filter((line) => /^\S.*\*\*.*: passed/.test(line)).map((line) => line.slice(0, 8))).toEqual(['- 5 **Ru', '- 1 **Bu']);
+  });
+
   it('writes the same Markdown to --output and says where', async () => {
     outDir = mkdtempSync(join(tmpdir(), 'ordewell-report-'));
     const file = join(outDir, 'report.md');

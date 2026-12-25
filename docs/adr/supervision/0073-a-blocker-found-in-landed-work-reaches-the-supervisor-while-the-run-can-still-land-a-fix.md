@@ -104,7 +104,7 @@ fix.**
   fix it once, by one task, never once per report; read a report; if it holds,
   one `edit_plan` that adds a fix task depending on the owner and citing the
   reports, makes the closing check depend on it, and reorders it ahead of every
-  task not yet started; add none if a task already fixes it; do not retry, stop
+  task not yet started, which changes no number (ADR-0012 T11); add none if a task already fixes it; do not retry, stop
   or message the reporters. The level's brief says whether the supervisor acts
   or suggests.
 - **Any task of the plan may be cited.** A handoff's `task` reference may name

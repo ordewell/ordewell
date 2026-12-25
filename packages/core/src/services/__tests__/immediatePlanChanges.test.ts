@@ -99,7 +99,7 @@ describe('a submit_plan call over a finished task that waits on an unfinished on
 
     expect(submitted.isError).toBeFalsy();
     await until(() => session.planTasks[0].id === 'x');
-    expect(session.planTasks.map((t) => [t.order, t.id, t.dependencies])).toEqual([[1, 'x', ['y']], [2, 'y', []]]);
+    expect(session.planTasks.map((t) => [t.order, t.id, t.dependencies])).toEqual([[2, 'x', ['y']], [1, 'y', []]]);
     expect(session.planTasks[0].status).toBe('completed');
   });
 

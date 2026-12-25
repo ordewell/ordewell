@@ -1,3 +1,4 @@
+import type { TaskNumbers } from './TaskNumbers';
 import { flattenTasks, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type ResearchLogEntry, type RunnerId, type SessionPlannerChoice, type Task, type TaskStatus } from '../models/Task';
 
 /** The dialogue record a fork carries — what {@link PlannerConversation.clone} returns. */
@@ -39,12 +40,15 @@ function forkTask(task: Task): Task {
 export interface ForkedSessionChoices {
   planner?: SessionPlannerChoice;
   enabledRunners?: RunnerId[];
+  /** The numbers its plan gave: the copied conversation names tasks by them, those since removed too. */
+  taskNumbers?: TaskNumbers;
 }
 
-export function forkPlanState(plan: LegacyPlanState, tasks: readonly Task[], dialogue: ForkedDialogue, now: string, { planner, enabledRunners }: ForkedSessionChoices = {}): LegacyPlanState {
+export function forkPlanState(plan: LegacyPlanState, tasks: readonly Task[], dialogue: ForkedDialogue, now: string, { planner, enabledRunners, taskNumbers = plan.taskNumbers }: ForkedSessionChoices = {}): LegacyPlanState {
   const carried = new Set(flattenTasks(tasks).map((t) => t.id));
   return {
     tasks: tasks.map(forkTask),
+    ...(taskNumbers ? { taskNumbers: structuredClone(taskNumbers) } : {}),
     // The fork is a new session: it lists as the newest, not beside the original.
     generatedAt: now,
     lastUpdated: now,

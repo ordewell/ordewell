@@ -2,6 +2,7 @@ import type { DiscoveredModel, RunnerId, Task, Verdict } from '../models/Task';
 import { extractObjectsWithKey, stripTrailingCommas, escapeControlCharsInStrings, PlanParseError, TASK_QUERY_ENVELOPE_KEY } from './JsonExtractor';
 import { readOnlyMode, type RunnerModeInfo } from './ModeResolver';
 import type { LiveTail, LiveTailOptions } from '../interfaces/TaskOutputSource';
+import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { commandLine, scriptBodyOf, type ScriptBody } from '../models/ScriptTask';
 import { betweenRounds, checkOf, loopRoundOf } from '../models/Loop';
@@ -576,6 +577,7 @@ export function renderTaskQueryAnswer(
   tasks: readonly Task[],
   catalog: TaskQueryCatalog,
   liveOutput?: LiveOutputLookup,
+  numbers?: TaskNumbers,
 ): string {
   const fields = query.fields ?? TASK_QUERY_FIELDS;
   const ctx: OutputRenderContext = {
@@ -592,7 +594,7 @@ export function renderTaskQueryAnswer(
       tasks,
       // A miss is answered, not swallowed: silence reads to the planner as a
       // transport failure and it asks again, burning the same budget twice.
-      (ref, task) => (task ? renderTask(readTask(tasks, task, fields), ctx) : [`${ref}: no task matches this reference in the current plan.`, '']),
+      (ref, task) => (task ? renderTask(readTask(tasks, task, fields), ctx) : [goneTaskText(numbers, tasks, ref) ?? `${ref}: no task matches this reference in the current plan.`, '']),
       (lines) => lines.reduce((n, line) => n + line.length + 1, 0),
     );
     blocks.push(['<task_detail>', ...reads.flat(), ...(unread ? [unread] : []), '</task_detail>'].join('\n'));

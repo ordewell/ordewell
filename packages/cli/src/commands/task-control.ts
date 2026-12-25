@@ -1,4 +1,4 @@
-import { flag, hasFlag, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
+import { flag, goneText, hasFlag, numbersOf, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
 import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
@@ -104,7 +104,7 @@ export async function withResolvedTask(
   }
 
   const taskId = resolveTaskId(plan, ref);
-  if (!taskId) fail(`Task not found: "${ref}"`, taskNotFoundHint(sessionId));
+  if (!taskId) fail(goneText(plan, ref) ?? `Task not found: "${ref}"`, taskNotFoundHint(sessionId));
 
   await run(api, sessionId, taskId, plan);
 }
@@ -192,8 +192,8 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
 
 /** What a task of the root's plan asks now; undefined where the daemon is one that does not say, or knows no such task and says so itself. */
 async function rootQuestion(api: ApiClient, sessionId: string, ref: string): Promise<string | undefined> {
-  const { run } = await api.getSession(sessionId);
-  const task = run && resolveUserTaskRef(run.tasks, ref);
+  const { run, plan } = await api.getSession(sessionId);
+  const task = run && resolveUserTaskRef(run.tasks, ref, numbersOf(plan));
   if (!task) return undefined;
   const question = questionOf(task);
   if (question === undefined) throw new Error(`${ref} "${oneLine(task.title)}" is not waiting at a checkpoint.`);

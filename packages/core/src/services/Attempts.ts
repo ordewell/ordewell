@@ -51,7 +51,7 @@ import { defaultExecFile, type GitInvoker } from './gitExec';
 import { augmentedPath } from '../utils/shellPath';
 import { redactAgentText } from '../utils/redactSecrets';
 import type { ApplyPatchArgs, McpToolReply, PostArgs, TaskCompleteArgs, WaitForArgs } from './mcp/tools';
-import { parkDecision, parkResume, shownRefs, type ShownRefs } from './Parking';
+import { parkDecision, parkResume } from './Parking';
 import { sessionOwner } from './continuation';
 import { TaskControlError } from './TaskControlError';
 import { TaskWebReader } from './taskWebReads';
@@ -546,8 +546,6 @@ export class Attempts implements AttemptReads {
   private readonly live = new Map<string, TaskAttempt>();
   /** What each task's session has been told, its continues included, for the attempt that goes on in it. Not saved: after a restart a continue knows its own message and the brief. */
   private readonly toldBefore = new Map<string, string[]>();
-  /** What each number meant as each task's session began, kept as long as {@link toldBefore} is: a continue goes by what its session was first shown. */
-  private readonly refsShown = new Map<string, ShownRefs>();
   /** Each task's refused requests with their reasons, kept as long as {@link toldBefore} is. */
   private readonly denials = new Map<string, Denial[]>();
   /**
@@ -1611,7 +1609,6 @@ export class Attempts implements AttemptReads {
     const earlier = kind.kind === 'continuation' ? this.toldBefore.get(task.id) ?? [] : [];
     this.toldBefore.set(task.id, kind.kind === 'continuation' ? [...earlier, kind.message] : []);
     if (kind.kind !== 'continuation') this.denials.delete(task.id);
-    if (kind.kind !== 'continuation' || !this.refsShown.has(task.id)) this.refsShown.set(task.id, this.refsNow());
     attempt.opening = prompt;
     attempt.binding = kind.kind === 'delegated' ? null : bindingOf(task, {
       job: kind.kind === 'continuation' ? { kind: 'continued', message: composed.prompt, earlier }
@@ -1669,11 +1666,11 @@ export class Attempts implements AttemptReads {
       onCheckpointAnswer: (text) => this.noteTold(task.id, attempt, text),
       checkHandoff: async (completion) => {
         const below = await this.reachOf(task.id);
-        return checkHandoff(completion, task.id, store.planTasks, { attempt: attempt.attempt, logs: handoffLogs(this.deps.taskLog), ...(this.deps.planNode ? { node: this.deps.planNode() } : {}), ...(below ? { below: below.below } : {}) });
+        return checkHandoff(completion, task.id, store.planTasks, { attempt: attempt.attempt, numbers: () => store.numbers, logs: handoffLogs(this.deps.taskLog), ...(this.deps.planNode ? { node: this.deps.planNode() } : {}), ...(below ? { below: below.below } : {}) });
       },
       readTask: async (args) => String(args.task).trim().toLowerCase() === BRIEF_REF && attempt.binding && !flattenTasksWithParents(store.planTasks).some(({ task: t }) => t.title.trim().toLowerCase() === BRIEF_REF)
         ? { text: composeBinding(attempt.binding, attempt.told, { withRules: true, denied: this.denials.get(task.id) }) }
-        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id))),
+        : (board && isBoardRef(String(args.task)) ? board.read(String(args.task)) : readTask(args, task.id, store.planTasks, this.deps.taskLog, await this.reachOf(task.id), store.numbers)),
       ...(board ? { post: (args: PostArgs) => board.post(args, { task: taskRefOf(store.planTasks, task.id) ?? task.id, attempt: attempt.attempt }, this.blobsOf(attempt, cwd)) } : {}),
       ...(shell ? { savePatch: (signal: AbortSignal) => this.savePatch(task, attempt, signal) } : {}),
       ...(web ? { webReads: web } : {}),
@@ -1752,6 +1749,7 @@ export class Attempts implements AttemptReads {
     return applySavedPatch(args, {
       callerId: task.id,
       plan: this.deps.store.planTasks,
+      numbers: this.deps.store.numbers,
       log: this.deps.taskLog,
       worktrees: repos.map((repo) => repo.worktree),
       readOnly: landsNothing(attempt.kind),
@@ -2107,8 +2105,7 @@ export class Attempts implements AttemptReads {
     }
     const before = task.parked?.count ?? 0;
     const granted = new Map([...this.live].flatMap(([id, other]) => (other.parking && id !== taskId ? [[id, other.parking.added] as const] : [])));
-    const shown = this.refsShown.get(taskId);
-    const decision = parkDecision(store.planTasks, taskId, args.tasks, { parkedBefore: before, granted, ...(shown ? { shown } : {}) });
+    const decision = parkDecision(store.planTasks, taskId, args.tasks, { parkedBefore: before, granted, numbers: store.numbers });
     const named = (ids: readonly string[]) => ids.map((id) => `${taskRefOf(store.planTasks, id) ?? id} "${store.get(id)?.title ?? id}"`).join(', ');
     if (!decision.ok) {
       if (!earlier) return { text: decision.refusal, isError: true };
@@ -2128,13 +2125,6 @@ export class Attempts implements AttemptReads {
     const dropped = earlier?.waitsOn.filter((id) => !decision.waitsOn.includes(id)) ?? [];
     const instead = dropped.length > 0 ? `, and no longer for ${named(dropped)}: each call replaces the one before it` : '';
     return { text: `Waiting for ${named(decision.waitsOn)}${instead}. This attempt ends with your turn and its slot goes to other work; Ordewell continues this session once that work has landed. If that is not the work you meant, call wait_for again now with every task you do mean, by title. Otherwise end your turn now.` };
-  }
-
-  /** The plan's numbers and titles as they stand, one copy for every session that began on the same ones. */
-  private refsNow(): ShownRefs {
-    const now = shownRefs(this.deps.store.planTasks);
-    const latest = [...this.refsShown.values()].at(-1);
-    return latest?.size === now.size && [...now].every(([ref, { id, title }]) => latest.get(ref)?.id === id && latest.get(ref)?.title === title) ? latest : now;
   }
 
   /** A granted park, ended: no verdict, and the task saves what it waits for (ADR-0074). */

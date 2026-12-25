@@ -35,10 +35,8 @@ next start continues its saved session, on its branch, once they have landed.**
   ended yet, so two tasks that wait for each other at once are not both
   granted), the task itself, an ancestor or a subtask of it, a task that has
   parked twice since its last fresh attempt (`MAX_PARKS`), and an attempt that
-  is not a change's (an ops task, a repair). A number that meant another task
-  when the session began is refused too, naming both (ADR-0012 T11); that is
-  kept in memory, so a session continued after a restart, and a park that goes
-  on in a fresh session, are judged by the numbers at that start. The rule is `parkDecision`
+  is not a change's (an ops task, a repair). A task that left the plan is
+  refused with its title and what became of it (ADR-0012 T11). The rule is `parkDecision`
   (`Parking.ts`); the call's handler is the attempt's (`Attempts.waitFor`).
 - **A wrong wait is put right in the same turn (P9).** The answer names each
   task it waits for by number and title. Until the attempt ends, another call
@@ -154,3 +152,4 @@ its merge gate for what it depends on (ADR-0020).
 - 2026-11-21 — Pi, which joined the task runners beside this decision, is among the runners that have it.
 - 2026-11-23 — a park reorders the plan so the waiter follows what it waits for, and the order repair moves running and completed tasks up to let a waiter past, so a park no longer leaves every later edit refused.
 - 2026-12-25 — a park no longer reorders the plan (P3, ADR-0012 T11), a number that has come to mean another task is refused (P1), and a wrong wait is put right in the same turn (P9). A task had waited for the wrong sibling, and its second call was refused without naming it.
+- 2026-12-25 — P1's check for a number that came to mean another task is gone: no number does any longer (ADR-0012 T11).

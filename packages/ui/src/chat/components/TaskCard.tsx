@@ -497,11 +497,10 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   // reads its own live-run status and its own runner's pickers, and is labelled
   // by its full dotted path, so the tree reads the same at every depth.
   const renderSubtasks = (subs: readonly Task[], parent: Task, parentLabel: string): React.ReactNode => {
-    const sorted = [...subs].sort((a, b) => a.order - b.order);
-    if (sorted.length === 0) return null;
+    if (subs.length === 0) return null;
     return (
       <div className="subtasks">
-        {sorted.map((sub) => {
+        {subs.map((sub) => {
           const label = `${parentLabel}.${sub.order}`;
           // A subtask can run on a different runner than its parent, so its
           // pickers must be scoped to ITS OWN assignedRunner, not the

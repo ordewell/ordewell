@@ -160,6 +160,8 @@ type GroupScan = { paths: string[]; nested: string[]; toplevel?: string } | { re
 
 interface QueuedMerge {
   task: Task;
+  /** Its place in the plan's list. */
+  place: number;
   run: IsolationRun;
   persist: () => void;
   settle: (outcome: IsolationOutcome) => void;
@@ -1196,7 +1198,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return (await this.git(repo.root, ['rev-parse', '--show-prefix'])).trim();
   }
 
-  integrate(task: Task, run: IsolationRun, persist: () => void = () => undefined, commit?: HandoffCommit): Promise<IsolationOutcome> {
+  integrate(task: Task, run: IsolationRun, persist: () => void = () => undefined, commit?: HandoffCommit, place = task.order): Promise<IsolationOutcome> {
     const record = run.tasks[task.id];
     if (record && commit) record.commit = commit;
     if (record?.readOnly) {
@@ -1206,7 +1208,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       return Promise.resolve('failed');
     }
     return new Promise((settle) => {
-      this.waiting.push({ task, run, persist, settle });
+      this.waiting.push({ task, place, run, persist, settle });
       // Deferred a microtask so verdicts landing in the same tick queue up
       // together and plan order, not arrival order, decides who merges first.
       if (!this.draining) {
@@ -2196,12 +2198,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private async drain(): Promise<void> {
     try {
       while (this.waiting.length > 0) {
-        // Only ever the lowest order among tasks already waiting: blocking for a
-        // lower one that has not finished would deadlock against its dependents.
+        // Only ever the first in the list among tasks already waiting: blocking for an
+        // earlier one that has not finished would deadlock against its dependents.
         const runId = this.waiting[0].run.id;
         let pick = -1;
         this.waiting.forEach((entry, i) => {
-          if (entry.run.id === runId && (pick < 0 || entry.task.order < this.waiting[pick].task.order)) pick = i;
+          if (entry.run.id === runId && (pick < 0 || entry.place < this.waiting[pick].place)) pick = i;
         });
         const [entry] = this.waiting.splice(pick, 1);
         entry.settle(await this.inTurn(() => this.land(entry.task, entry.run, entry.persist)).catch((): IsolationOutcome => 'failed'));

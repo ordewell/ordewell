@@ -46,7 +46,9 @@ export function subtreeIds<T extends TreeTask<T>>(tasks: readonly T[], id: strin
 export function dependencyCandidates<T extends DependencyTask<T>>(tasks: readonly T[], taskId?: string): T[] {
   if (!taskId) return [...tasks];
   const found = taskPlacement(tasks, taskId);
-  return found ? found.siblings.filter((t) => t.order < found.task.order || found.task.dependencies.includes(t.id)) : [];
+  if (!found) return [];
+  const at = found.siblings.indexOf(found.task);
+  return found.siblings.filter((t, i) => i < at || found.task.dependencies.includes(t.id));
 }
 
 /** The surviving tasks whose dependency lists a subtree removal will change. */

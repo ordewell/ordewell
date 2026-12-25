@@ -1,7 +1,7 @@
 import type { TaskStatus } from '../models/Task';
 
 /**
- * Tasks the plan block lists. The block is re-sent whole after a renumbering
+ * Tasks the plan block lists. The block is re-sent whole after a reorder
  * or a compaction, and every line grows with the task, so a plan of thousands
  * would otherwise fill the planner's context with lines it cannot act on. A
  * plan this size or smaller is listed whole.

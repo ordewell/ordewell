@@ -361,7 +361,7 @@ function planBlock(plan: PlanView, held: HeldPlan | null, mayHoldTasks: boolean,
   // The whole block of a settled plan carries no protocol, and so no rules.
   const whole: SaidPlan = { whole: true, text: plan.full, told: { ...told, rules: plan.full.includes(plan.rules) ? plan.rules : told.rules } };
   const everyRow = [...plan.rows, ...plan.unlisted];
-  if (!held || renumbered(everyRow, held)) return whole;
+  if (!held || renumbered(everyRow, held) || moved(plan, held)) return whole;
   const listed = new Set(plan.rows.map((row) => row.id));
   const exists = new Set(everyRow.map((row) => row.id));
   const changed = plan.rows.filter((row) => held.rows.get(row.id)?.line !== row.line);
@@ -399,6 +399,24 @@ function renumbered(rows: readonly UnlistedRow[], held: HeldPlan): boolean {
   return rows.some((row) => {
     const was = heldRows.get(row.id);
     return was ? was.ref !== row.ref : heldRefs.has(row.ref);
+  });
+}
+
+/**
+ * Whether the list stands in another order than the planner would read out of
+ * the one it holds and a change block, which names no place: what it held, less
+ * what left, then what is new. A task's place says when it starts, and its
+ * number does not say its place.
+ */
+function moved(plan: PlanView, held: HeldPlan): boolean {
+  const known = new Map([...held.rows, ...held.unlisted]);
+  const lists: [readonly UnlistedRow[], ReadonlyMap<string, UnlistedRow>][] = [[plan.rows, held.rows], [plan.unlisted, held.unlisted]];
+  return lists.some(([rows, was]) => {
+    const at = rows.findIndex((row) => !known.has(row.id));
+    if (at >= 0 && rows.slice(at).some((row) => known.has(row.id))) return true;
+    const now = rows.filter((row) => was.has(row.id));
+    const still = new Set(now.map((row) => row.id));
+    return [...was.keys()].filter((id) => still.has(id)).some((id, i) => id !== now[i].id);
   });
 }
 

@@ -1,5 +1,5 @@
 import { resolveUserTaskRef } from '@ordewell/core/plan-utils';
-import { flag, flagGiven, flags, hasFlag, readLastSession, workspaceOf } from '../utils';
+import { flag, flagGiven, flags, goneText, hasFlag, numbersOf, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { taskViews } from './shared';
@@ -51,8 +51,10 @@ export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient):
   let dependencies: string[] | undefined;
   if (dependencyRefs.length > 0) {
     let tasks;
+    let plan: unknown;
     try {
-      tasks = taskViews((await api.getSession(sessionId, workspace)).plan);
+      ({ plan } = await api.getSession(sessionId, workspace));
+      tasks = taskViews(plan as Parameters<typeof taskViews>[0]);
     } catch (err) {
       console.error(`Failed to read the plan: ${(err as Error).message}`);
       process.exit(1);
@@ -60,12 +62,13 @@ export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient):
     }
     const unresolved: string[] = [];
     dependencies = dependencyRefs.map((ref) => {
-      const found = resolveUserTaskRef(tasks, ref);
+      const found = resolveUserTaskRef(tasks, ref, numbersOf(plan));
       if (!found) unresolved.push(ref);
       return found?.id ?? ref;
     });
     if (unresolved.length > 0) {
-      console.error(`No task matches --depends-on ${unresolved.map((ref) => `"${ref}"`).join(', ')}.`);
+      const gone = unresolved.flatMap((ref) => goneText(plan, ref) ?? []);
+      console.error([`No task matches --depends-on ${unresolved.map((ref) => `"${ref}"`).join(', ')}.`, ...gone].join(' '));
       process.exit(1);
       return;
     }

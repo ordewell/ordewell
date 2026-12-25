@@ -1,6 +1,6 @@
 import { IDLE_ACTIVITY, serializeTask, type RunInput, type RunMergeView, type RunTask, type RunTaskStatus, type RunView, type SerializedTask, type SerializedTaskStatus, type SurfacePlan, type SurfacePlanState, type SurfaceTask } from './SessionMessage';
 import type { IsolationHandoff } from '../interfaces/IWorktreeIsolation';
-import { rejoinPlanTree } from '../models/Task';
+import { rejoinPlanTree, type LegacyPlanState } from '../models/Task';
 import { walkPlan } from './PlanTree';
 
 export const EMPTY_RUN: RunView = { tasks: [], runMerge: null, handoff: null, mergeResult: null, activity: IDLE_ACTIVITY, escalations: [] };
@@ -122,6 +122,17 @@ function planTasks(plan: SurfacePlan | SurfacePlanState): SurfaceTask[] {
   return rejoinPlanTree<SurfaceTask>(plan.pendingTasks, plan.phase === 'executing' ? plan.executionLog : []);
 }
 
+/** Tasks as the plan lists them. A plan from a daemon that kept no numbers lists them by those it shows, wherever they stand in what it sent. */
+function inPlace(tasks: readonly SerializedTask[], plan: Pick<LegacyPlanState, 'taskNumbers'>): readonly SerializedTask[] {
+  const sorted = (level: readonly SerializedTask[]): SerializedTask[] => [...level].sort((a, b) => a.order - b.order).map((t) => ({ ...t, subtasks: sorted(t.subtasks ?? []) }));
+  return plan.taskNumbers ? tasks : sorted(tasks);
+}
+
+/** The numbers the plan gave: a plan that says none has none to say, whatever the one before it held. */
+function numbered({ taskNumbers }: Pick<LegacyPlanState, 'taskNumbers'>): Pick<RunView, 'taskNumbers'> {
+  return { taskNumbers };
+}
+
 /** An older daemon names no revision, which says nothing of the one already held. */
 function named(revision: string | undefined): Pick<RunView, 'revision'> {
   return revision === undefined ? {} : { revision };
@@ -130,12 +141,13 @@ function named(revision: string | undefined): Pick<RunView, 'revision'> {
 export function reduceRun(view: RunView, input: RunInput): RunView {
   switch (input.type) {
     case 'plan_generated':
-      return { ...view, ...named(input.plan.revision), tasks: refresh(view.tasks, input.plan.tasks), runSettings: input.plan.runSettings };
+      return { ...view, ...named(input.plan.revision), tasks: refresh(view.tasks, inPlace(input.plan.tasks, input.plan)), ...numbered(input.plan), runSettings: input.plan.runSettings };
     case 'plan_snapshot':
       return {
         ...view,
         ...named(input.plan.revision),
-        tasks: refresh(view.tasks, planTasks(input.plan).map(serializeTask)),
+        tasks: refresh(view.tasks, inPlace(planTasks(input.plan).map(serializeTask), input.plan)),
+        ...numbered(input.plan),
         // A saved plan's phase-tagged form has no run settings to say.
         runSettings: 'tasks' in input.plan ? input.plan.runSettings : view.runSettings,
       };

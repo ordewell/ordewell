@@ -1,8 +1,10 @@
 import { taskPlacement, walkPlan, type TreeTask } from './PlanTree';
+import { goneTask, type TaskNumbers } from './TaskNumbers';
 
 /**
  * Task references: the one grammar for naming a task in a plan, both ways.
- * A label is rendered from a task's order under its parent ("2", "2.1"), and
+ * A label is rendered from a task's number under its parent ("2", "2.1"), which
+ * is its own for good (`TaskNumbers`), and
  * a reference written by anyone — the planner, a tool call, a command — is
  * resolved back against the plan tree. Pure so a
  * browser-bundled surface can use it through `@ordewell/core/plan-utils`.
@@ -21,7 +23,7 @@ export interface RefParent {
   label?: string;
 }
 
-/** Dotted path label for a task, e.g. "2.1" for the first subtask of task 2, "2.1.3" one level down. */
+/** Dotted path label for a task, by its number and those above it, e.g. "2.1" for the first subtask of task 2, "2.1.3" one level down. */
 export function taskOrderLabel(task: { order: number }, parent?: RefParent): string {
   return parent ? `${parent.label ?? parent.order}.${task.order}` : String(task.order);
 }
@@ -78,8 +80,8 @@ export function titledTaskRefOf<T extends RefTask<T>>(tasks: readonly T[], id: s
  * Resolve a written reference to a task at any depth: an id, then an order
  * label with or without "#" ("#2", "2", "#2.1"), then an exact title.
  *
- * An order label is read against the tree, never a flattened list: subtask
- * orders restart at 1 under each parent, so "#2" always means top-level task 2
+ * A label is read against the tree, never a flattened list: subtask
+ * numbers start at 1 under each parent, so "#2" always means top-level task 2
  * and a subtask is reachable only by its dotted path ("#2.1", "#2.1.3").
  */
 export function resolveTaskRef<T extends RefTask<T>>(tasks: readonly T[], ref: string | number): T | undefined {
@@ -104,11 +106,12 @@ export function resolveTaskRef<T extends RefTask<T>>(tasks: readonly T[], ref: s
  * A reference as the user types one: {@link resolveTaskRef}, then a unique
  * prefix of a task's id at any depth. Only the user's: a model's reference
  * that names no task is refused, never matched to the one task a fragment of
- * it happens to fit.
+ * it happens to fit. Nor is a number a task of the plan once had (`numbers`),
+ * which an id may well begin with: `goneTaskText` answers it.
  */
-export function resolveUserTaskRef<T extends RefTask<T>>(tasks: readonly T[], ref: string | number): T | undefined {
+export function resolveUserTaskRef<T extends RefTask<T>>(tasks: readonly T[], ref: string | number, numbers?: TaskNumbers): T | undefined {
   const found = resolveTaskRef(tasks, ref);
-  if (found) return found;
+  if (found || goneTask(numbers, ref)) return found;
   const prefix = String(ref).trim();
   const matches = prefix ? [...walkPlan(tasks)].filter(({ task }) => task.id.startsWith(prefix)) : [];
   return matches.length === 1 ? matches[0].task : undefined;

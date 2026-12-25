@@ -48,6 +48,7 @@ function listFor(tasks: Task[], setup: Setup = {}): Escalation[] {
       isCompleted: (id) => byId.get(id)?.status === 'completed',
       isSkipped: (id) => byId.get(id)?.status === 'skipped',
       isOps: (id) => byId.get(id)?.ops === true || byId.get(id)?.type === 'script',
+      placeOf: (id) => (byId.get(id)?.order ?? 1) - 1,
       resolveTaskRunner: (t) => t.assignedRunner,
     },
     onHold,

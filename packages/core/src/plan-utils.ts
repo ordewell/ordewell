@@ -57,6 +57,8 @@ export { onOneLine } from './models/lineBreaks';
 export type { FindingSeverity, HandoffArtifact, HandoffChange, HandoffDigest, HandoffEvidence, HandoffFinding, StoredHandoff } from './models/Handoff';
 export { taskOrderLabel, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf, resolveTaskRef, resolveUserTaskRef } from './services/TaskRefs';
 export type { RefTask } from './services/TaskRefs';
+export { goneTaskText } from './services/TaskNumbers';
+export type { TaskNumbers } from './services/TaskNumbers';
 // The one runner default, shared with the webview so its initial state cannot
 // drift from the plans the host builds.
 export { DEFAULT_RUNNERS, pausedOnLimit } from './models/Task';
