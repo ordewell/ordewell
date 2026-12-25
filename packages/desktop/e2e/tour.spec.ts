@@ -1797,12 +1797,12 @@ test('the visual tour', async () => {
     await ask.getByRole('button', { name: 'Cancel' }).scrollIntoViewIfNeeded();
   });
 
-  await state(win, 'settings-subplanners-on', 'Advanced with Subplanners on: tree budget, depth, delegated tasks and tasks per child plan', async () => {
+  await state(win, 'settings-subplanners-on', 'Advanced with Subplanners on: tree budget and depth', async () => {
     const page = need(win);
     await page.getByRole('group', { name: 'Turn Subplanners on' }).getByRole('button', { name: 'Turn on' }).click();
     await expect(page.getByRole('checkbox', { name: /Subplanners/ })).toBeChecked({ timeout: 30_000 });
-    await expect(page.getByRole('textbox', { name: /Tasks per child plan/ })).toBeVisible();
-    await page.getByRole('textbox', { name: /Tasks per child plan/ }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('textbox', { name: /Maximum depth/ })).toBeVisible();
+    await page.getByRole('textbox', { name: /Maximum depth/ }).scrollIntoViewIfNeeded();
   });
 
   // Restore defaults is disabled while every setting is at its default, so one is moved first.

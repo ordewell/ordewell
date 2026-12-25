@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ExecutionCommandName, SupervisorLevel } from '../../models/Execution';
 import { effectRuleFor, parseEffectAllowlist, type EffectRules } from '../effectAllowlist';
 import {
-  COMMAND_GRANTS, FLOOR_GRANTS, GRANTS, SHAPE_LIMITS, heldMandate, mandateRefusalText, narrow, rootMandate, withheldPlannerTools,
+  COMMAND_GRANTS, FLOOR_GRANTS, GRANTS, DEPTH_LIMIT, heldMandate, mandateRefusalText, narrow, rootMandate, withheldPlannerTools,
   type Grant, type Mandate, type MandateLimits, type MandateRequest, type RootSettings,
 } from '../Mandate';
 import { PLANNER_TOOLS } from '../mcp';
@@ -55,26 +55,20 @@ describe('the root\'s mandate is derived from today\'s settings (ADR-0056 M1, M2
     expect(limits.wallClockMs).toBeNull();
   });
 
-  it('takes the shape limits at their defaults (ADR-0055 D19)', () => {
-    const { limits } = root();
-    expect([limits.depth, limits.delegatedTasks, limits.tasksPerPlan]).toEqual([2, 8, 30]);
+  it('takes the depth the user set, and its default without one (ADR-0055 D19)', () => {
+    expect(root().limits.depth).toBe(2);
+    expect(root({ depth: 3 }).limits.depth).toBe(3);
   });
 
-  it('takes the shape the user set (ADR-0055 D19)', () => {
-    const { limits } = root({ shape: { depth: 3, delegatedTasks: 12, tasksPerPlan: 50 } });
-    expect([limits.depth, limits.delegatedTasks, limits.tasksPerPlan]).toEqual([3, 12, 50]);
+  it('never passes the hard cap, nor goes below one, whatever the settings say', () => {
+    expect(root({ depth: 9 }).limits.depth).toBe(4);
+    expect(root({ depth: 0 }).limits.depth).toBe(1);
   });
 
-  it('never passes the hard caps, nor goes below one, whatever the settings say', () => {
-    expect(root({ shape: { depth: 9, delegatedTasks: 99, tasksPerPlan: 500 } }).limits).toMatchObject({ depth: 4, delegatedTasks: 30, tasksPerPlan: 100 });
-    expect(root({ shape: { depth: 0, delegatedTasks: -3, tasksPerPlan: 0 } }).limits).toMatchObject({ depth: 1, delegatedTasks: 1, tasksPerPlan: 1 });
-  });
-
-  it('hands a child no more than the shape the user set (ADR-0056 M4)', () => {
-    const parent = root({ delegationTokens: 1_000, shape: { depth: 1, delegatedTasks: 3, tasksPerPlan: 5 } });
-    const narrowed = narrow(parent, { level: 0, tokens: 100, delegatedTasks: 30, tasksPerPlan: 100 });
+  it('hands a child no more depth than the user set (ADR-0056 M4)', () => {
+    const narrowed = narrow(root({ delegationTokens: 1_000, depth: 1 }), { level: 0, tokens: 100 });
     if (!narrowed.ok) throw new Error(mandateRefusalText(narrowed.refusal));
-    expect(narrowed.mandate.limits).toMatchObject({ depth: 0, delegatedTasks: 3, tasksPerPlan: 5 });
+    expect(narrowed.mandate.limits.depth).toBe(0);
     expect(narrow(narrowed.mandate, { level: 1, tokens: 10 })).toMatchObject({ ok: false, refusal: { field: 'limits.depth' } });
   });
 
@@ -148,9 +142,7 @@ function someMandate(r: Random): Mandate {
   const limits: MandateLimits = {
     tokens: r.int(0, 1000),
     wallClockMs: r.chance(0.3) ? null : r.int(1, 1000),
-    depth: r.int(0, SHAPE_LIMITS.depth.hard),
-    delegatedTasks: r.int(0, SHAPE_LIMITS.delegatedTasks.hard),
-    tasksPerPlan: r.int(0, SHAPE_LIMITS.tasksPerPlan.hard),
+    depth: r.int(0, DEPTH_LIMIT.hard),
     // Mostly one at least, or any set asked of it would keep nothing.
     runners: r.chance(0.9) ? [...new Set([RUNNERS[0], ...r.some(RUNNERS)])] : r.some(RUNNERS),
     models: someModels(r),
@@ -182,9 +174,7 @@ function someRequest(r: Random, parent: Mandate): MandateRequest {
     // Past the parent's as often as under it: a request is free to ask.
     tokens: maybe(() => r.int(1, Math.max(1, parent.limits.tokens * 2))),
     wallClockMs: maybe(() => r.int(1, 2000)),
-    depth: maybe(() => r.int(0, SHAPE_LIMITS.depth.hard + 1)),
-    delegatedTasks: maybe(() => r.int(0, SHAPE_LIMITS.delegatedTasks.hard + 1)),
-    tasksPerPlan: maybe(() => r.int(0, SHAPE_LIMITS.tasksPerPlan.hard + 1)),
+    depth: maybe(() => r.int(0, DEPTH_LIMIT.hard + 1)),
     // Mostly overlapping what the parent holds, since a set that keeps nothing is refused.
     runners: maybe(() => [...r.chance(0.95) ? parent.limits.runners : [], ...r.some(RUNNERS)]),
     models: maybe(() => (r.chance(0.95) ? overlapping(someModels(r), parent.limits.models) : someModels(r))),
@@ -202,8 +192,6 @@ const NOT_WIDER_LIMIT: { [K in keyof MandateLimits]: (child: MandateLimits, pare
   tokens: (c, p) => c.tokens <= p.tokens,
   wallClockMs: (c, p) => p.wallClockMs === null || (c.wallClockMs !== null && c.wallClockMs <= p.wallClockMs),
   depth: (c, p) => c.depth <= p.depth - 1,
-  delegatedTasks: (c, p) => c.delegatedTasks <= p.delegatedTasks,
-  tasksPerPlan: (c, p) => c.tasksPerPlan <= p.tasksPerPlan,
   runners: (c, p) => within(c.runners, p.runners),
   // An empty list allows any model, as the user's allowlist reads: under a list, it is the widest answer there is.
   models: (c, p) => Object.entries(p.models).every(([runner, models]) => models.length === 0 || (c.models[runner]?.length > 0 && within(c.models[runner], models))),
@@ -272,7 +260,7 @@ describe('narrow is one pure function that cannot widen (ADR-0056 M4)', () => {
 });
 
 describe('a chain of children at depth 3 (ADR-0056 M2, M5, ADR-0055 D19)', () => {
-  const top = root({ delegationTokens: 1_000_000, shape: { depth: 3, delegatedTasks: 6, tasksPerPlan: 20 } });
+  const top = root({ delegationTokens: 1_000_000, depth: 3 });
   const below = (parent: Mandate, level: number, tokens: number): Mandate => {
     const result = narrow(parent, { level, tokens });
     if (!result.ok) throw new Error(mandateRefusalText(result.refusal));
@@ -283,8 +271,8 @@ describe('a chain of children at depth 3 (ADR-0056 M2, M5, ADR-0055 D19)', () =>
     const one = below(top, 0, 600_000);
     const two = below(one, 1, 300_000);
     const three = below(two, 2, 100_000);
-    expect([one, two, three].map((m) => [m.limits.depth, m.grants.has('delegate'), m.limits.tokens, m.limits.delegatedTasks, m.limits.tasksPerPlan]))
-      .toEqual([[2, true, 600_000, 6, 20], [1, true, 300_000, 6, 20], [0, false, 100_000, 6, 20]]);
+    expect([one, two, three].map((m) => [m.limits.depth, m.grants.has('delegate'), m.limits.tokens]))
+      .toEqual([[2, true, 600_000], [1, true, 300_000], [0, false, 100_000]]);
     expect(narrow(three, { level: 3, tokens: 1 })).toEqual({ ok: false, refusal: { level: 3, field: 'limits.depth', asked: 'a child', there: 'no depth left' } });
   });
 
@@ -320,7 +308,7 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
   });
 
   it('hands `delegate` to no child that has no depth left, even by name (M2)', () => {
-    const shallow = root({ delegationTokens: 1000, shape: { depth: 1 } });
+    const shallow = root({ delegationTokens: 1000, depth: 1 });
     for (const grants of [undefined, ['delegate' as const]]) {
       const result = narrow(shallow, { level: 0, tokens: 100, ...(grants ? { grants } : {}) });
       expect(result.ok && result.mandate.limits.depth).toBe(0);
@@ -394,13 +382,8 @@ describe('narrow, each rule on its own (ADR-0056 M4)', () => {
     expect(refusal(bottom, {})).toEqual({ level: 1, field: 'limits.depth', asked: 'a child', there: 'no depth left' });
   });
 
-  it('takes the lesser of the shape limits, and refuses past a hard cap (ADR-0055 D19)', () => {
-    expect(child({ delegatedTasks: 2 }).limits.delegatedTasks).toBe(2);
-    expect(child({ delegatedTasks: 20 }).limits.delegatedTasks).toBe(8);
-    expect(child({ tasksPerPlan: 40 }).limits.tasksPerPlan).toBe(30);
+  it('refuses a depth past the hard cap (ADR-0055 D19)', () => {
     expect(refusal(delegating, { depth: 5 })).toEqual({ level: 1, field: 'limits.depth', asked: '5', there: 'a hard limit of 4' });
-    expect(refusal(delegating, { delegatedTasks: 31 })).toEqual({ level: 1, field: 'limits.delegatedTasks', asked: '31', there: 'a hard limit of 30' });
-    expect(refusal(delegating, { tasksPerPlan: 101 })).toEqual({ level: 1, field: 'limits.tasksPerPlan', asked: '101', there: 'a hard limit of 100' });
   });
 
   it('intersects runners and models', () => {

@@ -75,6 +75,8 @@ describe('phoneSettingsRefusal', () => {
 
   it('refuses the account\'s connectors, and a run setting it does not know', () => {
     expect(phoneSettingsRefusal({ run: { autorun: true, tasksUseClaudeAiConnectors: true } })).toMatch(/tasksUseClaudeAiConnectors/);
+    // An older phone still shows the removed limits (ADR-0055 D19): taken, and ignored where it is saved.
+    expect(phoneSettingsRefusal({ run: { delegatedTasksPerPlan: 5, tasksPerChildPlan: 40 } })).toBeUndefined();
     expect(phoneSettingsRefusal({ run: { somethingNew: 1 } })).toMatch(/somethingNew/);
     expect(phoneSettingsRefusal({ run: JSON.parse('{"__proto__":1,"constructor":1}') as Record<string, unknown> })).toMatch(/constructor/);
   });

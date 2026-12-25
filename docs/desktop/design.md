@@ -2311,12 +2311,11 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
   0; under the field, a budget below 30 million is warned of, with a button that
   fills in the suggestion, there for a low kept budget too. Cancel saves
   nothing. Turning off writes only the budget's 0, so the daemon
-  keeps the budget and the shape for next time. While it is on, four fields
+  keeps the budget and the depth for next time. While it is on, two fields
   sit indented under it, each with a hint that names its value: Tree budget
   (millions of tokens, decimals taken, a full count read as tokens, text that is
-  none put back to the saved budget, with the same warning and button), Maximum depth
-  (1 to 4), Delegated tasks per plan (1 to 30) and Tasks per child plan (1 to 100); the ceilings are core's
-  `SHAPE_LIMITS`.
+  none put back to the saved budget, with the same warning and button) and Maximum depth
+  (1 to 4, core's `DEPTH_LIMIT`).
   The whole group shows only where the daemon says it offers delegation
   (`delegationOffered`, every daemon but one under `ORDEWELL_DELEGATION=0`). Under
   the hint, a second line says a change applies to this session with the
