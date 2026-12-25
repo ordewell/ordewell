@@ -1,6 +1,6 @@
 import { isBoardRef } from '../models/Board';
 import { checkWords } from '../models/Delegation';
-import type { HandoffCheck } from '../models/Handoff';
+import { parsePlanPath, type HandoffCheck } from '../models/Handoff';
 import { flattenTasks, type DecisionRecordEntry, type Task } from '../models/Task';
 import { parseTreeRef, treeOverviewText } from '../models/TreeOverview';
 import type { ChildDirectory } from './ChildDirectory';
@@ -243,7 +243,8 @@ export class ChildReading extends Reading {
   override async read(args: ReadTaskArgs): Promise<McpToolReply> {
     const above = ABOVE_REF.exec(String(args.task))?.[1];
     if (above === undefined || !this.child.readAbove) return super.read(args);
-    return this.child.readAbove({ ...args, task: /^[0-9]/.test(above) ? `#${above}` : above });
+    // A plan's path, `above:1:#3`, is whole as it is; only a bare order takes its "#".
+    return this.child.readAbove({ ...args, task: /^[0-9]/.test(above) && !parsePlanPath(above) ? `#${above}` : above });
   }
 
   override above(): NodeBoard | null {

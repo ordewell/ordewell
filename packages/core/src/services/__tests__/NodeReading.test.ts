@@ -239,6 +239,18 @@ describe('a child\'s reading (ADR-0057 R8, R10)', () => {
     expect(parent.openLog).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['above:#1', '#1'],
+    ['#above:1.2@1/F3', '#1.2@1/F3'],
+    ['above:1:#3', '1:#3'],
+    ['above:root/1/2:#3@1/F2', 'root/1/2:#3@1/F2'],
+  ])('asks the plan above for %s as that plan names it', async (written, asked) => {
+    const { host } = await child([task('c1')]);
+    const readAbove = vi.fn(async () => ({ text: 'theirs' }));
+    await new ChildReading({ ...host, rootSessionId: 'root-session', readAbove }).read({ task: written });
+    expect(readAbove).toHaveBeenCalledWith({ task: asked });
+  });
+
   it('reports at its own path, with what its task has spent', async () => {
     const { reading, budget, funds } = await child([task('c1', { status: 'completed' })]);
     budget.spent(used(3000), { taskId: 'c1', attempt: 1 });

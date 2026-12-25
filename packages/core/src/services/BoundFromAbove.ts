@@ -156,6 +156,8 @@ export class BoundFromAbove {
     });
     if (begun.length === 0) return [];
     const names = begun.map(({ task, label }) => `#${label} ${JSON.stringify(task.title)} (${task.status.replace(/_/g, ' ')})`);
-    return [`You were not told this in time: these tasks of your plan started before it was decided, and nobody told them: ${namedFew(names)}. Check what each did or is doing against it, and stop, redo or undo what goes against it. Tasks not started yet may need new prompts.`];
+    // Beside the line that a plan above stopped one of them, "redo" would read as leave to start it again (ADR-0055 D20).
+    const stopped = begun.some(({ task }) => task.status === 'pending' || task.status === 'approved') ? ' One that was stopped has landed nothing: this is no reason to start it again.' : '';
+    return [`You were not told this in time: these tasks of your plan started before it was decided, and nobody told them: ${namedFew(names)}. Check what each did or is doing against it, and stop, redo or undo what goes against it.${stopped} Tasks not started yet may need new prompts.`];
   }
 }

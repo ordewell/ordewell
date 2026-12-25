@@ -339,8 +339,9 @@ describe('what goes down a tree and what comes up it, in one child plan (ADR-005
     held.release('a');
     await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 90_000 });
 
-    // Both ride on the turn the run opens by itself, and the start of what that turn adds leaves the stopped task alone.
+    // Both ride on the turn the run opens by itself, neither against the other, and what that turn adds starts with the stopped task left alone.
     expect(d.asked[1]).toContain('A plan above stopped #2 "Write b"');
+    expect(d.asked[1]).toMatch(/"Write b" \(pending\)[^\n]*no reason to start it again/);
     expect(d.asked[1]).toContain(WORDS);
     expect(times(d.asked, WORDS)).toBe(1);
     expect(times(d.asked, 'A plan above stopped')).toBe(1);
