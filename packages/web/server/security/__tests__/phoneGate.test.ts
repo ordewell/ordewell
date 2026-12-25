@@ -44,7 +44,7 @@ const PHONE_ROUTES = {
     'workspaces.isolationPreview', 'workspaces.leftovers', 'workspaces.leftoverMerge', 'workspaces.leftoverDiscard', 'workspaces.leftoverRemove',
     'sessions.list', 'sessions.pins', 'sessions.migratePins', 'sessions.pin', 'sessions.unpin', 'sessions.open', 'sessions.get', 'sessions.load', 'sessions.close',
     'sessions.delete', 'sessions.taskLog', 'sessions.taskLogAttempt', 'sessions.disconnect', 'sessions.uploadAttachment', 'sessions.removeAttachments',
-    'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
+    'children.list', 'children.get', 'children.taskLog', 'children.taskLogAttempt', 'children.taskDiff', 'children.message', 'children.taskMessage', 'children.checkpointApprove', 'children.checkpointReject', 'children.taskStop', 'children.tree',
     'plans.execute', 'plans.stop', 'plans.stopPlanning', 'plans.executeCommand', 'plans.resumeRun', 'plans.escalations', 'plans.answerEscalation', 'plans.taskCommands',
     'plans.mergeGate', 'plans.revertPreview', 'plans.isolationDiff', 'plans.taskDiff', 'plans.mergePreflight', 'plans.isolationMerge', 'plans.isolationDiscard',
     'plans.isolationCleanup', 'plans.isolationStash', 'plans.isolationRunWithout', 'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',

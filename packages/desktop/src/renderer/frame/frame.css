@@ -284,18 +284,7 @@ kbd.frame-menu-hint { font-family: inherit; }
    so "1 running" always has the running child to show. Non-matching rows are
    hidden by the rules below, so their folded block never reaches the eye. */
 .frame-plan .task-row-item:not(.expanded) .task-row-subtasks-folded { display: none; }
-.frame-plan[data-filter] .task-row-item:not(.expanded) .task-row-subtasks-folded { display: block; }
-/* A rail count opens the plan showing only the tasks in its status (Collapse order); a stage heading would head a gap. */
-.frame-plan[data-filter] .plan-stage-head,
-.frame-plan[data-filter='needs-you'] .task-list-rows > [data-task-id]:not(:has([data-status='needs-you'])),
-.frame-plan[data-filter='failed'] .task-list-rows > [data-task-id]:not(:has([data-status='failed'])),
-.frame-plan[data-filter='stalled'] .task-list-rows > [data-task-id]:not(:has([data-status='stalled'])),
-.frame-plan[data-filter='running'] .task-list-rows > [data-task-id]:not(:has([data-status='running'])),
-.frame-plan[data-filter='blocked'] .task-list-rows > [data-task-id]:not(:has([data-status='blocked'])),
-.frame-plan[data-filter='waiting-for-merge'] .task-list-rows > [data-task-id]:not(:has([data-status='waiting-for-merge'])),
-.frame-plan[data-filter='not-started'] .task-list-rows > [data-task-id]:not(:has([data-status='not-started'])),
-.frame-plan[data-filter='passed'] .task-list-rows > [data-task-id]:not(:has([data-status='passed'])),
-.frame-plan[data-filter='skipped'] .task-list-rows > [data-task-id]:not(:has([data-status='skipped'])) { display: none; }
+/* What a filter then shows is ui's (styles.css, "The plan's filter"), as it is for the phone. */
 
 .frame-section-head { display: flex; align-items: center; gap: var(--ow-space-1); min-height: var(--ow-height-header); padding: 0 var(--ow-space-1) 0 0; }
 .frame-section-head .frame-section-title { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--ow-space-1); }

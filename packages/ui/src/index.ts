@@ -23,7 +23,7 @@ export {
 } from './bridge';
 // The plan panel's status filter: hosts that fold rows with CSS provide it, so
 // a row's disclosure button stays truthful while a filter shows descendants.
-export { PlanFilterActiveContext, usePlanFilterActive } from './chat/planFilter';
+export { PlanFilterActiveContext, planFilters, planStatusCounts, usePlanFilterActive } from './chat/planFilter';
 // A chat link's open (#444): a host that opens links itself (VS Code's webview
 // shell does) supplies none, so a rendered link is left to that native handling.
 export { OpenLinkContext } from './chat/openLink';

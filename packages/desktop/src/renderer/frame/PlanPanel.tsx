@@ -1,16 +1,11 @@
 import type { KeyboardEvent } from 'react';
 import { PanelRightClose, PanelRightOpen, Workflow, X } from 'lucide-react';
-import { PlanFilterActiveContext } from '@ordewell/ui';
-import { EmptyState, IconButton, PlanGlyph, SectionHeader, StatusIndicator, STATUSES, type StatusId } from '@ordewell/ui/design';
+import { PlanFilterActiveContext, planFilters } from '@ordewell/ui';
+import { EmptyState, IconButton, PlanGlyph, SectionHeader, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { PlanProgress } from './api';
 import { formatChord, isMac, parseChord } from './keys';
 import { PLAN_GRAPH_TAB, paneSizes } from './layout';
 import { useFrameState, useFrameStore } from './store';
-
-/** The rail's counts, most urgent first, so the one that wants the user is nearest the top. */
-const RAIL_ORDER: readonly StatusId[] = [
-  'needs-you', 'failed', 'stalled', 'running', 'blocked', 'waiting-for-merge', 'not-started', 'passed', 'skipped',
-];
 
 function progressStatus(progress: PlanProgress): StatusId {
   if ((progress.counts.running ?? 0) > 0) return 'running';
@@ -99,7 +94,6 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
 export function PlanRail(): JSX.Element {
   const store = useFrameStore();
   const { layout, planProgress } = useFrameState();
-  const counts = planProgress?.counts ?? {};
   const open = layout.drawer === 'plan';
   return (
     <aside className="frame-plan-rail" aria-label="Plan, collapsed" data-region="plan">
@@ -110,8 +104,8 @@ export function PlanRail(): JSX.Element {
         aria-expanded={open}
         onClick={() => store.dispatch(open && !layout.planFilter ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan' })}
       />
-      {RAIL_ORDER.filter((status) => (counts[status] ?? 0) > 0).map((status) => {
-        const label = `${counts[status]} ${STATUSES[status].label.toLowerCase()}`;
+      {planFilters(planProgress?.counts ?? {}).map(({ status, label: name, count }) => {
+        const label = `${count} ${name.toLowerCase()}`;
         const selected = open && layout.planFilter === status;
         return (
           <button
@@ -125,7 +119,7 @@ export function PlanRail(): JSX.Element {
             onClick={() => store.dispatch(selected ? { type: 'closeDrawer' } : { type: 'drawer', drawer: 'plan', filter: status })}
           >
             <StatusIndicator status={status} size={12} />
-            <span aria-hidden="true">{counts[status]}</span>
+            <span aria-hidden="true">{count}</span>
           </button>
         );
       })}

@@ -6,11 +6,11 @@ import type { WebviewToHost } from '../../shared/protocol';
 import type { ChildAnswers } from '../childDrafts';
 import { childNames } from '../childAttempts';
 import { useFocusAfter } from '../focusAfter';
-import { useTouch } from '../touch';
+import { usePlanFilterActive } from '../planFilter';
 import { stagesOf } from './PlanCardGroup';
 import { cardRowView, firstLine, TaskFold } from './TaskCard';
 import TaskSummary, { DelegatedMeta } from './TaskSummary';
-import { RESUMES_ITSELF } from '../../host/childTask';
+import { childTaskStoppable, RESUMES_ITSELF } from '../../host/childTask';
 import CheckpointPanel, { type CheckpointDraft } from './CheckpointPanel';
 
 /** A task by id, its subtasks searched too. */
@@ -98,9 +98,9 @@ function StopButton({ label, className = '', children, onStop }: { label: string
     onClick={(event) => { if (event.detail < 2) onStop(); }}>{children}</button>;
 }
 
-/** Stops the whole plan, which the host asks about first. Not offered on a phone, which has no way to reach it at every depth. */
+/** Stops the whole plan, which the host asks about first. */
 export function StopPlanButton({ child, post }: { child: ChildPlanEntry; post: (message: WebviewToHost) => void }) {
-  if (useTouch() || child.state === 'ended') return null;
+  if (child.state === 'ended') return null;
   return <StopButton label={`Stop this plan: ${child.title}`} className="child-plan-stop" onStop={() => post({ type: 'stopChildPlan', childId: child.sessionId })}>Stop this plan</StopButton>;
 }
 
@@ -111,20 +111,22 @@ interface ChildPlanTasksProps {
   answers: ChildAnswers;
   post: (message: WebviewToHost) => void;
   onOpen: (childId: string) => void;
+  /** On a phone a tap anywhere on a row opens the task, or its subplanner, on a screen that has what a row's buttons do; and the list, which has a screen and a filter to itself, is drawn whole. */
+  onOpenTask?: (task: Task) => void;
 }
 
 /** A child plan's tasks: a short plan by stage, and a long one by what needs an eye, with the whole of it on request. */
-export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen }: ChildPlanTasksProps) {
+export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen, onOpenTask }: ChildPlanTasksProps) {
   const { child } = view;
   const childId = child.sessionId;
   const [unstarted, setUnstarted] = useState<string | null>(null);
   const [whole, setWhole] = useState(false);
-  const touch = useTouch();
   // Not child.refused: that is a message's refusal, and an answer or a stop opens no turn.
   const answerable = child.state !== 'ended';
   const plan = (view.plan?.tasks ?? []) as Task[];
   const total = countTasks(plan);
-  const long = total > SHORT;
+  const filtered = usePlanFilterActive();
+  const long = total > SHORT && !onOpenTask;
 
   const drawTask = (task: Task, parent?: { order: number; label: string }): React.ReactNode => {
     const own = parent ? undefined : rows.find((one) => one.task === task);
@@ -133,7 +135,7 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
     const status = live?.status ?? task.status;
     // Its resume is the root user's to cancel, so a task that waits one out takes no stop here.
     const resumes = answerable && row.actions.includes('cancel-resume');
-    const stoppable = answerable && !touch && !resumes && task.type !== 'user' && (status === 'in_progress' || status === 'awaiting_user');
+    const stoppable = childTaskStoppable(child, row, { type: task.type, status });
     const question = live?.awaitingReason === 'checkpoint' ? live.checkpoint : undefined;
     // A retried task keeps its ended child alongside the fresh one: both read.
     const descendants = task.type === 'delegated' ? tree.filter((entry) => entry.parent === childId && entry.taskId === task.id) : [];
@@ -141,8 +143,10 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
     return <li className="child-task" key={task.id} data-child-task={task.id} tabIndex={-1}>
       <div className="task-with-controls-top task-row-item"><div className={`task-card task-${task.type} task-row-card`}>
         <TaskSummary task={task} row={row} density="row" idleSince={live?.idleSince} chatLabel={`Open chat of #${row.orderLabel} ${task.title}, in ${child.title}`}
-          onOpenChat={() => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
+          onToggle={onOpenTask && (() => onOpenTask(task))}
+          onOpenChat={onOpenTask ? undefined : () => post({ type: 'openChildTaskLog', childId, taskId: task.id })}>
           <DelegatedMeta delegated={row.delegated} />
+          {!onOpenTask && <>
           {descendants.map((entry, i) =>
             <button type="button" className="task-row-action" key={entry.sessionId} data-opens={entry.sessionId} aria-label={`Open subplanner: ${names[i]}`} onClick={() => onOpen(entry.sessionId)}>
               {/* One child needs no telling apart: the row beside it has its name and its state. */}
@@ -152,6 +156,7 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
           {stoppable && <StopButton label={`Stop #${row.orderLabel} ${task.title}, in ${child.title}`} onStop={() => post({ type: 'stopChildTask', childId, taskId: task.id })}>
             {descendants.some((entry) => entry.state !== 'ended') ? 'Stop…' : 'Stop'}
           </StopButton>}
+          </>}
         </TaskSummary>
         {resumes && <p className="child-task-note">{RESUMES_ITSELF}</p>}
         {row.failure && <p className="task-failure-peek">{row.failure}</p>}
@@ -176,7 +181,8 @@ export default function ChildPlanTasks({ view, rows, tree, answers, post, onOpen
       <h3 className="plan-stage-head">Tasks</h3>
       <button type="button" className="task-row-action" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show fewer tasks' : `Show all ${total} tasks`}</button>
     </div>}
-    {long && !whole ? list(firstRows(rows)) : byStage.map(({ stage, tasks }) => <React.Fragment key={stage}>
+    {/* Under a filter a stage is no place any more: one list. */}
+    {filtered ? list(rows) : long && !whole ? list(firstRows(rows)) : byStage.map(({ stage, tasks }) => <React.Fragment key={stage}>
       <h3 className="plan-stage-head">Stage {stage}</h3>
       {list(tasks)}
     </React.Fragment>)}

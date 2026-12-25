@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Workflow } from 'lucide-react';
-import { planProgressCount, taskStatusKind, walkPlan, withRunStatus } from '@ordewell/core/plan-utils';
-import { statusOf, type StatusId } from '@ordewell/ui/design';
+import { planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
+import { planStatusCounts } from '@ordewell/ui';
 import type { FrameApi, PlanProgress, Unregister } from '../../frame/api';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { primaryAction, RUN_ACTION_LABEL, runActions, type RunAction } from '../../session/primaryAction';
@@ -35,12 +35,7 @@ export function planProgress(host: DaemonHost): PlanProgress | undefined {
   const { plan, run } = host.getSnapshot().state;
   const tasks = withRunStatus(plan?.tasks ?? [], run.tasks);
   if (tasks.length === 0) return undefined;
-  const counts: Partial<Record<StatusId, number>> = {};
-  for (const { task } of walkPlan(tasks)) {
-    const status = statusOf(taskStatusKind(task)).id;
-    counts[status] = (counts[status] ?? 0) + 1;
-  }
-  return { ...planProgressCount(tasks), counts };
+  return { ...planProgressCount(tasks), counts: planStatusCounts(tasks) };
 }
 
 /** Keeps the plan panel's header and rail, and the Sessions item's live dot, on the session. */
