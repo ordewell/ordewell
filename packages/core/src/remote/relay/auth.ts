@@ -19,6 +19,8 @@ export const RELAY_AUTH_CONTEXT = 'ordewell-relay-auth/1';
 
 export const RELAY_PATHS = {
   connect: '/v1/connect',
+  /** Where a sealed invite is left and taken (ADR-0088, "A typed code"). Not signed. */
+  code: '/v1/code',
   pushRegister: '/v1/push/register',
   pushSend: '/v1/push/send',
   pushUnregister: '/v1/push/unregister',

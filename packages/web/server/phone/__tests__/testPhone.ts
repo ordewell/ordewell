@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createDecipheriv, hkdfSync, pbkdf2Sync, randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import {
   PhoneChannel, RELAY_AUTH_HEADER, RELAY_PATHS, decodePairingUri, decodeRelayFrame, encodeRelayAuth, encodeRelayFrame, fromBase64url, generateEd25519,
@@ -116,6 +116,24 @@ export class TestPhone {
     if (!invite.ok) throw new Error(`the code was refused: ${invite.error}`);
     this.invite = invite.value;
     return invite.value;
+  }
+
+  /**
+   * Takes the invite a typed code stands for from the relay: its URI. Written
+   * from ADR-0088's steps and not from core's sealing, so the two check each other.
+   */
+  async type(relay: string, code: string): Promise<string> {
+    const day = Math.floor((Date.now() / 1000 + 300) / 86_400);
+    const slow = pbkdf2Sync(code, `ordewell-code/1 ${day}`, 2_097_152, 32, 'sha256');
+    const both = Buffer.from(hkdfSync('sha256', slow, 'ordewell-code/1', '', 64));
+    const address = both.subarray(0, 32);
+    const response = await fetch(`${relay.replace(/^ws/, 'http')}/v1/code`, { method: 'POST', body: JSON.stringify({ type: 'code.take', address: address.toString('base64url') }) });
+    if (!response.ok) throw new Error(`refused with ${response.status} ${response.headers.get('ordewell-relay-refusal')}`);
+    const sealed = Buffer.from(((await response.json()) as { sealed: string }).sealed, 'base64url');
+    const open = createDecipheriv('aes-256-gcm', both.subarray(32), Buffer.alloc(12));
+    open.setAAD(address);
+    open.setAuthTag(sealed.subarray(-16));
+    return Buffer.concat([open.update(sealed.subarray(0, -16)), open.final()]).toString().trimEnd();
   }
 
   /** Scans the code and pairs: the two messages, then its name, which lists it. */

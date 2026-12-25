@@ -11,8 +11,8 @@ installing Ordewell does not install wrangler.
 
 ## What it does
 
-- **`GET /v1/connect`**, a WebSocket upgrade, is the only route. Anything else
-  is 404, a request without an upgrade is 426 and a malformed header is 400.
+- **`GET /v1/connect`**, a WebSocket upgrade, and `POST /v1/code` (below) are the
+  only routes. Anything else is 404, a request without an upgrade is 426 and a malformed header is 400.
 - The `Ordewell-Relay-Auth` header carries an Ed25519 signature by the
   caller's *relay key*. The front Worker verifies it with WebCrypto (the signed
   host, the 60 second window), filters by address and by the proven key and
@@ -43,6 +43,12 @@ installing Ordewell does not install wrangler.
     room (ADR-0088, "Limits"). The room also counts each key's connects.
   - Only protocol-level WebSocket pings keep a socket alive.
 
+- **`POST /v1/code`** leaves and takes a pairing invite sealed under the code a
+  person types into the phone (ADR-0088, "A typed code"). One `CodeDesk` Durable
+  Object holds them all: at most 200, 1,040 bytes each, for five minutes, in one row.
+  It cannot read them, asks nobody who they are, and counts by itself what each
+  address and everyone together leave and ask for. A wrong code, an expired one and one
+  never made get the same 404, `no-code`.
 - **One `AddressMeter` Durable Object per client address** counts what no room can
   see: the frames, and the phones added to lists, of one address over all its
   rooms. A room asks it once in 512 frames and when a phone is added.
@@ -66,8 +72,9 @@ with `wrangler dev`, two daemons and a phone.
 | `src/counts.ts` | The relay's own counts, which hold no key, address or content. |
 | `src/room.ts` | The `RelayRoom` Durable Object. |
 | `src/addressMeter.ts` | The `AddressMeter` Durable Object. |
+| `src/codeDesk.ts` | The `CodeDesk` Durable Object. |
 | `src/auth.ts` | The WebCrypto signature check. |
-| `src/codec.ts` | The wire codec: the header and the frames. A port of `packages/core/src/remote/relay`, which this folder cannot import. |
+| `src/codec.ts` | The wire codec: the header, the frames and the requests about a typed code. A port of `packages/core/src/remote/relay`, which this folder cannot import. |
 | `test/` | Tests that run inside the Workers runtime. |
 | `scripts/attack.mjs` | Attacks a relay under `wrangler dev` and says which limits held. |
 | `scripts/counts.mjs` | Prints the official relay's counts. |
@@ -141,20 +148,20 @@ against Cloudflare's documentation on 2026-12-24). None changes anything for
    that are not browsers with a 403, no rule can exempt the relay from it, and the
    app takes a 403 for its removal and never asks again. For the same reason no
    other custom rule, Access policy or Under Attack mode may cover
-   `relay.ordewell.ai/v1/connect`.
+   `relay.ordewell.ai/v1/connect` or `/v1/code`.
 2. **Rate limiting rule** (3 minutes; the free plan has one). Open
    [Security > Security rules](https://dash.cloudflare.com/?to=/:account/:zone/security/security-rules),
    **Create rule > Rate limiting rules**, name it `relay connects`, choose **Edit
    expression** and paste:
 
    ```
-   (http.request.uri.path eq "/v1/connect")
+   (http.request.uri.path in {"/v1/connect" "/v1/code"})
    ```
 
    With the same characteristics: **IP**. When rate exceeds: **20** requests in
    **10 seconds**. Then take action: **Block**, for **10 seconds**. **Deploy**. The
    free plan matches a rate limiting rule by path alone, not by host; the website
-   has nothing at that path. What the rule blocks never reaches the Worker, so it is
+   has nothing at those paths. What the rule blocks never reaches the Worker, so it is
    neither counted nor billed. Nothing in the Worker can do this: a request it
    refuses is still a request.
 3. **Custom rule** (2 minutes; the free plan has five). On the
@@ -162,11 +169,12 @@ against Cloudflare's documentation on 2026-12-24). None changes anything for
    **Create rule > Custom rules**, name it `relay other paths`, **Edit expression**:
 
    ```
-   (http.host eq "relay.ordewell.ai" and http.request.uri.path ne "/v1/connect")
+   (http.host eq "relay.ordewell.ai" and not http.request.uri.path in {"/v1/connect" "/v1/code"})
    ```
 
    Then take action: **Block**. **Deploy**. Nothing honest asks for another path, and
-   scanners do.
+   scanners do. A rule from before typed codes names `/v1/connect` alone and answers
+   403 to every one of them: change both rules before the deploy that brings them.
 4. **Look from outside** (1 minute), whether the relay runs or is stopped:
 
    ```bash
@@ -209,6 +217,9 @@ curl -si --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebS
 #   400 and bad-header: it runs. 503 and stopped: the switch is on. No refusal
 #   header: Cloudflare answered in its place, as it does with a 400 when the last
 #   two headers are missing; for a 403 see "Once" above.
+curl -s -D - -o /dev/null -X POST -d '{}' https://relay.ordewell.ai/v1/code | grep -iE '^HTTP|refusal'
+#   400 and bad-body: it takes typed codes. 403 and no refusal header: the custom
+#   rule in "Once" does not let the path by. 404 and not-found: an older version runs.
 npx wrangler deployments list --env production
 CLOUDFLARE_ACCOUNT_ID=... CLOUDFLARE_API_TOKEN=... npm run counts -- 7
 ```
@@ -241,7 +252,7 @@ npx wrangler rollback --env production              # to the version before, or 
 ```
 
 Cloudflare goes back to no version from before a new kind of Durable Object, so none
-from before `AddressMeter` (migration v2): there, stop the relay and deploy a fix.
+from before `CodeDesk` (migration v3): there, stop the relay and deploy a fix.
 A version carries its own settings, so check `RELAY_STOP` after it. Storage is not
 rolled back: a change to what a room stores must be readable by the version before
 it. A room whose record is lost is whole again once its computer connects.
@@ -257,7 +268,11 @@ the account's, shared with every other Worker in it, **the website's included**.
 | 100,000 Worker requests, refused ones too | 1.2 requests a second. With the rate limiting rule, one address at one Cloudflare location needs 14 hours and ten need 84 minutes; without it, one address needs minutes, and nothing in the Worker stops it. |
 | 100,000 Durable Object requests: a connect that reaches its room, a question to an `AddressMeter`, an alarm, or 20 frames | One address at its limit of 5,120 frames a second: 6 minutes. One room at its limit of 768: 42 minutes. |
 | 13,000 GB-s of Durable Objects at work | 28 hours of one object that never pauses, or one hour of 28. A room that waits for the next frame may sleep and is not counted. |
-| 100,000 rows written | Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. |
+| 100,000 rows written | Typed codes at their limit for everyone, 20 a minute: at most some 35,000 a day. Connects into rooms that keep a list, a row each: 14 hours at the rule's 120 a minute. One address that adds and removes phones at its limit writes some 6,000 a day. |
+
+Ten addresses that leave typed codes, or twenty that guess them, at their limits keep
+everyone else from using one, and people scan instead. Connects do not go by those
+limits.
 
 So one determined person can take the relay down for the rest of a day on the free
 plan, whatever the relay does, and no bill comes of it. Honest use has the same
@@ -302,9 +317,11 @@ For the privacy page. The relay itself writes no log line.
 | Where | What | How long |
 |---|---|---|
 | A room's storage | The relay keys of the phones a computer allowed; the nonces of the last two minutes' connects, and how many each key made. Never a message, an address or a name. | Until the computer removes the phone, or 30 to 60 days after the computer was last there. Cloudflare can restore a Durable Object's storage to any point of the last 30 days, so what was deleted exists that much longer. |
+| The `CodeDesk`'s storage | Pairing invites sealed under typed codes, which it cannot read, each under an address derived from its code; and what each client address (an IPv6 one as its /48) that left one may still leave. | Up to six minutes, and then recoverable for 30 days as above. A code found by then pairs nothing: it shows the computer's name and public keys. |
 | A room's sockets | The connected keys, each client's address (an IPv6 one as its /48), the open pairing's id, what each may still send. In memory, never in storage. | While they are connected. |
 | The filter on connects | The client's address (an IPv6 one as its /64 and /48), and the signing key with its room. | A counter for a minute. |
 | An `AddressMeter`, named by a client's address (an IPv6 one as its /48) | How many frames it sent, in memory. Once its computers add a phone to a list, how many they added, in storage. | Ten seconds after the last frames; an hour or less after the last phone, and then recoverable for 30 days as above. |
+| The `CodeDesk`'s memory | How many typed codes each client address asked for. | Ten to twenty seconds. |
 | The relay's own counts, in Analytics Engine | What happened and why (`connect`, `phone`), and the time. No key, room, address, size or content. | Three months. |
 | Workers Logs | Nothing: it is turned off. Turned on, it would keep each request's headers, and so addresses and keys, for up to 7 days. | |
 | Cloudflare's metrics for the Worker and its rooms | Numbers of requests, statuses, errors, times, and the data center. Those of a room and of an `AddressMeter` are kept by the object's id, which is derived from the computer's relay key or from the address. | 32 days in the dashboard. |

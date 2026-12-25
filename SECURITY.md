@@ -436,9 +436,11 @@ pairing code and another user on your computer can and cannot do. In short:
 - The daemon dials out to the relay and still listens on loopback only.
 - Everything between a phone and the daemon, and every push, is end-to-end
   encrypted with Noise. The relay forwards ciphertext, stores no message, and
-  holds only the phone keys each computer allows and push registrations.
-- Only a phone you paired by scanning a one-time code, valid five minutes, gets
-  in. **Remove** in the list of phones locks it out at once: your computer
+  holds only the phone keys each computer allows, sealed pairing invites for five
+  minutes, and push registrations.
+- Only a phone you paired with a one-time code, scanned or typed, valid five minutes,
+  gets in. The typed one's invite waits at the relay sealed under the code, with
+  60 bits and a slow function between the relay's operator and a guess. **Remove** in the list of phones locks it out at once: your computer
   drops the phone's sessions itself, whatever the relay does.
 - A paired phone controls your sessions, but the daemon refuses its requests
   to add or remove keys or runner accounts, pair or remove phones, stop the

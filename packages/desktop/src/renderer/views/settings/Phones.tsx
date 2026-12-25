@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { Button } from '@ordewell/ui/design';
-import { lastSeenWords, qrCode, RELAY_LIMITS } from '@ordewell/core/plan-utils';
-import type { PairedPhoneEntry, PhonesResponse } from '@ordewell/core';
+import { DaemonRefusal, groupTypedCode, lastSeenWords, qrCode, RELAY_LIMITS } from '@ordewell/core/plan-utils';
+import type { PairedPhoneEntry, PhonesResponse, TypedCodeResponse } from '@ordewell/core';
 import { confirm } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import { useDaemonStatus } from '../../useDaemonStatus';
@@ -127,11 +127,27 @@ export function Phones({ host }: { host?: string }): JSX.Element | null {
 /** What the dialog has: the code and when it stops working, by this window's clock. */
 interface Code { uri: string; until: number; known: ReadonlySet<string> }
 
+/** The code to type: on its way, there, or not to be had, with the reason if it is worth a line. */
+type Typed = 'making' | TypedCodeResponse | { problem?: string };
+
 /**
- * One phone's pairing: the code, until a phone has taken it or its five
- * minutes are over. The code is a secret (whoever reads it can pair), so it is
- * drawn and nothing more: no text of it is in the page, copied or logged. It
- * works only while the dialog is open.
+ * The invite `id` as a code to type. A daemon from before them has no such
+ * route, and its dialog is what it always was: the QR code alone.
+ */
+async function typedCode(id: string): Promise<Typed> {
+  try {
+    const typed = await callDaemon('phones.typedCode', { id });
+    return typeof typed?.code === 'string' ? typed : {};
+  } catch (error) {
+    return error instanceof DaemonRefusal && error.code === 'typed_code_unavailable' ? { problem: error.message } : {};
+  }
+}
+
+/**
+ * One phone's pairing: the code to scan with the same one to type under it,
+ * until a phone has taken it or its five minutes are over. It is a secret
+ * (whoever reads it can pair), so the page holds no text of the QR code, and
+ * neither is logged or kept. It works only while the dialog is open.
  */
 function PairDialog({ computer, answer, read, onClose }: {
   computer: string;
@@ -140,6 +156,7 @@ function PairDialog({ computer, answer, read, onClose }: {
   onClose(): void;
 }): JSX.Element {
   const [code, setCode] = useState<Code>();
+  const [typed, setTyped] = useState<Typed>('making');
   const [problem, setProblem] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const live = useRef(true);
@@ -151,6 +168,7 @@ function PairDialog({ computer, answer, read, onClose }: {
 
   const make = useCallback(async (): Promise<void> => {
     setCode(undefined);
+    setTyped('making');
     setProblem(undefined);
     try {
       // Who is paired already, read just before: any other phone after it is the one that took the code.
@@ -162,6 +180,9 @@ function PairDialog({ computer, answer, read, onClose }: {
       open.current = id;
       setNow(made);
       setCode({ uri, until: made + RELAY_LIMITS.pairingTtlSeconds * 1000, known: new Set(before.phones.map((phone) => phone.id)) });
+      const answer = await typedCode(id);
+      // A newer code may be on the screen by now.
+      if (live.current && open.current === id) setTyped(answer);
     } catch (error) {
       if (live.current) setProblem(messageOf(error));
     }
@@ -235,6 +256,7 @@ function PairDialog({ computer, answer, read, onClose }: {
           <>
             <p id={detailId} className="session-confirm-detail">In the Ordewell app on your iPhone, choose Pair a computer and scan this code.</p>
             {code ? <QrCode text={code.uri} label="Pairing code" /> : <div className="phone-pair-code" aria-hidden="true" />}
+            <TypedCode typed={typed} />
             <p className="settings-hint phone-pair-left">
               {code ? `Works once, for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} more, while this is open.` : 'Making a code…'}
             </p>
@@ -248,6 +270,22 @@ function PairDialog({ computer, answer, read, onClose }: {
           <Button onClick={onClose}>{paired ? 'Done' : 'Close'}</Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The code to type. Its place is kept while it is made, so the dialog does not jump. */
+function TypedCode({ typed }: { typed: Typed }): JSX.Element | null {
+  if (typed === 'making') return <div className="phone-pair-typed" aria-hidden="true" />;
+  if (!('code' in typed)) return typed.problem ? <p className="settings-hint phone-pair-left" role="status">{typed.problem}</p> : null;
+  return (
+    <div className="phone-pair-typed">
+      <p className="settings-hint">No camera? Type this code in the app.</p>
+      {/* Read out a character at a time: a screen reader would try the groups as words. */}
+      <p className="phone-pair-groups" role="img" aria-label={`Code to type: ${[...typed.code].join(' ')}`}>
+        {groupTypedCode(typed.code).map((group, i) => <span key={i}>{group}</span>)}
+      </p>
+      {typed.relay !== undefined && <p className="settings-hint">Your relay’s address: <span className="phone-pair-relay">{typed.relay}</span></p>}
     </div>
   );
 }

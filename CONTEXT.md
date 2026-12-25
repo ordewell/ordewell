@@ -4957,6 +4957,14 @@ daemon's snapshot.
 *Avoid:* "tunnel" (no HTTP or socket bytes pass), "resume" for a stream opened
 again, "phone API" (there is no second one).
 
+**Typed code** (`makeTypedCode`, `sealUnderCode`; ADR-0088): twelve characters that
+stand for an open pairing invite, shown under its QR code for a phone with no camera
+at hand. The computer leaves the invite at the relay's **code desk** (`CodeDesk`),
+sealed under a key only the code gives; the phone takes it from there and pairs as if
+it had scanned.
+*Avoid:* "PIN", "confirmation code" (nothing is compared), "pairing code" for the
+typed one alone (the QR code is one too).
+
 **Relay link** (`RelayLink`, `web/server/phone/`; ADR-0088): the computer's one
 connection to the relay, held by whichever of its daemons holds the **link
 lease** (`link.json`), and what each paired phone reaches that daemon through.

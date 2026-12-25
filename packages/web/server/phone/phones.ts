@@ -1,6 +1,10 @@
-import { E2eStore, encodePairingUri, isDisplayName, relayUrlProblem, thisMachine, type PairPhoneResponse, type PhonesResponse, type RelayLinkState } from '@ordewell/core';
+import {
+  E2eStore, OFFICIAL_RELAY_URL, encodePairingUri, isDisplayName, makeTypedCode, relayUrlProblem, sealUnderCode, thisMachine,
+  type PairPhoneResponse, type PairingInvite, type PendingPairing, type PhonesResponse, type RelayLinkState, type TypedCodeResponse,
+} from '@ordewell/core';
 import { LastSeen } from './lastSeen';
 import { linkHolder } from './linkLease';
+import { TypedCodeUnavailableError, leaveAtRelay } from './typedCodes';
 
 export const RELAY_ENV = 'ORDEWELL_RELAY_URL';
 
@@ -33,6 +37,8 @@ export interface PhonesDeps {
   changed?: () => void;
   /** This computer's name, which the phone shows before it pairs; its host name unless a test names another. */
   computer?: () => string;
+  /** How a sealed invite reaches the relay. */
+  leave?: typeof leaveAtRelay;
 }
 
 /**
@@ -45,12 +51,14 @@ export class Phones {
   private readonly store: E2eStore;
   private readonly changed: () => void;
   private readonly computer: () => string;
+  private readonly leave: typeof leaveAtRelay;
 
-  constructor({ relay, store = new E2eStore(), changed = () => undefined, computer = () => thisMachine().name }: PhonesDeps) {
+  constructor({ relay, store = new E2eStore(), changed = () => undefined, computer = () => thisMachine().name, leave = leaveAtRelay }: PhonesDeps) {
     this.relay = relaySetting(relay);
     this.store = store;
     this.changed = changed;
     this.computer = computer;
+    this.leave = leave;
   }
 
   list(): PhonesResponse {
@@ -70,11 +78,31 @@ export class Phones {
   pair(): PairPhoneResponse {
     const { url, link, problem } = this.reach();
     if (url === undefined) throw new RelayNotSetError(problem ?? `No relay is set: set ${RELAY_ENV} to your relay's address and restart Ordewell.`);
-    const { relay, noise } = this.store.identity();
-    const { id, secret, expires } = this.store.openPairing(Math.floor(Date.now() / 1000));
+    const pending = this.store.openPairing(nowSeconds());
     this.changed();
-    const uri = encodePairingUri({ relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) });
-    return { id, uri, expires, link, ...(problem ? { problem } : {}) };
+    const { id, expires } = pending;
+    return { id, uri: encodePairingUri(this.invite(url, pending)), expires, link, ...(problem ? { problem } : {}) };
+  }
+
+  /**
+   * The invite `id` as a code to type, once the relay holds it sealed under
+   * that code (ADR-0088, "A typed code"). Undefined when the invite is over.
+   */
+  async typedCode(id: string): Promise<TypedCodeResponse | undefined> {
+    const { url } = this.reach();
+    const open = (): PendingPairing | undefined => {
+      const pending = this.store.pendingPairing(nowSeconds());
+      return pending?.id === id ? pending : undefined;
+    };
+    const pending = open();
+    if (url === undefined || !pending) return undefined;
+    const code = makeTypedCode();
+    const sealed = await sealUnderCode(code, this.invite(url, pending));
+    if (!sealed) throw new TypedCodeUnavailableError('No code to type: the relay\'s address is too long.');
+    // It took a moment, in which whoever showed the invite may have ended it.
+    if (!open()) return undefined;
+    await this.leave(url, sealed);
+    return { code, ...(url === OFFICIAL_RELAY_URL ? {} : { relay: url.replace(/^wss:\/\//, '') }) };
   }
 
   /** Ends the invite `id` before a phone takes it. False when there is no such invite left. */
@@ -91,6 +119,11 @@ export class Phones {
     return removed;
   }
 
+  private invite(url: string, { id, secret, expires }: PendingPairing): PairingInvite {
+    const { relay, noise } = this.store.identity();
+    return { relay: url, room: relay.public, noise: noise.public, pairing: id, secret, expires, name: displayName(this.computer()) };
+  }
+
   /** The relay phones come through: the one the link's holder is on, which may have been started with another setting. */
   private reach(): { url?: string; link: RelayLinkState; problem?: string } {
     const holder = linkHolder(this.store.dir);
@@ -99,6 +132,8 @@ export class Phones {
     return 'url' in this.relay ? { url: this.relay.url, link: 'off' } : { link: 'off', problem: this.relay.problem };
   }
 }
+
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 /** `text` as a name the code may carry: what of it is allowed, cut between characters; undefined when nothing is left. */
 function displayName(text: string): string | undefined {
