@@ -2566,7 +2566,7 @@ describe('Resume run after a window reload (ADR-0081)', () => {
 
     const after = await window_(folder);
 
-    expect(after.offered('Resume run')).toEqual(['Work was left owed when it stopped: Resume run lands it, picks up what was cut off and lists what is left for you.']);
+    expect(after.offered('Resume run')).toEqual(['Work was left when the run stopped. Resume run lands or continues it, and lists what is left for you.']);
     expect(after.tasks()[0]).toMatchObject({ status: 'failed', runnerSessionId: 'native-t1' });
     expect(after.spawns).toHaveLength(0);
     // Left unanswered, it is offered again after the next reload.
