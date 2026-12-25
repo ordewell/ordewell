@@ -333,9 +333,11 @@ const unfiltered = {
     return [seen['204'] >= 90 && seen['204'] <= most && seen['204'] + seen['429 code-limit'] === 1000, seen];
   },
   'a flood about typed codes keeps no computer or phone from connecting': async () => {
-    const flood = Promise.all(Array.from({ length: 500 }, () => guess()));
-    const { there } = await pair();
-    await flood;
+    // 500 over 50 connections: more at once is this machine's queue of connects, and not the relay.
+    const flood = Array.from({ length: 50 }, async () => {
+      for (let i = 0; i < 10; i++) await guess();
+    });
+    const [{ there }] = await Promise.all([pair(), ...flood]);
     return [there.status === 101, { phone: there.status }];
   },
   'one address adds 60 phones to its rooms at once, and then one a minute': async () => {

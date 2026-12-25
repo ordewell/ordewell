@@ -66,6 +66,13 @@ describe('a pairing code to type (ADR-0088)', () => {
     expect(relay.codes!.size).toBe(0);
   });
 
+  it('makes none for an invite a newer one replaced, and never the newer one\'s', async () => {
+    const { id } = computer.phones.pair();
+    computer.phones.pair();
+    expect((await askForCode(id)).status).toBe(409);
+    expect(relay.codes!.size).toBe(0);
+  });
+
   it('leaves nothing for an invite that ended while the code was being made', async () => {
     const { id } = computer.phones.pair();
     const asked = askForCode(id);
