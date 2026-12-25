@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ChildPlanEntry, TreePlanRow } from '@ordewell/core';
-import { formatTokenCount } from '@ordewell/core/plan-utils';
+import { spendCount } from '@ordewell/core/plan-utils';
 // By path, as the plan list draws it: chat stays free of Lucide.
 import { StatusIndicator, type StatusId } from '../../design/status';
 import { useChatBridge } from '../../bridge';
@@ -36,7 +36,7 @@ function countsOf({ tasks }: TreePlanRow): string {
 function PlanLine({ row, asksPerson, onOpen }: { row: TreePlanRow; asksPerson: boolean; onOpen: () => void }) {
   const look = lookOf(row, asksPerson);
   const counts = countsOf(row);
-  const spent = row.tokens && `${formatTokenCount(row.tokens.spent)} spent, ${formatTokenCount(row.tokens.left)} left`;
+  const spent = row.tokens && `${spendCount(row.tokens.spent, row.tokens.estimated)} spent, ${spendCount(row.tokens.left, row.tokens.estimated)} left`;
   const waits = row.waitsFor && `Waits for ${row.waitsFor}`;
   const facts = [counts, waits, spent].filter(Boolean).join(' · ');
   const said = [`Open subplanner ${place(row.node)} ${row.title}: ${look.label}`, counts, spent, waits].filter(Boolean).join('. ');

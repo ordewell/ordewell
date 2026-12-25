@@ -15,6 +15,7 @@ import { SUPERVISOR_LEVEL_LABEL } from './runSettingsText';
 import { executionSummary } from './SessionMessage';
 import { blockingFailures, repeatingChecks } from './blocking';
 import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
+import { SpendNews, type SpendReading } from './SpendNews';
 import { reportEnded, researchReport, runUpdateReport } from './taskReport';
 import { researchReportTo } from './ResearchTasks';
 import { FROM_ABOVE, heldBy, heldByCall, runHeldDetail, runHolds, runHoldsKey, standingBlock, standingDetail, standingKey, untoldDetail } from './runHolds';
@@ -127,6 +128,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   tasks(): readonly Task[];
   /** Why each task cannot start now, the plan judged once (ADR-0034). */
   startWaits(): ReadonlyMap<string, readonly StartWait[]>;
+  /** What this plan and each of its delegated tasks have spent of their budgets, for a run update to say. */
+  spending?(): SpendReading[];
   /** This node's tasks have spent their budget: one turn is left, for its report, and its attempt opens it (ADR-0056 M5). */
   workStopped?(): boolean;
   /** The planner's prompt cache as its provider counts it (ADR-0057 R4). */
@@ -201,6 +204,8 @@ export class RunSupervision {
   private readonly guards = new SupervisionMemory();
   /** The run's handoff went out marked as an Act supervisor's, and is owed unmarked unless it merges. */
   private handoffDeferred = false;
+  /** What the planner was last told of the budgets it watches (ADR-0056 M5). */
+  private readonly spendNews = new SpendNews();
   /** A run is under way: only then is there a record for the user's change to reach (ADR-0030). */
   private running = false;
   /** The user changed a run setting after the last run ended: the next supervisor call reads their copy, not the finished run's. */
@@ -1049,6 +1054,7 @@ export class RunSupervision {
     let blocked: Map<string, string[]> | undefined;
     let byId: Map<string, Task> | undefined;
     return {
+      spend: () => this.spendNews.line(this.host.spending?.() ?? []),
       // The role its brief's note told the task, so a wake hands the supervisor no licence the task was not given.
       role: (taskId) => {
         byId ??= new Map(flattenTasks(plan).map((t) => [t.id, t]));

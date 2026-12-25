@@ -108,6 +108,31 @@ describe('carving a child\'s budget (ADR-0056 M5)', () => {
   });
 });
 
+describe('what no agent reported (ADR-0056 M5)', () => {
+  const guess = (tokens: number): UsageRecord => ({ source: 'cline', estimate: { tokens, context: tokens } });
+
+  it('is charged as any spend is, and stays told apart from it up the tree and after a restart', async () => {
+    const store = new FakeEventStore();
+    const ledger = await open(1000, store);
+    const budget = child(ledger, ROOT_NODE, 400);
+    budget.spent(used(30), { taskId: 'w', attempt: 1 });
+    budget.spent(guess(50), { taskId: 'w', attempt: 1 });
+    expect([ledger.taskSpent(budget.path), ledger.taskSpent(budget.path, 'estimated')]).toEqual([80, 50]);
+    ledger.close(budget.path);
+    await ledger.flushed();
+    const again = await open(1000, store);
+    expect([again.subtreeSpent(ROOT_NODE), again.subtreeSpent(ROOT_NODE, 'estimated')]).toEqual([80, 50]);
+  });
+
+  it('ends a node\'s work at its limit, saying which part is an estimate', async () => {
+    const ledger = await open(1000);
+    const budget = child(ledger, ROOT_NODE, 100);
+    budget.hold();
+    budget.spent(guess(90), { taskId: 'w', attempt: 1 });
+    expect(budget.workStoppedFor()).toContain('about 90 (90 of it estimated) of its 100 tokens');
+  });
+});
+
 describe('what a task still asks of its parent (ADR-0056 M5, M10)', () => {
   const carveFor = (ledger: TreeLedger, taskId: string, tokens: number): NodeBudget => {
     const carved = ledger.carve(ROOT_NODE, delegating(1000), { level: 0, tokens }, { sessionId: `child-of-${taskId}`, taskId });

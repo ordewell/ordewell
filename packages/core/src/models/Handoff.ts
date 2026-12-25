@@ -196,7 +196,7 @@ export const DROPPED_LIMITS = { named: 8, reason: 120 } as const;
 export interface SubtreeReport {
   /** The child plan's node: what a read of this report's subtree starts from. */
   node: string;
-  counts: { done: number; failed: number; blocked: number; skipped: number; commits: number; tokens: number };
+  counts: { done: number; failed: number; blocked: number; skipped: number; commits: number; tokens: number; estimatedTokens?: number };
   /** Every finding below, by severity, read from the latest attempt of each task. */
   findings: Record<FindingSeverity, number>;
   /** What the parent must decide. */
@@ -205,6 +205,8 @@ export interface SubtreeReport {
   promoted: ReportItem[];
   /** What its branch changed outside its declared scope, first paths and how many (ADR-0056 M7). */
   outsideScope?: { paths: string[]; count: number };
+  /** Its branch is unchanged, and where its author says the work is instead: read by Ordewell, so an empty landing never passes unseen (ADR-0055 D6). */
+  elsewhere?: string[];
   /** What it ended without, read by Ordewell and open whether or not its author said so: the first {@link DROPPED_LIMITS}, nearest first. */
   dropped?: DroppedTask[];
   /** How many more. */
@@ -690,8 +692,8 @@ export const HANDOFF_PUSH_CHARS = 4_000;
 const SEVERITIES: readonly FindingSeverity[] = ['blocker', 'major', 'minor', 'info'];
 
 /** What Ordewell derived of a subtree, as one line. */
-function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits, tokens } }: SubtreeReport): string {
-  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}; ${tokens} tokens.`;
+function subtreeCountLine({ counts: { done, failed, blocked, skipped, commits, tokens, estimatedTokens } }: SubtreeReport): string {
+  return `Subtree: ${done} done, ${failed} failed, ${blocked} blocked, ${skipped} skipped; ${counted(commits, 'commit')}; ${tokens} tokens${estimatedTokens ? `, ${estimatedTokens} of them estimated` : ''}.`;
 }
 
 /** The subtree's findings by severity, and how many of each show below: what a subplanner left out shows without a pull. */
@@ -709,6 +711,33 @@ function reportItemLines({ ref, finding }: ReportItem, taskName: HandoffTaskName
 const OPEN_HEADING = 'Open, for you to decide (each in its author\'s words):';
 const BELOW_HEADING = 'The serious findings below, by title (each in its author\'s words):';
 const PROMOTED_HEADING = 'Promoted (each in its author\'s words):';
+
+/** How many of the places a report names for work that is not on its branch are kept. */
+const ELSEWHERE_NAMED = 3;
+
+/** An author can say in many ways that a branch holds nothing; "on purpose" is the part no report says by accident. */
+const EMPTY_ON_PURPOSE = /\b(?:empty|unchanged)\b[^.\n]*\bon purpose\b/i;
+
+/**
+ * Where a report says the work is that its unchanged branch does not hold, or
+ * null: it must both say the branch is empty on purpose and name a URL or a
+ * commit, since either alone is how an empty result would pass unseen.
+ */
+export function workElsewhere({ summary, report, commit, artifacts = [] }: Pick<Handoff, 'summary' | 'report' | 'commit' | 'artifacts'>): string[] | null {
+  if (![summary, report, commit?.body].some((text) => text !== undefined && EMPTY_ON_PURPOSE.test(text))) return null;
+  const named = artifacts.flatMap((ref) => (ref.kind === 'url' ? [ref.url] : ref.kind === 'commit' ? [`commit ${ref.sha}${ref.repo ? ` in ${ref.repo}` : ''}`] : []));
+  return named.length > 0 ? named.slice(0, ELSEWHERE_NAMED) : null;
+}
+
+/** The names are the author's, so they are quoted: none can pass for a word of Ordewell's (ADR-0057 R3). */
+function elsewhereLine(named: readonly string[]): string {
+  return `- Its branch is unchanged, so nothing lands here (from Ordewell). Its author names the work at ${named.map((one) => JSON.stringify(onOneLine(one))).join(', ')}.`;
+}
+
+/** What Ordewell itself read of a report's branch, for the plan above to decide on. */
+function branchLines({ elsewhere, outsideScope }: SubtreeReport): string[] {
+  return [...(elsewhere ? [elsewhereLine(elsewhere)] : []), ...(outsideScope ? [outsideScopeLine(outsideScope)] : [])];
+}
 
 function outsideScopeLine({ paths, count }: NonNullable<SubtreeReport['outsideScope']>): string {
   return `- Changed outside its scope (from Ordewell): ${paths.map(onOneLine).join(', ')}${count > paths.length ? `, +${count - paths.length} more` : ''}.`;
@@ -738,7 +767,7 @@ function reportSections(handoff: HandoffDigest, subtree: SubtreeReport): { headi
 /** A delegated task's report within the same ceiling as any handoff (ADR-0057 R2), so a parent's context depends on its fan-out and not on its subtree. */
 function boundedReportLines(handoff: HandoffDigest, subtree: SubtreeReport, omission: (more: number) => string, taskName: HandoffTaskName, footer: string): string[] {
   const sections = reportSections(handoff, subtree);
-  const scope = subtree.outsideScope ? [outsideScopeLine(subtree.outsideScope)] : [];
+  const scope = branchLines(subtree);
   // At its shortest, held back while its author's own open items go in: those are what the parent was asked to decide.
   const givenUp = droppedLines(subtree, () => false);
   const heads = (shown: readonly ReportItem[]) => [subtreeCountLine(subtree), subtreeFindingLine(subtree, shown)];
@@ -850,7 +879,7 @@ export function handoffLines(handoff: HandoffDigest | StoredHandoff, taskName: H
     ? [subtreeCountLine(subtree), subtreeFindingLine(subtree, [...subtree.open, ...subtree.promoted]), ...heldOpening(handoff)]
     : heldOpening(handoff);
   if (subtree) {
-    const scope = [...droppedLines(subtree), ...(subtree.outsideScope ? [outsideScopeLine(subtree.outsideScope)] : [])];
+    const scope = [...droppedLines(subtree), ...branchLines(subtree)];
     for (const { heading, items } of reportSections(handoff, subtree)) {
       const listed = [...(heading === OPEN_HEADING ? scope : []), ...items.flatMap((item) => reportItemLines(item, taskName))];
       if (listed.length > 0) lines.push('', heading, ...listed);

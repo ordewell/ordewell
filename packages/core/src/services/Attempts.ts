@@ -10,7 +10,9 @@ import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredTurnEnd } fr
 import type { TaskShell, TaskShellSite } from '../interfaces/IFileSystem';
 import type { LiveTail, LiveTailOptions, TaskOutputSource } from '../interfaces/TaskOutputSource';
 import type { PreviousWork, TreeSnapshot } from '../interfaces/IWorktreeIsolation';
-import { countedSessionCost, resumedSessionWindow } from '../models/Usage';
+import { countedSessionCost, resumedContext, resumedSessionWindow, type UsageRecord } from '../models/Usage';
+import { reportsTokens } from './runnerCatalog';
+import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
 import { collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type LandingBeside } from './promptAugment';
@@ -1274,6 +1276,12 @@ export class Attempts implements AttemptReads {
     } catch { /* a notice that cannot be read leaves the end as it was */ }
   }
 
+  /** What stands in for the tokens its runner does not report (ADR-0056 M5), going on from the context of a session it resumes. */
+  private estimatorFor(task: Task, attempt: TaskAttempt): UsageEstimator {
+    const context = attempt.kind.kind === 'continuation' ? resumedContext(this.deps.store.get(task.id)?.attemptUsage, attempt.attempt, attempt.kind.resumeSessionId) : undefined;
+    return new UsageEstimator({ source: attempt.runner, silent: !reportsTokens(attempt.runner), ...(context !== undefined ? { context } : {}) });
+  }
+
   /** Follow a running attempt's session: its usage, its verdict, its turns and what its runner switches to. */
   private watch(task: Task, attempt: TaskAttempt, session: IRunnerSession): void {
     // Where its runner compacts, for the context meter to read against (ADR-0018 W1).
@@ -1292,16 +1300,28 @@ export class Attempts implements AttemptReads {
     notePoint();
     // Attached before the verifier, so the summary of the call that settles
     // the attempt is captured before its verdict asks for the final text.
+    const record = (used: UsageRecord): void => {
+      this.deps.store.recordAttemptUsage(task.id, attempt.attempt, used, new Date().toISOString());
+      // A delegated task's usage rolled up from its child, whose node was charged as it arrived (ADR-0055 D20, ADR-0056 M5).
+      if (!attempt.delegated) this.deps.budget?.spent(used, { taskId: task.id, attempt: attempt.attempt });
+      this.host.emit('onUsageChanged');
+    };
+    const spends = (): boolean => attempt.planScope === this.planScope && (this.live.get(task.id) === attempt || attempt.runnerStopped);
+    const estimator = task.type === 'ai' ? this.estimatorFor(task, attempt) : undefined;
+    const estimated = (used: UsageRecord | null | undefined): void => { if (used && spends()) record(used); };
     session.onEvent((event) => {
       if (event.type === 'compaction' && attempt.planScope === this.planScope) notePoint();
-      if (event.type !== 'usage' || attempt.planScope !== this.planScope || (this.live.get(task.id) !== attempt && !attempt.runnerStopped)) return;
-      notePoint();
-      this.deps.store.recordAttemptUsage(task.id, attempt.attempt, event.record, new Date().toISOString());
-      // A delegated task's usage rolled up from its child, whose node was charged as it arrived (ADR-0055 D20, ADR-0056 M5).
-      if (!attempt.delegated) this.deps.budget?.spent(event.record, { taskId: task.id, attempt: attempt.attempt });
-      this.host.emit('onUsageChanged');
+      if (event.type === 'usage' && spends()) {
+        notePoint();
+        record(event.record);
+      }
+      // After what the runner itself said, which it is judged by.
+      estimated(estimator?.observe(event));
     });
-    session.onExit(() => this.woundDown(attempt, session));
+    session.onExit(() => {
+      estimated(estimator?.finish());
+      this.woundDown(attempt, session);
+    });
     this.deps.output.attach(task.id, session);
     this.verifier.watch(task, session, { continues: attempt.kind.kind === 'continuation' });
     session.onEvent((event) => {

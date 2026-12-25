@@ -1114,6 +1114,25 @@ describe('CliAgentAiService — streamed events (#47)', () => {
     expect(steps.map((step) => [step.toolCallId, step.subagentId])).toEqual([['task-1', undefined], ['c1', 'sa1']]);
   });
 
+  /** What a turn draws: an estimate of an agent that reported nothing draws nothing. */
+  const shown = (events: ResearchProgress[]) => events.map((e) => e.type).filter((type) => type !== 'usage');
+
+  it('estimates a turn whose agent reported no tokens, its instructions and the whole conversation included', async () => {
+    const svc = scripted(
+      [{ type: 'assistant_text', runId: 'r1', text: 'abc'.repeat(100) }, { type: 'turn_end' }],
+      [{ type: 'assistant_text', runId: 'r2', text: 'abc'.repeat(100) }, { type: 'turn_end' }],
+    );
+    const { events, onProgress } = collector();
+    const spent = () => events.reduce((sum, e) => sum + (e.record?.estimate?.tokens ?? 0), 0);
+    await svc.startConversation(request({ onProgress }));
+    const first = spent();
+    expect(first).toBeGreaterThan(20_000);
+    await svc.continueConversation('Go on.', onProgress);
+    // The second call reads what the first left, the reply with it.
+    expect(spent() - first).toBeGreaterThan(first);
+    expect(spent() - first).toBeLessThan(first + 200);
+  });
+
   it('settles a reply that looks like a botched plan as prose, with no corrective re-emit', async () => {
     const broken = '{"tasks":[{"id":"t1","order":1,"title":"A","description":"d","type":"ai","dependencies":[],"subtasks":[]}]}';
     const svc = scripted(
@@ -1126,7 +1145,7 @@ describe('CliAgentAiService — streamed events (#47)', () => {
 
     expect(turn).toMatchObject({ kind: 'message', text: broken });
     // Settled where it streamed, as any prose reply is (ADR-0017 A1).
-    expect(events.map((e) => e.type)).toEqual(['text_delta']);
+    expect(shown(events)).toEqual(['text_delta']);
   });
 
   it('nudges an agent whose reply was empty, and settles on the answer alone', async () => {
@@ -1141,7 +1160,7 @@ describe('CliAgentAiService — streamed events (#47)', () => {
     expect(turn.text).toBe('Which store?');
     // The empty reply's whitespace never shows (ReplySplitter holds it), so
     // there is nothing to take back, and the answer settles where it streamed.
-    expect(events.map((e) => e.type)).toEqual(['text_delta', 'text_delta']);
+    expect(shown(events)).toEqual(['text_delta', 'text_delta']);
     expect(turn.runs?.map((run) => run.text)).toEqual(['Which store?']);
   });
 
@@ -2809,7 +2828,7 @@ describe('CliAgentAiService — Claude Code partial messages, usage and subagent
     const { events, onProgress } = collector();
     await svc.startConversation(request({ onProgress }));
 
-    expect(usageRecords(events)).toEqual([{ source: 'claude-code', model: 'claude-sonnet-5', outputTokens: 7 }]);
+    expect(usageRecords(events).filter((r) => !r.estimate)).toEqual([{ source: 'claude-code', model: 'claude-sonnet-5', outputTokens: 7 }]);
   });
 
   // `total_cost_usd` is the session's running total: 0.075482 after the first

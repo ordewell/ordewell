@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import type { IRunner, IRunnerSession, QueuedTaskMessage, StructuredEvent, StructuredTurnEnd, TaskMessageFrom } from '../interfaces/IRunner';
 import type { RunnerCommand } from '../models/RunnerCommand';
 import type { Task, VerificationCheck } from '../models/Task';
-import { checkHandoff, type HandoffCheck, type SubtreeReport } from '../models/Handoff';
+import { checkHandoff, workElsewhere, type HandoffCheck, type SubtreeReport } from '../models/Handoff';
 import { countChildTasks, underProtectedPath, type ChildTaskCounts } from '../models/Delegation';
 import { onOneLine } from '../models/lineBreaks';
 import type { UsageRecord } from '../models/Usage';
@@ -453,14 +453,15 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (!checked.ok) return { text: checked.refusal, isError: true };
     let refuted: VerificationCheck | undefined;
     if (checked.handoff.status === 'done') {
-      const refusal = await this.doneRefusal();
+      const refusal = await this.doneRefusal(checked.handoff);
       if (refusal) return { text: refusal, isError: true };
       refuted = await this.protectedPathsTouched();
     }
     const outsideScope = await this.outsideScope();
+    const elsewhere = checked.handoff.status === 'done' ? await this.elsewhere(checked.handoff) : undefined;
     if (this.ended || this.accepted || this.tombstone) return { text: 'This attempt has ended: nothing was recorded.', isError: true };
     const { subtree } = checked.handoff;
-    const taken = subtree && outsideScope ? { ...checked.handoff, subtree: { ...subtree, outsideScope } } : checked.handoff;
+    const taken = subtree && (outsideScope || elsewhere) ? { ...checked.handoff, subtree: { ...subtree, ...(outsideScope ? { outsideScope } : {}), ...(elsewhere ? { elsewhere } : {}) } } : checked.handoff;
     this.accepted = { report: taken, ...(refuted ? { refuted } : {}) };
     this.emitEvent({ type: 'completion_received', status: checked.handoff.status });
     // The runner ends its turn on this reply; one that keeps it open is published at this grace.
@@ -514,7 +515,7 @@ export class ChildPlanSession extends AbstractRunnerSession {
   }
 
   /** Why a `done` cannot be taken now, naming what is unfinished (D6: 1, 2). */
-  private async doneRefusal(): Promise<string | null> {
+  private async doneRefusal(report: TakenReport): Promise<string | null> {
     const node = this.node;
     if (!node) return 'The child plan has not opened yet.';
     const state = node.state();
@@ -524,8 +525,18 @@ export class ChildPlanSession extends AbstractRunnerSession {
     if (unread) return `Not done yet: this came from above and your context does not hold it, as it is new or a compaction took it out, and your report must hold with it. If your work already does, call task_complete again.\n\n${unread}`;
     if (state.completed === 0) return 'Not done: no task of the child plan completed, so it did no work. If there was nothing to do, call task_complete with status "blocked" and say so, for the plan above to decide.';
     if (this.setup.task.readOnly) return null;
-    const changed = await this.setup.host.changedPaths(this.taskId);
-    return changed.length > 0 ? null : 'Not done: the delegated task\'s branch has not changed since its base, so nothing would land. If nothing needed changing, call task_complete with status "blocked" and say so, for the plan above to decide.';
+    if (workElsewhere(report) || await this.branchChanged()) return null;
+    return 'Not done: the delegated task\'s branch is unchanged, so nothing would land. If the work is elsewhere, say in "summary" that the branch is empty on purpose and name it in "artifacts", a url or commit. If nothing needed changing, end "blocked" and say so.';
+  }
+
+  private async branchChanged(): Promise<boolean> {
+    return (await this.setup.host.changedPaths(this.taskId)).length > 0;
+  }
+
+  /** Where the work is, for a report whose branch holds none of it: the plan above is told, whatever the subplanner chose to say. */
+  private async elsewhere(report: TakenReport): Promise<string[] | undefined> {
+    const named = this.setup.task.readOnly ? null : workElsewhere(report);
+    return named && !(await this.branchChanged()) ? named : undefined;
   }
 
   /** The changes on the branch since its base, against every level's paths (D3, ADR-0056 M4): the one check of the work itself. */

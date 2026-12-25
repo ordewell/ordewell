@@ -239,6 +239,22 @@ Judgment stays the planner's.
     neither a report nor a question ends the node `blocked` with a derived report, and so
     does a turn that spends the share itself. A node with no subplanner stops as its
     tasks do.
+  - An agent that reports no tokens is charged an estimate, `UsageEstimator`'s: Cline and
+    Cursor report none, and Qwen Code, DeepSeek Harness and Kimi Code only the size of
+    their context. Each model call it can be seen to make is charged the whole context it
+    reads, from the text in and out at three bytes a token over a start of 20,000, or from
+    the size the agent states, and what it wrote. A known silent agent is charged as each
+    call starts, since its turn can be the whole attempt; any other agent's turn is
+    estimated once it ended, or was stopped, with no input reported. What an agent did
+    report is charged as reported and never replaced. An estimate is kept apart in the log
+    and in totals, never moves a context meter, and shows as `≈`. It errs high: replayed
+    over recorded short sessions of agents that do report it came to 1.4 to 8 times what
+    they reported, the start weighing most where a session is short, and to 1.2 times over
+    one long Claude Code session. Hidden reasoning, and what an agent does
+    without showing it, are not seen.
+  - A planner is told what was spent where it hears of its tasks, in the run update: a
+    subplanner its own plan's, and any planner each child's, each only once it moved by a
+    tenth of its budget since it was last said.
   - A subplanner is told once, while it can still choose, when a third of its limit or
     less is left for tasks: it leaves something out, or asks for more. A raise makes
     both notices news again, and what the stop ended goes on in its saved session, unless
@@ -670,3 +686,4 @@ Judgment stays the planner's.
 - 2026-12-25 — M7, from review: tasks a subplanner adds with `edit_plan` start as its turn ends, also in a turn a run update or a research report opened, where `submit_plan` stays refused. They were approved as they landed and nothing started them. What had failed stays failed.
 - 2026-12-25 — from joining M9 with what reaches a running child since: `grants` are not edited under a child parked at its question, where the edit read as though it sealed the child's scripts and held nobody (M2). A person's message, answer or stop inside a child, and a script it adds in a turn a run update opened, leave its scripts to the settings as they stand (M9).
 - 2026-12-25 — a mandate no longer limits how many tasks a plan holds (M3, M4), as ADR-0055 D19 says.
+- 2026-12-25 — M5: an agent that reports no tokens is charged an estimate, marked as one, where it was charged nothing and only its time bounded it; and run updates say what a plan and its children have spent.

@@ -85,6 +85,11 @@ describe('a planner\'s token', () => {
     expect(await names(await connect(flat))).toEqual(PLANNER_TOOLS.map((t) => t.name));
   });
 
+  it('is told what a board\'s pins share before a pin is refused for it', async () => {
+    const client = await connect(await newServer().issuePlannerToken({ sessionId: 's', delegates: true }));
+    expect((await client.listTools()).tools.find((t) => t.name === 'post')?.description).toContain('all pins share 2000 characters');
+  });
+
   it('takes a planner\'s entries', async () => {
     const server = newServer();
     const post = vi.fn(async () => ({ text: 'Posted.' }));

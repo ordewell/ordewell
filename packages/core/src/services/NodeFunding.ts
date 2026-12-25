@@ -39,6 +39,8 @@ export interface NodeFunding {
   closeChild(sessionId: string): Promise<void>;
   /** A delegated task's tokens as its row shows them, read afresh (ADR-0055 D20). */
   rowTokens(task: Readonly<Task>): DelegatedRow['tokens'];
+  /** What everything under this node has spent of its limit; undefined with no tree. */
+  ownSpend(): { spent: number; limit: number; estimated: boolean } | undefined;
   /** Why this node's next planner turn may not start, or null. */
   turnRefusal(): string | null;
   /** Nothing here can go on, for this reason. */
@@ -195,6 +197,11 @@ abstract class Funding implements NodeFunding {
     if (node) node.tree.close(node.path);
   }
 
+  ownSpend(): { spent: number; limit: number; estimated: boolean } | undefined {
+    const { tree, path } = this;
+    return tree ? { spent: tree.subtreeSpent(path), limit: tree.numbers(path).limit, estimated: tree.subtreeSpent(path, 'estimated') > 0 } : undefined;
+  }
+
   rowTokens(task: Readonly<Task>): DelegatedRow['tokens'] {
     const { tree, path } = this;
     const stated = task.budget?.tokens;
@@ -203,8 +210,8 @@ abstract class Funding implements NodeFunding {
     if (tree === null) return task.attempted ? undefined : { budget: stated, left: stated };
     const budget = stated + tree.raisedOn(path, task.id);
     const open = tree.nodeOf(this.host.seats().childSession(task.id) ?? '');
-    const spent = open ? tree.taskSpent(open.path) : tree.spentOn(path, task.id);
-    return { budget, left: Math.max(0, budget - spent) };
+    const sum = (of: 'spent' | 'estimated') => (open ? tree.taskSpent(open.path, of) : tree.spentOn(path, task.id, of));
+    return { budget, left: Math.max(0, budget - sum('spent')), ...(sum('estimated') > 0 ? { estimated: true as const } : {}) };
   }
 }
 

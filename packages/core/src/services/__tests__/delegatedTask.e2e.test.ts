@@ -14,6 +14,7 @@ import type { Session } from '../createSession';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { PlannerToolHandler } from '../mcp';
 import { createTask, type Task } from '../../models/Task';
+import { handoffLines } from '../../models/Handoff';
 import { FakeRunnerSession, patient, removeDir } from '../../testing';
 import { closeSessions, showsWaits, type PlannerTurn as Turn } from './sessionTestKit';
 import { git, roots, writingRunner, heldTasks, delegated, check, SUBMIT, childTask, NOTHING_THEN_BLOCKED, failingCheck, heldChecks, DONE, CALL_BLOCKED, tree, statusOf } from './delegatedTaskKit';
@@ -136,7 +137,29 @@ describe('the verdict (ADR-0055 D6)', () => {
     const { parent } = tree([SUBMIT([childTask('a', 1)]), SAYS_DONE, CALL({ status: 'blocked', summary: 'No change was needed.' })], { runner: writingRunner({}) });
     await parent.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('failed'), { timeout: 20_000 });
-    expect(REPLIES[0]).toMatchObject({ isError: true, text: expect.stringContaining('has not changed since its base') });
+    expect(REPLIES[0]).toMatchObject({ isError: true, text: expect.stringContaining('branch is unchanged') });
+    parent.destroy();
+  });
+
+  it('takes a done with an unchanged branch once the report says it is empty on purpose and names where the work is, and tells the plan above', async () => {
+    const elsewhere = { status: 'done' as const, summary: 'This branch is empty on purpose: the work is in the pull request.' };
+    const { parent } = tree([
+      SUBMIT([childTask('a', 1)]),
+      async (tools, opts) => {
+        // Said and not named, then named and not said: each alone could be an empty result nobody noticed.
+        await CALL(elsewhere)(tools, opts);
+        await CALL({ status: 'done', summary: 'It is done.', artifacts: [{ kind: 'url', url: 'https://example.test/pull/1' }] })(tools, opts);
+        await CALL({ ...elsewhere, artifacts: [{ kind: 'url', url: 'https://example.test/pull/1' }] })(tools, opts);
+      },
+    ], { runner: writingRunner({}) });
+    await parent.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(statusOf(parent, 'd')).toBe('completed'), { timeout: 20_000 });
+    expect(REPLIES.map((reply) => reply.isError ?? false)).toEqual([true, true, false]);
+    expect(REPLIES[0].text).toContain('artifacts');
+    const { handoff } = parent.planTasks.find((t) => t.id === 'd')!;
+    expect(handoffLines(handoff!).join('\n')).toContain('Its branch is unchanged, so nothing lands here (from Ordewell). Its author names the work at "https://example.test/pull/1".');
+    // The check above still runs on it.
+    await vi.waitFor(() => expect(statusOf(parent, 'c')).toBe('completed'), { timeout: 20_000 });
     parent.destroy();
   });
 

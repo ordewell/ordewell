@@ -24,6 +24,8 @@ export interface TreeNode {
   committed: number;
   /** Its own, and what its closed children spent. */
   spent: number;
+  /** Of `spent`, what no agent reported and Ordewell estimated; absent for none. */
+  estimated?: number;
   /** The subplanner's share of `reserve`, held for its next turn. */
   kept: number;
   /** What raises gave it: a grant to its task, which outlives this node, so what a parent's turn takes back comes off `limit` and not off this (M5). */
@@ -37,11 +39,18 @@ export interface TreeNode {
   told?: Set<string>;
 }
 
+/** Which of a node's sums is asked for: all it spent, or the part of it that is an estimate. */
+type Spending = 'spent' | 'estimated';
+
 export type TreeState = Map<NodePath, TreeNode>;
 
 function parentOf(tree: TreeState, node: NodePath): TreeNode | undefined {
   const parent = parentPath(node);
   return parent === null ? undefined : tree.get(parent);
+}
+
+function addEstimate(node: TreeNode, tokens = 0): void {
+  if (tokens > 0) node.estimated = (node.estimated ?? 0) + tokens;
 }
 
 /** One fact on `tree`. It only does arithmetic: what to take from whom was decided as the fact was written. */
@@ -62,11 +71,13 @@ function applyFact(tree: TreeState, fact: TreeFact): void {
       if (parent) {
         parent.committed -= node.limit;
         parent.spent += node.spent;
+        addEstimate(parent, node.estimated);
       }
       return;
     case 'tokens_spent':
       if (!node) return;
       node.spent += fact.tokens;
+      addEstimate(node, fact.estimated);
       if (fact.turn) node.kept = Math.max(0, node.kept - fact.tokens);
       return;
     case 'budget_raised':
@@ -385,13 +396,13 @@ export class TreeLedger {
         return left >= needs ? null : `Level ${levelOf(path)} refused this start: a session here needs ${needs} tokens to start, and ${left} of its ${this.at(path).limit} are left.`;
       },
       hold: () => this.hold(path),
-      spent: (record, { taskId, attempt }) => this.spend(path, spentTokens(record), { taskId, attempt }, record.aggregate !== true),
+      spent: (record, { taskId, attempt }) => this.spend(path, record, { taskId, attempt }),
       turnRefusal: () => {
         const left = this.turnCover(path);
         const needs = this.turnReserve(path);
         return left >= needs ? null : `Level ${levelOf(path)} refused this turn: a turn here needs ${needs} tokens to start, and ${left} are left across this node and its children.`;
       },
-      turnSpent: (record) => this.spend(path, spentTokens(record), { turn: true }, record.aggregate !== true),
+      turnSpent: (record) => this.spend(path, record, { turn: true }),
       woken: (child) => { this.wakers.set(path, child); },
       parked: () => this.park(path),
       stop: (why) => this.stopNode(path, why),
@@ -470,16 +481,16 @@ export class TreeLedger {
   }
 
   /** What `path` and everything under it spent: a closed child is in its parent's `spent`, an open one still its own (M5). */
-  subtreeSpent(path: NodePath): number {
-    return this.at(path).spent + this.openChildren(path).reduce((sum, child) => sum + this.subtreeSpent(child.path), 0);
+  subtreeSpent(path: NodePath, of: Spending = 'spent'): number {
+    return (this.at(path)[of] ?? 0) + this.openChildren(path).reduce((sum, child) => sum + this.subtreeSpent(child.path, of), 0);
   }
 
   /** What a node's task has cost so far: this opening's subtree and every opening before it, since a report of the last alone reads as the whole (ADR-0056 M10). */
-  taskSpent(path: NodePath): number {
-    const { taskId, spent } = this.at(path);
+  taskSpent(path: NodePath, of: Spending = 'spent'): number {
+    const node = this.at(path);
     const parent = parentPath(path);
-    const earlier = parent === null || taskId === undefined ? 0 : this.spentOn(parent, taskId) - spent;
-    return earlier + this.subtreeSpent(path);
+    const earlier = parent === null || node.taskId === undefined ? 0 : this.spentOn(parent, node.taskId, of) - (node[of] ?? 0);
+    return earlier + this.subtreeSpent(path, of);
   }
 
   /** The open node `sessionId` is, if any: what a reopen finds. */
@@ -489,8 +500,8 @@ export class TreeLedger {
   }
 
   /** What every child `parent` opened for `taskId` has spent, closed ones included: a retry's budget is what they left (ADR-0056 M10). */
-  spentOn(parent: NodePath, taskId: string): number {
-    return this.childrenFor(parent, taskId).reduce((total, node) => total + node.spent, 0);
+  spentOn(parent: NodePath, taskId: string, of: Spending = 'spent'): number {
+    return this.childrenFor(parent, taskId).reduce((total, node) => total + (node[of] ?? 0), 0);
   }
 
   /** What raises gave every child `parent` opened for `taskId`: the tree granted it to the task, on top of its stated budget (ADR-0056 M5, M10). */
@@ -629,14 +640,16 @@ export class TreeLedger {
     return ROOT_NODE;
   }
 
-  /** `oneCall`: the record is one model call, not a sum across several, so it can size its node's reserve. */
-  private spend(path: NodePath, tokens: number, tag: { taskId?: string; attempt?: number; turn?: true }, oneCall: boolean): void {
+  private spend(path: NodePath, record: UsageRecord, tag: { taskId?: string; attempt?: number; turn?: true }): void {
+    const tokens = spentTokens(record);
+    // One model call, not a sum across several, so it can size its node's reserve.
+    const oneCall = record.aggregate !== true;
     if (tokens <= 0) return;
     // A runner winds down after its attempt: what it reports still has to be paid for, and not from a turn's share.
     const node = this.nearestOpen(path);
     const { turn, ...on } = tag;
     const own = node === path;
-    this.write({ kind: 'tokens_spent', node, tokens, ...on, ...(turn && own ? { turn } : {}), ...(oneCall && own ? { call: true as const } : {}) });
+    this.write({ kind: 'tokens_spent', node, tokens, ...(record.estimate ? { estimated: record.estimate.tokens } : {}), ...on, ...(turn && own ? { turn } : {}), ...(oneCall && own ? { call: true as const } : {}) });
     this.settle(node, turn === true);
     this.stopShortOfLimit(node, tokens, turn === true);
     this.sayLow(node);
@@ -681,8 +694,8 @@ export class TreeLedger {
   /** Its tasks have spent all but what its report is kept: they stop, and its subplanner has one turn left. */
   private stopWork(path: NodePath): void {
     if (this.workStopped.has(path) || this.stopped.has(path)) return;
-    const { spent, limit } = this.at(path);
-    const why = `Level ${levelOf(path)} is out of budget for its tasks: ${spent} of its ${limit} tokens are spent, and what is left is kept for its report.`;
+    const { limit } = this.at(path);
+    const why = `Level ${levelOf(path)} is out of budget for its tasks: ${this.spentWords(path)} of its ${limit} tokens are spent, and what is left is kept for its report.`;
     this.workStopped.set(path, why);
     // Now, and not only as a turn parks: one parked while its live sessions held all the room had nothing to keep.
     this.topUpTurn(path);
@@ -751,11 +764,17 @@ export class TreeLedger {
     this.wakers.delete(path);
   }
 
+  /** A person reads this too, so what is not the agents' own count says so. */
+  private spentWords(path: NodePath): string {
+    const { spent, estimated } = this.at(path);
+    return estimated ? `about ${spent} (${estimated} of it estimated)` : String(spent);
+  }
+
   private spentOut(path: NodePath): void {
     const node = this.at(path);
-    const { spent, limit } = node;
+    const { limit } = node;
     const left = this.free(node) > 0 ? 'what it holds would not pay for its next model calls' : 'nothing it holds is left to spend';
-    this.stopNode(path, `Level ${levelOf(path)} is out of budget: it has spent ${spent} of its ${limit} tokens, and ${left}.`);
+    this.stopNode(path, `Level ${levelOf(path)} is out of budget: it has spent ${this.spentWords(path)} of its ${limit} tokens, and ${left}.`);
   }
 
   private stopNode(path: NodePath, why: string): void {

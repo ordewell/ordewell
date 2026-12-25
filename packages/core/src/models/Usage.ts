@@ -82,6 +82,16 @@ export interface UsageRecord {
   generationId?: string;
   /** The thinking effort the task planned and what the call's request carried, where the runner knows both. */
   effort?: EffortUse;
+  /**
+   * Ordewell's own estimate, for what an agent did and reported no tokens of
+   * (`UsageEstimator`): never beside a measure of the agent's, so no surface
+   * can show it as one. Only a budget counts it, and says so (ADR-0056 M5).
+   */
+  estimate?: {
+    tokens: number;
+    /** What the session's context is thought to hold, for a resume of it to go on from. */
+    context: number;
+  };
 }
 
 /**
@@ -118,6 +128,8 @@ export interface UsageTotals {
   inputTokens?: number;
   outputTokens?: number;
   cachedInputTokens?: number;
+  /** What Ordewell estimated beside them ({@link UsageRecord.estimate}). */
+  estimatedTokens?: number;
   reportedCost?: Record<string, number>;
   costProvenance?: Record<string, CostProvenance>;
 }
@@ -143,10 +155,10 @@ const TOKEN_FIELDS = ['inputTokens', 'outputTokens', 'cachedInputTokens'] as con
 /**
  * What a budget counts (ADR-0056 M5), of a record or of totals alike: the same
  * tokens a total holds, input and output. `cachedInputTokens` is a share of the
- * input, so cache reads count, once.
+ * input, so cache reads count, once. An estimate counts where nothing was reported.
  */
-export function spentTokens({ inputTokens, outputTokens }: Pick<UsageTotals, 'inputTokens' | 'outputTokens'>): number {
-  return (inputTokens ?? 0) + (outputTokens ?? 0);
+export function spentTokens({ inputTokens, outputTokens, estimate }: Pick<UsageRecord, 'inputTokens' | 'outputTokens' | 'estimate'>): number {
+  return (inputTokens ?? 0) + (outputTokens ?? 0) + (estimate?.tokens ?? 0);
 }
 
 export function addUsage(totals: UsageTotals, record: UsageRecord): UsageTotals {
@@ -155,6 +167,7 @@ export function addUsage(totals: UsageTotals, record: UsageRecord): UsageTotals 
     const reported = record[field];
     if (reported !== undefined) next[field] = (totals[field] ?? 0) + reported;
   }
+  if (record.estimate) next.estimatedTokens = (totals.estimatedTokens ?? 0) + record.estimate.tokens;
   if (record.reportedCost) {
     const { amount, currency } = record.reportedCost;
     const provenance: CostProvenance | undefined = record.reportedCost.kind || record.sessionBilling ? {
@@ -201,6 +214,8 @@ export interface PlannerUsage {
   contextWindow?: number;
   /** The record that set `contextWindow` said it was assumed. */
   contextWindowAssumed?: boolean;
+  /** The latest {@link UsageRecord.estimate}'s context: never the meter's, which only a report moves. */
+  estimatedContext?: number;
 }
 
 /** `contextWindow` as the record states it, with whether it was assumed; a window of 0 is not known. */
@@ -212,6 +227,8 @@ function takeWindow(next: PlannerUsage, record: UsageRecord): void {
 }
 
 export function addPlannerUsage(usage: PlannerUsage, record: UsageRecord): PlannerUsage {
+  // An estimate measures no call: it moves the total alone, never the meter, the model or a model's row.
+  if (record.estimate) return { ...usage, totals: addUsage(usage.totals, record), estimatedContext: record.estimate.context };
   // The size before a compaction is gone, so the meter shows the size after
   // or none until the next call — never the old one, which reads as full. The
   // record may name the model the new context now belongs to: that is a switch
@@ -434,6 +451,21 @@ export function resumedSessionWindow(attempts: readonly AttemptUsage[] | undefin
   return last ? { source: last.source, model: last.model, contextWindow: last.contextWindow } : undefined;
 }
 
+/**
+ * How large the context of the session a continue resumes was thought to be,
+ * for an estimate to go on from: what its runner last said of it, else the last
+ * estimate's. A resumed session holds all it held, and reads it again each call.
+ */
+export function resumedContext(attempts: readonly AttemptUsage[] | undefined, attempt: number, sessionId: string): number | undefined {
+  const last = [...attempts ?? []].reverse().find((usage) => usage.attempt !== attempt && usage.sessionId === sessionId);
+  return last && contextHeld(last);
+}
+
+/** The larger of what a session's context was reported to hold and what it is thought to; undefined with neither. */
+export function contextHeld({ lastPromptTokens, estimatedContext }: Pick<PlannerUsage, 'lastPromptTokens' | 'estimatedContext'>): number | undefined {
+  return lastPromptTokens === undefined && estimatedContext === undefined ? undefined : Math.max(lastPromptTokens ?? 0, estimatedContext ?? 0);
+}
+
 export interface PlanUsage {
   totals: UsageTotals;
   byModel: ModelUsage[];
@@ -443,6 +475,7 @@ export interface PlanUsage {
 
 export function addUsageTotals(totals: UsageTotals, addition: UsageTotals): UsageTotals {
   const next = addUsage(totals, { source: '', inputTokens: addition.inputTokens, outputTokens: addition.outputTokens, cachedInputTokens: addition.cachedInputTokens });
+  if (addition.estimatedTokens !== undefined) next.estimatedTokens = (next.estimatedTokens ?? 0) + addition.estimatedTokens;
   for (const [currency, amount] of Object.entries(addition.reportedCost ?? {})) addCost(next, currency, amount, addition.costProvenance?.[currency]);
   return next;
 }
@@ -518,6 +551,11 @@ export function formatTokenCount(n: number): string {
   if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
   if (n < 999_500) return `${Math.round(n / 1000)}k`;
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
+/** A budget's count as a person reads it: `≈` where some of it is Ordewell's estimate, as for a cost. */
+export function spendCount(tokens: number, estimated: boolean | undefined): string {
+  return `${estimated ? '≈' : ''}${formatTokenCount(tokens)}`;
 }
 
 /** Two decimals from 1 up and up to four below it: a call can cost a fraction of a cent, a session several dollars. */

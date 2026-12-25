@@ -371,7 +371,7 @@ export class ChildDirectory {
       state,
       status: task.status,
       ...(own ? { tasks: planCounts(own) } : {}),
-      ...(budget !== undefined ? { tokens: { spent, budget, left: Math.max(0, budget - spent) } } : {}),
+      ...(budget !== undefined ? { tokens: { spent, budget, left: Math.max(0, budget - spent), ...(tree.taskSpent(node, 'estimated') > 0 ? { estimated: true as const } : {}) } } : {}),
       ...(waitsFor ? { waitsFor } : {}),
       ...(news ? { news } : {}),
       below,

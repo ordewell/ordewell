@@ -11,6 +11,8 @@ import {
   DEFAULT_RUNNERS,
   type PlannerNativeSession,
 } from '../../models/Task';
+import { reportsTokens } from '../runnerCatalog';
+import { STARTING_CONTEXT_TOKENS, textTokens, UsageEstimator } from '../UsageEstimator';
 import { addUsage, type RunnerSessionCost, type UsageRecord, type UsageTotals } from '../../models/Usage';
 import type { IConfig } from '../../interfaces/IConfig';
 import type { IFileSystem } from '../../interfaces/IFileSystem';
@@ -238,6 +240,8 @@ class PlannerSession {
   nativeSessionId: string | null = null;
   /** What was counted of that session's running cost, so a resume counts on from it rather than dropping its first turn. */
   sessionCost: RunnerSessionCost | null = null;
+  /** What stands in for the tokens the agent does not report, over the whole session: its context outlives a process (ADR-0056 M5). */
+  estimator: UsageEstimator | null = null;
   /**
    * A saved session asked for, until the runner names one: a refusal here
    * falls back to replaying the transcript within the same call rather than
@@ -431,7 +435,7 @@ export class CliAgentAiService implements IAiService {
     const sessionId = session?.adapter?.nativeSessionId() ?? session?.nativeSessionId;
     if (!session?.start || !sessionId) return null;
     const { cwd, model, effort } = session.start.startOptions;
-    return { runner: this.runner, sessionId, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(session.sessionCost ? { cost: session.sessionCost } : {}) };
+    return { runner: this.runner, sessionId, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(session.sessionCost ? { cost: session.sessionCost } : {}), ...(session.estimator?.estimates ? { context: session.estimator.held } : {}) };
   }
 
   /** The compactions the agents reported of their own context, never a subagent's or another thread's: their adapters drop those (ADR-0012 T10). */
@@ -549,10 +553,11 @@ export class CliAgentAiService implements IAiService {
    * saved session is a hint, and Ordewell's transcript loses nothing (T4).
    */
   private async takeUp(session: PlannerSession, start: PlannerSessionStart, resume: NonNullable<ConversationRequest['resume']>, req: ConversationRequest): Promise<ConversationTurn | null> {
-    const { sessionId, cost } = resume.session;
+    const { sessionId, cost, context } = resume.session;
     session.start = start;
     session.nativeSessionId = sessionId;
     session.sessionCost = cost ?? null;
+    if (context !== undefined) session.estimator = this.newEstimator(context);
     session.takingUp = true;
     try {
       // A runner whose first turn is its attach check is resumed by that turn,
@@ -577,6 +582,7 @@ export class CliAgentAiService implements IAiService {
     session.takingUp = false;
     session.nativeSessionId = null;
     session.sessionCost = null;
+    session.estimator = null;
     session.start = null;
     return null;
   }
@@ -716,6 +722,10 @@ export class CliAgentAiService implements IAiService {
       researchLog.push(...turn.researchLog);
     }
     return { turn, researchLog };
+  }
+
+  private newEstimator(context: number): UsageEstimator {
+    return new UsageEstimator({ source: this.runner, silent: !reportsTokens(this.runner), context });
   }
 
   private async runTurn(
@@ -973,6 +983,14 @@ export class CliAgentAiService implements IAiService {
           return;
       }
     };
+    // A one-shot planner is estimated as a task is: its session is one turn long.
+    const estimator = session.estimator ??= this.newEstimator(STARTING_CONTEXT_TOKENS + textTokens(session.start?.startOptions.systemPrompt ?? ''));
+    const estimated = (record: UsageRecord | null) => { if (record) onProgress({ type: 'usage', record }); };
+    estimated(estimator.observe({ type: 'turn_start', text: message }));
+    const heard = (event: AgentEvent) => {
+      onEvent(event);
+      estimated(estimator.observe(event));
+    };
     // A turn that was the attach check is already running: this listens to it from its start.
     const check = checks.find((candidate) => candidate.adapter === adapter);
     // The research agent's steps join this turn's log as a subagent's do; its
@@ -982,13 +1000,15 @@ export class CliAgentAiService implements IAiService {
       onProgress(progress);
     };
     const sink = session.turnSink;
-    const sent = check ? check.listen(onEvent) : adapter.send(message, onEvent, signal, () => onProgress({ type: 'liveness' }), files);
+    const sent = check ? check.listen(heard) : adapter.send(message, heard, signal, () => onProgress({ type: 'liveness' }), files);
     try {
       await sent;
     } catch (err) {
       session.stop();
       throw err;
     } finally {
+      // A stopped turn, or one its agent died in, was paid for as far as it got.
+      estimated(estimator.finish());
       if (session.turnSink === sink) session.turnSink = undefined;
       if (adapter.nativeSessionId()) session.takingUp = false;
       // A runner asks only mid-turn, so what is still open once the turn is over was dropped by whatever ended it.
