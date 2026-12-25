@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useReducer, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ConversationBlocks } from '../chat/components/ChatMessage';
 import { OpenPatchContext } from '../chat/openPatch';
-import { useTouch } from '../chat/touch';
+import { useDraftText, useTouch } from '../chat/touch';
 import { useFollowOutput } from '../chat/followOutput';
 import { contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
@@ -78,7 +78,9 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const touch = useTouch();
   const [view, setView] = useState<PatchedView>(EMPTY_PATCHED_VIEW);
   const [status, setStatus] = useState<TaskLogStatus | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useDraftText();
+  // The person's own messages, counted: each is gone to.
+  const [sent, setSent] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -86,7 +88,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
   const [limits, setLimits] = useState<readonly AccountLimitSnapshot[]>([]);
 
   const blocks = useMemo(() => patchedBlocks(view), [view]);
-  const followRef = useFollowOutput<HTMLDivElement>([blocks]);
+  const followRef = useFollowOutput<HTMLDivElement>([blocks], { sent });
   const header = status?.header;
   const shownLimits = limits.filter(hasAccountLimits);
   const state = header?.state;
@@ -175,6 +177,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
     }
     bridge.post(continues ? { type: 'continueTask', text: value } : { type: 'sendTaskMessage', text: value });
     setText('');
+    setSent((n) => n + 1);
   };
 
   const working = header?.working === true && state?.kind !== 'done' && state?.kind !== 'failed';
@@ -200,6 +203,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn }
     if (value) {
       bridge.post({ type: 'sendTaskMessageNow', text: value });
       setText('');
+      setSent((n) => n + 1);
     } else {
       sendQueuedNow();
     }
