@@ -761,6 +761,11 @@ export class TaskOrchestrator {
     return this.attempts.address(taskId, line);
   }
 
+  /** A person or the planner refused a request of the task's and said why (ADR-0018 C3). */
+  noteDenial(taskId: string, refused: string, note: string): void {
+    this.attempts.noteDenial(taskId, refused, note);
+  }
+
   /**
    * Send a structured task a user message (ADR-0018, M1). Mid-turn it queues
    * behind the turn; a task waiting for input takes it at once and is back in

@@ -1521,6 +1521,7 @@ export class Session {
       mergeHold: () => this.mergeHold(),
       requestShape: (requestId) => this.runnerApprovals.shapeOf(requestId),
       answerRequest: (requestId, decision) => this.resolveApproval(requestId, decision),
+      noteDenial: (taskId, refused, note) => this.orchestrator.noteDenial(taskId, refused, note),
       opsInCheckout: () => this.opsInCheckout(),
       unaskedLandedConfig: () => this.orchestrator.unaskedLandedConfig(),
       mergeAll: (besideOps) => this.mergeAll(besideOps),
