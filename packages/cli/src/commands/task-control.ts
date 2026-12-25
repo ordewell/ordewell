@@ -198,7 +198,7 @@ export async function handleContinue(subArgs: string[], injectedApi?: ApiClient)
  * approval shows it and asks first.
  */
 export async function handleCheckpoint(subArgs: string[], injectedApi?: ApiClient, confirm: (question: string) => Promise<boolean> = askYesNo): Promise<void> {
-  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve [--yes] [--raise <tokens>] [--answer <words>] | reject [reason] [--session-id <id>] [--workspace /path]`;
+  const usage = `Usage: ordewell checkpoint <task-id-or-order> approve|reject [reason] [--raise <tokens>] [--answer <words>] [--yes] [--session-id <id>] [--workspace /path]`;
   const answer = positionals(subArgs)[1];
   // A rejection asks nothing, so there the word is part of its reason.
   const reason = textAfter(answer === 'approve' ? subArgs.filter((arg) => arg !== '--yes') : subArgs, 2, [...TASK_OPTIONS, '--raise', '--answer']);

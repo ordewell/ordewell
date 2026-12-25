@@ -1684,7 +1684,9 @@ export class ExecutionCommands {
         if (now?.status === 'awaiting_user' && now.awaitingReason === 'conflict') return { message: `Stopped the repair of ${label}: its merge conflict waits for you, and its work is kept. ${CONFLICT_ANSWERS}` };
         if (parked) return { message: `Stopped ${label}: it waited for other tasks' work and no longer goes on once that lands. It is held until it is retried or force started; a force start goes on in its session.` };
         if (task.type === 'script') return { message: `Stopped ${label}: what it was running was ended, and it is back to not started and held until it is retried. A retry runs its body again from the first step.` };
-        const goesOn = now && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
+        // A person in a child plan reads this, and the command it would name is its subplanner's.
+        const byPerson = actor.kind === 'subplanner' && actor.person === true;
+        const goesOn = now && !byPerson && continuability(now).ok ? ` ${this.voiceOf(actor).goOnStopped}` : '';
         return { message: `Stopped ${label}: it is back to not started and held until it is retried, and its open approvals were denied.${task.ops ? ' A retry is told what this attempt did.' : ''}${goesOn}` };
       },
     };

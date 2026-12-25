@@ -32,6 +32,7 @@ export function plansOpen({ overlay }: Pick<TuiState, 'overlay'>): { from: numbe
 }
 
 export function openPlans(state: TuiState, from = 1): Step {
+  if (!state.sessionId) return step(say(state, 'system', NONE));
   return step({ ...state, overlay: { kind: 'picker', picker: plansPicker({ from, hint: 'Reading the plans…' }) } }, readTree(state, from));
 }
 

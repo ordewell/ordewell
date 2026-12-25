@@ -270,6 +270,13 @@ describe('what a subplanner on screen waits for', () => {
     expect(chatLayout(fresh, 30, 100).header[1]).toContain('waits for #2 to end');
   });
 
+  it('says there are none before a session is open, rather than reading for ever', () => {
+    const { state, effects } = command({ ...root(), sessionId: null }, '/plans');
+    expect(state.overlay).toBeNull();
+    expect(effects).toEqual([]);
+    expect(screen(state)).toContain('No subplanner has started');
+  });
+
   it('says when a question in it is left to the person', () => {
     const inNested = read(step(step(inParser(), key('tab')), key('enter')));
     const shown = step(inNested, { type: 'planRow', sessionId: 'c2', row: row({ sessionId: 'c2', state: 'parked', status: 'in_progress', waitsFor: 'an answer or a retry of #3' }) });
