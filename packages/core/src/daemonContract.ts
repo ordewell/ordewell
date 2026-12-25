@@ -497,7 +497,7 @@ export interface AddAccountRequest {
 
 /** Where the computer's connection to the relay stands (ADR-0088), whichever daemon holds it. */
 export type RelayLinkState =
-  /** No relay is set, or no daemon holds the link yet. */
+  /** No relay is set, no daemon holds the link yet, or nobody needs it: no phone is paired and no code is open. */
   | 'off'
   | 'connecting'
   | 'connected';

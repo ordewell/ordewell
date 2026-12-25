@@ -95,6 +95,7 @@ struct StateLabel: View {
         case .computerOffline: return "Offline"
         case .notAnswering: return "Not answering"
         case .retrying(.clock): return "Check this phone’s clock"
+        case .retrying(.resting): return "Relay resting"
         case .retrying: return "No connection"
         case .removed: return "No longer paired"
         }
@@ -181,6 +182,7 @@ struct ComputerView: View {
         case .retrying(.clock):
             return "This phone’s clock is wrong, so it cannot connect. Turn on Set Automatically in Settings > General > Date & Time."
         case .retrying(.rateLimited): return "This phone tried too often. It tries again in a minute."
+        case .retrying(.resting(let until)): return "The relay is resting. This phone tries again at \(until.formatted(date: .omitted, time: .shortened))."
         case .retrying(.refused(let status)): return "The connection was refused (HTTP \(status)). This phone keeps trying."
         case .retrying: return "Check this phone’s internet connection. It keeps trying."
         case .removed: return "This phone was removed on the computer. Pair again to use it from here."

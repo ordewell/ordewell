@@ -137,8 +137,10 @@ private final class URLSessionRelaySocket: NSObject, RelaySocket, URLSessionWebS
     /// The relay's own word for a failure: the HTTP status it refused the
     /// upgrade with, or the code it closed the socket with.
     private func reason(for error: Error) -> Error {
-        if let status = (task.response as? HTTPURLResponse)?.statusCode, status != 101 {
-            return RelayConnectionError.refused(status: status)
+        if let response = task.response as? HTTPURLResponse, response.statusCode != 101 {
+            // Whole seconds, as the relay gives them. A date is none.
+            let asked = response.value(forHTTPHeaderField: "Retry-After").flatMap { UInt64($0) }
+            return RelayConnectionError.refused(status: response.statusCode, retryAfter: asked.map { Double($0) })
         }
         if task.closeCode != .invalid { return RelayConnectionError.closed(code: task.closeCode.rawValue) }
         return error

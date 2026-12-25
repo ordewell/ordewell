@@ -25,8 +25,8 @@ public protocol RelaySocketFactory: Sendable {
 
 public enum RelayConnectionError: Error, Equatable, Sendable {
     case closed(code: Int)
-    /// The relay answered the upgrade with an HTTP status instead.
-    case refused(status: Int)
+    /// The relay answered the upgrade with an HTTP status instead, and may ask to be left alone for so many seconds.
+    case refused(status: Int, retryAfter: Double? = nil)
     /// No answer in time.
     case timedOut
     case notConnected
@@ -81,6 +81,34 @@ public struct ReconnectBackoff: Sendable {
     }
 }
 
+/// The wait the relay asked this phone for. It outlasts a connection: the app
+/// makes a new one each time it is opened, which is no reason to ask sooner.
+@MainActor
+public final class RelayRest {
+    private var asked: (until: Date, failure: RelayFailure)?
+
+    public init() {}
+
+    func begin(_ seconds: Double, _ failure: RelayFailure, now: Date = Date()) {
+        asked = (now.addingTimeInterval(seconds), failure)
+    }
+
+    func end() {
+        asked = nil
+    }
+
+    /// What is left of it.
+    func left(now: Date = Date()) -> (seconds: Double, failure: RelayFailure)? {
+        guard let asked, asked.until > now else { return nil }
+        // Capped, and counted from here on, for a clock that was set back.
+        let seconds = min(asked.until.timeIntervalSince(now), RelayFailure.longestRest)
+        var failure = asked.failure
+        if case .resting = failure { failure = .resting(until: now.addingTimeInterval(seconds)) }
+        begin(seconds, failure, now: now)
+        return (seconds, failure)
+    }
+}
+
 @MainActor
 public final class RelayConnection {
     public enum State: Equatable, Sendable {
@@ -120,6 +148,7 @@ public final class RelayConnection {
     private let deadline: Double
     private let backoff: ReconnectBackoff
     private let sleep: Sleep
+    private let rest: RelayRest
     private var foreground = false
     private var loop: Task<Void, Never>?
     private var socket: RelaySocket?
@@ -127,8 +156,9 @@ public final class RelayConnection {
     public init(
         endpoint: RelayEndpoint, signer: RelayKey, sockets: RelaySocketFactory = URLSessionRelaySockets(),
         pingInterval: Double = 20, deadline: Double = 15, backoff: ReconnectBackoff = ReconnectBackoff(),
-        sleep: @escaping Sleep = RelayConnection.realSleep
+        rest: RelayRest? = nil, sleep: @escaping Sleep = RelayConnection.realSleep
     ) {
+        self.rest = rest ?? RelayRest()
         self.endpoint = endpoint
         self.signer = signer
         self.sockets = sockets
@@ -151,15 +181,17 @@ public final class RelayConnection {
     }
 
     /// The network under the socket changed: a socket on the old one may hang
-    /// for minutes before it fails, and a wait is no longer worth finishing.
+    /// for minutes before it fails, and a wait is no longer worth finishing,
+    /// but for one the relay asked for.
     public func networkChanged() {
         guard foreground, state != .stopped else { return }
         stop()
         start()
     }
 
-    /// Tries again now, a phone the computer removed included.
+    /// Tries again now, a phone the computer removed or the relay asked to wait included: a person asked.
     public func retry() {
+        rest.end()
         stop()
         state = .idle
         if foreground { start() }
@@ -188,11 +220,21 @@ public final class RelayConnection {
 
     private func run() async {
         var attempt = 0
+        if let left = rest.left() {
+            state = .waiting(left.seconds, left.failure)
+            do {
+                try await sleep(left.seconds, .reconnect)
+            } catch {
+                return
+            }
+        }
         while !Task.isCancelled {
+            rest.end()
             state = .connecting
             let healthy = Healthy()
             var opened: RelaySocket?
             var failure = RelayFailure.unreachable
+            var asked: Double?
             do {
                 let request = try endpoint.connectRequest(signer: signer, now: Date(), nonce: RelayEndpoint.freshNonce())
                 let socket = sockets.open(request)
@@ -214,6 +256,7 @@ public final class RelayConnection {
                 }
             } catch {
                 failure = RelayFailure(error)
+                asked = RelayFailure.askedWait(error)
             }
             // Only this loop's own socket. A loop cancelled by going to the
             // background can resume after a quick return to the foreground has
@@ -229,8 +272,10 @@ public final class RelayConnection {
                 state = .stopped
                 return
             }
-            let delay = max(backoff.delay(attempt: attempt), failure.minimumDelay)
+            let delay = max(backoff.delay(attempt: attempt), failure.minimumDelay, asked.map { RelayFailure.spread($0) } ?? 0)
             attempt += 1
+            if case .resting = failure { failure = .resting(until: Date(timeIntervalSinceNow: delay)) }
+            if asked != nil { rest.begin(delay, failure) }
             state = .waiting(delay, failure)
             do {
                 try await sleep(delay, .reconnect)
