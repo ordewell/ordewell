@@ -1018,11 +1018,13 @@ export class Attempts implements AttemptReads {
     const task = this.deps.store.get(taskId);
     const session = this.runningSession(taskId, control);
     // The command seam words this refusal for who asked (ADR-0029), so a model is told the tool or the card; this is for a caller past the seam.
-    if (task?.status === 'awaiting_user' && task.awaitingReason !== 'input') {
+    // A subplanner parks between turns, so it can hear one with its question still open; a runner is inside the call that asks.
+    const parked = task?.type === 'delegated' && task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint';
+    if (task?.status === 'awaiting_user' && task.awaitingReason !== 'input' && !parked) {
       throw new TaskControlError(`Task "${task.title}" is at a checkpoint: approve or reject it instead.`);
     }
     const id = send(session, message);
-    if (task?.status === 'awaiting_user') this.deps.store.markInProgress(taskId);
+    if (task?.status === 'awaiting_user' && !parked) this.deps.store.markInProgress(taskId);
     this.host.emit('onTaskChanged');
     return id;
   }

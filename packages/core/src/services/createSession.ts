@@ -39,6 +39,11 @@ import type { Carved, NodeBudget, TreeLedger } from './TreeLedger';
 import type { NodeFunding } from './NodeFunding';
 import type { NodeSeat } from './NodeSeat';
 import type { NodeReading } from './NodeReading';
+import { BoundFromAbove } from './BoundFromAbove';
+import { readTask } from './readTask';
+import { priorOutputsAbove } from './promptAugment';
+import { readableTaskIds } from '../models/Handoff';
+import type { McpToolReply, ReadTaskArgs } from './mcp/tools';
 import { childSessionDeps, nodePosition, type ChildSpec, type NodeHost, type NodePosition } from './NodePosition';
 import type { EventStore } from './eventStore';
 import { jsonlEventStore, treeEventLogFile } from '../utils/treeEventLog';
@@ -481,6 +486,9 @@ export function createSession(deps: SessionDeps): Session {
   const childHost: ChildHost = {
     openChild: (...open) => session.openChild(...open),
     changedPaths: (taskId, names) => session.changedPaths(taskId, names),
+    given: (taskId) => session.taskNow(taskId),
+    handoffsFor: (taskId) => session.handoffsFor(taskId),
+    readFor: (taskId, args) => session.readFor(taskId, args),
     stopped: () => session.underStop || session.reported,
     passUp: (record) => position.passUsageUp(record),
     moved: () => events.rowsMoved(session.planState),
@@ -913,6 +921,8 @@ export class Session {
   private readonly childSession: SessionParts['childSession'];
   /** Where this node sits in its tree, chosen once by {@link createSession}: its funding, seat and reading are held there. */
   private readonly position: NodePosition;
+  /** What binds this node from the plans above it, and what its planner was told of that; undefined at the root. */
+  private readonly above: BoundFromAbove | undefined;
   /** The lines this plan's landings owe its running tasks (ADR-0057 R6). */
   private readonly scopeLines = new ScopeLines({
     running: () => this.store.planTasks.filter((task) => task.type === 'delegated' && task.scope && (task.status === 'in_progress' || task.status === 'awaiting_user')),
@@ -1063,6 +1073,17 @@ export class Session {
     });
     this.controls = this.saves.controls(this.orchestrator);
 
+    this.above = !this.position.answersToParent ? undefined : new BoundFromAbove({
+      board: () => this.reading.above(),
+      given: () => this.position.taskAbove(),
+      goal: () => this.goal,
+      goalTold: (goal) => {
+        this.goal = goal;
+        this.saves.after();
+      },
+      handoffs: () => this.position.handoffsAbove(),
+      tasks: () => this.store.planTasks,
+    }, this.position.brief?.scope, () => this.backend.current().compactions?.() ?? 0);
     this.conversation = parts.conversation({
       plan: () => this.plan,
       goal: () => this.goal,
@@ -1071,6 +1092,8 @@ export class Session {
       opening: (runners) => this.conversationOpening(runners),
       catalog: () => this.catalog.current(),
       subplanner: () => this.position.answersToParent,
+      above: () => this.above,
+      recordChanged: () => this.reading.holdUserWords(),
       assignmentScope: () => this.catalog.scope(),
       autorun: () => this.userRunSettings().autorun,
       surfaceFacts: () => {
@@ -1197,8 +1220,10 @@ export class Session {
           this.resendingUnattended = false;
         }
         const { landed, effects } = turn;
-        // A report turn for a task the user's turn started acts as their turns do, autorun included (ADR-0037, R3).
+        // A report turn for a task the user's turn started acts as their turns do, autorun included (ADR-0037, R3). Below the root a wake-up starts what it planned too: nobody else would.
         if (!unattended && (prompt.source !== 'supervisor' || prompt.authority === 'user')) this.autorunSubmitted(effects);
+        // It left what failed as it stands, or retried it: a start of the rest is no word on that.
+        else if (this.position.answersToParent && !this.position.reported) this.autorunSubmitted(effects, new Set(this.failedTasks().keys()));
         return landed;
       },
       notice: (message) => this.notice('error', message),
@@ -1424,14 +1449,14 @@ export class Session {
    * after that Stop has the plan already. What failed in that turn stays
    * failed: the fresh chance is the user's to ask for (ADR-0053).
    */
-  private autorunSubmitted(effects: TurnEffects): void {
+  private autorunSubmitted(effects: TurnEffects, leavesFailed: ReadonlySet<string> = effects.failedSince(this.failedTasks())): void {
     if (!effects.planSubmitted || !this.userRunSettings().autorun) return;
     if (effects.submissionStopped) {
       if (!effects.ranSinceStop) this.notice('info', 'Autorun did not start the plan: the run was stopped after the planner submitted it. Execute it to start it.');
       return;
     }
     if (this.orchestrator.scheduledRun) return;
-    void this.execute({ command: 'run_plan' }, { kind: 'autorun', leavesFailed: effects.failedSince(this.failedTasks()) })
+    void this.execute({ command: 'run_plan' }, { kind: 'autorun', leavesFailed })
       .then((outcome) => { if (!outcome.ok) this.notice('warn', `Autorun could not start the plan: ${outcome.message}`); })
       .catch((err: unknown) => this.notice('error', `Autorun could not start the plan: ${err instanceof Error ? err.message : String(err)}`));
   }
@@ -2020,7 +2045,7 @@ export class Session {
         const child = this.childSession(spec);
         return {
           load: (plan, goal) => child.loadPlan(plan, goal, spec.cwd, { sessionId: spec.placement.sessionId }),
-          asNode: (task, mandate, pins) => child.seat.asNode(task, mandate, pins),
+          asNode: (task, mandate) => child.seat.asNode(task, mandate),
           destroy: () => child.destroy(),
         };
       },
@@ -2054,6 +2079,7 @@ export class Session {
         wakeOwed: () => this.supervision.wakeOwed || this.plan?.plannerResend?.at !== undefined,
         supervisorLevel: () => this.supervision.level,
         takeReport: (report) => this.reading.report(report),
+        unread: () => this.above?.unread() ?? null,
         notice: (level, message) => this.notice(level, message),
         stopSubtree: () => this.stopSubtree(),
         leaveAsItStands: () => this.leaveAsItStands(),
@@ -2064,6 +2090,7 @@ export class Session {
       },
       reading: {
         tasks: () => this.store.planTasks,
+        record: () => this.plan?.decisionRecord ?? [],
         logs: { attempts: (taskId) => this.taskLogAttempts(taskId), events: (taskId, attempt) => this.taskLog(taskId, attempt) },
         workspaceRoot: () => this.workspaceRoot,
         git: { branch: () => this.runs.integrationBranch, blob: (branch, file) => this.runs.blobOn(branch, file) },
@@ -2100,6 +2127,23 @@ export class Session {
   /** A child plan's start (ADR-0055 D3, D17): see {@link NodePosition.openChild}. */
   openChild(task: Task, cwd: string, link: SubplannerLink, reopening?: string): Promise<ChildNode> {
     return this.position.openChild(task, cwd, link, reopening);
+  }
+
+  /** A task of this plan as it stands, for the child that plans it. */
+  taskNow(taskId: string): Readonly<Task> | undefined {
+    return this.store.get(taskId);
+  }
+
+  /** What the child in `taskId` is handed of the tasks that one depends on (ADR-0057 R12). */
+  handoffsFor(taskId: string): string {
+    const task = this.store.get(taskId);
+    return task ? priorOutputsAbove(task, this.store.planTasks) : '';
+  }
+
+  /** `read` by that child, within what its delegated task may read, as a runner's is (ADR-0047). */
+  async readFor(taskId: string, args: ReadTaskArgs): Promise<McpToolReply> {
+    const subtree = await this.reading.subtree();
+    return readTask(args, taskId, this.store.planTasks, { attempts: (id) => this.taskLogAttempts(id), events: (id, attempt) => this.taskLog(id, attempt) }, subtree?.reachedBy(readableTaskIds(this.store.planTasks, taskId)) ?? null);
   }
 
   /** A delegated task's next attempt is fresh: the child its last one left goes (ADR-0055 D15). */
@@ -3181,6 +3225,11 @@ export class Session {
     return { tokens: this.tokensLeft(), depth: limits.depth, delegatedTasks: limits.delegatedTasks, tasksPerPlan: limits.tasksPerPlan, grantable };
   }
 
+  private addsTasks(before: readonly Task[], after: readonly Task[]): boolean {
+    const stood = new Set(flattenTasks(before).map(({ id }) => id));
+    return flattenTasks(after).some(({ id }) => !stood.has(id));
+  }
+
   /**
    * Load planner-produced tasks, as the check they landed through resolved
    * them against the catalog read live: it may have changed since planning
@@ -3203,6 +3252,8 @@ export class Session {
     const bySupervisor = this.supervisorEditing();
     const { tasks: stamped, added } = stampOrigin(before, coerced, bySupervisor);
     coerced = this.preparePlannerTaskUpdates(stamped);
+    // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
+    if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
     if (bySupervisor) this.supervision.edited(before, coerced);
     // Consent is to a body (ADR-0035): a script that will run something else
     // than what was approved waits for approval again, read before any rule

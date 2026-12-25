@@ -81,6 +81,10 @@ the summary alone.
 
 ## Key properties
 
+- **Below the root only a person's own message counts.** A child plan's goal and the answers
+  it gets are the plan above's words, so they back no `constraint`; one a person watching it
+  sent does. The user's constraints reach a child as pins, and need no entry there
+  ([ADR-0057](../supervision/0057-information-moves-by-reference.md) R12).
 - **A constraint is the user's words (R1).** A `constraint` entry is refused
   unless its text appears, whitespace aside, in one of the user's messages,
   the open turn's included. A paraphrase must be recorded as a decision.
@@ -244,3 +248,4 @@ the summary alone.
 - 2026-12-23 — a second review's fix: where a failed or stopped turn dropped the message a constraint came from, "later" is judged by when a message was sent, so the next one can replace it.
 - 2026-12-23 — a constraint keeps a mark of the message it came from, in place of working it out from the transcript: that message sent again after a limit or a pause no longer closes it, and a correction that repeats its words does.
 - 2026-12-23 — a review's fixes: a correction that repeats its source as a line of its own can be quoted whole, and a message keeps one place before and after it lands, also after a rewind to a message a wake-up rode with.
+- 2026-12-25 — from review: a child plan's goal no longer passes for the user's words.

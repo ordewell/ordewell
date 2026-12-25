@@ -381,7 +381,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
         ...(outcome.handles ? { handles: outcome.handles } : {}),
         ...(outcome.coerced?.length ? { coerced: outcome.coerced } : {}),
         ...(outcome.warnings?.length ? { warnings: outcome.warnings } : {}),
-        next: 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
+        next: host.unread?.() ? `The edit is applied: the plan holds it now.${outcome.tasks.length > 0 ? ' What it added starts as your turn ends.' : ''} A further edit_plan call is a batch of its own.` : 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.',
       });
     },
 
@@ -398,6 +398,7 @@ export function recordReply(outcome: RecordAnswer): McpToolReply {
     ok: true,
     added: outcome.added.map(({ id, kind }) => ({ id, kind })),
     ...(outcome.retired.length > 0 ? { retired: outcome.retired } : {}),
+    ...(outcome.binds?.length ? { binds: outcome.binds } : {}),
     ...(outcome.overBudget ? { note: `The record is over its budget of about ${RECORD_BUDGET_TOKENS} tokens. It will be tidied at the next compaction: nothing for you to do now.` } : {}),
   });
 }

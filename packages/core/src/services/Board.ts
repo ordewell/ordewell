@@ -1,9 +1,11 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, parseBoardPage, parseBoardRef, pinLines, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost } from '../models/Board';
+import { BOARD_LIMITS, BOARD_REF, boardEntryLines, boardMapLines, boardRef, contestedKeys, namedFew, parseBoardPage, parseBoardRef, pinChanges, pinChars, pinLines, pinReachLine, standingPins, type BoardAuthor, type BoardDraft, type BoardEntry, type BoardFile, type BoardMarks, type BoardPost, type PinReach } from '../models/Board';
 import type { CheckWord } from '../models/Delegation';
+import type { DecisionRecordEntry } from '../models/Task';
 import { parentPath, type NodePath } from '../models/TreeEvent';
+import { live } from './decisionRecord';
 import type { McpToolReply } from './mcp/tools';
 import { escapeRegex } from './symbolPatterns';
 import { allowedPath } from './taskDiffRead';
@@ -20,6 +22,11 @@ export interface BoardGit {
 export interface BoardLog {
   post(node: NodePath, draft: BoardDraft): BoardEntry | null;
   board(node: NodePath): readonly BoardEntry[];
+  /** The pins above it `node`'s planner was told, by reference (R12). */
+  pinsTold(node: NodePath): ReadonlySet<string>;
+  tellPins(node: NodePath, refs: readonly string[]): void;
+  /** Every plan ever opened under `node`. */
+  below(node: NodePath): readonly { path: NodePath; sessionId: string; taskId?: string; open: boolean }[];
 }
 
 export interface NodeBoardDeps {
@@ -107,10 +114,19 @@ export class NodeBoard {
   }
 
   /** Why this may not be posted, or null. */
-  private refusal({ type, title, detail, files }: BoardPost): string | null {
+  private refusal({ type, title, detail, files, replaces }: BoardPost): string | null {
     const unsafe = files?.find((file) => !allowedPath(file));
     if (unsafe !== undefined) return `files: ${JSON.stringify(unsafe)} is not a path in this workspace: give one relative to it, with no "..".`;
-    if (type !== 'pin') return null;
+    if (type !== 'pin') return replaces === undefined ? null : 'Only a "pin" replaces another entry. Nothing was posted.';
+    const standing = standingPins(this.deps.log.board(this.deps.node));
+    const replaced = standing.find((pin) => boardRef(pin) === replaces);
+    if (replaces !== undefined && !replaced) return `replaces: ${JSON.stringify(replaces)} is no pin that stands on this plan's own board: read "${BOARD_REF}". Nothing was posted.`;
+    if (replaced?.said) return `${replaces} is the user's own words, which no pin replaces: it ends as your decision record closes ${replaced.said}. Nothing was posted.`;
+    const held = standing.filter((pin) => !pin.said && pin !== replaced).reduce((sum, pin) => sum + pinChars(pin), 0);
+    const asked = pinChars({ title, ...(detail !== undefined ? { detail } : {}) });
+    if (held + asked > BOARD_LIMITS.pinChars) {
+      return `Every plan and task below is told each pin whole, so a board's pins stop at ${BOARD_LIMITS.pinChars} characters: those standing hold ${held} and this one is ${asked}. Shorten it, or give "replaces" with a pin it takes the place of. Nothing was posted.`;
+    }
     const said = folded(`${title}\n${detail ?? ''}`);
     return (this.deps.checks?.() ?? []).some((check) => holdsCheck(said, check))
       ? 'A check never goes in a pin: a pin reaches the tasks a check judges, and a check they can read is one they can pass without the work. Nothing was posted.'
@@ -130,7 +146,92 @@ export class NodeBoard {
     };
     const posted = this.deps.log.post(this.deps.node, draft);
     if (!posted) return { text: `This board is full, at ${BOARD_LIMITS.entries} entries: nothing was posted.`, isError: true };
-    return { text: `Posted ${boardRef(posted)}. Nobody was told: it waits for whoever reads the board.` };
+    return { text: posted.type === 'pin' ? `Posted ${boardRef(posted)}. ${this.reaching(posted)}` : `Posted ${boardRef(posted)}. Nobody was told: it waits for whoever reads the board.` };
+  }
+
+  /** Whom a pin of this board has reached of the plans below, and who runs without it (R12). */
+  private reach(pin: BoardEntry): PinReach {
+    const ref = boardRef(pin);
+    const below = this.childrenBelow().map((node) => ({ ...node, told: this.deps.log.pinsTold(node.path).has(ref) }));
+    const paths = (of: typeof below) => of.map((node) => node.path);
+    return { told: paths(below.filter(({ told }) => told)), waiting: paths(below.filter(({ told, open }) => open && !told)), ended: paths(below.filter(({ told, open }) => !open && !told)) };
+  }
+
+  /** Each child plan under this node by its newest opening: a Continue opens another node for the same child (ADR-0055 D17). */
+  private childrenBelow(): ReturnType<BoardLog['below']> {
+    return [...new Map(this.deps.log.below(this.deps.node).map((node) => [node.sessionId, node])).values()];
+  }
+
+  /** What its author is answered: how it gets there, since nothing here wakes anyone. */
+  private reaching(pin: BoardEntry): string {
+    const { waiting } = this.reach(pin);
+    const later = `Each plan${pin.said ? '' : ' and task'} that starts below is told it.`;
+    return waiting.length === 0 ? `${later} No plan below runs now.`
+      : `${later} Running now: ${namedFew(waiting)}. Each reads it with its planner's next turn, which this does not open, and before it can report done; until then its new tasks are told it. If one must change course now, send it a message. Read "${boardRef(pin)}" to see who has read it.`;
+  }
+
+  /**
+   * The user's words as this node's decision record holds them, kept as pins of
+   * this board (R12): a constraint that stands and is not here is posted, and one
+   * closed there ends here. Nothing else posts a pin as the user's. Idempotent,
+   * so it is called wherever the record may have moved; answers what it changed.
+   */
+  holdUserWords(record: readonly DecisionRecordEntry[]): string[] {
+    const { log, node } = this.deps;
+    const constraints = record.filter((entry) => entry.kind === 'constraint');
+    const standing = new Map(live(constraints).map((entry) => [entry.id, entry]));
+    const same = (pin: BoardEntry) => standing.get(pin.said ?? '')?.text === pin.title;
+    const said = standingPins(log.board(node)).filter((pin) => pin.said);
+    const posted: BoardEntry[] = [];
+    const post = (draft: Pick<BoardDraft, 'title' | 'said' | 'replaces' | 'ends'>) => {
+      const entry = log.post(node, { type: 'pin', by: { node }, ...draft });
+      if (entry) posted.push(entry);
+    };
+    const held = new Set(said.filter(same).map((pin) => pin.said));
+    const replaced = new Set<BoardEntry>();
+    for (const entry of standing.values()) {
+      if (held.has(entry.id)) continue;
+      // What it supersedes, through any constraint that came and went between.
+      const before = new Set([entry.id]);
+      for (let at = entry.supersedes; at !== undefined && !before.has(at); at = constraints.find(({ id }) => id === at)?.supersedes) before.add(at);
+      const old = said.find((pin) => !same(pin) && !replaced.has(pin) && before.has(pin.said ?? ''));
+      if (old) replaced.add(old);
+      post({ title: entry.text, said: entry.id, ...(old ? { replaces: boardRef(old) } : {}) });
+    }
+    for (const pin of said) {
+      if (same(pin) || replaced.has(pin)) continue;
+      const closed = constraints.find(({ id, text }) => id === pin.said && text === pin.title);
+      post({ title: closed?.retired?.reason ?? 'The message that said it was taken back.', replaces: boardRef(pin), ends: true });
+    }
+    return posted.map((entry) => (entry.ends ? `${entry.replaces} binds the plans below no more.` : `${entry.said} binds the plans below, as ${boardRef(entry)}. ${this.reaching(entry)}`));
+  }
+
+  /**
+   * What the context of this node's planner does not hold of what binds it: the
+   * pins on the boards above, nearest first (R12). `held` is what it does.
+   * `unheard` is when the newest it never read, in any context, was decided, and
+   * `endedWithout` the delegated tasks of its plan whose child ended without one.
+   */
+  above(held: ReadonlySet<string>): { lines: string[]; unheard?: string; endedWithout: string[] } | null {
+    const changed = pinChanges(this.chain().slice(1).flatMap((node) => this.deps.log.board(node)), held);
+    if (!changed) return null;
+    const told = this.deps.log.pinsTold(this.deps.node);
+    const news = changed.fresh.filter((pin) => !told.has(boardRef(pin)));
+    const unheard = news.map(({ at }) => at).sort().at(-1);
+    const endedWithout = this.childrenBelow()
+      .filter((node) => !node.open && parentPath(node.path) === this.deps.node && news.some((pin) => !this.deps.log.pinsTold(node.path).has(boardRef(pin))))
+      .flatMap((node) => node.taskId ?? []);
+    return { lines: changed.lines, endedWithout, ...(unheard ? { unheard } : {}) };
+  }
+
+  /** Every pin that binds from above, by reference. */
+  bindingRefs(): string[] {
+    return standingPins(this.chain().slice(1).flatMap((node) => this.deps.log.board(node))).map(boardRef);
+  }
+
+  /** This node's planner read these pins of the boards above it. */
+  heardPins(refs: readonly string[]): void {
+    this.deps.log.tellPins(this.deps.node, refs);
   }
 
   /** Whether a pinned file has moved past what its entry was written on. */
@@ -170,12 +271,20 @@ export class NodeBoard {
     const entry = ref && this.readable().find((one) => one.node === ref.node && one.id === ref.id);
     if (!entry) return { text: `${JSON.stringify(written)} names no entry of this board or the boards above it: read "${BOARD_REF}" for what they hold.`, isError: true };
     const [{ marks }] = await this.marked([entry]);
-    return { text: boardEntryLines(entry, marks).join('\n') };
+    const reach = entry.type === 'pin' && !entry.ends && this.deps.log.board(this.deps.node).includes(entry) ? [pinReachLine(this.reach(entry))] : [];
+    return { text: [...boardEntryLines(entry, marks), ...reach].join('\n') };
   }
 
-  /** The pins a new descendant of this node is told (R10). */
+  /**
+   * The pins a task of this node is told as it starts (R10). The user's words
+   * are its planner's to write into its prompt, so it is told only those its
+   * planner has not read yet: none, but for one that came since its last turn.
+   */
   pins(): string[] {
-    return pinLines(this.readable().filter((entry) => entry.type === 'pin'));
+    const { log, node } = this.deps;
+    const own = log.board(node);
+    const told = log.pinsTold(node);
+    return pinLines(standingPins(this.readable()).filter((pin) => !pin.said || !(own.includes(pin) || told.has(boardRef(pin)))));
   }
 
   /**

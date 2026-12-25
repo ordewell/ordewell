@@ -22,11 +22,12 @@ function child(wallClockMs: number) {
     close: vi.fn(async () => undefined),
     leaveAsItStands: vi.fn(),
     heldSince: () => held.ms,
+    unread: () => null,
     takeReport: (report) => ({ ok: true, handoff: report }),
   };
   const links: SubplannerLink[] = [];
-  const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: async () => [], stopped: () => false, passUp: () => undefined, moved: () => undefined };
-  return { held, node, state, links, runner: new ChildPlanRunner(host) };
+  const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: async () => [], given: () => undefined, handoffsFor: () => '', readFor: async () => ({ text: '' }), stopped: () => false, passUp: () => undefined, moved: () => undefined };
+  return { held, node, state, links, host, runner: new ChildPlanRunner(host) };
 }
 
 async function started(runner: ChildPlanRunner) {
@@ -56,6 +57,31 @@ describe('what reaches a subplanner in a run (ADR-0057 R6)', () => {
     session.sendMessage('moved', 'ordewell');
     expect(hear).toHaveBeenCalledWith('moved');
     expect(go).not.toHaveBeenCalled();
+  });
+
+  it('keeps what is sent while the child is still opening, for the turn after its opening', async () => {
+    const built = child(60_000);
+    const hear = vi.fn();
+    const said: string[] = [];
+    Object.assign(built.node, { hear, startPlanning: vi.fn(async (goal: string) => { said.push(goal); }), continueConversation: vi.fn(async (text: string) => { said.push(text); }) });
+    let open: () => void = () => undefined;
+    const waits = new Promise<void>((resolve) => { open = resolve; });
+    const host: ChildHost = { ...built.host, openChild: async (...args) => { await waits; return built.host.openChild(...args); } };
+    const session = await new ChildPlanRunner(host).spawn({ taskId: 'd', runner: 'claude-code', prompt: '', cwd: '/w', delegated: createTask({ id: 'd', order: 1, title: 'D', type: 'delegated', goal: 'g' }) } as never);
+    await vi.advanceTimersByTimeAsync(1);
+    session.sendMessage('one more thing');
+    session.sendMessage('moved', 'ordewell');
+    open();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(said).toEqual(['g', 'one more thing']);
+    expect(hear).toHaveBeenCalledWith('moved');
+  });
+
+  it('refuses a message nobody is left to read, rather than answer with an id', async () => {
+    const { session } = await running();
+    await session.stop();
+    expect(() => session.sendMessage('too late')).toThrow(/has ended/);
+    expect(() => session.sendMessage('moved', 'ordewell')).not.toThrow();
   });
 
   it('opens a turn on a message from the plan above', async () => {
@@ -166,7 +192,7 @@ describe('the verdict a subplanner\'s report takes', () => {
     const { node, links, state } = child(60_000);
     Object.assign(node, { protectedPaths: ['tests/'] });
     Object.assign(state, { live: false, completed: 1 });
-    const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: branch, stopped: () => false, passUp: () => undefined, moved: () => undefined };
+    const host: ChildHost = { openChild: async (_task, _cwd, link) => { links.push(link); return node; }, changedPaths: branch, given: () => undefined, handoffsFor: () => '', readFor: async () => ({ text: '' }), stopped: () => false, passUp: () => undefined, moved: () => undefined };
     const session = await new ChildPlanRunner(host).spawn({ taskId: 'd', runner: 'claude-code', prompt: '', cwd: '/w', delegated: createTask({ id: 'd', order: 1, title: 'D', type: 'delegated', goal: 'g' }) } as never);
     const verdicts: unknown[] = [];
     session.onTaskComplete?.((_report, refuted) => verdicts.push(refuted));

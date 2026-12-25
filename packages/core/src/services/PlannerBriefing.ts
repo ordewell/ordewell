@@ -1,5 +1,6 @@
 import { flattenTasksWithParents, type ConversationMessage, type Task } from '../models/Task';
 import type { AssignmentScope } from './AssignmentScope';
+import type { BoundFromAbove } from './BoundFromAbove';
 import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
 import type { WakeBrief } from './PlannerConversation';
@@ -18,6 +19,8 @@ export interface BriefingSource {
   compactions(): number;
   /** The SURFACE AND SETTINGS block as it stands now; null for a planner with no user to name controls to. */
   surfaceFacts(): string | null;
+  /** What binds a subplanner from above; undefined at the root. */
+  above?(): BoundFromAbove | undefined;
 }
 
 /** One turn's briefing: the blocks it carries, and what makes them told. */
@@ -90,6 +93,7 @@ export class PlannerBriefing {
     this.briefs = null;
     this.toldFacts = null;
     this.toldAdvice = null;
+    this.source.above?.()?.opened();
   }
 
   /**
@@ -126,7 +130,9 @@ export class PlannerBriefing {
     const compactions = this.source.compactions();
     const facts = this.source.surfaceFacts();
     const factsHeld = facts !== null && this.toldFacts?.text === facts && this.toldFacts.compactions === compactions;
+    const above = this.source.above?.()?.news();
     const blocks = [
+      above?.text ?? null,
       facts === null || factsHeld ? null : facts,
       autorun === this.toldAutorun ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
       this.runnersChanged(scope),
@@ -140,6 +146,7 @@ export class PlannerBriefing {
       wakeUps: advised.digests,
       ...(wakeBrief ? { wakeBrief } : {}),
       heard: () => {
+        above?.told();
         this.toldAutorun = autorun;
         this.toldScope = scope;
         if (facts !== null) this.toldFacts = { text: facts, compactions };

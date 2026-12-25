@@ -51,6 +51,9 @@ export interface PlanTurnInput {
   signal?: AbortSignal;
 }
 
+/** Who the message of a turn came from, since a subplanner otherwise reads every message as the plan above's. The transcript keeps it before that message, so it is also how a person's words are told from the plan above's there (ADR-0067). */
+export const PERSON_SPOKE = 'A message in this turn comes from a person watching this child plan, not from the plan above. It stays here: nothing reaches the plan above unless you pass up what it needs in your own report or question.';
+
 /**
  * One turn's input: the user's messages joined, with the skills they loaded,
  * and the wake-up digests delivered with them. `source` is `supervisor` only
@@ -160,6 +163,13 @@ interface Running {
 type Outcome = { ok: true; plan: LegacyPlanState } | { ok: false; err: unknown };
 
 /** One planner message for a batch: the inputs in the order they came, each with the skills it loaded. */
+/** Up to where a second speaker's message begins: joined, the plan above's words would read as a person's. */
+function oneSpeaker(batch: PendingPlanTurn[]): PendingPlanTurn[] {
+  const first = batch.find((t) => t.source === 'user');
+  const other = batch.findIndex((t) => t.source === 'user' && (t.aside === PERSON_SPOKE) !== (first?.aside === PERSON_SPOKE));
+  return other === -1 ? batch : batch.slice(0, other);
+}
+
 export function turnPrompt(batch: readonly PendingPlanTurn[]): TurnPrompt {
   const fromUser = batch.filter((t) => t.source === 'user');
   const asides = [...new Set(fromUser.flatMap((t) => t.aside ?? []))];
@@ -859,7 +869,7 @@ export class PlanTurns {
     const live = this.queued(plan).filter((t) => !t.parked);
     if (live[0]?.forced) return [live[0]];
     // Oldest first, as many as keep the turn's message within the cap on its files; the rest go next.
-    if (live.some((t) => t.source === 'user')) return live.slice(0, Math.max(1, messagesThatFit(live)));
+    if (live.some((t) => t.source === 'user')) return oneSpeaker(live.slice(0, Math.max(1, messagesThatFit(live))));
     if (this.quiet) return [];
     // A report turn that may not open waits for the user's next message, even beside a supervisor input (ADR-0037 R2).
     const eligible = this.host.mayReport() ? live : live.filter((t) => t.report === undefined);

@@ -346,14 +346,15 @@ describe('pins (ADR-0057 R10)', () => {
     ]);
   });
 
-  it('holds what is pushed within its ceiling, whole items, and counts the rest', async () => {
+  it('tells the newest whole of a board written past its ceiling before one was held to it, and counts the older', async () => {
     const ledger = await open();
-    for (let i = 0; i < 8; i += 1) await boardOf(ledger, ROOT_NODE).post(entry({ type: 'pin', title: `pin ${i}`, detail: 'x'.repeat(400) }), planner);
+    for (let i = 0; i < 8; i += 1) ledger.post(ROOT_NODE, { type: 'pin', title: `pin ${i}`, detail: 'x'.repeat(400), by: { node: ROOT_NODE } });
     const lines = boardOf(ledger, child(ledger, ROOT_NODE)).pins();
-    expect(lines.join('\n').length).toBeLessThanOrEqual(BOARD_LIMITS.pinChars + 60);
+    expect(lines.join('\n').length).toBeLessThanOrEqual(BOARD_LIMITS.pinChars + 300);
     const told = lines.filter((line) => line.startsWith('  - ')).length;
-    expect(told).toBeGreaterThan(0);
-    expect(lines.at(-1)).toBe(`  +${8 - told} more on the board: read "board".`);
+    expect(told).toBe(4);
+    expect(lines.join('\n')).toMatch(/pin 4[^]*pin 7/);
+    expect(lines.at(-1)).toBe('  +4 older on the board: read "board".');
     expect(lines.filter((line) => line.startsWith('    '))).toHaveLength(told);
   });
 

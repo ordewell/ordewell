@@ -1690,7 +1690,8 @@ export class ExecutionCommands {
     const label = describe(located);
     if (located.task.type === 'script') return { refusal: scriptHasNoTurn(label, 'message') };
     if (command.force && actor.kind !== 'user') return { refusal: this.usersOnly('forceSend') };
-    if (this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint) {
+    const asks = this.attempts.liveAttempt(located.task.id)?.awaitsCheckpoint === true;
+    if (asks && located.task.type !== 'delegated') {
       return { refusal: `${capitalize(label)} is at a checkpoint${actor.kind === 'user' ? ':' : ', which a message does not answer:'} ${this.voiceOf(actor).atCheckpoint}` };
     }
     // A session's queue starts with its attempt, so a message sent just after a retry would be lost: the note is how to reach that attempt.
@@ -1709,6 +1710,7 @@ export class ExecutionCommands {
           return { message: `Sent to ${label} now: its turn is interrupted, and the runner reads it next.`, payload: { kind: 'message', id } };
         }
         const id = this.controls.sendTaskMessage(located.task.id, command.text);
+        if (asks) return { message: `Sent to ${label}: its subplanner reads it in a turn of its own. Its question still waits for its answer.`, payload: { kind: 'message', id } };
         return { message: `Sent to ${label}. The runner reads it at its next step, or when its turn ends.`, payload: { kind: 'message', id } };
       },
     };

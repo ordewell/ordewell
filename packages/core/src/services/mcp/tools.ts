@@ -158,7 +158,9 @@ const postInput = <T extends readonly [BoardEntryType, ...BoardEntryType[]]>(typ
 });
 
 const taskPostInput = postInput(TASK_ENTRY_TYPES);
-const plannerPostInput = postInput(BOARD_TYPES);
+const plannerPostInput = postInput(BOARD_TYPES).extend({
+  replaces: z.string().max(200).optional().describe('For a pin that corrects one of yours: that pin\'s reference, as "board:root:E3". It stops binding.'),
+});
 
 const savePatchInput = z.object({});
 
@@ -833,7 +835,7 @@ export function plannerToolSet({ delegates, subplanner, research }: { delegates?
 const DELEGATING_READ = readTool<PlannerToolHandler>('Read a handoff by the reference a report shows: `#4@2/F3` in your plan, `3/2:#4@2/F3` further down. On a delegated task it lists what the report left out, each by its reference. Returns that task\'s own words, with include_report its report: check them before you rely on them.');
 
 /** A planner's `post`: its decisions, and the one push down a tree (ADR-0057 R10). */
-export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision every task and plan below you is told as it starts, never what a check runs.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
+export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('post', `${POST_TEXT} pin: a decision that binds every plan and task below you: each is told it as it starts, and a plan already running with its next turn. Never what a check runs.`, plannerPostInput, (h) => h.post?.bind(h), PLANNER_READ_ONLY);
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [

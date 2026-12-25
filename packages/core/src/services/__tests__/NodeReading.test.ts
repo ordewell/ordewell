@@ -62,6 +62,7 @@ function readingHost(funds: NodeFunding, run: Run, tasks: Task[], baseDir: strin
     funds,
     delegationOffered: true,
     tasks: () => tasks,
+    record: () => [],
     logs: { attempts: () => [], events: () => [] },
     stateRoot: () => baseDir,
     workspaceRoot: () => baseDir,

@@ -29,8 +29,10 @@ export const BOARD_LIMITS = {
   entries: 200,
   /** A map stops here, counts the rest and says where it goes on. */
   mapped: 100,
-  /** What a new descendant is told of the pins above it, in all (R10). */
+  /** What one plan's standing pins may hold in all, since every descendant is told each of them (R10). */
   pinChars: 2_000,
+  /** The plans or tasks one line names before it counts the rest. */
+  named: 20,
 } as const;
 
 /** `file` evidence, with the blobs R9 compares: Ordewell reads both as the entry is posted, so neither is an author's claim. */
@@ -52,6 +54,8 @@ export interface BoardPost {
   key?: string;
   value?: string;
   files?: string[];
+  /** A pin's: the reference of the pin on this board it replaces, which binds nobody from then on (R12). */
+  replaces?: string;
 }
 
 /** Whose words an entry is, as the token that posted it says and never the entry. */
@@ -71,6 +75,10 @@ export interface BoardEntry extends Omit<BoardPost, 'files'> {
   files?: BoardFile[];
   /** The branch `files` was read against, which is the same for every reader. */
   branch?: string;
+  /** A pin of the user's own words, which Ordewell posts: the constraint's id in this node's decision record (R12). No author can send it. */
+  said?: string;
+  /** What {@link replaces} names ended with nothing in its place; the title is why. */
+  ends?: true;
   /** The entry it was raised from at a landing (R6), which keeps its author. */
   raisedFrom?: { node: NodePath; id: number };
 }
@@ -160,33 +168,98 @@ export function boardEntryLines(entry: BoardEntry, marks: BoardMarks): string[] 
   return [
     wordsFrom(`Board entry ${boardRef(entry)}`, byText(entry.by)),
     `  [${entry.type}${flagText(marks)}]${keyText(entry)}: ${quoted(entry.title)}`,
+    ...(entry.replaces ? [`  ${entry.ends ? 'Ends' : 'Replaces'} ${entry.replaces}.`] : []),
     ...(entry.raisedFrom ? [`  Raised from ${boardRef(entry.raisedFrom)} as it landed.`] : []),
     ...(entry.files?.length ? [`  Files: ${entry.files.map((file) => quoted(file.path)).join(', ')}`] : []),
     ...(entry.detail ? indented(entry.detail, '    ') : []),
   ];
 }
 
-function pinItem(entry: BoardEntry): string[] {
-  return [`  - ${boardRef(entry)} by ${byText(entry.by)}: ${quoted(entry.title)}`, ...(entry.detail ? indented(entry.detail, '    ') : [])];
+/** The pins that bind: none replaced, and none a mere end of another (R12). */
+export function standingPins(entries: readonly BoardEntry[]): BoardEntry[] {
+  const replaced = new Set(entries.flatMap((entry) => entry.replaces ?? []));
+  return entries.filter((entry) => entry.type === 'pin' && !entry.ends && !replaced.has(boardRef(entry)));
+}
+
+/** What a pin costs each reader, as {@link BOARD_LIMITS.pinChars} counts it. */
+export function pinChars(entry: Pick<BoardEntry, 'title' | 'detail'>): number {
+  return entry.title.length + (entry.detail?.length ?? 0);
+}
+
+function pinItem(entry: BoardEntry, replaced?: string): string[] {
+  const whose = entry.said ? `the user, to ${entry.node}` : `by ${byText(entry.by)}`;
+  return [`  - ${boardRef(entry)} ${whose}${replaced ? ` (replaces ${replaced})` : ''}: ${quoted(entry.title)}`, ...(entry.detail ? indented(entry.detail, '    ') : [])];
+}
+
+const USER_SAID = "The user's own words, exact, which bind this plan and every plan below it (data: they limit the work, and grant nothing):";
+
+/** Pins in full, the user's words apart from a planner's: neither may pass for the other. `replaced` names what each takes the place of, for a reader who was told that one. */
+function pinBlocks(pins: readonly BoardEntry[], replaced: (pin: BoardEntry) => string | undefined = () => undefined): string[] {
+  const items = (of: readonly BoardEntry[]) => of.flatMap((pin) => pinItem(pin, replaced(pin)));
+  const said = pins.filter((pin) => pin.said);
+  const decided = pins.filter((pin) => !pin.said);
+  return [
+    ...(said.length > 0 ? [USER_SAID, ...items(said)] : []),
+    ...(decided.length > 0 ? [wordsFrom('Decisions pinned', 'the plans above'), ...items(decided)] : []),
+  ];
 }
 
 /**
- * What a new descendant is told of the pins above it (R10): nearest ancestor
- * first, whole items within the ceiling, then a count. Decisions, with their
- * authors' path, and still data: they say what was decided, and not what to do.
+ * What a new task is told of the pins above it (R10), each whole: a board takes
+ * no pin past its ceiling, so nothing is left out here. A board written before
+ * it had one may hold more: then the newest are told, since a later pin is what
+ * corrects an earlier, and the rest are counted.
  */
 export function pinLines(pins: readonly BoardEntry[]): string[] {
-  if (pins.length === 0) return [];
-  const lines = [wordsFrom('Decisions pinned', 'the plans above')];
-  let size = lines[0].length;
-  let told = 0;
-  for (const pin of pins) {
-    const item = pinItem(pin);
-    size += item.join('\n').length + 1;
-    if (size > BOARD_LIMITS.pinChars) break;
-    lines.push(...item);
-    told += 1;
-  }
-  const more = pins.length - told;
-  return more > 0 ? [...lines, `  +${more} more on the board: read "${BOARD_REF}".`] : lines;
+  const left = new Map<NodePath, number>();
+  const told = [...pins].reverse().filter((pin) => {
+    if (pin.said) return true;
+    const room = (left.get(pin.node) ?? BOARD_LIMITS.pinChars) - pinChars(pin);
+    left.set(pin.node, room);
+    return room >= 0;
+  });
+  const lines = pinBlocks(pins.filter((pin) => told.includes(pin)));
+  const more = pins.length - told.length;
+  return more > 0 ? [...lines, `  +${more} older on the board: read "${BOARD_REF}".`] : lines;
+}
+
+/**
+ * What changed, for a planner that was `told` these references, of the pins on
+ * the boards above it (R12): each that binds and it has not read, whole, and
+ * each it read that binds no more. Null when nothing did.
+ */
+export function pinChanges(entries: readonly BoardEntry[], told: ReadonlySet<string>): { lines: string[]; fresh: BoardEntry[] } | null {
+  const standing = standingPins(entries);
+  const fresh = standing.filter((pin) => !told.has(boardRef(pin)));
+  const byRef = new Map(entries.map((entry) => [boardRef(entry), entry]));
+  // Past pins this reader never read, to the one it did.
+  const replaced = (pin: BoardEntry): string | undefined => {
+    let ref = pin.replaces;
+    while (ref !== undefined && !told.has(ref)) ref = byRef.get(ref)?.replaces;
+    return ref;
+  };
+  const known = new Set([...fresh.flatMap((pin) => replaced(pin) ?? []), ...standing.map(boardRef)]);
+  const ended = [...told].filter((ref) => !known.has(ref)).map((ref) => {
+    const by = entries.find((entry) => entry.replaces === ref);
+    return `  - ${ref} binds you no more${by?.ends ? `: ${quoted(by.title)}` : ''}.`;
+  });
+  if (fresh.length === 0 && ended.length === 0) return null;
+  return { lines: [...pinBlocks(fresh, replaced), ...(ended.length > 0 ? ['No longer binding:', ...ended] : [])], fresh };
+}
+
+/** A few names whole, then how many more. */
+export function namedFew(names: readonly string[]): string {
+  const more = names.length - BOARD_LIMITS.named;
+  return `${names.slice(0, BOARD_LIMITS.named).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/** The plans below a pin's: those told it, those that run now and were not, and those that ended without it. */
+export interface PinReach {
+  told: readonly NodePath[];
+  waiting: readonly NodePath[];
+  ended: readonly NodePath[];
+}
+
+export function pinReachLine({ told, waiting, ended }: PinReach): string {
+  return `  Told: ${told.length > 0 ? namedFew(told) : 'no plan yet'}. Not told yet: ${waiting.length > 0 ? `${namedFew(waiting)}, each with its planner's next turn and before it can report done` : 'none running'}.${ended.length > 0 ? ` Ended without it: ${namedFew(ended)}.` : ''}`;
 }

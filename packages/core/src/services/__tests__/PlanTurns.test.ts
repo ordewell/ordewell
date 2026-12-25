@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LegacyPlanState } from '../../models/Task';
-import { PlanTurns, turnPrompt, type PlanTurnsHost, type TurnPrompt } from '../PlanTurns';
+import { PERSON_SPOKE, PlanTurns, turnPrompt, type PlanTurnsHost, type TurnPrompt } from '../PlanTurns';
 import { ConversationBusyError, PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnStoppedError } from '../PlannerConversation';
 import type { TryAdmission } from '../TurnGate';
 import { flushMicrotasks } from '../../testing';
@@ -61,6 +61,22 @@ function fakeHost(current: { plan: LegacyPlanState | null } = { plan: plan() }) 
 afterEach(() => { vi.useRealTimers(); });
 
 describe('PlanTurns', () => {
+  it('never joins a person\'s message to the plan above\'s, whose words would then read as theirs', async () => {
+    const { host, turns } = fakeHost();
+    const runner = new PlanTurns(host);
+    const going = runner.enqueue({ source: 'user', text: 'the goal' });
+    const above = runner.enqueue({ source: 'user', text: 'from above' });
+    const person = runner.enqueue({ source: 'user', text: 'from a person', aside: PERSON_SPOKE });
+    turns[0].land();
+    await going;
+    expect(turns[1].prompt).toMatchObject({ text: 'from above', wakeUps: [] });
+    turns[1].land();
+    await above;
+    expect(turns[2].prompt).toMatchObject({ text: 'from a person', wakeUps: [PERSON_SPOKE] });
+    turns[2].land();
+    await person;
+  });
+
   it('starts a turn at once and holds new starts until it lands', async () => {
     const { host, turns, held } = fakeHost();
     const turnsRunner = new PlanTurns(host);
